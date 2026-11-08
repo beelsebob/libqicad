@@ -11,6 +11,7 @@
 #include <format>
 #include <functional>
 #include <iterator>
+#include <limits>
 #include <map>
 #include <optional>
 #include <ranges>
@@ -104,9 +105,7 @@ namespace kicad {
             {Check::InvalidOutline, "invalid_outline", Severity::Error, MarkerType::InvalidOutline, unstable, {}},
             {Check::SilkscreenOverlap, "silk_overlap", Severity::Warning, MarkerType::SilkscreenClearance, stableItems,
              constraints<ConstraintType::SilkscreenClearance>},
-            {Check::SilkscreenOverCopper, "silk_over_copper", Severity::Warning, MarkerType::SilkscreenClearance, unstable,
-             constraints<ConstraintType::SilkscreenClearance>},
-            {Check::SilkscreenMaskClearance, "silk_mask_clearance", Severity::Warning, MarkerType::SilkscreenMaskClearance, unstable,
+            {Check::SilkscreenOverCopper, "silk_over_copper", Severity::Warning, MarkerType::SilkscreenMaskClearance, unstable,
              constraints<ConstraintType::SilkscreenClearance>},
             {Check::SilkscreenEdgeClearance, "silk_edge_clearance", Severity::Warning, MarkerType::SilkscreenEdgeClearance, unstable,
              constraints<ConstraintType::SilkscreenClearance>},
@@ -562,9 +561,7 @@ namespace kicad {
                 case Check::SilkscreenOverlap:
                     return one ? "Silkscreen overlap" : "Silkscreen overlaps";
                 case Check::SilkscreenOverCopper:
-                    return one ? "Silkscreen clearance violation" : "Silkscreen clearance violations";
-                case Check::SilkscreenMaskClearance:
-                    return one ? "Silkscreen too near a mask opening" : "Silkscreen too near mask openings";
+                    return "Silkscreen clipped by solder mask";
                 case Check::SilkscreenEdgeClearance:
                     return "Silkscreen too near the board edge";
                 case Check::Footprint:
@@ -778,7 +775,6 @@ namespace kicad {
                 case Check::NpthInsideCourtyard:
                 case Check::SilkscreenOverlap:
                 case Check::SilkscreenOverCopper:
-                case Check::SilkscreenMaskClearance:
                 case Check::SilkscreenEdgeClearance:
                 case Check::Footprint:
                 case Check::FootprintTypeMismatch:
@@ -1004,6 +1000,101 @@ namespace kicad {
             }
             out["marker"] = std::move(marker);
             return out;
+        }
+
+        std::span<const KiCadQuirk> allKiCadQuirks() noexcept {
+            static constexpr std::array quirks = {KiCadQuirk::CourtyardInset};
+            return quirks;
+        }
+
+        std::string_view to_string(KiCadQuirk quirk) noexcept {
+            switch (quirk) {
+                case KiCadQuirk::CourtyardInset:
+                    return "courtyard-inset";
+            }
+            return {};
+        }
+
+        std::optional<KiCadQuirk> kicadQuirk(std::string_view name) noexcept {
+            for (const KiCadQuirk quirk : allKiCadQuirks()) {
+                if (to_string(quirk) == name) {
+                    return quirk;
+                }
+            }
+            return std::nullopt;
+        }
+
+        double TrackPiece::length() const {
+            if (const auto* line = std::get_if<geo::Line2d>(&centreLine)) {
+                return line->length();
+            }
+            if (const auto* arc = std::get_if<geo::Arc2d>(&centreLine)) {
+                return arc->length();
+            }
+            return 0.0;
+        }
+
+        Point2d TrackStretch::start() const {
+            return pieces.empty() ? Point2d{} : geo::BRep2d::startPoint(pieces.front().centreLine);
+        }
+
+        Point2d TrackStretch::end() const {
+            return pieces.empty() ? Point2d{} : geo::BRep2d::endPoint(pieces.back().centreLine);
+        }
+
+        double TrackStretch::length() const {
+            double out = 0.0;
+            for (const TrackPiece& piece : pieces) {
+                out += piece.length();
+            }
+            return out;
+        }
+
+        const TrackPiece& TrackStretch::pieceAt(double along) const {
+            double from = 0.0;
+            for (const TrackPiece& piece : pieces) {
+                const double length = piece.length();
+                if (along <= from + length) {
+                    return piece;
+                }
+                from += length;
+            }
+            return pieces.back();
+        }
+
+        Point2d TrackStretch::pointAt(double along) const {
+            if (pieces.empty()) {
+                return {};
+            }
+            double from = 0.0;
+            for (const TrackPiece& piece : pieces) {
+                const double length = piece.length();
+                if (along <= from + length || &piece == &pieces.back()) {
+                    const double s = length > 0.0 ? std::clamp((along - from) / length, 0.0, 1.0) : 0.0;
+                    return geo::BRep2d::pointAlong(piece.centreLine, s);
+                }
+                from += length;
+            }
+            return end();
+        }
+
+        double ClearanceStretches::clearanceAt(std::size_t side, double along, std::size_t stretch) const {
+            const TrackStretch& mine = stretches.at(side).at(stretch);
+            const Point2d point = mine.pointAt(along);
+            const double halfWidth = mine.pieceAt(along).halfWidth;
+            const std::size_t other = 1 - side;
+            double best = std::numeric_limits<double>::infinity();
+            if (copper[other]) {
+                // Its copper is outside a near miss's.
+                best = copper[other]->distanceTo(point);
+            }
+            for (const TrackStretch& theirs : stretches[other]) {
+                for (const TrackPiece& piece : theirs.pieces) {
+                    const double s = std::clamp(geo::BRep2d::placeNearest(piece.centreLine, point), 0.0, 1.0);
+                    best = std::min(best, (geo::BRep2d::pointAlong(piece.centreLine, s) - point).magnitude() - piece.halfWidth);
+                }
+            }
+            return best - halfWidth;
         }
 
         bool ViolationOrder::operator()(const Violation& a, const Violation& b) const noexcept {
@@ -1379,8 +1470,20 @@ namespace kicad {
                     std::ranges::replace(out, '_', ' ');
                     break;
             }
-            for (std::size_t i = 0; i < violation.items.size(); ++i) {
-                out += (i == 0 ? ": " : i + 1 == violation.items.size() ? " and " : ", ") + itemShown(board, violation.items[i]);
+            // Those it names in brief, where it does.
+            std::vector<const ViolationItem*> named;
+            for (std::size_t i : violation.principal) {
+                if (i < violation.items.size()) {
+                    named.push_back(&violation.items[i]);
+                }
+            }
+            if (violation.principal.empty()) {
+                for (const ViolationItem& item : violation.items) {
+                    named.push_back(&item);
+                }
+            }
+            for (std::size_t i = 0; i < named.size(); ++i) {
+                out += (i == 0 ? ": " : i + 1 == named.size() ? " and " : ", ") + itemShown(board, *named[i]);
             }
             const std::vector<std::string> layers = layersOf(violation);
             for (std::size_t i = 0; i < layers.size(); ++i) {

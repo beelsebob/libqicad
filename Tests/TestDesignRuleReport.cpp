@@ -1,5 +1,6 @@
 // Design rule reports in the form KiCad writes them to a file: drc::reportFile().
 #include <cstddef>
+#include <cstdint>
 #include <iostream>
 #include <optional>
 #include <string>
@@ -163,7 +164,7 @@ TEST_CASE("report file: errors, warnings, missing connections, footprint errors 
          "** Found 1 Footprint errors **\n"
          "[duplicate_footprints]: Duplicate footprints\n"
          "    Local override; error\n"
-         "    @(50.0000 mm, 50.0000 mm): Footprint R42 on F.Cu\n"
+         "    @(50.0000 mm, 50.0000 mm): Footprint R42\n"
          "\n"
          "** Ignored checks **\n"
          "    - Footprint has no courtyard defined\n"
@@ -189,7 +190,7 @@ TEST_CASE("report file: errors, warnings, missing connections, footprint errors 
          "    @(10.0000 mm, 20.0000 mm): Track [GND] on F.Cu, length 5.0000 mm\n"
          "[missing_courtyard]: Footprint has no courtyard defined\n"
          "    Local override; ignore\n"
-         "    @(50.0000 mm, 50.0000 mm): Footprint R42 on F.Cu\n"
+         "    @(50.0000 mm, 50.0000 mm): Footprint R42\n"
          "[clearance]: Clearance violation (netclass 'Default' clearance 0.2000 mm; actual 0.1000 mm)\n"
          "    Rule: netclass 'Default'; excluded (reviewed)\n"
          "    @(10.0000 mm, 20.0000 mm): Track [GND] on F.Cu, length 5.0000 mm\n"
@@ -202,7 +203,7 @@ TEST_CASE("report file: errors, warnings, missing connections, footprint errors 
          "** Found 1 Footprint errors **\n"
          "[duplicate_footprints]: Duplicate footprints\n"
          "    Local override; error\n"
-         "    @(50.0000 mm, 50.0000 mm): Footprint R42 on F.Cu\n"
+         "    @(50.0000 mm, 50.0000 mm): Footprint R42\n"
          "\n"
          "** Ignored checks **\n"
          "    - Footprint has no courtyard defined\n"
@@ -226,6 +227,98 @@ TEST_CASE("report file: errors, warnings, missing connections, footprint errors 
          "** Ignored checks **\n"
          "\n"
          "** End of Report **\n",
+         __LINE__);
+}
+
+TEST_CASE("report file: ignored checks in the order a report KiCad wrote lists them") {
+    const kicad::Board board = parsed();
+    drc::ReportFileOptions ignored = options();
+    ignored.checks.clear();
+    for (const Check check : {Check::LibraryFootprintMismatch, Check::FootprintTypeMismatch, Check::FootprintFiltersMismatch, Check::TuningProfileTrackGeometries,
+                              Check::TrackNotCenteredOnVia, Check::MissingCourtyard, Check::Clearance, Check::TextThickness}) {
+        ignored.checks[check] = Severity::Ignore;
+    }
+    holds(drc::reportFile(drc::Report{}, board, ignored),
+          "** Ignored checks **\n"
+          "    - Clearance violation\n"
+          "    - Footprint has no courtyard defined\n"
+          "    - Text thickness out of range\n"
+          "    - Track endpoint not centered on via\n"
+          "    - Tuning profile track geometries\n"
+          "    - Footprint doesn't match symbol's footprint filters\n"
+          "    - Footprint component type doesn't match footprint pads\n"
+          "    - Footprint doesn't match copy in library\n"
+          "\n"
+          "** End of Report **\n",
+          __LINE__);
+}
+
+TEST_CASE("report file: one severity by check, in the order a report KiCad wrote shows, then by where its items are in the file") {
+    const kicad::Board board = parsed();
+    const auto marked = [](drc::Violation found, const std::vector<std::string>& items, std::int64_t x, std::optional<std::string> layer = std::nullopt) {
+        drc::Marker marker;
+        for (const std::string& one : items) {
+            marker.items.emplace_back(one);
+        }
+        marker.xNanometres = x;
+        marker.layer = std::move(layer);
+        found.marker = std::move(marker);
+        return found;
+    };
+    // The markers' items are each the other way about from the file's order, and the report
+    // holds them by check.  Checks a KiCad report showed go first, in its order, the rest by identifier.  Dangling tracks and vias go together, by where they are in the file;
+    // copper slivers, with no items, by their markers' layers.  Footprint filters are not
+    // schematic parity, so not footprint errors.
+    const std::string written =
+        violationsOf(board, {marked(violation(Check::TrackWidth, Severity::Error, {item(track, "GND")}), {"1"}, 0),
+                             marked(violation(Check::AnnularWidth, Severity::Error, {item(blindVia, "GND")}), {"1"}, 0),
+                             marked(violation(Check::AnnularWidth, Severity::Error, {item(via, "/USB/Hub{slash}D-")}), {"2"}, 0),
+                             marked(violation(Check::Clearance, Severity::Error, {item(track, "GND"), item(surfacePad, "HV_{R}")}), {"1", "2"}, 0),
+                             marked(violation(Check::Clearance, Severity::Error, {item(track, "GND"), item(via, "/USB/Hub{slash}D-")}), {"2", "1"}, 5),
+                             marked(violation(Check::TrackDangling, Severity::Warning, {item(arc, "GND")}), {"1"}, 0),
+                             marked(violation(Check::ViaDangling, Severity::Warning, {item(blindVia, "GND")}), {"2"}, 0),
+                             marked(violation(Check::ViaDangling, Severity::Warning, {item(via, "/USB/Hub{slash}D-")}), {"3"}, 0),
+                             marked(violation(Check::TrackDangling, Severity::Warning, {item(track, "GND")}), {"4"}, 0),
+                             marked(violation(Check::CopperSliver, Severity::Warning, {}, "In1.Cu"), {}, 0, "BL_In1_Cu"),
+                             marked(violation(Check::CopperSliver, Severity::Warning, {}, "B.Cu"), {}, 5, "BL_B_Cu"),
+                             violation(Check::FootprintFiltersMismatch, Severity::Warning, {item(footprint)}, std::nullopt)});
+    same(written,
+         "[annular_width]: Annular width\n"
+         "    Local override; error\n"
+         "    @(30.0000 mm, 40.0000 mm): Via [/USB/Hub/D-] on F.Cu - B.Cu\n"
+         "[annular_width]: Annular width\n"
+         "    Local override; error\n"
+         "    @(31.0000 mm, 40.0000 mm): Blind via [GND] on F.Cu - In1.Cu\n"
+         "[clearance]: Clearance violation\n"
+         "    Local override; error\n"
+         "    @(10.0000 mm, 20.0000 mm): Track [GND] on F.Cu, length 5.0000 mm\n"
+         "    @(30.0000 mm, 40.0000 mm): Via [/USB/Hub/D-] on F.Cu - B.Cu\n"
+         "[clearance]: Clearance violation\n"
+         "    Local override; error\n"
+         "    @(10.0000 mm, 20.0000 mm): Track [GND] on F.Cu, length 5.0000 mm\n"
+         "    @(51.0000 mm, 50.0000 mm): Pad 2 [HV_{R}] of R42 on F.Cu\n"
+         "[track_width]: Track width\n"
+         "    Local override; error\n"
+         "    @(10.0000 mm, 20.0000 mm): Track [GND] on F.Cu, length 5.0000 mm\n"
+         "[track_dangling]: Track has unconnected end\n"
+         "    Local override; warning\n"
+         "    @(10.0000 mm, 20.0000 mm): Track [GND] on F.Cu, length 5.0000 mm\n"
+         "[via_dangling]: Via is not connected or connected on only one layer\n"
+         "    Local override; warning\n"
+         "    @(30.0000 mm, 40.0000 mm): Via [/USB/Hub/D-] on F.Cu - B.Cu\n"
+         "[via_dangling]: Via is not connected or connected on only one layer\n"
+         "    Local override; warning\n"
+         "    @(31.0000 mm, 40.0000 mm): Blind via [GND] on F.Cu - In1.Cu\n"
+         "[track_dangling]: Track has unconnected end\n"
+         "    Local override; warning\n"
+         "    @(0.0000 mm, 0.0000 mm): Track (arc) [GND] on F.Cu, length 7.8540 mm\n"
+         "[copper_sliver]: Copper sliver (B.Cu)\n"
+         "    Local override; warning\n"
+         "[copper_sliver]: Copper sliver (In1.Cu)\n"
+         "    Local override; warning\n"
+         "[footprint_filters_mismatch]: Footprint doesn't match symbol's footprint filters\n"
+         "    Local override; warning\n"
+         "    @(50.0000 mm, 50.0000 mm): Footprint R42\n",
          __LINE__);
 }
 
@@ -255,9 +348,9 @@ TEST_CASE("report file: each item where the board has it and as it is known") {
          // Text as it is drawn, its markup and all, on the layer as the board shows it.
          "    @(70.0000 mm, 70.0000 mm): PCB text 'I^{2}C A' on F.Silkscreen\n"
          // A routed arc is where its centre is, and as long as it runs.
-         "    @(0.0000 mm, 0.0000 mm): Arc track [GND] on F.Cu, length 7.8540 mm\n"
+         "    @(0.0000 mm, 0.0000 mm): Track (arc) [GND] on F.Cu, length 7.8540 mm\n"
          "    @(85.0000 mm, 85.0000 mm): Zone [VCC] on F.Cu and B.Cu, priority 2\n"
-         "    @(50.0000 mm, 47.0000 mm): Reference field 'R42' of R42 on F.Silkscreen\n",
+         "    @(50.0000 mm, 47.0000 mm): Reference field of R42 (R42)\n",
          __LINE__);
     // Text goes to the end of its first line.
     holds(violationsOf(board, {violation(Check::GenericError, Severity::Error, {item(silkText, {}, "first\nsecond")})}), "PCB text 'first...' on F.Silkscreen\n",
@@ -325,6 +418,13 @@ TEST_CASE("report file: what sets a violation apart, and the rule it breaks") {
     drc::Violation silk = violation(Check::SilkscreenOverlap, Severity::Warning, {item(silkText, {}, "I^{2}C A"), item(edgeLine)}, "F.SilkS");
     silk.source = drc::RequirementSource{SourceKind::BuiltIn, {}};
     holds(one(silk), "[silk_overlap]: Silkscreen clearance\n    Rule: board setup constraints silk; warning\n", __LINE__);
+    drc::Violation courtyards = violation(Check::CourtyardsOverlap, Severity::Error, {item(footprint), item(footprint)}, "F.CrtYd");
+    courtyards.source = drc::RequirementSource{SourceKind::BuiltIn, {}};
+    holds(one(courtyards), "[courtyards_overlap]: Courtyards overlap\n    Rule: board setup constraints courtyard; error\n", __LINE__);
+    // Silk on a mask opening, with no rule selecting a clearance, is held to the mask's floor alone.
+    drc::Violation clipped = violation(Check::SilkscreenOverCopper, Severity::Warning, {item(silkText, {}, "I^{2}C A"), item(surfacePad, "HV_{R}")}, "F.SilkS");
+    clipped.source = drc::RequirementSource{SourceKind::BuiltIn, {}};
+    holds(one(clipped), "[silk_over_copper]: Silkscreen clipped by solder mask\n    Local override; warning\n", __LINE__);
     drc::Violation thin = violation(Check::TextThickness, Severity::Warning, {item(silkText, {}, "I^{2}C A")}, "F.SilkS");
     thin.source = drc::RequirementSource{SourceKind::Project, {}};
     same(one(thin),

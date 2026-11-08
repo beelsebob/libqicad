@@ -14,10 +14,10 @@
 // `track_segment_length`, `track_angle`, `text_height`, `text_thickness`,
 // `items_not_allowed`, `assertion_failure`, `via_dangling` and `connection_width`; how
 // copper connects, which are `unconnected_items`, `track_dangling`, `isolated_copper` and
-// `starved_thermal`; footprints' courtyards, which are `courtyards_overlap`,
+// `starved_thermal`; copper's shape, which is `copper_sliver`; footprints' courtyards, which are `courtyards_overlap`,
 // `malformed_courtyard`, `missing_courtyard`, `pth_inside_courtyard` and
-// `npth_inside_courtyard`; the silkscreen, which is `silk_overlap`, `silk_over_copper`,
-// `silk_mask_clearance` and `silk_edge_clearance`; footprints, text and layers an item at a
+// `npth_inside_courtyard`; the silkscreen, which is `silk_overlap`, `silk_over_copper` and
+// `silk_edge_clearance`; footprints, text and layers an item at a
 // time, which are `footprint`, `footprint_type_mismatch`, `footprint_scaled_with_pads`,
 // `mirrored_text_on_front_layer`, `nonmirrored_text_on_back_layer` and `item_on_disabled_layer`;
 // the solder mask, which is `solder_mask_bridge`; and routes, net chains and tuning profiles, which are
@@ -27,6 +27,7 @@
 // The others are listed in Report::skipped.
 #pragma once
 
+#include <array>
 #include <compare>
 #include <cstddef>
 #include <cstdint>
@@ -35,6 +36,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -109,7 +111,6 @@ namespace kicad {
             InvalidOutline,
             SilkscreenOverlap,
             SilkscreenOverCopper,
-            SilkscreenMaskClearance,
             SilkscreenEdgeClearance,
             TextHeight,
             TextThickness,
@@ -158,6 +159,23 @@ namespace kicad {
         [[nodiscard]] Severity defaultSeverity(Check check) noexcept;
         /// The constraint types `check` enforces; empty for checks with none.
         [[nodiscard]] std::span<const customRules::ConstraintType> constraintTypes(Check check) noexcept;
+
+        /// *A behaviour of KiCad's checks that this library does not follow unless a RuleSet asks
+        /// for it: each a defect in KiCad, kept only so that a report can be made to match one of
+        /// its own.
+        enum class KiCadQuirk {
+            /// Courtyards shrunk by 0.005 mm, their acute corners cut square, before courtyard
+            /// overlap and pad holes in courtyards are tested: so two courtyards may overlap by up
+            /// to 0.010 mm, and a hole enter one by up to 0.005 mm, unreported.  Curves stay exact,
+            /// where KiCad first approximates them.
+            CourtyardInset,
+        };
+
+        /// Every quirk, in the order of KiCadQuirk.
+        [[nodiscard]] std::span<const KiCadQuirk> allKiCadQuirks() noexcept;
+        /// Its name, as the tool takes it: `courtyard-inset`.
+        [[nodiscard]] std::string_view to_string(KiCadQuirk quirk) noexcept;
+        [[nodiscard]] std::optional<KiCadQuirk> kicadQuirk(std::string_view name) noexcept;
 
         /// A persisted error identifier (`DRCET_CLEARANCE`, ...).  Several checks
         /// share one (clearance and physical_clearance); the compatibility one
@@ -345,6 +363,8 @@ namespace kicad {
             /// run, in degrees, and still count as facing each other across a gap: likewise a
             /// setting of the checker, its default KiCad's own.
             double sliverAngleTolerance = 20.0;
+            /// *KiCad's defects to reproduce, so as to match its reports; none by default.
+            std::set<KiCadQuirk> kicadQuirks;
 
             friend bool operator==(const RuleSet&, const RuleSet&) = default;
         };
@@ -458,6 +478,11 @@ namespace kicad {
             bool maximum = false;   ///< Whether `required` is a max rather than a min.
             Unit unit = Unit::Millimetres;
             RequirementSource source;
+            /// The rule selected for the item, where it is not what set `required`: the implicit
+            /// net-class rule of a sizing check (track width, via diameter and drill, microvia
+            /// diameter and drill, a differential pair's gap), which carries the board's minimum
+            /// beside the class's preferred size, named for the class that supplied that size.
+            std::optional<RequirementSource> rule{};
 
             friend auto operator<=>(const Measurement&, const Measurement&) = default;
         };
@@ -571,7 +596,62 @@ namespace kicad {
             friend bool operator==(const MissingProfile&, const MissingProfile&) = default;
         };
 
-        using Detail = std::variant<NoDetail, DisallowedKind, FailedAssertion, UnresolvedVariable, NetMismatch, PadProblem, NetTieFault, OutlineProblem, MissingProfile>;
+        /// A piece of the centre line of a track or routed arc, as a TrackStretch passes along it.
+        struct TrackPiece {
+            std::size_t item = 0;  ///< Index into the violation's `items`.
+            /// In board coordinates, exact, running the way the stretch does.
+            geo::BRep2d::Edge centreLine;
+            double halfWidth = 0.0;  ///< Of the track's copper.
+
+            [[nodiscard]] double length() const;
+
+            friend bool operator==(const TrackPiece&, const TrackPiece&) = default;
+        };
+
+        /// A continuous stretch of a run of track: tracks and routed arcs of one net on one layer
+        /// joined end to end, two at a joint, with no via or pad on it.  Its pieces join end to end.
+        struct TrackStretch {
+            std::vector<TrackPiece> pieces;
+
+            [[nodiscard]] Point2d start() const;
+            [[nodiscard]] Point2d end() const;
+            [[nodiscard]] double length() const;
+            /// The point on its centre line `along` from its start, held to the stretch.
+            [[nodiscard]] Point2d pointAt(double along) const;
+            /// The piece `along` from its start, held to the stretch.
+            [[nodiscard]] const TrackPiece& pieceAt(double along) const;
+
+            friend bool operator==(const TrackStretch&, const TrackStretch&) = default;
+        };
+
+        /// *clearance along runs of track, this library's own way of reporting it.  KiCad reports
+        /// one clearance per pair of items it happens to test, so a curve drawn as many short
+        /// tracks gives many results, or few chosen by the order it finds them in.  This library
+        /// reports one violation for each continuous stretch along which a run of track is too
+        /// close to another run, or to one pad, via, graphic or fill; its measurement and the
+        /// violation's `principal` items are those of its closest approach.  *A differential pair's
+        /// gap between two parallel tracks has it too: what of each runs together, all of it equally
+        /// near the other, its locations their middles.
+        struct ClearanceStretches {
+            /// For each side of the violation, in the order of its `principal` items: where that
+            /// side's run is too close to the other side, in order along the run; none for a side
+            /// that is not track.  One, but where the other side's stretch is continuous and this
+            /// one is not, as when a track bends away from a pad and back again.
+            std::array<std::vector<TrackStretch>, 2> stretches;
+            /// For a side that is not track, its copper as it was measured, near the other side's
+            /// stretches.
+            std::array<std::optional<geo::BRep2d>, 2> copper;
+
+            /// The clearance between side `side`'s copper at `along` from the start of its stretch
+            /// `stretch` and the other side's copper: from the edge of the track there, across its
+            /// width at that point of its centre line.  Exact for lines and circular arcs.
+            [[nodiscard]] double clearanceAt(std::size_t side, double along, std::size_t stretch = 0) const;
+
+            friend bool operator==(const ClearanceStretches&, const ClearanceStretches&) = default;
+        };
+
+        using Detail = std::variant<NoDetail, DisallowedKind, FailedAssertion, UnresolvedVariable, NetMismatch, PadProblem, NetTieFault, OutlineProblem, MissingProfile,
+                                    ClearanceStretches>;
 
         struct Violation {
             Check check{};
@@ -582,6 +662,10 @@ namespace kicad {
             /// and differently ordered.  None for what is of the board as a whole, as
             /// `invalid_outline` is of a board with no outline to speak of.
             std::vector<ViolationItem> items;
+            /// The items to name when telling of it briefly, by index into `items`; empty for
+            /// all of them.  *For a clearance along runs of track (ClearanceStretches), the two
+            /// at its closest approach, of every track along its stretches.
+            std::vector<std::size_t> principal;
             /// At least one, but for what is of the project and not the board, as missing_tuning_profile
             /// is, which has none.
             std::vector<Location> locations;
@@ -649,8 +733,8 @@ namespace kicad {
         };
 
         /// Violations of one check between the same nets, whatever their severities,
-        /// which one change may well clear together: two tracks run too close report a
-        /// violation for each pair of their segments.
+        /// which one change may well clear together: a track run too close to two pads, or
+        /// two runs of track too close in several places.
         struct ViolationGroup {
             Check check{};
             /// The nets of the violations' items, by name as the board holds them, each
@@ -797,7 +881,8 @@ namespace kicad {
             /// When the report was made, as the header gives it: `2026-11-04T02:58:57`.
             std::string created;
             /// The rules' checks and their severities (RuleSet::checks), whose checks at
-            /// ignore severity it lists.
+            /// ignore severity it lists, in the order KiCad's own reports list them so far as
+            /// one has shown it.
             std::map<Check, Severity> checks;
             /// Whether to list violations at ignore severity and excluded ones too.
             bool all = false;
@@ -830,8 +915,11 @@ namespace kicad {
         /// rule broken, or `Local override` where none is, and its severity; then each of its
         /// items where the board has it and as the report describes it.  Errors come first, then
         /// warnings, and with `all`, those at ignore severity and the excluded ones, `excluded`
-        /// and its comment in place of a severity; missing connections come after all those.
-        /// Footprints at odds with the schematic are listed apart, as footprint errors.  For
+        /// and its comment in place of a severity; missing connections come after all those, in
+        /// the same order.  Footprints at odds with the schematic are listed apart, as footprint
+        /// errors, in that order too.  Violations of one severity go by check, in the order
+        /// one of KiCad's reports showed and then by identifier, dangling tracks and vias together, then by where their items are in the file, as near as new
+        /// results come to the order KiCad's checks find them in, which its reports keep.  For
         /// people and for programs that read KiCad's reports; the wording of what KiCad's own
         /// reports show none of is this library's.
         [[nodiscard]] std::string reportFile(const Report& report, const Board& board, const ReportFileOptions& options);

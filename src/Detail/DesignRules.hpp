@@ -98,7 +98,26 @@ namespace kicad {
         /// The pad numbers of each of `footprint`'s net-tie groups.
         [[nodiscard]] std::vector<std::vector<std::string>> netTieGroups(const board::FootprintInstanceItem& footprint);
 
-        /// The net class `net` is in under `settings`: see Project::netclass().
+        /// A net's effective class: every class its assignments and patterns give it, as one.
+        struct EffectiveNetClass {
+            /// Its classes' names in priority order, joined with commas: one class's own name, or
+            /// `Default` for a net no class is given to.
+            std::string name;
+            /// Its classes in priority order, `Default` last where it fills in a required setting
+            /// none of the others has.
+            std::vector<std::string> classes;
+            /// Each setting from the first of `classes` that has it; named `name`.
+            project::NetClass settings;
+            /// Which of `classes` each setting came from, by its key in the project file
+            /// (`clearance`).
+            std::map<std::string, std::string, std::less<>> from;
+        };
+
+        /// `net`'s effective class under `settings`, as the specification composes one.  *Net
+        /// chains' classes do not take part.
+        [[nodiscard]] EffectiveNetClass effectiveNetClass(const project::NetSettings& settings, const NetName& net);
+
+        /// The name of `net`'s effective class under `settings`: see Project::netclass().
         [[nodiscard]] NetClass netClassOf(const project::NetSettings& settings, const NetName& net);
 
         /// What a net's name says of a differential pair, as the specification recognises one: past
@@ -294,6 +313,12 @@ namespace kicad {
         /// What set a clearance, as a report says it.
         [[nodiscard]] drc::RequirementSource sourceOf(const board::Clearance& clearance);
 
+        /// Records on `violation`, a sizing check's of an item on `net` whose bound the board's
+        /// setup set, the implicit net-class rule selected for it: named for the class that
+        /// supplied `setting` (`via_diameter`), where one did.  An item with no net selects none,
+        /// and a custom rule, where one is selected, is what set the bound.
+        void selectNetClassRule(const DrcInputs& inputs, drc::Violation& violation, const std::string& net, std::string_view setting);
+
         /// A shape as measuring takes it: holes have few edges, so never a Measure.
         [[nodiscard]] LayerItem holeItem(geo::BRep2d shape);
 
@@ -358,6 +383,18 @@ namespace kicad {
 
         /// Marks `violation` as excluded where it is, and adds it to `found`.
         void finish(const DrcInputs& inputs, drc::Violation violation, bool excluded, std::vector<drc::Violation>& found);
+
+        /// *Joins those of `found`, what was found comparing copper on `layer`, that are clearances
+        /// along runs of track short of contact, one for each continuous stretch along which a run
+        /// is too close to the same thing at the same requirement (drc::ClearanceStretches),
+        /// leaving the rest as they are.  `copper` holds every item of those found.
+        void joinClearanceStretches(const DrcInputs& inputs, const std::string& layer, const LayerCopper& copper, std::vector<drc::Violation>& found);
+
+        /// *Takes out of a finished report what other findings in it already say: a hole
+        /// clearance between two items a clearance or short is between, and of two holes each
+        /// measured against the other's copper on one layer, the one with more clearance.  Done
+        /// once every check is done, reading only what they found.
+        void withoutRepeats(drc::Report& report);
 
         [[nodiscard]] bool stopped(const DrcInputs& inputs);
         [[nodiscard]] Error stoppedError();
@@ -476,6 +513,33 @@ namespace kicad {
             /// Compares the holes with the board's edge, and checks what needs no copper;
             /// false on being told to stop.
             [[nodiscard]] bool checkRest(drc::Report& report, const Advanced& advanced) const;
+
+        private:
+            struct Data;
+            std::unique_ptr<Data> _data;
+        };
+
+        /// `copper_sliver`: see "checking design rules" in Board.hpp.
+        class SliverChecks {
+        public:
+            /// Whether `check` is one of these.
+            [[nodiscard]] static bool covers(drc::Check check) noexcept;
+
+            /// Finds what there is to do for those of the checks `inputs.rules` lists, on
+            /// the copper layers `stack`.  Both must outlive this.
+            SliverChecks(const DrcInputs& inputs, const std::vector<std::string>& stack);
+            ~SliverChecks();
+
+            /// How many layers are to be scanned.
+            [[nodiscard]] std::size_t total() const noexcept;
+
+            /// The top-level items whose copper compareOn() needs on `layer`, a position
+            /// in the stack: all of it.
+            [[nodiscard]] std::vector<std::size_t> itemsOn(std::size_t layer) const;
+
+            /// Scans the copper on `layer`, which `copper` holds, for slivers; false on being
+            /// told to stop.
+            [[nodiscard]] bool compareOn(std::size_t layer, const LayerCopper& copper, drc::Report& report, const Advanced& advanced) const;
 
         private:
             struct Data;

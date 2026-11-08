@@ -413,18 +413,69 @@ namespace kicad::detail {
             finish(inputs, std::move(violation), reporting.excluded, found);
         }
 
-        /// Notes whether `end` connects: whether copper of what is near touches the disc of its
-        /// track's width round it, or for a track of no width, holds the point.
+        /// Notes whether the ends of the track whose start is `at` connect: whether copper of what
+        /// is near touches the disc of its track's width round each, or for a track of no width,
+        /// holds the point.  One track, routed arc or graphic touching both joins one end alone.
         void lookAtEnd(std::size_t at, const LayerCopper& copper, const std::map<std::size_t, LayerItem>& made) {
-            const End& end = ends[at];
-            const std::optional<LayerItem> disc = end.radius > 0.0 ? std::optional(holeItem(geo::Circle2d{end.point, end.radius}.brep())) : std::nullopt;
-            for (const std::size_t other : end.near) {
-                const LayerItem* body = bodyOf(other, copper, made);
-                if (body && (disc ? touching(*disc, *body) : landHolds(*body, end.point))) {
-                    endConnected[at] = 1;
-                    return;
+            // Both ends of a track are judged together, from its start, which comes just before its end.
+            const End& start = ends[at];
+            if (start.end || at + 1 >= ends.size() || ends[at + 1].track != start.track || !ends[at + 1].end) {
+                return;
+            }
+            const End& finish = ends[at + 1];
+            // What each end's disc touches, of what might connect it.
+            const auto touched = [&](const End& end) {
+                std::set<std::size_t> out;
+                const std::optional<LayerItem> disc = end.radius > 0.0 ? std::optional(holeItem(geo::Circle2d{end.point, end.radius}.brep())) : std::nullopt;
+                for (const std::size_t other : end.near) {
+                    const LayerItem* body = bodyOf(other, copper, made);
+                    if (body && (disc ? touching(*disc, *body) : landHolds(*body, end.point))) {
+                        out.insert(other);
+                    }
+                }
+                return out;
+            };
+            const std::set<std::size_t> atStart = touched(start);
+            const std::set<std::size_t> atFinish = touched(finish);
+            bool startJoined = false;
+            bool finishJoined = false;
+            for (const std::size_t other : atStart) {
+                if (!atFinish.contains(other)) {
+                    startJoined = true;
                 }
             }
+            for (const std::size_t other : atFinish) {
+                if (!atStart.contains(other)) {
+                    finishJoined = true;
+                    continue;
+                }
+                // One item touching both ends joins one of them alone, but for a fill, pad or via,
+                // which joins both, however far the track's round ends reach beyond it.
+                const Node& node = nodes[other];
+                const Board& board = inputs.board;
+                const auto otherEnds = node.graphic ? std::nullopt : trackEnds(board, node.reference);
+                if (node.polygon || (!node.graphic && !otherEnds)) {
+                    startJoined = finishJoined = true;
+                    continue;
+                }
+                // The end nearer another route's ends, or else the other item's stored position;
+                // the stored end where they are as near.  Compared as the board stores them, on the
+                // nanometre grid, so that a tie is exact.
+                const auto squared = [](const Point2d& a, const Point2d& b) {
+                    const std::int64_t dx = onGrid(a.x()) - onGrid(b.x());
+                    const std::int64_t dy = onGrid(a.y()) - onGrid(b.y());
+                    return dx * dx + dy * dy;
+                };
+                const auto distance = [&](const Point2d& point) {
+                    if (otherEnds) {
+                        return std::min(squared((*otherEnds)[0], point), squared((*otherEnds)[1], point));
+                    }
+                    return squared(positionOn(board, node.reference), point);
+                };
+                (distance(start.point) < distance(finish.point) ? startJoined : finishJoined) = true;
+            }
+            endConnected[at] = startJoined ? 1 : 0;
+            endConnected[at + 1] = finishJoined ? 1 : 0;
         }
 
         /// Adds a `starved_thermal` violation if `thermal`'s pad has fewer spokes to its zone on
@@ -829,7 +880,9 @@ namespace kicad::detail {
                 }
             }
             // Each end of each track or routed arc here, and what may connect it: tracks, routed
-            // arcs, vias and pads of its net, netless with netless, and parts of fills of its net.
+            // arcs, vias, pads and parts of fills of its net, netless with netless.  A track keeps
+            // what it touches of another named net as well, a short connecting it as far as being
+            // left dangling goes, though not as far as the ratsnest goes.
             if (dangling) {
                 for (const auto& entry : index.entries(layer)) {
                     const auto points = trackEnds(board, entry.reference);
@@ -845,13 +898,15 @@ namespace kicad::detail {
                         End end{track, e == 1, (*points)[e], radius, l, {}};
                         const Vector2d margin = Vector2d{radius, radius} + meets;
                         const geo::Box2d box{(*points)[e] - margin, (*points)[e] + margin};
+                        const bool named = !data.nodes[track].net.empty();
                         for (const auto& other : index.overlapping(layer, box)) {
-                            if (const auto node = itemNode(other); node && *node != track && other.net == entry.net) {
+                            const bool joins = other.net == entry.net || (named && !index.netName(other.net).empty());
+                            if (const auto node = itemNode(other); node && *node != track && joins) {
                                 end.near.push_back(*node);
                             }
                         }
                         for (const std::size_t part : parts) {
-                            if (!data.nodes[part].net.empty() && data.nodes[part].net == data.nodes[track].net && gapBetween(data.nodes[part].box, box) <= 0.0) {
+                            if (named && !data.nodes[part].net.empty() && gapBetween(data.nodes[part].box, box) <= 0.0) {
                                 end.near.push_back(part);
                             }
                         }

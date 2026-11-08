@@ -422,6 +422,70 @@ assume they are portable ODB++ copper.
 
 `effects` contains one `font` list and optional `justify` and hyperlink lists. `font` contains `size` followed by height and width in millimetres, and may contain `face` followed by a quoted face name, `line_spacing`, `thickness`, `bold`, `italic`, and `color` (red, green, blue, alpha). `justify` contains zero or more of `left` or `right`, `top` or `bottom`, and `mirror`; omitting an axis means centered on that axis. `hide` is not an `effects` member: it is a sibling of `at`, `layer`, and `effects` in a footprint field or text record.
 
+For an outline (TrueType/OpenType) face, `size H W` is a requested KiCad text
+size, not a cap height, ascender, line height, or literal font-em dimension.
+KiCad maps the face's em-coordinate outlines to `1.4 * H` vertically and
+`1.4 * W` horizontally.  The glyph's actual cap height, ascenders, descenders,
+and advance therefore remain properties of the selected face; a capital in a
+`(size 1 1)` text need not be 1 mm high.  The factor is the same in board,
+footprint, schematic, and drawing-sheet text because they use the shared
+outline-text renderer.  It is applied independently to height and width, so
+non-square `size` values intentionally stretch outline glyphs.  `thickness`
+does not synthetically embolden an outline face: outline weight comes from the
+selected bold face (or its native fallback).  This differs from the KiCad
+stroke font, for which the stored size and pen width directly describe the
+stroke construction.
+
+#### Outline-text vertical placement
+
+For ordinary board and footprint text with an outline face, KiCad positions
+the glyph origin as a **baseline**. It does not centre the face's `hhea`
+ascender/descender interval, cap height, or actual rendered-ink box. Work in
+the text's unrotated local frame, with positive Y down. Let `A` be the stored
+`at` anchor, `H` the requested height, `L` the `line_spacing` (default `1`),
+and `N` the number of lines. In internal units, let
+
+```
+P = truncate(1.68 * H * L)       # baseline-to-baseline pitch
+T = truncate(1.17 * H) + (N - 1) * P
+```
+
+The first baseline is:
+
+```
+top:       A + (0, H)
+centred:   A + (0, H - truncate(T / 2))
+bottom:    A + (0, H - T)
+```
+
+Baseline `i` is the first baseline plus `(0, i * P)`. KiCad then rotates these
+local positions around `A` by the text angle. Thus multiline centring is of
+the whole legacy placement block `T`, not of the union of the lines'
+face-specific glyph bounds. For one centred line the baseline is `0.415 H`
+below the anchor (subject to internal-unit truncation); `top` puts it `H`
+below and `bottom` puts it `0.17 H` above. The actual ink can extend very
+differently above and below that baseline according to the selected face and
+the characters. In particular, the `DS2 En` Lucida Grande cached polygons
+must not be expected to centre their visible bounds, or the face's hhea box,
+on the anchor.
+
+For a board text item with a `render_cache`, the cache holds the already
+scaled, positioned glyph polygons used to preserve the board's rendered
+appearance when the original face is unavailable or resolves differently.
+It is consequently not safe to infer the cache's size from the current
+face's cap-height metrics, nor to replace it solely because a locally installed
+font has different metrics.
+
+The markup forms and renderer metrics in [Text markup and
+overbars](KiCad%20File-Format%20Conventions.md#text-markup-and-overbars) apply
+to board `gr_text`, ordinary footprint `fp_text`, footprint `property` fields,
+`gr_text_box` and footprint text boxes, table-cell text, and the stored
+`gr_text` of every dimension.  Thus the member's visible string, including a
+dimension's regenerated or overridden displayed string, is markup-bearing;
+the markup is not restricted to the built-in stroke face.  A text-bearing
+member not listed here should remain literal unless its own format section
+explicitly opts it in.
+
 An `fp_text` record begins with role atom `reference`, `value`, or `user`, then its quoted text, followed by members including `at`, `layer`, `effects`, `uuid`, optional `hide`, `locked`, and `unlocked`. `unlocked` is an unfortunately named keep-upright control, not the inverse of object lock: for ordinary footprint `fp_text` and footprint `property` fields, an absent member means keep-upright is on, `(unlocked no)` also leaves it on, and `(unlocked yes)` turns it off. It does not apply to `fp_text_box` or table cells.
 
 For ordinary footprint `fp_text` and `property` fields, the coordinates in
@@ -457,7 +521,7 @@ visible as `${TOKEN}`.
 | `FOOTPRINT_NAME` | The item-name portion of the footprint identifier. |
 | `SHORT_NET_NAME(PAD-NUMBER)` | The named pad's short net name: the portion of its full net name after its final `/`, or the full name when it contains no `/`. |
 | `NET_NAME(PAD-NUMBER)` | The named pad's full net name. |
-| `NET_CLASS(PAD-NUMBER)` | The named pad's net-class name. |
+| `NET_CLASS(PAD-NUMBER)` | The named pad's effective net-class name: one class name, or contributing names joined by commas in priority order. |
 | `PIN_NAME(PAD-NUMBER)` | The named pad's pin-function string. |
 | `EXCLUDE_FROM_BOM` | `Excluded from BOM` when the footprint is excluded for the selected variant; otherwise an empty string. |
 | `EXCLUDE_FROM_POS_FILES` | `Excluded from position files` when selected; otherwise an empty string. |
@@ -465,7 +529,9 @@ visible as `${TOKEN}`.
 | `EXCLUDE_FROM_BOARD` | Always an empty string: a board footprint is never excluded from its own board. |
 | `DNP` | `DNP` when the footprint is not fitted for the selected variant; otherwise an empty string. |
 
-`PAD-NUMBER` is the exact stored pad-number string.  An absent pad or unknown
+`PAD-NUMBER` is the exact stored pad-number string.  `NET_CLASS` is only this
+parenthesized pad form in footprint context; bare `${NET_CLASS}` is not a
+footprint token.  An absent pad or unknown
 one of these function forms is unresolved, not an empty value.  A matched pad
 with no net expands both `NET_NAME` and `SHORT_NET_NAME` to an empty string. A
 matched pad with no pin-function also expands `PIN_NAME` to an empty string.

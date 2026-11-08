@@ -16,8 +16,11 @@
 #include <limits>
 #include <map>
 #include <optional>
+#include <ranges>
+#include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -122,9 +125,7 @@ namespace kicad {
                 case Check::SilkscreenOverlap:
                     return "Silkscreen clearance";
                 case Check::SilkscreenOverCopper:
-                    return "Silkscreen over copper";
-                case Check::SilkscreenMaskClearance:
-                    return "Silkscreen too near a mask opening";
+                    return "Silkscreen clipped by solder mask";
                 case Check::SilkscreenEdgeClearance:
                     return "Silkscreen too near the board edge";
                 case Check::TextHeight:
@@ -204,8 +205,7 @@ namespace kicad {
         }
 
         /// Whether violations of `check` are footprints at odds with the schematic, which the
-        /// report lists apart as footprint errors.  *The report this form is taken from has
-        /// none to show which.
+        /// report lists apart as footprint errors: the specification's schematic parity checks.
         bool footprintError(Check check) noexcept {
             switch (check) {
                 case Check::DuplicateFootprints:
@@ -214,7 +214,6 @@ namespace kicad {
                 case Check::NetConflict:
                 case Check::FootprintSymbolMismatch:
                 case Check::FootprintSymbolFieldMismatch:
-                case Check::FootprintFiltersMismatch:
                     return true;
                 default:
                     return false;
@@ -234,6 +233,74 @@ namespace kicad {
                 return Listing::Excluded;
             }
             return violation.severity == Severity::Error ? Listing::Error : violation.severity == Severity::Warning ? Listing::Warning : Listing::Ignored;
+        }
+
+        /// The order the report lists ignored checks in.  KiCad lists them in the order it
+        /// registers its checks, which the specification leaves unsaid and does not promise to
+        /// keep.  These six are in the order a report KiCad wrote lists them, in the places this
+        /// library's order has them; *every other check is where that order has it.
+        std::vector<Check> ignoredOrder() {
+            static constexpr std::array<Check, 6> listed = {Check::MissingCourtyard,         Check::TrackNotCenteredOnVia, Check::TuningProfileTrackGeometries,
+                                                            Check::FootprintFiltersMismatch, Check::FootprintTypeMismatch, Check::LibraryFootprintMismatch};
+            const std::span<const Check> every = drc::allChecks();
+            std::vector<Check> out(every.begin(), every.end());
+            auto next = listed.begin();
+            for (Check& check : out) {
+                if (std::ranges::find(listed, check) != listed.end()) {
+                    check = *next++;
+                }
+            }
+            return out;
+        }
+
+        /// Where violations of `check` go among others of their severity.  KiCad lists checks in
+        /// no particular order; to compare reports, these go in the order one of KiCad's showed,
+        /// *then the rest by identifier.  A via left dangling goes among the tracks left
+        /// dangling, which KiCad finds in the same walk over the tracks, routed arcs and vias,
+        /// listing them in the order it finds them.
+        std::pair<std::size_t, std::string_view> groupOf(Check check) noexcept {
+            static constexpr std::array<Check, 14> shown = {
+                Check::AnnularWidth,   Check::ItemsNotAllowed, Check::Clearance,        Check::ShortingItems,
+                Check::HoleClearance,  Check::CourtyardsOverlap, Check::TrackWidth,     Check::ViaDiameter,
+                Check::SolderMaskBridge, Check::DifferentialPairGapOutOfRange, Check::ViaDangling, Check::TextThickness,
+                Check::SilkscreenOverCopper, Check::UnconnectedItems};
+            const Check grouped = check == Check::TrackDangling ? Check::ViaDangling : check;
+            const auto at = static_cast<std::size_t>(std::ranges::find(shown, grouped) - shown.begin());
+            return {at, at < shown.size() ? std::string_view{} : drc::to_string(check)};
+        }
+
+        /// Whether `a` is listed before `b` in their section of the report.  As the specification
+        /// orders a report: missing connections after all else, and in each of those blocks
+        /// errors, then warnings, then the excluded, *those at ignore severity coming before the
+        /// excluded.
+        ///
+        /// Within those, KiCad lists violations in the order its checks find them, which new
+        /// results cannot wholly recover.  For now, to match its reports as closely as can be:
+        /// by check (groupOf), then by where their items are in the file, the order the specification
+        /// gives for dangling tracks and vias and that reports show for others too; *then by the
+        /// marker's items, its layer and its point, those with no marker after those with one, and
+        /// otherwise as the report has them.  A more sensible order is to replace this one.
+        bool listedBefore(const drc::Violation* a, const drc::Violation* b) {
+            const auto band = [](const drc::Violation* violation) { return std::pair{violation->check == Check::UnconnectedItems, listingOf(*violation)}; };
+            if (const auto order = band(a) <=> band(b); order != 0) {
+                return order < 0;
+            }
+            if (const auto order = groupOf(a->check) <=> groupOf(b->check); order != 0) {
+                return order < 0;
+            }
+            const auto inFile = [](const drc::Violation* violation) { return violation->items | std::views::transform(&drc::ViolationItem::reference); };
+            if (std::ranges::lexicographical_compare(inFile(a), inFile(b))) {
+                return true;
+            }
+            if (std::ranges::lexicographical_compare(inFile(b), inFile(a))) {
+                return false;
+            }
+            if (!a->marker || !b->marker) {
+                return a->marker.has_value() && !b->marker.has_value();
+            }
+            const drc::Marker& p = *a->marker;
+            const drc::Marker& q = *b->marker;
+            return std::tie(p.items, p.layer, p.xNanometres, p.yNanometres) < std::tie(q.items, q.layer, q.xNanometres, q.yNanometres);
         }
 
         /// `value` to four places, as the report gives lengths and positions, never `-0.0000`.
@@ -272,7 +339,6 @@ namespace kicad {
                 case Check::Clearance:
                 case Check::SilkscreenOverlap:
                 case Check::SilkscreenOverCopper:
-                case Check::SilkscreenMaskClearance:
                 case Check::SilkscreenEdgeClearance:
                     return "clearance";
                 case Check::HoleClearance:
@@ -393,7 +459,9 @@ namespace kicad {
         /// The rule a violation breaks, as its rule line gives it, or none where that is
         /// `Local override`, which it is for what no rule or setting decides.
         std::optional<std::string> ruleOf(const drc::Violation& violation, const Board& board) {
-            const drc::RequirementSource* source = violation.measurement ? &violation.measurement->source : violation.source ? &*violation.source : nullptr;
+            // The rule selected, where that is not what set the bound broken.
+            const drc::RequirementSource* source = violation.measurement ? (violation.measurement->rule ? &*violation.measurement->rule : &violation.measurement->source)
+                                                                         : violation.source ? &*violation.source : nullptr;
             if (!source) {
                 if (violation.check == Check::SolderMaskBridge) {
                     return "board setup solder mask min width";
@@ -414,6 +482,11 @@ namespace kicad {
                             return "board setup constraints hole";
                         case Check::SilkscreenOverlap:
                             return "board setup constraints silk";
+                        case Check::CourtyardsOverlap:
+                            return "board setup constraints courtyard";
+                        case Check::SilkscreenOverCopper:
+                            // The mask's zero floor, where no rule selects a clearance, is no setting.
+                            return std::nullopt;
                         case Check::TextThickness:
                             return "board setup constraints silk text thickness";
                         case Check::TextHeight:
@@ -537,6 +610,13 @@ namespace kicad {
             return "'" + std::string(text.substr(0, end)) + (end == std::string_view::npos ? "'" : "...'");
         }
 
+        /// What a field shows, as its name gives it: in parentheses, *to the end of its first
+        /// line, then `...` if that leaves some out.
+        std::string fieldShown(std::string_view text) {
+            const std::size_t end = text.find_first_of("\r\n");
+            return "(" + std::string(text.substr(0, end)) + (end == std::string_view::npos ? ")" : "...)");
+        }
+
         /// What a graphic's shape is called.  *But for a segment, which the report this form is
         /// taken from shows.
         std::string_view shapeName(const board::GraphicShape& shape) {
@@ -568,8 +648,8 @@ namespace kicad {
         /// of and where it is, as `Pad 2 [HV_{R}] of R42 on F.Cu` or `Track [GND] on F.Cu, length
         /// 1.1428 mm`.  *Those the report this form is taken from shows no example of are this
         /// library's: arcs, blind, buried and micro vias, graphics other than segments, text
-        /// other than the board's, text boxes, tables, dimensions, barcodes, images, targets,
-        /// rule areas and footprints.
+        /// other than the board's and Value fields, text boxes, tables, dimensions, barcodes,
+        /// images, targets and rule areas.
         std::string itemShown(const drc::ViolationItem& item, const Board& board) {
             const board::ItemReference& reference = item.reference;
             if (reference.item >= board.items().size()) {
@@ -589,7 +669,7 @@ namespace kicad {
                 if constexpr (std::is_same_v<T, board::SegmentItem>) {
                     return "Track" + net + on + ", length " + millimetres(std::hypot(value.end.x(), value.end.y()));
                 } else if constexpr (std::is_same_v<T, board::TrackArcItem>) {
-                    return "Arc track" + net + on + ", length " + millimetres(value.arc.length());
+                    return "Track (arc)" + net + on + ", length " + millimetres(value.arc.length());
                 } else if constexpr (std::is_same_v<T, board::ViaItem>) {
                     static constexpr std::array<std::string_view, 4> kinds = {"Via", "Blind via", "Buried via", "Microvia"};
                     const std::vector<std::string> stack = detail::copperStack(board);
@@ -623,7 +703,8 @@ namespace kicad {
                 } else if constexpr (std::is_same_v<T, board::FootprintText>) {
                     return "Footprint text " + textShown(item.text) + of + on;
                 } else if constexpr (std::is_same_v<T, board::FootprintProperty>) {
-                    return value.name + " field " + textShown(item.text) + of + on;
+                    // As `Value field of TP10 (DS1 HV IRQ)`, with no layer.
+                    return value.name + " field" + of + " " + fieldShown(item.text);
                 } else if constexpr (std::is_same_v<T, board::TextBoxItem>) {
                     return (reference.child ? "Footprint text box " : "PCB text box ") + textShown(item.text) + of + on;
                 } else if constexpr (std::is_same_v<T, board::TableItem>) {
@@ -637,7 +718,7 @@ namespace kicad {
                 } else if constexpr (std::is_same_v<T, board::TargetItem>) {
                     return "Target" + on;
                 } else if constexpr (std::is_same_v<T, board::FootprintInstanceItem>) {
-                    return "Footprint " + detail::footprintReference(board, reference.item) + on;
+                    return "Footprint " + detail::footprintReference(board, reference.item);
                 } else if constexpr (std::is_same_v<T, board::GeneratedItem>) {
                     return value.type == "via_stack" ? "Via stack" : "Generated item";
                 } else if constexpr (std::is_same_v<T, board::ReferencePointItem>) {
@@ -675,7 +756,21 @@ namespace kicad {
             out += '\n';
             // A keepout is what the item is not allowed in, which the title has already said.
             const bool keepout = keepoutOf(violation, board).has_value();
-            for (const auto& item : violation.items) {
+            // *Where it names some of its items, those alone: the closest approach of a clearance
+            // along runs of track, of every track along them.
+            std::vector<const drc::ViolationItem*> shown;
+            for (std::size_t i : violation.principal) {
+                if (i < violation.items.size()) {
+                    shown.push_back(&violation.items[i]);
+                }
+            }
+            if (violation.principal.empty()) {
+                for (const auto& item : violation.items) {
+                    shown.push_back(&item);
+                }
+            }
+            for (const drc::ViolationItem* named : shown) {
+                const drc::ViolationItem& item = *named;
                 if (keepout && ruleAreaItem(item, board)) {
                     continue;
                 }
@@ -694,10 +789,8 @@ namespace kicad {
                 (footprintError(violation.check) ? footprints : listed).push_back(&violation);
             }
         }
-        // Errors before warnings, as the report this form is taken from lists them, missing
-        // connections after all else; and each kind in the report's order.
-        std::ranges::stable_sort(listed, {}, [](const Violation* violation) { return std::pair{violation->check == Check::UnconnectedItems, listingOf(*violation)}; });
-        std::ranges::stable_sort(footprints, {}, [](const Violation* violation) { return listingOf(*violation); });
+        std::ranges::stable_sort(listed, listedBefore);
+        std::ranges::stable_sort(footprints, listedBefore);
 
         std::string out = "** Drc report for " + options.boardName + " **\n";
         out += "** Created on " + options.created + " **\n";
@@ -712,7 +805,7 @@ namespace kicad {
             write(out, *violation, board);
         }
         out += "\n** Ignored checks **\n";
-        for (const Check check : allChecks()) {
+        for (const Check check : ignoredOrder()) {
             if (const auto found = options.checks.find(check); found != options.checks.end() && found->second == Severity::Ignore) {
                 out += "    - " + std::string(titleOf(check)) + '\n';
             }

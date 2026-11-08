@@ -1,8 +1,12 @@
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <limits>
 #include <numbers>
 #include <optional>
+#include <span>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -1456,4 +1460,163 @@ TEST_CASE("geometry: square joins cut corners square to their bisector") {
     const double squared = 4 + 4 * 2 * d + 4 * d * d * 2 * (std::numbers::sqrt2 - 1);
     CHECK(std::abs(square.expanded(d, BRep2d::Join::square).signedArea() - squared) < 1e-9);
     CHECK((square.expanded(d, BRep2d::Join::round) == square.expanded(d)));
+}
+
+TEST_CASE("geometry: uniting copper whose curves meet all but tangentially closes every loop") {
+    using Edge = BRep2d::Edge;
+    // A track's round end and a routed arc's, halves of one circle, inside a fill whose corners
+    // round off against them: where they meet the pieces are split some tens of nanometres apart,
+    // further than the 5 nm the board's copper is joined at, and the runs were left open.
+    const std::vector<BRep2d> shapes{
+        BRep2d{{{{
+                Edge{kicad::geo::Line2d{{97.160429359801597, 54.215856716038886}, {96.228068359801597, 53.28349671603889}}},
+                Edge{Arc2d{{96.298778999999996, 53.212786000000001}, 0.10000000000000001, Angled::radians(2.3561939539190875), Angled::radians(3.1415926535897931)}},
+                Edge{kicad::geo::Line2d{{96.369489640198395, 53.142075283961113}, {97.301850640198396, 54.074435283961108}}},
+                Edge{Arc2d{{97.231139999999996, 54.145145999999997}, 0.10000000000000001, Angled::radians(-0.78539869967070564), Angled::radians(3.1415926535897931)}}}}}},
+        BRep2d{{{{
+                Edge{Arc2d{{96.890043597056163, 54.48624133354928}, 0.58238240294430832, Angled::radians(-0.78539659581095189), Angled::radians(0.78539797739268113)}},
+                Edge{Arc2d{{97.372426000000004, 54.486241999999997}, 0.10000000000000001, Angled::radians(1.3815817292428532e-06), Angled::radians(3.1415926535897931)}},
+                Edge{Arc2d{{96.890043597056163, 54.48624133354928}, 0.38238240294430825, Angled::radians(1.3815817292428532e-06), Angled::radians(-0.78539797739268113)}},
+                Edge{Arc2d{{97.231139999999996, 54.145145999999997}, 0.10000000000000001, Angled::radians(2.356196057778841), Angled::radians(3.1415926535897931)}}}}}},
+        BRep2d{{{{
+                Edge{kicad::geo::Line2d{{97.150963000000019, 54.204909999999991}, {97.067772456991818, 54.123063598343272}}},
+                Edge{Arc2d{{97.075977953627614, 54.114723345052155}, 0.011699999999999999, Angled::radians(2.3480501826544264), Angled::radians(1.5789406343328438)}},
+                Edge{kicad::geo::Line2d{{97.067704804287729, 54.10645019571227}, {97.19251189158966, 53.981643108410346}}},
+                Edge{Arc2d{{97.200785040929546, 53.989916257750231}, 0.011699999999999999, Angled::radians(-2.3561944901923164), Angled::radians(1.5707913795081609)}},
+                Edge{kicad::geo::Line2d{{97.209058149339683, 53.98164306748081}, {97.301551255964569, 54.07413525893039}}},
+                Edge{Arc2d{{97.293278147554432, 54.082408449199811}, 0.011699999999999999, Angled::radians(-0.78540311068415569), Angled::radians(0.072429854507828823)}},
+                Edge{kicad::geo::Line2d{{97.302128266913115, 54.074755646619259}, {97.31131699999996, 54.085381999999967}}},
+                Edge{kicad::geo::Line2d{{97.31131699999996, 54.085381999999967}, {97.59386308073627, 54.28034274946156}}},
+                Edge{Arc2d{{97.58721826367227, 54.289972723822174}, 0.011699999999999999, Angled::radians(-0.96680386868711354), Angled::radians(1.5056190489857688)}},
+                Edge{kicad::geo::Line2d{{97.597260575352763, 54.29597622081242}, {97.489542129708866, 54.47616157055964}}},
+                Edge{Arc2d{{97.479499818028373, 54.470158073569394}, 0.011699999999999999, Angled::radians(0.53881518029865527), Angled::radians(1.4259150724366347)}},
+                Edge{kicad::geo::Line2d{{97.475009077373102, 54.480961926973023}, {97.122496582998266, 54.334436226295701}}},
+                Edge{Arc2d{{97.126987323653537, 54.323632372892071}, 0.011699999999999999, Angled::radians(1.9647302527352901), Angled::radians(1.4728797782612491)}},
+                Edge{kicad::geo::Line2d{{97.115796205149508, 54.320219329290119}, {97.150963000000019, 54.204909999999991}}}}}}}};
+    const BRep2d merged = BRep2d::united(std::span<const BRep2d>(shapes), 5e-6);
+    REQUIRE(!merged.loops.empty());
+    for (const auto& loop : merged.loops) {
+        CHECK(loop.closed(1e-5));
+    }
+}
+
+namespace {
+
+    // A case saved from the board or the tests: a header "R operands operation tolerance"
+    // (operation 0 unites, 1 intersects, 2 subtracts), then each operand after "S", each of
+    // its loops after "O", and each edge as "L x0 y0 x1 y1", "A cx cy radius start sweep" or
+    // "B" and a Bézier's four points.  Lines starting "#" say what the case is.
+    struct ArrangementCase {
+        std::size_t operands = 0;
+        int operation = 0;
+        double tolerance = 0;
+        std::vector<BRep2d> shapes;
+    };
+
+    ArrangementCase readArrangement(const std::filesystem::path& path) {
+        using Edge = BRep2d::Edge;
+        ArrangementCase out;
+        std::ifstream in(path);
+        std::string line;
+        while (std::getline(in, line)) {
+            std::istringstream fields(line);
+            std::string kind;
+            fields >> kind;
+            if (kind == "R") {
+                fields >> out.operands >> out.operation >> out.tolerance;
+            } else if (kind == "S") {
+                out.shapes.emplace_back();
+            } else if (kind == "O") {
+                out.shapes.back().loops.emplace_back();
+            } else if (kind == "L") {
+                double x0, y0, x1, y1;
+                fields >> x0 >> y0 >> x1 >> y1;
+                out.shapes.back().loops.back().edges.push_back(Edge{kicad::geo::Line2d{{x0, y0}, {x1, y1}}});
+            } else if (kind == "A") {
+                double cx, cy, radius, start, sweep;
+                fields >> cx >> cy >> radius >> start >> sweep;
+                out.shapes.back().loops.back().edges.push_back(Edge{Arc2d{{cx, cy}, radius, Angled::radians(start), Angled::radians(sweep)}});
+            } else if (kind == "B") {
+                double v[8];
+                for (double& value : v) {
+                    fields >> value;
+                }
+                out.shapes.back().loops.back().edges.push_back(Edge{Bezier2d{{v[0], v[1]}, {v[2], v[3]}, {v[4], v[5]}, {v[6], v[7]}}});
+            }
+        }
+        return out;
+    }
+
+} // namespace
+
+TEST_CASE("geometry: combining shapes that meet at tangents, shallow crossings and tiny pieces") {
+    // Each case once left a combination whose loops didn't close, or whose pieces were kept
+    // on the wrong side.  The result must close every loop and agree with the operands about
+    // every point clear of their edges.
+    const std::filesystem::path directory = std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "Arrangements";
+    std::vector<std::filesystem::path> paths;
+    for (const auto& entry : std::filesystem::directory_iterator(directory)) {
+        paths.push_back(entry.path());
+    }
+    std::ranges::sort(paths);
+    REQUIRE(paths.size() >= 9);
+    for (const auto& path : paths) {
+        const std::string name = path.filename().string();
+        const auto expect = [&](bool holds, const std::string& what, int line) {
+            if (!holds) {
+                test::fail(__FILE__, line, name + ": " + what);
+            }
+        };
+        const ArrangementCase given = readArrangement(path);
+        REQUIRE(given.shapes.size() == given.operands);
+        BRep2d result;
+        if (given.operands == 1) {
+            result = given.shapes[0].simplified(given.tolerance);
+        } else if (given.operation == 0) {
+            result = given.shapes[0].united(given.shapes[1], given.tolerance);
+        } else if (given.operation == 1) {
+            result = given.shapes[0].intersected(given.shapes[1], given.tolerance);
+        } else {
+            result = given.shapes[0].subtracted(given.shapes[1], given.tolerance);
+        }
+        expect(!result.loops.empty(), "the result is empty", __LINE__);
+        std::size_t open = 0;
+        for (const auto& loop : result.loops) {
+            open += loop.closed(4 * given.tolerance) ? 0 : 1;
+        }
+        expect(open == 0, std::to_string(open) + " loops are open", __LINE__);
+        // The operands' box, and points on a grid over it clear of every operand's edges.
+        Box2d box = given.shapes[0].boundingBox();
+        for (const auto& shape : given.shapes) {
+            const Box2d more = shape.boundingBox();
+            box = Box2d{Vector2d{std::min(box.start.x(), more.start.x()), std::min(box.start.y(), more.start.y())},
+                        Vector2d{std::max(box.end.x(), more.end.x()), std::max(box.end.y(), more.end.y())}};
+        }
+        const double size = std::max(box.end.x() - box.start.x(), box.end.y() - box.start.y());
+        const double clear = std::max(size / 1000, 1000 * given.tolerance);
+        constexpr int steps = 60;
+        std::size_t judged = 0;
+        std::size_t wrong = 0;
+        for (int i = 0; i <= steps; ++i) {
+            for (int j = 0; j <= steps; ++j) {
+                const Vector2d point{box.start.x() + (box.end.x() - box.start.x()) * i / steps, box.start.y() + (box.end.y() - box.start.y()) * j / steps};
+                bool nearEdge = result.distanceTo(point) < clear;
+                for (const auto& shape : given.shapes) {
+                    nearEdge = nearEdge || shape.distanceTo(point) < clear;
+                }
+                if (nearEdge) {
+                    continue;
+                }
+                const bool a = given.shapes[0].windingAt(point) != 0;
+                const bool b = given.operands > 1 && given.shapes[1].windingAt(point) != 0;
+                const bool expected = given.operands == 1 ? a : given.operation == 0 ? a || b : given.operation == 1 ? a && b : a && !b;
+                ++judged;
+                if ((result.windingAt(point) != 0) != expected) {
+                    ++wrong;
+                }
+            }
+        }
+        expect(judged > 100, "only " + std::to_string(judged) + " points are clear of the edges", __LINE__);
+        expect(wrong == 0, std::to_string(wrong) + " of " + std::to_string(judged) + " points are on the wrong side", __LINE__);
+    }
 }

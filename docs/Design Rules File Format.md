@@ -271,7 +271,7 @@ not a load error.
 | `getField(name)` | The selected-variant value of named footprint field for a footprint; otherwise the empty value. |
 | `customProperty(name)` / `hasCustomProperty(name)` | Respectively the custom-property value and whether the item or its parent footprint has that property. |
 | `hasComponentClass(pattern)` | Whether the item/parent footprint's effective component class matches `pattern`. |
-| `hasNetclass(pattern)` / `hasExactNetclass(name)` | Whether the connected item's net class matches by wildcard / exact name. |
+| `hasNetclass(pattern)` / `hasExactNetclass(name)` | Whether `pattern` wildcard-matches any constituent of the connected item's effective class / whether `name` exactly equals the complete comma-separated effective-class name. See [effective composite classes](Project%20File%20Format.md#effective-composite-classes). |
 | `inDiffPair(pattern)` / `isCoupledDiffPair()` | Whether a connected item belongs to a recognized differential pair with matching base name / whether the tested pair is the two coupled nets. |
 | `inNetChain(pattern)`, `hasNetChain()`, `inNetChainClass(pattern)` | Whether its connected net has a matching chain, any chain, or a chain in a matching class. |
 | `fromTo(from, to)` | Whether a connected item belongs to the cached path between two `REFERENCE-PAD` endpoints. |

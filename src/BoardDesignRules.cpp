@@ -751,6 +751,20 @@ namespace kicad {
             return {Kind::BuiltIn, {}};
         }
 
+        void selectNetClassRule(const DrcInputs& inputs, drc::Violation& violation, const std::string& net, std::string_view setting) {
+            if (!violation.measurement || net.empty()) {
+                return;
+            }
+            const drc::RequirementSource::Kind kind = violation.measurement->source.kind;
+            if (kind != drc::RequirementSource::Kind::Project && kind != drc::RequirementSource::Kind::BuiltIn) {
+                return;
+            }
+            const EffectiveNetClass effective = effectiveNetClass(inputs.rules.fallbacks.netSettings, NetName{net});
+            if (const auto from = effective.from.find(setting); from != effective.from.end()) {
+                violation.measurement->rule = drc::RequirementSource{drc::RequirementSource::Kind::NetClass, from->second};
+            }
+        }
+
     }  // namespace detail
 
     namespace {
@@ -1030,7 +1044,7 @@ namespace kicad {
         for (const auto& [check, severity] : inputs.rules.checks) {
             if (check != Check::Clearance && check != Check::ShortingItems && check != Check::TracksCrossing && !HoleChecks::covers(check) && !EdgeChecks::covers(check) &&
                 !PhysicalChecks::covers(check) && !ItemChecks::covers(check) && !ConnectivityChecks::covers(check) && !CourtyardChecks::covers(check) &&
-                !SilkscreenChecks::covers(check) && !StandaloneChecks::covers(check) && !MaskChecks::covers(check) && !LengthChecks::covers(check)) {
+                !SilkscreenChecks::covers(check) && !StandaloneChecks::covers(check) && !MaskChecks::covers(check) && !LengthChecks::covers(check) && !SliverChecks::covers(check)) {
                 report.skipped.insert({check, LengthChecks::unavailability(check).value_or(drc::Unavailability::NotImplemented)});
             }
         }
@@ -1060,8 +1074,9 @@ namespace kicad {
         const StandaloneChecks standalone(inputs, stack);
         const MaskChecks mask(inputs, stack);
         const LengthChecks lengths(inputs, stack);
+        const SliverChecks slivers(inputs, stack);
         std::size_t total = holes.total() + edges.total() + physical.total() + single.total() + connectivity.total() + courtyards.total() + silkscreen.total() +
-                            standalone.total() + mask.total() + lengths.total();
+                            standalone.total() + mask.total() + lengths.total() + slivers.total();
         for (const auto& layer : layers) {
             total += layer.pairs.size();
         }
@@ -1077,7 +1092,7 @@ namespace kicad {
         for (std::size_t l = 0; l < layers.size(); ++l) {
             const auto& [layer, pairs] = layers[l];
             std::vector<std::size_t> items = holes.itemsOn(l);
-            for (const std::vector<std::size_t>& others : {edges.itemsOn(l), physical.itemsOn(l), single.itemsOn(l), connectivity.itemsOn(l), lengths.itemsOn(l)}) {
+            for (const std::vector<std::size_t>& others : {edges.itemsOn(l), physical.itemsOn(l), single.itemsOn(l), connectivity.itemsOn(l), lengths.itemsOn(l), slivers.itemsOn(l)}) {
                 items.insert(items.end(), others.begin(), others.end());
             }
             items.reserve(items.size() + pairs.size() * 2);
@@ -1096,9 +1111,19 @@ namespace kicad {
             const LayerCopper copper = copperOn(inputs, layer, items, report.warnings);
             const CopperCheck check(inputs, layer, copper);
             const auto compare = [&](std::size_t k, std::vector<drc::Violation>& found) { check.compare(pairs[k], found); };
-            if (!inBatches(inputs, report, pairs.size(), compare, advanced) || !holes.compareOn(l, copper, report, advanced) ||
+            // What comparing copper finds is gathered for the layer, so that clearances along runs
+            // of track can be joined into one for each stretch.
+            drc::Report copperFound;
+            const bool compared = inBatches(inputs, copperFound, pairs.size(), compare, advanced);
+            if (compared) {
+                std::vector<drc::Violation> found = std::move(copperFound.violations).extract();
+                joinClearanceStretches(inputs, layer, copper, found);
+                report.violations.insert(std::make_move_iterator(found.begin()), std::make_move_iterator(found.end()));
+            }
+            if (!compared || !holes.compareOn(l, copper, report, advanced) ||
                 !edges.compareOn(l, copper, report, advanced) || !physical.compareOn(l, copper, report, advanced) || !single.compareOn(l, copper, report, advanced) ||
-                !connectivity.compareOn(l, copper, report, advanced) || !lengths.compareOn(l, copper, report, advanced)) {
+                !connectivity.compareOn(l, copper, report, advanced) || !lengths.compareOn(l, copper, report, advanced) ||
+                !slivers.compareOn(l, copper, report, advanced)) {
                 return std::unexpected(stoppedError());
             }
         }
@@ -1107,6 +1132,7 @@ namespace kicad {
             !standalone.checkRest(report, advanced) || !mask.checkRest(report, advanced) || !lengths.checkRest(report, advanced)) {
             return std::unexpected(stoppedError());
         }
+        withoutRepeats(report);
         return report;
     }
 
@@ -1114,7 +1140,8 @@ namespace kicad {
                                                                             const ShownText& shown, const board::SpatialIndex& index,
                                                                             const BoardClearances& clearances, const FilledZones& filled) {
         const Environment& environment = snapshot.inputs->environment;
-        const drc::RuleSet rules = snapshot.board->designRules(environment, snapshot.inputs->rules.get());
+        drc::RuleSet rules = snapshot.board->designRules(environment, snapshot.inputs->rules.get());
+        rules.kicadQuirks = snapshot.inputs->kicadQuirks;
         return checkBoard(
             {*snapshot.board, environment, rules, clearances.resolver, shown, index, filled.fills, drc::MeasuredFills::Authoritative, job.stop, nullptr});
     }

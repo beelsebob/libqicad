@@ -613,12 +613,45 @@ operation returns strings in request order and does not modify the document.
 
 ## Text markup and overbars
 
-The modern KiCad overbar markup is `~{TEXT}`: the characters between the
-opening `~{` and its matching `}` are rendered with an overbar. This is text
-markup, not a universal escape sequence. Apply it only to a member that the
-containing format declares to be markup-bearing text. Do not automatically
-apply it to net names, property names, arbitrary property values, paths,
-identifiers, or opaque extension data.
+The modern text-markup forms are `~{TEXT}` (overbar), `^{TEXT}`
+(superscript), and `_{TEXT}` (subscript).  They are interpreted after ordinary
+text-variable resolution, and only in a member that the containing format
+declares to be markup-bearing text.  Do not automatically apply them to net
+names, property names, arbitrary property values, paths, identifiers, or
+opaque extension data.
+
+Markup groups may nest, including groups of different kinds.  A nested
+subscript or superscript remains at the font's one reduced-script size; the
+sizes do not compound.  If both script styles are inherited, the subscript
+placement takes precedence.  Each nested overbar produces its own bar.  A
+literal `^`, `_`, or `~` that is not immediately followed by `{` is ordinary
+text.  An incomplete opening sequence is ordinary text as well.  Outside a
+completed markup group, braces are ordinary text; inside one, its first `}`
+ends that group.  There is no separate backslash escape for a complete markup
+opening sequence.
+
+The renderer uses the following metrics, where `H` and `W` are the text
+height and width in its local frame and positive Y is down:
+
+| Face | Script glyph scale | Superscript baseline shift | Subscript baseline shift |
+| --- | --- | ---: | ---: |
+| KiCad stroke font | `0.8` in both axes | `−0.28 H` | `+0.12 H` |
+| Outline face | `0.64` in both axes | `−0.4032 H` | `+0.224 H` |
+
+Script runs are shaped at their reduced size, so their horizontal advances
+shrink by the same factor.  An outline face's ordinary em is `1.4 H`; its
+script shifts above are therefore `−0.288 em` and `+0.16 em`, respectively.
+
+An overbar is one separate stroked glyph, even when the enclosed characters
+use an outline face.  In the unrotated local frame its centreline runs from
+`0.1 W` after the marked run's start to `0.1 W` before its end, at `1.23 H`
+above the baseline.  It has round end caps, so its visible ends extend by half
+its stroke width beyond those centreline endpoints.  It uses the text item's
+effective stroke width (including an explicit text thickness where present),
+rather than a thickness inherent in the outline face.  The bar geometry is
+based on the enclosing text size, not on a reduced script run.  A thickness
+check that erodes outline glyphs does not test this separate stroke glyph; it
+is governed by the ordinary text stroke-width handling instead.
 
 Historical single-tilde overbar notation and its conversion are not global.
 They apply only to the format versions and text-bearing members identified in

@@ -1,4 +1,5 @@
 #include <cmath>
+#include <cstdint>
 #include <filesystem>
 #include <string>
 
@@ -331,10 +332,15 @@ TEST_CASE("Text items measure their text") {
     label.text.text = "AB";
     label.setPosition(RigidTransform{{10.0, 20.0}});
     label.text.font.face = "KiCad RW Test";
-    label.text.font.height = 2.0;
+    label.text.font.height = 2.0 / 1.4;  // an em of 2 mm, as the test face is reckoned
     const auto box = label.boundingBox(kicad::Environment{{fonts}, false});
     REQUIRE_OK(box);
-    CHECK(near(*box, 8.7, 19.0, 11.3, 21.0));
+    // Centred, the baseline is the size less half of 1.17 times it (in whole nanometres) below the
+    // position, and the box runs from the ascender (1.6) over it to the descender (0.4) under it.
+    const auto size = static_cast<std::int64_t>(std::llround(2.0 / 1.4 * 1e6));
+    const double centred = static_cast<double>(size - static_cast<std::int64_t>(1.17 * static_cast<double>(size)) / 2) / 1e6;
+    const double top = 20.0 + centred - 1.6;
+    CHECK(near(*box, 8.7, top, 11.3, top + 2.0));
 
     // Worksheet text takes the setup size and left justification.
     kicad::worksheet::TextItem title;
@@ -342,10 +348,11 @@ TEST_CASE("Text items measure their text") {
     title.text.font.face = "KiCad RW Test";
     title.anchor = kicad::worksheet::Anchor::LeftTop;
     kicad::worksheet::Setup setup;
-    setup.textSize = {2.0, 2.0};
+    setup.textSize = {2.0 / 1.4, 2.0 / 1.4};
     const auto titleBox = title.boundingBox(setup, {297.0, 210.0}, {fonts}, false);
     REQUIRE_OK(titleBox);
-    CHECK(near(*titleBox, 10.0, 9.0, 12.6, 11.0));
+    const double titleTop = 10.0 + centred - 1.6;
+    CHECK(near(*titleBox, 10.0, titleTop, 12.6, titleTop + 2.0));
 }
 
 TEST_CASE("Text items outline their text") {
@@ -353,7 +360,7 @@ TEST_CASE("Text items outline their text") {
     kicad::Text text;
     text.text = "A";
     text.font.face = "KiCad RW Test";
-    text.font.height = 2.0;
+    text.font.height = 2.0 / 1.4;  // an em of 2 mm, as the test face is reckoned
     text.justification = kicad::Justification{kicad::HorizontalJustification::Left, kicad::VerticalJustification::Top};
 
     kicad::board::TextItem label;
@@ -362,8 +369,9 @@ TEST_CASE("Text items outline their text") {
     const auto labelOutline = label.polygons(kicad::Environment{{fonts}, false});
     REQUIRE_OK(labelOutline);
     REQUIRE(labelOutline->size() == 1u);
-    // A's box runs 0.1 to 1.1 across and is 1.4 high on a baseline 1.6 below the top.
-    CHECK(near((*labelOutline)[0].boundingBox(), 10.1, 20.2, 11.1, 21.6));
+    // A's box runs 0.1 to 1.1 across and is 1.4 high on a baseline the size below the position.
+    const double baseline = 20.0 + static_cast<double>(std::llround(2.0 / 1.4 * 1e6)) / 1e6;
+    CHECK(near((*labelOutline)[0].boundingBox(), 10.1, baseline - 1.4, 11.1, baseline));
 
     // A schematic box sets the text inside its margins, turned with it.
     kicad::schematic::TextBoxItem schematicBox;
@@ -389,8 +397,11 @@ TEST_CASE("Text items outline their text") {
     const auto boardOutline = boardBox.polygons(kicad::Environment{{fonts}, false});
     REQUIRE_OK(boardOutline);
     REQUIRE(boardOutline->size() == 1u);
-    // The descender (0.4) sits above the bottom; A ends 0.1 short of its 1.2 advance.
-    CHECK(near((*boardOutline)[0].boundingBox(), 8.9, 3.2, 9.9, 4.6));
+    // Justified bottom, the baseline is 0.17 times the size (in whole nanometres) above the
+    // bottom; A ends 0.1 short of its 1.2 advance.
+    const auto boxSize = static_cast<std::int64_t>(std::llround(2.0 / 1.4 * 1e6));
+    const double boxBaseline = 5.0 + static_cast<double>(boxSize - static_cast<std::int64_t>(1.17 * static_cast<double>(boxSize))) / 1e6;
+    CHECK(near((*boardOutline)[0].boundingBox(), 8.9, boxBaseline - 1.4, 9.9, boxBaseline));
 
     // Worksheet text outlines each drawn copy.
     kicad::worksheet::TextItem title;
@@ -400,7 +411,7 @@ TEST_CASE("Text items outline their text") {
     title.repeat = 2;
     title.incrementX = 5.0;
     kicad::worksheet::Setup setup;
-    setup.textSize = {2.0, 2.0};
+    setup.textSize = {2.0 / 1.4, 2.0 / 1.4};
     const auto titleOutline = title.polygons(setup, {297.0, 210.0}, {fonts}, false);
     REQUIRE_OK(titleOutline);
     CHECK(titleOutline->size() == 2u);

@@ -39,6 +39,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -80,6 +81,7 @@ namespace kicad {
         struct Progress;
         struct Report;
         struct RuleSet;
+        enum class KiCadQuirk;
 
         /// See DesignRules.hpp.
         using ProgressCallback = std::function<void(const Progress&)>;
@@ -770,8 +772,9 @@ namespace kicad {
         /// Until set, a default environment with no project and no custom rules.
         /// A file edited later must be set again, or results stay as they are.
         /// Setting what is already set changes nothing, unless the environment
-        /// has `textResolvers`, which cannot be compared.
-        void setStandardInputs(const Environment& environment, const CustomRules* rules = nullptr);
+        /// has `textResolvers`, which cannot be compared.  *`kicadQuirks` are the
+        /// defects of KiCad's the DesignRules job reproduces (drc::RuleSet::kicadQuirks).
+        void setStandardInputs(const Environment& environment, const CustomRules* rules = nullptr, const std::set<drc::KiCadQuirk>& kicadQuirks = {});
 
         /// Asks for job `kind`'s result, and through it its dependencies',
         /// starting what can start (see commitJobs()).
@@ -1012,7 +1015,9 @@ namespace kicad {
         //  * A keepout reports each item it meets once for each layer, at the least grid point of
         //    where they overlap or the point they touch, its marker the item alone.  It reports no
         //    hole of its own, as its list has none, and a footprint once, on the first of the layers
-        //    it lists that it meets it on.
+        //    it lists that it meets it on.  A track or routed arc meets it by touching its outline;
+        //    anything else (pads, vias, fills, teardrops, footprints) must meet the outline drawn in
+        //    by the DRC epsilon, so what only shares its edge is not in it.
         //    Violation::items also names the keepout, for a person to read.
         //  * `connection_width` looks at a net's joined copper exactly as the BRep holds it.  This
         //    departs from the specification on purpose, which has it make polygons first, as curves
@@ -1058,7 +1063,17 @@ namespace kicad {
         //    all on no layer.
         //  * `track_dangling`: a track or routed arc whose end's disc of its width touches nothing that
         //    connects to it, one violation for the track at its first free end, start before end,
-        //    marked there as drc::TrackEnd, the location on its layer.
+        //    marked there as drc::TrackEnd, the location on its layer.  One item touching both ends'
+        //    discs joins one end alone: of another track or routed arc, the end nearer either of its
+        //    ends; of a graphic, the end nearer its stored position; the track's end where they are as
+        //    near, on the nanometre grid.  A fill, pad or via touching both joins both, however far
+        //    the track's round ends reach beyond it.  So a short track lying wholly along another
+        //    dangles.
+        //  * For `track_dangling` and `via_dangling`, a short connects too: copper of another named
+        //    net that touches, where either item could take another net (a track, routed arc, board
+        //    graphic or via not free).  A track's end is joined by anything named it touches; a via
+        //    not free by anything named, and a free via by tracks, routed arcs, graphics and vias not
+        //    free.  `unconnected_items` still joins only copper of one net.
         //  * `isolated_copper`: on each layer, a part of a fill that reaches no track, routed arc, via,
         //    pad or graphic of its net there, alone or through the fills of its net it meets, a pour
         //    none of whose parts reach anything included; but a teardrop is part of what it joins, and
@@ -1077,6 +1092,21 @@ namespace kicad {
         //    project's `rules.min_resolved_spokes`, else 2; a rule selected gives the severity.  Fewer
         //    is a violation of the zone and the pad, at the pad (ours, never at an ignored spoke, which
         //    the specification allows), on the layer.
+        //  * `copper_sliver`: all the copper on each copper layer made one shape, whatever its nets
+        //    (pads and vias whole across their holes, fills as stored, rule areas none), joined at
+        //    5 nm as fills are, so that copper drawn against copper merges with it, and each
+        //    closed outline of copper scanned for sharp points, with the application's tolerances of
+        //    0.08 mm, 20 degrees and pieces under 0.0008 mm passed over.  Departing from the
+        //    specification on purpose, which tests the vertices of polygons flattened to 0.02 mm, as
+        //    curves are kept exact throughout this library: where two pieces of an outline meet, its
+        //    arms are the outline either side out to 0.08 / (2 sin 10 degrees), about 0.23 mm, along
+        //    it, and it is a sliver (ours) if both sides run so far, the copper lies between them, and
+        //    the lines from the point to their ends are under 20 degrees apart: a spike at least that
+        //    long still narrower than 0.08 mm there, as a straight-sided one is for the specification
+        //    at its least.  So a curve meeting a line at a cusp is no sliver unless the copper between
+        //    them stays that narrow that far.  Of points nearer each other than that on one outline,
+        //    the first is the sliver.  A violation names no item and is at the point, its marker
+        //    carrying the layer.
         //
         // The specification's "Outline, edge, courtyard, silk, and mask" says what the checks of
         // courtyards and the silkscreen do.  These are the choices it leaves, marked *.
@@ -1115,13 +1145,14 @@ namespace kicad {
         //    layer.  Two graphic shapes of
         //    one parent, one footprint or both the board's, are never compared, on one layer or two, but
         //    for `silk_edge_clearance`; a barcode is compared with anything.
-        //  * `silk_overlap` compares silk with silk, but not a cell with its own table.
-        //  * `silk_over_copper` compares silk with what is drawn on its side's copper, adhesive, paste,
-        //    courtyard and fabrication layers and on Edge.Cuts and Margin: all of it, under the mask or not,
-        //    a zone by its stored fill, a pad on paste or adhesive as its land there; under a rule, so that
-        //    silk crossing the board's edge can be that and `silk_edge_clearance` both.
-        //  * `silk_mask_clearance` compares silk with the openings in its side's mask, as the solder
-        //    mask's check makes them (below).
+        //  * `silk_overlap` compares silk with silk, but not a cell with its own table; and, under a rule,
+        //    with what is drawn on its side's copper, adhesive, paste, courtyard and fabrication layers and
+        //    on Edge.Cuts and Margin: all of it, under the mask or not, a zone by its stored fill, a pad on
+        //    paste or adhesive as its land there, so that silk crossing the board's edge can be that and
+        //    `silk_edge_clearance` both.
+        //  * `silk_over_copper` ("Silkscreen clipped by solder mask") compares silk with the openings in
+        //    its side's mask, as the solder mask's check makes them (below), at no less than nothing.
+        //    With no rule selecting a clearance, its rule line is `Local override`.
         //  * `silk_edge_clearance`: silk against the board's Edge.Cuts shapes, by their centre lines or,
         //    filled and closed, what they fill.  Touching or crossing one reports even with nothing
         //    required.  One violation for a silk item, *of the shape it comes nearest: that shape, then the
@@ -1137,7 +1168,7 @@ namespace kicad {
         //  * Departing from the specification on purpose: it flattens the mask at `rules.max_error`,
         //    but this library keeps curves exact, so openings are exact BReps, an item's copper offset by
         //    its margin keeping its arcs, and what is measured between them is exact.
-        //  * The openings in a side's mask, which `silk_mask_clearance` compares with too: a pad's land
+        //  * The openings in a side's mask, which `silk_over_copper` compares with too: a pad's land
         //    offset by its margin; a track, routed arc or graphic on outer copper whose `layers` name the
         //    side's mask, its copper offset by its margin; a graphic, text or a zone's stored fill on the
         //    mask as it is drawn there, an unfilled shape its stroke alone; and a via not tented, by its

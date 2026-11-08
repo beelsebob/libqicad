@@ -464,7 +464,9 @@ TEST_CASE("track dangling: lands, tracks and fills of its net connect an end") {
     CHECK(!std::get<drc::TrackEnd>(intoPad.items[0].part).end);
     const std::string start = padAt(0, 0, "GND", otherUuid, "U2");
     CHECK(checked(parsed(segment(0, 0, 10, 0) + start + padAt(10, 0, "GND", highUuid)), Check::TrackDangling).violations.empty());
-    CHECK(checked(parsed(segment(0, 0, 10, 0) + start + padAt(10, 0, "VCC", highUuid)), Check::TrackDangling).violations.size() == 1);
+    // A land of another named net shorts it, and joins the end as far as dangling goes.
+    CHECK(checked(parsed(segment(0, 0, 10, 0) + start + padAt(10, 0, "VCC", highUuid)), Check::TrackDangling).violations.empty());
+    CHECK(checked(parsed(segment(0, 0, 10, 0) + start + padAt(10, 0, "", highUuid)), Check::TrackDangling).violations.size() == 1);
     // Two tracks meeting end to end, and one ending part way along another, which mends
     // neither of the other's ends.
     CHECK(checked(parsed(segment(0, 0, 10, 0) + segment(10, 0, 20, 0, "GND", highUuid)), Check::TrackDangling).violations.size() == 2);
@@ -478,7 +480,7 @@ TEST_CASE("track dangling: lands, tracks and fills of its net connect an end") {
     // A via, and a fill of its net.
     CHECK(checked(parsed(segment(0, 0, 10, 0) + start + via(10, 0, "GND", highUuid)), Check::TrackDangling).violations.empty());
     CHECK(checked(parsed(segment(0, 0, 10, 0) + start + zone({{8, -2, 20, 2}})), Check::TrackDangling).violations.empty());
-    CHECK(checked(parsed(segment(0, 0, 10, 0) + start + zone({{8, -2, 20, 2}}, "VCC")), Check::TrackDangling).violations.size() == 1);
+    CHECK(checked(parsed(segment(0, 0, 10, 0) + start + zone({{8, -2, 20, 2}}, "VCC")), Check::TrackDangling).violations.empty());
 }
 
 TEST_CASE("track dangling: what touches an end connects it") {
@@ -489,6 +491,34 @@ TEST_CASE("track dangling: what touches an end connects it") {
     // And a fill's edge.
     CHECK(checked(parsed(segment(0, 0, 10, 0) + start + zone({{10.1, -2, 20, 2}})), Check::TrackDangling).violations.empty());
     CHECK(checked(parsed(segment(0, 0, 10, 0) + start + zone({{10.11, -2, 20, 2}})), Check::TrackDangling).violations.size() == 1);
+}
+
+TEST_CASE("track dangling: one item touching both ends of a short track joins one of them") {
+    // A long track joined at both ends by pads, and a short one lying along its middle.
+    const std::string held = segment(0, 0, 10, 0, "GND", highUuid) + padAt(0, 0, "GND", otherUuid, "U2") + padAt(10, 0, "GND", highestUuid, "U3");
+    const auto stub = [&](double from, double to) {
+        const drc::Violation violation = only(checked(parsed(held + segment(from, 0, to, 0)), Check::TrackDangling));
+        CHECK(violation.items[0].uuid.str() == lowUuid);
+        return violation;
+    };
+    // The long track joins the end nearer one of its ends, leaving the other free.
+    const auto towardEnd = stub(5.0, 5.05);
+    CHECK(!std::get<drc::TrackEnd>(towardEnd.items[0].part).end);
+    CHECK(near(towardEnd.locations[0].point.x(), 5.0));
+    const auto towardStart = stub(5.05, 5.0);
+    CHECK(std::get<drc::TrackEnd>(towardStart.items[0].part).end);
+    CHECK(near(towardStart.locations[0].point.x(), 5.0));
+    // As near, it joins the short track's end.
+    const auto even = stub(4.99, 5.01);
+    CHECK(!std::get<drc::TrackEnd>(even.items[0].part).end);
+    // A fill joins both ends, and so does a pad or via, though the track's round ends reach
+    // beyond it.
+    CHECK(checked(parsed(segment(0, 0, 0.05, 0) + zone({{-1, -1, 1, 1}})), Check::TrackDangling).violations.empty());
+    CHECK(checked(parsed(segment(-0.1, 0, 0.1, 0) + padAt(0, 0, "GND", highUuid)), Check::TrackDangling).violations.empty());
+    CHECK(checked(parsed(segment(-0.45, 0, 0.45, 0) + padAt(0, 0, "GND", highUuid)), Check::TrackDangling).violations.empty());
+    CHECK(checked(parsed(segment(-0.25, 0, 0.25, 0) + via(0, 0, "GND", highUuid)), Check::TrackDangling).violations.empty());
+    // Two items, one at each end, join both.
+    CHECK(checked(parsed(segment(0, 0, 10, 0) + padAt(0, 0, "GND", highUuid, "U2") + padAt(10, 0, "GND", highestUuid, "U3")), Check::TrackDangling).violations.empty());
 }
 
 TEST_CASE("track dangling: netless copper connects netless tracks, but a netless fill does not") {
@@ -792,4 +822,37 @@ TEST_CASE("connectivity checks: are named in a report, and give what they found"
     std::ranges::sort(ends);
     CHECK((ends == std::vector<std::string>{"end", "start"}));
     CHECK(json["violations"][0]["items"][0]["name"].get<std::string>().find(" of track") != std::string::npos);
+}
+
+// --- copper slivers -------------------------------------------------------------------
+
+namespace {
+
+    /// A filled copper polygon on F.Cu through `points`, of `net`.
+    std::string copperPolygon(const std::string& points, const std::string& net, const std::string& uuid) {
+        return "(gr_poly (pts " + points + ") (stroke (width 0) (type solid)) (fill yes) (layer \"F.Cu\") (net \"" + net + "\") (uuid \"" + uuid + "\"))\n";
+    }
+
+}  // namespace
+
+TEST_CASE("copper sliver: a long, sharp point of copper, whatever its net") {
+    // A spike 5 mm long and 0.6 wide at its foot, about 7 degrees at its point.
+    const std::string spike = copperPolygon("(xy 0 0) (xy 5 0.3) (xy 0 0.6)", "GND", lowUuid);
+    const auto found = only(checked(parsed(spike), Check::CopperSliver));
+    CHECK(found.items.empty());
+    CHECK(near(found.locations[0].point.x(), 5.0));
+    CHECK(near(found.locations[0].point.y(), 0.3));
+    CHECK(found.locations[0].layer == "F.Cu");
+    REQUIRE(found.marker.has_value());
+    CHECK(found.marker->type == drc::MarkerType::CopperSliver);
+    CHECK(found.marker->layer == std::optional<std::string>(*drc::markerLayer("F.Cu")));
+    // Wider than the tolerance's 20 degrees, no sliver.
+    CHECK(checked(parsed(copperPolygon("(xy 0 0) (xy 2 0.6) (xy 0 1.2)", "GND", lowUuid)), Check::CopperSliver).violations.empty());
+    // Too short to reach out its arms, though as sharp: no sliver.
+    CHECK(checked(parsed(copperPolygon("(xy 0 0) (xy 0.1 0.006) (xy 0 0.012)", "GND", lowUuid)), Check::CopperSliver).violations.empty());
+    // A sharp notch between copper is no point of copper.
+    CHECK(checked(parsed(copperPolygon("(xy 0 0) (xy 10 0) (xy 10 2) (xy 5 0.3) (xy 0 2)", "GND", lowUuid)), Check::CopperSliver).violations.empty());
+    // Copper of two nets is one shape: a point made of both is a sliver.
+    const std::string halves = copperPolygon("(xy 0 0) (xy 5 0.3) (xy 0 0.3)", "GND", lowUuid) + copperPolygon("(xy 0 0.3) (xy 5 0.3) (xy 0 0.6)", "VCC", highUuid);
+    CHECK(checked(parsed(halves), Check::CopperSliver).violations.size() == 1);
 }

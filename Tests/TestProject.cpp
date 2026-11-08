@@ -6,6 +6,7 @@
 #include <string>
 #include <variant>
 
+#include "Detail/DesignRules.hpp"
 #include "KiCad/Common.hpp"
 #include "KiCad/Environment.hpp"
 #include "KiCad/Indirect.hpp"
@@ -352,6 +353,35 @@ TEST_CASE("project: environment names the project and its file") {
     CHECK(copy == *project);
 }
 
+TEST_CASE("project: a net-class pattern's braces, and the name it is matched against") {
+    const auto matches = [](const std::string& pattern, const std::string& net) {
+        return std::regex_match(net, kicad::project::NetClassPattern::compile(pattern));
+    };
+    // Braces that are not a numeric repetition count are literal, as the stored name has them,
+    // `{slash}` and all.
+    CHECK(matches(".*/USB/.*_{Rx}.*", "/MCU/USB/Upstream{slash}Hub_SS_{Rx}-"));
+    CHECK(!matches(".*/USB/.*/.*Rx.*", "/MCU/USB/Upstream{slash}Hub_SS_{Rx}-"));
+    CHECK(matches(".*[{]slash[}].*", "/MCU/USB/Upstream{slash}Hub_SS_{Rx}-"));
+    CHECK(matches("~{RESET}", "~{RESET}"));
+    CHECK(matches("A{x", "A{x"));
+    CHECK(matches("A}", "A}"));
+    // Numeric counts repeat, in each of their forms.
+    CHECK(matches("D[0-9]{2}", "D12"));
+    CHECK(!matches("D[0-9]{2}", "D123"));
+    CHECK(matches("D[0-9]{1,}", "D123"));
+    CHECK(matches("D[0-9]{1,2}", "D1"));
+    CHECK(!matches("D[0-9]{1,2}", "D123"));
+    // Within a set, braces are as they are; and an escaped one is literal.
+    CHECK(matches("N[{}]", "N{"));
+    CHECK(matches("N\\{2\\}", "N{2}"));
+    // The whole name, either way.
+    CHECK(!matches("USB", "/USB/D+"));
+    CHECK(matches("*USB*", "/USB/D+"));
+    // A regular expression that is not one leaves the wildcard: `(` unclosed, `.` literal.
+    CHECK(matches("V(.*", "V(.x"));
+    CHECK(!matches("V(.*", "V(xx"));
+}
+
 TEST_CASE("project: net colours and net-class patterns") {
     const std::string text = R"json({"net_settings": {"net_colors": {"GND": "rgba(12, 34, 56, 0.500)"},
                                  "netclass_patterns": [{"pattern": "+*V", "netclass": "Power"}, {"pattern": "D[0-9]+", "netclass": "Data"}]}})json";
@@ -370,6 +400,46 @@ TEST_CASE("project: net colours and net-class patterns") {
     CHECK((*json)["net_settings"]["netclass_patterns"][0]["pattern"] == "+*V");
 
     CHECK(!kicad::Project::parse(R"({"net_settings": {"net_colors": {"GND": "red"}}})").has_value());
+}
+
+TEST_CASE("project: a net in several classes is in their composite") {
+    auto project = kicad::Project::parse(R"json({"net_settings": {
+        "classes": [{"name": "Default", "priority": 2147483647, "clearance": 0.2, "track_width": 0.25, "pcb_color": "rgb(1, 1, 1)"},
+                    {"name": "HighSpeed", "priority": 1, "clearance": 0.1, "pcb_color": "rgb(2, 2, 2)"},
+                    {"name": "Power", "priority": 2, "clearance": 0.3, "track_width": 0.5, "pcb_color": "rgb(3, 3, 3)"},
+                    {"name": "Quiet"},
+                    {"name": "Bare", "priority": 5, "clearance": 0.15, "track_width": 0.15}],
+        "net_colors": {"HSPWR_OWN": "rgb(9, 9, 9)"},
+        "netclass_assignments": {"GHOSTLY": ["Ghost"]},
+        "netclass_patterns": [{"pattern": "*HS*", "netclass": "HighSpeed"}, {"pattern": "*PWR*", "netclass": "Power"},
+                              {"pattern": "Q*", "netclass": "Quiet"}, {"pattern": "BARE", "netclass": "Bare"}]}})json");
+    REQUIRE_OK(project);
+    const auto nameOf = [&](const char* net) { return project->netclass(kicad::NetName{net}).name; };
+    // Its classes in priority order, joined; one class is just its name.
+    CHECK_EQ(nameOf("HSPWR"), std::string{"HighSpeed,Power"});
+    CHECK_EQ(nameOf("BARE"), std::string{"Bare"});
+    // Default only where it fills in a required setting none of them has: here the track width.
+    CHECK_EQ(nameOf("HS1"), std::string{"HighSpeed,Default"});
+    // A class with no priority has -1, before all others.
+    CHECK_EQ(nameOf("QHS"), std::string{"Quiet,HighSpeed,Default"});
+    // One named but not configured is a class all the same, just before Default.
+    CHECK_EQ(nameOf("GHOSTLY"), std::string{"Ghost,Default"});
+    // No class at all is Default.
+    CHECK_EQ(nameOf("OTHER"), std::string{"Default"});
+
+    // Each setting from the first of its classes to have it.
+    const auto effective = kicad::detail::effectiveNetClass(*project->netSettings(), kicad::NetName{"HSPWR"});
+    CHECK(effective.settings.clearance == 0.1);
+    CHECK(effective.settings.trackWidth == 0.5);
+    CHECK_EQ(effective.from.at("clearance"), std::string{"HighSpeed"});
+    CHECK_EQ(effective.from.at("track_width"), std::string{"Power"});
+    CHECK_EQ(kicad::detail::effectiveNetClass(*project->netSettings(), kicad::NetName{"HS1"}).from.at("track_width"), std::string{"Default"});
+
+    // Its own colour, else the first of its classes', Default's only where it is one of them.
+    CHECK(project->netColour(kicad::NetName{"HSPWR_OWN"}) == kicad::Color4f(9, 9, 9, 1));
+    CHECK(project->netColour(kicad::NetName{"HSPWR"}) == kicad::Color4f(2, 2, 2, 1));
+    CHECK(project->netColour(kicad::NetName{"GHOSTLY"}) == kicad::Color4f(1, 1, 1, 1));
+    CHECK(!project->netColour(kicad::NetName{"BARE"}));
 }
 
 TEST_CASE("project: the colour of a net") {

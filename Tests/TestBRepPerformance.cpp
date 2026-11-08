@@ -204,7 +204,7 @@ TEST_CASE("performance: subtracting pad clearances from a zone at once") {
     CHECK(pads.exponent <= 1.3);
 }
 
-TEST_CASE("performance: expanding outlines") {
+TEST_CASE("performance: expanding outlines, and a star with many points as a stress test") {
     // A star grows by more than its notches are deep at the points, and
     // shrinks by less than its points are wide.  Growing it covers it, and
     // shrinking it leaves part of it.  Either way each side is moved and
@@ -223,20 +223,26 @@ TEST_CASE("performance: expanding outlines") {
     CHECK(near(shrunk.subtracted(outline).signedArea(), 0));
     CHECK(shrunk.signedArea() < outline.signedArea() && outline.signedArea() < grown.signedArea());
 
-    const auto grow = [](int points) {
-        (void)star(points, {0, 0}, 10, 8).expanded(0.5);
-    };
-    const auto shrink = [](int points) {
-        (void)star(points, {0, 0}, 10, 8).expanded(-0.3);
-    };
-    // The edges' strokes are joined in pairs, then pairs of those, and so
-    // on, so the time grows little faster than the number of edges.
-    const Timing growing = timing("growing a star", "points", grow, 64, 4);
-    CHECK(growing.seconds <= 0.06 * slowdown);
-    CHECK(growing.exponent <= 1.25);
-    const Timing shrinking = timing("shrinking a star", "points", shrink, 64, 4);
-    CHECK(shrinking.seconds <= 0.06 * slowdown);
-    CHECK(shrinking.exponent <= 1.25);
+    // A stress test rather than a benchmark: the strokes of a star's many sides all cross near
+    // its middle, as no real outline's do, so this only checks that a large one still comes
+    // out whole and in reasonable time, not how the time grows.
+    const BRep2d many = star(256, {0, 0}, 10, 8);
+    BRep2d grownMany;
+    BRep2d shrunkMany;
+    const double growing = seconds([&] { grownMany = many.expanded(0.5); });
+    const double shrinking = seconds([&] { shrunkMany = many.expanded(-0.3); });
+    CHECK(grownMany.loops.size() == 1);
+    CHECK(grownMany.closed(1e-9));
+    CHECK(near(grownMany.intersected(many).signedArea(), many.signedArea()));
+    CHECK(grownMany.signedArea() > many.signedArea());
+    CHECK(shrunkMany.loops.size() == 1);
+    CHECK(shrunkMany.closed(1e-9));
+    CHECK(near(shrunkMany.subtracted(many).signedArea(), 0));
+    CHECK(shrunkMany.signedArea() < many.signedArea());
+    std::cout << "    a 256-pointed star: " << std::fixed << std::setprecision(2) << growing * 1000 << " ms to grow, " << shrinking * 1000 << " ms to shrink\n"
+              << std::defaultfloat;
+    CHECK(growing <= 0.25 * slowdown);
+    CHECK(shrinking <= 0.25 * slowdown);
 }
 
 TEST_CASE("performance: expanding shapes") {

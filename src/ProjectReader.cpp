@@ -757,6 +757,71 @@ namespace kicad {
     project::NetClassPattern::NetClassPattern(std::string text, std::string netclass, Json extra)
         : patternText(std::move(text)), pattern(compile(patternText)), netclass(std::move(netclass)), extra(std::move(extra)) {}
 
+    namespace {
+
+        /// The length of a numeric repetition count at the start of `text`, `{m}`, `{m,}` or
+        /// `{m,n}`, or 0 if it does not start with one.
+        std::size_t countAt(std::string_view text) {
+            std::size_t at = 1;
+            const auto digits = [&] {
+                const std::size_t from = at;
+                while (at < text.size() && text[at] >= '0' && text[at] <= '9') {
+                    ++at;
+                }
+                return at > from;
+            };
+            if (!digits()) {
+                return 0;
+            }
+            if (at < text.size() && text[at] == ',') {
+                ++at;
+                (void)digits();
+            }
+            return at < text.size() && text[at] == '}' ? at + 1 : 0;
+        }
+
+        /// `text`, a regular expression in KiCad's advanced dialect, as one in the dialect
+        /// std::regex takes: braces that do not form a numeric repetition count are literal
+        /// there, and escaped here.  *Its other differences from ECMAScript are not taken in.
+        std::string withLiteralBraces(std::string_view text) {
+            std::string out;
+            bool inBrackets = false;
+            for (std::size_t i = 0; i < text.size(); ++i) {
+                const char c = text[i];
+                if (c == '\\' && i + 1 < text.size()) {
+                    out += c;
+                    out += text[++i];
+                } else if (inBrackets) {
+                    out += c;
+                    inBrackets = c != ']';
+                } else if (c == '[') {
+                    out += c;
+                    inBrackets = true;
+                    // A `]` straight after the opening, or after a `^` there, is one of the set.
+                    if (i + 1 < text.size() && text[i + 1] == '^') {
+                        out += text[++i];
+                    }
+                    if (i + 1 < text.size() && text[i + 1] == ']') {
+                        out += text[++i];
+                    }
+                } else if (c == '{') {
+                    if (const std::size_t count = countAt(text.substr(i)); count > 0) {
+                        out += text.substr(i, count);
+                        i += count - 1;
+                    } else {
+                        out += "\\{";
+                    }
+                } else if (c == '}') {
+                    out += "\\}";
+                } else {
+                    out += c;
+                }
+            }
+            return out;
+        }
+
+    }  // namespace
+
     std::regex project::NetClassPattern::compile(const std::string& text) {
         std::string wildcard;
         for (const char c : text) {
@@ -771,8 +836,10 @@ namespace kicad {
                 wildcard += c;
             }
         }
+        // Either form, each matched against the whole name; a regular expression that is not
+        // one leaves the wildcard alone.
         try {
-            return std::regex("(?:" + wildcard + ")|(?:" + text + ")");
+            return std::regex("(?:" + wildcard + ")|(?:" + withLiteralBraces(text) + ")");
         } catch (const std::regex_error&) {
             return std::regex(wildcard);
         }

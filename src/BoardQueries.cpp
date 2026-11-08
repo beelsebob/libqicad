@@ -1,5 +1,9 @@
 // Finding items on a board.
 #include <algorithm>
+#include <cstdint>
+#include <limits>
+#include <optional>
+#include <utility>
 #include <memory>
 #include <regex>
 #include <set>
@@ -80,28 +84,13 @@ namespace kicad {
                 item);
         }
 
-        /// Whether the net is in one of the named classes under the project's net settings.
+        /// Whether one of the classes of the net's effective class under the project's net
+        /// settings is among `classes`.
         bool inNetClass(const std::string& net, const std::set<std::string>& classes, const project::NetSettings* settings) {
-            bool hasClass = false;
-            if (settings) {
-                if (auto found = settings->netclassAssignments.find(net); found != settings->netclassAssignments.end()) {
-                    for (const auto& name : found->second) {
-                        hasClass = true;
-                        if (classes.contains(name)) {
-                            return true;
-                        }
-                    }
-                }
-                for (const auto& entry : settings->netclassPatterns) {
-                    if (std::regex_match(net, entry.pattern)) {
-                        hasClass = true;
-                        if (classes.contains(entry.netclass)) {
-                            return true;
-                        }
-                    }
-                }
+            if (!settings) {
+                return classes.contains("Default");
             }
-            return !hasClass && classes.contains("Default");
+            return std::ranges::any_of(detail::effectiveNetClass(*settings, NetName{net}).classes, [&](const std::string& name) { return classes.contains(name); });
         }
 
         /// The names of the copper layers, in stack order.
@@ -209,16 +198,112 @@ namespace kicad {
 
     namespace detail {
 
-        NetClass netClassOf(const project::NetSettings& settings, const NetName& net) {
-            if (auto found = settings.netclassAssignments.find(net.name); found != settings.netclassAssignments.end() && !found->second.empty()) {
-                return {found->second.front()};
+        namespace {
+
+            /// A class's priority: its own, -1 for one with none, and for one named but not
+            /// configured one less than the greatest, which a `Default` made afresh has.
+            std::int64_t priorityOf(const project::NetSettings& settings, const std::string& name) {
+                const auto found = std::ranges::find(settings.classes, name, &project::NetClass::name);
+                if (found != settings.classes.end()) {
+                    return found->priority.value_or(-1);
+                }
+                constexpr std::int64_t greatest = std::numeric_limits<std::int32_t>::max();
+                return name == "Default" ? greatest : greatest - 1;
+            }
+
+            /// A setting of a class, its key in the project file, and whether a class's
+            /// composite must have it, taking it from `Default` if none of its classes does.
+            template <class T>
+            struct Setting {
+                std::string_view key;
+                std::optional<T> project::NetClass::* member;
+                bool required;
+            };
+
+        }  // namespace
+
+        EffectiveNetClass effectiveNetClass(const project::NetSettings& settings, const NetName& net) {
+            // Every class its assignments and its patterns name, once each.
+            std::vector<std::string> named;
+            const auto add = [&](const std::string& name) {
+                if (std::ranges::find(named, name) == named.end()) {
+                    named.push_back(name);
+                }
+            };
+            if (const auto found = settings.netclassAssignments.find(net.name); found != settings.netclassAssignments.end()) {
+                for (const auto& name : found->second) {
+                    add(name);
+                }
             }
             for (const auto& entry : settings.netclassPatterns) {
                 if (std::regex_match(net.name, entry.pattern)) {
-                    return {entry.netclass};
+                    add(entry.netclass);
                 }
             }
-            return {"Default"};
+            if (named.empty()) {
+                named.push_back("Default");
+            }
+            std::ranges::sort(named, {}, [&](const std::string& name) { return std::pair{priorityOf(settings, name), name}; });
+
+            EffectiveNetClass out;
+            out.classes = named;
+            const auto classOf = [&](const std::string& name) -> const project::NetClass* {
+                const auto found = std::ranges::find(settings.classes, name, &project::NetClass::name);
+                return found == settings.classes.end() ? nullptr : &*found;
+            };
+            const project::NetClass* fallback = std::ranges::find(named, "Default") == named.end() ? classOf("Default") : nullptr;
+            bool filled = false;
+            const auto resolve = [&](const auto& setting) {
+                for (const std::string& name : named) {
+                    if (const project::NetClass* netClass = classOf(name); netClass && netClass->*setting.member) {
+                        out.settings.*setting.member = netClass->*setting.member;
+                        out.from.emplace(setting.key, name);
+                        return;
+                    }
+                }
+                if (setting.required && fallback && fallback->*setting.member) {
+                    out.settings.*setting.member = fallback->*setting.member;
+                    out.from.emplace(setting.key, "Default");
+                    filled = true;
+                }
+            };
+            using Length = Setting<double>;
+            for (const Length& setting : {Length{"clearance", &project::NetClass::clearance, true}, Length{"track_width", &project::NetClass::trackWidth, true},
+                                          Length{"via_diameter", &project::NetClass::viaDiameter, true}, Length{"via_drill", &project::NetClass::viaDrill, true},
+                                          Length{"microvia_diameter", &project::NetClass::microviaDiameter, true},
+                                          Length{"microvia_drill", &project::NetClass::microviaDrill, true},
+                                          Length{"diff_pair_width", &project::NetClass::differentialPairWidth, true},
+                                          Length{"diff_pair_gap", &project::NetClass::differentialPairGap, true},
+                                          Length{"diff_pair_via_gap", &project::NetClass::differentialPairViaGap, true},
+                                          Length{"wire_width", &project::NetClass::wireWidth, true}, Length{"bus_width", &project::NetClass::busWidth, true}}) {
+                resolve(setting);
+            }
+            resolve(Setting<std::string>{"tuning_profile", &project::NetClass::tuningProfile, true});
+            resolve(Setting<std::int64_t>{"line_style", &project::NetClass::lineStyle, false});
+            if (filled) {
+                out.classes.push_back("Default");
+            }
+            // Colours come only from its classes, `Default` among them only where it is one.
+            const auto colour = [&](const Setting<std::string>& setting) {
+                for (const std::string& name : out.classes) {
+                    if (const project::NetClass* netClass = classOf(name); netClass && netClass->*setting.member) {
+                        out.settings.*setting.member = netClass->*setting.member;
+                        out.from.emplace(setting.key, name);
+                        return;
+                    }
+                }
+            };
+            colour({"pcb_color", &project::NetClass::pcbColor, false});
+            colour({"schematic_color", &project::NetClass::schematicColor, false});
+            for (const std::string& name : out.classes) {
+                out.name += (out.name.empty() ? "" : ",") + name;
+            }
+            out.settings.name = out.name;
+            return out;
+        }
+
+        NetClass netClassOf(const project::NetSettings& settings, const NetName& net) {
+            return {effectiveNetClass(settings, net).name};
         }
 
     }  // namespace detail
@@ -233,10 +318,10 @@ namespace kicad {
                 return found->second;
             }
         }
-        const std::string className = netclass(net).name;
-        for (const auto& netClass : netClasses()) {
-            if (netClass.name == className && netClass.pcbColor) {
-                return detail::parseColour(*netClass.pcbColor);
+        // Else the first of its classes to have a colour.
+        if (const auto& settings = netSettings()) {
+            if (const auto colour = detail::effectiveNetClass(*settings, net).settings.pcbColor) {
+                return detail::parseColour(*colour);
             }
         }
         return std::nullopt;

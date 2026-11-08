@@ -253,6 +253,8 @@ namespace kicad {
             std::size_t footprint = none;  ///< Into ClearanceData::footprints.
             std::string net;
             std::string netClass;
+            /// The classes its net's effective class is made of, in priority order.
+            std::shared_ptr<const std::vector<std::string>> netClasses;
             LayerSet layers;
             geo::Box2d box;
             /// Its net's code for conditions: 0 for "", else its position in
@@ -384,6 +386,8 @@ namespace kicad {
             /// gave it, cached.
             struct NetClassInfo {
                 std::string name;
+                /// The classes it is made of, in priority order.
+                std::shared_ptr<const std::vector<std::string>> classes;
                 std::optional<double> clearance;
                 std::string clearanceFrom;
             };
@@ -396,18 +400,12 @@ namespace kicad {
                 }
                 // Netless copper's class is the empty name's, so a pattern
                 // matching it applies.
-                NetClassInfo info{netClassOf(fallbacks.netSettings, NetName{net}).name, std::nullopt, {}};
-                const auto& classes = fallbacks.netSettings.classes;
-                const auto clearanceOf = [&](std::string_view name) -> std::optional<double> {
-                    const auto it = std::ranges::find(classes, name, &project::NetClass::name);
-                    return it == classes.end() ? std::nullopt : it->clearance;
-                };
-                info.clearance = clearanceOf(info.name);
-                info.clearanceFrom = info.name;
-                if (!info.clearance) {
-                    info.clearance = clearanceOf("Default");
-                    info.clearanceFrom = "Default";
-                }
+                // Its clearance from the first of its classes to have one, else Default's, named
+                // for the class it came from.
+                detail::EffectiveNetClass effective = detail::effectiveNetClass(fallbacks.netSettings, NetName{net});
+                NetClassInfo info{effective.name, std::make_shared<const std::vector<std::string>>(std::move(effective.classes)), effective.settings.clearance, {}};
+                const auto from = effective.from.find("clearance");
+                info.clearanceFrom = from != effective.from.end() ? from->second : "Default";
                 return netClasses.emplace(net, std::move(info)).first->second;
             }
 
@@ -592,7 +590,7 @@ namespace kicad {
                 return Value::of(e.net);
             }
             if (name == "netclass") {
-                return Value::of(e.netClass);
+                return e.netClasses ? Value::of(e.netClass, *e.netClasses) : Value::of(e.netClass);
             }
             if (e.pad) {
                 if (name == "pad_number") {
@@ -649,8 +647,10 @@ namespace kicad {
             const auto isVia = [&](auto predicate) {
                 return Value::of(e.via != nullptr && predicate(e.via->type));
             };
+            // Each class it is made of, against a wildcard; the whole name, exactly.
             if (name == "hasnetclass") {
-                return Value::of(argument && wildcardMatch(*argument, e.netClass));
+                return Value::of(argument && (e.netClasses ? std::ranges::any_of(*e.netClasses, [&](const std::string& part) { return wildcardMatch(*argument, part); })
+                                                           : wildcardMatch(*argument, e.netClass)));
             }
             if (name == "hasexactnetclass") {
                 return Value::of(argument && *argument == e.netClass);
@@ -798,6 +798,7 @@ namespace kicad {
             }
             const auto& info = data.netClass(entry.net);
             entry.netClass = info.name;
+            entry.netClasses = info.classes;
             entry.netClassClearance = info.clearance;
             entry.netClassClearanceFrom = info.clearanceFrom;
             if (const auto code = data.netCodes.find(entry.net); code != data.netCodes.end()) {

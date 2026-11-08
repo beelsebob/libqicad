@@ -331,7 +331,7 @@ TEST_CASE("performance: courtyards and silkscreen grow in step with the board") 
                                  kicad::drc::Check::PthInsideCourtyard, kicad::drc::Check::NpthInsideCourtyard}) {
             set.checks.emplace(check, kicad::Severity::Error);
         }
-        REQUIRE(set.checks.size() == 9);
+        REQUIRE(set.checks.size() == 8);
 
         std::size_t compared = 0;
         const auto start = std::chrono::steady_clock::now();

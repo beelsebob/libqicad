@@ -76,13 +76,7 @@ namespace kicad {
         /// How far apart a loop's ends may be and still count as joined.
         constexpr double joinTolerance = 1e-9;
 
-        /// How close points of a zone's cached fill must be to count as the
-        /// same: five nanometres, a few times the file's grid.  Fills carry
-        /// jogs and crossings a nanometre or so across, finer than the grid
-        /// can mean, which a tolerance in proportion to the board's size
-        /// would keep apart and leave the loops round them open.  (Our own
-        /// choice; the format documents none.)
-        constexpr double fillTolerance = 5e-6;
+        using detail::fillTolerance;
 
         template <class T>
         concept HasNet = requires(const T& item) {

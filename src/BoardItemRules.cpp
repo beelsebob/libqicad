@@ -22,6 +22,7 @@
 #include "Detail/BoardJobs.hpp"
 #include "Detail/Copper.hpp"
 #include "Detail/DesignRules.hpp"
+#include "Detail/Shapes.hpp"
 #include "Detail/DimensionText.hpp"
 #include "KiCad/Board.hpp"
 #include "KiCad/Board/Items.hpp"
@@ -125,8 +126,9 @@ namespace kicad::detail {
             const board::ZoneKeepout* rules = nullptr;
             const StringList* layers = nullptr;
             LayerItem area;
-            /// That area drawn in by clearanceEpsilon, which a fill is compared with, so that one
-            /// cut back to its outline is not in it.
+            /// That area drawn in by clearanceEpsilon, which all but tracks and routed arcs are
+            /// compared with, so that what only meets its outline, such as a fill cut back to it
+            /// or a pad beside it, is not in it.
             LayerItem inner{};
         };
 
@@ -330,9 +332,9 @@ namespace kicad::detail {
             return out;
         }
 
-        /// Whether `glyphs`, as a face outlines them, have a stroke narrower than `minimum`: thinned
-        /// on every side by half of it and thickened again, they have other than as many outer loops
-        /// and holes as before, or have lost a material part of their area.
+        /// Whether a glyph, as a face outlines it, has a stroke narrower than `minimum`: thinned on
+        /// every side by half of it and thickened again, it has other than as many outer loops and
+        /// holes as before, or has lost a material part of its area.
         bool strokeTooThin(const BRep2d& glyphs, double minimum) {
             if (glyphs.loops.empty()) {
                 return false;
@@ -636,7 +638,10 @@ namespace kicad::detail {
         }
 
         /// Adds a violation of `check` by the item at `reference`, if what it measures breaks `limits`.
-        void testItem(Check check, const board::ItemReference& reference, double measured, const Limits& limits, std::vector<drc::Violation>& found, const std::optional<Point2d>& at = std::nullopt) const {
+        /// `setting`, where given, is the net-class setting whose implicit rule the check selects
+        /// where no custom rule is (see selectNetClassRule()).
+        void testItem(Check check, const board::ItemReference& reference, double measured, const Limits& limits, std::vector<drc::Violation>& found, const std::optional<Point2d>& at = std::nullopt,
+                      std::string_view setting = {}) const {
             bool maximum = false;
             const Requirement* broken = brokenBound(limits, measured, maximum);
             if (!broken) {
@@ -645,12 +650,16 @@ namespace kicad::detail {
             const Reporting reporting = reportingOf(inputs, check, broken->severity);
             drc::Violation violation = ofItem(check, reporting.severity, reference, drc::WholeItem{}, at);
             violation.measurement = drc::Measurement{measured, broken->value, maximum, drc::Unit::Millimetres, broken->source};
+            if (!setting.empty()) {
+                selectNetClassRule(inputs, violation, netOf(inputs.board, reference), setting);
+            }
             finish(inputs, std::move(violation), reporting.excluded, found);
         }
 
         void checkTrack(const Track& track, std::vector<drc::Violation>& found) const {
             if (runs(Check::TrackWidth) && track.width) {
-                testItem(Check::TrackWidth, track.reference, *track.width, limitsOf(inputs.clearances.ruleBounds(ConstraintType::TrackWidth, track.reference, *track.layer), "min_track_width"), found, track.marked);
+                testItem(Check::TrackWidth, track.reference, *track.width, limitsOf(inputs.clearances.ruleBounds(ConstraintType::TrackWidth, track.reference, *track.layer), "min_track_width"), found, track.marked,
+                         "track_width");
             }
             if (runs(Check::TrackSegmentLength)) {
                 testItem(Check::TrackSegmentLength, track.reference, track.length, limitsOf(inputs.clearances.ruleBounds(ConstraintType::TrackSegmentLength, track.reference, *track.layer), nullptr),
@@ -729,12 +738,14 @@ namespace kicad::detail {
             if (!limits.min || limits.min->value <= 0.0) {
                 return;
             }
-            const auto glyphs = text->brep(inputs.environment.fontPaths, inputs.environment.useSystemFonts);
+            // Glyph by glyph, each simplified alone: one that loses an outline or a hole fails, whatever
+            // the rest lose.  *Drawn exactly from the face, where KiCad tests its stored render cache.
+            const auto glyphs = detail::textGlyphs(*text, inputs.environment.fontPaths, inputs.environment.useSystemFonts);
             if (!glyphs) {
                 noteProblem({glyphs.error().code, "text in the face \"" + *text->font.face + "\" could not be drawn, so its thickness was not tested: " + glyphs.error().message});
                 return;
             }
-            if (strokeTooThin(*glyphs, limits.min->value)) {
+            if (std::ranges::any_of(*glyphs, [&](const BRep2d& glyph) { return strokeTooThin(glyph.simplified(), limits.min->value); })) {
                 const Reporting reporting = reportingOf(inputs, Check::TextThickness, limits.min->severity);
                 drc::Violation violation = ofItem(Check::TextThickness, reporting.severity, reference);
                 violation.source = limits.min->source;
@@ -799,12 +810,12 @@ namespace kicad::detail {
             }
         }
 
-        /// Adds a violation if `body`, the item at `reference`, meets `keepout`, touching its
-        /// outline being enough, or for a pour what is inside that outline, and says if it did.  Its
-        /// marker names the item alone, at the least grid point of where they overlap, or the point
-        /// where they touch.
-        bool compareWithKeepout(const Keepout& keepout, const board::ItemReference& reference, const LayerItem& body, ItemKind kind, const std::string& layer, std::vector<drc::Violation>& found, bool pour = false) const {
-            const LayerItem& area = pour ? keepout.inner : keepout.area;
+        /// Adds a violation if `body`, the item at `reference`, meets `keepout`, and says if it did:
+        /// a track or routed arc (`routed`) touching its outline being enough, and anything else
+        /// meeting it drawn in by clearanceEpsilon.  Its marker names the item alone, at the least
+        /// grid point of where they overlap, or the point where they touch.
+        bool compareWithKeepout(const Keepout& keepout, const board::ItemReference& reference, const LayerItem& body, ItemKind kind, const std::string& layer, std::vector<drc::Violation>& found, bool routed = false) const {
+            const LayerItem& area = routed ? keepout.area : keepout.inner;
             if (area.shape.loops.empty() || gapBetween(area.box, body.box) > meeting) {
                 return false;
             }
@@ -832,8 +843,12 @@ namespace kicad::detail {
         void lookInKeepout(const InKeepout& in, std::size_t layer, const LayerCopper& copper, std::vector<drc::Violation>& found) const {
             const Keepout& keepout = keepouts[in.keepout];
             const auto body = copper.find(in.reference);
+            // A teardrop is a track by kind, but a zone by shape, so is drawn in like a fill.
+            const bool routed = in.kind == ItemKind::Track && !in.pour && !in.reference.child &&
+                                (kicad::holdsAlternative<board::SegmentItem>(inputs.board.items()[in.reference.item]) ||
+                                 kicad::holdsAlternative<board::TrackArcItem>(inputs.board.items()[in.reference.item]));
             if (body != copper.end()) {
-                compareWithKeepout(keepout, in.reference, body->second, in.kind, stack[layer], found, in.pour);
+                compareWithKeepout(keepout, in.reference, body->second, in.kind, stack[layer], found, routed);
             } else if (const std::optional<LayerItem> drill = drillOn(inputs, stack, in.reference, stack[layer])) {
                 // With its land taken off, a hole is still there.
                 compareWithKeepout(keepout, in.reference, *drill, in.kind, stack[layer], found);
@@ -1149,7 +1164,7 @@ namespace kicad::detail {
                 const board::ItemReference reference{zone.itemIndex(), zone.childIndex()};
                 BRep2d area = placedShape(zoneOutline(*zone), zoneFrame(board, reference, *zone));
                 if (!area.loops.empty()) {
-                    BRep2d inner = zone->keepout->copperpour == board::KeepoutRule::Allowed ? BRep2d{} : area.expanded(-inputs.rules.clearanceEpsilon);
+                    BRep2d inner = area.expanded(-inputs.rules.clearanceEpsilon);
                     data.keepouts.push_back({reference, uuidOf(board, reference), &*zone->keepout, &zone->layers, holeItem(std::move(area)), holeItem(std::move(inner))});
                 }
             }
@@ -1202,20 +1217,33 @@ namespace kicad::detail {
                 for (const auto& entry : index.entries(layer)) {
                     if (const auto via = viaAt.find(entry.reference); via != viaAt.end()) {
                         // What can connect are tracks, routed arcs, lands and fills, of its net.
-                        // What touches it, its box widened lest rounding part what only meets.
+                        // What touches it, its box widened lest rounding part what only meets.  Of
+                        // another named net, what touches connects it too where either may take
+                        // another net: a track, routed arc, board graphic or a via not free; so a
+                        // via not free keeps everything named it touches, and a free one the
+                        // tracks, routed arcs, graphics and vias not free it does.
                         ViaOnLayer on{via->second, {}};
                         const Vector2d margin{meeting, meeting};
+                        const bool named = !index.netName(entry.net).empty();
+                        const bool free = kicad::get<board::ViaItem>(board.items()[entry.reference.item]).free.value_or(false);
                         for (const auto& other : index.overlapping(layer, geo::Box2d{entry.box.start - margin, entry.box.end + margin})) {
                             const CopperKind kind = kindOf(other);
                             // A copper graphic of its net connects as a track does.
                             const bool graphic = kind == CopperKind::Graphic && shapeIsGraphic(board, other.reference);
-                            if (other.net == entry.net && other.reference != entry.reference && (kind == CopperKind::Track || kind == CopperKind::Land || graphic)) {
+                            if (other.reference == entry.reference || !(kind == CopperKind::Track || kind == CopperKind::Land || graphic)) {
+                                continue;
+                            }
+                            const auto* otherVia = isVia(other.reference) ? &kicad::get<board::ViaItem>(board.items()[other.reference.item]) : nullptr;
+                            const bool mutableOther = kind == CopperKind::Track || graphic || (otherVia && !otherVia->free.value_or(false));
+                            const bool shorted = named && !index.netName(other.net).empty() && (!free || mutableOther);
+                            if (other.net == entry.net || shorted) {
                                 on.near.push_back(other.reference);
                             }
                         }
                         // A netless fill connects nothing, a netless via included.
                         for (const FilledZone& fill : fills) {
-                            if (!fill.net.empty() && fill.net == index.netName(entry.net) && gapBetween(fill.box, entry.box) <= meeting) {
+                            const bool shorted = named && !free;
+                            if (!fill.net.empty() && (fill.net == index.netName(entry.net) || shorted) && gapBetween(fill.box, entry.box) <= meeting) {
                                 on.near.push_back(fill.reference);
                             }
                         }

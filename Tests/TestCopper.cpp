@@ -818,8 +818,9 @@ TEST_CASE("copper: text is its glyphs, or its box less them when knocked out") {
     const BRep2d glyphs = copper(text, "F.Cu", fonts);
     REQUIRE(!glyphs.loops.empty());
     CHECK(glyphs.signedArea() > 0.0);
-    // A's box runs 0.1 to 1.1 across and is 1.4 high on a baseline 1.6 below the top.
-    CHECK(near(glyphs.boundingBox(), 10.1, 20.2, 11.1, 21.6));
+    // An outline face's em is 1.4 times the size, 2.8 mm: A's box runs 0.14 to 1.54 across and is 1.96 high
+    // on a baseline the size, 2, below the position.
+    CHECK(near(glyphs.boundingBox(), 10.14, 20.04, 11.54, 22.0));
 
     // Knocked out, the glyphs' box grows by the larger of half the pen (an
     // eighth of the width: 0.125) and a ninth of the height (0.222222, to
@@ -827,8 +828,8 @@ TEST_CASE("copper: text is its glyphs, or its box less them when knocked out") {
     const auto knockout = board("(gr_text \"A\" (at 10 20) (layer \"F.Cu\" knockout) " + effects + ")");
     const BRep2d knocked = copper(knockout, "F.Cu", fonts);
     const double margin = 0.222222;
-    CHECK(near(knocked.boundingBox(), 10.1 - margin, 20.2 - margin, 11.1 + margin, 21.6 + margin));
-    CHECK(near(knocked.signedArea(), (1.0 + 2 * margin) * (1.4 + 2 * margin) - glyphs.signedArea()));
+    CHECK(near(knocked.boundingBox(), 10.14 - margin, 20.04 - margin, 11.54 + margin, 22.0 + margin));
+    CHECK(near(knocked.signedArea(), (1.4 + 2 * margin) * (1.96 + 2 * margin) - glyphs.signedArea()));
 
     // The box is square to the text, turned with it.
     const auto turned = board("(gr_text \"A\" (at 10 20 90) (layer \"F.Cu\" knockout) " + effects + ")");
@@ -850,7 +851,7 @@ TEST_CASE("copper: text is its glyphs, or its box less them when knocked out") {
         "(footprint \"L:F\" (layer \"F.Cu\") (at 0 0)\n"
         "  (fp_text user \"A\" (at 10 20) (layer \"F.Cu\" knockout) " + effects + "))");
     const BRep2d fpKnocked = copper(knockedFootprint, "F.Cu", fonts);
-    CHECK(near(fpKnocked.boundingBox(), 10.1 - margin, 20.2 - margin, 11.1 + margin, 21.6 + margin));
+    CHECK(near(fpKnocked.boundingBox(), 10.14 - margin, 20.04 - margin, 11.54 + margin, 22.0 + margin));
     CHECK(near(fpKnocked.signedArea(), knocked.signedArea()));
     const auto written = knockedFootprint.serialize();
     REQUIRE_OK(written);
@@ -877,7 +878,7 @@ TEST_CASE("copper: footprint text keeps upright unless unlocked") {
     const auto upright = board("(gr_text \"A\" (at -10 -20) (layer \"F.Cu\") " + effects + ")");
     for (const std::string unlocked : {"", "(unlocked no) "}) {
         const auto kept = turned(unlocked);
-        CHECK(near(copper(kept, "F.Cu", fonts).boundingBox(), -9.9, -19.8, -8.9, -18.4));
+        CHECK(near(copper(kept, "F.Cu", fonts).boundingBox(), -9.86, -19.96, -8.46, -18.0));
         const auto box = bounds(kept);
         const auto plain = upright.items().front();
         const auto expected = kicad::get<kicad::board::TextItemPtr>(plain)->boundingBox(fonts);
@@ -890,7 +891,7 @@ TEST_CASE("copper: footprint text keeps upright unless unlocked") {
 
     // Unlocked, it is drawn upside down, turned with the footprint.
     const auto unlocked = turned("(unlocked yes) ");
-    CHECK(near(copper(unlocked, "F.Cu", fonts).boundingBox(), -11.1, -21.6, -10.1, -20.2));
+    CHECK(near(copper(unlocked, "F.Cu", fonts).boundingBox(), -11.54, -22.0, -10.14, -20.04));
     CHECK(hits(unlocked, -10.5, -21.5));
     CHECK(!hits(unlocked, -9.5, -18.5));
 
@@ -1305,22 +1306,22 @@ TEST_CASE("copper: table cells' text, knocked out alone") {
                knockout + " (layer \"F.Cu\") (effects (font (face \"KiCad RW Test\") (size 2 2))))))";
     };
     const BRep2d text = copper(board(body("")), "F.Cu", fonts);
-    // A is 1 across and 1.4 high in 2 mm text, centred in the cell.
-    CHECK(near(text.signedArea(), 1.4, 1e-9));
+    // A is 1.4 across and 1.96 high in 2 mm text, its em 2.8 mm, centred in the cell.
+    CHECK(near(text.signedArea(), 1.4 * 1.96, 1e-9));
     CHECK(near((text.boundingBox().min().x() + text.boundingBox().max().x()) / 2.0, 5.0, 1e-9));
     const BRep2d knocked = copper(board(body("(knockout yes)")), "F.Cu", fonts);
-    // The text's box (1.2 by 2) less its glyph, not the whole cell.
-    CHECK(near(knocked.signedArea(), 1.2 * 2.0 - 1.4, 1e-9));
+    // The text's box (1.68 by 2.8) less its glyph, not the whole cell.
+    CHECK(near(knocked.signedArea(), 1.68 * 2.8 - 1.4 * 1.96, 1e-9));
 
-    // Words wrap to the cell's width less the pen: "AB AB AB" is 2.6 a word
-    // and 5.7 for two, so three lines in a 5 mm cell, and one in a 30 mm one.
+    // Words wrap to the cell's width less the pen: "AB AB AB" is 3.64 a word
+    // and 7.98 for two, so three lines 3.36 apart in a 5 mm cell, and one in a 30 mm one.
     const auto cell = [](const char* width) {
         return "(table (column_count 1) (layer \"F.Cu\") (border (external no) (header no)) (separators (rows no) (cols no))"
                " (column_widths " + std::string(width) + ") (row_heights 20) (cells (table_cell \"AB AB AB\" (start 0 0) (end 5 20) (span 1 1)"
                " (layer \"F.Cu\") (effects (font (face \"KiCad RW Test\") (size 2 2) (thickness 0.2))))))";
     };
-    CHECK(near(copper(board(cell("5")), "F.Cu", fonts).boundingBox().size().y(), 2 * 2.4 + 1.4, 1e-9));
-    CHECK(near(copper(board(cell("30")), "F.Cu", fonts).boundingBox().size().y(), 1.4, 1e-9));
+    CHECK(near(copper(board(cell("5")), "F.Cu", fonts).boundingBox().size().y(), 2 * 3.36 + 1.96, 1e-9));
+    CHECK(near(copper(board(cell("30")), "F.Cu", fonts).boundingBox().size().y(), 1.96, 1e-9));
 }
 
 TEST_CASE("copper: dimension text is drawn with its lines") {
@@ -1331,16 +1332,17 @@ TEST_CASE("copper: dimension text is drawn with its lines") {
     const double bare = copper(dimension("aligned", "10 0", "(height 2) " + linearStyle + ")"), "F.Cu").simplified().signedArea();
     const auto withText = board("(dimension (type aligned) (layer \"F.Cu\") (pts (xy 0 0) (xy 10 0)) (height 2) " + linearStyle + ") " + text + ")");
     const BRep2d drawn = copper(withText, "F.Cu", fonts);
-    CHECK(near(drawn.simplified().signedArea(), bare + 1.4, 1e-6));
+    CHECK(near(drawn.simplified().signedArea(), bare + 1.4 * 1.96, 1e-6));
     // Centred one text height and pen (2.2) above the crossbar at y 2: the
-    // glyph's top, 1.4 above a baseline 0.6 below that centre, is at -1.
-    CHECK(near(drawn.boundingBox().min().y(), -1.0, 1e-9));
+    // glyph's top, 1.96 above a baseline 0.83 (the size less half of 1.17 times it) below that
+    // centre, is at -1.33.
+    CHECK(near(drawn.boundingBox().min().y(), -1.33, 1e-9));
     CHECK(near(drawn.boundingBox().max().x(), 10.1, 1e-9));
 
     // Inline, the crossbar is broken around the text.
     const auto inlined = board("(dimension (type aligned) (layer \"F.Cu\") (pts (xy 0 0) (xy 10 0)) (height 2) " + linearStyle +
                                " (text_position_mode 1)) (format (override_value \"A\")) (gr_text \"A\" (at 50 20) (layer \"F.Cu\") (effects (font (face \"KiCad RW Test\") (size 2 2) (thickness 0.2)))))");
-    CHECK(copper(inlined, "F.Cu", fonts).simplified().signedArea() < bare + 1.4 - 0.1);
+    CHECK(copper(inlined, "F.Cu", fonts).simplified().signedArea() < bare + 1.4 * 1.96 - 0.1);
 }
 
 #endif

@@ -33,8 +33,9 @@ namespace kicad {
 
             /// `inputs` on its own: the environment showing text as stored, using its
             /// own copy of the project and its own cache.
-            std::shared_ptr<const JobInputs> copiedInputs(const Environment& environment, const CustomRules* rules) {
+            std::shared_ptr<const JobInputs> copiedInputs(const Environment& environment, const CustomRules* rules, const std::set<drc::KiCadQuirk>& kicadQuirks = {}) {
                 auto inputs = std::make_shared<JobInputs>();
+                inputs->kicadQuirks = kicadQuirks;
                 inputs->environment = environment;
                 inputs->project = environment.project ? std::make_shared<const Project>(*environment.project) : nullptr;
                 inputs->rules = rules ? std::make_shared<const CustomRules>(*rules) : nullptr;
@@ -86,12 +87,12 @@ namespace kicad {
             _generation = other._generation;
         }
 
-        void BoardJobs::setInputs(const Environment& environment, const CustomRules* rules) {
+        void BoardJobs::setInputs(const Environment& environment, const CustomRules* rules, const std::set<drc::KiCadQuirk>& kicadQuirks) {
             if (_inputs && sameEnvironment(_inputs->environment, environment) && samePointee(_inputs->project.get(), environment.project) &&
-                samePointee(_inputs->rules.get(), rules)) {
+                samePointee(_inputs->rules.get(), rules) && _inputs->kicadQuirks == kicadQuirks) {
                 return;
             }
-            _inputs = copiedInputs(environment, rules);
+            _inputs = copiedInputs(environment, rules, kicadQuirks);
             ++_generation;
         }
 
@@ -280,7 +281,9 @@ namespace kicad {
         return out;
     }
 
-    void Board::setStandardInputs(const Environment& environment, const CustomRules* rules) { _jobs.ensure().setInputs(environment, rules); }
+    void Board::setStandardInputs(const Environment& environment, const CustomRules* rules, const std::set<drc::KiCadQuirk>& kicadQuirks) {
+        _jobs.ensure().setInputs(environment, rules, kicadQuirks);
+    }
 
     void Board::ensureJob(board::JobKind kind) {
         auto& jobs = _jobs.ensure();

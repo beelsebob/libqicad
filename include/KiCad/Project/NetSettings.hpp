@@ -53,8 +53,11 @@ namespace kicad::project {
         std::string netclass;
         Json extra = Json::object();
 
-        /// The regex matching patternText as a wildcard, or as a regular expression
-        /// when it is one.
+        /// The regex matching patternText as a wildcard, in which only `*` and `?` are
+        /// special, or as a regular expression in KiCad's advanced dialect when it is one,
+        /// braces that do not form a numeric repetition count literal; matched against a
+        /// net's whole name as the board holds it, `{slash}` and all.  *Patterns spelling a
+        /// bus are not expanded to its members.
         static std::regex compile(const std::string& text);
 
         friend bool operator==(const NetClassPattern& a, const NetClassPattern& b) {

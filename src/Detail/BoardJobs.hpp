@@ -60,6 +60,8 @@ namespace kicad::detail {
         Environment environment;
         std::shared_ptr<const Project> project;
         std::shared_ptr<const CustomRules> rules;
+        /// What the DesignRules job's rules reproduce of KiCad's defects.
+        std::set<drc::KiCadQuirk> kicadQuirks;
     };
 
     /// What every job reads: a board as it stood, and the inputs at the time.
@@ -149,7 +151,7 @@ namespace kicad::detail {
         [[nodiscard]] JobTag tagOf(const Board& board) const noexcept { return {BoardAccess::revision(board), _generation}; }
 
         /// See Board::setStandardInputs().
-        void setInputs(const Environment& environment, const CustomRules* rules);
+        void setInputs(const Environment& environment, const CustomRules* rules, const std::set<drc::KiCadQuirk>& kicadQuirks = {});
 
         /// The zones' latest fills; empty when there are none.
         [[nodiscard]] std::shared_ptr<const board::ZoneFills> latestFills() const;

@@ -123,7 +123,8 @@ scalar values.
 
 `net_settings.classes` is an array of net-class objects.  Each has a required
 `name` string; the class named `Default` is the fallback class.  `priority` is
-an integer.  `schematic_color` and `pcb_color` are colour strings.  The
+an integer.  A missing `priority` reads as `-1`; current writers include it
+explicitly.  `schematic_color` and `pcb_color` are colour strings.  The
 remaining optional dimensions `clearance`, `track_width`, `via_diameter`,
 `via_drill`, `microvia_diameter`, `microvia_drill`, `diff_pair_width`,
 `diff_pair_gap`, and `diff_pair_via_gap` are millimetres.  `wire_width` and
@@ -139,6 +140,100 @@ four maps `net_colors`, `net_chain_classes`, `net_chain_netclasses`, and
 `netclass_assignments` accept either an object or `null`; `null` means empty.
 Writers may use an empty object as the canonical representation, while a
 lossless editor retains the original representation until that map changes.
+
+### Net-class pattern matching
+
+Before matching, a pattern that is recognized as a vector-bus or bus-group
+spelling is expanded to its member patterns. Otherwise KiCad tries the pattern
+in two independently anchored forms:
+
+- an advanced `wxRegEx` regular expression; and
+- a wildcard, where only `*` (any sequence) and `?` (one character) are
+  special and every other regular-expression metacharacter is literal.
+
+Either form matching assigns its named class. Both forms are anchored to the
+whole candidate name; matching a substring is insufficient. A syntactically
+invalid regular expression does not invalidate the project entry: that form is
+ignored and the wildcard form remains available. Consequently,
+`.*_{Rx}.*` is an advanced regular expression that matches a literal `{Rx}`:
+in this dialect braces which do not form a numeric repetition count are
+literal. Its wildcard form treats both `.` characters literally, but the
+regular-expression form is sufficient. The `_` immediately before `{Rx}` also
+marks it as formatting notation, so the prior bus-expansion pass leaves that
+brace pair intact. An unformatted `{...}` can instead be consumed as a
+bus-group member list before either matcher is made. Where a pattern must name
+the literal escaped-slash token itself, `[{]slash[}]` is a regular-expression
+spelling that avoids that preprocessing.
+
+The candidate is the internal, escaped hierarchical net name, not its
+human-readable rendering. A slash within a sheet or net-name component is
+`{slash}`; literal `/` characters delimit hierarchy. Pattern authors must use
+the same escaped spelling, subject to the bus-group caveat above.
+
+Every matching pattern contributes its class; entry order chooses neither a
+first nor a last winner. KiCad de-duplicates class names and constructs an
+effective composite class. Its defined fields resolve by class priority: the
+smaller integer priority wins, and equal priorities resolve by ascending class
+name. Explicit `netclass_assignments` and derived chain assignments contribute
+to that same composite resolution.
+
+### Effective composite classes
+
+The effective class has a stable string name: its contributing class names in
+ascending priority order, joined with literal commas and no spaces.  Thus a
+net matched by `HighSpeed` at priority `1` and `Power` at priority `2` has
+effective name `HighSpeed,Power`.  This is the value of the rule-expression
+property `A.NetClass` and of a connected item's displayed net-class property.
+When precisely one class contributes, the value is that class's ordinary name.
+
+The composite is not itself a separately configured class.  Each setting is
+taken from the first contributing class, in that order, which defines it.  If
+one or more required basic settings remain absent (clearance, track and via
+sizes, differential-pair dimensions, wire/bus widths, or a configured tuning
+profile), KiCad takes the missing setting from `Default` and appends `Default`
+to the composite name.  It is therefore a constituent only when it actually
+supplies such a missing setting; it is not automatically present merely
+because other classes match.  A net with no contributors resolves simply to
+`Default`.  In particular, `Default` is not a general fallback for optional
+PCB or schematic colours: such a colour is resolved only from the actual
+constituents.
+
+In a custom-rule expression, `hasNetclass(PATTERN)` tests `PATTERN` as a
+wildcard against each constituent class separately.  In contrast,
+`hasExactNetclass(NAME)` tests the entire comma-separated effective name,
+including its order and any appended `Default`.  `hasExactNetclass('Power')`
+is consequently false for `HighSpeed,Power`; use `hasNetclass('Power')` to
+ask whether `Power` contributes.  Equality against `A.NetClass` is more
+permissive for compatibility: when its other operand is a string it also
+matches an individual constituent name (with wildcard handling when the
+string contains wildcard syntax), before comparing the full effective string.
+
+Implicit DRC rules use the full effective name to select a composite, but
+their user-visible `netclass '...'` source name is the individual class that
+supplied the reported setting.  It is `Default` when that particular setting
+was filled from `Default`, rather than the full composite name.
+
+For board rendering, a per-net `net_colors` value takes precedence over the
+effective class's `pcb_color`; otherwise the class colour is the first defined
+constituent `pcb_color` in priority order.  If neither provides a colour, the
+ordinary layer colour is used.
+
+In footprint-context rendered text, the supported form is
+`${NET_CLASS(PAD-NUMBER)}`.  It expands to that pad's complete effective
+comma-separated class name.  There is no no-argument footprint token
+`${NET_CLASS}`; unless another variable source defines it, it remains
+unresolved.  Schematic label context does provide bare `${NET_CLASS}` and
+uses the same effective-name string.
+
+An ordinary class whose `priority` member is absent has priority `-1`, so it
+outranks classes with priority `1`, `2`, and so on.  A newly created `Default`
+class is given the greatest signed integer priority, so normal named classes
+win over it.  A file can nevertheless supply a different `priority` for its
+`Default` record (and an old supplied `Default` record with no priority reads
+as `-1`); readers must retain the stored value rather than assume that
+`Default` has an immutable priority.  An assignment or pattern that names no
+configured class still contributes an implicit class for matching purposes;
+that implicit class has priority one less than the greatest signed integer.
 
 Colour values are opaque strings at the interchange boundary.  KiCad has used
 CSS-like colour serializations, but this format does not impose a portable

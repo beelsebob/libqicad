@@ -11,6 +11,7 @@
 #include <variant>
 #include <vector>
 
+#include "Detail/Shapes.hpp"
 #include "Detail/SvgGlyphs.hpp"
 #include "KiCad/Drawing.hpp"
 #include "KiCad/Geometry/RigidTransform.hpp"
@@ -38,10 +39,39 @@ namespace {
     // baseline to 700 up; O is a ring of curves.
     const std::filesystem::path fontDirectory = std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "fonts";
 
+    /// The size that gives an outline face's em `em`: an em is 1.4 times the size.  The tests of outline
+    /// faces are reckoned in their ems, as the face's units are.
+    double sizeFor(double em) {
+        return em / 1.4;
+    }
+
+    /// How far below its position one line of outline text, its em `em`, has its baseline when
+    /// justified `vertical`: not by the face's metrics, but by its size H alone, in whole
+    /// nanometres: H below for top, H less half of 1.17 H for centred, and H less 1.17 H for bottom.
+    double baselineBelow(double em, VerticalJustification vertical) {
+        const auto height = static_cast<std::int64_t>(std::llround(sizeFor(em) * 1e6));
+        const auto block = static_cast<std::int64_t>(1.17 * static_cast<double>(height));
+        std::int64_t below = height - block / 2;
+        if (vertical == VerticalJustification::Top) {
+            below = height;
+        } else if (vertical == VerticalJustification::Bottom) {
+            below = height - block;
+        }
+        return static_cast<double>(below) / 1e6;
+    }
+
+    /// The distance between the baselines of outline text, its em `em`: 1.68 times its size, in
+    /// whole nanometres.
+    double pitchFor(double em) {
+        const auto height = static_cast<std::int64_t>(std::llround(sizeFor(em) * 1e6));
+        return static_cast<double>(static_cast<std::int64_t>(1.68 * static_cast<double>(height))) / 1e6;
+    }
+
+    /// The test face, its em `height` tall.
     Font testFont(double height) {
         Font font;
         font.face = "KiCad RW Test";
-        font.height = height;
+        font.height = sizeFor(height);
         return font;
     }
 
@@ -128,7 +158,7 @@ TEST_CASE("measureText applies kerning") {
 
 TEST_CASE("measureText scales the em square to the font width and height") {
     auto font = testFont(2.0);
-    font.width = 1.0;
+    font.width = sizeFor(1.0);
     const auto size = font.measureText("AB", {fontDirectory}, false);
     REQUIRE_OK(size);
     CHECK(near(*size, 1.3, 2.0));
@@ -241,8 +271,10 @@ TEST_CASE("measureText draws a character no font has a glyph for as the missing 
 TEST_CASE("Text::measure centres the text on its position by default") {
     const auto box = testText("AB", 2.0).measure({fontDirectory}, false);
     REQUIRE_OK(box);
-    // 2.6 mm wide and 2 mm tall about (10, 20).
-    CHECK(near(box->boundingBox(), {8.7, 19.0}, {11.3, 21.0}));
+    // 2.6 mm wide about x = 10; its box, the ascender (1.6 mm) over the baseline to the descender
+    // (0.4 mm) under it, is not centred on y = 20, but is where the size alone puts the baseline.
+    const double top = 20.0 + baselineBelow(2.0, VerticalJustification::Center) - 1.6;
+    CHECK(near(box->boundingBox(), {8.7, top}, {11.3, top + 2.0}));
 }
 
 TEST_CASE("Text::measure sets the text against its position by the justification") {
@@ -250,17 +282,19 @@ TEST_CASE("Text::measure sets the text against its position by the justification
     text.justification = Justification{HorizontalJustification::Left, VerticalJustification::Top};
     const auto leftTop = text.measure({fontDirectory}, false);
     REQUIRE_OK(leftTop);
-    CHECK(near(leftTop->boundingBox(), {10.0, 20.0}, {12.6, 22.0}));
+    const double top = 20.0 + baselineBelow(2.0, VerticalJustification::Top) - 1.6;
+    CHECK(near(leftTop->boundingBox(), {10.0, top}, {12.6, top + 2.0}));
 
     text.justification = Justification{HorizontalJustification::Right, VerticalJustification::Bottom};
     const auto rightBottom = text.measure({fontDirectory}, false);
     REQUIRE_OK(rightBottom);
-    CHECK(near(rightBottom->boundingBox(), {7.4, 18.0}, {10.0, 20.0}));
+    const double bottomTop = 20.0 + baselineBelow(2.0, VerticalJustification::Bottom) - 1.6;
+    CHECK(near(rightBottom->boundingBox(), {7.4, bottomTop}, {10.0, bottomTop + 2.0}));
 
     text.justification = Justification{HorizontalJustification::Left, VerticalJustification::Top, true};
     const auto mirrored = text.measure({fontDirectory}, false);
     REQUIRE_OK(mirrored);
-    CHECK(near(mirrored->boundingBox(), {7.4, 20.0}, {10.0, 22.0}));
+    CHECK(near(mirrored->boundingBox(), {7.4, top}, {10.0, top + 2.0}));
 }
 
 TEST_CASE("Text::measure turns the text about its position") {
@@ -270,7 +304,8 @@ TEST_CASE("Text::measure turns the text about its position") {
     const auto box = text.measure({fontDirectory}, false);
     REQUIRE_OK(box);
     // The text's x axis turns away from y: it runs 2.6 mm up from the position, its top to the left.
-    CHECK(near(box->boundingBox(), {10.0, 17.4}, {12.0, 20.0}));
+    const double left = 10.0 + baselineBelow(2.0, VerticalJustification::Top) - 1.6;
+    CHECK(near(box->boundingBox(), {left, 17.4}, {left + 2.0, 20.0}));
 }
 
 TEST_CASE("Text::measure mirrors the text across its local y axis") {
@@ -280,7 +315,8 @@ TEST_CASE("Text::measure mirrors the text across its local y axis") {
     const auto box = text.measure({fontDirectory}, false);
     REQUIRE_OK(box);
     // Mirrored, the text runs along its negative x axis, which the turn points down the page.
-    CHECK(near(box->boundingBox(), {10.0, 20.0}, {12.0, 22.6}));
+    const double left = 10.0 + baselineBelow(2.0, VerticalJustification::Top) - 1.6;
+    CHECK(near(box->boundingBox(), {left, 20.0}, {left + 2.0, 22.6}));
 }
 
 TEST_CASE("Text::polygons outlines each glyph as placed") {
@@ -289,9 +325,10 @@ TEST_CASE("Text::polygons outlines each glyph as placed") {
     const auto polygons = text.polygons({fontDirectory}, false);
     REQUIRE_OK(polygons);
     REQUIRE(polygons->size() == 2u);
-    // The baseline is the ascender (1.6 mm) below the top; B starts after A's 1.2 mm advance.
-    CHECK(near((*polygons)[0], {{10.1, 21.6}, {10.1, 20.2}, {11.1, 20.2}, {11.1, 21.6}}));
-    CHECK(near((*polygons)[1], {{11.3, 21.6}, {11.3, 20.2}, {12.5, 20.2}, {12.5, 21.6}}));
+    // The baseline is the size below the position; B starts after A's 1.2 mm advance.
+    const double base = 20.0 + baselineBelow(2.0, VerticalJustification::Top);
+    CHECK(near((*polygons)[0], {{10.1, base}, {10.1, base - 1.4}, {11.1, base - 1.4}, {11.1, base}}));
+    CHECK(near((*polygons)[1], {{11.3, base}, {11.3, base - 1.4}, {12.5, base - 1.4}, {12.5, base}}));
     CHECK(near((*polygons)[0].signedArea(), 1.4));
 }
 
@@ -301,10 +338,13 @@ TEST_CASE("Text::polygons sets each line by the horizontal justification") {
     const auto polygons = text.polygons({fontDirectory}, false);
     REQUIRE_OK(polygons);
     REQUIRE(polygons->size() == 3u);
-    // BB is 1.4 mm wide and ends at the position, as does A on the line above it.
-    CHECK(near((*polygons)[0].boundingBox(), {9.45, 20.1}, {9.95, 20.8}));
-    CHECK(near((*polygons)[1].boundingBox(), {8.65, 21.3}, {9.25, 22.0}));
-    CHECK(near((*polygons)[2].boundingBox(), {9.35, 21.3}, {9.95, 22.0}));
+    // BB is 1.4 mm wide and ends at the position, as does A on the line above it.  The lines are
+    // 1.68 times the size apart.
+    const double first = 20.0 + baselineBelow(1.0, VerticalJustification::Top);
+    const double second = first + pitchFor(1.0);
+    CHECK(near((*polygons)[0].boundingBox(), {9.45, first - 0.7}, {9.95, first}));
+    CHECK(near((*polygons)[1].boundingBox(), {8.65, second - 0.7}, {9.25, second}));
+    CHECK(near((*polygons)[2].boundingBox(), {9.35, second - 0.7}, {9.95, second}));
 }
 
 TEST_CASE("Text::polygons keeps filled contours clockwise when mirrored and turned") {
@@ -319,7 +359,8 @@ TEST_CASE("Text::polygons keeps filled contours clockwise when mirrored and turn
     text.placement.angle = kicad::Angled::degrees(0.0);
     const auto unturned = text.polygons({fontDirectory}, false);
     REQUIRE_OK(unturned);
-    CHECK(near((*unturned)[0].boundingBox(), {8.9, 20.2}, {9.9, 21.6}));
+    const double base = 20.0 + baselineBelow(2.0, VerticalJustification::Top);
+    CHECK(near((*unturned)[0].boundingBox(), {8.9, base - 1.4}, {9.9, base}));
 }
 
 TEST_CASE("Text::polygons flattens curves within a thousandth of the font size") {
@@ -329,7 +370,7 @@ TEST_CASE("Text::polygons flattens curves within a thousandth of the font size")
     REQUIRE_OK(polygons);
     REQUIRE(polygons->size() == 2u);
     // The ring is centred 350 units across and up, at 2 mm per 1000 units.
-    const Vector2d centre{10.7, 20.9};
+    const Vector2d centre{10.7, 20.0 + baselineBelow(2.0, VerticalJustification::Top) - 0.7};
     const double tolerance = 0.002;
     // The curves through the ring's points stray outside its circles by
     // under 0.4%, and the glyph's control points are rounded to whole units.
@@ -396,7 +437,7 @@ TEST_CASE("Text::brep keeps curves, with holes turning the other way") {
     REQUIRE_OK(shape);
     REQUIRE(shape->loops.size() == 2u);
     CHECK(shape->closed(1e-9));
-    const Vector2d centre{10.7, 20.9};
+    const Vector2d centre{10.7, 20.0 + baselineBelow(2.0, VerticalJustification::Top) - 0.7};
     const double rounding = 0.002;
     for (const auto& [index, radius, sign] : {std::tuple{0u, 0.6, 1.0}, std::tuple{1u, 0.4, -1.0}}) {
         const auto& loop = shape->loops[index];
@@ -604,7 +645,7 @@ TEST_CASE("stroke font text is drawn alike on several threads at once") {
 
 TEST_CASE("KiCad Font is an installed KiCadFont when there is one") {
     // The test fonts include the regular test face renamed KiCadFont, whose
-    // A and B advance 600 and 700 in a 1000-unit em.
+    // A and B advance 600 and 700 in a 1000-unit em: standing in for the stroke font, its em is the size.
     Font font;
     font.face = "KiCad Font";
     font.height = 1.0;
@@ -825,6 +866,105 @@ TEST_CASE("the default font strokes every printable character to a closed outlin
             }
         }
     }
+}
+
+#endif
+
+#if KICAD_RW_TEST_FONTS
+
+namespace {
+
+    /// Text in the test face, its em 1 mm, hung from the origin by its top left.
+    Text marked(const std::string& shown) {
+        Text text;
+        text.text = shown;
+        text.font = testFont(1.0);
+        text.justification = Justification{HorizontalJustification::Left, VerticalJustification::Top};
+        return text;
+    }
+
+    /// The box of each outline glyph of `text`, in its own frame.
+    std::vector<Box2d> glyphBoxes(const Text& text) {
+        std::vector<Box2d> out;
+        const auto glyphs = kicad::detail::textGlyphs(text, {fontDirectory}, false);
+        REQUIRE_OK(glyphs);
+        for (const auto& glyph : *glyphs) {
+            const auto box = glyph.boundingBox();
+            out.push_back({box.min(), box.max()});
+        }
+        return out;
+    }
+
+}  // namespace
+
+TEST_CASE("markup: scripts are smaller, raised or lowered, in an outline face") {
+    // The baseline is the size, 1 / 1.4, below the top; A's box is 0.05 to 0.55 across and 0.7 high, its advance 0.6.
+    const double baseline = baselineBelow(1.0, VerticalJustification::Top);
+    const auto plain = glyphBoxes(marked("A"));
+    REQUIRE(plain.size() == 1u);
+    CHECK(near(plain[0], {0.05, baseline - 0.7}, {0.55, baseline}));
+    // A superscript A at 0.64 the size, from the pen at 0.6, its baseline 0.288 em up.
+    const auto raised = glyphBoxes(marked("A^{A}"));
+    REQUIRE(raised.size() == 2u);
+    CHECK(near(raised[1], {0.6 + 0.05 * 0.64, baseline - 0.288 - 0.7 * 0.64}, {0.6 + 0.55 * 0.64, baseline - 0.288}));
+    // Its advance shrinks too.
+    CHECK(near(marked("A^{A}").measure({fontDirectory}, false)->box.size().x(), 0.6 + 0.6 * 0.64));
+    // A subscript's baseline is 0.16 em down.
+    const auto lowered = glyphBoxes(marked("A_{A}"));
+    REQUIRE(lowered.size() == 2u);
+    CHECK(near(lowered[1], {0.6 + 0.05 * 0.64, baseline + 0.16 - 0.7 * 0.64}, {0.6 + 0.55 * 0.64, baseline + 0.16}));
+    // Nested, the size does not shrink again, and a subscript within a superscript is a subscript.
+    const auto nested = glyphBoxes(marked("A^{A_{A}}"));
+    REQUIRE(nested.size() == 3u);
+    CHECK(near(nested[2], {0.6 + 0.6 * 0.64 + 0.05 * 0.64, baseline + 0.16 - 0.7 * 0.64}, {0.6 + 0.6 * 0.64 + 0.55 * 0.64, baseline + 0.16}));
+}
+
+TEST_CASE("markup: what is not a whole group is shown as it is") {
+    for (const std::string shown : {"A^A", "A^{B", "A}B", "A~B", "_{A", "A{B}"}) {
+        Text literal = marked(shown);
+        literal.markup = false;
+        const auto as = marked(shown).measure({fontDirectory}, false);
+        const auto is = literal.measure({fontDirectory}, false);
+        REQUIRE_OK(as);
+        REQUIRE_OK(is);
+        CHECK(near(as->box.size().x(), is->box.size().x()));
+    }
+    // But for a whole group, which is.
+    CHECK(near(marked("~{AB}").measure({fontDirectory}, false)->box.size().x(), 1.3));
+}
+
+TEST_CASE("markup: an overbar is a round-ended stroke of the text's pen over its run") {
+    // At a size of 1 / 1.4 mm, 1.23 times it above the baseline (the size down), a tenth of it in from each
+    // end of AB (1.3 across), 0.1 mm wide with round ends.
+    Text text = marked("~{AB}");
+    text.font.thickness = 0.1;
+    const auto shape = text.brep({fontDirectory}, false);
+    REQUIRE_OK(shape);
+    const double size = 1.0 / 1.4;
+    const double baseline = baselineBelow(1.0, VerticalJustification::Top);
+    const auto box = shape->boundingBox();
+    CHECK(near(box.min().x(), 0.1 * size - 0.05));
+    CHECK(near(box.max().x(), 1.3 - 0.1 * size + 0.05));
+    CHECK(near(box.min().y(), baseline - 1.23 * size - 0.05));
+    // It is not one of the outline glyphs.
+    CHECK(glyphBoxes(text).size() == 2u);
+    // Over the run alone.
+    Text partly = marked("A~{B}");
+    partly.font.thickness = 0.1;
+    CHECK(near(partly.brep({fontDirectory}, false)->boundingBox().min().x(), 0.05));
+    const auto bar = partly.brep({fontDirectory}, false)->boundingBox();
+    CHECK(near(bar.min().y(), baseline - 1.23 * size - 0.05));
+}
+
+TEST_CASE("markup: the stroke font's scripts are 0.8 its size") {
+    Text text;
+    text.text = "A";
+    text.font.height = 1.0;
+    const double one = text.measure({}, false)->box.size().x();
+    text.text = "A^{A}";
+    CHECK(near(text.measure({}, false)->box.size().x(), one * 1.8));
+    text.text = "A_{A}";
+    CHECK(near(text.measure({}, false)->box.size().x(), one * 1.8));
 }
 
 #endif

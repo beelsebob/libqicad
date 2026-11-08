@@ -26,6 +26,10 @@ namespace kicad::customRules {
         Kind kind = Kind::Undefined;
         double number = 0.0;
         std::string text;
+        /// For text that names several things joined, as a net's effective class does
+        /// (`HighSpeed,Power`), each of them: text compared with it for equality equals it
+        /// if it equals one of them, as a wildcard where it has `*` or `?`, or the whole.
+        std::vector<std::string> parts{};
 
         [[nodiscard]] static Value undefined() { return {}; }
 
@@ -36,6 +40,8 @@ namespace kicad::customRules {
         [[nodiscard]] static Value of(bool truth) { return {Kind::Number, truth ? 1.0 : 0.0, {}}; }
 
         [[nodiscard]] static Value of(std::string text) { return {Kind::String, 0.0, std::move(text)}; }
+
+        [[nodiscard]] static Value of(std::string text, std::vector<std::string> parts) { return {Kind::String, 0.0, std::move(text), std::move(parts)}; }
 
         friend bool operator==(const Value&, const Value&) = default;
     };

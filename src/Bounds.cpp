@@ -362,6 +362,8 @@ namespace kicad {
         /// standing in for those it lacks.
         std::vector<PlacedText> drawnCopies(const worksheet::TextItem& item, const worksheet::Setup& setup, const Vector2d& page) {
             PlacedText placed{item.text, item.placement};
+            // A drawing sheet's text is not markup-bearing: it is shown as it is.
+            placed.text.markup = false;
             placed.text.font.height = placed.text.font.height.value_or(setup.textSize.y());
             placed.text.font.width = placed.text.font.width.value_or(setup.textSize.x());
             placed.text.justification = placed.text.justification.value_or(Justification{HorizontalJustification::Left, VerticalJustification::Center});

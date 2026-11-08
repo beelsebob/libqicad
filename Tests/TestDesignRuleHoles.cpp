@@ -303,10 +303,11 @@ TEST_CASE("hole rules: what a shared net excuses") {
     CHECK(results(via(0, 0) + via(0.3, 0, "GND", highUuid)) == 0);
     // Having no net is having the same one, here.
     CHECK(results(bareVia(0, 0, "") + track(0.1, "")) == 0);
-    // So stacked microvias on a net have no hole clearance, and on two nets they have.
+    // So stacked microvias on a net have no hole clearance, and on two nets they have: each
+    // hole against the other's land, the two one finding.
     const std::string lower = "(via micro (at 0 0) (size 0.3) (drill 0.1) (layers \"In1.Cu\" \"In2.Cu\") (net \"VCC\") (uuid \"" + std::string(highUuid) + "\"))\n";
     CHECK(checked(parsedFour(spanningVia("micro", "F.Cu", "In1.Cu", 0, 0) + spanningVia("micro", "In1.Cu", "In2.Cu", 0, 0, highUuid)), Check::HoleClearance).violations.empty());
-    CHECK(checked(parsedFour(spanningVia("micro", "F.Cu", "In1.Cu", 0, 0) + lower), Check::HoleClearance).violations.size() == 2);
+    CHECK(checked(parsedFour(spanningVia("micro", "F.Cu", "In1.Cu", 0, 0) + lower), Check::HoleClearance).violations.size() == 1);
 
     // A zone on a net and what is on that net, a via's or a pad's hole.
     const auto pad = [](const std::string& net) { return footprint(0, 0, "(pad \"1\" thru_hole circle (at 0 0) (size 1 1) (drill 0.6) (layers \"*.Cu\") (net \"" + net + "\"))"); };
@@ -318,18 +319,19 @@ TEST_CASE("hole rules: what a shared net excuses") {
     CHECK(near(measured(bareVia(0, 0, "") + filledZone("GND")), 0.0));
     CHECK(near(measured(bareVia(0, 0) + filledZone("")), 0.0));
 
-    // Two pads on a net, but not two with none, for which each hole has the other's land.
+    // Two pads on a net, but not two with none, for which each hole has the other's land: one
+    // finding, the less clearance of the two.
     const auto padPair = [](const std::string& first, const std::string& second) {
         return "(pad \"" + first + "\" thru_hole circle (at 0 0) (size 0.8 0.8) (drill 0.4) (layers \"F.Cu\"))\n(pad \"" + second + "\" thru_hole circle (at 0.7 0) (size 0.8 0.8) (drill 0.4) (layers \"F.Cu\"))";
     };
     const std::string onNet = "(pad \"1\" thru_hole circle (at 0 0) (size 0.8 0.8) (drill 0.4) (layers \"F.Cu\") (net \"GND\"))\n(pad \"2\" thru_hole circle (at 0.7 0) (size 0.8 0.8) (drill 0.4) (layers \"F.Cu\") (net \"GND\"))";
     CHECK(results(footprint(0, 0, onNet)) == 0);
-    CHECK(results(footprint(0, 0, padPair("1", "2"))) == 2);
+    CHECK(results(footprint(0, 0, padPair("1", "2"))) == 1);
     // Unless they are one pad: in one footprint, with one number that is not empty.
     CHECK(results(footprint(0, 0, padPair("1", "1"))) == 0);
-    CHECK(results(footprint(0, 0, padPair("", ""))) == 2);
+    CHECK(results(footprint(0, 0, padPair("", ""))) == 1);
     const std::string apartFirst = "(pad \"1\" thru_hole circle (at 0 0) (size 0.8 0.8) (drill 0.4) (layers \"F.Cu\"))";
-    CHECK(results(footprint(0, 0, apartFirst) + footprint(0.7, 0, apartFirst)) == 2);
+    CHECK(results(footprint(0, 0, apartFirst) + footprint(0.7, 0, apartFirst)) == 1);
     const std::string twoNets = "(pad \"1\" thru_hole circle (at 0 0) (size 0.8 0.8) (drill 0.4) (layers \"F.Cu\") (net \"GND\"))\n(pad \"1\" thru_hole circle (at 0.7 0) (size 0.8 0.8) (drill 0.4) (layers \"F.Cu\") (net \"VCC\"))";
     CHECK(results(footprint(0, 0, twoNets)) == 0);
 
@@ -526,8 +528,8 @@ TEST_CASE("hole rules: a net tie's pads need keep no hole clearance") {
                          tied);
     };
     CHECK(checked(parsed(pads("(net_tie_pad_groups \"1, 2\")")), Check::HoleClearance).violations.empty());
-    // Each hole against the other's land, on each of the three layers.
-    CHECK(checked(parsed(pads("")), Check::HoleClearance).violations.size() == 6);
+    // Each hole against the other's land, on each of the three layers, the two one finding.
+    CHECK(checked(parsed(pads("")), Check::HoleClearance).violations.size() == 3);
 
     // A track on the other tied net may come near the hole only within its own pad's land.
     const auto reaching = [&](double landFrom, double x) {
@@ -2080,4 +2082,75 @@ TEST_CASE("hole rules: asked for nothing, nothing is done") {
     auto none = kicad::Board::parse("(kicad_pcb (version 20260206) (layers (37 \"F.SilkS\" user)))");
     REQUIRE_OK(none);
     CHECK(checked(*none, std::vector<Check>{Check::HoleClearance, Check::HoleToHole}).violations.empty());
+}
+
+TEST_CASE("hole rules: what another finding already says is not said again") {
+    // Two pads, each hole against the other's land: 0.05 mm from the first's hole to the second's
+    // land, 0.2 mm from the second's hole to the first's.  One finding, the closer.
+    const std::string uneven =
+        "(pad \"1\" thru_hole circle (at 0 0) (size 0.8 0.8) (drill 0.4) (layers \"F.Cu\"))\n"
+        "(pad \"2\" thru_hole circle (at 0.75 0) (size 1 1) (drill 0.3) (layers \"F.Cu\"))";
+    const drc::Report pads = checked(parsed(footprint(0, 0, uneven)), Check::HoleClearance);
+    REQUIRE(pads.violations.size() == 1);
+    CHECK(near(pads.violations.begin()->measurement->measured, 0.05));
+
+    // A track of another net across a via's hole is a short; its hole clearance is not said too,
+    // though it is when the short is not looked for.
+    const kicad::Board crossing = parsed(via(0, 0) + track(0, "VCC", "F.Cu"));
+    CHECK(checked(crossing, Check::HoleClearance).violations.size() == 1);
+    const drc::Report both = checked(crossing, std::vector<Check>{Check::HoleClearance, Check::ShortingItems, Check::Clearance});
+    CHECK(both.violations.size() == 1);
+    CHECK(both.violations.begin()->check == Check::ShortingItems);
+    // Nor over its land alone, 0.1 mm from its hole.
+    const drc::Report onLand = checked(parsed(via(0, 0) + track(0.35, "VCC", "F.Cu")), std::vector<Check>{Check::HoleClearance, Check::ShortingItems, Check::Clearance});
+    CHECK(onLand.violations.size() == 1);
+    CHECK(onLand.violations.begin()->check == Check::ShortingItems);
+    // Nor near it, where a clearance says it: 0.05 mm from its land, 0.2 mm from its hole.
+    const kicad::CustomRules rules = rulesOf("(rule \"apart\" (constraint clearance (min 0.2mm)))");
+    const drc::Report beside = checked(parsed(via(0, 0) + track(0.45, "VCC", "F.Cu")), std::vector<Check>{Check::HoleClearance, Check::ShortingItems, Check::Clearance}, &rules);
+    CHECK(beside.violations.size() == 1);
+    CHECK(beside.violations.begin()->check == Check::Clearance);
+}
+
+TEST_CASE("hole rules: a via's size is put down to its net class's rule, the board's minimum broken") {
+    // GND's own class sets no via sizes, so Default's are its; VCC's class sets its own.
+    const kicad::Project p = project(R"({"board": {"design_settings": {"rules": {"min_via_diameter": 0.7, "min_through_hole_diameter": 0.4}}},
+        "net_settings": {"classes": [{"name": "Default", "priority": 2147483647, "via_diameter": 0.8, "via_drill": 0.4},
+                                     {"name": "Ground", "priority": 1, "clearance": 0.2},
+                                     {"name": "Power", "priority": 1, "via_diameter": 0.9, "via_drill": 0.5}],
+                         "netclass_assignments": {"GND": ["Ground"], "VCC": ["Power"]}}})");
+    const auto ruleOf = [&](const std::string& body, Check check, const kicad::CustomRules* rules = nullptr) -> std::optional<drc::RequirementSource> {
+        const drc::Violation violation = only(checked(parsed(body), std::vector<Check>{check}, rules, &p));
+        REQUIRE(violation.measurement.has_value());
+        // The bound broken is the board's, whichever rule is selected.
+        return violation.measurement->rule;
+    };
+    // 0.6 across, under the board's 0.7; and a 0.3 drill, under its 0.4.
+    const auto via = [](const std::string& net) {
+        return "(via (at 0 0) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\")" + (net.empty() ? std::string() : " (net \"" + net + "\")") + " (uuid \"" + lowUuid + "\"))\n";
+    };
+    const auto netClass = [](const std::string& name) { return drc::RequirementSource{drc::RequirementSource::Kind::NetClass, name}; };
+    CHECK(ruleOf(via("GND"), Check::ViaDiameter) == netClass("Default"));
+    CHECK(ruleOf(via("VCC"), Check::ViaDiameter) == netClass("Power"));
+    CHECK(ruleOf(via("GND"), Check::DrillOutOfRange) == netClass("Default"));
+    CHECK(ruleOf(via("VCC"), Check::DrillOutOfRange) == netClass("Power"));
+    // With no net, no net-class rule: the board's.
+    CHECK(!ruleOf(via(""), Check::ViaDiameter));
+    // A custom rule selected is the rule, and set the bound.
+    const kicad::CustomRules custom = rulesOf("(rule \"vias\" (constraint via_diameter (min 0.65mm)))");
+    CHECK(!ruleOf(via("GND"), Check::ViaDiameter, &custom));
+
+    // As a report says it: the board's minimum in the title, the class's rule below.
+    const kicad::Board board = parsed(via("GND"));
+    kicad::Environment environment;
+    environment.project = &p;
+    drc::RuleSet rules = board.designRules(environment, nullptr);
+    rules.checks = {{Check::ViaDiameter, kicad::Severity::Error}};
+    auto report = board.checkDesignRulesAndWait(rules, environment);
+    REQUIRE_OK(report);
+    drc::ReportFileOptions options;
+    options.checks = rules.checks;
+    const std::string file = drc::reportFile(*report, board, options);
+    CHECK(file.find("(board setup constraints min diameter 0.7000 mm; actual 0.6000 mm)") != std::string::npos);
+    CHECK(file.find("    Rule: netclass 'Default'; error") != std::string::npos);
 }

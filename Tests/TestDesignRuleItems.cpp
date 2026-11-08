@@ -457,7 +457,8 @@ TEST_CASE("text thickness: a face of outlines is tested by thinning its glyphs")
         return parsed("(gr_text \"" + shown + "\" (at 1 2) (layer \"" + layer + "\") (uuid \"" + lowUuid + "\") (effects (font (face \"KiCad RW Test\") (size 2 2))))\n");
     };
     const auto rule = [](const std::string& minimum) { return "(rule t (constraint text_thickness (min " + minimum + ")))"; };
-    // A's box is 1 mm wide: well within it nothing changes much, and past it nothing is left.
+    // An outline face's em is 1.4 times the size, here 2.8 mm, so A's box is 1.4 by 1.96 mm: well within that
+    // nothing changes much, and at 1.2 mm its corners, rounded, lose more than a tenth of it.
     CHECK(checkedIn(inFace("A"), Check::TextThickness, rule("0.5mm"), testFaces).violations.empty());
     const auto tooThin = only(checkedIn(inFace("A"), Check::TextThickness, rule("1.2mm"), testFaces));
     // There is no one width to say it is, so it says nothing it did not measure, only what required it.
@@ -465,6 +466,12 @@ TEST_CASE("text thickness: a face of outlines is tested by thinning its glyphs")
     CHECK((tooThin.source == drc::RequirementSource{drc::RequirementSource::Kind::Rule, "t"}));
     CHECK(markerItems(tooThin) == (std::vector{lowUuid}));
     CHECK(tooThin.marker->xNanometres == 1'000'000);
+    // Each glyph is tested alone.  At an em of 1 mm, A's box (0.5 by 0.7) and B's (0.6 by 0.7) lose only
+    // their rounded corners, (4 - pi) r^2 apiece: at 0.4138 mm, 10.5% of A, though 9.5% of the two.
+    const auto small = parsed("(gr_text \"AB\" (at 1 2) (layer \"F.Cu\") (uuid \"" + lowUuid + "\") (effects (font (face \"KiCad RW Test\") (size 0.714286 0.714286))))\n");
+    CHECK(checkedIn(small, Check::TextThickness, rule("0.4138mm"), testFaces).violations.size() == 1);
+    const auto onlyB = parsed("(gr_text \"B\" (at 1 2) (layer \"F.Cu\") (uuid \"" + lowUuid + "\") (effects (font (face \"KiCad RW Test\") (size 0.714286 0.714286))))\n");
+    CHECK(checkedIn(onlyB, Check::TextThickness, rule("0.4138mm"), testFaces).violations.empty());
     // O is a ring, whose stroke goes before its box would.
     CHECK(checkedIn(inFace("O"), Check::TextThickness, rule("0.01mm"), testFaces).violations.empty());
     CHECK(checkedIn(inFace("O"), Check::TextThickness, rule("1mm"), testFaces).violations.size() == 1);
@@ -612,7 +619,14 @@ TEST_CASE("keepout: what it does not allow, on its layers, by what the item has 
     CHECK(touching.marker->xNanometres == 10'000'000);
     CHECK(touching.marker->yNanometres == 5'000'000);
     CHECK(checked(parsed(area + segment(10.11, 5, 15, 5, lowUuid)), Check::ItemsNotAllowed).violations.empty());
-    CHECK(checked(parsed(keepout(0, 0, 10, 10, "(vias not_allowed)") + via(10.3, 5)), Check::ItemsNotAllowed).violations.size() == 1);
+    // A via or pad is compared with the outline drawn in by the epsilon: touching it, or in it by
+    // no more than that, it is not in it.
+    const std::string noVias = keepout(0, 0, 10, 10, "(vias not_allowed)");
+    CHECK(checked(parsed(noVias + via(10.3, 5)), Check::ItemsNotAllowed).violations.empty());
+    CHECK(checked(parsed(noVias + via(10.2997, 5)), Check::ItemsNotAllowed).violations.empty());
+    CHECK(checked(parsed(noVias + via(10.29, 5)), Check::ItemsNotAllowed).violations.size() == 1);
+    CHECK(checked(parsed(area + footprint(10.5, 5, pad())), Check::ItemsNotAllowed).violations.empty());
+    CHECK(checked(parsed(area + footprint(10.49, 5, pad())), Check::ItemsNotAllowed).violations.size() == 1);
 
     CHECK(std::get<drc::DisallowedKind>(only(checked(parsed(area + via(5, 5, "GND", lowUuid)), Check::ItemsNotAllowed)).detail).kind == ItemKind::Via);
     // A pad, on a layer it has.
@@ -783,8 +797,8 @@ TEST_CASE("via dangling: one connected on no layer, or on one") {
     // A routed arc connects too.
     const std::string arc = "(arc (start 5 5) (mid 6 6) (end 7 5) (width 0.2) (layer \"F.Cu\") (net \"GND\") (uuid \"" + highUuid + "\"))\n";
     CHECK(checked(parsed(via(5, 5) + arc + back), Check::ViaDangling).violations.empty());
-    // Copper of another net is no connection, but a short.
-    CHECK(checked(parsed(via(5, 5) + segment(5, 5, 10, 5, highUuid, "VCC") + back), Check::ViaDangling).violations.size() == 1);
+    // Copper of another named net is a short, and connects it as far as dangling goes.
+    CHECK(checked(parsed(via(5, 5) + segment(5, 5, 10, 5, highUuid, "VCC") + back), Check::ViaDangling).violations.empty());
     // Two tracks on one layer are one layer.
     CHECK(checked(parsed(via(5, 5) + front + segment(5, 5, 5, 10, highestUuid)), Check::ViaDangling).violations.size() == 1);
 }
@@ -792,9 +806,16 @@ TEST_CASE("via dangling: one connected on no layer, or on one") {
 TEST_CASE("via dangling: lands and fills connect, touching being enough") {
     const std::string back = segment(5, 5, 10, 5, highUuid, "GND", "B.Cu");
     CHECK(checked(parsed(via(5, 5) + back + footprint(5, 5, pad("GND", "smd", "", "00000000-0000-0000-0000-00000000000d"))), Check::ViaDangling).violations.empty());
-    CHECK(checked(parsed(via(5, 5) + back + footprint(5, 5, pad("VCC", "smd", "", "00000000-0000-0000-0000-00000000000d"))), Check::ViaDangling).violations.size() == 1);
     CHECK(checked(parsed(via(5, 5) + back + filledZone(0, 0, 10, 10)), Check::ViaDangling).violations.empty());
-    CHECK(checked(parsed(via(5, 5) + back + filledZone(0, 0, 10, 10, "VCC")), Check::ViaDangling).violations.size() == 1);
+    // A short connects a via that is not free to a land or fill of another net; a free via only
+    // to a track, routed arc, graphic or via not free, as neither a land nor a fill could take its net.
+    const std::string otherPad = footprint(5, 5, pad("VCC", "smd", "", "00000000-0000-0000-0000-00000000000d"));
+    CHECK(checked(parsed(via(5, 5) + back + otherPad), Check::ViaDangling).violations.empty());
+    CHECK(checked(parsed(via(5, 5) + back + filledZone(0, 0, 10, 10, "VCC")), Check::ViaDangling).violations.empty());
+    const std::string free = via(5, 5, "GND", lowUuid, "(free yes)");
+    CHECK(checked(parsed(free + back + otherPad), Check::ViaDangling).violations.size() == 1);
+    CHECK(checked(parsed(free + back + filledZone(0, 0, 10, 10, "VCC")), Check::ViaDangling).violations.size() == 1);
+    CHECK(checked(parsed(free + back + segment(5, 5, 10, 5, "00000000-0000-0000-0000-00000000000e", "VCC")), Check::ViaDangling).violations.empty());
     // Another via on one layer in common.
     const std::string buried = "(via blind (at 5 5) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"In1.Cu\") (net \"GND\") (uuid \"" + highestUuid + "\"))\n";
     const std::string other = "(via blind (at 5 5) (size 0.6) (drill 0.3) (layers \"In1.Cu\" \"B.Cu\") (net \"GND\") (uuid \"" + lowUuid + "\"))\n";

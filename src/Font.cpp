@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -126,6 +127,8 @@ namespace kicad {
             double width = 0.0;
             std::vector<geo::Polygon2d> contours;
             std::vector<geo::BRep2d::Loop> loops;
+            /// Where each outline glyph's loops begin among `loops`, in the order they were laid out.
+            std::vector<std::size_t> glyphStarts;
             std::vector<StrokedGlyph> strokedGlyphs;  ///< Of glyphs drawn as strokes.
         };
 
@@ -710,6 +713,96 @@ namespace kicad {
             bool italic = false;
         };
 
+        /// How text markup sets a face's scripts and overbars, in its em: KiCad's stroke font, or an
+        /// outline face, whose em is 1.4 times the text's size.
+        struct MarkupMetrics {
+            double scriptScale = 1.0;  ///< Of a script's glyphs and advances.
+            double superscriptRise = 0.0;
+            double subscriptDrop = 0.0;
+            double sizePerEm = 1.0;  ///< The text's size (its height and width) in ems.
+        };
+
+        constexpr MarkupMetrics strokeMarkup{0.8, 0.28, 0.12, 1.0};
+        constexpr MarkupMetrics outlineMarkup{0.64, 0.288, 0.16, 1.0 / 1.4};
+
+        enum class Script : char {
+            None,
+            Super,
+            Sub,
+        };
+
+        /// Part of a line of marked-up text drawn alike: the bytes from `begin` to `end` of the line
+        /// shown, in one script, under the overbars `overbars`.
+        struct MarkupRun {
+            std::size_t begin = 0;
+            std::size_t end = 0;
+            Script script = Script::None;
+            std::vector<std::size_t> overbars;
+        };
+
+        /// A line as its markup shows it: the text without the markup, in runs, and how many overbars.
+        struct MarkedLine {
+            std::string text;
+            std::vector<MarkupRun> runs;
+            std::size_t overbars = 0;
+        };
+
+        /// `line` as KiCad's text markup shows it: `~{...}` overbarred, `^{...}` superscript and
+        /// `_{...}` subscript, nesting, each group ended by the first `}` after it; a subscript within a
+        /// superscript or about it is a subscript, the sizes not compounding.  A group never closed, a
+        /// `~`, `^` or `_` not followed by `{`, and braces outside a group are as they are.
+        MarkedLine marked(std::string_view line) {
+            // Which openings a `}` closes, innermost first.
+            constexpr std::size_t none = std::string_view::npos;
+            std::vector<std::size_t> closing(line.size(), none);
+            std::vector<bool> closes(line.size(), false);
+            std::vector<std::size_t> open;
+            for (std::size_t i = 0; i < line.size(); ++i) {
+                if ((line[i] == '~' || line[i] == '^' || line[i] == '_') && i + 1 < line.size() && line[i + 1] == '{') {
+                    open.push_back(i);
+                    ++i;
+                } else if (line[i] == '}' && !open.empty()) {
+                    closing[open.back()] = i;
+                    closes[i] = true;
+                    open.pop_back();
+                }
+            }
+            struct Group {
+                char kind;
+                std::size_t overbar;
+            };
+            MarkedLine out;
+            std::vector<Group> groups;
+            for (std::size_t i = 0; i < line.size(); ++i) {
+                if (closing[i] != none) {
+                    groups.push_back({line[i], line[i] == '~' ? out.overbars++ : none});
+                    ++i;
+                    continue;
+                }
+                if (closes[i]) {
+                    groups.pop_back();
+                    continue;
+                }
+                Script script = Script::None;
+                std::vector<std::size_t> overbars;
+                for (const Group& group : groups) {
+                    if (group.kind == '_') {
+                        script = Script::Sub;
+                    } else if (group.kind == '^' && script == Script::None) {
+                        script = Script::Super;
+                    } else if (group.kind == '~') {
+                        overbars.push_back(group.overbar);
+                    }
+                }
+                if (out.runs.empty() || out.runs.back().script != script || out.runs.back().overbars != overbars) {
+                    out.runs.push_back({out.text.size(), out.text.size(), script, std::move(overbars)});
+                }
+                out.text.push_back(line[i]);
+                out.runs.back().end = out.text.size();
+            }
+            return out;
+        }
+
         /// A face opened for shaping, with the scale from its units to those
         /// of the face text is laid out in, and its SVG table when centre
         /// lines are wanted from it.
@@ -761,8 +854,9 @@ namespace kicad {
             return hb_buffer_allocation_successful(buffer);
         }
 
+        /// `markup`, where given, is how text markup in `text` is drawn; else the text is as it is.
         Result<Layout> layOut(FT_Library library, const FaceLocation& location, std::string_view faceName, std::string_view text, Outlines outlines = {},
-                              Fallbacks fallbacks = {}) {
+                              Fallbacks fallbacks = {}, const MarkupMetrics* markup = nullptr) {
             const bool wantSvg = outlines.centreLines && outlines.kind != Outlines::Kind::None;
             auto opened = openShapingFace(library, location, wantSvg);
             if (!opened) {
@@ -810,25 +904,44 @@ namespace kicad {
                 }
                 LaidOutLine& laidOut = layout.lines.emplace_back();
 
-                if (!shape(buffer.get(), primary.font.get(), line, 0, line.size())) {
+                // The line as its markup shows it, a run at a time: scripts smaller and raised or
+                // lowered, and where each overbar runs from and to.
+                const MarkedLine shown = markup ? marked(line) : MarkedLine{std::string(line), {MarkupRun{0, line.size(), Script::None, {}}}, 0};
+                line = shown.text;
+                double advance = 0.0;  // In the face's units, 26.6.
+                double runScale = 1.0;
+                double runRise = 0.0;  // In the face's units.
+                std::vector<std::pair<double, double>> bars(shown.overbars, {std::numeric_limits<double>::max(), std::numeric_limits<double>::lowest()});
+                for (const MarkupRun& run : shown.runs) {
+                if (run.begin == run.end) {
+                    continue;
+                }
+                runScale = run.script == Script::None || !markup ? 1.0 : markup->scriptScale;
+                runRise = !markup || run.script == Script::None ? 0.0
+                          : run.script == Script::Super        ? markup->superscriptRise * layout.unitsPerEm
+                                                               : -markup->subscriptDrop * layout.unitsPerEm;
+                for (const std::size_t bar : run.overbars) {
+                    bars[bar].first = std::min(bars[bar].first, advance / 64.0);
+                }
+                if (!shape(buffer.get(), primary.font.get(), line, run.begin, run.end - run.begin)) {
                     return failure(ErrorCode::RenderingFailed, "cannot allocate a text buffer");
                 }
                 unsigned int count = 0;
                 const hb_glyph_info_t* glyphs = hb_buffer_get_glyph_infos(buffer.get(), &count);
                 const hb_glyph_position_t* positions = hb_buffer_get_glyph_positions(buffer.get(), &count);
-                double advance = 0.0;  // In the face's units, 26.6.
 
-                // Adds glyph `glyph` of `from` at the pen, offset by `position`.
+                // Adds glyph `glyph` of `from` at the pen, offset by `position`, at the run's size and height.
                 const auto place = [&](const ShapingFace& from, hb_codepoint_t glyph, const hb_glyph_position_t& position) -> Result<void> {
-                    const geo::Vector<2, double> origin{(advance + position.x_offset * from.scale) / 64.0, position.y_offset * from.scale / 64.0};
-                    advance += position.x_advance * from.scale;
+                    const double scale = from.scale * runScale;
+                    const geo::Vector<2, double> origin{(advance + position.x_offset * scale) / 64.0, position.y_offset * scale / 64.0 + runRise};
+                    advance += position.x_advance * scale;
                     std::optional<detail::svg::CentreLines> strokes;
                     if (!from.svgTable.empty()) {
                         strokes = detail::svg::centreLines(from.svgTable, glyph);
                     }
                     if (strokes) {
-                        if (from.scale != 1.0) {
-                            const auto matrix = geo::scaleMatrix(Vector2d{from.scale, from.scale});
+                        if (scale != 1.0) {
+                            const auto matrix = geo::scaleMatrix(Vector2d{scale, scale});
                             for (auto& path : strokes->paths) {
                                 for (auto& edge : path.edges) {
                                     edge = std::visit([&](const auto& e) -> geo::BRep2d::Edge { return e.transformed(matrix); }, edge);
@@ -841,9 +954,12 @@ namespace kicad {
                         }
                     } else if (outlines.kind != Outlines::Kind::None) {
                         FT_Face ftFace = from.face.get();
+                        if (outlines.kind == Outlines::Kind::Curves) {
+                            laidOut.glyphStarts.push_back(laidOut.loops.size());
+                        }
                         const auto added = outlines.kind == Outlines::Kind::Curves
-                                               ? appendLoops(ftFace, glyph, origin, laidOut.loops, from.scale)
-                                               : appendOutline(ftFace, glyph, origin, outlines.tolerance * layout.unitsPerEm, laidOut.contours, from.scale);
+                                               ? appendLoops(ftFace, glyph, origin, laidOut.loops, scale)
+                                               : appendOutline(ftFace, glyph, origin, outlines.tolerance * layout.unitsPerEm, laidOut.contours, scale);
                         // The missing-glyph glyph may well be blank.
                         if (!added && glyph != 0) {
                             return failure(added.error().code, detail::quotedName(faceName) + ": " + added.error().message);
@@ -870,7 +986,7 @@ namespace kicad {
                         last = std::max(last, glyphs[end].cluster);
                         ++end;
                     }
-                    std::size_t runEnd = line.size();
+                    std::size_t runEnd = run.end;
                     for (unsigned int j = 0; j < count; ++j) {
                         if (glyphs[j].cluster > last) {
                             runEnd = std::min<std::size_t>(runEnd, glyphs[j].cluster);
@@ -916,6 +1032,22 @@ namespace kicad {
                     }
                     i = end;
                 }
+                for (const std::size_t bar : run.overbars) {
+                    bars[bar].second = std::max(bars[bar].second, advance / 64.0);
+                }
+                }
+                // Each overbar a stroke from a tenth of the size in from its run's start to as far short of
+                // its end, 1.23 times the size above the baseline: of the text's size, whatever its scripts.
+                if (markup) {
+                    const double size = markup->sizePerEm * layout.unitsPerEm;
+                    for (const auto& [from, to] : bars) {
+                        if (to - from > 0.2 * size) {
+                            geo::BRep2d::Loop bar;
+                            bar.edges.emplace_back(geo::Line2d{Point2d{from + 0.1 * size, 1.23 * size}, Point2d{to - 0.1 * size, 1.23 * size}});
+                            laidOut.strokedGlyphs.push_back({{0.0, 0.0}, {std::move(bar)}});
+                        }
+                    }
+                }
                 laidOut.width = std::abs(advance) / 64.0;
                 layout.width = std::max(layout.width, laidOut.width);
 
@@ -929,25 +1061,54 @@ namespace kicad {
 
 #endif
 
+        constexpr double nanometresPerMillimetre = 1e6;
+
         /// `text` laid out in `font`'s outline face (found as
         /// Font::measureText describes), with the scale from font units to
         /// millimetres on each axis and the distance between baselines in font
         /// units, with the glyph outlines `outlines` asks for.
         struct ScaledLayout {
+            /// Where an outline face's baselines go: not by the face's metrics, but by the text's
+            /// requested height alone, in whole internal units (nanometres).
+            struct Placement {
+                std::int64_t height = 0;  ///< The requested height, H.
+                std::int64_t pitch = 0;   ///< From one baseline to the next, truncate(1.68 H L).
+                std::int64_t block = 0;   ///< What is centred or justified, truncate(1.17 H) + (N - 1) pitch.
+
+                /// The first baseline's distance below the anchor, in millimetres, for `vertical`.
+                [[nodiscard]] double firstBaseline(VerticalJustification vertical) const {
+                    std::int64_t below = height - block / 2;
+                    if (vertical == VerticalJustification::Top) {
+                        below = height;
+                    } else if (vertical == VerticalJustification::Bottom) {
+                        below = height - block;
+                    }
+                    return static_cast<double>(below) / nanometresPerMillimetre;
+                }
+            };
+
             Layout layout;
             double scaleX = 0.0;
             double scaleY = 0.0;
-            double pitch = 0.0;
+            double pitch = 0.0;  ///< Between baselines in font units, where placement doesn't say.
+            std::optional<Placement> placement;  ///< An outline face's; none for the stroke font.
 
-            /// The size of the text, in millimetres.
+            /// The distance between baselines, in millimetres.
+            [[nodiscard]] double pitchInMillimetres() const {
+                return placement ? static_cast<double>(placement->pitch) / nanometresPerMillimetre : pitch * scaleY;
+            }
+
+            /// The size of the text, in millimetres: from the face's ascender over the first line to
+            /// its descender under the last.
             [[nodiscard]] Vector2d size() const {
-                const double lastBaseline = pitch * static_cast<double>(layout.lines.size() - 1);
-                return {layout.width * scaleX, (layout.ascender + lastBaseline - layout.descender) * scaleY};
+                const double lastBaseline = pitchInMillimetres() * static_cast<double>(layout.lines.size() - 1);
+                return {layout.width * scaleX, (layout.ascender - layout.descender) * scaleY + lastBaseline};
             }
         };
 
+        /// `markup`: whether `text` is drawn as its markup shows it (see Text::markup).
         Result<ScaledLayout> layOutInFont(const Font& font, const std::string& text, const std::vector<fs::path>& fontPaths, bool useSystemFonts,
-                                          Outlines outlines) {
+                                          Outlines outlines, bool markup = false) {
             const auto positive = [](const std::optional<double>& value) {
                 return value && std::isfinite(*value) && *value > 0.0;
             };
@@ -988,16 +1149,31 @@ namespace kicad {
                                                             (useSystemFonts ? (fontPaths.empty() ? " on the system" : " or on the system") : ""));
             }
 
-            const double emHeight = font.height.value_or(font.width.value_or(0.0));
-            const double emWidth = font.width.value_or(emHeight);
-            auto layout = layOut(library.get(), *location, name, text, outlines, {useSystemFonts, wantBold, wantItalic});
+            // An outline face's em is 1.4 times the text's size, on each axis apart: the size is no height
+            // the glyphs have, which are the face's own.  *The stroke font, which the default face (or an
+            // installed KiCadFont) stands in for, keeps its em the size.
+            const double emPerSize = request.fallBackToDefault ? 1.0 : 1.4;
+            const double emHeight = emPerSize * font.height.value_or(font.width.value_or(0.0));
+            const double emWidth = emPerSize * font.width.value_or(font.height.value_or(0.0));
+            auto layout = layOut(library.get(), *location, name, text, outlines, {useSystemFonts, wantBold, wantItalic},
+                                 markup ? (request.fallBackToDefault ? &strokeMarkup : &outlineMarkup) : nullptr);
             if (!layout) {
                 return std::unexpected(layout.error());
             }
-            ScaledLayout out{std::move(*layout), 0.0, 0.0, 0.0};
+            ScaledLayout out{std::move(*layout), 0.0, 0.0, 0.0, std::nullopt};
             out.scaleX = emWidth / out.layout.unitsPerEm;
             out.scaleY = emHeight / out.layout.unitsPerEm;
             out.pitch = out.layout.lineHeight * font.lineSpacing.value_or(1.0);
+            if (!request.fallBackToDefault) {
+                // An outline face's baselines are placed by the requested height alone, in whole
+                // internal units, with the face's metrics left to say only where the ink lies.
+                ScaledLayout::Placement placement;
+                placement.height = std::llround(font.height.value_or(font.width.value_or(0.0)) * nanometresPerMillimetre);
+                placement.pitch = static_cast<std::int64_t>(1.68 * static_cast<double>(placement.height) * font.lineSpacing.value_or(1.0));
+                placement.block = static_cast<std::int64_t>(1.17 * static_cast<double>(placement.height)) +
+                                  static_cast<std::int64_t>(out.layout.lines.size() - 1) * placement.pitch;
+                out.placement = placement;
+            }
             return out;
 #else
             (void)fontPaths;
@@ -1015,7 +1191,8 @@ namespace kicad {
             Matrix3x3d matrix;
         };
 
-        Frame frameOf(const Text& text, const Vector2d& size) {
+        Frame frameOf(const Text& text, const ScaledLayout& laidOut) {
+            const Vector2d size = laidOut.size();
             const Justification justify = text.justification.value_or(Justification{});
             double left = -size.x() / 2.0;
             if (justify.horizontal == HorizontalJustification::Left) {
@@ -1024,7 +1201,9 @@ namespace kicad {
                 left = -size.x();
             }
             double top = -size.y() / 2.0;
-            if (justify.vertical == VerticalJustification::Top) {
+            if (laidOut.placement) {
+                top = laidOut.placement->firstBaseline(justify.vertical) - laidOut.layout.ascender * laidOut.scaleY;
+            } else if (justify.vertical == VerticalJustification::Top) {
                 top = 0.0;
             } else if (justify.vertical == VerticalJustification::Bottom) {
                 top = -size.y();
@@ -1047,7 +1226,7 @@ namespace kicad {
 
         LinePlacement placeLine(const Text& text, const ScaledLayout& laidOut, std::size_t index) {
             const Vector2d size = laidOut.size();
-            const Frame frame = frameOf(text, size);
+            const Frame frame = frameOf(text, laidOut);
             const Justification justify = text.justification.value_or(Justification{});
             const double width = laidOut.layout.lines[index].width * laidOut.scaleX;
             double indent = (size.x() - width) / 2.0;
@@ -1056,7 +1235,7 @@ namespace kicad {
             } else if (justify.horizontal == HorizontalJustification::Right) {
                 indent = size.x() - width;
             }
-            const double baseline = (laidOut.layout.ascender + laidOut.pitch * static_cast<double>(index)) * laidOut.scaleY;
+            const double baseline = laidOut.layout.ascender * laidOut.scaleY + laidOut.pitchInMillimetres() * static_cast<double>(index);
             // Font units have y up; the text's frame has it down.
             const Matrix3x3d matrix = frame.matrix * geo::translationMatrix(frame.topLeft + Vector2d{indent, baseline}) *
                                       geo::scaleMatrix(Vector2d{laidOut.scaleX, -laidOut.scaleY});
@@ -1241,9 +1420,13 @@ namespace kicad {
         /// mirrored as its line is, and then moved into place.
         geo::BRep2d strokedCentreLines(const Text& text, const ScaledLayout& laidOut) {
             const auto& thickness = text.font.thickness;
-            const double width = thickness && std::isfinite(*thickness) && *thickness > 0.0
-                                     ? *thickness
-                                     : laidOut.layout.strokeWidth * std::sqrt(laidOut.scaleX * laidOut.scaleY);
+            double width = thickness && std::isfinite(*thickness) && *thickness > 0.0 ? *thickness
+                                                                                      : laidOut.layout.strokeWidth * std::sqrt(laidOut.scaleX * laidOut.scaleY);
+            // *Overbars over an outline face with no thickness given: an eighth of the size, as the
+            // stroke font's default pen.
+            if (!(width > 0.0)) {
+                width = text.font.height.value_or(text.font.width.value_or(0.0)) / 8.0;
+            }
             std::vector<geo::BRep2d> glyphs;
             for (std::size_t i = 0; i < laidOut.layout.lines.size(); ++i) {
                 const Matrix3x3d matrix = placeLine(text, laidOut, i).matrix;
@@ -1304,17 +1487,18 @@ namespace kicad {
     }
 
     Result<geo::OrientedBox2d> Text::measure(const std::vector<fs::path>& fontPaths, bool useSystemFonts) const {
-        const auto size = font.measureText(text, fontPaths, useSystemFonts);
-        if (!size) {
-            return std::unexpected(size.error());
+        const auto laidOut = layOutInFont(font, text, fontPaths, useSystemFonts, {}, markup);
+        if (!laidOut) {
+            return std::unexpected(laidOut.error());
         }
-        const Frame frame = frameOf(*this, *size);
-        const geo::Box2d box{frame.topLeft, frame.topLeft + *size};
+        const Vector2d size = laidOut->size();
+        const Frame frame = frameOf(*this, *laidOut);
+        const geo::Box2d box{frame.topLeft, frame.topLeft + size};
         return box.transformed(frame.matrix);
     }
 
     Result<std::vector<geo::Polygon2d>> Text::polygons(const std::vector<fs::path>& fontPaths, bool useSystemFonts) const {
-        const auto laidOut = layOutInFont(font, text, fontPaths, useSystemFonts, {Outlines::Kind::Polygons, polygonTolerance});
+        const auto laidOut = layOutInFont(font, text, fontPaths, useSystemFonts, {Outlines::Kind::Polygons, polygonTolerance}, markup);
         if (!laidOut) {
             return std::unexpected(laidOut.error());
         }
@@ -1339,9 +1523,39 @@ namespace kicad {
         return detail::textBRep(*this, fontPaths, useSystemFonts, false);
     }
 
+    Result<std::vector<geo::BRep2d>> detail::textGlyphs(const Text& text, const std::vector<fs::path>& fontPaths, bool useSystemFonts) {
+        const auto laidOut = layOutInFont(text.font, text.text, fontPaths, useSystemFonts, {Outlines::Kind::Curves, 0.0}, text.markup);
+        if (!laidOut) {
+            return std::unexpected(laidOut.error());
+        }
+        std::vector<geo::BRep2d> out;
+        for (std::size_t i = 0; i < laidOut->layout.lines.size(); ++i) {
+            const auto [matrix, reverse] = placeLine(text, *laidOut, i);
+            const auto& line = laidOut->layout.lines[i];
+            for (std::size_t g = 0; g < line.glyphStarts.size(); ++g) {
+                const std::size_t from = line.glyphStarts[g];
+                const std::size_t to = g + 1 < line.glyphStarts.size() ? line.glyphStarts[g + 1] : line.loops.size();
+                geo::BRep2d glyph;
+                for (std::size_t k = from; k < to; ++k) {
+                    auto& placed = glyph.loops.emplace_back(line.loops[k]);
+                    for (auto& edge : placed.edges) {
+                        edge = std::visit([&](const auto& e) -> geo::BRep2d::Edge { return e.transformed(matrix); }, edge);
+                    }
+                    if (reverse) {
+                        reverseLoop(placed);
+                    }
+                }
+                if (!glyph.loops.empty()) {
+                    out.push_back(std::move(glyph));
+                }
+            }
+        }
+        return out;
+    }
+
     Result<geo::BRep2d> detail::textBRep(const Text& text, const std::vector<fs::path>& fontPaths, bool useSystemFonts, bool simplify) {
         const auto& font = text.font;
-        const auto laidOut = layOutInFont(font, text.text, fontPaths, useSystemFonts, {Outlines::Kind::Curves, 0.0});
+        const auto laidOut = layOutInFont(font, text.text, fontPaths, useSystemFonts, {Outlines::Kind::Curves, 0.0}, text.markup);
         if (!laidOut) {
             return std::unexpected(laidOut.error());
         }

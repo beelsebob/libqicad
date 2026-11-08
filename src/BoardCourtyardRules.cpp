@@ -36,6 +36,9 @@ namespace kicad::detail {
         /// The courtyard layers, front then back.
         const std::array<std::string, 2> courtyardLayers{"F.CrtYd", "B.CrtYd"};
 
+        /// How far KiCad shrinks a courtyard before testing it (drc::KiCadQuirk::CourtyardInset).
+        constexpr double kicadCourtyardInset = 0.005;
+
         /// What a footprint's courtyard on one side is, as a check compares it.
         struct Courtyard {
             /// The footprint, a top-level item.
@@ -278,6 +281,9 @@ namespace kicad::detail {
                 }
             }
         });
+        // *Shrunk as KiCad shrinks it, where the rules ask for that defect of KiCad's.
+        const bool inset = inputs.rules.kicadQuirks.contains(drc::KiCadQuirk::CourtyardInset);
+        const auto tested = [&](BRep2d region) { return inset ? region.expanded(-kicadCourtyardInset, BRep2d::Join::square) : region; };
         for (std::size_t k = 0; k < footprints.size(); ++k) {
             const board::ItemReference reference{footprints[k], std::nullopt};
             const Uuid uuid = uuidOf(board, reference);
@@ -293,10 +299,14 @@ namespace kicad::detail {
                     data.malformed.push_back({footprints[k], side, std::move(fault)});
                 }
                 if (!outline.region.loops.empty()) {
-                    data.courtyards[side].push_back({reference, uuid, bodyOf(std::move(outline.region))});
+                    if (BRep2d region = tested(std::move(outline.region)); !region.loops.empty()) {
+                        data.courtyards[side].push_back({reference, uuid, bodyOf(std::move(region))});
+                    }
                 }
                 if (holes && !outline.closed.loops.empty()) {
-                    data.closedRegions[side].push_back({reference, uuid, bodyOf(std::move(outline.closed))});
+                    if (BRep2d closed = tested(std::move(outline.closed)); !closed.loops.empty()) {
+                        data.closedRegions[side].push_back({reference, uuid, bodyOf(std::move(closed))});
+                    }
                 }
             }
         }

@@ -332,6 +332,100 @@ TEST_CASE("design rules: copper between two tracks of a pair parts them") {
     CHECK(checked(onward, "(rule gap (constraint diff_pair_gap (max 1mm)))").violations.size() == 1);
 }
 
+TEST_CASE("design rules: only parallel tracks of a pair run together") {
+    const std::string rule = "(rule gap (constraint diff_pair_gap (min 0.25mm)))";
+    const auto gaps = [&](const std::string& tracks) {
+        return ofCheck(checked(parsed(tracks, {"/D+", "/D-"}), rule), Check::DifferentialPairGapOutOfRange).size();
+    };
+    // Parallel, 0.2 mm apart.
+    CHECK(gaps(track(0, 0, 10, 0, "/D+", 2) + track(0, 0.3, 10, 0.3, "/D-", 1)) == 1);
+    // Turned a little, the lines they lie on meet: no span, close as they are.
+    CHECK(gaps(track(0, 0, 10, 0, "/D+", 2) + track(0, 0.3, 10, 0.31, "/D-", 1)) == 0);
+    // 45 degrees, rounded to the board's grid a nanometre apart in direction over 1.2 mm: parallel.
+    CHECK(gaps(track(0, 0, 1.2341, 1.234099, "/D+", 2) + track(0, 0.4243, 1.6806, 2.1049, "/D-", 1)) == 1);
+    // Ten nanometres apart over a millimetre: not.
+    CHECK(gaps(track(0, 0, 1, 1, "/D+", 2) + track(0, 0.4243, 1, 1.42431, "/D-", 1)) == 0);
+    // On one line, they are not beside each other either.
+    CHECK(gaps(track(0, 0, 4, 0, "/D+", 2) + track(5, 0, 10, 0, "/D-", 1)) == 0);
+    // However little they overlap across, on the board's grid.
+    CHECK(gaps(track(0, 0, 1, 0, "/D+", 2) + track(0.999999, 0.3, 3, 0.3, "/D-", 1)) == 1);
+    CHECK(gaps(track(0, 0, 1, 0, "/D+", 2) + track(1, 0.3, 3, 0.3, "/D-", 1)) == 0);
+}
+
+TEST_CASE("design rules: what comes between a pair's tracks, as the specification has it") {
+    // Centre lines 1 mm apart across x from 0 to 10, a gap of 0.9 mm; tested across the middle, x = 5.
+    const std::string pair = track(0, 0, 10, 0, "/D+", 2) + track(0, 1, 10, 1, "/D-", 1);
+    const std::string rule = "(rule gap (constraint diff_pair_gap (max 0.5mm)))";
+    const auto gaps = [&](const std::string& more, const std::string& layers = twoLayers) {
+        return ofCheck(checked(parsed(pair + more, {"/D+", "/D-", "GND"}, layers), rule), Check::DifferentialPairGapOutOfRange).size();
+    };
+    CHECK(gaps("") == 1);
+    // A via of any net between them parts them.
+    CHECK(gaps(via(5, 0.5, "GND", 3)) == 0);
+    // Route covering an end of either clipped member does not, whatever its net.
+    CHECK(gaps(track(10, 0, 5, 0.5, "GND", 3)) == 1);
+    CHECK(gaps(track(9.5, 0.3, 5, 0.5, "GND", 3)) == 0);
+    // Touching the line is enough: copper reaching x = 5 exactly, and a little short of it.
+    CHECK(gaps(track(6, 0.5, 5.05, 0.5, "GND", 3)) == 0);
+    CHECK(gaps(track(6, 0.5, 5.2, 0.5, "GND", 3)) == 1);
+    // A zone's fill is not looked at.
+    const std::string band = "(pts (xy 0 0.4) (xy 10 0.4) (xy 10 0.6) (xy 0 0.6))";
+    CHECK(gaps("(zone (net \"GND\") (layer \"F.Cu\") (uuid \"" + uuid(3) + "\") (polygon " + band + ") (fill yes) (filled_polygon (layer \"F.Cu\") " + band + "))\n") == 1);
+}
+
+TEST_CASE("design rules: a pad a pair's track exits does not part them, one holding all of it does") {
+    // The positive track from x 0 to 5, the negative from 0 to 10, 1 mm apart; tested across x = 2.5.
+    const std::string pair = track(0, 0, 5, 0, "/D+", 2) + track(0, 1, 10, 1, "/D-", 1);
+    const std::string rule = "(rule gap (constraint diff_pair_gap (max 0.5mm)))";
+    const auto gaps = [&](const std::string& more) {
+        return ofCheck(checked(parsed(pair + more, {"/D+", "/D-", "GND"}), rule), Check::DifferentialPairGapOutOfRange).size();
+    };
+    CHECK(gaps("") == 1);
+    // A GND pad `width` by 0.6 mm at (x, 0.3).
+    const auto pad = [](double x, double width) {
+        return "(footprint \"L:P\" (layer \"F.Cu\") (at " + std::to_string(x) + " 0.3) (uuid \"" + uuid(1003) +
+               "\") (property \"Reference\" \"P3\" (at 0 0) (layer \"F.Fab\") (hide yes) (effects (font (size 1 1))))\n"
+               "  (pad \"1\" smd rect (at 0 0) (size " + std::to_string(width) + " 0.6) (layers \"F.Cu\") (net \"GND\") (uuid \"" + uuid(3) + "\")))\n";
+    };
+    // From x 2.4 to 7.6 it holds the positive track's end at x = 5 but not its start: the track exits it.
+    CHECK(gaps(pad(5, 5.2)) == 1);
+    // From x -0.5 to 5.5 it holds both its ends.
+    CHECK(gaps(pad(2.5, 6)) == 0);
+}
+
+TEST_CASE("design rules: what comes between a pair's arcs is not route of the pair") {
+    // Half circles of radii 5 and 6, 0.9 mm apart; tested between their middles, (0, 5) and (0, 6).
+    const std::string arcs = arc(5, 0, 0, 5, -5, 0, "/D+", 1) + arc(6, 0, 0, 6, -6, 0, "/D-", 2);
+    const std::string rule = "(rule gap (constraint diff_pair_gap (max 0.5mm)))";
+    const auto gaps = [&](const std::string& more) {
+        return ofCheck(checked(parsed(arcs + more, {"/D+", "/D-", "GND"}), rule), Check::DifferentialPairGapOutOfRange).size();
+    };
+    CHECK(gaps("") == 1);
+    CHECK(gaps(track(-0.5, 5.5, 0.5, 5.5, "/D+", 3)) == 1);
+    CHECK(gaps(track(-0.5, 5.5, 0.5, 5.5, "GND", 3)) == 0);
+}
+
+TEST_CASE("design rules: two parallel tracks of a pair too close are kept end to end") {
+    // The negative track from x 2 to 8 beside the positive one from 0 to 10: 0.2 mm apart from 2 to 8.
+    const kicad::Board board = parsed(track(0, 0, 10, 0, "/D+", 2) + track(2, 0.3, 8, 0.3, "/D-", 1), {"/D+", "/D-"});
+    const drc::Violation narrow = only(checked(board, "(rule gap (constraint diff_pair_gap (min 0.25mm)))"));
+    const auto* stretches = std::get_if<drc::ClearanceStretches>(&narrow.detail);
+    REQUIRE(stretches != nullptr);
+    for (std::size_t side = 0; side < 2; ++side) {
+        REQUIRE(stretches->stretches[side].size() == 1);
+        const drc::TrackStretch& stretch = stretches->stretches[side][0];
+        CHECK(near(std::min(stretch.start().x(), stretch.end().x()), 2.0));
+        CHECK(near(std::max(stretch.start().x(), stretch.end().x()), 8.0));
+        CHECK(near(stretches->clearanceAt(side, 1.0), 0.2));
+    }
+    // Put at its middle, where its marker stays at the positive track's.
+    CHECK(near(narrow.locations[0].point.x(), 5.0));
+    CHECK(near(narrow.locations[0].point.y(), 0.0));
+    CHECK(near(narrow.locations[1].point.x(), 5.0));
+    CHECK(near(narrow.locations[1].point.y(), 0.3));
+    CHECK(narrow.marker->xNanometres == 5000000);
+}
+
 TEST_CASE("design rules: arcs of a pair are measured as arcs") {
     // Half circles about one centre, of radii 5 and 5.3, each 0.1 mm wide: a gap of 0.2 mm all round.
     const std::string arcs = arc(5, 0, 0, 5, -5, 0, "/D+", 1) + arc(5.3, 0, 0, 5.3, -5.3, 0, "/D-", 2);
@@ -349,6 +443,16 @@ TEST_CASE("design rules: arcs of a pair are measured as arcs") {
     CHECK(violation.measurement->maximum);
     CHECK(markerItems(violation) == (std::vector{uuid(1), uuid(2), uuid(3), uuid(4)}));
     CHECK(checked(fanned, "(rule apart (constraint diff_pair_uncoupled (max 4.25mm)))").violations.empty());
+}
+
+TEST_CASE("design rules: arcs of a pair are measured where both run, not along the other's circle") {
+    // Two arcs of a pair from a board, their centres 0.11 mm apart, of radii 0.50 and 0.83.  The nearest
+    // point of the negative arc's circle to the positive arc's end lies beyond the negative arc's common
+    // sweep; where both run, they come no nearer than 0.1617 mm between their 0.1636 mm widths.
+    const std::string arcs = arc(66.344694, 32.636506, 66.38266, 32.445638, 66.490778, 32.283828, "/D+", 1, 0.1636) +
+                             arc(65.944694, 32.724558, 66.007963, 32.406483, 66.188138, 32.136832, "/D-", 2, 0.1636);
+    const drc::Violation narrow = only(checked(parsed(arcs, {"/D+", "/D-"}), "(rule gap (constraint diff_pair_gap (min 0.2032mm)))"));
+    CHECK(std::abs(narrow.measurement->measured - 0.1617) < 0.0001);
 }
 
 TEST_CASE("design rules: an uncoupled length that passes hides the pair's gaps") {

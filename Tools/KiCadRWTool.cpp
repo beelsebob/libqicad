@@ -18,6 +18,7 @@
 //             [--project FILE.kicad_pro] [--stylesheet FILE.json] [--page N] [--dpi DPI]
 //             BOARD.kicad_pcb OUTPUT.png
 //   drc [--lenient] [--refill-zones] [--json | --rpt] [--all] [--colour auto|always|never]
+//       [--kicad-quirk NAME]... [--kicad-quirks]
 //       [--project FILE.kicad_pro] [--rules FILE.kicad_dru] BOARD.kicad_pcb
 //
 // Progress, warnings and errors are logged on standard error, a line each
@@ -93,6 +94,10 @@
 // (see drc::reportFile()), created at the local time, listing the checks the rules
 // ignore; with `--all`, ignored and excluded violations too.
 //
+// `--kicad-quirk NAME` reproduces one of KiCad's defects that the check otherwise
+// does not, so that its results compare with KiCad's (see drc::KiCadQuirk);
+// `--kicad-quirks` reproduces all of them.  Their names: `courtyard-inset`.
+//
 // On a terminal, errors are labelled in red and warnings in yellow.  Net names are bold,
 // on their colour from the project if they have one, and layer names bold, on the colour
 // the default stylesheet draws them in, each as near as the terminal can show it (by
@@ -117,6 +122,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -230,6 +236,7 @@ namespace {
                      "            [--project FILE.kicad_pro] [--stylesheet FILE.json] [--page N] [--dpi DPI]\n"
                      "            BOARD.kicad_pcb OUTPUT.png\n"
                      "  drc [--lenient] [--refill-zones] [--json | --rpt] [--all] [--colour auto|always|never]\n"
+                     "      [--kicad-quirk NAME]... [--kicad-quirks]\n"
                      "      [--project FILE.kicad_pro] [--rules FILE.kicad_dru] BOARD.kicad_pcb\n";
         return 2;
     }
@@ -747,6 +754,8 @@ namespace {
         kicad::detail::logging::Colour colour = kicad::detail::logging::Colour::Automatic;
         std::optional<fs::path> project;  ///< Else the board's namesake.
         std::optional<fs::path> rules;    ///< Else the board's namesake.
+        /// KiCad's defects to reproduce.
+        std::set<kicad::drc::KiCadQuirk> kicadQuirks;
     };
 
     /// `drc`'s exit statuses.
@@ -1139,7 +1148,7 @@ namespace {
         std::shared_ptr<const drc::Report> report;
         if (asked.refill) {
             const StageTimer checking("fill zones and check design rules");
-            board.setStandardInputs(environment, rules);
+            board.setStandardInputs(environment, rules, asked.kicadQuirks);
             board.ensureJob(kicad::board::JobKind::DesignRules);
             board.waitForJobs();
             if (const auto failure = board.jobError(kicad::board::JobKind::DesignRules)) {
@@ -1148,7 +1157,9 @@ namespace {
             }
             report = board.designRuleReport();
         } else {
-            auto checked = timed("check design rules", [&] { return board.checkDesignRulesAndWait(environment, rules); });
+            drc::RuleSet ruleSet = board.designRules(environment, rules);
+            ruleSet.kicadQuirks = asked.kicadQuirks;
+            auto checked = timed("check design rules", [&] { return board.checkDesignRulesAndWait(std::move(ruleSet), environment); });
             if (!checked) {
                 logError(drcLogger, input, checked.error());
                 return couldNotCheck;
@@ -1273,6 +1284,15 @@ int main(int argc, char* argv[]) {
                 asked.rpt = true;
             } else if (args[i] == "--all") {
                 asked.all = true;
+            } else if (args[i] == "--kicad-quirk" && i + 1 < args.size()) {
+                const auto quirk = kicad::drc::kicadQuirk(args[++i]);
+                if (!quirk) {
+                    return usage();
+                }
+                asked.kicadQuirks.insert(*quirk);
+            } else if (args[i] == "--kicad-quirks") {
+                const auto all = kicad::drc::allKiCadQuirks();
+                asked.kicadQuirks.insert(all.begin(), all.end());
             } else if (args[i] == "--project" && i + 1 < args.size()) {
                 asked.project = fs::path(args[++i]);
             } else if (args[i] == "--rules" && i + 1 < args.size()) {

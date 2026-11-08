@@ -157,9 +157,8 @@ namespace kicad::detail {
         const DrcInputs& inputs;
         const std::vector<std::string>& stack;
 
-        bool overlap = false;
-        bool overCopper = false;
-        bool maskClearance = false;
+        bool overlap = false;  ///< `silk_overlap`: silk against silk and every target but the mask.
+        bool overMask = false;  ///< `silk_over_copper`: silk against the openings in the mask.
         bool edge = false;
         /// `silk_clearance` where no rule gives one, between two silk items.
         Requirement fallback;
@@ -285,14 +284,14 @@ namespace kicad::detail {
         void compareOpening(const Side& side, const Pair& pair, const LayerCopper& silk, const std::map<board::ItemReference, LayerItem>& openings,
                             std::vector<drc::Violation>& found) const {
             if (const auto opening = openings.find(pair.b); opening != openings.end()) {
-                compareWith(Check::SilkscreenMaskClearance, side, pair, silk, &opening->second, side.mask, found);
+                compareWith(Check::SilkscreenOverCopper, side, pair, silk, &opening->second, side.mask, found);
             }
         }
 
         /// Adds a violation if a silk item comes too near what is on a target layer.
         void compareTarget(const Side& side, const Target& target, const Pair& pair, const LayerCopper& silk, const LayerCopper& drawn, std::vector<drc::Violation>& found) const {
             if (const auto other = drawn.find(pair.b); other != drawn.end()) {
-                compareWith(Check::SilkscreenOverCopper, side, pair, silk, &other->second, target.layer, found);
+                compareWith(Check::SilkscreenOverlap, side, pair, silk, &other->second, target.layer, found);
             }
         }
 
@@ -361,7 +360,6 @@ namespace kicad::detail {
         switch (check) {
             case Check::SilkscreenOverlap:
             case Check::SilkscreenOverCopper:
-            case Check::SilkscreenMaskClearance:
             case Check::SilkscreenEdgeClearance:
                 return true;
             default:
@@ -373,11 +371,10 @@ namespace kicad::detail {
         Data& data = *_data;
         const Board& board = inputs.board;
         data.overlap = data.runs(Check::SilkscreenOverlap);
-        data.overCopper = data.runs(Check::SilkscreenOverCopper);
-        data.maskClearance = data.runs(Check::SilkscreenMaskClearance);
+        data.overMask = data.runs(Check::SilkscreenOverCopper);
         data.edge = data.runs(Check::SilkscreenEdgeClearance);
-        const bool openings = data.maskClearance;
-        if (!data.overlap && !openings && !data.overCopper && !data.edge) {
+        const bool openings = data.overMask;
+        if (!data.overlap && !openings && !data.edge) {
             return;
         }
         const auto& limits = inputs.rules.fallbacks.projectLimits.minLimits;
@@ -514,7 +511,7 @@ namespace kicad::detail {
             // Silk against what is on its side's copper and technical layers, and on Edge.Cuts and
             // Margin, as it is drawn there: zones by their fills.
             // With no rule to compare them by, they are not compared.
-            if (data.overCopper && inputs.clearances.hasRule(ConstraintType::SilkscreenClearance)) {
+            if (data.overlap && inputs.clearances.hasRule(ConstraintType::SilkscreenClearance)) {
                 const std::string prefix = front ? "F." : "B.";
                 std::vector<std::string> layers;
                 if (std::ranges::find(stack, side.copper) != stack.end()) {

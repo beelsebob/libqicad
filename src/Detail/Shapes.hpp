@@ -17,6 +17,10 @@
 
 namespace kicad::detail {
 
+    /// The outline of each glyph `text` draws in an outline face, in its own frame as brep() places them,
+    /// one shape apiece in the order they are laid out; none for the strokes of a stroke font.
+    [[nodiscard]] Result<std::vector<geo::BRep2d>> textGlyphs(const Text& text, const std::vector<std::filesystem::path>& fontPaths, bool useSystemFonts);
+
     /// Text::brep(), simplified when `simplify` as BRep::simplified() would
     /// leave it: only its outline glyphs are, since its stroked glyphs come
     /// already united.

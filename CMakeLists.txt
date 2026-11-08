@@ -100,12 +100,14 @@ endif()
 # --- library ------------------------------------------------------------------
 
 add_library(kicad_rw
+    src/BoardClearanceStretches.cpp
     src/BoardClearances.cpp
     src/BoardConnectivityRules.cpp
     src/BoardCopper.cpp
     src/BoardCourtyardRules.cpp
     src/BoardDesignRules.cpp
     src/BoardEdgeRules.cpp
+    src/BoardSliverRules.cpp
     src/BoardHoleRules.cpp
     src/BoardItemRules.cpp
     src/BoardPadRules.cpp
@@ -139,6 +141,7 @@ add_library(kicad_rw
     src/DRCExpression.cpp
     src/DesignRuleReport.cpp
     src/DesignRules.cpp
+    src/DesignRuleRepeats.cpp
     src/Environment.cpp
     src/TextVariables.cpp
     src/Font.cpp
@@ -407,7 +410,7 @@ if(KICAD_RW_BUILD_TESTS)
                              "error: Overlapping courtyards:\n    \\(11\\.80,  9\\.00\\) footprint R1 and footprint J1 on F\\.CrtYd\n\n.*error: Plated hole in a courtyard:\n    \\(11\\.30, 10\\.00\\) hole of pad 1 of J2 and footprint R1 on F\\.CrtYd\n")
         add_test(NAME kicad_rw_tool_drc_silkscreen COMMAND kicad_rw_tool drc ${drc_footprints_fixture})
         set_tests_properties(kicad_rw_tool_drc_silkscreen PROPERTIES PASS_REGULAR_EXPRESSION
-                             "warning: Silkscreen too near a mask opening:\n    \\( 8\\.94, 10\\.00\\) graphic of R1 and GND pad 1 of R1 on F\\.SilkS\n\ndrc_footprints\\.kicad_pcb: warning: Silkscreen too near the board edge:\n    \\(30\\.00,  4\\.62\\) board edge and text \"EDGE\" on F\\.SilkS\n")
+                             "warning: Silkscreen clipped by solder mask:\n    \\( 8\\.94, 10\\.00\\) graphic of R1 and GND pad 1 of R1 on F\\.SilkS\n\ndrc_footprints\\.kicad_pcb: warning: Silkscreen too near the board edge:\n    \\(30\\.00,  4\\.62\\) board edge and text \"EDGE\" on F\\.SilkS\n")
         set(drc_mask_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/drc_mask.kicad_pcb)
         add_test(NAME kicad_rw_tool_drc_mask COMMAND kicad_rw_tool drc ${drc_mask_fixture})
         set_tests_properties(kicad_rw_tool_drc_mask PROPERTIES PASS_REGULAR_EXPRESSION
@@ -421,7 +424,7 @@ if(KICAD_RW_BUILD_TESTS)
                              "5 error\\(s\\), 0 warning\\(s\\), 0 ignored, 0 excluded. 61 of [0-9]+ checks run")
         add_test(NAME kicad_rw_tool_drc_pairs COMMAND kicad_rw_tool drc ${drc_lengths_fixture})
         set_tests_properties(kicad_rw_tool_drc_pairs PROPERTIES PASS_REGULAR_EXPRESSION
-                             "error: diff pair gap out of range in /USB/\\{D\\+, D-\\}:\n    \\(32\\.50,  9\\.85\\) D\\+ track and D- track on F\\.Cu\n                   \\(measured: 2\\.2mm, at most: 0\\.25mm\\)\n.*error: diff pair uncoupled length too long in /USB/\\{D\\+, D-\\}:\n    \\( 5\\.00,  9\\.85\\) D\\+ track, D\\+ track, D- track, D- track and D- track\n                   \\(measured: 5mm, at most: 4mm\\)\n")
+                             "error: diff pair gap out of range in /USB/\\{D\\+, D-\\}:\n    \\(32\\.50,  9\\.85\\) D\\+ track and D- track on F\\.Cu\n                   \\(measured: 2\\.2mm, at most: 0\\.25mm\\)\n.*error: diff pair uncoupled length too long in /USB/\\{D\\+, D-\\}:\n    \\( 5\\.00,  9\\.85\\) D\\+ track, D\\+ track, D- track, D- track and D- track\n                   \\(measured: 7\\.83mm, at most: 4mm\\)\n")
         add_test(NAME kicad_rw_tool_drc_no_outline COMMAND kicad_rw_tool drc ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/legacy.kicad_pcb)
         set_tests_properties(kicad_rw_tool_drc_no_outline PROPERTIES PASS_REGULAR_EXPRESSION
                              "error: Invalid board outline:\n    \\( 5\\.94, 10\\.44\\) the board on Edge\\.Cuts\n")
@@ -458,11 +461,11 @@ if(KICAD_RW_BUILD_TESTS)
         # `;` would split a pattern, so `.` stands for it.
         add_test(NAME kicad_rw_tool_drc_rpt COMMAND kicad_rw_tool drc --rpt ${drc_fixture})
         set_tests_properties(kicad_rw_tool_drc_rpt PROPERTIES
-                             PASS_REGULAR_EXPRESSION "^\\*\\* Drc report for drc\\.kicad_pcb \\*\\*\n\\*\\* Created on [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9] \\*\\*\n\\*\\* Report includes: Errors, Warnings \\*\\*\n\n\\*\\* Found 59 DRC violations \\*\\*\n\\[shorting_items\\]: Items shorting two nets \\(nets GND and SIG\\)\n    Local override. error\n    @\\(40\\.0000 mm, 0\\.0000 mm\\): Pad 1 \\[GND\\] of R1 on F\\.Cu\n    @\\(35\\.0000 mm, 0\\.0000 mm\\): Track \\[SIG\\] on F\\.Cu, length 10\\.0000 mm\n\\[clearance\\]: Clearance violation \\(netclass 'Default' clearance 0\\.2000 mm. actual 0\\.1000 mm\\)\n    Rule: netclass 'Default'. error\n"
+                             PASS_REGULAR_EXPRESSION "^\\*\\* Drc report for drc\\.kicad_pcb \\*\\*\n\\*\\* Created on [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9] \\*\\*\n\\*\\* Report includes: Errors, Warnings \\*\\*\n\n\\*\\* Found 59 DRC violations \\*\\*\n\\[clearance\\]: Clearance violation \\(netclass 'Default' clearance 0\\.2000 mm. actual 0\\.1000 mm\\)\n    Rule: netclass 'Default'. error\n    @\\(0\\.0000 mm, 0\\.0000 mm\\): Track \\[GND\\] on F\\.Cu, length 10\\.0000 mm\n    @\\(0\\.0000 mm, 0\\.3000 mm\\): Track \\[VCC\\] on F\\.Cu, length 10\\.0000 mm\n.*\n\\[shorting_items\\]: Items shorting two nets \\(nets GND and SIG\\)\n    Local override. error\n    @\\(40\\.0000 mm, 0\\.0000 mm\\): Pad 1 \\[GND\\] of R1 on F\\.Cu\n    @\\(35\\.0000 mm, 0\\.0000 mm\\): Track \\[SIG\\] on F\\.Cu, length 10\\.0000 mm\n"
                              FAIL_REGULAR_EXPRESSION "${esc}")
         add_test(NAME kicad_rw_tool_drc_rpt_end COMMAND kicad_rw_tool drc --rpt ${drc_fixture})
         set_tests_properties(kicad_rw_tool_drc_rpt_end PROPERTIES PASS_REGULAR_EXPRESSION
-                             "\\[unconnected_items\\]: Missing connection between items\n    Local override. error\n    @\\(40\\.0000 mm, 0\\.0000 mm\\): Pad 1 \\[GND\\] of R1 on F\\.Cu\n    @\\(60\\.0000 mm, -5\\.0000 mm\\): Track \\[GND\\] on F\\.Cu, length 10\\.0000 mm\n\n\\*\\* Found 0 Footprint errors \\*\\*\n\n\\*\\* Ignored checks \\*\\*\n    - Footprint has no courtyard defined\n    - Footprint component type doesn't match footprint pads\n    - Footprint doesn't match symbol's footprint filters\n    - Tuning profile track geometries\n    - Track endpoint not centered on via\n\n\\*\\* End of Report \\*\\*\n$")
+                             "\\[unconnected_items\\]: Missing connection between items\n    Local override. error\n    @\\(0\\.0000 mm, 40\\.3000 mm\\): Track \\[GND\\] on F\\.Cu, length 10\\.0000 mm\n    @\\(0\\.0000 mm, 80\\.0000 mm\\): Track \\[GND\\] on F\\.Cu, length 10\\.0000 mm\n\n\\*\\* Found 0 Footprint errors \\*\\*\n\n\\*\\* Ignored checks \\*\\*\n    - Footprint has no courtyard defined\n    - Track endpoint not centered on via\n    - Tuning profile track geometries\n    - Footprint doesn't match symbol's footprint filters\n    - Footprint component type doesn't match footprint pads\n\n\\*\\* End of Report \\*\\*\n$")
         add_test(NAME kicad_rw_tool_drc_rpt_all COMMAND kicad_rw_tool drc --rpt --all ${drc_fixture})
         set_tests_properties(kicad_rw_tool_drc_rpt_all PROPERTIES PASS_REGULAR_EXPRESSION
                              "Report includes: Errors, Warnings, Ignored, Exclusions \\*\\*\n\n\\*\\* Found 61 DRC violations \\*\\*\n.*\\[missing_courtyard\\]: Footprint has no courtyard defined\n    Local override. ignore\n.*\\[clearance\\]: Clearance violation \\(netclass 'Default' clearance 0\\.2000 mm. actual 0\\.1000 mm\\)\n    Rule: netclass 'Default'. excluded \\(reviewed\\)\n    @\\(0\\.0000 mm, 40\\.0000 mm\\): Track \\[NEAR\\]")

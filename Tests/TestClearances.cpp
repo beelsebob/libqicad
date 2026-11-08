@@ -346,3 +346,47 @@ TEST_CASE("clearances: display values of pads and vias") {
     CHECK(holds("A.Pad_Shape == 'Chamfered rectangle' || B.Pad_Shape == 'Chamfered rectangle'"));
     CHECK(!holds("A.Pad_Type == 'thru_hole' || B.Pad_Type == 'thru_hole'"));
 }
+
+TEST_CASE("clearances: a net in several classes, in conditions and as a clearance's source") {
+    // VCC is in HighSpeed and Power, GND in Power alone.
+    auto read = kicad::Project::parse(R"({"net_settings": {
+        "classes": [{"name": "Default", "priority": 2147483647, "clearance": 0.2}, {"name": "HighSpeed", "priority": 1, "clearance": 0.4},
+                    {"name": "Power", "priority": 2, "clearance": 0.3}],
+        "netclass_assignments": {"VCC": ["Power", "HighSpeed"], "GND": ["Power"]}}})");
+    REQUIRE_OK(read);
+    const kicad::Project p = std::move(*read);
+    kicad::Environment environment;
+    environment.project = &p;
+    const kicad::Board b = board(items);
+    using kicad::board::ItemReference;
+    const ItemReference vcc{0, std::nullopt};
+    const ItemReference gnd{2, std::nullopt};
+
+    // VCC's clearance is HighSpeed's, the first of its classes, and named for it.
+    const kicad::ClearanceResolver resolver(b, environment);
+    const auto clearance = resolver.clearance(vcc, gnd, "F.Cu");
+    REQUIRE(clearance);
+    CHECK(clearance->value == 0.4);
+    CHECK(clearance->source == kicad::board::ClearanceSource::NetClass);
+    CHECK_EQ(clearance->rule, std::string{"HighSpeed"});
+
+    // Whether a rule with `condition` selects the track at `item`.
+    const auto selects = [&](const std::string& condition, ItemReference item) {
+        const kicad::CustomRules custom = rules("(rule \"r\" (condition \"" + condition + "\") (constraint track_width (min 1mm)))");
+        const kicad::ClearanceResolver withRules(b, environment, &custom);
+        return withRules.ruleBounds(kicad::customRules::ConstraintType::TrackWidth, item, "F.Cu").selected();
+    };
+    // NetClass is the whole name, and equal to each of its classes, as a wildcard too.
+    CHECK(selects("A.NetClass == 'HighSpeed,Power'", vcc));
+    CHECK(selects("A.NetClass == 'Power'", vcc));
+    CHECK(selects("A.NetClass == 'power'", vcc));
+    CHECK(selects("A.NetClass == 'High*'", vcc));
+    CHECK(!selects("A.NetClass == 'Default'", vcc));
+    CHECK(!selects("A.NetClass != 'Power'", vcc));
+    // hasNetclass tries each class; hasExactNetclass the whole name.
+    CHECK(selects("A.hasNetclass('Pow*')", vcc));
+    CHECK(!selects("A.hasNetclass('Default')", vcc));
+    CHECK(!selects("A.hasExactNetclass('Power')", vcc));
+    CHECK(selects("A.hasExactNetclass('HighSpeed,Power')", vcc));
+    CHECK(selects("A.hasExactNetclass('Power')", gnd));
+}

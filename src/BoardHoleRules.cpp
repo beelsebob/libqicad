@@ -596,6 +596,10 @@ namespace kicad::detail {
             const Reporting reporting = reportingOf(inputs, check, requirement.severity);
             drc::Violation violation = itemViolation(inputs.board, check, reporting.severity, {hole.reference, hole.uuid, hole.centre, drc::Hole{}});
             violation.measurement = drc::Measurement{measured, requirement.value, maximum, unit, requirement.source};
+            // A via's drill is a net-class sizing setting; a pad's is not.
+            if (hole.via && (check == Check::DrillOutOfRange || check == Check::MicroviaDrillOutOfRange)) {
+                selectNetClassRule(inputs, violation, netOf(inputs.board, hole.reference), hole.microvia() ? "microvia_drill" : "via_drill");
+            }
             finish(inputs, std::move(violation), reporting.excluded, found);
         }
 
@@ -644,6 +648,9 @@ namespace kicad::detail {
             drc::Violation violation = itemViolation(inputs.board, check, reporting.severity, {hole.reference, hole.uuid, hole.centre, drc::WholeItem{}});
             violation.locations.front().layer = record.name;
             violation.measurement = drc::Measurement{measured, requirement.value, !tooLittle, drc::Unit::Millimetres, requirement.source};
+            if (check == Check::ViaDiameter) {
+                selectNetClassRule(inputs, violation, netOf(inputs.board, hole.reference), hole.microvia() ? "microvia_diameter" : "via_diameter");
+            }
             finish(inputs, std::move(violation), reporting.excluded, found);
         }
 

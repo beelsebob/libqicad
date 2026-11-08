@@ -174,6 +174,11 @@ namespace kicad {
         std::optional<Justification> justification;
         std::optional<bool> hidden;
         std::optional<std::string> hyperlink;
+        /// Whether `text` is drawn as KiCad's text markup shows it: `~{...}` overbarred, `^{...}`
+        /// superscript, `_{...}` subscript.  Not read from or written to any file: what holds the text
+        /// says whether its format makes it markup-bearing, as boards, footprints, symbols and
+        /// schematics do, and a drawing sheet does not.
+        bool markup = true;
 
         /// The box `text` fills in its own frame; place it with
         /// OrientedBox::transformed() and the owner's placement matrix.

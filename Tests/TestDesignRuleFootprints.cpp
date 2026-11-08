@@ -7,6 +7,7 @@
 #include <iostream>
 #include <optional>
 #include <source_location>
+#include <set>
 #include <string>
 #include <utility>
 #include <variant>
@@ -151,7 +152,7 @@ namespace {
 
     const std::vector<Check> courtyardChecks{Check::CourtyardsOverlap, Check::MalformedCourtyard, Check::MissingCourtyard, Check::PthInsideCourtyard, Check::NpthInsideCourtyard};
     const std::vector<Check> holeChecks{Check::PthInsideCourtyard, Check::NpthInsideCourtyard};
-    const std::vector<Check> openingChecks{Check::SilkscreenOverCopper, Check::SilkscreenMaskClearance};
+    const std::vector<Check> openingChecks{Check::SilkscreenOverlap, Check::SilkscreenOverCopper};
     /// A rule asking nothing but that silk not touch, which brings in what is on every layer.
     const std::string touchRule = "(rule \"touch\" (constraint silk_clearance (min 0mm)))";
 
@@ -426,18 +427,18 @@ TEST_CASE("silkscreen: over a pad, its opening in the mask reports, and its copp
     // The pad and its opening are 9.5 to 10.5 each way; the line's edge 10.9.
     const std::string pad = footprint(10, 10, highestUuid, surfacePad());
     // With no rule, the mask alone, which holds silk to nothing less than not touching.
-    CHECK(only(checked(parsed(pad + line(5, 15, 10)), openingChecks)).check == Check::SilkscreenMaskClearance);
+    CHECK(only(checked(parsed(pad + line(5, 15, 10)), openingChecks)).check == Check::SilkscreenOverCopper);
     const kicad::CustomRules touch = rulesOf(touchRule);
     const drc::Report over = checked(parsed(pad + line(5, 15, 10)), openingChecks, &touch);
     REQUIRE(over.violations.size() == 2);
-    const drc::Violation copper = *std::ranges::find(over.violations, Check::SilkscreenOverCopper, &drc::Violation::check);
+    const drc::Violation copper = *std::ranges::find(over.violations, Check::SilkscreenOverlap, &drc::Violation::check);
     REQUIRE(copper.items.size() == 2);
     CHECK(copper.items[0].uuid == kicad::Uuid(lowUuid));
     CHECK((copper.items[1].reference == ItemReference{1, 1}));
     CHECK(copper.marker->type == drc::MarkerType::SilkscreenClearance);
     CHECK(copper.locations[0].layer == std::optional<std::string>("F.SilkS"));
     CHECK(!copper.measurement.has_value());
-    const drc::Violation mask = *std::ranges::find(over.violations, Check::SilkscreenMaskClearance, &drc::Violation::check);
+    const drc::Violation mask = *std::ranges::find(over.violations, Check::SilkscreenOverCopper, &drc::Violation::check);
     CHECK((mask.items[1].reference == ItemReference{1, 1}));
     CHECK(mask.marker->type == drc::MarkerType::SilkscreenMaskClearance);
 
@@ -461,7 +462,7 @@ TEST_CASE("silkscreen: over a pad, its opening in the mask reports, and its copp
     CHECK(checked(parsed(pad + line(5, 15, 10.6)), openingChecks, &touch).violations.size() == 2);
     // A negative rule permits anything near copper, but the mask's openings never less than touching.
     const kicad::CustomRules apart = rulesOf("(rule \"apart\" (constraint silk_clearance (min -1mm)))");
-    CHECK(only(checked(parsed(pad + line(5, 15, 10)), openingChecks, &apart)).check == Check::SilkscreenMaskClearance);
+    CHECK(only(checked(parsed(pad + line(5, 15, 10)), openingChecks, &apart)).check == Check::SilkscreenOverCopper);
 }
 
 TEST_CASE("silkscreen: a rule is tested on the layer of what silk is compared with") {
@@ -472,11 +473,11 @@ TEST_CASE("silkscreen: a rule is tested on the layer of what silk is compared wi
         return checked(parsed(board), openingChecks, &rules);
     };
     const drc::Report onCopper = found("F.Cu");
-    CHECK(countOf(onCopper, Check::SilkscreenOverCopper) == 1);
-    CHECK(countOf(onCopper, Check::SilkscreenMaskClearance) == 0);
+    CHECK(countOf(onCopper, Check::SilkscreenOverlap) == 1);
+    CHECK(countOf(onCopper, Check::SilkscreenOverCopper) == 0);
     const drc::Report onMask = found("F.Mask");
-    CHECK(countOf(onMask, Check::SilkscreenOverCopper) == 0);
-    CHECK(countOf(onMask, Check::SilkscreenMaskClearance) == 1);
+    CHECK(countOf(onMask, Check::SilkscreenOverlap) == 0);
+    CHECK(countOf(onMask, Check::SilkscreenOverCopper) == 1);
     CHECK(found("F.SilkS").violations.empty());
     // Silk against silk is tested on the silkscreen, and against the edge on Edge.Cuts.
     const std::string silkRule = "(rule \"wide\" (layer \"F.SilkS\") (constraint silk_clearance (min 5mm)))";
@@ -488,7 +489,7 @@ TEST_CASE("silkscreen: a rule is tested on the layer of what silk is compared wi
 TEST_CASE("silkscreen: a pad's opening grows by its margin") {
     // The line's edge is 0.4 from the land, so a margin of 0.45 takes the opening over it.
     const auto opening = [](const std::string& body, const std::string& rules = "") {
-        return checked(parsed(body + line(5, 15, 11)), Check::SilkscreenMaskClearance, rules).violations.size();
+        return checked(parsed(body + line(5, 15, 11)), Check::SilkscreenOverCopper, rules).violations.size();
     };
     CHECK(opening(footprint(10, 10, highestUuid, surfacePad("(solder_mask_margin 0.45)"))) == 1);
     CHECK(opening(footprint(10, 10, highestUuid, surfacePad("(solder_mask_margin 0.35)"))) == 0);
@@ -507,30 +508,30 @@ TEST_CASE("silkscreen: a pad's opening grows by its margin") {
     const std::string covered = "(pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\") (uuid \"" + fifthUuid + "\"))";
     const kicad::CustomRules touch = rulesOf(touchRule);
     const drc::Report under = checked(parsed(footprint(10, 10, highestUuid, covered) + line(5, 15, 10)), openingChecks, &touch);
-    CHECK(countOf(under, Check::SilkscreenMaskClearance) == 0);
-    CHECK(countOf(under, Check::SilkscreenOverCopper) == 1);
+    CHECK(countOf(under, Check::SilkscreenOverCopper) == 0);
+    CHECK(countOf(under, Check::SilkscreenOverlap) == 1);
 }
 
 TEST_CASE("silkscreen: a via not tented opens the mask") {
     const auto via = [](const std::string& tenting) {
         return "(via (at 10 10) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") " + tenting + " (net \"GND\") (uuid \"" + highestUuid + "\"))\n";
     };
-    CHECK(checked(parsed(via("(tenting (front no) (back yes))") + line(5, 15, 10)), Check::SilkscreenMaskClearance).violations.size() == 1);
-    CHECK(checked(parsed(via("(tenting (front yes) (back no))") + line(5, 15, 10)), Check::SilkscreenMaskClearance).violations.empty());
-    CHECK(checked(parsed(via("(tenting (front yes) (back no))") + line(5, 15, 10, "B.SilkS")), Check::SilkscreenMaskClearance).violations.size() == 1);
+    CHECK(checked(parsed(via("(tenting (front no) (back yes))") + line(5, 15, 10)), Check::SilkscreenOverCopper).violations.size() == 1);
+    CHECK(checked(parsed(via("(tenting (front yes) (back no))") + line(5, 15, 10)), Check::SilkscreenOverCopper).violations.empty());
+    CHECK(checked(parsed(via("(tenting (front yes) (back no))") + line(5, 15, 10, "B.SilkS")), Check::SilkscreenOverCopper).violations.size() == 1);
     // Its land is copper either way, for a rule to reach.
-    CHECK(checked(parsed(via("(tenting (front yes) (back yes))") + line(5, 15, 10)), Check::SilkscreenOverCopper, touchRule).violations.size() == 1);
+    CHECK(checked(parsed(via("(tenting (front yes) (back yes))") + line(5, 15, 10)), Check::SilkscreenOverlap, touchRule).violations.size() == 1);
 }
 
 TEST_CASE("silkscreen: what is on its side's copper and technical layers, and on the edge, is kept clear of") {
     // Text, which is compared with graphics whoever's they are, under a rule: with none, nothing is.
     const auto over = [](const std::string& body) {
-        return checked(parsed(body + text(10, 10, "F.SilkS", lowUuid)), Check::SilkscreenOverCopper, touchRule).violations.size();
+        return checked(parsed(body + text(10, 10, "F.SilkS", lowUuid)), Check::SilkscreenOverlap, touchRule).violations.size();
     };
     const std::string track = "(segment (start 10 5) (end 10 15) (width 0.2) (layer \"F.Cu\") (net \"GND\") (uuid \"" + highUuid + "\"))\n";
-    CHECK(checked(parsed(track + text(10, 10, "F.SilkS", lowUuid)), Check::SilkscreenOverCopper).violations.empty());
+    CHECK(checked(parsed(track + text(10, 10, "F.SilkS", lowUuid)), Check::SilkscreenOverlap).violations.empty());
     // A rule reaches the layers it selects alone.
-    CHECK(checked(parsed(track + text(10, 10, "F.SilkS", lowUuid)), Check::SilkscreenOverCopper, "(rule \"fab\" (layer \"F.Fab\") (constraint silk_clearance (min 0mm)))")
+    CHECK(checked(parsed(track + text(10, 10, "F.SilkS", lowUuid)), Check::SilkscreenOverlap, "(rule \"fab\" (layer \"F.Fab\") (constraint silk_clearance (min 0mm)))")
               .violations.empty());
     // Copper of any kind: a track, and a zone by its fill.
     CHECK(over("(segment (start 10 5) (end 10 15) (width 0.2) (layer \"F.Cu\") (net \"GND\") (uuid \"" + highUuid + "\"))\n") == 1);
@@ -545,7 +546,7 @@ TEST_CASE("silkscreen: what is on its side's copper and technical layers, and on
     // But not the mask, which has its own check, nor what is drawn on a layer of the other side.
     const std::string onMask = "(gr_line (start 10 5) (end 10 15) (stroke (width 0.1) (type solid)) (layer \"F.Mask\") (uuid \"" + highUuid + "\"))\n";
     CHECK(over(onMask) == 0);
-    CHECK(checked(parsed(onMask + text(10, 10, "F.SilkS", lowUuid)), Check::SilkscreenMaskClearance).violations.size() == 1);
+    CHECK(checked(parsed(onMask + text(10, 10, "F.SilkS", lowUuid)), Check::SilkscreenOverCopper).violations.size() == 1);
     // A graphic on the board is one drawing with the board's other graphics, whatever their layers.
     for (const char* layer : {"F.Mask", "F.Fab", "Edge.Cuts"}) {
         const std::string drawn = "(gr_line (start 10 5) (end 10 15) (stroke (width 0.1) (type solid)) (layer \"" + std::string(layer) + "\") (uuid \"" + highUuid + "\"))\n";
@@ -554,9 +555,9 @@ TEST_CASE("silkscreen: what is on its side's copper and technical layers, and on
     CHECK(over("(gr_line (start 10 5) (end 10 15) (stroke (width 0.1) (type solid)) (layer \"B.CrtYd\") (uuid \"" + highUuid + "\"))\n") == 0);
     // A footprint's own drawing on those layers is no matter; another's is.
     const std::string own = footprintLine(-5, 0, 5, 0, "F.SilkS") + footprintLine(0, -5, 0, 5, "F.CrtYd") + footprintLine(0, -5, 0, 5, "F.Fab");
-    CHECK(checked(parsed(footprint(10, 10, highestUuid, own)), Check::SilkscreenOverCopper, touchRule).violations.empty());
+    CHECK(checked(parsed(footprint(10, 10, highestUuid, own)), Check::SilkscreenOverlap, touchRule).violations.empty());
     CHECK(checked(parsed(footprint(10, 10, highestUuid, footprintLine(-5, 0, 5, 0, "F.SilkS")) + footprint(10, 10, fourthUuid, footprintLine(0, -5, 0, 5, "F.Fab"))),
-                  Check::SilkscreenOverCopper, touchRule)
+                  Check::SilkscreenOverlap, touchRule)
               .violations.size() == 1);
 }
 
@@ -591,8 +592,8 @@ TEST_CASE("silkscreen: courtyards and the silkscreen are grouped by no net") {
     REQUIRE(groups.size() == 2);
     CHECK(groups[0].nets.empty());
     CHECK(groups[1].nets.empty());
-    CHECK(drc::describe(groups[0]) == "Silkscreen clearance violation");
-    CHECK(drc::describe(groups[1]) == "Silkscreen too near a mask opening");
+    CHECK(drc::describe(groups[0]) == "Silkscreen overlap");
+    CHECK(drc::describe(groups[1]) == "Silkscreen clipped by solder mask");
 }
 
 TEST_CASE("silkscreen: exclusions match their markers") {
@@ -749,4 +750,52 @@ TEST_CASE("layers: what is placed on a copper layer the board has not got") {
     CHECK((alone.items[0].reference == ItemReference{1, std::nullopt, 1}));
     // Nothing on a layer that is not copper.
     CHECK(found("(gr_line (start 0 0) (end 5 0) (stroke (width 0.2) (type solid)) (layer \"User.9\") (uuid \"" + lowUuid + "\"))\n").violations.empty());
+}
+
+TEST_CASE("courtyards: KiCad's inset, reproduced only when asked") {
+    CHECK(drc::to_string(drc::KiCadQuirk::CourtyardInset) == "courtyard-inset");
+    CHECK(drc::kicadQuirk("courtyard-inset") == drc::KiCadQuirk::CourtyardInset);
+    CHECK(!drc::kicadQuirk("courtyard"));
+    CHECK(drc::allKiCadQuirks().size() == 1);
+
+    // As checked(), KiCad's courtyard inset reproduced.
+    const auto likeKiCad = [](const kicad::Board& board, const std::vector<Check>& checks) {
+        drc::RuleSet set = board.designRules(kicad::Environment{}, nullptr);
+        set.checks.clear();
+        for (const Check check : checks) {
+            set.checks.emplace(check, kicad::Severity::Error);
+        }
+        set.kicadQuirks = {drc::KiCadQuirk::CourtyardInset};
+        auto report = board.checkDesignRulesAndWait(std::move(set), kicad::Environment{});
+        REQUIRE_OK(report);
+        return std::move(*report);
+    };
+
+    // Two courtyards overlapping by 0.008 mm: reported, but not as KiCad shrinks each by 0.005 mm.
+    const std::string first = footprint(0, 0, highUuid, courtyard(2, 1));
+    const kicad::Board slight = parsed(first + footprint(3.992, 0, lowUuid, courtyard(2, 1)));
+    CHECK(countOf(checked(slight, courtyardChecks), Check::CourtyardsOverlap) == 1);
+    CHECK(countOf(likeKiCad(slight, courtyardChecks), Check::CourtyardsOverlap) == 0);
+    // By 0.012 mm, reported either way: as KiCad sees it, 0.002 mm by 1.99 mm.
+    const drc::Violation deeper = only(likeKiCad(parsed(first + footprint(3.988, 0, lowUuid, courtyard(2, 1))), courtyardChecks));
+    CHECK(std::abs(std::abs(deeper.locations[0].region->signedArea()) - 0.002 * 1.99) < 1e-9);
+
+    // A hole of radius 0.4 entering a courtyard by 0.003 mm, and by 0.008 mm.
+    const std::string holder = footprint(0, 0, highUuid, courtyard(3, 3));
+    const kicad::Board entering = parsed(holder + footprint(0, 0, lowUuid, throughPad(-3.397, 0)));
+    CHECK(checked(entering, Check::PthInsideCourtyard).violations.size() == 1);
+    CHECK(likeKiCad(entering, {Check::PthInsideCourtyard}).violations.empty());
+    CHECK(likeKiCad(parsed(holder + footprint(0, 0, lowUuid, throughPad(-3.392, 0))), {Check::PthInsideCourtyard}).violations.size() == 1);
+
+    // The DesignRules job reproduces it when its standard inputs ask.
+    kicad::Board board = parsed(first + footprint(3.992, 0, lowUuid, courtyard(2, 1)));
+    const auto overlapsFromJob = [&](const std::set<drc::KiCadQuirk>& quirks) {
+        board.setStandardInputs(kicad::Environment{}, nullptr, quirks);
+        board.ensureJob(kicad::board::JobKind::DesignRules);
+        board.waitForJobs();
+        REQUIRE(!board.jobError(kicad::board::JobKind::DesignRules));
+        return countOf(*board.designRuleReport(), Check::CourtyardsOverlap);
+    };
+    CHECK(overlapsFromJob({}) == 1);
+    CHECK(overlapsFromJob({drc::KiCadQuirk::CourtyardInset}) == 0);
 }

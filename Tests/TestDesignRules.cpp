@@ -7,6 +7,7 @@
 #include <iterator>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <thread>
 #include <utility>
@@ -41,8 +42,8 @@ namespace {
 
     /// The checks that run: copper's three, the fourteen of holes, pads' two, the edge's four,
     /// physical clearance, the nine of one item at a time, connectivity's four, the courtyards'
-    /// five, the silkscreen's four, the six of footprints, text and layers, the mask's one and the
-    /// eight of routes, chains and tuning profiles.
+    /// five, the silkscreen's three, the six of footprints, text and layers, the mask's one, the
+    /// eight of routes, chains and tuning profiles, and copper slivers.
     constexpr std::size_t checksImplemented = 61;
 
     kicad::Board parsed(const std::string& body) {
@@ -202,7 +203,7 @@ TEST_CASE("design rules: the checks' tables") {
     CHECK(drc::markerType(Check::PhysicalClearance) == drc::MarkerType::Clearance);
     CHECK(!drc::markerType(Check::ViaStitchOverlap));
     CHECK(drc::markerType(Check::TuningProfileTrackGeometries) == drc::MarkerType::TuningProfileImplicitRules);
-    CHECK(drc::defaultSeverity(Check::SilkscreenMaskClearance) == kicad::Severity::Warning);
+    CHECK(drc::defaultSeverity(Check::SilkscreenOverCopper) == kicad::Severity::Warning);
     CHECK(drc::markerType(Check::SolderMaskBridge) == drc::MarkerType::SolderMaskBridge);
     CHECK(drc::to_string(drc::MarkerType::ThroughHolePadWithNoHole) == "DRCET_PAD_TH_WITH_NO_HOLE");
     CHECK(drc::markerType("DRCET_ZONES_INTERSECT") == drc::MarkerType::ZonesIntersect);
@@ -301,6 +302,118 @@ TEST_CASE("design rules: a clearance violation says all it knows") {
     CHECK(text.find("0.1mm") != std::string::npos);
     CHECK(text.find("0.2mm") != std::string::npos);
     CHECK(text.find("net class Default") != std::string::npos);
+}
+
+TEST_CASE("design rules: a clearance along runs of track is one violation for each stretch") {
+    // A track, 0.2 mm wide, through `points` in turn, a segment between each two.
+    const auto run = [](const std::vector<std::pair<double, double>>& points, const std::string& net) {
+        std::string out;
+        for (std::size_t i = 0; i + 1 < points.size(); ++i) {
+            out += "(segment (start " + std::to_string(points[i].first) + " " + std::to_string(points[i].second) + ") (end " + std::to_string(points[i + 1].first) +
+                   " " + std::to_string(points[i + 1].second) + ") (width 0.2) (layer \"F.Cu\") (net \"" + net + "\"))\n";
+        }
+        return out;
+    };
+    const auto clearances = [](const drc::Report& report) {
+        std::vector<drc::Violation> out;
+        for (const auto& violation : report.violations) {
+            if (violation.check == Check::Clearance) {
+                out.push_back(violation);
+            }
+        }
+        return out;
+    };
+    const std::vector<std::pair<double, double>> straight = {{0, 0}, {1, 0}, {2, 0}, {3, 0}, {4, 0}, {5, 0}};
+
+    {
+        // Two runs of short tracks side by side.
+        // 0.15 mm apart, closest where the second comes in to 0.32 mm.
+        const kicad::Board board = parsed(run(straight, "SIG") + run({{0, 0.35}, {1, 0.35}, {2, 0.35}, {2.5, 0.32}, {3, 0.35}, {4, 0.35}, {5, 0.35}}, "VCC"));
+        const drc::Report report = copper(board);
+        const auto found = clearances(report);
+        // A report file lists the closest approach alone.
+        drc::ReportFileOptions options;
+        options.checks = {{Check::Clearance, kicad::Severity::Error}};
+        const std::string file = drc::reportFile(report, board, options);
+        std::size_t listed = 0;
+        for (std::size_t at = file.find("    @("); at != std::string::npos; at = file.find("    @(", at + 1)) {
+            ++listed;
+        }
+        CHECK(listed == 2);
+        CHECK(file.find("actual 0.1200 mm") != std::string::npos);
+        REQUIRE(found.size() == 1);
+        const drc::Violation& violation = found[0];
+        CHECK(near(violation.measurement->measured, 0.12));
+        // Every track of both runs, the closest pair named first.
+        CHECK(violation.items.size() == 11);
+        CHECK(violation.principal == (std::vector<std::size_t>{0, 1}));
+        const auto* stretches = std::get_if<drc::ClearanceStretches>(&violation.detail);
+        REQUIRE(stretches != nullptr);
+        for (std::size_t side = 0; side < 2; ++side) {
+            CHECK(stretches->stretches[side].size() == 1);
+            CHECK(!stretches->copper[side]);
+        }
+        // Along the SIG run, whichever side it is, the whole of it.
+        const std::size_t sig = violation.items[0].net == "SIG" ? 0 : 1;
+        const drc::TrackStretch& along = stretches->stretches[sig][0];
+        CHECK(near(along.length(), 5.0));
+        CHECK(near(std::min(along.start().x(), along.end().x()), 0.0));
+        CHECK(near(std::max(along.start().x(), along.end().x()), 5.0));
+        // Exact clearances anywhere along it.
+        const double atTwoAndAHalf = std::abs(along.start().x() - 2.5);
+        CHECK(near(stretches->clearanceAt(sig, atTwoAndAHalf), 0.12));
+        CHECK(near(stretches->clearanceAt(sig, std::abs(along.start().x() - 1.0)), 0.15));
+        // Text names the closest approach alone.
+        const std::string text = drc::describe(violation, board);
+        CHECK(text.find(" and ") == text.rfind(" and "));
+    }
+
+    {
+        // A run that comes close twice is two violations.
+        const kicad::Board board = parsed(run(straight, "SIG") + run({{0, 0.35}, {1, 0.35}, {1.5, 2}, {3.5, 2}, {4, 0.35}, {5, 0.35}}, "VCC"));
+        const auto found = clearances(copper(board));
+        REQUIRE(found.size() == 2);
+        for (const auto& violation : found) {
+            const auto& stretches = std::get<drc::ClearanceStretches>(violation.detail);
+            const std::size_t sig = violation.items[violation.principal[0]].net == "SIG" ? 0 : 1;
+            REQUIRE(stretches.stretches[sig].size() == 1);
+            const double length = stretches.stretches[sig][0].length();
+            CHECK(length > 1.0);
+            CHECK(length < 2.0);
+        }
+    }
+
+    {
+        // A run past a pad keeps the pad's copper to measure against.
+        const kicad::Board board = parsed(run(straight, "SIG") + padFootprint(2.5, 0.75, "VCC"));
+        const auto found = clearances(copper(board));
+        REQUIRE(found.size() == 1);
+        const auto& stretches = std::get<drc::ClearanceStretches>(found[0].detail);
+        const std::size_t pad = found[0].items[0].reference.child ? 0 : 1;
+        CHECK(stretches.stretches[pad].empty());
+        REQUIRE(stretches.copper[pad].has_value());
+        REQUIRE(stretches.stretches[1 - pad].size() == 1);
+        const drc::TrackStretch& along = stretches.stretches[1 - pad][0];
+        // Where the centre line is within 0.3 of the pad, 0.25 above it: past each of its
+        // corners by sqrt(0.3² - 0.25²), less the clearance's epsilon.
+        const double corner = std::sqrt(0.3 * 0.3 - 0.25 * 0.25);
+        CHECK(std::abs(along.length() - (1.0 + 2 * corner)) < 0.01);
+        CHECK(near(stretches.clearanceAt(1 - pad, along.length() / 2), 0.15));
+        CHECK(near(found[0].measurement->measured, 0.15));
+    }
+
+    {
+        // Runs end at branches and at vias.
+        // A stub off the middle of the run makes three runs, all close to VCC.
+        const std::string stub = run({{2, 0}, {2, -1}}, "SIG");
+        CHECK(clearances(copper(parsed(run(straight, "SIG") + stub + run({{0, 0.35}, {5, 0.35}}, "VCC")))).size() == 3);
+        // A via on a joint ends the runs there.
+        const std::string onJoint = "(via (at 2 0) (size 0.2) (drill 0.1) (layers \"F.Cu\" \"B.Cu\") (net \"SIG\"))\n";
+        const auto viaFound = clearances(copper(parsed(run(straight, "SIG") + onJoint + run({{0, 0.35}, {5, 0.35}}, "VCC"))));
+        CHECK(viaFound.size() == 3);
+        // Without either, one.
+        CHECK(clearances(copper(parsed(run(straight, "SIG") + run({{0, 0.35}, {5, 0.35}}, "VCC")))).size() == 1);
+    }
 }
 
 TEST_CASE("design rules: what a clearance compares") {
@@ -1174,12 +1287,12 @@ TEST_CASE("design rules: what is not checked yet is said so") {
     const kicad::Environment environment;
     const drc::Report report = checked(board, board.designRules(environment), environment);
     CHECK(report.skipped.size() == drc::allChecks().size() - checksImplemented);
-    CHECK(std::ranges::find(report.skipped, drc::SkippedCheck{Check::CopperSliver, drc::Unavailability::NotImplemented}) != report.skipped.end());
+    CHECK(std::ranges::find(report.skipped, drc::SkippedCheck{Check::DuplicateFootprints, drc::Unavailability::NotImplemented}) != report.skipped.end());
     CHECK(std::ranges::find_if(report.skipped, [](const drc::SkippedCheck& skipped) { return skipped.check == Check::Clearance; }) == report.skipped.end());
     CHECK(std::ranges::find_if(report.skipped, [](const drc::SkippedCheck& skipped) { return skipped.check == Check::HoleClearance; }) == report.skipped.end());
 
     // With only those asked for, the rest is not mentioned.
-    drc::RuleSet one = checking(board, environment, {Check::CopperSliver});
+    drc::RuleSet one = checking(board, environment, {Check::DuplicateFootprints});
     const drc::Report only = checked(board, one, environment);
     CHECK(only.skipped.size() == 1);
     CHECK(only.violations.empty());
@@ -1841,6 +1954,81 @@ TEST_CASE("geometry: measuring one shape against another") {
     CHECK(std::abs(round->distance - 0.9) < 1e-2);
 }
 
+TEST_CASE("geometry: a loop simplified is closed where two arcs end a little apart") {
+    using kicad::geo::Angled;
+    using kicad::geo::Arc2d;
+    using kicad::geo::BRep2d;
+    using kicad::geo::Line2d;
+    // A quarter circle of radius 1 about (100, 100) ending at (101, 100), then an arc of
+    // radius 1.5 about (99.5, 100), the circles touching there, and a line back.  The second
+    // starts 2 nm above where the first ends, as where arcs on circles touching each other
+    // are cut, each a little apart.  Simplified at 5 nm, which takes the gap for closed,
+    // the loop must still be closed at the finer tolerance it is measured at by default.
+    const Arc2d first{kicad::Point2d{100, 100}, 1, Angled::degrees(90), Angled::degrees(-90)};
+    const Arc2d second{kicad::Point2d{99.5, 100.000002}, 1.5, Angled::degrees(0), Angled::degrees(-60)};
+    BRep2d shape;
+    shape.loops.push_back({{first, second, Line2d{second.endPoint(), first.startPoint()}}});
+    const BRep2d simplified = shape.simplified(5e-6);
+    // A point inside, whose ray to the right passes between where the arcs end, winds as
+    // one well inside does; past them, not at all.
+    const int within = simplified.windingAt(kicad::Point2d{100.5, 99.5});
+    CHECK(within != 0);
+    const kicad::Point2d inside{100.5, 100.000001};
+    CHECK(simplified.windingAt(inside) == within);
+    CHECK(BRep2d::Measure(simplified).windingAt(inside) == within);
+    CHECK(simplified.windingAt(kicad::Point2d{102, 100.000001}) == 0);
+}
+
+TEST_CASE("geometry: a union keeps one piece of a line all but along an arc, not both") {
+    using kicad::geo::Angled;
+    using kicad::geo::Arc2d;
+    using kicad::geo::BRep2d;
+    using kicad::geo::Line2d;
+    using kicad::Point2d;
+    // Clearances round five track pieces from a board, and a disc far off that sets the
+    // tolerance.  The first track's edge runs within 1e-11 mm of the last shape's arc between two
+    // places 9 µm apart where it crosses it, leaving a scrap of the line along the arc.
+    const auto arc = [](double x, double y, double radius, double start, double sweep) { return Arc2d{Point2d{x, y}, radius, Angled::radians(start), Angled::radians(sweep)}; };
+    const auto line = [](double x0, double y0, double x1, double y1) { return Line2d{Point2d{x0, y0}, Point2d{x1, y1}}; };
+    std::vector<BRep2d> shapes(6);
+    shapes[0].loops.push_back({{arc(200.43211700000001, 67.018613999999999, 0.4, 0, 6.2831853071795862)}});
+    shapes[1].loops.push_back({{line(153.7569671791008, 56.985479842115495, 153.6463881791008, 57.087973842115495),
+                                arc(153.45264900000001, 56.878951999999998, 0.285, 0.82332471006633523, 3.1415926535897931),
+                                line(153.25890982089922, 56.669930157884501, 153.36948882089922, 56.567436157884501),
+                                arc(153.56322800000001, 56.776457999999998, 0.285, -2.3182679435234581, 3.1415926535897931)}});
+    shapes[2].loops.push_back({{line(157.11329823295131, 56.483677241115522, 157.09816723295131, 56.498080241115517),
+                                arc(156.901669, 56.291649999999997, 0.285, 0.81004272929815058, 3.1415926535897931),
+                                line(156.70517076704868, 56.085219758884477, 156.72030176704868, 56.070816758884483),
+                                arc(156.91679999999999, 56.277247000000003, 0.285, -2.3315499242916427, 3.1415926535897931)}});
+    shapes[3].loops.push_back({{line(153.76824143263798, 56.974495432638371, 153.76475343263797, 56.977983432638368),
+                                arc(153.56322800000001, 56.776457999999998, 0.285, 0.78539816339846691, 3.1415926535897931),
+                                line(153.36170256736204, 56.574932567361628, 153.36519056736205, 56.571444567361631),
+                                arc(153.56671600000001, 56.772970000000001, 0.285, -2.3561944901913265, 3.1415926535897931)}});
+    shapes[4].loops.push_back({{line(156.816418, 56.624504999999999, 154.613193, 56.624504999999999),
+                                arc(154.613193, 56.339505000000003, 0.285, 1.5707963267948966, 3.1415926535897931),
+                                line(154.613193, 56.054505000000006, 156.816418, 56.054505000000006),
+                                arc(156.816418, 56.339505000000003, 0.285, -1.5707963267948966, 3.1415926535897931)}});
+    shapes[5].loops.push_back({{arc(154.61319407438367, 57.819449478088863, 1.7649444780892496, -2.3561938195121384, 0.78539676675509185),
+                                arc(154.613193, 56.339505000000003, 0.285, -1.5707970527570465, 3.1415926535897931),
+                                arc(154.61319407438367, 57.819449478088863, 1.1949444780892493, -1.5707970527570465, -0.78539676675509185),
+                                arc(153.56671600000001, 56.772970000000001, 0.285, 0.78539883407765487, 3.1415926535897931)}});
+    // One loop round the five, as uniting them one at a time gives, the disc apart.
+    const BRep2d all = BRep2d::united(std::span<const BRep2d>(shapes));
+    REQUIRE(all.loops.size() == 2);
+    for (const auto& loop : all.loops) {
+        CHECK(loop.signedArea() > 0.0);
+    }
+    const BRep2d oneByOne = shapes[0].united(shapes[1]).united(shapes[2]).united(shapes[3]).united(shapes[4]).united(shapes[5]);
+    CHECK(std::abs(all.signedArea() - oneByOne.signedArea()) < 1e-5);
+    // At any tolerance it might be given.
+    const std::span<const BRep2d> five(shapes.data() + 1, 5);
+    for (const double tolerance : {1e-8, 1e-7, 2e-7, 1e-6}) {
+        const BRep2d some = BRep2d::united(five, tolerance);
+        CHECK(some.loops.size() == 1);
+        CHECK(std::abs(some.signedArea() - 2.329274) < 1e-5);
+    }
+}
+
 TEST_CASE("geometry: the least grid point of a region") {
     using kicad::Point2d;
     using kicad::geo::BRep2d;
@@ -1944,4 +2132,22 @@ TEST_CASE("geometry: flattening a shape without adding to it") {
     CHECK(backward.flattenedWithin(tolerance) == backward.flattened(tolerance));
     // Lines are lines, and no tolerance leaves it as it is.
     CHECK(plate.flattenedWithin(0) == plate);
+}
+
+TEST_CASE("design rules: a track's width is put down to its net class's rule, the board's minimum broken") {
+    // A 0.2 mm track under the board's 0.3: GND's class sets no width, so Default's rule is selected.
+    const kicad::Project p = project(R"({"board": {"design_settings": {"rules": {"min_track_width": 0.3}}},
+        "net_settings": {"classes": [{"name": "Default", "priority": 2147483647, "track_width": 0.25}, {"name": "Ground", "priority": 1}],
+                         "netclass_assignments": {"GND": ["Ground"]}}})");
+    kicad::Environment environment;
+    environment.project = &p;
+    const auto widthOf = [&](const std::string& net) {
+        const kicad::Board board = parsed(track(0, 0, 5, net));
+        const drc::Report report = checked(board, checking(board, environment, {Check::TrackWidth}), environment);
+        REQUIRE(report.violations.size() == 1);
+        return *report.violations.begin()->measurement;
+    };
+    const drc::Measurement grounded = widthOf("GND");
+    CHECK(grounded.source.kind == drc::RequirementSource::Kind::Project);
+    CHECK((grounded.rule == drc::RequirementSource{drc::RequirementSource::Kind::NetClass, "Default"}));
 }

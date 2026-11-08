@@ -1873,7 +1873,8 @@ TEST_CASE("board: finding items") {
     project::Content assignedContent;
     assignedContent.netSettings = assigned;
     const Project assignedProject(std::move(assignedContent));
-    CHECK_EQ(assignedProject.netclass(kicad::NetName{"SDA"}).name, std::string{"I2C"});
+    // Each class assigned or matched, none configured, so all at one priority and in name order.
+    CHECK_EQ(assignedProject.netclass(kicad::NetName{"SDA"}).name, std::string{"I2C,Other,Signal"});
     CHECK_EQ(assignedProject.netclass(kicad::NetName{"SX"}).name, std::string{"Other"});
 
     const auto& all = board.itemIds();

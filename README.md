@@ -164,10 +164,10 @@ So far copper clearance and shorts are checked (`clearance`, `shorting_items` an
 items one at a time (`track_width`, `track_segment_length`, `track_angle`,
 `text_height`, `text_thickness`, `items_not_allowed`, `assertion_failure`, `via_dangling`
 and `connection_width`), how copper connects (`unconnected_items`, `track_dangling`,
-`isolated_copper` and `starved_thermal`), footprints' courtyards (`courtyards_overlap`,
+`isolated_copper` and `starved_thermal`), copper's shape (`copper_sliver`), footprints' courtyards (`courtyards_overlap`,
 `malformed_courtyard`, `missing_courtyard`, `pth_inside_courtyard` and
-`npth_inside_courtyard`), the silkscreen (`silk_overlap`, `silk_over_copper`,
-`silk_mask_clearance` and `silk_edge_clearance`), footprints, text and layers an item at a
+`npth_inside_courtyard`), the silkscreen (`silk_overlap`, `silk_over_copper`
+and `silk_edge_clearance`), footprints, text and layers an item at a
 time (`footprint`, `footprint_type_mismatch`, `footprint_scaled_with_pads`,
 `mirrored_text_on_front_layer`, `nonmirrored_text_on_back_layer` and
 `item_on_disabled_layer`), the solder mask (`solder_mask_bridge`, which reports openings

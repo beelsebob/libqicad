@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstddef>
 #include <iterator>
+#include <limits>
 #include <map>
 #include <memory>
 #include <numbers>
@@ -261,8 +262,17 @@ namespace kicad::detail {
             double along = 0.0;
             /// The nearest the centre lines come, less half of each width.
             double gap = 0.0;
-            /// The line joining where they come nearest, along which other copper parts them.
+            /// The line along which other copper parts them: joining where two tracks come nearest,
+            /// or two arcs' middles.
             geo::Line2d across;
+            /// The ends of the two clipped members, positive then negative: what a track, arc or via
+            /// running on from one of them covers.  None for arcs.
+            std::vector<Point2d> clippedEnds;
+            /// *Of two parallel tracks, every point of one as near the other: the clipped members,
+            /// positive then negative, which run together too close or not at all.  KiCad takes the
+            /// clipped positive member's start; this library takes the middle of what runs together,
+            /// and keeps it all.
+            std::optional<std::array<geo::Line2d, 2>> parallel;
             /// What could be there.
             std::vector<board::ItemReference> around;
             /// Nothing else is there, so they run together.
@@ -278,7 +288,11 @@ namespace kicad::detail {
         }
 
         /// Where two straight tracks face each other: the negative one projected onto the positive one's
-        /// line, both clipped to where they overlap there, if they do not cross.
+        /// line, both clipped to where they overlap there, if the lines they lie on do not meet: parallel,
+        /// and not one line.  *Parallel where the way one runs is within a nanometre of the other's over the
+        /// shorter of them, as rounding to the board's grid leaves them; KiCad instead takes lines meeting
+        /// beyond its coordinates' range, about 2.147 m away, as not meeting, which tolerates more the
+        /// further apart they are.  On one line where they are within a nanometre of each other across.
         std::optional<Span> straightSpan(const Piece& p, const Piece& n) {
             const auto& lp = std::get<geo::Line2d>(p.centre);
             const auto& ln = std::get<geo::Line2d>(n.centre);
@@ -288,12 +302,12 @@ namespace kicad::detail {
             if (lengthP <= meeting || alongN.magnitude() <= meeting) {
                 return std::nullopt;
             }
-            // Not crossing or touching.
-            const double d1 = cross(alongP, ln.start - lp.start);
-            const double d2 = cross(alongP, ln.end - lp.start);
-            const double d3 = cross(alongN, lp.start - ln.start);
-            const double d4 = cross(alongN, lp.end - ln.start);
-            if (d1 * d2 <= 0.0 && d3 * d4 <= 0.0) {
+            // |sin| of the angle between them at most a nanometre over the shorter: |cross| / (|p| |n|) <=
+            // nanometre / min(|p|, |n|), so |cross| <= nanometre * max(|p|, |n|).  And the negative one's
+            // start more than a nanometre off the positive one's line.
+            const double lengthN = alongN.magnitude();
+            if (std::abs(cross(alongP, alongN)) > nanometre * std::max(lengthP, lengthN) ||
+                std::abs(cross(alongP, ln.start - lp.start)) <= nanometre * lengthP) {
                 return std::nullopt;
             }
             const Vector2d u = alongP / lengthP;
@@ -301,7 +315,8 @@ namespace kicad::detail {
             const double to = (ln.end - lp.start).dot(u);
             const double t0 = std::max(0.0, std::min(from, to));
             const double t1 = std::min(lengthP, std::max(from, to));
-            if (t1 - t0 <= meeting) {
+            // Overlapping by a positive amount on the board's grid.
+            if (onGrid(t1) <= onGrid(t0)) {
                 return std::nullopt;
             }
             const auto onN = [&](double t) { return ln.start + alongN * ((t - from) / (to - from)); };
@@ -312,6 +327,13 @@ namespace kicad::detail {
             Span out;
             out.along = (y1 - y0).magnitude();
             takeNearest(out, {{x0, footOn(x0, y0, y1)}, {x1, footOn(x1, y0, y1)}, {footOn(y0, x0, x1), y0}, {footOn(y1, x0, x1), y1}}, (p.width + n.width) / 2.0);
+            out.clippedEnds = {x0, x1, y0, y1};
+            // Parallel, each end of the positive one as near the negative one: the middle of the two.
+            if (std::abs((x0 - footOn(x0, y0, y1)).magnitude() - (x1 - footOn(x1, y0, y1)).magnitude()) <= meeting) {
+                const Point2d middle = (x0 + x1) / 2.0;
+                out.across = geo::Line2d{middle, footOn(middle, y0, y1)};
+                out.parallel = std::array{geo::Line2d{x0, x1}, geo::Line2d{y0, y1}};
+            }
             return out;
         }
 
@@ -343,41 +365,61 @@ namespace kicad::detail {
             const Sweep sb = sweepOf(b);
             const double d = wrapped(sb.low - sa.low);
             const auto pointOn = [](const geo::Arc2d& arc, double angle) { return arc.center + Vector2d{std::cos(angle), std::sin(angle)} * arc.radius; };
-            // The nearest point of an arc's circle to a point.
-            const auto toCircle = [](const Point2d& point, const geo::Arc2d& arc) {
+            // The nearest point to `point` of `arc` clipped to the angles from `low` through `width`: on
+            // the clipped arc, not merely on its circle, else the nearer of its ends.
+            const auto toClipped = [&](const Point2d& point, const geo::Arc2d& arc, double low, double width) {
                 const Vector2d off = point - arc.center;
-                const double distance = off.magnitude();
-                return distance > 0.0 ? arc.center + off * (arc.radius / distance) : arc.center;
+                if (off.magnitude() > 0.0) {
+                    const double offset = wrapped(std::atan2(off.y(), off.x()) - low);
+                    if (offset <= width) {
+                        return pointOn(arc, low + offset);
+                    }
+                }
+                const Point2d first = pointOn(arc, low);
+                const Point2d last = pointOn(arc, low + width);
+                return (point - first).magnitude() <= (point - last).magnitude() ? first : last;
             };
             // The angles from `fromA` to `toA` into a's sweep, and from `fromB` into b's.
+            // Sweeps overlapping by more than KiCad's least parallel angle, 0.001 degrees, and each
+            // clipped arc longer than a nanometre.
+            constexpr double leastAngle = 0.001 * std::numbers::pi / 180.0;
             const auto add = [&](double fromA, double toA, double fromB) {
-                if (toA - fromA <= meeting / larger) {
+                if (toA - fromA <= leastAngle || a.radius * (toA - fromA) <= nanometre || b.radius * (toA - fromA) <= nanometre) {
                     return;
                 }
-                const double toB = fromB + (toA - fromA);
+                const double width = toA - fromA;
+                const double lowA = sa.low + fromA;
+                const double lowB = sb.low + fromB;
                 std::vector<std::pair<Point2d, Point2d>> candidates;
-                for (const double angle : {sa.low + fromA, sa.low + toA}) {
+                // Each clipped arc's ends against the other clipped arc.
+                for (const double angle : {lowA, lowA + width}) {
                     const Point2d at = pointOn(a, angle);
-                    candidates.emplace_back(at, toCircle(at, b));
+                    candidates.emplace_back(at, toClipped(at, b, lowB, width));
                 }
-                for (const double angle : {sb.low + fromB, sb.low + toB}) {
+                for (const double angle : {lowB, lowB + width}) {
                     const Point2d at = pointOn(b, angle);
-                    candidates.emplace_back(toCircle(at, a), at);
+                    candidates.emplace_back(toClipped(at, a, lowA, width), at);
                 }
-                // Where a's centre is straight across from b's, if that is within it.
+                // Where either is straight across from the other's centre, if that is within it.
                 if (apart > 0.0) {
                     const Vector2d off = a.center - b.center;
                     const double across = std::atan2(off.y(), off.x());
                     for (const double direction : {across, across + std::numbers::pi}) {
-                        if (const double offset = wrapped(direction - sa.low); offset > fromA && offset < toA) {
-                            const Point2d at = pointOn(a, sa.low + offset);
-                            candidates.emplace_back(at, toCircle(at, b));
+                        if (const double offset = wrapped(direction - lowA); offset > 0.0 && offset < width) {
+                            const Point2d at = pointOn(a, lowA + offset);
+                            candidates.emplace_back(at, toClipped(at, b, lowB, width));
+                        }
+                        if (const double offset = wrapped(direction - lowB); offset > 0.0 && offset < width) {
+                            const Point2d at = pointOn(b, lowB + offset);
+                            candidates.emplace_back(toClipped(at, a, lowA, width), at);
                         }
                     }
                 }
                 Span span;
                 span.along = b.radius * (toA - fromA);
                 takeNearest(span, candidates, (p.width + n.width) / 2.0);
+                // What parts arcs is tested between their middles.
+                span.across = geo::Line2d{pointOn(a, lowA + width / 2.0), pointOn(b, lowB + width / 2.0)};
                 out.push_back(std::move(span));
             };
             if (d < sa.width) {
@@ -528,13 +570,12 @@ namespace kicad::detail {
             if (!fallbacks.tuningProfiles) {
                 return nullptr;
             }
-            const auto& classes = fallbacks.netSettings.classes;
-            const auto found = std::ranges::find(classes, netClassOf(fallbacks.netSettings, NetName{nets[net]}).name, &project::NetClass::name);
-            if (found == classes.end() || !found->tuningProfile) {
+            const std::optional<std::string> named = effectiveNetClass(fallbacks.netSettings, NetName{nets[net]}).settings.tuningProfile;
+            if (!named) {
                 return nullptr;
             }
             const auto& profiles = fallbacks.tuningProfiles->tuningProfilesImpedanceGeometric;
-            const auto profile = std::ranges::find(profiles, found->tuningProfile, &project::ImpedanceProfile::profileName);
+            const auto profile = std::ranges::find(profiles, named, &project::ImpedanceProfile::profileName);
             return profile == profiles.end() ? nullptr : &*profile;
         }
 
@@ -784,9 +825,8 @@ namespace kicad::detail {
                     continue;
                 }
                 const std::size_t k = static_cast<std::size_t>(net - nets.begin());
-                const auto& classes = fallbacks.netSettings.classes;
-                const auto found = std::ranges::find(classes, netClassOf(fallbacks.netSettings, NetName{member}).name, &project::NetClass::name);
-                if (std::ranges::none_of(netPieces[k], [&](std::size_t p) { return routed(pieces[p]); }) || found == classes.end() || !found->tuningProfile) {
+                const bool profiled = effectiveNetClass(fallbacks.netSettings, NetName{member}).settings.tuningProfile.has_value();
+                if (std::ranges::none_of(netPieces[k], [&](std::size_t p) { return routed(pieces[p]); }) || !profiled) {
                     continue;
                 }
                 const project::ImpedanceProfile* profile = profileOf(k);
@@ -1217,7 +1257,10 @@ namespace kicad::detail {
                 }
             } else if (const project::TuningLayerEntry* entry = entryOf(profileOf(p.net), span.layer); entry && entry->differentialPairGap) {
                 const double gap = static_cast<double>(*entry->differentialPairGap) * nanometre;
-                const drc::RequirementSource source{drc::RequirementSource::Kind::NetClass, netClassOf(inputs.rules.fallbacks.netSettings, NetName{nets[p.net]}).name};
+                // Named for the class whose tuning profile gave it.
+                const auto effective = effectiveNetClass(inputs.rules.fallbacks.netSettings, NetName{nets[p.net]});
+                const auto from = effective.from.find("tuning_profile");
+                const drc::RequirementSource source{drc::RequirementSource::Kind::NetClass, from != effective.from.end() ? from->second : effective.name};
                 min = Limit{gap, source, std::nullopt};
                 max = min;
                 if (board && board->value > gap) {
@@ -1304,6 +1347,19 @@ namespace kicad::detail {
                 drc::Violation violation = pairViolation(inputs.board, Check::DifferentialPairGapOutOfRange, reporting.severity, {p.reference, p.uuid, p.focus, drc::WholeItem{}},
                                                          {n.reference, n.uuid, n.focus, drc::WholeItem{}}, p.focus, stack[span.layer]);
                 violation.measurement = drc::Measurement{span.gap, broken.value, !low, drc::Unit::Millimetres, broken.source};
+                selectNetClassRule(inputs, violation, nets[p.net], "diff_pair_gap");
+                // *Two parallel tracks run too close all along what runs together: kept from end to end, and
+                // put at its middle, where KiCad puts it at the positive one's focus.
+                if (span.parallel) {
+                    drc::ClearanceStretches stretches;
+                    for (std::size_t side = 0; side < 2; ++side) {
+                        const Piece& member = side == 0 ? p : n;
+                        const geo::Line2d& clipped = (*span.parallel)[side];
+                        stretches.stretches[side].push_back(drc::TrackStretch{{drc::TrackPiece{side, clipped, member.width / 2.0}}});
+                        violation.locations[side].point = (clipped.start + clipped.end) / 2.0;
+                    }
+                    violation.detail = std::move(stretches);
+                }
                 finish(inputs, std::move(violation), reporting.excluded, set.gapFailures);
             }
             for (auto& [key, set] : sets) {
@@ -1631,7 +1687,6 @@ namespace kicad::detail {
         data.spansOn.resize(stack.size());
         data.spansOf.resize(data.pairs.size());
         if (data.gaps || data.uncoupled) {
-            std::vector<std::optional<std::vector<FilledZone>>> zonesOn(stack.size());
             for (std::size_t p = 0; p < data.pairs.size(); ++p) {
                 const auto [positive, negative] = data.pairs[p];
                 for (const std::size_t i : data.netPieces[positive]) {
@@ -1657,16 +1712,11 @@ namespace kicad::detail {
                             span.positive = i;
                             span.negative = j;
                             span.layer = a.layer;
+                            // Zones' fills are not among what can come between.
                             const geo::Box2d box = boxOf(span.across);
                             for (const auto& entry : inputs.index.overlapping(stack[a.layer], box)) {
-                                span.around.push_back(entry.reference);
-                            }
-                            if (!zonesOn[a.layer]) {
-                                zonesOn[a.layer] = filledZonesOn(inputs, stack[a.layer]);
-                            }
-                            for (const FilledZone& zone : *zonesOn[a.layer]) {
-                                if (gapBetween(zone.box, box) <= 0.0) {
-                                    span.around.push_back(zone.reference);
+                                if (copperKind(inputs.board, entry.reference) != CopperKind::Zone) {
+                                    span.around.push_back(entry.reference);
                                 }
                             }
                             std::ranges::sort(span.around);
@@ -1739,9 +1789,15 @@ namespace kicad::detail {
             const auto pad = copper.find(data.pieces[candidate.pad].reference);
             candidate.holds = pad != copper.end() && landHolds(pad->second, data.pieces[candidate.via].position);
         };
-        // Whether other copper lies along the line joining where a span's two pieces come nearest, but what
-        // either runs on into: route of its net that it touches, and a pad it ends in.
+        // Whether other copper touches the line across a span, as the specification has it.  Of two tracks,
+        // but for route (tracks, arcs and vias) covering an end of either clipped member; of two arcs, but
+        // for route of either net of the pair.  And for a pad either original member exits, holding just one
+        // of its ends.  Zones' fills are not looked at.
         const auto& spans = data.spansOn[layer];
+        const auto holds = [](const LayerItem& item, const Point2d& point) {
+            const geo::BRep2d solid = solidLand(item.shape);
+            return solid.windingAt(point) != 0 || solid.distanceTo(point) <= meeting;
+        };
         const auto between = [&](std::size_t k, std::vector<drc::Violation>&) {
             Span& span = data.spans[spans[k]];
             span.clear = true;
@@ -1749,42 +1805,47 @@ namespace kicad::detail {
                 return;
             }
             const Piece* members[2] = {&data.pieces[span.positive], &data.pieces[span.negative]};
-            const LayerItem* own[2] = {nullptr, nullptr};
-            for (std::size_t m = 0; m < 2; ++m) {
-                if (const auto found = copper.find(members[m]->reference); found != copper.end()) {
-                    own[m] = &found->second;
-                }
-            }
-            std::vector<Point2d> ends;
-            for (const Piece* member : members) {
-                ends.push_back(geo::BRep2d::startPoint(member->centre));
-                ends.push_back(geo::BRep2d::endPoint(member->centre));
-            }
+            const bool arcs = members[0]->kind == PieceKind::Arc;
+            geo::BRep2d line;
+            line.loops.push_back({{span.across}});
             const geo::Box2d box = boxOf(span.across);
             for (const auto& reference : span.around) {
                 if (reference == members[0]->reference || reference == members[1]->reference) {
                     continue;
                 }
                 const auto found = copper.find(reference);
-                if (found == copper.end() || gapBetween(found->second.box, box) > 0.0) {
+                if (found == copper.end() || found->second.kind == CopperKind::Zone || gapBetween(found->second.box, box) > meeting) {
                     continue;
                 }
                 const LayerItem& other = found->second;
                 const auto at = data.pieceAt.find(reference);
-                const auto piece = at == data.pieceAt.end() ? std::nullopt : std::optional(at->second);
-                if (piece && data.pieces[*piece].kind == PieceKind::Pad && std::ranges::any_of(ends, [&](const Point2d& end) { return landHolds(other, end); })) {
-                    continue;
-                }
-                if (piece && data.pieces[*piece].kind != PieceKind::Pad) {
-                    bool joined = false;
-                    for (std::size_t m = 0; m < 2 && !joined; ++m) {
-                        joined = own[m] && data.pieces[*piece].net == members[m]->net && touching(*own[m], other);
+                const Piece* piece = at == data.pieceAt.end() ? nullptr : &data.pieces[at->second];
+                // Route by what it is, netless or not.
+                const board::Item& top = data.inputs.board.items()[reference.item];
+                const bool route = !reference.child && (kicad::holdsAlternative<board::SegmentItem>(top) || kicad::holdsAlternative<board::TrackArcItem>(top) ||
+                                                        kicad::holdsAlternative<board::ViaItem>(top));
+                if (route) {
+                    const bool excused = arcs ? piece && (piece->net == members[0]->net || piece->net == members[1]->net)
+                                              : std::ranges::any_of(span.clippedEnds, [&](const Point2d& end) { return holds(other, end); });
+                    if (excused) {
+                        continue;
                     }
-                    if (joined) {
+                } else if (piece && piece->kind == PieceKind::Pad) {
+                    const auto exits = [&](const Piece* member) {
+                        return int(holds(other, geo::BRep2d::startPoint(member->centre))) + int(holds(other, geo::BRep2d::endPoint(member->centre))) == 1;
+                    };
+                    if (exits(members[0]) || exits(members[1])) {
                         continue;
                     }
                 }
-                if (!other.shape.stretchesInside(span.across).empty()) {
+                // Touching it is enough.
+                bool touched = !other.shape.stretchesInside(span.across).empty();
+                if (!touched) {
+                    std::optional<geo::BRep2d::Measure> own;
+                    const geo::BRep2d::Measure& measure = other.measure ? *other.measure : own.emplace(other.shape);
+                    measure.forEachApproach(line, meeting, [&](const geo::BRep2d::Approach& approach) { touched = touched || approach.distance <= meeting; });
+                }
+                if (touched) {
                     span.clear = false;
                     return;
                 }

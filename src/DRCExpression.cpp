@@ -1024,7 +1024,20 @@ namespace kicad {
                         return Value::of((l.kind == r.kind) == (op == Op::Equal));
                     }
                     if (l.kind == Value::Kind::String && r.kind == Value::Kind::String) {
-                        return Value::of((lower(l.text) == lower(r.text)) == (op == Op::Equal));
+                        // Text of several parts equals one of them too, as a wildcard where the
+                        // other has one.
+                        const auto equals = [](const Value& whole, const std::string& other) {
+                            const std::string wanted = lower(other);
+                            if (lower(whole.text) == wanted) {
+                                return true;
+                            }
+                            const bool wild = wanted.find_first_of("*?") != std::string::npos;
+                            return std::ranges::any_of(whole.parts, [&](const std::string& part) {
+                                return wild ? customRules::wildcardMatch(wanted, lower(part)) : lower(part) == wanted;
+                            });
+                        };
+                        const bool same = !l.parts.empty() ? equals(l, r.text) : !r.parts.empty() ? equals(r, l.text) : lower(l.text) == lower(r.text);
+                        return Value::of(same == (op == Op::Equal));
                     }
                     const auto x = numeric(l);
                     const auto y = numeric(r);
