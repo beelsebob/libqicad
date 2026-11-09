@@ -914,16 +914,77 @@ unstable-marker limitation described below.
 #### Routed-item clearance throttling
 
 The normal copper-clearance pass deliberately does **not** report every
-too-close pair involving routed tracks, routed arcs, or vias. It processes each
-such item as a driving item on each applicable copper layer. For pairs of two
-routed items, only the member with the lower UUID drives the comparison, so an
-unordered pair is tested at most once. With **Report all track errors** off
-(the normal setting), the first electrical-clearance or shorting collision
-returned by that driving item's spatial search ends its search on that layer.
-It does not continue to find the closest collision or every collision.
+too-close pair involving routed tracks, routed arcs, or vias. It processes
+each such item as a driving item on each applicable copper layer. With
+**Report all track errors** off (the normal setting), the first
+electrical-clearance or shorting collision returned by that driving item's
+spatial search ends its search on that layer. It does not continue to find the
+closest collision or every collision. This throttle belongs to the executable,
+not to the board file's `version` date.
+
+The ownership of a routed-item pair has changed during KiCad 10 development:
+
+- In the released 10.0 implementation, the worker which first reaches a pair
+  claims it in a shared table keyed by the two in-memory item addresses and
+  the layer. The item vector is processed in parallel, so this is neither UUID
+  order nor board-file order and is not a stable observable traversal order.
+  The successful worker's item is the driver; it then stops after its first
+  clearance or short. The other member may be the driver for other pairs.
+  Thus one item can occur in many one-layer markers, including against partners
+  whose UUIDs are all greater, without having driven any of those searches.
+  The claim filter runs immediately before that candidate's exact shape test,
+  but a reported finding returns `false` from the visitor directly to the
+  R-tree traversal. The traversal then stops: it does not prefetch, filter, or
+  claim any later candidate. Thus an otherwise eligible missing pair can be
+  lost to this throttle only when **both** of its workers have already stopped
+  before reaching it; a stopped worker cannot reserve it for the other one.
+  Separately, once that exact item pair has reported on any layer, the 10.0
+  pair table suppresses it on later layers as well. That cross-layer pair
+  suppression is independent of either worker stopping on the later layer.
+- From the 2026-03-24 implementation change until 2026-07-31, the lower
+  in-memory pointer drove every routed pair. This made ownership deterministic
+  only for one loaded board instance, not portable across runs.
+- Current KiCad uses the lower UUID. UUID comparison is lexicographic over the
+  stored 16 UUID bytes; canonical lowercase hexadecimal UUID strings have the
+  same order. File order, item kind, net, and position do not participate.
+
+Here “routed item” means a straight track, routed arc, or via. They share the
+same traversal: a via can drive a comparison with tracks and routed arcs, and
+a track or arc can drive one with vias. A marker does not record the driver;
+its two items are normalized to UUID order before the marker is stored. For one
+layer and one actual routed driving item, the normal pass emits at most one
+electrical-clearance or shorting result while full track reporting is off.
+There is one spatial query per such item/layer; rules, track pieces, and query
+batches do not restart it.
+
+In the released 10.0 implementation this includes a via marked `(free yes)`.
+The pass walks the board's routed-item collection, dispatches every
+`PCB_VIA_T` entry, and queries every copper layer in that via's effective layer
+set.  The copper spatial cache likewise admits vias without testing their
+`free` state.  There is no free-via exception for outer or inner layers, or
+for track and routed-arc candidates.  The only free-item special case in this
+pass concerns a *free pad* used as a collision candidate; it is not a rule for
+vias.
+
+Accordingly, after a via reaches an other-net track or routed arc on an
+applicable layer, the normal exact clearance/short test runs.  Before that
+test, the shared 10.0 pair table can skip a pair already visited on that layer
+or one which already produced an error on another layer, and same-net copper
+is skipped.  Apart from cancellation and the ordinary first-error throttle,
+there is no type-specific path that silently ends a via's search before a
+track or routed arc is tested.  A report that omits such a pair therefore
+cannot be explained by `(free yes)` or by an exclusion of vias from the
+routed-item traversal.
+
+Pads have their own pass, but it deliberately disables its electrical
+clearance and shorting tests whenever the other candidate is a track, routed
+arc, or via.  Thus a routed-item/pad electrical pair is found only from the
+routed-item pass; a pad does not provide a second route-driven result or a
+second throttling point.  The pad pass may still perform the distinct
+hole-clearance tests where a drilled item is involved.
 
 Consequently, a short segment can have no `clearance` marker even though it is
-too close to another net: the lower-UUID item of each eligible pair may already
+too close to another net: the item which owns each eligible pair may already
 have stopped on a different offending neighbour. Conversely, a long segment
 can occur in many results when it is the first returned offending neighbour of
 several distinct driving items. Candidate order is spatial-index traversal
@@ -949,6 +1010,21 @@ error identifier also has a per-run cap: `clearance` and
 `unconnected_items` retain at most 499 results, while ordinary enabled error
 identifiers retain at most 199. The cap is applied to emitted results and does
 not make the surviving set a smallest-clearance selection.
+
+There is no additional one-per-net, one-per-net-pair, or one-per-item-pair
+clearance quota. Apart from eligibility, same-net and net-tie waivers, the
+routed-pair ownership rule for the executable, the per-driving-item stop rule,
+exclusions, and the per-error-identifier cap, each qualifying candidate is
+available to its provider.
+
+One separate provider can also create a `clearance` marker for a pair of routed
+items: the physical-clearance provider runs when some positive
+`physical_clearance` constraint exists. It uses that constraint, not ordinary
+`clearance`, and is not governed by **Report all track errors**. It checks each
+physical pair once and can therefore report several routed-item pairs that the
+normal routed pass would throttle. Its marker names the selected
+`physical_clearance` rule. An ordinary `clearance`-only rule, such as a trace
+width-rule companion clearance, cannot be the source of such a marker.
 
 Declared net ties suppress only the local tie relationship inside the net-tie
 footprint: pads in the same declared group and copper entering the declared
