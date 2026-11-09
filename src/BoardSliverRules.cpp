@@ -207,8 +207,9 @@ namespace kicad::detail {
                 shapes.push_back(item.shape);
             }
         }
-        // Joined as fills are, at a few times the file's grid, so that copper drawn against
-        // copper merges with it rather than leaving a sliver of no width between.
+        // Joined as fills are, at half the file's grid: copper drawn against copper merges with
+        // it, but a gap of a nanometre between is kept, and the point of copper beside one can
+        // be a sliver, as it is to KiCad.
         const BRep2d merged = BRep2d::united(std::span<const BRep2d>(shapes), fillTolerance);
         const std::string& name = data.stack[layer];
         std::vector<drc::Violation> found;

@@ -600,15 +600,14 @@ TEST_CASE("isolated copper: a netless zone's parts all are, but a thieving zone 
 }
 
 TEST_CASE("isolated copper: a stored part with no copper as it is drawn is no island, and needs no connection") {
-    // Spikes a nanometre or less wide among a zone's stored parts, as a fill can leave where it
-    // meets another zone: one folding back on itself along the edge of the zone's other part,
-    // one a wedge narrower than the fill's tolerance, and one off on its own.  Drawn, none is
-    // copper.
+    // Spikes narrower than the fill's half-nanometre tolerance among a zone's stored parts, as
+    // a fill can leave where it meets another zone: one along the edge of the zone's other
+    // part, one a wedge, and one off on its own.  Drawn, none is copper.
     const std::string spikes = "(zone (net \"GND\") (layer \"F.Cu\") (uuid \"" + highestUuid + "\") (polygon " + corners(0, 0, 20, 10) +
                                ") (fill yes) (filled_polygon (layer \"F.Cu\") " + corners(0, 0, 10, 10) +
-                               ") (filled_polygon (layer \"F.Cu\") (pts (xy 2 -0.0000003) (xy 4 -0.0000003) (xy 2 -0.0000013)))"
+                               ") (filled_polygon (layer \"F.Cu\") (pts (xy 2 -0.0000001) (xy 4 -0.0000001) (xy 2 -0.0000004)))"
                                " (filled_polygon (layer \"F.Cu\") (pts (xy 6 -0.0000001) (xy 8 -0.000001) (xy 6.0001 -0.0000001)))"
-                               " (filled_polygon (layer \"F.Cu\") (pts (xy 14 5) (xy 16 5) (xy 14.0001 5.000001))))\n";
+                               " (filled_polygon (layer \"F.Cu\") (pts (xy 14 5) (xy 16 5) (xy 14.0001 5.0000003))))\n";
     const kicad::Board board = parsed(padAt(5, 5, "GND", lowUuid) + spikes);
     CHECK(checked(board, Check::IsolatedCopper).violations.empty());
     CHECK(checked(board, Check::UnconnectedItems).violations.empty());
@@ -885,4 +884,18 @@ TEST_CASE("copper sliver: a long, sharp point of copper, whatever its net") {
     // Copper of two nets is one shape: a point made of both is a sliver.
     const std::string halves = copperPolygon("(xy 0 0) (xy 5 0.3) (xy 0 0.3)", "GND", lowUuid) + copperPolygon("(xy 0 0.3) (xy 5 0.3) (xy 0 0.6)", "VCC", highUuid);
     CHECK(checked(parsed(halves), Check::CopperSliver).violations.size() == 1);
+}
+
+TEST_CASE("copper sliver: the point beside a gap of a nanometre in copper, and none beside a third of one") {
+    // A wedge 4 mm long below a pour's edge, its upper side running from the edge out to its point
+    // `gap` below it, as one zone's fill can lie along another's: the gap opens at the point.
+    const auto wedge = [&](const std::string& gap) {
+        return copperPolygon("(xy 0 0) (xy 10 0) (xy 10 5) (xy 0 5)", "GND", lowUuid) + copperPolygon("(xy 2 0) (xy 6 -" + gap + ") (xy 2 -0.3)", "GND", highUuid);
+    };
+    // A nanometre is kept, so the point is copper's own, about 4 degrees.
+    const auto found = only(checked(parsed(wedge("0.000001")), Check::CopperSliver));
+    CHECK(near(found.locations[0].point.x(), 6.0));
+    CHECK(near(found.locations[0].point.y(), -0.000001, 1e-9));
+    // Under the half-nanometre tolerance, the point is on the edge, and the copper runs on past it.
+    CHECK(checked(parsed(wedge("0.0000003")), Check::CopperSliver).violations.empty());
 }

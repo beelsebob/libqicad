@@ -38,12 +38,14 @@ namespace kicad::detail {
     [[nodiscard]] geo::BRep2d zoneOutline(const board::ZoneItem& zone);
 
     /// How close points of board copper must be to count as the same when shapes are joined:
-    /// five nanometres, a few times the file's grid.  Fills carry jogs and crossings a nanometre
-    /// or so across, and copper drawn against copper lands within a nanometre of it, finer than
-    /// the grid can mean, which a tolerance in proportion to the board's size would keep apart,
-    /// leaving loops open or slivers of no width between them.  (Our own choice; the format
-    /// documents none.)
-    inline constexpr double fillTolerance = 5e-6;
+    /// half a nanometre, half the file's grid.  Nothing finer than that can lie between places
+    /// the file gives, so copper drawn against copper within it merges.  A gap of a nanometre is
+    /// kept, as KiCad keeps it: one zone's fill lying along another's edge a nanometre outside
+    /// it leaves a notch between them, and KiCad reports the point of copper beside it as a
+    /// sliver.  A tolerance in proportion to the board's size, about a fifth of a nanometre
+    /// for one 200 mm across, keeps finer gaps than KiCad does, and five nanometres, as this
+    /// was, joins those it keeps.  (Our own choice; the format documents none.)
+    inline constexpr double fillTolerance = 5e-7;
 
     /// One of a zone's stored `filled_polygon`s as copper, in the zone's frame, as its copper
     /// on its layer is drawn: each loop closed, and the bridges a file joins holes in by, and
