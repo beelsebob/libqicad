@@ -57,7 +57,7 @@ TEST_CASE("board pdf: a page for each copper layer by default") {
 TEST_CASE("board pdf: layer groups make the pages, titled by their primary layer") {
     const kicad::Board board = fullBoard();
     kicad::Stylesheet sheet;
-    sheet.drawing.layers.push_back({{std::string("F.Cu"), std::string("B.Cu")}, 1});
+    sheet.pcb.drawing.layers.push_back({{std::string("F.Cu"), std::string("B.Cu")}, 1});
     const auto data = board.pdfData(drawingIn(sheet));
     REQUIRE(data.has_value());
     const std::string pdf = text(*data);
@@ -68,7 +68,7 @@ TEST_CASE("board pdf: layer groups make the pages, titled by their primary layer
 TEST_CASE("board pdf: layers the board lacks are left out") {
     const kicad::Board board = fullBoard();
     kicad::Stylesheet unknown;
-    unknown.drawing.layers.push_back({{std::string("No.Such"), std::string("F.Cu")}, 0});
+    unknown.pcb.drawing.layers.push_back({{std::string("No.Such"), std::string("F.Cu")}, 0});
     const auto data = board.pdfData(drawingIn(unknown));
     REQUIRE(data.has_value());
     const std::string pdf = text(*data);
@@ -76,7 +76,7 @@ TEST_CASE("board pdf: layers the board lacks are left out") {
     CHECK(pdf.find("(No.Such) Tj") != std::string::npos);
 
     kicad::Stylesheet primary;
-    primary.drawing.layers.push_back({{std::string("F.Cu")}, 1});
+    primary.pcb.drawing.layers.push_back({{std::string("F.Cu")}, 1});
     const auto refused = board.pdfData(drawingIn(primary));
     REQUIRE(!refused.has_value());
     CHECK(refused.error().code == kicad::ErrorCode::InvalidArgument);
@@ -85,12 +85,12 @@ TEST_CASE("board pdf: layers the board lacks are left out") {
 TEST_CASE("board pdf: a group's layers are drawn last first, whichever is primary") {
     const kicad::Board board = fullBoard();
     kicad::Stylesheet sheet;
-    sheet.layers["F.Cu"].color = kicad::Color4f(255, 0, 0, 1.0f);
-    sheet.layers["B.Cu"].color = kicad::Color4f(0, 0, 255, 1.0f);
+    sheet.pcb.layers["F.Cu"].color = kicad::Color4f(255, 0, 0, 1.0f);
+    sheet.pcb.layers["B.Cu"].color = kicad::Color4f(0, 0, 255, 1.0f);
     const std::string red = "1.0000 0.0000 0.0000 rg";
     const std::string blue = "0.0000 0.0000 1.0000 rg";
     for (const std::size_t primary : {std::size_t{0}, std::size_t{1}}) {
-        sheet.drawing.layers = {{{std::string("F.Cu"), std::string("B.Cu")}, primary}};
+        sheet.pcb.drawing.layers = {{{std::string("F.Cu"), std::string("B.Cu")}, primary}};
         const auto data = board.pdfData(drawingIn(sheet));
         REQUIRE(data.has_value());
         const std::string pdf = text(*data);
@@ -133,7 +133,7 @@ TEST_CASE("board pdf: refilling leaves the board alone, and exportPdf writes pdf
     const kicad::Board board = fullBoard();
     const kicad::Board before{board};
     kicad::Stylesheet sheet;
-    sheet.drawing.refillZones = true;
+    sheet.pcb.drawing.refillZones = true;
     const auto data = board.pdfData(drawingIn(sheet));
     REQUIRE(data.has_value());
     CHECK((board == before));
@@ -154,9 +154,9 @@ TEST_CASE("board pdf: net colours come from the environment's project") {
     const kicad::Project project{std::move(content)};
     kicad::Environment environment;
     environment.project = &project;
-    environment.stylesheet.drawing.layers.push_back({{std::string("F.Cu")}, 0});
+    environment.stylesheet.pcb.drawing.layers.push_back({{std::string("F.Cu")}, 0});
     const auto plain = board.pdfData(environment);
-    environment.stylesheet.drawing.netColours = true;
+    environment.stylesheet.pcb.drawing.netColours = true;
     const auto coloured = board.pdfData(environment);
     environment.project = nullptr;
     const auto noProject = board.pdfData(environment);
@@ -189,10 +189,10 @@ namespace {
 TEST_CASE("board pdf: non-copper layers and the board area are drawn") {
     const kicad::Board board = layeredBoard();
     kicad::Stylesheet sheet;
-    sheet.layers["F.SilkS"].color = kicad::Color4f(255, 0, 255, 1.0f);
-    sheet.layers["Edge.Cuts"].color = kicad::Color4f(0, 255, 255, 1.0f);
-    sheet.boardArea.color = kicad::Color4f(255, 255, 0, 1.0f);
-    sheet.drawing.layers.push_back({{std::string("Edge.Cuts"), std::string("F.SilkS")}, 0});
+    sheet.pcb.layers["F.SilkS"].color = kicad::Color4f(255, 0, 255, 1.0f);
+    sheet.pcb.layers["Edge.Cuts"].color = kicad::Color4f(0, 255, 255, 1.0f);
+    sheet.pcb.boardArea.color = kicad::Color4f(255, 255, 0, 1.0f);
+    sheet.pcb.drawing.layers.push_back({{std::string("Edge.Cuts"), std::string("F.SilkS")}, 0});
     const auto data = board.pdfData(drawingIn(sheet));
     REQUIRE(data.has_value());
     const std::string pdf = text(*data);
@@ -209,15 +209,15 @@ TEST_CASE("board pdf: non-copper layers and the board area are drawn") {
 TEST_CASE("board pdf: silkscreen overrides and trimming") {
     const kicad::Board board = layeredBoard();
     kicad::Stylesheet sheet;
-    sheet.drawing.layers.push_back({{std::string("F.SilkS")}, 0});
-    sheet.frontSilkscreenReference = kicad::ItemStyle{kicad::Color4f(0, 128, 0, 1.0f)};
+    sheet.pcb.drawing.layers.push_back({{std::string("F.SilkS")}, 0});
+    sheet.pcb.frontSilkscreenReference = kicad::ItemStyle{kicad::Color4f(0, 128, 0, 1.0f)};
     const std::string green = "0.0000 0.5020 0.0000 rg";
     const auto data = board.pdfData(drawingIn(sheet));
     REQUIRE(data.has_value());
     CHECK(text(*data).find(green) != std::string::npos);
 
     // The reference lies wholly inside the pad's mask opening.
-    sheet.drawing.trimSilkscreenToSolderMask = true;
+    sheet.pcb.drawing.trimSilkscreenToSolderMask = true;
     const auto trimmed = board.pdfData(drawingIn(sheet));
     REQUIRE(trimmed.has_value());
     CHECK(text(*trimmed).find(green) == std::string::npos);
@@ -245,8 +245,8 @@ TEST_CASE("board shapes: any layer of the board, pads on masks by wildcard") {
 TEST_CASE("board pdf: layers by display name, in groups and styles") {
     const kicad::Board board = layeredBoard();
     kicad::Stylesheet sheet;
-    sheet.layers["F.Silkscreen"].color = kicad::Color4f(255, 0, 255, 1.0f);
-    sheet.drawing.layers.push_back({{std::string("F.Silkscreen")}, 0});
+    sheet.pcb.layers["F.Silkscreen"].color = kicad::Color4f(255, 0, 255, 1.0f);
+    sheet.pcb.drawing.layers.push_back({{std::string("F.Silkscreen")}, 0});
     const auto data = board.pdfData(drawingIn(sheet));
     REQUIRE(data.has_value());
     const std::string pdf = text(*data);
@@ -257,8 +257,8 @@ TEST_CASE("board pdf: layers by display name, in groups and styles") {
 TEST_CASE("board pdf: pads labelled with their numbers and nets in their styles") {
     const kicad::Board board = fullBoard();
     kicad::Stylesheet sheet;
-    sheet.padName.color = {12.0f, 34.0f, 56.0f, 1.0f};
-    sheet.trackNetName.color = {78.0f, 90.0f, 12.0f, 1.0f};
+    sheet.pcb.padName.color = {12.0f, 34.0f, 56.0f, 1.0f};
+    sheet.pcb.trackNetName.color = {78.0f, 90.0f, 12.0f, 1.0f};
     const auto data = board.pdfData(drawingIn(sheet));
     REQUIRE(data.has_value());
     const std::string pdf = text(*data);
@@ -280,9 +280,9 @@ TEST_CASE("board pdf: pads labelled with their numbers and nets in their styles"
 
 TEST_CASE("board pdf: vias labelled with their nets in black by default") {
     const kicad::Board board = fullBoard();
-    CHECK(kicad::Stylesheet{}.viaNetName.color == kicad::Color4f(0, 0, 0, 1.0f));
+    CHECK(kicad::Stylesheet{}.pcb.viaNetName.color == kicad::Color4f(0, 0, 0, 1.0f));
     kicad::Stylesheet sheet;
-    sheet.viaNetName.color = {98.0f, 76.0f, 54.0f, 1.0f};
+    sheet.pcb.viaNetName.color = {98.0f, 76.0f, 54.0f, 1.0f};
     const auto data = board.pdfData(drawingIn(sheet));
     REQUIRE(data.has_value());
     const std::string pdf = text(*data);

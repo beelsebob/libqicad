@@ -36,38 +36,38 @@ TEST_CASE("stylesheet: defaults cover every standard layer") {
     for (const char* name : {"F.Cu", "B.Cu", "F.SilkS", "B.SilkS", "F.Mask", "B.Mask", "F.Paste", "B.Paste", "F.Adhes", "B.Adhes",
                              "F.CrtYd", "B.CrtYd", "F.Fab", "B.Fab", "Edge.Cuts", "Margin", "Dwgs.User", "Cmts.User", "Eco1.User",
                              "Eco2.User"}) {
-        CHECK(sheet.layers.contains(name));
+        CHECK(sheet.pcb.layers.contains(name));
     }
     for (int i = 1; i <= 30; ++i) {
-        CHECK(sheet.layers.contains(std::format("In{}.Cu", i)));
+        CHECK(sheet.pcb.layers.contains(std::format("In{}.Cu", i)));
     }
     for (int i = 1; i <= 45; ++i) {
-        CHECK(sheet.layers.contains(std::format("User.{}", i)));
+        CHECK(sheet.pcb.layers.contains(std::format("User.{}", i)));
     }
-    CHECK(sheet.layers.size() == 20 + 30 + 45);
+    CHECK(sheet.pcb.layers.size() == 20 + 30 + 45);
 }
 
 TEST_CASE("stylesheet: default styles are in range") {
     const Stylesheet sheet;
-    for (const auto& [name, style] : sheet.layers) {
+    for (const auto& [name, style] : sheet.pcb.layers) {
         CHECK(valid(style));
     }
-    for (const ItemStyle* style : {&sheet.otherLayer, &sheet.background, &sheet.boardArea, &sheet.courtyardOverlap, &sheet.drcError,
-                                   &sheet.drcWarning, &sheet.drcExclusion, &sheet.worksheetLines, &sheet.pageBorder, &sheet.grid,
-                                   &sheet.gridAxes, &sheet.lockedShadow, &sheet.nonPlatedHole, &sheet.via, &sheet.padName,
-                                   &sheet.trackNetName, &sheet.viaNetName, &sheet.dnp}) {
+    for (const ItemStyle* style : {&sheet.pcb.otherLayer, &sheet.pcb.background, &sheet.pcb.boardArea, &sheet.pcb.courtyardOverlap, &sheet.pcb.drcError,
+                                   &sheet.pcb.drcWarning, &sheet.pcb.drcExclusion, &sheet.pcb.worksheetLines, &sheet.pcb.pageBorder, &sheet.pcb.grid,
+                                   &sheet.pcb.gridAxes, &sheet.pcb.lockedShadow, &sheet.pcb.nonPlatedHole, &sheet.pcb.via, &sheet.pcb.padName,
+                                   &sheet.pcb.trackNetName, &sheet.pcb.viaNetName, &sheet.pcb.dnp}) {
         CHECK(valid(*style));
     }
 }
 
 TEST_CASE("stylesheet: default fills and strokes") {
     const Stylesheet sheet;
-    for (const ItemStyle* style : {&sheet.background, &sheet.boardArea, &sheet.courtyardOverlap, &sheet.lockedShadow,
-                                   &sheet.nonPlatedHole, &sheet.via}) {
+    for (const ItemStyle* style : {&sheet.pcb.background, &sheet.pcb.boardArea, &sheet.pcb.courtyardOverlap, &sheet.pcb.lockedShadow,
+                                   &sheet.pcb.nonPlatedHole, &sheet.pcb.via}) {
         CHECK(style->fill == FillType::Solid);
     }
-    for (const ItemStyle* style : {&sheet.drcError, &sheet.drcWarning, &sheet.drcExclusion, &sheet.worksheetLines, &sheet.pageBorder,
-                                   &sheet.grid, &sheet.gridAxes, &sheet.padName, &sheet.trackNetName, &sheet.viaNetName, &sheet.dnp}) {
+    for (const ItemStyle* style : {&sheet.pcb.drcError, &sheet.pcb.drcWarning, &sheet.pcb.drcExclusion, &sheet.pcb.worksheetLines, &sheet.pcb.pageBorder,
+                                   &sheet.pcb.grid, &sheet.pcb.gridAxes, &sheet.pcb.padName, &sheet.pcb.trackNetName, &sheet.pcb.viaNetName, &sheet.pcb.dnp}) {
         CHECK(style->fill == FillType::None);
         CHECK(style->strokeWidth > 0.0);
     }
@@ -76,33 +76,36 @@ TEST_CASE("stylesheet: default fills and strokes") {
 TEST_CASE("stylesheet: neighbouring inner copper layers differ") {
     const Stylesheet sheet;
     for (int i = 1; i < 30; ++i) {
-        CHECK(sheet.layerStyle(std::format("In{}.Cu", i)).color != sheet.layerStyle(std::format("In{}.Cu", i + 1)).color);
+        CHECK(sheet.pcb.layerStyle(std::format("In{}.Cu", i)).color != sheet.pcb.layerStyle(std::format("In{}.Cu", i + 1)).color);
     }
-    CHECK(sheet.layerStyle("F.Cu").color != sheet.layerStyle("B.Cu").color);
+    CHECK(sheet.pcb.layerStyle("F.Cu").color != sheet.pcb.layerStyle("B.Cu").color);
 }
 
 TEST_CASE("stylesheet: layerStyle falls back to otherLayer") {
     Stylesheet sheet;
-    CHECK(sheet.layerStyle("No.Such.Layer") == sheet.otherLayer);
+    CHECK(sheet.pcb.layerStyle("No.Such.Layer") == sheet.pcb.otherLayer);
     const ItemStyle custom{Color4f(1, 2, 3, 0.5f), 0.25, FillType::Hatch};
-    sheet.layers["F.Cu"] = custom;
-    CHECK(sheet.layerStyle("F.Cu") == custom);
-    sheet.layers.erase("F.Cu");
-    CHECK(sheet.layerStyle("F.Cu") == sheet.otherLayer);
+    sheet.pcb.layers["F.Cu"] = custom;
+    CHECK(sheet.pcb.layerStyle("F.Cu") == custom);
+    sheet.pcb.layers.erase("F.Cu");
+    CHECK(sheet.pcb.layerStyle("F.Cu") == sheet.pcb.otherLayer);
 }
 
 TEST_CASE("stylesheet: styles take part in equality") {
     const Stylesheet a;
     Stylesheet b;
     CHECK(a == b);
-    b.via.fill = FillType::CrossHatch;
+    b.pcb.via.fill = FillType::CrossHatch;
+    CHECK(!(a == b));
+    b = a;
+    b.schematic.wire.strokeWidth = 1.0;
     CHECK(!(a == b));
 }
 
 TEST_CASE("stylesheet: default DNP marker spans the footprint's box") {
     const Stylesheet sheet;
-    CHECK(sheet.dnpMarker.size() == 2);
-    for (const auto& shape : sheet.dnpMarker) {
+    CHECK(sheet.pcb.dnpMarker.size() == 2);
+    for (const auto& shape : sheet.pcb.dnpMarker) {
         const auto box = shape.boundingBox();
         CHECK((box.min() == kicad::Point2d(-0.5, -0.5)));
         CHECK((box.max() == kicad::Point2d(0.5, 0.5)));
@@ -132,27 +135,27 @@ TEST_CASE("stylesheet: default worksheet is valid and drawn in the page") {
 
 TEST_CASE("stylesheet: default drawing settings") {
     Stylesheet sheet;
-    CHECK(!sheet.drawing.refillZones);
-    CHECK(!sheet.drawing.trimSilkscreenToSolderMask);
-    CHECK(!sheet.drawing.netColours);
-    CHECK(sheet.drawing.layers.empty());
-    CHECK(!sheet.drawing.variant);
-    CHECK((sheet.drawing.transform == kicad::geo::Matrix3x3d::identity()));
+    CHECK(!sheet.pcb.drawing.refillZones);
+    CHECK(!sheet.pcb.drawing.trimSilkscreenToSolderMask);
+    CHECK(!sheet.pcb.drawing.netColours);
+    CHECK(sheet.pcb.drawing.layers.empty());
+    CHECK(!sheet.pcb.drawing.variant);
+    CHECK((sheet.pcb.drawing.transform == kicad::geo::Matrix3x3d::identity()));
 
     const Stylesheet before;
-    sheet.drawing.layers.push_back({{std::size_t{0}, std::string("F.Mask")}, 1});
+    sheet.pcb.drawing.layers.push_back({{std::size_t{0}, std::string("F.Mask")}, 1});
     CHECK(!(sheet == before));
 }
 
 TEST_CASE("stylesheet: silkscreen reference and value overrides") {
     Stylesheet sheet;
-    CHECK(!sheet.frontSilkscreenReference);
-    CHECK(!sheet.backSilkscreenReference);
-    CHECK(!sheet.frontSilkscreenValue);
-    CHECK(!sheet.backSilkscreenValue);
+    CHECK(!sheet.pcb.frontSilkscreenReference);
+    CHECK(!sheet.pcb.backSilkscreenReference);
+    CHECK(!sheet.pcb.frontSilkscreenValue);
+    CHECK(!sheet.pcb.backSilkscreenValue);
 
     const Stylesheet before;
-    sheet.frontSilkscreenValue = ItemStyle{Color4f(1, 2, 3, 1.0f), 0.1, FillType::None};
+    sheet.pcb.frontSilkscreenValue = ItemStyle{Color4f(1, 2, 3, 1.0f), 0.1, FillType::None};
     CHECK(!(sheet == before));
 }
 
@@ -179,12 +182,12 @@ namespace {
 
 TEST_CASE("stylesheet file: empty is the default, and the default writes only its version") {
     CHECK((parsed("{}") == Stylesheet{}));
-    CHECK((parsed("// nothing changed\n{ \"version\": 1 }") == Stylesheet{}));
-    CHECK((*Stylesheet{}.serialize() == "{\n  \"version\": 1\n}\n"));
+    CHECK((parsed("// nothing changed\n{ \"version\": 2, \"pcb\": {}, \"schematic\": {} }") == Stylesheet{}));
+    CHECK((*Stylesheet{}.serialize() == "{\n  \"version\": 2\n}\n"));
 }
 
 TEST_CASE("stylesheet file: styles change only what they give") {
-    const Stylesheet sheet = parsed(R"json({
+    const Stylesheet sheet = parsed(R"json({ "pcb": {
         "layers": {
             "F.Cu": "#ff0000",              // a colour alone
             "B.Cu": { "stroke_width": 0.5 }, // one member
@@ -193,87 +196,103 @@ TEST_CASE("stylesheet file: styles change only what they give") {
         },
         "styles": { "via": { "fill": "cross_hatch", "color": "#01020304" } },
         "silkscreen": { "front_value": "#00ff00" }
-    })json");
+    } })json");
     const Stylesheet defaults;
-    CHECK((sheet.layers.at("F.Cu").color == Color4f(255, 0, 0, 1.0f)));
-    CHECK(sheet.layers.at("F.Cu").fill == defaults.layers.at("F.Cu").fill);
-    CHECK(sheet.layers.at("B.Cu").strokeWidth == 0.5);
-    CHECK((sheet.layers.at("B.Cu").color == defaults.layers.at("B.Cu").color));
-    CHECK(!sheet.layers.contains("User.9"));
-    CHECK((sheet.layers.at("My.Layer").color == Color4f(1, 2, 3, 0.25f)));
-    CHECK(sheet.via.fill == FillType::CrossHatch);
-    CHECK((sheet.via.color == Color4f(1, 2, 3, 4.0f / 255.0f)));
-    CHECK(sheet.via.strokeWidth == defaults.via.strokeWidth);
-    REQUIRE(sheet.frontSilkscreenValue.has_value());
-    CHECK((sheet.frontSilkscreenValue->color == Color4f(0, 255, 0, 1.0f)));
-    CHECK(sheet.frontSilkscreenValue->fill == sheet.layerStyle("F.SilkS").fill);
-    CHECK(!sheet.backSilkscreenValue);
+    CHECK((sheet.pcb.layers.at("F.Cu").color == Color4f(255, 0, 0, 1.0f)));
+    CHECK(sheet.pcb.layers.at("F.Cu").fill == defaults.pcb.layers.at("F.Cu").fill);
+    CHECK(sheet.pcb.layers.at("B.Cu").strokeWidth == 0.5);
+    CHECK((sheet.pcb.layers.at("B.Cu").color == defaults.pcb.layers.at("B.Cu").color));
+    CHECK(!sheet.pcb.layers.contains("User.9"));
+    CHECK((sheet.pcb.layers.at("My.Layer").color == Color4f(1, 2, 3, 0.25f)));
+    CHECK(sheet.pcb.via.fill == FillType::CrossHatch);
+    CHECK((sheet.pcb.via.color == Color4f(1, 2, 3, 4.0f / 255.0f)));
+    CHECK(sheet.pcb.via.strokeWidth == defaults.pcb.via.strokeWidth);
+    REQUIRE(sheet.pcb.frontSilkscreenValue.has_value());
+    CHECK((sheet.pcb.frontSilkscreenValue->color == Color4f(0, 255, 0, 1.0f)));
+    CHECK(sheet.pcb.frontSilkscreenValue->fill == sheet.pcb.layerStyle("F.SilkS").fill);
+    CHECK(!sheet.pcb.backSilkscreenValue);
 }
 
 TEST_CASE("stylesheet file: everything round-trips") {
     Stylesheet sheet;
-    sheet.layers["F.Cu"] = ItemStyle{Color4f(10, 20, 30, 0.5f), 0.125, FillType::Hatch};
-    sheet.layers["Odd.Layer"] = ItemStyle{Color4f(1.5f, 2, 3, 1.0f), 0.0, FillType::None};
-    sheet.layers.erase("User.3");
-    sheet.otherLayer.color = Color4f(1, 1, 1, 1.0f);
-    sheet.drcWarning = ItemStyle{Color4f(9, 8, 7, 0.85f), 0.3, FillType::Solid};
-    sheet.backSilkscreenReference = ItemStyle{Color4f(4, 5, 6, 1.0f), 0.2, FillType::None};
-    sheet.drawing.refillZones = true;
-    sheet.drawing.layers.push_back({{std::string("F.Cu"), std::size_t{31}, std::string("F.Mask")}, 2});
-    sheet.drawing.layers.push_back({{std::size_t{0}}, 0});
-    sheet.drawing.transform = kicad::geo::Matrix3x3d{{-1, 0, 0}, {0, 1, 0}, {250.5, 0, 1}};
-    sheet.drawing.variant = "Lite";
-    sheet.drawing.trimSilkscreenToSolderMask = true;
-    sheet.drawing.netColours = true;
-    sheet.dnpMarker = {kicad::geo::BRep2d{{{{kicad::geo::Line2d{kicad::Point2d(-0.5, 0), kicad::Point2d(0.5, 0)}}}}}};
+    sheet.pcb.layers["F.Cu"] = ItemStyle{Color4f(10, 20, 30, 0.5f), 0.125, FillType::Hatch};
+    sheet.pcb.layers["Odd.Layer"] = ItemStyle{Color4f(1.5f, 2, 3, 1.0f), 0.0, FillType::None};
+    sheet.pcb.layers.erase("User.3");
+    sheet.pcb.otherLayer.color = Color4f(1, 1, 1, 1.0f);
+    sheet.pcb.drcWarning = ItemStyle{Color4f(9, 8, 7, 0.85f), 0.3, FillType::Solid};
+    sheet.pcb.backSilkscreenReference = ItemStyle{Color4f(4, 5, 6, 1.0f), 0.2, FillType::None};
+    sheet.pcb.drawing.refillZones = true;
+    sheet.pcb.drawing.layers.push_back({{std::string("F.Cu"), std::size_t{31}, std::string("F.Mask")}, 2});
+    sheet.pcb.drawing.layers.push_back({{std::size_t{0}}, 0});
+    sheet.pcb.drawing.transform = kicad::geo::Matrix3x3d{{-1, 0, 0}, {0, 1, 0}, {250.5, 0, 1}};
+    sheet.pcb.drawing.variant = "Lite";
+    sheet.pcb.drawing.trimSilkscreenToSolderMask = true;
+    sheet.pcb.drawing.netColours = true;
+    sheet.pcb.dnpMarker = {kicad::geo::BRep2d{{{{kicad::geo::Line2d{kicad::Point2d(-0.5, 0), kicad::Point2d(0.5, 0)}}}}}};
     sheet.worksheet.items.clear();
+    sheet.schematic.wire = ItemStyle{Color4f(0, 100, 0, 1.0f), 0.2, FillType::None};
+    sheet.schematic.ercExclusion.color = Color4f(1, 2, 3, 0.5f);
+    sheet.schematic.drawing.itemColours = false;
+    sheet.schematic.drawing.transform = kicad::geo::Matrix3x3d{{1, 0, 0}, {0, -1, 0}, {0, 297, 1}};
+    sheet.schematic.drawing.variant = "Full";
+    sheet.schematic.sheetPins.erase(kicad::schematic::LabelShape::Passive);
     CHECK((roundTripped(sheet) == sheet));
 }
 
 TEST_CASE("stylesheet file: prototype paths with arcs") {
     const Stylesheet sheet = parsed(R"json({
-        "prototypes": {
-            "no_connect": [ { "paths": [ [[0, 0], {"arc": [[1, 1], [2, 0]]}, [0, 0]] ], "stroke_width": 0.2, "fill": "color" } ],
-            "sheet_pins": { "input": [ { "paths": [ [[0, 0], [1, 0]] ] } ] },
+        "pcb": { "prototypes": {
             "dnp_marker": [ { "paths": [ [[-0.5, -0.5], [0.5, 0.5]], [[-0.5, 0.5], [0.5, -0.5]] ] } ]
-        }
+        } },
+        "schematic": { "prototypes": {
+            "no_connect": [ { "paths": [ [[0, 0], {"arc": [[1, 1], [2, 0]]}, [0, 0]] ], "stroke_width": 0.2, "fill": "color" } ],
+            "sheet_pins": { "input": [ { "paths": [ [[0, 0], [1, 0]] ] } ] }
+        } }
     })json");
-    REQUIRE(sheet.noConnect.size() == 1);
-    const auto& shape = std::get<kicad::geo::BRep2d>(sheet.noConnect[0].shape);
+    REQUIRE(sheet.schematic.noConnect.size() == 1);
+    const auto& shape = std::get<kicad::geo::BRep2d>(sheet.schematic.noConnect[0].shape);
     REQUIRE(shape.loops.size() == 1);
     REQUIRE(shape.loops[0].edges.size() == 2);
     CHECK(std::holds_alternative<kicad::geo::Arc2d>(shape.loops[0].edges[0]));
-    CHECK(sheet.noConnect[0].fill->type == kicad::schematic::FillType::Color);
-    CHECK(sheet.sheetPins.at(kicad::schematic::LabelShape::Input).size() == 1);
-    CHECK(sheet.sheetPins.size() == Stylesheet{}.sheetPins.size());
-    REQUIRE(sheet.dnpMarker.size() == 1);
-    CHECK(sheet.dnpMarker[0].loops.size() == 2);
+    CHECK(sheet.schematic.noConnect[0].fill->type == kicad::schematic::FillType::Color);
+    CHECK(sheet.schematic.sheetPins.at(kicad::schematic::LabelShape::Input).size() == 1);
+    CHECK(sheet.schematic.sheetPins.size() == Stylesheet{}.schematic.sheetPins.size());
+    REQUIRE(sheet.pcb.dnpMarker.size() == 1);
+    CHECK(sheet.pcb.dnpMarker[0].loops.size() == 2);
 
     // Written and read again, the arc comes back through its midpoint.
     const Stylesheet again = roundTripped(sheet);
-    const auto& arc = std::get<kicad::geo::Arc2d>(std::get<kicad::geo::BRep2d>(again.noConnect[0].shape).loops[0].edges[0]);
+    const auto& arc = std::get<kicad::geo::Arc2d>(std::get<kicad::geo::BRep2d>(again.schematic.noConnect[0].shape).loops[0].edges[0]);
     CHECK(std::abs(arc.radius - 1.0) < 1e-9);
-    CHECK(again.dnpMarker == sheet.dnpMarker);
+    CHECK(again.pcb.dnpMarker == sheet.pcb.dnpMarker);
 }
 
 TEST_CASE("stylesheet file: mistakes are reported") {
     // Strict reading refuses them.
-    CHECK(!Stylesheet::parse(R"json({ "stlyes": {} })json").has_value());
-    CHECK(!Stylesheet::parse(R"json({ "styles": { "via": "red" } })json").has_value());
-    CHECK(!Stylesheet::parse(R"json({ "styles": { "via": { "fill": "solidly" } } })json").has_value());
-    CHECK(!Stylesheet::parse(R"json({ "drawing": { "layer_groups": [ { "layers": ["F.Cu"], "primary": "B.Cu" } ] } })json").has_value());
-    CHECK(!Stylesheet::parse(R"json({ "drawing": { "transform": [[1, 0], [0, 1]] } })json").has_value());
-    const auto newer = Stylesheet::parse(R"json({ "version": 2 })json");
-    REQUIRE(!newer.has_value());
-    CHECK(newer.error().code == kicad::ErrorCode::UnsupportedVersion);
+    CHECK(!Stylesheet::parse(R"json({ "pcb": { "stlyes": {} } })json").has_value());
+    CHECK(!Stylesheet::parse(R"json({ "pcb": { "styles": { "via": "red" } } })json").has_value());
+    CHECK(!Stylesheet::parse(R"json({ "pcb": { "styles": { "via": { "fill": "solidly" } } } })json").has_value());
+    CHECK(!Stylesheet::parse(R"json({ "pcb": { "drawing": { "layer_groups": [ { "layers": ["F.Cu"], "primary": "B.Cu" } ] } } })json").has_value());
+    CHECK(!Stylesheet::parse(R"json({ "pcb": { "drawing": { "transform": [[1, 0], [0, 1]] } } })json").has_value());
+    CHECK(!Stylesheet::parse(R"json({ "schematic": { "styles": { "wire": { "fill": "solid" } } } })json").has_value());
+    CHECK(!Stylesheet::parse(R"json({ "schematic": { "styles": { "via": "#000000" } } })json").has_value());
+    CHECK(!Stylesheet::parse(R"json({ "schematic": { "drawing": { "net_colours": true } } })json").has_value());
+    CHECK(!Stylesheet::parse(R"json({ "schematic": { "prototypes": { "dnp_marker": [] } } })json").has_value());
+    // Version 1's board members at the top level are unknown now.
+    CHECK(!Stylesheet::parse(R"json({ "styles": {} })json").has_value());
+    for (const char* text : {R"json({ "version": 1 })json", R"json({ "version": 3 })json"}) {
+        const auto other = Stylesheet::parse(text);
+        REQUIRE(!other.has_value());
+        CHECK(other.error().code == kicad::ErrorCode::UnsupportedVersion);
+    }
 
     // Lenient reading skips them, keeping the rest.
-    const auto lenient = Stylesheet::parse(R"json({ "stlyes": {}, "styles": { "via": "red", "grid": "#010203" } })json",
+    const auto lenient = Stylesheet::parse(R"json({ "pcb": { "stlyes": {}, "styles": { "via": "red", "grid": "#010203" } } })json",
                                            kicad::ReadOptions{.validation = kicad::Validation::Lenient});
     REQUIRE(lenient.has_value());
     CHECK(lenient->diagnostics.size() == 2);
-    CHECK((lenient->value.grid.color == Color4f(1, 2, 3, 1.0f)));
-    CHECK((lenient->value.via == Stylesheet{}.via));
+    CHECK((lenient->value.pcb.grid.color == Color4f(1, 2, 3, 1.0f)));
+    CHECK((lenient->value.pcb.via == Stylesheet{}.pcb.via));
 }
 
 TEST_CASE("stylesheet file: worksheets inline and from a file beside it") {
@@ -300,8 +319,65 @@ TEST_CASE("stylesheet file: worksheets inline and from a file beside it") {
 
 TEST_CASE("stylesheet file: shapes the format cannot hold are refused") {
     Stylesheet sheet;
-    sheet.dnpMarker = {kicad::geo::BRep2d{{{{kicad::geo::Bezier2d{}}}}}};
+    sheet.pcb.dnpMarker = {kicad::geo::BRep2d{{{{kicad::geo::Bezier2d{}}}}}};
     const auto text = sheet.serialize();
     REQUIRE(!text.has_value());
     CHECK(text.error().code == kicad::ErrorCode::InvalidArgument);
+}
+
+TEST_CASE("stylesheet file: a schematic style's fill is refused") {
+    Stylesheet sheet;
+    sheet.schematic.bodyFill.fill = FillType::Solid;
+    const auto text = sheet.serialize();
+    REQUIRE(!text.has_value());
+    CHECK(text.error().code == kicad::ErrorCode::InvalidArgument);
+}
+
+TEST_CASE("stylesheet file: schematic styles change only what they give") {
+    const Stylesheet sheet = parsed(R"json({ "schematic": { "styles": {
+        "background": "#ffffff",
+        "bus": { "stroke_width": 0.4 },
+        "global_label": { "color": "#010203", "stroke_width": 0.1 }
+    } } })json");
+    const Stylesheet defaults;
+    CHECK((sheet.schematic.background.color == Color4f(255, 255, 255, 1.0f)));
+    CHECK(sheet.schematic.bus.strokeWidth == 0.4);
+    CHECK((sheet.schematic.bus.color == defaults.schematic.bus.color));
+    CHECK((sheet.schematic.globalLabel == ItemStyle{Color4f(1, 2, 3, 1.0f), 0.1, FillType::None}));
+    CHECK((sheet.pcb == defaults.pcb));
+    CHECK((*sheet.serialize() == "{\n  \"version\": 2,\n  \"schematic\": {\n    \"styles\": {\n"
+                                "      \"background\": \"#ffffff\",\n      \"bus\": {\"stroke_width\": 0.4},\n"
+                                "      \"global_label\": {\"color\": \"#010203\", \"stroke_width\": 0.1}\n    }\n  }\n}\n"));
+}
+
+TEST_CASE("stylesheet: schematic defaults are dark on pale and in range") {
+    const Stylesheet defaults;
+    const kicad::SchematicStyles& sch = defaults.schematic;
+    for (const ItemStyle* style : {&sch.background, &sch.worksheetLines, &sch.pageBorder, &sch.grid, &sch.wire, &sch.bus, &sch.busEntry,
+                                   &sch.junction, &sch.noConnectFlag, &sch.text, &sch.localLabel, &sch.globalLabel, &sch.hierarchicalLabel,
+                                   &sch.directiveLabel, &sch.bodyOutline, &sch.bodyFill, &sch.pin, &sch.pinName, &sch.pinNumber,
+                                   &sch.reference, &sch.value, &sch.field, &sch.hiddenItem, &sch.sheetBorder, &sch.sheetFill,
+                                   &sch.sheetName, &sch.sheetFileName, &sch.sheetField, &sch.sheetPin, &sch.notes, &sch.ruleArea,
+                                   &sch.dnp, &sch.ercError, &sch.ercWarning, &sch.ercExclusion}) {
+        CHECK(valid(*style));
+        CHECK(style->fill == FillType::None);
+    }
+    const auto brightness = [](const ItemStyle& style) { return style.color[0] + style.color[1] + style.color[2]; };
+    CHECK(brightness(sch.background) > 3 * 230.0f);
+    CHECK(brightness(sch.wire) < 3 * 150.0f);
+    CHECK(sch.bus.strokeWidth > sch.wire.strokeWidth);
+    CHECK(!(sch.globalLabel.color == sch.localLabel.color));
+    CHECK(!(sch.hierarchicalLabel.color == sch.globalLabel.color));
+    CHECK(!(sch.background == Stylesheet{}.pcb.background));
+}
+
+TEST_CASE("stylesheet: an item's own colour wins unless unset or turned off") {
+    kicad::SchematicStyles sch = Stylesheet{}.schematic;
+    const Color4f own(10, 20, 30, 1.0f);
+    CHECK((sch.colour(own, sch.wire) == own));
+    CHECK((sch.colour(std::nullopt, sch.wire) == sch.wire.color));
+    CHECK((sch.colour(Color4f(0, 0, 0, 0.0f), sch.wire) == sch.wire.color));
+    CHECK((sch.colour(Color4f(0, 0, 0, 1.0f), sch.wire) == Color4f(0, 0, 0, 1.0f)));
+    sch.drawing.itemColours = false;
+    CHECK((sch.colour(own, sch.junction) == sch.junction.color));
 }

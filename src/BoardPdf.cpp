@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "Detail/BoardDrawing.hpp"
+#include "Detail/Drawing.hpp"
 #include "Detail/Files.hpp"
 #include "KiCad/Board.hpp"
 
@@ -21,6 +22,7 @@ namespace kicad {
 
         using detail::DrawnPage;
         using detail::PageMapping;
+        using detail::StrokeStyle;
 
         std::string pdfNumber(double value) {
             return detail::drawingNumber(value);
@@ -71,40 +73,73 @@ namespace kicad {
                 }
             }
 
-            void add(const geo::BRep2d& shape) {
-                for (const auto& loop : shape.loops) {
-                    if (loop.edges.empty()) {
-                        continue;
-                    }
-                    point(geo::BRep2d::startPoint(loop.edges.front()));
-                    out += "m\n";
-                    for (const auto& edge : loop.edges) {
-                        std::visit(
-                            [&](const auto& e) {
-                                using E = std::decay_t<decltype(e)>;
-                                if constexpr (std::is_same_v<E, geo::Arc<double>>) {
-                                    ellipse(e.center, Vector2d(e.radius), 0.0, e.start.radians(), e.sweep.radians());
-                                } else if constexpr (std::is_same_v<E, geo::EllipseArc<double>>) {
-                                    ellipse(e.center, e.radii, e.rotation.radians(), e.start.radians(), e.sweep.radians());
-                                } else if constexpr (requires { e.control1; }) {
-                                    point(e.control1);
-                                    point(e.control2);
-                                    point(e.end);
-                                    out += "c\n";
-                                } else {
-                                    point(e.end);
-                                    out += "l\n";
-                                }
-                            },
-                            edge);
-                    }
-                    // Only a loop that ends where it starts is closed: a
-                    // stroked one left open, such as a stroke glyph's centre
-                    // line, keeps its ends.  Filling closes it regardless.
-                    if (loop.closed()) {
-                        out += "h\n";
-                    }
+            /// `edges` as one subpath, closed when `close`.
+            void run(const std::vector<geo::BRep2d::Edge>& edges, bool close) {
+                if (edges.empty()) {
+                    return;
                 }
+                point(geo::BRep2d::startPoint(edges.front()));
+                out += "m\n";
+                for (const auto& edge : edges) {
+                    std::visit(
+                        [&](const auto& e) {
+                            using E = std::decay_t<decltype(e)>;
+                            if constexpr (std::is_same_v<E, geo::Arc<double>>) {
+                                ellipse(e.center, Vector2d(e.radius), 0.0, e.start.radians(), e.sweep.radians());
+                            } else if constexpr (std::is_same_v<E, geo::EllipseArc<double>>) {
+                                ellipse(e.center, e.radii, e.rotation.radians(), e.start.radians(), e.sweep.radians());
+                            } else if constexpr (requires { e.control1; }) {
+                                point(e.control1);
+                                point(e.control2);
+                                point(e.end);
+                                out += "c\n";
+                            } else {
+                                point(e.end);
+                                out += "l\n";
+                            }
+                        },
+                        edge);
+                }
+                if (close) {
+                    out += "h\n";
+                }
+            }
+
+            void add(const geo::BRep2d& shape) {
+                // Only a loop that ends where it starts is closed: a stroked
+                // one left open, such as a stroke glyph's centre line, keeps
+                // its ends.  Filling closes it regardless.
+                for (const auto& loop : shape.loops) {
+                    run(loop.edges, loop.closed());
+                }
+            }
+
+            void add(const geo::Path2d& shape) {
+                run(shape.edges, false);
+            }
+
+            /// The operators that change the stroke style from `current` to
+            /// `style`, lengths scaled by `scale`; `current` becomes `style`.
+            void select(const StrokeStyle& style, StrokeStyle& current, double scale) {
+                if (style.cap != current.cap) {
+                    out += std::to_string(static_cast<int>(style.cap)) + " J\n";
+                }
+                if (style.join != current.join) {
+                    out += std::to_string(static_cast<int>(style.join)) + " j\n";
+                }
+                if (style.mitreLimit != current.mitreLimit) {
+                    out += pdfNumber(std::max(style.mitreLimit, 1.0)) + " M\n";
+                }
+                if (style.dashed() != current.dashed() || (style.dashed() && (style.dashes != current.dashes || style.dashOffset != current.dashOffset))) {
+                    out += '[';
+                    if (style.dashed()) {
+                        for (std::size_t i = 0; i < style.dashes.size(); ++i) {
+                            out += (i == 0 ? "" : " ") + pdfNumber(std::max(style.dashes[i], 0.0) * scale);
+                        }
+                    }
+                    out += "] " + pdfNumber(style.dashed() ? style.dashOffset * scale : 0.0) + " d\n";
+                }
+                current = style;
             }
         };
 
@@ -121,13 +156,15 @@ namespace kicad {
         };
 
         /// The content stream of `page` of `drawing`, without its title.
-        std::string pageContent(const detail::BoardDrawing& drawing, const DrawnPage& page, Paint& paint) {
+        std::string pageContent(const detail::Drawing& drawing, const DrawnPage& page, Paint& paint) {
             const PageMapping& mapping = drawing.mapping;
             const double scale = mapping.scale;
             // The mapping as a matrix, for placing glyphs.
             const geo::Matrix3x3d toPage = geo::translationMatrix(Vector2d(0.0, mapping.pageHeight)) * geo::scaleMatrix(Vector2d(scale, -scale)) *
                                            geo::translationMatrix(Vector2d(-mapping.origin.x(), -mapping.origin.y()));
             PagePath path{mapping, {}};
+            // Each page starts in the default stroke style.
+            StrokeStyle style;
             path.out += paint.select(drawing.background) + "0 0 " + pdfNumber(drawing.width) + ' ' + pdfNumber(drawing.height) + " re f\n";
             for (const auto& operation : page.operations) {
                 std::visit(
@@ -139,10 +176,14 @@ namespace kicad {
                             path.add(op.shape);
                             path.out += "f\n";
                         } else if constexpr (std::is_same_v<O, DrawnPage::Stroke>) {
-                            path.add(op.shape);
+                            path.select(op.style, style, scale);
+                            std::visit([&](const auto& shape) { path.add(shape); }, op.shape);
                             path.out += pdfNumber(op.width * scale) + " w S\n";
                         } else if constexpr (std::is_same_v<O, DrawnPage::Hatch>) {
                             path.out += "q\n";
+                            // Hatching is drawn in the plain style, undone with the rest by Q.
+                            StrokeStyle inside = style;
+                            path.select(StrokeStyle{}, inside, scale);
                             path.add(op.region);
                             path.out += "W n\n";
                             for (const auto& [from, to] : op.lines) {
@@ -152,11 +193,16 @@ namespace kicad {
                                 path.out += "l\n";
                             }
                             path.out += pdfNumber(op.width * scale) + " w S\nQ\n";
-                        } else {
+                        } else if constexpr (std::is_same_v<O, DrawnPage::Glyph>) {
                             // Glyph shapes are drawn with y flipped, as page points are.
                             const geo::Matrix3x3d m = toPage * op.matrix * geo::scaleMatrix(Vector2d(1.0, -1.0));
                             path.out += "q " + pdfNumber(m[0, 0]) + ' ' + pdfNumber(m[0, 1]) + ' ' + pdfNumber(m[1, 0]) + ' ' + pdfNumber(m[1, 1]) + ' ' +
                                         pdfNumber(m[2, 0]) + ' ' + pdfNumber(m[2, 1]) + " cm /G" + std::to_string(op.glyph) + " Do Q\n";
+                        } else {
+                            // An image's first row is at the top of its unit square.
+                            const geo::Matrix3x3d m = toPage * op.matrix * geo::translationMatrix(Vector2d(0.0, 1.0)) * geo::scaleMatrix(Vector2d(1.0, -1.0));
+                            path.out += "q " + pdfNumber(m[0, 0]) + ' ' + pdfNumber(m[0, 1]) + ' ' + pdfNumber(m[1, 0]) + ' ' + pdfNumber(m[1, 1]) + ' ' +
+                                        pdfNumber(m[2, 0]) + ' ' + pdfNumber(m[2, 1]) + " cm /I" + std::to_string(op.image) + " Do Q\n";
                         }
                     },
                     operation);
@@ -168,7 +214,7 @@ namespace kicad {
         /// `drawing` as a PDF, its opacities as graphics states /GS0, /GS1,
         /// ... and its glyphs as forms /G0, /G1, ..., filled in the colour
         /// they are drawn in, y up.
-        std::vector<std::uint8_t> pdfFile(const detail::BoardDrawing& drawing) {
+        std::vector<std::uint8_t> pdfFile(const detail::Drawing& drawing) {
             const double width = drawing.width;
             const double height = drawing.height;
             std::map<float, std::size_t> opacities{{1.0f, 0}};
@@ -196,6 +242,31 @@ namespace kicad {
                                   pdfNumber(box.max().x() + 0.01) + ' ' + pdfNumber(-box.min().y() + 0.01) + "] /Length " + std::to_string(path.out.size()) +
                                   " >>\nstream\n" + path.out + "endstream");
                 forms += "/G" + std::to_string(i) + ' ' + std::to_string(objects.size()) + " 0 R ";
+            }
+            // Images as RGB samples, with their alpha as a soft mask when
+            // any pixel is see-through.
+            for (std::size_t i = 0; i < drawing.images.size(); ++i) {
+                const detail::DecodedImage& pixels = drawing.images[i].pixels;
+                const std::string size = "/Width " + std::to_string(pixels.width) + " /Height " + std::to_string(pixels.height) + " /BitsPerComponent 8";
+                std::string rgb;
+                std::string alpha;
+                rgb.reserve(pixels.rgba.size() / 4 * 3);
+                alpha.reserve(pixels.rgba.size() / 4);
+                bool seeThrough = false;
+                for (std::size_t at = 0; at + 3 < pixels.rgba.size(); at += 4) {
+                    rgb.append(reinterpret_cast<const char*>(&pixels.rgba[at]), 3);
+                    alpha.push_back(static_cast<char>(pixels.rgba[at + 3]));
+                    seeThrough = seeThrough || pixels.rgba[at + 3] != 255;
+                }
+                std::string mask;
+                if (seeThrough) {
+                    objects.push_back("<< /Type /XObject /Subtype /Image " + size + " /ColorSpace /DeviceGray /Length " + std::to_string(alpha.size()) +
+                                      " >>\nstream\n" + alpha + "\nendstream");
+                    mask = " /SMask " + std::to_string(objects.size()) + " 0 R";
+                }
+                objects.push_back("<< /Type /XObject /Subtype /Image " + size + " /ColorSpace /DeviceRGB" + mask + " /Length " + std::to_string(rgb.size()) +
+                                  " >>\nstream\n" + rgb + "\nendstream");
+                forms += "/I" + std::to_string(i) + ' ' + std::to_string(objects.size()) + " 0 R ";
             }
             const std::string resources = "<< /Font << /F1 3 0 R >> /ExtGState << " + states + ">> /XObject << " + forms + ">> >>";
             std::string kids;
@@ -237,6 +308,10 @@ namespace kicad {
         }
 
     }  // namespace
+
+    std::vector<std::uint8_t> detail::drawingPdf(const detail::Drawing& drawing) {
+        return pdfFile(drawing);
+    }
 
     Result<std::vector<std::uint8_t>> Board::pdfData(const Environment& environment, FootprintPopupStyle footprintPopups) const {
         auto drawing = detail::drawBoard(*this, environment, footprintPopups);

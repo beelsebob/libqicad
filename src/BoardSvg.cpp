@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "Detail/BoardDrawing.hpp"
+#include "Detail/Drawing.hpp"
 #include "Detail/Files.hpp"
 #include "KiCad/Board.hpp"
 
@@ -19,6 +20,7 @@ namespace kicad {
     namespace {
 
         using detail::DrawnPage;
+        using detail::StrokeStyle;
         using detail::drawingNumber;
 
         /// `text` escaped for XML character data and attribute values.
@@ -75,43 +77,85 @@ namespace kicad {
                 }
             }
 
-            void add(const geo::BRep2d& shape) {
-                for (const auto& loop : shape.loops) {
-                    if (loop.edges.empty()) {
-                        continue;
-                    }
-                    out += "M ";
-                    point(geo::BRep2d::startPoint(loop.edges.front()));
-                    for (const auto& edge : loop.edges) {
-                        std::visit(
-                            [&](const auto& e) {
-                                using E = std::decay_t<decltype(e)>;
-                                if constexpr (std::is_same_v<E, geo::Arc<double>>) {
-                                    ellipse(e.center, Vector2d(e.radius), 0.0, e.start.radians(), e.sweep.radians());
-                                } else if constexpr (std::is_same_v<E, geo::EllipseArc<double>>) {
-                                    ellipse(e.center, e.radii, e.rotation.radians(), e.start.radians(), e.sweep.radians());
-                                } else if constexpr (requires { e.control1; }) {
-                                    out += "C ";
-                                    point(e.control1);
-                                    point(e.control2);
-                                    point(e.end);
-                                } else {
-                                    out += "L ";
-                                    point(e.end);
-                                }
-                            },
-                            edge);
-                    }
-                    // An open loop keeps its ends when stroked; filling closes it regardless.
-                    if (loop.closed()) {
-                        out += "Z ";
-                    }
+            /// `edges` as one subpath, closed when `close`.
+            void run(const std::vector<geo::BRep2d::Edge>& edges, bool close) {
+                if (edges.empty()) {
+                    return;
                 }
+                out += "M ";
+                point(geo::BRep2d::startPoint(edges.front()));
+                for (const auto& edge : edges) {
+                    std::visit(
+                        [&](const auto& e) {
+                            using E = std::decay_t<decltype(e)>;
+                            if constexpr (std::is_same_v<E, geo::Arc<double>>) {
+                                ellipse(e.center, Vector2d(e.radius), 0.0, e.start.radians(), e.sweep.radians());
+                            } else if constexpr (std::is_same_v<E, geo::EllipseArc<double>>) {
+                                ellipse(e.center, e.radii, e.rotation.radians(), e.start.radians(), e.sweep.radians());
+                            } else if constexpr (requires { e.control1; }) {
+                                out += "C ";
+                                point(e.control1);
+                                point(e.control2);
+                                point(e.end);
+                            } else {
+                                out += "L ";
+                                point(e.end);
+                            }
+                        },
+                        edge);
+                }
+                if (close) {
+                    out += "Z ";
+                }
+            }
+
+            void add(const geo::BRep2d& shape) {
+                // An open loop keeps its ends when stroked; filling closes it regardless.
+                for (const auto& loop : shape.loops) {
+                    run(loop.edges, loop.closed());
+                }
+                finish();
+            }
+
+            void add(const geo::Path2d& shape) {
+                run(shape.edges, false);
+                finish();
+            }
+
+            /// Ends the path data, dropping its trailing space.
+            void finish() {
                 if (!out.empty() && out.back() == ' ') {
                     out.pop_back();
                 }
             }
         };
+
+        /// The attributes giving a stroke `style`, lengths scaled by `scale`:
+        /// none for the default style, the root having set its mitre limit.
+        std::string svgStrokeStyle(const StrokeStyle& style, double scale) {
+            static constexpr const char* caps[] = {"butt", "round", "square"};
+            static constexpr const char* joins[] = {"miter", "round", "bevel"};
+            std::string out;
+            if (style.cap != StrokeStyle::Cap::butt) {
+                out += " stroke-linecap=\"" + std::string(caps[static_cast<int>(style.cap)]) + '"';
+            }
+            if (style.join != StrokeStyle::Join::mitre) {
+                out += " stroke-linejoin=\"" + std::string(joins[static_cast<int>(style.join)]) + '"';
+            } else if (style.mitreLimit != StrokeStyle{}.mitreLimit) {
+                out += " stroke-miterlimit=\"" + drawingNumber(std::max(style.mitreLimit, 1.0)) + '"';
+            }
+            if (style.dashed()) {
+                out += " stroke-dasharray=\"";
+                for (std::size_t i = 0; i < style.dashes.size(); ++i) {
+                    out += (i == 0 ? "" : " ") + drawingNumber(std::max(style.dashes[i], 0.0) * scale);
+                }
+                out += '"';
+                if (style.dashOffset != 0.0) {
+                    out += " stroke-dashoffset=\"" + drawingNumber(style.dashOffset * scale) + '"';
+                }
+            }
+            return out;
+        }
 
         /// `color`'s red, green and blue as `#rrggbb`.
         std::string svgColour(const Color4f& color) {
@@ -130,7 +174,7 @@ namespace kicad {
         /// Page `page` of `drawing` as an SVG of its size in points, its
         /// glyphs (those it places) as paths #g0, #g1, ... in <defs>, and its
         /// popups as <title>s of transparent boxes, shown on hover.
-        std::vector<std::uint8_t> svgFile(const detail::BoardDrawing& drawing, const DrawnPage& page) {
+        std::vector<std::uint8_t> svgFile(const detail::Drawing& drawing, const DrawnPage& page) {
             const double scale = drawing.mapping.scale;
             const SvgMapping mapping{scale, drawing.mapping.origin};
             const std::string width = drawingNumber(drawing.width);
@@ -175,9 +219,9 @@ namespace kicad {
                             file += "<path d=\"" + path.out + "\" fill=\"" + svgColour(colour) + '"' + svgOpacity(colour, "fill") + "/>\n";
                         } else if constexpr (std::is_same_v<O, DrawnPage::Stroke>) {
                             SvgPath path{mapping, {}};
-                            path.add(op.shape);
+                            std::visit([&](const auto& shape) { path.add(shape); }, op.shape);
                             file += "<path d=\"" + path.out + "\" fill=\"none\" stroke=\"" + svgColour(colour) + '"' + svgOpacity(colour, "stroke") +
-                                    " stroke-width=\"" + drawingNumber(op.width * scale) + "\"/>\n";
+                                    " stroke-width=\"" + drawingNumber(op.width * scale) + '"' + svgStrokeStyle(op.style, scale) + "/>\n";
                         } else if constexpr (std::is_same_v<O, DrawnPage::Hatch>) {
                             SvgPath region{mapping, {}};
                             region.add(op.region);
@@ -195,6 +239,14 @@ namespace kicad {
                             }
                             file += "<path d=\"" + lines.out + "\" clip-path=\"url(#" + id + ")\" fill=\"none\" stroke=\"" + svgColour(colour) + '"' +
                                     svgOpacity(colour, "stroke") + " stroke-width=\"" + drawingNumber(op.width * scale) + "\"/>\n";
+                        } else if constexpr (std::is_same_v<O, DrawnPage::Image>) {
+                            const detail::DrawnImage& image = drawing.images[op.image];
+                            const geo::Matrix3x3d m = toPage * op.matrix;
+                            const std::string uri = std::string(image.format == detail::ImageFormat::Jpeg ? "data:image/jpeg;base64," : "data:image/png;base64,") +
+                                                    detail::encodeBase64(image.encoded);
+                            file += "<image width=\"1\" height=\"1\" preserveAspectRatio=\"none\" href=\"" + uri + "\" xlink:href=\"" + uri +
+                                    "\" transform=\"matrix(" + drawingNumber(m[0, 0]) + ' ' + drawingNumber(m[0, 1]) + ' ' + drawingNumber(m[1, 0]) + ' ' +
+                                    drawingNumber(m[1, 1]) + ' ' + drawingNumber(m[2, 0]) + ' ' + drawingNumber(m[2, 1]) + ")\"/>\n";
                         } else {
                             const geo::Matrix3x3d m = toPage * op.matrix;
                             file += "<use href=\"#g" + std::to_string(op.glyph) + "\" xlink:href=\"#g" + std::to_string(op.glyph) + "\" transform=\"matrix(" +
@@ -219,6 +271,10 @@ namespace kicad {
         }
 
     }  // namespace
+
+    std::vector<std::uint8_t> detail::drawingSvg(const detail::Drawing& drawing, std::size_t page) {
+        return svgFile(drawing, drawing.pages[page]);
+    }
 
     Result<std::vector<std::uint8_t>> Board::svgData(const Environment& environment, std::size_t page, FootprintPopupStyle footprintPopups) const {
         auto drawing = detail::drawBoard(*this, environment, footprintPopups);

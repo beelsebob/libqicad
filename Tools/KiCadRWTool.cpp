@@ -685,17 +685,17 @@ namespace {
             logDiagnostics(*colours.stylesheet, *read);
             stylesheet = std::move(read->value);
         } else {
-            stylesheet.background = solid(kicad::Color4f(255, 255, 255, 1.0f));
-            stylesheet.via = solid(copperColour);
-            stylesheet.nonPlatedHole = solid(holeColour);
+            stylesheet.pcb.background = solid(kicad::Color4f(255, 255, 255, 1.0f));
+            stylesheet.pcb.via = solid(copperColour);
+            stylesheet.pcb.nonPlatedHole = solid(holeColour);
         }
         // Zones are refilled here, under the custom rules, rather than by
         // the export, which has none.
-        if ((refill || stylesheet.drawing.refillZones) && !refillZones(board, environment, rules ? &*rules : nullptr, input)) {
+        if ((refill || stylesheet.pcb.drawing.refillZones) && !refillZones(board, environment, rules ? &*rules : nullptr, input)) {
             return false;
         }
-        stylesheet.drawing.refillZones = false;
-        stylesheet.drawing.netColours = stylesheet.drawing.netColours || colours.nets;
+        stylesheet.pcb.drawing.refillZones = false;
+        stylesheet.pcb.drawing.netColours = stylesheet.pcb.drawing.netColours || colours.nets;
 
         // Without a stylesheet, each copper layer in the plain copper colour.
         std::size_t copperLayers = 0;
@@ -704,7 +704,7 @@ namespace {
                 continue;
             }
             if (!colours.stylesheet) {
-                stylesheet.layers[definition.name] = solid(copperColour);
+                stylesheet.pcb.layers[definition.name] = solid(copperColour);
             }
             ++copperLayers;
         }
@@ -713,7 +713,7 @@ namespace {
             return false;
         }
 
-        const std::size_t pages = stylesheet.drawing.layers.empty() ? copperLayers : stylesheet.drawing.layers.size();
+        const std::size_t pages = stylesheet.pcb.drawing.layers.empty() ? copperLayers : stylesheet.pcb.drawing.layers.size();
         using Format = DrawingOptions::Format;
         if (colours.format == Format::Png) {
             auto written = timed("draw, render and write " + output.string(),
@@ -945,7 +945,7 @@ namespace {
             if (_depth == ColourDepth::None) {
                 return name.find(' ') == std::string::npos ? name : '"' + name + '"';
             }
-            const kicad::Color4f& colour = _stylesheet.layerStyle(layer).color;
+            const kicad::Color4f& colour = _stylesheet.pcb.layerStyle(layer).color;
             return std::format("\x1b[{}m{}\x1b[0m", colour[3] > 0.0f ? boldOn(colour) : "1", name);
         }
 

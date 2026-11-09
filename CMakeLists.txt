@@ -178,6 +178,7 @@ add_library(kicad_rw
     src/SymbolLibraryDirectory.cpp
     src/UUID.cpp
     src/Worksheet.cpp
+    src/WorksheetDrawing.cpp
     src/ZoneFilling.cpp
     src/ZoneIterator.cpp)
 

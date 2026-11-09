@@ -9,6 +9,7 @@
 #include <concepts>
 #include <cstddef>
 #include <functional>
+#include <initializer_list>
 #include <limits>
 #include <numbers>
 #include <optional>
@@ -26,6 +27,7 @@
 #include "KiCad/Geometry/EllipseArc.hpp"
 #include "KiCad/Geometry/Line.hpp"
 #include "KiCad/Geometry/Matrix.hpp"
+#include "KiCad/Geometry/StrokeStyle.hpp"
 #include "KiCad/Geometry/Vector.hpp"
 
 namespace kicad::geo {
@@ -532,6 +534,100 @@ namespace kicad::geo {
                     }
                 },
                 edge);
+        }
+
+        /// The region a pen `thickness` wide covers drawn along every loop
+        /// as `style` says: its ends, corners and dashes.  A loop that ends
+        /// where it starts is stroked closed, joined there and with no ends;
+        /// any other is an open run, as strokedRun() strokes it.  Round ends
+        /// and corners without dashes give stroked(thickness, tolerance).
+        [[nodiscard]] BRep stroked(T thickness, const StrokeStyle<T>& style, T tolerance = T{}) const {
+            using Style = StrokeStyle<T>;
+            if (style.cap == Style::Cap::round && style.join == Style::Join::round && !style.dashed()) {
+                return stroked(thickness, tolerance);
+            }
+            std::vector<BRep> parts;
+            for (const auto& loop : loops) {
+                parts.push_back(strokedRun(loop.edges, loop.closed(), thickness, style, tolerance));
+            }
+            return parts.size() == 1 ? std::move(parts.front()) : united(std::span<const BRep>(parts), tolerance);
+        }
+
+        /// The region a pen `thickness` wide covers drawn along the run of
+        /// `edges`, each starting where the one before it ends, as `style`
+        /// says: the union of
+        ///
+        /// - each edge's body, swept by a line `thickness` long square across
+        ///   it and centred on it;
+        /// - at each corner, the join filling the gap the bodies leave on the
+        ///   outside of the turn, found from the edges' directions there: a
+        ///   wedge of a circle about the corner, a triangle cutting it off,
+        ///   or the mitre carrying the outer sides on until they meet, a
+        ///   triangle when that is longer than `mitreLimit` thicknesses;
+        /// - at each end (of the run, and of each dash), a half circle about
+        ///   it, a half square beyond it, or nothing.
+        ///
+        /// When `closed`, the last edge is joined to the first and the run
+        /// has no ends, unless it is dashed, when it is dashed as an open
+        /// run from the first edge's start.  Dashes are cut at exact lengths
+        /// along lines and circular arcs, and along elliptical arcs and
+        /// Béziers at lengths found numerically, far within `tolerance`.  A
+        /// dash of no length, and a run whose edges all have none, is its
+        /// caps alone: a circle when round, a square turned along the run (or
+        /// along the x axis, when that has no direction) when square.  A
+        /// dash that would start just where the run ends is not drawn.
+        ///
+        /// Lines and circular arcs give exact outlines.  An elliptical arc's
+        /// or Bézier's body has Béziers close to its true sides, as stroke()
+        /// follows them; where it bends tighter than `thickness / 2`, the
+        /// part of its body swept past the centre of curvature is left out
+        /// (it lies within any round cap or join there anyway).  Points
+        /// closer than `tolerance` count as the same, as united() takes it,
+        /// and corners turning by less than that over half the thickness
+        /// are left unjoined.  A thickness of zero or less gives an empty
+        /// shape.
+        [[nodiscard]] static BRep strokedRun(std::span<const Edge> edges, bool closed, T thickness, const StrokeStyle<T>& style, T tolerance = T{}) {
+            using Style = StrokeStyle<T>;
+            const T h = thickness / 2;
+            if (!(h > T{}) || edges.empty()) {
+                return {};
+            }
+            std::vector<Edge> run;
+            for (const Edge& edge : edges) {
+                if (!pointLike(edge)) {
+                    run.push_back(edge);
+                }
+            }
+            const bool round = style.cap == Style::Cap::round && style.join == Style::Join::round;
+            std::vector<BRep> parts;
+            // An open run of edges, one dash or the whole run.
+            const auto openRun = [&](std::vector<Edge> pieces) {
+                if (round) {
+                    parts.push_back(BRep{{Loop{std::move(pieces)}}}.stroked(thickness, tolerance));
+                } else {
+                    runParts(pieces, false, h, style, tolerance, parts);
+                }
+            };
+            if (!style.dashed()) {
+                if (run.empty()) {
+                    parts.push_back(dot(startPoint(edges.front()), Vector<2, T>(T{1}, T{}), h, style.cap));
+                } else if (closed && round) {
+                    parts.push_back(BRep{{Loop{run}}}.stroked(thickness, tolerance));
+                } else if (closed) {
+                    runParts(run, true, h, style, tolerance, parts);
+                } else {
+                    openRun(std::move(run));
+                }
+                return parts.size() == 1 ? std::move(parts.front()) : united(std::span<const BRep>(parts), tolerance);
+            }
+            for (Dash& dash : dashesOf(run, run.empty() ? startPoint(edges.front()) : startPoint(run.front()), style)) {
+                if (dash.edges.empty()) {
+                    parts.push_back(dot(dash.point, dash.direction, h, style.cap));
+                } else {
+                    openRun(std::move(dash.edges));
+                }
+            }
+            return united(std::span<const BRep>(parts), tolerance);
         }
 
         /// The region within `thickness / 2` of any edge of this shape, as
@@ -1408,6 +1504,280 @@ namespace kicad::geo {
         }
 
     private:
+
+        // Whether `edge` stays at one point.
+        [[nodiscard]] static bool pointLike(const Edge& edge) noexcept {
+            const Box<2, T> box = std::visit([](const auto& e) { return Box<2, T>{e.boundingBox()}; }, edge);
+            return box.min() == box.max();
+        }
+
+        // Which way `edge` runs, as a unit vector, at `s` along it, or
+        // `arriving` at its end there (see heading()).
+        [[nodiscard]] static Vector<2, T> headingAt(const Edge& edge, T s, bool arriving) noexcept {
+            return unit(heading(jetOf(edge, s), arriving));
+        }
+
+        // A loop through `points` in order, back to the first, as lines.
+        [[nodiscard]] static BRep polygon(std::initializer_list<Vector<2, T>> points) {
+            const std::vector<Vector<2, T>> at(points);
+            Loop loop;
+            for (std::size_t i = 0; i < at.size(); ++i) {
+                loop.edges.emplace_back(Line<2, T>{at[i], at[(i + 1) % at.size()]});
+            }
+            return {{std::move(loop)}};
+        }
+
+        // The region the line 2h long square across `edge`, centred on it,
+        // sweeps along it, added to `parts`: a rectangle about a line, a
+        // piece of an annulus about a circular arc (or sectors, where it
+        // reaches the centre), and for other edges the region between
+        // their offsets either side, as offsetCurve() follows them.
+        static void bodyOf(const Edge& edge, T h, std::vector<BRep>& parts) {
+            const T pi = std::numbers::pi_v<T>;
+            const auto line = [&](const Line<2, T>& l) {
+                const Vector<2, T> n = leftOf(l.direction()) * h;
+                parts.push_back(polygon({l.start - n, l.end - n, l.end + n, l.start + n}));
+            };
+            std::visit(
+                [&](const auto& e) {
+                    using E = std::decay_t<decltype(e)>;
+                    if constexpr (std::same_as<E, Line<2, T>>) {
+                        line(e);
+                    } else if constexpr (std::same_as<E, Arc<T>>) {
+                        Arc<T> arc = e;
+                        if (arc.radius < T{}) {
+                            arc = Arc<T>{arc.center, -arc.radius, arc.start + Angle<T>::degrees(T{180}), arc.sweep};
+                        }
+                        if (arc.sweep.radians() < T{}) {
+                            arc = std::get<Arc<T>>(reversed(arc));
+                        }
+                        const T r = arc.radius;
+                        const Vector<2, T> c = arc.center;
+                        if (arc.sweep.radians() >= 2 * pi) {
+                            BRep out = disk(c, r + h);
+                            if (r > h) {
+                                out.loops.push_back(disk(c, r - h).loops.front().reversed());
+                            }
+                            parts.push_back(std::move(out));
+                            return;
+                        }
+                        const Arc<T> outer{c, r + h, arc.start, arc.sweep};
+                        if (r > h) {
+                            const Arc<T> inner{c, r - h, arc.end(), -arc.sweep};
+                            parts.push_back({{Loop{{outer, Line<2, T>{outer.endPoint(), inner.startPoint()}, inner,
+                                                    Line<2, T>{inner.endPoint(), outer.startPoint()}}}}});
+                            return;
+                        }
+                        // The line reaches past the centre: the sector out
+                        // to r + h, and on the far side the one out to h - r.
+                        parts.push_back({{Loop{{Line<2, T>{c, outer.startPoint()}, outer, Line<2, T>{outer.endPoint(), c}}}}});
+                        if (r < h) {
+                            const Arc<T> far{c, h - r, arc.start + Angle<T>::degrees(T{180}), arc.sweep};
+                            parts.push_back({{Loop{{Line<2, T>{c, far.startPoint()}, far, Line<2, T>{far.endPoint(), c}}}}});
+                        }
+                    } else {
+                        std::size_t pieces = 16;
+                        if constexpr (std::same_as<E, EllipseArc<T>>) {
+                            pieces = std::max<std::size_t>(4, static_cast<std::size_t>(std::ceil(std::abs(e.sweep.radians()) * 16 / pi)));
+                        } else {
+                            // A Bézier along a line, running one way, is that line.
+                            if (straightened(e)) {
+                                const Vector<2, T> along = e.end - e.start;
+                                if (along != Vector<2, T>{} && (e.control1 - e.start).dot(along) >= T{} && (e.control2 - e.control1).dot(along) >= T{} &&
+                                    (e.end - e.control2).dot(along) >= T{}) {
+                                    line(Line<2, T>{e.start, e.end});
+                                    return;
+                                }
+                            }
+                        }
+                        const Edge whole = e;
+                        const auto jet = [&](T s) { return jetOf(whole, s); };
+                        const std::vector<Edge> right = offsetCurve(jet, pieces, -h);
+                        const std::vector<Edge> left = offsetCurve(jet, pieces, h);
+                        Loop loop{right};
+                        loop.edges.emplace_back(Line<2, T>{endPoint(right.back()), endPoint(left.back())});
+                        const Loop back = Loop{left}.reversed();
+                        loop.edges.insert(loop.edges.end(), back.edges.begin(), back.edges.end());
+                        loop.edges.emplace_back(Line<2, T>{startPoint(left.front()), startPoint(right.front())});
+                        parts.push_back({{std::move(loop)}});
+                    }
+                },
+                edge);
+        }
+
+        // The join at `corner`, arriving heading `in` and leaving heading
+        // `out` (unit vectors), on the outside of the turn, added to `parts`
+        // (see strokedRun()).
+        static void joinOf(const Vector<2, T>& corner, const Vector<2, T>& in, const Vector<2, T>& out, T h, const StrokeStyle<T>& style, T tolerance,
+                           std::vector<BRep>& parts) {
+            using Style = StrokeStyle<T>;
+            const T turn = std::atan2(cross(in, out), in.dot(out));
+            if (std::abs(turn) * h <= tolerance || turn == T{}) {
+                return;
+            }
+            // Turning left, the outside is on the right.
+            const T side = turn > T{} ? -h : h;
+            const Vector<2, T> a = corner + leftOf(in) * side;
+            const Vector<2, T> b = corner + leftOf(out) * side;
+            const T half = std::abs(turn) / 2;
+            if (style.join == Style::Join::round) {
+                parts.push_back({{Loop{{Line<2, T>{corner, a}, Arc<T>{corner, h, direction(a - corner), Angle<T>::radians(turn)}, Line<2, T>{b, corner}}}}});
+            } else if (style.join == Style::Join::mitre && T{1} / std::cos(half) <= std::max(style.mitreLimit, T{1})) {
+                const Vector<2, T> tip = corner + unit((a - corner) + (b - corner)) * (h / std::cos(half));
+                parts.push_back(polygon({corner, a, tip, b}));
+            } else if (std::abs(cross(a - corner, b - corner)) > tolerance * h) {
+                parts.push_back(polygon({corner, a, b}));
+            }
+        }
+
+        // The cap at `end` of a run heading `outward` (a unit vector) away
+        // from it, added to `parts`.
+        static void capOf(const Vector<2, T>& end, const Vector<2, T>& outward, T h, typename StrokeStyle<T>::Cap kind, std::vector<BRep>& parts) {
+            using Cap = typename StrokeStyle<T>::Cap;
+            const Vector<2, T> n = leftOf(outward) * h;
+            if (kind == Cap::round) {
+                parts.push_back({{Loop{{cap(end, n * T{-1}, h), Line<2, T>{end + n, end - n}}}}});
+            } else if (kind == Cap::square) {
+                const Vector<2, T> o = outward * h;
+                parts.push_back(polygon({end - n, end - n + o, end + n + o, end + n}));
+            }
+        }
+
+        // A dash of no length at `point`, heading `heading`: its two caps.
+        [[nodiscard]] static BRep dot(const Vector<2, T>& point, const Vector<2, T>& heading, T h, typename StrokeStyle<T>::Cap kind) {
+            using Cap = typename StrokeStyle<T>::Cap;
+            if (kind == Cap::round) {
+                return disk(point, h);
+            }
+            if (kind == Cap::square) {
+                const Vector<2, T> o = unit(heading) * h;
+                const Vector<2, T> n = leftOf(heading) * h;
+                return polygon({point - o - n, point + o - n, point + o + n, point - o + n});
+            }
+            return {};
+        }
+
+        // The bodies, joins and (unless `closed`) caps of the run of
+        // `edges`, none of which stays at one point, added to `parts`.
+        static void runParts(const std::vector<Edge>& edges, bool closed, T h, const StrokeStyle<T>& style, T tolerance, std::vector<BRep>& parts) {
+            for (const Edge& edge : edges) {
+                bodyOf(edge, h, parts);
+            }
+            const std::size_t corners = closed ? edges.size() : edges.size() - 1;
+            for (std::size_t i = 0; i < corners; ++i) {
+                const Edge& next = edges[(i + 1) % edges.size()];
+                joinOf(startPoint(next), headingAt(edges[i], T{1}, true), headingAt(next, T{}, false), h, style, tolerance, parts);
+            }
+            if (!closed) {
+                capOf(startPoint(edges.front()), headingAt(edges.front(), T{}, false) * T{-1}, h, style.cap, parts);
+                capOf(endPoint(edges.back()), headingAt(edges.back(), T{1}, true), h, style.cap, parts);
+            }
+        }
+
+        // How long `edge` is from its start to `s` along it: exactly for a
+        // line or circular arc, and otherwise by Gauss-Legendre quadrature
+        // over 32 pieces, far closer than any tolerance a shape is taken to.
+        [[nodiscard]] static T lengthTo(const Edge& edge, T s) noexcept {
+            if (const auto* line = std::get_if<Line<2, T>>(&edge)) {
+                return static_cast<T>(line->direction().magnitude()) * s;
+            }
+            if (const auto* arc = std::get_if<Arc<T>>(&edge)) {
+                return std::abs(arc->radius * arc->sweep.radians()) * s;
+            }
+            // Five-point Gauss-Legendre nodes and weights on [-1, 1].
+            static constexpr T nodes[] = {T{0}, T(0.5384693101056831), T(-0.5384693101056831), T(0.9061798459386640), T(-0.9061798459386640)};
+            static constexpr T weights[] = {T(0.5688888888888889), T(0.4786286704993665), T(0.4786286704993665), T(0.2369268850561891),
+                                            T(0.2369268850561891)};
+            constexpr int pieces = 32;
+            T out{};
+            const T step = s / pieces;
+            for (int k = 0; k < pieces; ++k) {
+                const T middle = step * (static_cast<T>(k) + T{0.5});
+                for (int i = 0; i < 5; ++i) {
+                    out += weights[i] * static_cast<T>(derivativeAt(edge, middle + nodes[i] * step / 2).magnitude());
+                }
+            }
+            return out * step / 2;
+        }
+
+        // Where along `edge`, `whole` long, it is `length` from its start.
+        [[nodiscard]] static T placeAtLength(const Edge& edge, T length, T whole) noexcept {
+            if (std::holds_alternative<Line<2, T>>(edge) || std::holds_alternative<Arc<T>>(edge)) {
+                return std::clamp(length / whole, T{}, T{1});
+            }
+            T lo{};
+            T hi{1};
+            for (T mid = (lo + hi) / 2; mid != lo && mid != hi; mid = (lo + hi) / 2) {
+                (lengthTo(edge, mid) < length ? lo : hi) = mid;
+            }
+            return (lo + hi) / 2;
+        }
+
+        // One dash: its edges, or where it is and which way the run heads
+        // there when it has no length.
+        struct Dash {
+            std::vector<Edge> edges;
+            Vector<2, T> point;
+            Vector<2, T> direction;
+        };
+
+        // The dashes `style` breaks the run of `edges` into, none of which
+        // stays at one point, starting at `start`.
+        [[nodiscard]] static std::vector<Dash> dashesOf(const std::vector<Edge>& edges, const Vector<2, T>& start, const StrokeStyle<T>& style) {
+            std::vector<T> pattern;
+            for (const T d : style.dashes) {
+                pattern.push_back(std::max(d, T{}));
+            }
+            if (pattern.size() % 2 == 1) {
+                pattern.insert(pattern.end(), pattern.begin(), pattern.end());
+            }
+            T period{};
+            for (const T d : pattern) {
+                period += d;
+            }
+            // Skip into the pattern as far as its offset.
+            T into = std::fmod(style.dashOffset, period);
+            if (into < T{}) {
+                into += period;
+            }
+            std::size_t k = 0;
+            while (into > T{} && into >= pattern[k]) {
+                into -= pattern[k];
+                k = (k + 1) % pattern.size();
+            }
+            T left = pattern[k] - into;
+            bool on = k % 2 == 0;
+            std::vector<Dash> out;
+            Dash current{{}, start, edges.empty() ? Vector<2, T>(T{1}, T{}) : headingAt(edges.front(), T{}, false)};
+            for (const Edge& edge : edges) {
+                const T whole = lengthTo(edge, T{1});
+                T at{};
+                T from{};
+                while (whole - at > left) {
+                    at += left;
+                    const T s = placeAtLength(edge, at, whole);
+                    if (on) {
+                        if (s > from) {
+                            current.edges.push_back(piece(edge, from, s));
+                        }
+                        out.push_back(std::move(current));
+                    }
+                    current = Dash{{}, pointAt(edge, s), headingAt(edge, s, false)};
+                    from = s;
+                    k = (k + 1) % pattern.size();
+                    left = pattern[k];
+                    on = !on;
+                }
+                if (on && from < T{1}) {
+                    current.edges.push_back(piece(edge, from, T{1}));
+                }
+                left -= whole - at;
+            }
+            if (on) {
+                out.push_back(std::move(current));
+            }
+            return out;
+        }
 
         enum class Operation {
             unite,

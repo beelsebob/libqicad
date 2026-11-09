@@ -65,7 +65,7 @@ namespace kicad::schematic {
 
     private:
         /// The smallest box containing the stylesheet's no-connect prototypes
-        /// (see Stylesheet::noConnect), or the empty box at the position when
+        /// (see SchematicStyles::noConnect), or the empty box at the position when
         /// there are none.  The flag is hit anywhere in this box.
         [[nodiscard]] Result<geo::Box2d> _localBoundingBox(const Environment& environment) const override;
         [[nodiscard]] bool _localHitTest(const Environment& environment, const Point3d& point) const override;

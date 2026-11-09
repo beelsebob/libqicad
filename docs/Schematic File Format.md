@@ -142,6 +142,180 @@ Its child file is the value of property `Sheetfile`, normally interpreted relati
 
 Per-sheet instance data is `(instances (project PROJECT-NAME (path UUID-PATH (page PAGE) [(variant ...)]...)...)...)`. At the root, current writers emit `(sheet_instances (path UUID-PATH (page PAGE)) ...)`. An empty root path is serialized as `"/"`. A non-root canonical sheet path begins with `/` and contains slash-separated sheet UUIDs. Treat it as an identity path, not a filesystem path.
 
+## Plotting and page semantics
+
+This section specifies which stored schematic data contributes to a plotted
+page.  It intentionally does **not** prescribe the visual design, proportions,
+or exact glyph construction of pin decorations, labels, no-connect marks,
+junctions, or DNP markers.  A renderer may give those conventional marks its
+own compatible appearance.
+
+### Pages and drawing sheets
+
+A complete schematic plot has one page for every `SCH_SHEET_PATH`: every
+hierarchical sheet *instance*, including the root, produces a page.  Thus a
+single child file reached through two sheet symbols produces two pages, with
+the instance-specific reference, field, page, and sheet values resolved anew
+on each page.
+
+KiCad's PDF plotter first builds the hierarchy and then sorts it
+hierarchically by the persisted sheet `page` values.  A parent precedes its
+descendants; siblings are ordered by page number using KiCad's page-number
+comparison.  Equal page numbers fall back to the original hierarchy walk and
+then to the instance identity.  It is therefore not simply raw file order or
+an unsorted depth-first traversal.  A selected-pages plot filters that ordered
+list by stored page number.  A current-sheet plot contains only its selected
+instance.
+
+Each page uses the `paper` setting of the screen/file shown by that sheet
+instance, including a `User` page's stored dimensions and orientation.  The
+absence of a `paper` record has KiCad's normal page default, A4 landscape.
+An export job may request `auto` (this per-screen paper), `A4`, or `A`; the
+latter two retain the screen's orientation and scale the plotted sheet to fit.
+
+The active project's schematic drawing-sheet file supplies the worksheet.
+For a job, a nonempty `drawing_sheet` setting successfully loaded by the job
+overrides that project setting; an explicit `empty.kicad_wks` project setting
+suppresses the worksheet.  The worksheet is evaluated once per plotted
+instance.  Its page variables use that instance's page number, total page
+count, sheet name, human-readable sheet path, and the filename of that
+instance's screen.  The page's title block is the current screen's own
+`title_block`; a missing child value is empty, not inherited from the root
+screen's title block.  In ordinary schematic text, `${#}`, `${SHEETNAME}`, and
+`${SHEETPATH}` likewise use the current instance.  `${##}` is the hierarchy's
+total sheet count, not the count remaining after page selection.
+
+### Placed symbols, pins, and fields
+
+A placed symbol draws library artwork and pins whose library `unit` is either
+`0` (common) or the placed symbol's selected `unit`, and whose `body_style` is
+either `0` (common) or the placed symbol's selected `body_style`.  The normal
+placed body style is `1`; `0` is the library item's all-style value, not the
+normal placed-style number.
+
+Library geometry is transformed in this order: first apply the local mirror,
+then the placed-symbol rotation, then translate by the placed symbol's `at`
+position.  `mirror x` reflects the local coordinate's Y component (across the
+local X axis); `mirror y` reflects its X component.  Applying both is the
+equivalent 180-degree local reflection.  This convention is compatible with
+the schematic's stored-coordinate angle rule in **Scope and conventions**.
+
+Symbol fields are already placed in schematic/page coordinates.  The symbol
+transform does not move their stored anchors.  KiCad does, however, derive
+their effective text orientation and justification from the parent symbol's
+rotation and mirror while drawing, so that a field stays attached and legible.
+The stored field `at`, effects, and justification remain the authoritative
+file data; do not rewrite them merely to record a drawing-time adjustment.
+
+Only a visible field with nonempty resolved text is drawn.  A library pin is
+drawn only when its own `hide` is false and the renderer has not globally
+suppressed hidden pins.  `pin_names hide` and `pin_numbers hide` suppress the
+corresponding text on every selected pin.  An empty pin name or number is not
+drawn.  The historical literal `~` meant an empty pin name or number only
+before version `20250318`; in a current file it is ordinary text.  There is no
+separate plotting rule which hides a Value field on a power symbol or a
+Reference beginning with `#`: visibility is controlled by the field itself.
+
+A nonzero library `pin_names offset` selects the inside-name layout: the name
+is placed from the pin's inner/body end by that offset.  A zero offset selects
+the outside layout alongside the pin.  Pin names and numbers are laid out on
+opposite sides of the pin line when both are shown; with only one text it uses
+the name-side layout.  Their exact clearance, font metrics, stacked-number
+layout, and decoration geometry are renderer policy rather than serialized
+geometry.
+
+For a placed pin, an `alternate` names the matching library alternate.  It
+replaces the effective pin name, electrical type, and graphical style; it does
+not create independent placed-pin geometry.  A renderer that cannot resolve
+the named alternate must retain the placed-pin record and use no invented
+alternate geometry.
+
+### Graphics, colours, and draw order
+
+`fill` has these file meanings: `none` is unfilled; `outline` fills with the
+item's effective stroke colour; `background` fills with the schematic body
+background colour; and `color` fills with its stored colour (or the item's
+layer colour where that colour is unspecified).  `hatch`, `reverse_hatch`, and
+`cross_hatch` are valid schematic fills from version `20250222`.  The file
+stores only the mode, not a pitch, phase, or line geometry; those modes must
+be retained and a renderer supplies its own transform-consistent pattern.
+
+A stored stroke width of zero means the effective default width.  For ordinary
+graphics that is the schematic default line width; for library-symbol graphics
+it is the symbol line-width setting.  A negative historical width disables
+the stroke.  An all-zero stored colour is unspecified and resolves to the
+relevant stylesheet/layer colour.  A wire or bus with no explicit width,
+colour, or non-`default` style instead obtains those values from its effective
+net class after connectivity has resolved it.  Explicit wire/bus values take
+precedence over the net class.  A non-connectable graphic with `default` style
+is solid; a connectable wire or bus with `default` style receives its net
+class's style.  The other stored style names are `solid`, `dash`, `dot`,
+`dash_dot`, and `dash_dot_dot`.
+
+KiCad's plot order is not file order.  It draws images first, then the
+background pass and foreground pass of all other items sorted by item type and
+layer.  A symbol involved in a symbol overlap has its visible fields and pins
+overplotted after that normal pass.  Stored junctions are drawn last.  Order
+between otherwise equal type/layer items is an implementation/container detail
+and must not be used as a portable overlap rule.
+
+### Connectivity marks, labels, and sheets
+
+A junction dot is drawn only for a stored `junction` record.  Connectivity can
+be inferred for netlisting without creating a plotted junction.  A zero
+`diameter` means the renderer's default junction diameter; it does not encode
+an implied junction.  Dangling-end indicators are editor overlays: the PDF
+plot path draws none for wires, labels, sheet pins, or symbol pins.
+
+For every label kind and sheet pin, `at` is the connection anchor.  Its
+cardinal angle chooses the direction away from that anchor: `0` is +X, `90` is
+−Y, `180` is −X, and `270` is +Y in schematic coordinates.  The label or pin
+body extends in that directed orientation.  `shape` selects the stored
+electrical/graphic shape in the same orientation; it does not change the
+anchor or connectivity point.  `fields_autoplaced` records placement history
+only and adds no plotted object.  A global label's intersheet-reference text
+is a resolved text field: it is drawn only when that field is present and
+visible.
+
+A sheet draws its stored rectangle, effective stroke and fill, its visible
+Sheetname and Sheetfile fields (and any other visible fields), and its stored
+sheet pins at their own anchors and orientations.  Directive labels and rule
+areas draw their ordinary stored label/boundary data.  A net-class flag is a
+label/property convention, not a distinct plotted file primitive.  A
+`bus_alias` is connectivity metadata and draws nothing by itself.
+
+The effective DNP value is instance- and variant-sensitive: an active
+variant's override replaces the placed symbol or sheet's stored `dnp` flag.
+When it is true, KiCad dims the symbol/sheet and its fields and may add a DNP
+overlay if that renderer option is enabled.  `exclude_from_sim`, `in_bom`,
+`on_board`, and `in_pos_files` do not independently alter plotted geometry.
+
+### Text resolution and layout
+
+Schematic text, fields, labels, sheet-pin text, library text, text boxes, and
+table cells use the shared text-variable and markup rules.  A placed-symbol
+field additionally resolves its symbol fields and standard symbol values,
+including `REFERENCE`, `VALUE`, `FOOTPRINT`, and `UNIT`, in the current sheet
+instance.  `${REFERENCE:FIELD}` resolves a symbol reference in the hierarchy;
+an exact multi-unit reference is preferred, while an unqualified parent
+reference can resolve to a matching unit when no exact reference exists.
+Project and current-sheet/title-block variables are available through the
+normal contextual lookup chain.  Cross-reference results and instance fields
+must therefore be resolved separately for every plotted sheet instance.
+
+The current text markup is the shared `~{...}`, `^{...}`, and `_{...}` form.
+Before `20210606`, apply the legacy overbar conversion described in the
+compatibility section; before `20250318`, legacy `~` pin names/numbers convert
+to empty text as described above.  Those historical forms do not imply a
+separate schematic-only markup renderer.
+
+Text boxes and table cells preserve explicit line breaks but have no
+file-defined automatic word wrapping or clipping rule.  KiCad's plot path
+lays out each explicit line inside the box/cell using its stored size, margins,
+angle, and justification; overlong text is not clipped merely because it
+extends beyond the box.  A portable renderer may add wrapping only as an
+explicit application option, not as an interpretation of the stored file.
+
 There is an intentional historical-conversion exception. Converted legacy symbol entries retain their complete legacy path, including the final symbol UUID. Converted legacy sheet entries likewise retain their complete path, including the final sheet UUID. Do not remove that final component merely because a current canonical path is described in terms of sheet UUIDs. Likewise, when the historical conversion says to prefix a root path with the generated or read root UUID, convert legacy `/` to `/ROOT-UUID` exactly; do not normalize it back to current writer output `/`.
 
 `symbol_instances` is a legacy root-level annotation store: `(symbol_instances (path FULL-INSTANCE-PATH (reference REFERENCE) (unit INTEGER) [(value STRING)] [(footprint STRING)] ...)...)`. `FULL-INSTANCE-PATH` ends in the placed symbol UUID; preceding UUIDs identify the sheet hierarchy. To convert an entry, locate the placed symbol by that final UUID, attach an `instances` entry to it, and retain the full path unchanged. The project name is not stored in the legacy entry: use the current project name supplied by the host project context, or the empty string when no project context is available.

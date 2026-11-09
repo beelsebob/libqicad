@@ -247,6 +247,41 @@ namespace kicad::detail {
             jpeg_destroy_decompress(&info);
             return !error.warned;
         }
+        /// `bytes` decoded by libjpeg into `out`, as for decodePixels().
+        bool jpegPixels(const unsigned char* data, std::size_t size, DecodedImage& out) {
+            jpeg_decompress_struct info{};
+            JpegError error{};
+            info.err = jpeg_std_error(&error.manager);
+            error.manager.error_exit = jpegFail;
+            error.manager.emit_message = jpegIgnoreMessage;
+            error.manager.output_message = jpegIgnoreOutput;
+            if (setjmp(error.jump) != 0) {
+                jpeg_destroy_decompress(&info);
+                return false;
+            }
+            jpeg_create_decompress(&info);
+            jpeg_mem_src(&info, const_cast<unsigned char*>(data), static_cast<unsigned long>(size));
+            if (jpeg_read_header(&info, TRUE) != JPEG_HEADER_OK) {
+                jpeg_destroy_decompress(&info);
+                return false;
+            }
+            info.out_color_space = JCS_RGB;
+            jpeg_start_decompress(&info);
+            out.width = info.output_width;
+            out.height = info.output_height;
+            out.rgba.assign(static_cast<std::size_t>(out.width) * out.height * 4, 255);
+            JSAMPARRAY row = (*info.mem->alloc_sarray)(reinterpret_cast<j_common_ptr>(&info), JPOOL_IMAGE, info.output_width * 3, 1);
+            while (info.output_scanline < info.output_height) {
+                const std::size_t y = info.output_scanline;
+                jpeg_read_scanlines(&info, row, 1);
+                for (std::size_t x = 0; x < out.width; ++x) {
+                    std::memcpy(&out.rgba[(y * out.width + x) * 4], &row[0][x * 3], 3);
+                }
+            }
+            jpeg_finish_decompress(&info);
+            jpeg_destroy_decompress(&info);
+            return true;
+        }
 #endif
 
     }  // namespace
@@ -304,6 +339,31 @@ namespace kicad::detail {
 #ifdef KICAD_RW_WITH_JPEG
         out = ImageResolution{};
         if (jpegResolution(bytes.data(), bytes.size(), out)) {
+            return out;
+        }
+#endif
+        return std::nullopt;
+    }
+
+    std::optional<DecodedImage> decodePixels(std::span<const unsigned char> bytes) {
+        DecodedImage out;
+        png_image image{};
+        image.version = PNG_IMAGE_VERSION;
+        if (png_image_begin_read_from_memory(&image, bytes.data(), bytes.size()) != 0) {
+            image.format = PNG_FORMAT_RGBA;
+            out.width = image.width;
+            out.height = image.height;
+            out.rgba.resize(PNG_IMAGE_SIZE(image));
+            if (png_image_finish_read(&image, nullptr, out.rgba.data(), 0, nullptr) != 0) {
+                return out;
+            }
+            png_image_free(&image);
+            return std::nullopt;
+        }
+        png_image_free(&image);
+#ifdef KICAD_RW_WITH_JPEG
+        out = DecodedImage{};
+        if (jpegPixels(bytes.data(), bytes.size(), out)) {
             return out;
         }
 #endif

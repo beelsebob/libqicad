@@ -603,6 +603,22 @@ namespace kicad {
         // Everything is mapped by the drawing transform, then scaled to fit
         // everything drawn on every page, and the board area, inside a
         // half-inch margin at one scale.
+        //
+        // When the drawing settings ask for the worksheet, each page is
+        // instead the board's paper (its `paper`, A4 landscape without one;
+        // see detail::paperSize for the named sizes) at full size, the
+        // drawing transform's millimetres the paper's from its top-left
+        // corner, and the worksheet is drawn first, under the board area and
+        // everything else: the project's drawing sheet
+        // (`pcbnew.page_layout_descr_file`) when it names one that can be
+        // read, none when it names `empty.kicad_wks`, and the stylesheet's
+        // when it names none or one that cannot be found.  It is drawn in
+        // the worksheet-lines style as detail::WorksheetPainter describes,
+        // its text expanded as expandTextVariables() expands it with these
+        // first: `#` the page's number and `##` the page count, `LAYER` the
+        // page's primary layer, `PAPER` the paper's name, `SHEETNAME` empty
+        // and `SHEETPATH` `/` (a board has no sheets: this library's
+        // convention), and `KICAD_VERSION` this library's name and version.
         // Zones are first refilled, on a copy of the board, when the drawing
         // settings ask, under `environment` (its board replaced by the copy)
         // with no custom rules.  `environment` gives the fonts, text variables
@@ -614,7 +630,7 @@ namespace kicad {
         // reference and value as stored.
         //
         // Not drawn yet: mask and paste margins (pads are drawn on those
-        // layers at their land); the worksheet, page border and grid;
+        // layers at their land); the grid;
         // courtyard overlaps, DRC markers, locked-item boxes, DNP markers, pad
         // names and track net names.
         //

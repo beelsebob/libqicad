@@ -35,7 +35,7 @@ namespace kicad::schematic {
         /// The smallest axis-aligned box containing the text, from
         /// kicad::Text::measure (which see for the fonts looked up in `environment`
         /// and the errors), and the stylesheet's prototypes for the pin's shape
-        /// (see Stylesheet::sheetPins).  The pin is hit in the text's box or
+        /// (see SchematicStyles::sheetPins).  The pin is hit in the text's box or
         /// anywhere inside the shape.
         [[nodiscard]] Result<geo::Box2d> _localBoundingBox(const Environment& environment) const override;
         [[nodiscard]] bool _localHitTest(const Environment& environment, const Point3d& point) const override;

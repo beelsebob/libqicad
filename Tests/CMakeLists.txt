@@ -29,6 +29,9 @@ add_executable(kicad_rw_tests
     TestSymbolLibraryDirectory.cpp
     TestCustomRules.cpp
     TestWorksheet.cpp
+    TestWorksheetDrawing.cpp
+    TestDrawing.cpp
+    TestStyledStrokes.cpp
     TestJobset.cpp
     TestDatabaseLibrary.cpp
     TestDesignBlock.cpp

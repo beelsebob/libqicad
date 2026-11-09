@@ -510,7 +510,7 @@ TEST_CASE("No-connect flags are hit in the box of the stylesheet's cross") {
     CHECK(!flag.hitTest(environment, {11.0, 10.0, 1.0}));
 
     kicad::Environment plain;
-    plain.stylesheet.noConnect.clear();
+    plain.stylesheet.schematic.noConnect.clear();
     CHECK(!flag.hitTest(plain, {10.5, 9.6, 1.0}));
 }
 

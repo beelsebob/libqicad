@@ -42,6 +42,18 @@ namespace kicad::detail {
     /// whose every pixel decodes without error or warning, or std::nullopt.
     [[nodiscard]] std::optional<ImageFormat> decodeImage(std::span<const unsigned char> bytes);
 
+    /// An image's pixels: `width` by `height`, row by row from the top, each
+    /// pixel red, green, blue and alpha (straight, not premultiplied).
+    struct DecodedImage {
+        std::uint32_t width = 0;
+        std::uint32_t height = 0;
+        std::vector<unsigned char> rgba;
+    };
+
+    /// The pixels of a PNG (libpng) or JPEG (libjpeg, when built with it)
+    /// image, or std::nullopt when no available decoder can decode it.
+    [[nodiscard]] std::optional<DecodedImage> decodePixels(std::span<const unsigned char> bytes);
+
     /// The resolution of a PNG (libpng) or JPEG (libjpeg, when built with it)
     /// image, and with `bmp` of a BMP image (its header), or std::nullopt when no
     /// available decoder can read the image.  A PNG `pHYs` resolution is reported

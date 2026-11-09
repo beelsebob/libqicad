@@ -35,7 +35,7 @@ namespace kicad {
         using detail::ParseContext;
         namespace fs = std::filesystem;
 
-        constexpr std::int64_t formatVersion = 1;
+        constexpr std::int64_t formatVersion = 2;
 
         // --- names ---------------------------------------------------------------
 
@@ -94,45 +94,84 @@ namespace kicad {
             return out;
         }
 
-        /// The style members of Stylesheet, by their names in the file.
+        /// The style members of `Styles`, by their names in the file.
+        template <class Styles>
         struct StyleMember {
             std::string_view name;
-            ItemStyle Stylesheet::* member;
+            ItemStyle Styles::* member;
         };
 
-        constexpr StyleMember styleMembers[] = {
-            {"background", &Stylesheet::background},
-            {"board_area", &Stylesheet::boardArea},
-            {"courtyard_overlap", &Stylesheet::courtyardOverlap},
-            {"drc_error", &Stylesheet::drcError},
-            {"drc_warning", &Stylesheet::drcWarning},
-            {"drc_exclusion", &Stylesheet::drcExclusion},
-            {"worksheet_lines", &Stylesheet::worksheetLines},
-            {"page_border", &Stylesheet::pageBorder},
-            {"grid", &Stylesheet::grid},
-            {"grid_axes", &Stylesheet::gridAxes},
-            {"locked_shadow", &Stylesheet::lockedShadow},
-            {"non_plated_hole", &Stylesheet::nonPlatedHole},
-            {"via", &Stylesheet::via},
-            {"pad_name", &Stylesheet::padName},
-            {"track_net_name", &Stylesheet::trackNetName},
-            {"via_net_name", &Stylesheet::viaNetName},
-            {"dnp", &Stylesheet::dnp},
+        constexpr StyleMember<BoardStyles> boardStyleMembers[] = {
+            {"background", &BoardStyles::background},
+            {"board_area", &BoardStyles::boardArea},
+            {"courtyard_overlap", &BoardStyles::courtyardOverlap},
+            {"drc_error", &BoardStyles::drcError},
+            {"drc_warning", &BoardStyles::drcWarning},
+            {"drc_exclusion", &BoardStyles::drcExclusion},
+            {"worksheet_lines", &BoardStyles::worksheetLines},
+            {"page_border", &BoardStyles::pageBorder},
+            {"grid", &BoardStyles::grid},
+            {"grid_axes", &BoardStyles::gridAxes},
+            {"locked_shadow", &BoardStyles::lockedShadow},
+            {"non_plated_hole", &BoardStyles::nonPlatedHole},
+            {"via", &BoardStyles::via},
+            {"pad_name", &BoardStyles::padName},
+            {"track_net_name", &BoardStyles::trackNetName},
+            {"via_net_name", &BoardStyles::viaNetName},
+            {"dnp", &BoardStyles::dnp},
+        };
+
+        constexpr StyleMember<SchematicStyles> schematicStyleMembers[] = {
+            {"background", &SchematicStyles::background},
+            {"worksheet_lines", &SchematicStyles::worksheetLines},
+            {"page_border", &SchematicStyles::pageBorder},
+            {"grid", &SchematicStyles::grid},
+            {"wire", &SchematicStyles::wire},
+            {"bus", &SchematicStyles::bus},
+            {"bus_entry", &SchematicStyles::busEntry},
+            {"junction", &SchematicStyles::junction},
+            {"no_connect", &SchematicStyles::noConnectFlag},
+            {"text", &SchematicStyles::text},
+            {"local_label", &SchematicStyles::localLabel},
+            {"global_label", &SchematicStyles::globalLabel},
+            {"hierarchical_label", &SchematicStyles::hierarchicalLabel},
+            {"directive_label", &SchematicStyles::directiveLabel},
+            {"body_outline", &SchematicStyles::bodyOutline},
+            {"body_fill", &SchematicStyles::bodyFill},
+            {"pin", &SchematicStyles::pin},
+            {"pin_name", &SchematicStyles::pinName},
+            {"pin_number", &SchematicStyles::pinNumber},
+            {"reference", &SchematicStyles::reference},
+            {"value", &SchematicStyles::value},
+            {"field", &SchematicStyles::field},
+            {"hidden_item", &SchematicStyles::hiddenItem},
+            {"sheet_border", &SchematicStyles::sheetBorder},
+            {"sheet_fill", &SchematicStyles::sheetFill},
+            {"sheet_name", &SchematicStyles::sheetName},
+            {"sheet_file_name", &SchematicStyles::sheetFileName},
+            {"sheet_field", &SchematicStyles::sheetField},
+            {"sheet_pin", &SchematicStyles::sheetPin},
+            {"notes", &SchematicStyles::notes},
+            {"rule_area", &SchematicStyles::ruleArea},
+            {"dnp", &SchematicStyles::dnp},
+            {"erc_error", &SchematicStyles::ercError},
+            {"erc_warning", &SchematicStyles::ercWarning},
+            {"erc_exclusion", &SchematicStyles::ercExclusion},
         };
 
         /// The silkscreen overrides, by their names in the file, with the
         /// layer whose style each applies on top of.
         struct OverrideMember {
             std::string_view name;
-            std::optional<ItemStyle> Stylesheet::* member;
+            std::optional<ItemStyle> BoardStyles::* member;
             std::string_view layer;
         };
 
         constexpr OverrideMember overrideMembers[] = {
-            {"front_reference", &Stylesheet::frontSilkscreenReference, "F.SilkS"},
-            {"back_reference", &Stylesheet::backSilkscreenReference, "B.SilkS"},
-            {"front_value", &Stylesheet::frontSilkscreenValue, "F.SilkS"},
-            {"back_value", &Stylesheet::backSilkscreenValue, "B.SilkS"},
+            {"front_reference", &BoardStyles::frontSilkscreenReference, "F.SilkS"},
+            {"back_reference", &BoardStyles::backSilkscreenReference, "B.SilkS"},
+            {"front_value", &BoardStyles::frontSilkscreenValue, "F.SilkS"},
+            {"back_value", &BoardStyles::backSilkscreenValue, "B.SilkS"},
         };
 
         // --- reading -------------------------------------------------------------
@@ -230,9 +269,15 @@ namespace kicad {
             return std::nullopt;
         }
 
+        /// Whether a style in the file may give a fill: a board's may, a
+        /// schematic's not, since a schematic item says itself whether it is
+        /// filled.
+        enum class StyleFill { Allowed, Refused };
+
         /// A style: a colour, or an object of the members to change, applied
         /// on top of `base`.
-        std::optional<ItemStyle> styleAt(ParseContext& ctx, const Json& value, const std::string& path, ItemStyle base) {
+        std::optional<ItemStyle> styleAt(ParseContext& ctx, const Json& value, const std::string& path, ItemStyle base,
+                                         StyleFill fills = StyleFill::Allowed) {
             if (value.is_string()) {
                 const auto colour = colourAt(ctx, value, path);
                 if (!colour) {
@@ -255,9 +300,11 @@ namespace kicad {
                     base.strokeWidth = *width;
                 }
             }
-            if (const Json* v = members->get("fill")) {
-                if (const auto fill = nameAt(ctx, *v, members->pathOf("fill"), boardFills)) {
-                    base.fill = *fill;
+            if (fills == StyleFill::Allowed) {
+                if (const Json* v = members->get("fill")) {
+                    if (const auto fill = nameAt(ctx, *v, members->pathOf("fill"), boardFills)) {
+                        base.fill = *fill;
+                    }
                 }
             }
             members->finish();
@@ -475,6 +522,24 @@ namespace kicad {
             return matrix;
         }
 
+        /// `drawing.transform` and `drawing.variant` from `members`, as both
+        /// documents' drawing settings give them.
+        template <class Settings>
+        void readPlacement(ParseContext& ctx, Members& members, Settings& drawing) {
+            if (const Json* v = members.get("transform")) {
+                if (const auto matrix = transformAt(ctx, *v, members.pathOf("transform"))) {
+                    drawing.transform = *matrix;
+                }
+            }
+            if (const Json* v = members.get("variant")) {
+                if (v->is_null()) {
+                    drawing.variant.reset();
+                } else if (auto name = stringAt(ctx, *v, members.pathOf("variant"))) {
+                    drawing.variant = std::move(*name);
+                }
+            }
+        }
+
         void readDrawing(ParseContext& ctx, const Json& value, const std::string& path, DrawingSettings& drawing) {
             auto members = objectAt(ctx, value, path);
             if (!members) {
@@ -493,49 +558,146 @@ namespace kicad {
                     drawing.layers = std::move(*groups);
                 }
             }
-            if (const Json* v = members->get("transform")) {
-                if (const auto matrix = transformAt(ctx, *v, members->pathOf("transform"))) {
-                    drawing.transform = *matrix;
-                }
-            }
-            if (const Json* v = members->get("variant")) {
-                if (v->is_null()) {
-                    drawing.variant.reset();
-                } else if (auto name = stringAt(ctx, *v, members->pathOf("variant"))) {
-                    drawing.variant = std::move(*name);
-                }
-            }
+            readPlacement(ctx, *members, drawing);
             flag("trim_silkscreen_to_solder_mask", drawing.trimSilkscreenToSolderMask);
             flag("net_colours", drawing.netColours);
+            flag("worksheet", drawing.worksheet);
             members->finish();
         }
 
-        void readPrototypes(ParseContext& ctx, const Json& value, const std::string& path, Stylesheet& sheet) {
+        void readSchematicDrawing(ParseContext& ctx, const Json& value, const std::string& path, SchematicDrawingSettings& drawing) {
+            auto members = objectAt(ctx, value, path);
+            if (!members) {
+                return;
+            }
+            if (const Json* v = members->get("item_colours")) {
+                if (const auto b = boolAt(ctx, *v, members->pathOf("item_colours"))) {
+                    drawing.itemColours = *b;
+                }
+            }
+            readPlacement(ctx, *members, drawing);
+            members->finish();
+        }
+
+        /// The styles named in `value` by `table`, each on top of its current one.
+        template <class Styles, std::size_t N>
+        void readStyles(ParseContext& ctx, const Json& value, const std::string& path, const StyleMember<Styles> (&table)[N], Styles& styles,
+                        StyleFill fills) {
+            auto members = objectAt(ctx, value, path);
+            if (!members) {
+                return;
+            }
+            for (const auto& [name, member] : table) {
+                if (const Json* style = members->get(name)) {
+                    if (auto read = styleAt(ctx, *style, members->pathOf(name), styles.*member, fills)) {
+                        styles.*member = *read;
+                    }
+                }
+            }
+            members->finish();
+        }
+
+        void readPcbPrototypes(ParseContext& ctx, const Json& value, const std::string& path, BoardStyles& pcb) {
+            auto members = objectAt(ctx, value, path);
+            if (!members) {
+                return;
+            }
+            if (const Json* v = members->get("dnp_marker")) {
+                if (auto shapes = shapesAt(ctx, *v, members->pathOf("dnp_marker"), markerShapeAt)) {
+                    pcb.dnpMarker = std::move(*shapes);
+                }
+            }
+            members->finish();
+        }
+
+        void readSchematicPrototypes(ParseContext& ctx, const Json& value, const std::string& path, SchematicStyles& schematic) {
             auto members = objectAt(ctx, value, path);
             if (!members) {
                 return;
             }
             if (const Json* v = members->get("no_connect")) {
                 if (auto shapes = shapesAt(ctx, *v, members->pathOf("no_connect"), schematicShapeAt)) {
-                    sheet.noConnect = std::move(*shapes);
+                    schematic.noConnect = std::move(*shapes);
                 }
             }
             if (const Json* v = members->get("sheet_pins")) {
                 if (auto pins = objectAt(ctx, *v, members->pathOf("sheet_pins"))) {
                     for (const auto& named : labelShapes) {
                         if (const Json* shapes = pins->get(named.name)) {
-                            if (auto read = shapesAt(ctx, *shapes, pins->pathOf(named.name), schematicShapeAt)) {
-                                sheet.sheetPins[named.value] = std::move(*read);
+                            if (shapes->is_null()) {
+                                schematic.sheetPins.erase(named.value);
+                            } else if (auto read = shapesAt(ctx, *shapes, pins->pathOf(named.name), schematicShapeAt)) {
+                                schematic.sheetPins[named.value] = std::move(*read);
                             }
                         }
                     }
                     pins->finish();
                 }
             }
-            if (const Json* v = members->get("dnp_marker")) {
-                if (auto shapes = shapesAt(ctx, *v, members->pathOf("dnp_marker"), markerShapeAt)) {
-                    sheet.dnpMarker = std::move(*shapes);
+            members->finish();
+        }
+
+        void readPcb(ParseContext& ctx, const Json& value, const std::string& path, BoardStyles& pcb) {
+            auto members = objectAt(ctx, value, path);
+            if (!members) {
+                return;
+            }
+            if (const Json* v = members->get("layers")) {
+                if (auto layers = objectAt(ctx, *v, members->pathOf("layers"))) {
+                    for (const auto& [name, style] : v->items()) {
+                        const Json* entry = layers->get(name);
+                        if (entry->is_null()) {
+                            pcb.layers.erase(name);
+                        } else if (auto read = styleAt(ctx, *entry, layers->pathOf(name), pcb.layerStyle(name))) {
+                            pcb.layers[name] = *read;
+                        }
+                    }
                 }
+            }
+            if (const Json* v = members->get("other_layer")) {
+                if (auto read = styleAt(ctx, *v, members->pathOf("other_layer"), pcb.otherLayer)) {
+                    pcb.otherLayer = *read;
+                }
+            }
+            if (const Json* v = members->get("styles")) {
+                readStyles(ctx, *v, members->pathOf("styles"), boardStyleMembers, pcb, StyleFill::Allowed);
+            }
+            if (const Json* v = members->get("silkscreen")) {
+                if (auto overrides = objectAt(ctx, *v, members->pathOf("silkscreen"))) {
+                    for (const auto& [name, member, layer] : overrideMembers) {
+                        if (const Json* style = overrides->get(name)) {
+                            if (style->is_null()) {
+                                (pcb.*member).reset();
+                            } else if (auto read = styleAt(ctx, *style, overrides->pathOf(name), pcb.layerStyle(std::string(layer)))) {
+                                pcb.*member = *read;
+                            }
+                        }
+                    }
+                    overrides->finish();
+                }
+            }
+            if (const Json* v = members->get("drawing")) {
+                readDrawing(ctx, *v, members->pathOf("drawing"), pcb.drawing);
+            }
+            if (const Json* v = members->get("prototypes")) {
+                readPcbPrototypes(ctx, *v, members->pathOf("prototypes"), pcb);
+            }
+            members->finish();
+        }
+
+        void readSchematic(ParseContext& ctx, const Json& value, const std::string& path, SchematicStyles& schematic) {
+            auto members = objectAt(ctx, value, path);
+            if (!members) {
+                return;
+            }
+            if (const Json* v = members->get("styles")) {
+                readStyles(ctx, *v, members->pathOf("styles"), schematicStyleMembers, schematic, StyleFill::Refused);
+            }
+            if (const Json* v = members->get("drawing")) {
+                readSchematicDrawing(ctx, *v, members->pathOf("drawing"), schematic.drawing);
+            }
+            if (const Json* v = members->get("prototypes")) {
+                readSchematicPrototypes(ctx, *v, members->pathOf("prototypes"), schematic);
             }
             members->finish();
         }
@@ -591,59 +753,20 @@ namespace kicad {
                     if (version && *version > formatVersion) {
                         ctx.refuse(ErrorCode::UnsupportedVersion, members->pathOf("version"),
                                    std::format("version {} is newer than this library reads ({})", *version, formatVersion));
+                    } else if (version && *version < formatVersion) {
+                        ctx.refuse(ErrorCode::UnsupportedVersion, members->pathOf("version"),
+                                   std::format("version {} is no longer read; version {} moves a board's members into \"pcb\"", *version,
+                                               formatVersion));
                     }
-                }
-                if (const Json* v = members->get("layers")) {
-                    if (auto layers = objectAt(ctx, *v, members->pathOf("layers"))) {
-                        for (const auto& [name, style] : v->items()) {
-                            const Json* entry = layers->get(name);
-                            if (entry->is_null()) {
-                                sheet.layers.erase(name);
-                            } else if (auto read = styleAt(ctx, *entry, layers->pathOf(name), sheet.layerStyle(name))) {
-                                sheet.layers[name] = *read;
-                            }
-                        }
-                    }
-                }
-                if (const Json* v = members->get("other_layer")) {
-                    if (auto read = styleAt(ctx, *v, members->pathOf("other_layer"), sheet.otherLayer)) {
-                        sheet.otherLayer = *read;
-                    }
-                }
-                if (const Json* v = members->get("styles")) {
-                    if (auto styles = objectAt(ctx, *v, members->pathOf("styles"))) {
-                        for (const auto& [name, member] : styleMembers) {
-                            if (const Json* style = styles->get(name)) {
-                                if (auto read = styleAt(ctx, *style, styles->pathOf(name), sheet.*member)) {
-                                    sheet.*member = *read;
-                                }
-                            }
-                        }
-                        styles->finish();
-                    }
-                }
-                if (const Json* v = members->get("silkscreen")) {
-                    if (auto overrides = objectAt(ctx, *v, members->pathOf("silkscreen"))) {
-                        for (const auto& [name, member, layer] : overrideMembers) {
-                            if (const Json* style = overrides->get(name)) {
-                                if (style->is_null()) {
-                                    (sheet.*member).reset();
-                                } else if (auto read = styleAt(ctx, *style, overrides->pathOf(name), sheet.layerStyle(std::string(layer)))) {
-                                    sheet.*member = *read;
-                                }
-                            }
-                        }
-                        overrides->finish();
-                    }
-                }
-                if (const Json* v = members->get("drawing")) {
-                    readDrawing(ctx, *v, members->pathOf("drawing"), sheet.drawing);
-                }
-                if (const Json* v = members->get("prototypes")) {
-                    readPrototypes(ctx, *v, members->pathOf("prototypes"), sheet);
                 }
                 if (const Json* v = members->get("worksheet")) {
                     readWorksheet(ctx, *v, members->pathOf("worksheet"), base, options, sheet);
+                }
+                if (const Json* v = members->get("pcb")) {
+                    readPcb(ctx, *v, members->pathOf("pcb"), sheet.pcb);
+                }
+                if (const Json* v = members->get("schematic")) {
+                    readSchematic(ctx, *v, members->pathOf("schematic"), sheet.schematic);
                 }
                 members->finish();
             }
@@ -759,13 +882,42 @@ namespace kicad {
             return std::visit([](const auto& l) { return OrderedJson(l); }, layer);
         }
 
-        Result<OrderedJson> stylesheetJson(const Stylesheet& sheet) {
-            const Stylesheet defaults;
+        /// The styles in `table` that differ from `defaults`'.
+        template <class Styles, std::size_t N>
+        OrderedJson stylesJson(const StyleMember<Styles> (&table)[N], const Styles& styles, const Styles& defaults) {
             OrderedJson out = OrderedJson::object();
-            out["version"] = formatVersion;
+            for (const auto& [name, member] : table) {
+                if (!(styles.*member == defaults.*member)) {
+                    out[std::string(name)] = styleJson(styles.*member, defaults.*member);
+                }
+            }
+            return out;
+        }
+
+        /// `drawing.transform` and `drawing.variant` as they differ from `defaults`'.
+        template <class Settings>
+        void placementJson(const Settings& drawing, const Settings& defaults, OrderedJson& out) {
+            if (drawing.transform != defaults.transform) {
+                OrderedJson rows = OrderedJson::array();
+                for (std::size_t y = 0; y < 3; ++y) {
+                    OrderedJson row = OrderedJson::array();
+                    for (std::size_t x = 0; x < 3; ++x) {
+                        row.push_back(number(drawing.transform[x, y]));
+                    }
+                    rows.push_back(std::move(row));
+                }
+                out["transform"] = std::move(rows);
+            }
+            if (drawing.variant != defaults.variant) {
+                out["variant"] = drawing.variant ? OrderedJson(*drawing.variant) : OrderedJson(nullptr);
+            }
+        }
+
+        Result<OrderedJson> pcbJson(const BoardStyles& pcb, const BoardStyles& defaults) {
+            OrderedJson out = OrderedJson::object();
 
             OrderedJson layers = OrderedJson::object();
-            for (const auto& [name, style] : sheet.layers) {
+            for (const auto& [name, style] : pcb.layers) {
                 const auto found = defaults.layers.find(name);
                 if (found == defaults.layers.end()) {
                     layers[name] = styleJson(style, defaults.otherLayer);
@@ -774,38 +926,32 @@ namespace kicad {
                 }
             }
             for (const auto& [name, style] : defaults.layers) {
-                if (!sheet.layers.contains(name)) {
+                if (!pcb.layers.contains(name)) {
                     layers[name] = nullptr;
                 }
             }
             if (!layers.empty()) {
                 out["layers"] = std::move(layers);
             }
-            if (!(sheet.otherLayer == defaults.otherLayer)) {
-                out["other_layer"] = styleJson(sheet.otherLayer, defaults.otherLayer);
+            if (!(pcb.otherLayer == defaults.otherLayer)) {
+                out["other_layer"] = styleJson(pcb.otherLayer, defaults.otherLayer);
             }
 
-            OrderedJson styles = OrderedJson::object();
-            for (const auto& [name, member] : styleMembers) {
-                if (!(sheet.*member == defaults.*member)) {
-                    styles[std::string(name)] = styleJson(sheet.*member, defaults.*member);
-                }
-            }
-            if (!styles.empty()) {
+            if (OrderedJson styles = stylesJson(boardStyleMembers, pcb, defaults); !styles.empty()) {
                 out["styles"] = std::move(styles);
             }
 
             OrderedJson overrides = OrderedJson::object();
             for (const auto& [name, member, layer] : overrideMembers) {
-                if (sheet.*member != defaults.*member) {
-                    overrides[std::string(name)] = sheet.*member ? styleJson(*(sheet.*member), sheet.layerStyle(std::string(layer))) : OrderedJson(nullptr);
+                if (pcb.*member != defaults.*member) {
+                    overrides[std::string(name)] = pcb.*member ? styleJson(*(pcb.*member), pcb.layerStyle(std::string(layer))) : OrderedJson(nullptr);
                 }
             }
             if (!overrides.empty()) {
                 out["silkscreen"] = std::move(overrides);
             }
 
-            const DrawingSettings& drawing = sheet.drawing;
+            const DrawingSettings& drawing = pcb.drawing;
             const DrawingSettings& defaultDrawing = defaults.drawing;
             OrderedJson settings = OrderedJson::object();
             if (drawing.refillZones != defaultDrawing.refillZones) {
@@ -834,63 +980,88 @@ namespace kicad {
                 }
                 settings["layer_groups"] = std::move(groups);
             }
-            if (drawing.transform != defaultDrawing.transform) {
-                OrderedJson rows = OrderedJson::array();
-                for (std::size_t y = 0; y < 3; ++y) {
-                    OrderedJson row = OrderedJson::array();
-                    for (std::size_t x = 0; x < 3; ++x) {
-                        row.push_back(number(drawing.transform[x, y]));
-                    }
-                    rows.push_back(std::move(row));
-                }
-                settings["transform"] = std::move(rows);
-            }
-            if (drawing.variant != defaultDrawing.variant) {
-                settings["variant"] = drawing.variant ? OrderedJson(*drawing.variant) : OrderedJson(nullptr);
-            }
+            placementJson(drawing, defaultDrawing, settings);
             if (drawing.trimSilkscreenToSolderMask != defaultDrawing.trimSilkscreenToSolderMask) {
                 settings["trim_silkscreen_to_solder_mask"] = drawing.trimSilkscreenToSolderMask;
             }
             if (drawing.netColours != defaultDrawing.netColours) {
                 settings["net_colours"] = drawing.netColours;
             }
+            if (drawing.worksheet != defaultDrawing.worksheet) {
+                settings["worksheet"] = drawing.worksheet;
+            }
             if (!settings.empty()) {
                 out["drawing"] = std::move(settings);
             }
 
-            OrderedJson prototypes = OrderedJson::object();
-            if (sheet.noConnect != defaults.noConnect) {
-                auto shapes = schematicShapesJson(sheet.noConnect, "the no-connect prototype");
-                if (!shapes) {
-                    return std::unexpected(shapes.error());
-                }
-                prototypes["no_connect"] = std::move(*shapes);
-            }
-            if (sheet.sheetPins != defaults.sheetPins) {
-                OrderedJson pins = OrderedJson::object();
-                for (const auto& [shape, items] : sheet.sheetPins) {
-                    auto shapes = schematicShapesJson(items, "a sheet pin prototype");
-                    if (!shapes) {
-                        return std::unexpected(shapes.error());
-                    }
-                    pins[std::string(nameOf(labelShapes, shape))] = std::move(*shapes);
-                }
-                prototypes["sheet_pins"] = std::move(pins);
-            }
-            if (sheet.dnpMarker != defaults.dnpMarker) {
+            if (pcb.dnpMarker != defaults.dnpMarker) {
                 OrderedJson shapes = OrderedJson::array();
-                for (const auto& shape : sheet.dnpMarker) {
+                for (const auto& shape : pcb.dnpMarker) {
                     auto paths = pathsJson(shape, "the DNP marker");
                     if (!paths) {
                         return std::unexpected(paths.error());
                     }
                     shapes.push_back(OrderedJson{{"paths", std::move(*paths)}});
                 }
-                prototypes["dnp_marker"] = std::move(shapes);
+                out["prototypes"] = OrderedJson{{"dnp_marker", std::move(shapes)}};
+            }
+            return out;
+        }
+
+        Result<OrderedJson> schematicJson(const SchematicStyles& schematic, const SchematicStyles& defaults) {
+            OrderedJson out = OrderedJson::object();
+            for (const auto& [name, member] : schematicStyleMembers) {
+                if ((schematic.*member).fill != (defaults.*member).fill) {
+                    return std::unexpected(Error{ErrorCode::InvalidArgument, "a schematic style's fill cannot be written: " + std::string(name)});
+                }
+            }
+            if (OrderedJson styles = stylesJson(schematicStyleMembers, schematic, defaults); !styles.empty()) {
+                out["styles"] = std::move(styles);
+            }
+
+            OrderedJson settings = OrderedJson::object();
+            if (schematic.drawing.itemColours != defaults.drawing.itemColours) {
+                settings["item_colours"] = schematic.drawing.itemColours;
+            }
+            placementJson(schematic.drawing, defaults.drawing, settings);
+            if (!settings.empty()) {
+                out["drawing"] = std::move(settings);
+            }
+
+            OrderedJson prototypes = OrderedJson::object();
+            if (schematic.noConnect != defaults.noConnect) {
+                auto shapes = schematicShapesJson(schematic.noConnect, "the no-connect prototype");
+                if (!shapes) {
+                    return std::unexpected(shapes.error());
+                }
+                prototypes["no_connect"] = std::move(*shapes);
+            }
+            if (schematic.sheetPins != defaults.sheetPins) {
+                OrderedJson pins = OrderedJson::object();
+                for (const auto& [shape, items] : schematic.sheetPins) {
+                    auto shapes = schematicShapesJson(items, "a sheet pin prototype");
+                    if (!shapes) {
+                        return std::unexpected(shapes.error());
+                    }
+                    pins[std::string(nameOf(labelShapes, shape))] = std::move(*shapes);
+                }
+                for (const auto& [shape, items] : defaults.sheetPins) {
+                    if (!schematic.sheetPins.contains(shape)) {
+                        pins[std::string(nameOf(labelShapes, shape))] = nullptr;
+                    }
+                }
+                prototypes["sheet_pins"] = std::move(pins);
             }
             if (!prototypes.empty()) {
                 out["prototypes"] = std::move(prototypes);
             }
+            return out;
+        }
+
+        Result<OrderedJson> stylesheetJson(const Stylesheet& sheet) {
+            const Stylesheet defaults;
+            OrderedJson out = OrderedJson::object();
+            out["version"] = formatVersion;
 
             if (!(sheet.worksheet == defaults.worksheet)) {
                 auto text = Worksheet(sheet.worksheet).serialize();
@@ -898,6 +1069,20 @@ namespace kicad {
                     return std::unexpected(text.error());
                 }
                 out["worksheet"] = OrderedJson{{"kicad_wks", std::move(*text)}};
+            }
+            auto pcb = pcbJson(sheet.pcb, defaults.pcb);
+            if (!pcb) {
+                return std::unexpected(pcb.error());
+            }
+            if (!pcb->empty()) {
+                out["pcb"] = std::move(*pcb);
+            }
+            auto schematic = schematicJson(sheet.schematic, defaults.schematic);
+            if (!schematic) {
+                return std::unexpected(schematic.error());
+            }
+            if (!schematic->empty()) {
+                out["schematic"] = std::move(*schematic);
             }
             return out;
         }

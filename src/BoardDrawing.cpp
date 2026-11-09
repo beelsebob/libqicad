@@ -20,6 +20,7 @@
 #include "Detail/BoardDrawing.hpp"
 #include "Detail/Colours.hpp"
 #include "Detail/Copper.hpp"
+#include "Detail/WorksheetDrawing.hpp"
 #include "KiCad/Board.hpp"
 #include "KiCad/Board/FootprintInstanceItem.hpp"
 #include "KiCad/Board/FootprintText.hpp"
@@ -121,9 +122,9 @@ namespace kicad {
             }
             const std::optional<ItemStyle>* style = nullptr;
             if (field->name == "Reference") {
-                style = front ? &stylesheet.frontSilkscreenReference : &stylesheet.backSilkscreenReference;
+                style = front ? &stylesheet.pcb.frontSilkscreenReference : &stylesheet.pcb.backSilkscreenReference;
             } else if (field->name == "Value") {
-                style = front ? &stylesheet.frontSilkscreenValue : &stylesheet.backSilkscreenValue;
+                style = front ? &stylesheet.pcb.frontSilkscreenValue : &stylesheet.pcb.backSilkscreenValue;
             }
             return style && *style ? &**style : nullptr;
         }
@@ -587,9 +588,9 @@ namespace kicad {
 
     }  // namespace
 
-    Result<detail::BoardDrawing> detail::drawBoard(const Board& self, const Environment& baseEnvironment, FootprintPopupStyle footprintPopups) {
+    Result<detail::Drawing> detail::drawBoard(const Board& self, const Environment& baseEnvironment, FootprintPopupStyle footprintPopups) {
         const Stylesheet& stylesheet = baseEnvironment.stylesheet;
-        const DrawingSettings& settings = stylesheet.drawing;
+        const DrawingSettings& settings = stylesheet.pcb.drawing;
 
         // Refilling works on a copy, so this board is left as it is.
         std::optional<Board> refilled;
@@ -659,14 +660,14 @@ namespace kicad {
             for (const auto& definition : board.layers()) {
                 if (definition.name == name) {
                     if (const auto display = displayName(definition)) {
-                        if (const auto found = stylesheet.layers.find(*display); found != stylesheet.layers.end()) {
+                        if (const auto found = stylesheet.pcb.layers.find(*display); found != stylesheet.pcb.layers.end()) {
                             return found->second;
                         }
                     }
                     break;
                 }
             }
-            return stylesheet.layerStyle(name);
+            return stylesheet.pcb.layerStyle(name);
         };
         if (settings.layers.empty()) {
             for (const auto& definition : board.layers()) {
@@ -909,7 +910,7 @@ namespace kicad {
                     for (auto& part : *parts) {
                         geo::BRep2d shape = part.shape.transformed(settings.transform);
                         grow(shape.boundingBox());
-                        const ItemStyle* style = via ? &stylesheet.via : &layerStyle(name);
+                        const ItemStyle* style = via ? &stylesheet.pcb.via : &layerStyle(name);
                         if (const auto colour = part.net ? netColourOf(*part.net) : std::nullopt) {
                             auto& coloured = netStyles.emplace_back(std::make_unique<ItemStyle>(*style));
                             coloured->color = *colour;
@@ -957,7 +958,7 @@ namespace kicad {
                     if (!hole->loops.empty()) {
                         const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item);
                         const bool nonPlated = footprint && onlyNonPlatedHoles(*footprint);
-                        holes.push_back({nonPlated ? &stylesheet.nonPlatedHole : &stylesheet.background, hole->transformed(settings.transform), true});
+                        holes.push_back({nonPlated ? &stylesheet.pcb.nonPlatedHole : &stylesheet.pcb.background, hole->transformed(settings.transform), true});
                     }
                 }
                 std::move(vias.begin(), vias.end(), std::back_inserter(shapes));
@@ -992,26 +993,84 @@ namespace kicad {
             }
         }
 
-        // A4 landscape, everything drawn fitted inside a margin, the same on every page.
-        BoardDrawing drawing;
-        drawing.width = 842.0;
-        drawing.height = 595.0;
-        constexpr double margin = 36.0;
-        const geo::Box2d box = extent.value_or(geo::Box2d{Vector2d(0.0), Vector2d(1.0)});
-        const double spanX = std::max(box.max().x() - box.min().x(), 1e-3);
-        const double spanY = std::max(box.max().y() - box.min().y(), 1e-3);
-        const double scale = std::min((drawing.width - 2 * margin) / spanX, (drawing.height - 2 * margin - 18.0) / spanY);
-        drawing.mapping = PageMapping{scale,
-                                      Vector2d(box.min().x() - (drawing.width / scale - spanX) / 2.0,
-                                               box.min().y() - (drawing.height / scale - spanY) / 2.0 + 9.0 / scale),
-                                      drawing.height};
-        drawing.background = stylesheet.background.color;
+        Drawing drawing;
+        constexpr double pointsPerMillimetre = 72.0 / 25.4;
+        // With the worksheet: the board's paper at full size, its worksheet
+        // the project's drawing sheet when it names one that can be found
+        // (none for `empty.kicad_wks`), else the stylesheet's.
+        std::optional<Vector2d> paper;
+        std::optional<worksheet::Content> projectSheet;
+        const worksheet::Content* sheet = nullptr;
+        if (settings.worksheet) {
+            auto size = paperSize(board.pageSetup());
+            if (!size) {
+                return std::unexpected(size.error());
+            }
+            paper = *size;
+            sheet = &stylesheet.worksheet;
+            const project::PcbnewSettings* pcbnew = environment.project && environment.project->pcbnewSettings() ? &*environment.project->pcbnewSettings() : nullptr;
+            if (pcbnew && pcbnew->pageLayoutDescriptionFile && !pcbnew->pageLayoutDescriptionFile->empty()) {
+                const std::string& file = *pcbnew->pageLayoutDescriptionFile;
+                if (std::filesystem::path(file).filename() == "empty.kicad_wks") {
+                    sheet = nullptr;
+                } else if (auto loaded = environment.loadWorksheet(file)) {
+                    projectSheet = loaded->content();
+                    sheet = &*projectSheet;
+                } else if (loaded.error().code != ErrorCode::IoError) {
+                    return std::unexpected(loaded.error());
+                }
+            }
+            drawing.width = paper->x() * pointsPerMillimetre;
+            drawing.height = paper->y() * pointsPerMillimetre;
+            drawing.mapping = PageMapping{pointsPerMillimetre, Vector2d(0.0), drawing.height};
+        } else {
+            // A4 landscape, everything drawn fitted inside a margin, the same on every page.
+            drawing.width = 842.0;
+            drawing.height = 595.0;
+            constexpr double margin = 36.0;
+            const geo::Box2d box = extent.value_or(geo::Box2d{Vector2d(0.0), Vector2d(1.0)});
+            const double spanX = std::max(box.max().x() - box.min().x(), 1e-3);
+            const double spanY = std::max(box.max().y() - box.min().y(), 1e-3);
+            const double scale = std::min((drawing.width - 2 * margin) / spanX, (drawing.height - 2 * margin - 18.0) / spanY);
+            drawing.mapping = PageMapping{scale,
+                                          Vector2d(box.min().x() - (drawing.width / scale - spanX) / 2.0,
+                                                   box.min().y() - (drawing.height / scale - spanY) / 2.0 + 9.0 / scale),
+                                          drawing.height};
+        }
+        std::optional<WorksheetPainter> painter;
+        if (sheet) {
+            painter.emplace(*sheet, stylesheet.pcb.worksheetLines, environment);
+        }
+        drawing.background = stylesheet.pcb.background.color;
 
-        for (const auto& group : groups) {
+        for (std::size_t index = 0; index < groups.size(); ++index) {
+            const Group& group = groups[index];
             DrawnPage page;
             auto& out = page.operations;
+            if (painter) {
+                // The page's own variables, ahead of the board's.  A board
+                // has no sheets, so its sheet name is empty and its path the
+                // root's; KICAD_VERSION names this library.
+                Environment pageEnvironment = environment;
+                const Generator& generator = Generator::currentLibKiCadRw;
+                pageEnvironment.textVariables.insert(pageEnvironment.textVariables.begin(),
+                                                     StringMap{{"#", std::to_string(index + 1)},
+                                                               {"##", std::to_string(groups.size())},
+                                                               {"LAYER", group.title},
+                                                               {"PAPER", paperName(board.pageSetup())},
+                                                               {"SHEETNAME", ""},
+                                                               {"SHEETPATH", "/"},
+                                                               {"KICAD_VERSION", generator.name + (generator.version ? " " + *generator.version : "")}});
+                auto operations = painter->draw(WorksheetPage{*paper, static_cast<std::int64_t>(index + 1), [&](std::string_view text) {
+                                                                  return board.expandTextVariables(text, pageEnvironment);
+                                                              }});
+                if (!operations) {
+                    return std::unexpected(operations.error());
+                }
+                std::move(operations->begin(), operations->end(), std::back_inserter(out));
+            }
             if (!boardArea.loops.empty()) {
-                out.emplace_back(DrawnPage::SetColour{stylesheet.boardArea.color});
+                out.emplace_back(DrawnPage::SetColour{stylesheet.pcb.boardArea.color});
                 out.emplace_back(DrawnPage::Fill{boardArea});
             }
             for (const auto& name : group.layers) {
@@ -1049,8 +1108,8 @@ namespace kicad {
                     }
                 }
             }
-            for (const auto& [member, style] : {std::pair{&PadLabel::number, &stylesheet.padName}, std::pair{&PadLabel::net, &stylesheet.trackNetName},
-                                                 std::pair{&PadLabel::viaNet, &stylesheet.viaNetName}}) {
+            for (const auto& [member, style] : {std::pair{&PadLabel::number, &stylesheet.pcb.padName}, std::pair{&PadLabel::net, &stylesheet.pcb.trackNetName},
+                                                 std::pair{&PadLabel::viaNet, &stylesheet.pcb.viaNetName}}) {
                 if (std::ranges::any_of(labels, [&](const PadLabel* label) { return !(label->*member).empty(); })) {
                     out.emplace_back(DrawnPage::SetColour{style->color});
                     for (const PadLabel* label : labels) {
@@ -1066,6 +1125,9 @@ namespace kicad {
             drawing.pages.push_back(std::move(page));
         }
         drawing.glyphs = glyphs.shapes();
+        if (painter) {
+            drawing.images = painter->takeImages();
+        }
         return drawing;
     }
 

@@ -115,6 +115,40 @@ alone is not sufficient to call that type “supported.” It guarantees lossles
 interchange without pretending that a version-1 container documents KiCad's
 application-specific job options.
 
+### `sch_export_plot_pdf` settings
+
+The current KiCad schematic-PDF job recognizes the following settings.  They
+are an execution schema for that job implementation, not a change to the
+generic jobset preservation rule above.  A reader for another implementation
+must preserve unfamiliar settings rather than assign them these meanings.
+
+| Setting | Type and default | Effect |
+| --- | --- | --- |
+| `format` | string, `"pdf"` | The plot format. The `sch_export_plot_pdf` job fixes it to PDF; retain an inconsistent stored value but do not treat it as a request for a different job type. |
+| `output_filename` / `output_dir` | string | Normal job destination convention. A PDF job writes one multipage PDF when its output is a file. |
+| `drawing_sheet` | string, empty | A worksheet-file override. A nonempty, successfully loaded path takes precedence over the project's schematic drawing-sheet setting. |
+| `plot_all` | Boolean, `true` | Plot every sheet instance. When false and `sheet_path` is absent, the interactive runner plots its current sheet. |
+| `sheet_path` | string, empty | A serialized sheet UUID path for single-sheet mode when `plot_all` is false. |
+| `plot_drawing_sheet` | Boolean, `true` | Include the resolved worksheet/title block on each output page. |
+| `black_and_white` | Boolean, `false` | Disable colour output. |
+| `show_hop_over` | Boolean, `false` | Draw wire/bus hop-over bridges where the schematic display settings permit them. |
+| `page_size` | `"auto"`, `"A4"`, or `"A"`; `"auto"` | `auto` uses each screen's stored paper. `A4` and `A` use that size with the screen orientation and scale the schematic to fit. |
+| `use_background_color` | Boolean, `true` | In colour output, paint the schematic page area with the selected theme's background colour before plotting items. |
+| `min_pen_width` | integer internal unit, `847` | Minimum plotted pen width. It is a renderer/output setting, not a schematic-file line-width conversion. |
+| `color_theme` | string, empty | The name or path resolved by KiCad's colour-settings loader. It selects the rendering stylesheet; it does not modify stored colours. |
+| `pdf_property_popups` | Boolean, `true` | Add PDF property-menu annotations for eligible symbols, labels, and sheets. |
+| `pdf_hierarchical_links` | Boolean, `true` | Add PDF links between a sheet symbol/sheet pin and its child page, and between a hierarchical label and its parent page. It takes precedence over a property popup for that same navigation target. |
+| `pdf_metadata` | Boolean, `true` | Populate PDF metadata, including resolved author and subject where available. |
+| `variant_name` | string, empty | Select one named schematic variant. An empty value uses the unqualified/default state. |
+| `variant_names` | array of strings, empty | Command/API multi-variant input. The current job handler uses the first entry when `variant_name` is empty. |
+
+Current jobset output does not have a persisted `plot_pages` list.  A caller
+that exposes such a selection must treat it as an application/API extension;
+the native plotter can filter by stored page number, but the current jobset
+parameter registry does not serialize that list.  Older or unrelated plot
+keys, including HPGL-specific keys sometimes retained in a job object, are
+opaque for a PDF job and must be preserved.
+
 ## Output records
 
 Each element of outputs is an object:
