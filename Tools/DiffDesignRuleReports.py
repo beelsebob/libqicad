@@ -7,8 +7,11 @@ Two violations are the same violation when they have the same type
 ("[clearance]") and the same items, compared by each item's description
 ("Pad 1 [GND] of R1 on F.Cu"). Lengths and other millimetre values in a
 description must agree to within --epsilon, so two track segments of the same
-net that differ only in length stay apart. Each violation is matched at most
-once, nearest first. A matched pair whose item positions all agree to within
+net that differ only in length stay apart. A track, arc or via is the same
+item only at the same position, to within --epsilon too: a report gives each
+at a point of its own, a track or arc at its start and a via at its centre,
+and many of one net are described alike. Other items may be up to --tolerance
+apart. Each violation is matched at most once, nearest first. A matched pair whose item positions all agree to within
 --epsilon, and whose message and rule agree, is common and is not listed.
 
 Every other difference is either explained, by one of the rules below, or
@@ -35,8 +38,12 @@ makes on purpose, or ones KiCad's documented behaviour accounts for:
                  between the same items.
   arcs           KiCad flattens arcs; we measure them exactly. A diff pair gap
                  of ours alone between arcs only, short of its minimum by no
-                 more than --arc-error, and a copper sliver of theirs alone,
-                 are explained.
+                 more than --arc-error, is explained.
+  fills          Given --refilled, as ours was made with --refill-zones: a
+                 copper sliver of theirs alone is explained. KiCad's fill can
+                 leave one zone's fill lying a nanometre outside another's
+                 edge, and reports the point of copper beside the notch
+                 between; ours leaves no such part.
   ratsnest       Which items KiCad names for a missing connection is internal
                  to it. A missing connection of ours alone is explained by one
                  of theirs alone on the same net, each once.
@@ -56,7 +63,7 @@ The reports' blocks are compared too: whether both have each block ("Found
 block each matched violation is in, and the checks each lists as ignored.
 
 Usage: Tools/DiffDesignRuleReports.py OURS THEIRS [--known FILE] [--explained]
-           [--tolerance MM] [--epsilon MM] [--arc-error MM]
+           [--refilled] [--tolerance MM] [--epsilon MM] [--arc-error MM]
 """
 import argparse
 import itertools
@@ -193,11 +200,13 @@ def distance(a, b):
 
 def pair_items(ours, theirs, epsilon):
     """Return (worst distance, [(our item, their item)]) for the pairing of
-    items that agree in description with the smallest worst distance, or None."""
+    items that agree in description, and routed items in position, with the
+    smallest worst distance, or None."""
     best = None
     for order in itertools.permutations(theirs.items):
         pairs = list(zip(ours.items, order))
-        if not all(o.shape == t.shape and values_agree(o.values, t.values, epsilon) for o, t in pairs):
+        if not all(o.shape == t.shape and values_agree(o.values, t.values, epsilon)
+                   and (not o.routed() or distance(o, t) <= epsilon) for o, t in pairs):
             continue
         worst = max((distance(o, t) for o, t in pairs), default=0.0)
         if best is None or worst < best[0]:
@@ -284,7 +293,7 @@ def read_known(path):
     return known
 
 
-def explain(ours, theirs, matched, theirs_only, ours_only, known, epsilon, arc_error):
+def explain(ours, theirs, matched, theirs_only, ours_only, known, epsilon, arc_error, refilled):
     """Return {id(violation): reason} for each difference explained, and the
     matched pairs whose different measurement is explained."""
     reasons = {}
@@ -326,15 +335,18 @@ def explain(ours, theirs, matched, theirs_only, ours_only, known, epsilon, arc_e
                 reasons[id(t)] = "repeats"
                 break
 
-    # arcs: diff pair gaps between arcs a little short, and KiCad's slivers.
+    # arcs: diff pair gaps between arcs a little short.
     for o in ours_only:
         if (id(o) not in reasons and o.type == "diff_pair_gap_out_of_range" and o.items
                 and all(item.arc() for item in o.items) and o.limit is not None and o.actual is not None
                 and 0.0 <= o.limit - o.actual <= arc_error):
             reasons[id(o)] = "arcs"
-    for t in theirs_only:
-        if id(t) not in reasons and t.type == "copper_sliver":
-            reasons[id(t)] = "arcs"
+
+    # fills: KiCad's slivers, beside parts of its fills that ours, refilled, does not leave.
+    if refilled:
+        for t in theirs_only:
+            if id(t) not in reasons and t.type == "copper_sliver":
+                reasons[id(t)] = "fills"
 
     # ratsnest: missing connections on one net in both, naming other items.
     spare = [t for t in theirs_only if t.type == "unconnected_items" and id(t) not in reasons]
@@ -436,8 +448,9 @@ def main():
     parser.add_argument("theirs", help="their (KiCad's) report")
     parser.add_argument("--known", help="a file of differences explained by hand")
     parser.add_argument("--explained", action="store_true", help="list the explained differences too")
+    parser.add_argument("--refilled", action="store_true", help="ours was made with --refill-zones")
     parser.add_argument("--tolerance", type=float, default=3.0,
-                        help="how far apart, in mm, a matched item may be (default 3)")
+                        help="how far apart, in mm, a matched item other than a track, arc or via may be (default 3)")
     parser.add_argument("--epsilon", type=float, default=0.001,
                         help="differences up to this many mm count as rounding (default 0.001)")
     parser.add_argument("--arc-error", type=float, default=0.005,
@@ -450,7 +463,7 @@ def main():
     known = read_known(arguments.known) if arguments.known else []
     matched, theirs_only, ours_only = match(ours.violations, theirs.violations, arguments.tolerance, epsilon)
     reasons, reworded_explained = explain(ours.violations, theirs.violations, matched, theirs_only, ours_only,
-                                          known, epsilon, arguments.arc_error)
+                                          known, epsilon, arguments.arc_error, arguments.refilled)
 
     moved = [m for m in matched if m[0] > epsilon]
     still = [m for m in matched if m[0] <= epsilon]
