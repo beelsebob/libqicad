@@ -183,3 +183,161 @@ TEST_CASE("drawing: each page has its own size") {
     CHECK(second.find("width=\"200.0000pt\" height=\"50.0000pt\" viewBox=\"0 0 200.0000 50.0000\"") != std::string::npos);
     CHECK(second.find("d=\"M 0.0000 0.0000 L 10.0000 10.0000 L 20.0000 0.0000\"") != std::string::npos);
 }
+
+TEST_CASE("drawing: named pages and links") {
+    // The root, 100 square, links to its child (200 by 50) and out; a third
+    // page reuses the child's name, so links reach the first.
+    auto drawing = drawingOf({});
+    DrawnPage& root = drawing.pages.front();
+    root.name = "root";
+    const kicad::geo::Box2d area{Vector2d(10, 10), Vector2d(20, 15)};
+    root.annotations = {DrawnPage::PageLink{area, "child"}, DrawnPage::Link{area, "https://example.com/a(b)&c"}, DrawnPage::PageLink{area, "missing"},
+                        DrawnPage::Popup{area, "note"}};
+    for (const char* name : {"child", "child"}) {
+        DrawnPage page;
+        page.width = 200.0;
+        page.height = 50.0;
+        page.mapping = {1.0, Vector2d(0.0), 50.0};
+        page.name = name;
+        drawing.pages.push_back(std::move(page));
+    }
+    CHECK(kicad::detail::namedPage(drawing, "child") == std::optional<std::size_t>(1));
+    CHECK(!kicad::detail::namedPage(drawing, "missing"));
+    CHECK(!kicad::detail::namedPage(drawing, ""));
+
+    const std::string pdf = text(kicad::detail::drawingPdf(drawing));
+    // Mapped to points: x doubled, y flipped within the page.
+    CHECK(pdf.find("/Subtype /Link /Rect [20.0000 70.0000 40.0000 80.0000] /Border [0 0 0] /F 4 /Dest (child) >>") != std::string::npos);
+    CHECK(pdf.find("/A << /S /URI /URI (https://example.com/a\\(b\\)&c) >>") != std::string::npos);
+    CHECK(pdf.find("(missing)") == std::string::npos);
+    CHECK(pdf.find("/Subtype /Square") != std::string::npos);
+    // The name tree, in byte order, its child entry the first page so named.
+    const auto tree = pdf.find("/Names << /Dests << /Names [(child) [");
+    REQUIRE(tree != std::string::npos);
+    const std::string childObject = pdf.substr(tree + 37, pdf.find(' ', tree + 37) - tree - 37);
+    const auto object = pdf.find("\n" + childObject + " 0 obj\n<< /Type /Page ");
+    REQUIRE(object != std::string::npos);
+    CHECK(pdf.find("/MediaBox [0 0 200.0000 50.0000]", object) < pdf.find("endobj", object));
+    CHECK(pdf.find("(root) [", tree) != std::string::npos);
+    CHECK(pdf.find("(child)", tree + 30) > pdf.find("(root)", tree));
+
+    const std::string ps = text(kicad::detail::drawingPostScript(drawing));
+    CHECK(ps.find("/pdfmark where { pop } { userdict /pdfmark /cleartomark load put } ifelse\n%%EndProlog\n") != std::string::npos);
+    CHECK(ps.find("[ /Dest (root) cvn /View [/Fit] /DEST pdfmark\n") != std::string::npos);
+    const auto child = ps.find("[ /Dest (child) cvn /View [/Fit] /DEST pdfmark\n");
+    REQUIRE(child != std::string::npos);
+    CHECK(ps.find("/DEST pdfmark", ps.find('\n', child)) == std::string::npos);  // not again for the third page
+    CHECK(ps.find("[ /Rect [20.0000 70.0000 40.0000 80.0000] /Border [0 0 0] /Dest (child) cvn /Subtype /Link /ANN pdfmark\n") != std::string::npos);
+    CHECK(ps.find("/Action << /Subtype /URI /URI (https://example.com/a\\(b\\)&c) >> /Subtype /Link /ANN pdfmark\n") != std::string::npos);
+    CHECK(ps.find("(missing)") == std::string::npos);
+    // Without names or links, no pdfmark at all.
+    CHECK(text(kicad::detail::drawingPostScript(drawingOf({}))).find("pdfmark") == std::string::npos);
+
+    const std::string svg = text(kicad::detail::drawingSvg(drawing, 0, [](std::size_t page) { return "page" + std::to_string(page + 1) + ".svg"; }));
+    CHECK(svg.find("<a href=\"page2.svg\" xlink:href=\"page2.svg\"><rect x=\"20.0000\" y=\"20.0000\" width=\"20.0000\" height=\"10.0000\"") != std::string::npos);
+    CHECK(svg.find("<a href=\"https://example.com/a(b)&amp;c\"") != std::string::npos);
+    CHECK(svg.find("<title>note</title>") != std::string::npos);
+    // Without page files, page links are left out but the others stay.
+    const std::string alone = text(kicad::detail::drawingSvg(drawing, 0));
+    CHECK(alone.find("page2.svg") == std::string::npos);
+    CHECK(alone.find("<a href=") != std::string::npos);
+}
+
+#if KICAD_RW_WITH_POPPLER
+#include <memory>
+
+#include <poppler-document.h>
+#include <poppler-page.h>
+#endif
+
+namespace {
+
+    /// A line of `text` in the box from `at`, `size` big, turned `degrees`.
+    DrawnPage::Text line(std::string text, Vector2d at, Vector2d size, double degrees = 0.0) {
+        return {std::move(text), kicad::geo::translationMatrix(at) * kicad::geo::rotationMatrix(kicad::geo::Angle<double>::degrees(degrees)) *
+                                     kicad::geo::scaleMatrix(size)};
+    }
+
+#if KICAD_RW_WITH_POPPLER
+    /// The text a viewer finds on each page of `pdf`.
+    std::vector<std::string> extracted(const std::vector<std::uint8_t>& pdf) {
+        const std::unique_ptr<poppler::document> document{
+            poppler::document::load_from_raw_data(reinterpret_cast<const char*>(pdf.data()), static_cast<int>(pdf.size()))};
+        REQUIRE(document != nullptr);
+        std::vector<std::string> out;
+        for (int i = 0; i < document->pages(); ++i) {
+            const std::unique_ptr<poppler::page> page{document->create_page(i)};
+            const auto utf8 = page->text().to_utf8();
+            out.emplace_back(utf8.begin(), utf8.end());
+        }
+        return out;
+    }
+#endif
+
+}  // namespace
+
+TEST_CASE("drawing: searchable text") {
+    const auto drawing = drawingOf({line("R1 10k", Vector2d(5, 5), Vector2d(12, 2)), line("Ω µF 𝔸 \xFF!", Vector2d(5, 20), Vector2d(16, 2)),
+                                    line("", Vector2d(0, 0), Vector2d(1, 1))});
+    const std::string pdf = text(kicad::detail::drawingPdf(drawing));
+    // Invisible, the line's five letters an em each and its space a
+    // quarter, squeezed into the box (24 points across, two to the unit),
+    // y flipped, the baseline 0.8 of the way down: 10 + 0.8 * 4 points below
+    // the top.  The second 1 shares the first's code, the space a quarter em.
+    CHECK(pdf.find("/W [2 [250]") != std::string::npos);
+    CHECK(pdf.find("q BT 3 Tr 4.5714 0.0000 0.0000 4.0000 10.0000 86.8000 Tm /T0 1 Tf <000000010002000100030004> Tj ET Q\n") != std::string::npos);
+    // Codes are given in the order the code points first appear, and shared;
+    // a stray byte is U+FFFD and a code point past the basic plane a
+    // surrogate pair.
+    CHECK(pdf.find("<0001> <0031>\n") != std::string::npos);
+    CHECK(pdf.find("<0005> <03A9>\n") != std::string::npos);
+    CHECK(pdf.find("<0008> <D835DD38>\n") != std::string::npos);
+    CHECK(pdf.find("<0009> <FFFD>\n") != std::string::npos);
+    CHECK(pdf.find("11 beginbfchar\n") != std::string::npos);
+    CHECK(pdf.find("/Subtype /Type0 /BaseFont /Helvetica /Encoding /Identity-H") != std::string::npos);
+    CHECK(pdf.find("/FontFile") == std::string::npos);
+    CHECK(pdf.find("/T0 ") != std::string::npos);
+    // An empty line draws nothing, and without text there is no text font.
+    CHECK(pdf.find("3 Tr", pdf.find("<000500020006000700020008000200090010> Tj")) == std::string::npos);
+    CHECK(text(kicad::detail::drawingPdf(drawingOf({}))).find("/Type0") == std::string::npos);
+    // PostScript has no invisible text.
+    CHECK(text(kicad::detail::drawingPostScript(drawing)).find("R1") == std::string::npos);
+
+    const std::string svg = text(kicad::detail::drawingSvg(drawing, 0));
+    CHECK(svg.find("textLength=\"1\" lengthAdjust=\"spacingAndGlyphs\" xml:space=\"preserve\" fill-opacity=\"0\" "
+                   "transform=\"matrix(24.0000 0.0000 0.0000 4.0000 10.0000 13.2000)\">R1 10k</text>") != std::string::npos);
+    CHECK(svg.find("<text x=\"0\" y=\"0\" font-family=\"Helvetica, Arial, sans-serif\" font-size=\"1\" textLength=\"1\"") != std::string::npos);
+
+#if KICAD_RW_WITH_POPPLER
+    const auto pages = extracted(kicad::detail::drawingPdf(drawing));
+    REQUIRE(pages.size() == 1);
+    CHECK(pages[0].find("R1 10k") != std::string::npos);
+    CHECK(pages[0].find("Ω µF 𝔸 \xEF\xBF\xBD!") != std::string::npos);
+#endif
+}
+
+TEST_CASE("drawing: searchable text in many scripts, and turned") {
+    // 300 different code points, all in one font.
+    std::string many;
+    for (char32_t c = 0x4E00; c < 0x4E00 + 300; ++c) {
+        many += static_cast<char>(0xE0 | (c >> 12U));
+        many += static_cast<char>(0x80 | ((c >> 6U) & 0x3FU));
+        many += static_cast<char>(0x80 | (c & 0x3FU));
+    }
+    const auto drawing = drawingOf({line(many, Vector2d(0, 30), Vector2d(48, 1)), line("sheet pin", Vector2d(40, 40), Vector2d(10, 2), -90.0)});
+    const std::string pdf = text(kicad::detail::drawingPdf(drawing));
+    CHECK(pdf.find("/T1 ") == std::string::npos);
+    CHECK(pdf.find("012B") != std::string::npos);
+#if KICAD_RW_WITH_POPPLER
+    const auto pages = extracted(kicad::detail::drawingPdf(drawing));
+    REQUIRE(pages.size() == 1);
+    std::string found;
+    for (const char c : pages[0]) {
+        if (c != '\n' && c != ' ') {
+            found += c;
+        }
+    }
+    CHECK(found.find(many) != std::string::npos);
+    CHECK(found.find("sheetpin") != std::string::npos);
+#endif
+}

@@ -155,8 +155,77 @@ namespace kicad {
             }
         };
 
+        /// The code points of UTF-8 `text`, each byte that doesn't start or
+        /// continue a well-formed sequence U+FFFD.
+        std::vector<char32_t> codePoints(std::string_view text) {
+            std::vector<char32_t> out;
+            for (std::size_t i = 0; i < text.size();) {
+                const auto lead = static_cast<unsigned char>(text[i]);
+                const std::size_t length = lead < 0x80 ? 1 : (lead >> 5U) == 0x6 ? 2 : (lead >> 4U) == 0xE ? 3 : (lead >> 3U) == 0x1E ? 4 : 0;
+                char32_t c = length == 1 ? lead : length == 2 ? lead & 0x1FU : length == 3 ? lead & 0x0FU : lead & 0x07U;
+                bool ok = length != 0 && i + length <= text.size();
+                for (std::size_t k = 1; ok && k < length; ++k) {
+                    const auto next = static_cast<unsigned char>(text[i + k]);
+                    ok = (next & 0xC0U) == 0x80;
+                    c = c << 6U | (next & 0x3FU);
+                }
+                // Overlong forms, surrogates and values past U+10FFFF aren't well formed.
+                static constexpr char32_t least[] = {0, 0, 0x80, 0x800, 0x10000};
+                ok = ok && c >= least[length] && c <= 0x10FFFF && !(c >= 0xD800 && c <= 0xDFFF);
+                out.push_back(ok ? c : U'\uFFFD');
+                i += ok ? length : 1;
+            }
+            return out;
+        }
+
+        /// The fonts searchable text is shown in, invisibly: composite
+        /// (Type 0) fonts of two-byte codes, each of up to 65536, every code
+        /// as wide as advance() says, its code point given by the font's
+        /// ToUnicode map.
+        /// Code points take codes in the order they are first shown.  Their
+        /// glyphs are never drawn, so no font is embedded: a viewer stands in
+        /// a font of its own.  (Type 3 fonts, whose glyphs could have drawn
+        /// nothing, are not searched by every viewer: Apple's PDFKit ignores
+        /// their text.)
+        struct TextFonts {
+            /// How far `c` advances, in thousandths of an em: a quarter em for a
+            /// space, so that a viewer takes it for one space and not for a
+            /// space and a gap; an em for anything else.
+            static unsigned advance(char32_t c) {
+                return c == U' ' || c == U'\u00A0' || (c >= U'\u2000' && c <= U'\u200A') || c == U'\u3000' ? 250 : 1000;
+            }
+
+
+            std::map<char32_t, std::pair<std::size_t, unsigned>> codes;  // font, code
+            std::vector<std::vector<char32_t>> fonts;                    // each font's code points, by code
+
+            /// `text` as runs of one font each: the font and its codes as a
+            /// hex string.
+            std::vector<std::pair<std::size_t, std::string>> runs(const std::vector<char32_t>& text) {
+                std::vector<std::pair<std::size_t, std::string>> out;
+                for (const char32_t c : text) {
+                    auto found = codes.find(c);
+                    if (found == codes.end()) {
+                        if (fonts.empty() || fonts.back().size() == 65536) {
+                            fonts.emplace_back();
+                        }
+                        fonts.back().push_back(c);
+                        found = codes.emplace(c, std::pair{fonts.size() - 1, static_cast<unsigned>(fonts.back().size() - 1)}).first;
+                    }
+                    const auto [font, code] = found->second;
+                    if (out.empty() || out.back().first != font) {
+                        out.emplace_back(font, std::string());
+                    }
+                    char hex[5];
+                    std::snprintf(hex, sizeof hex, "%04X", code);
+                    out.back().second += hex;
+                }
+                return out;
+            }
+        };
+
         /// The content stream of `page` of `drawing`, without its title.
-        std::string pageContent(const detail::Drawing& drawing, const DrawnPage& page, Paint& paint) {
+        std::string pageContent(const detail::Drawing& drawing, const DrawnPage& page, Paint& paint, TextFonts& fonts) {
             const PageMapping& mapping = page.mapping;
             const double scale = mapping.scale;
             // The mapping as a matrix, for placing glyphs.
@@ -198,6 +267,26 @@ namespace kicad {
                             const geo::Matrix3x3d m = toPage * op.matrix * geo::scaleMatrix(Vector2d(1.0, -1.0));
                             path.out += "q " + pdfNumber(m[0, 0]) + ' ' + pdfNumber(m[0, 1]) + ' ' + pdfNumber(m[1, 0]) + ' ' + pdfNumber(m[1, 1]) + ' ' +
                                         pdfNumber(m[2, 0]) + ' ' + pdfNumber(m[2, 1]) + " cm /G" + std::to_string(op.glyph) + " Do Q\n";
+                        } else if constexpr (std::is_same_v<O, DrawnPage::Text>) {
+                            // Each code its advance wide (see TextFonts), its box
+                            // from 0.2 below its baseline to 0.8 above: the line's
+                            // codes fill the unit square when squeezed by their
+                            // total advance, y flipped and the baseline 0.8 down.
+                            const std::vector<char32_t> text = codePoints(op.text);
+                            if (text.empty()) {
+                                return;
+                            }
+                            double ems = 0.0;
+                            for (const char32_t c : text) {
+                                ems += TextFonts::advance(c) / 1000.0;
+                            }
+                            const geo::Matrix3x3d m = toPage * op.matrix * geo::translationMatrix(Vector2d(0.0, 0.8)) * geo::scaleMatrix(Vector2d(1.0 / ems, -1.0));
+                            path.out += "q BT 3 Tr " + pdfNumber(m[0, 0]) + ' ' + pdfNumber(m[0, 1]) + ' ' + pdfNumber(m[1, 0]) + ' ' + pdfNumber(m[1, 1]) + ' ' +
+                                        pdfNumber(m[2, 0]) + ' ' + pdfNumber(m[2, 1]) + " Tm";
+                            for (const auto& [font, codes] : fonts.runs(text)) {
+                                path.out += " /T" + std::to_string(font) + " 1 Tf <" + codes + "> Tj";
+                            }
+                            path.out += " ET Q\n";
                         } else {
                             // An image's first row is at the top of its unit square.
                             const geo::Matrix3x3d m = toPage * op.matrix * geo::translationMatrix(Vector2d(0.0, 1.0)) * geo::scaleMatrix(Vector2d(1.0, -1.0));
@@ -217,9 +306,10 @@ namespace kicad {
         std::vector<std::uint8_t> pdfFile(const detail::Drawing& drawing) {
             std::map<float, std::size_t> opacities{{1.0f, 0}};
             Paint paint{opacities};
+            TextFonts fonts;
             std::vector<std::string> contents;
             for (const auto& page : drawing.pages) {
-                contents.push_back(pageContent(drawing, page, paint));
+                contents.push_back(pageContent(drawing, page, paint, fonts));
             }
 
             std::vector<std::string> objects;  // object n + 1, without its header
@@ -266,27 +356,100 @@ namespace kicad {
                                   " >>\nstream\n" + rgb + "\nendstream");
                 forms += "/I" + std::to_string(i) + ' ' + std::to_string(objects.size()) + " 0 R ";
             }
-            const std::string resources = "<< /Font << /F1 3 0 R >> /ExtGState << " + states + ">> /XObject << " + forms + ">> >>";
+            // The text fonts, sharing a descriptor: a font named but not
+            // embedded, its box an em from 0.2 below the baseline.
+            std::string textFonts;
+            if (!fonts.fonts.empty()) {
+                objects.push_back("<< /Type /FontDescriptor /FontName /Helvetica /Flags 32 /FontBBox [0 -200 1000 800] /ItalicAngle 0 /Ascent 800 "
+                                  "/Descent -200 /CapHeight 700 /StemV 80 >>");
+                const std::size_t descriptor = objects.size();
+                for (std::size_t f = 0; f < fonts.fonts.size(); ++f) {
+                    const std::vector<char32_t>& points = fonts.fonts[f];
+                    std::string map = "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n"
+                                      "/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n"
+                                      "/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n";
+                    for (std::size_t first = 0; first < points.size(); first += 100) {
+                        const std::size_t count = std::min<std::size_t>(100, points.size() - first);
+                        map += std::to_string(count) + " beginbfchar\n";
+                        for (std::size_t code = first; code < first + count; ++code) {
+                            // UTF-16, as a surrogate pair beyond the basic plane.
+                            char entry[32];
+                            const char32_t c = points[code];
+                            if (c < 0x10000) {
+                                std::snprintf(entry, sizeof entry, "<%04zX> <%04X>\n", code, static_cast<unsigned>(c));
+                            } else {
+                                const char32_t v = c - 0x10000;
+                                std::snprintf(entry, sizeof entry, "<%04zX> <%04X%04X>\n", code, static_cast<unsigned>(0xD800 + (v >> 10U)),
+                                              static_cast<unsigned>(0xDC00 + (v & 0x3FFU)));
+                            }
+                            map += entry;
+                        }
+                        map += "endbfchar\n";
+                    }
+                    map += "endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n";
+                    objects.push_back("<< /Length " + std::to_string(map.size()) + " >>\nstream\n" + map + "endstream");
+                    const std::size_t toUnicode = objects.size();
+                    std::string widths;
+                    for (std::size_t code = 0; code < points.size(); ++code) {
+                        if (const unsigned advance = TextFonts::advance(points[code]); advance != 1000) {
+                            widths += ' ' + std::to_string(code) + " [" + std::to_string(advance) + ']';
+                        }
+                    }
+                    objects.push_back("<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Helvetica /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) "
+                                      "/Supplement 0 >> /FontDescriptor " + std::to_string(descriptor) + " 0 R /DW 1000" +
+                                      (widths.empty() ? std::string() : " /W [" + widths.substr(1) + ']') + " >>");
+                    const std::size_t descendant = objects.size();
+                    objects.push_back("<< /Type /Font /Subtype /Type0 /BaseFont /Helvetica /Encoding /Identity-H /DescendantFonts [" + std::to_string(descendant) +
+                                      " 0 R] /ToUnicode " + std::to_string(toUnicode) + " 0 R >>");
+                    textFonts += " /T" + std::to_string(f) + ' ' + std::to_string(objects.size()) + " 0 R";
+                }
+            }
+            const std::string resources = "<< /Font << /F1 3 0 R" + textFonts + " >> /ExtGState << " + states + ">> /XObject << " + forms + ">> >>";
             std::string kids;
+            std::map<std::string, std::size_t> destinations;  // each page's name, to its object
             for (std::size_t p = 0; p < drawing.pages.size(); ++p) {
                 const auto& page = drawing.pages[p];
                 const std::string content = contents[p] + "BT /F1 12 Tf 18 " + pdfNumber(page.height - 24) + " Td (" + pdfString(page.title) + ") Tj ET\n";
                 objects.push_back("<< /Length " + std::to_string(content.size()) + " >>\nstream\n" + content + "endstream");
                 const std::size_t contentObject = objects.size();
                 std::string annotations;
-                for (const auto& popup : page.popups) {
-                    const Vector2d a = page.mapping(popup.box.min());
-                    const Vector2d b = page.mapping(popup.box.max());
-                    objects.push_back("<< /Type /Annot /Subtype /Square /Rect [" + pdfNumber(std::min(a.x(), b.x())) + ' ' + pdfNumber(std::min(a.y(), b.y())) +
-                                      ' ' + pdfNumber(std::max(a.x(), b.x())) + ' ' + pdfNumber(std::max(a.y(), b.y())) + "] /Border [0 0 0] /F 4 /Contents (" +
-                                      pdfString(popup.text) + ") >>");
+                for (const auto& annotation : page.annotations) {
+                    const auto rect = [&](const geo::Box2d& box) {
+                        const Vector2d a = page.mapping(box.min());
+                        const Vector2d b = page.mapping(box.max());
+                        return "/Rect [" + pdfNumber(std::min(a.x(), b.x())) + ' ' + pdfNumber(std::min(a.y(), b.y())) + ' ' + pdfNumber(std::max(a.x(), b.x())) +
+                               ' ' + pdfNumber(std::max(a.y(), b.y())) + "] /Border [0 0 0]";
+                    };
+                    if (const auto* popup = std::get_if<DrawnPage::Popup>(&annotation)) {
+                        objects.push_back("<< /Type /Annot /Subtype /Square " + rect(popup->box) + " /F 4 /Contents (" + pdfString(popup->text) + ") >>");
+                    } else if (const auto* link = std::get_if<DrawnPage::Link>(&annotation)) {
+                        objects.push_back("<< /Type /Annot /Subtype /Link " + rect(link->box) + " /F 4 /A << /S /URI /URI (" + pdfString(link->uri) + ") >> >>");
+                    } else {
+                        const auto& to = std::get<DrawnPage::PageLink>(annotation);
+                        if (!detail::namedPage(drawing, to.page)) {
+                            continue;
+                        }
+                        objects.push_back("<< /Type /Annot /Subtype /Link " + rect(to.box) + " /F 4 /Dest (" + pdfString(to.page) + ") >>");
+                    }
                     annotations += std::to_string(objects.size()) + " 0 R ";
                 }
                 objects.push_back("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + pdfNumber(page.width) + ' ' + pdfNumber(page.height) + "] /Resources " + resources +
                                   " /Contents " + std::to_string(contentObject) + " 0 R" + (annotations.empty() ? "" : " /Annots [" + annotations + "]") + " >>");
                 kids += std::to_string(objects.size()) + " 0 R ";
+                if (!page.name.empty()) {
+                    destinations.try_emplace(page.name, objects.size());
+                }
             }
             objects[1] = "<< /Type /Pages /Kids [" + kids + "] /Count " + std::to_string(drawing.pages.size()) + " >>";
+            // Named destinations, each its page fitted to the window, in a
+            // name tree of one node: its names in byte order.
+            if (!destinations.empty()) {
+                std::string names;
+                for (const auto& [name, object] : destinations) {
+                    names += '(' + pdfString(name) + ") [" + std::to_string(object) + " 0 R /Fit] ";
+                }
+                objects[0] = "<< /Type /Catalog /Pages 2 0 R /Names << /Dests << /Names [" + names + "] >> >> >>";
+            }
 
             std::string file = "%PDF-1.4\n";
             std::vector<std::size_t> offsets;

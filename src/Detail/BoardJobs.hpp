@@ -2,6 +2,8 @@
 // an enumerator in board::JobKind, a result struct, and a JobTraits here.
 #pragma once
 
+#include "Detail/Shapes.hpp"
+
 #include <array>
 #include <cstdint>
 #include <memory>
@@ -49,6 +51,11 @@ namespace kicad::detail {
         /// left undrilled and none removed for want of a connection.
         [[nodiscard]] static Result<std::vector<board::CopperShape>> wholeLands(const Board& board, const board::Item& item, const std::string& layer,
                                                                                 const Environment& environment);
+        /// What `item` has on `layer`, as Board::layerShapes() finds it, the
+        /// lines of the text it draws added to `lines` (see textLines()), on
+        /// the board.
+        [[nodiscard]] static Result<std::vector<board::CopperShape>> shapesWithText(const Board& board, const board::Item& item, const std::string& layer,
+                                                                                    const Environment& environment, std::vector<TextLine>& lines);
         /// What `item` has on any layer of the board, as Board::layerShapes() finds it,
         /// its zones' fills being `fills`.
         [[nodiscard]] static Result<std::vector<board::CopperShape>> shapesOn(const Board& board, const board::Item& item, const std::string& layer,

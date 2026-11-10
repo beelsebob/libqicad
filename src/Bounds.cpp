@@ -850,6 +850,11 @@ namespace kicad {
         return framedText(shownOn(text, layer(), environment), localFrameBox(*this), position(), margins).polygons(environment.fontPaths, environment.useSystemFonts);
     }
 
+    detail::FramedText detail::textBoxText(const board::TextBoxItem& box, const Environment& environment) {
+        PlacedText placed = kicad::framedText(shownOn(box.text, box.layer(), environment), localFrameBox(box), box.position(), box.margins);
+        return {std::move(placed.text), placed.placement};
+    }
+
     Result<geo::BRep2d> board::TextBoxItem::brep(const Environment& environment) const {
         return framedText(shownOn(text, layer(), environment), localFrameBox(*this), position(), margins).brep(environment.fontPaths, environment.useSystemFonts);
     }

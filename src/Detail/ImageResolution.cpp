@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <csetjmp>
 #include <cstddef>
@@ -286,20 +287,201 @@ namespace kicad::detail {
 
     }  // namespace
 
-    /// A BMP's horizontal resolution: biXPelsPerMeter of a BITMAPINFOHEADER (or
-    /// later) header, reported per centimetre.
+    namespace {
+
+        // A BMP's pixels, read as Microsoft's BMP documentation lays them
+        // out: an OS/2 core header or a BITMAPINFOHEADER (or a later, longer
+        // one); 1, 4 and 8 bit palettes, uncompressed or (8 and 4 bit) run-
+        // length encoded; 16 and 32 bit pixels, their channels at 5-5-5 and
+        // 8-8-8 or where bit masks put them; and 24 bit pixels.  Rows run
+        // bottom up unless the height is negative.  Alpha is taken only from
+        // an alpha mask; without one every pixel is opaque.
+        bool bmpPixels(std::span<const unsigned char> bytes, DecodedImage& out) {
+            constexpr std::size_t fileHeader = 14;
+            if (bytes.size() < fileHeader + 12 || bytes[0] != 'B' || bytes[1] != 'M') {
+                return false;
+            }
+            const auto u16 = [&](std::size_t at) { return static_cast<std::uint32_t>(bytes[at]) | static_cast<std::uint32_t>(bytes[at + 1]) << 8U; };
+            const auto u32 = [&](std::size_t at) { return u16(at) | u16(at + 2) << 16U; };
+            const std::uint32_t headerSize = u32(fileHeader);
+            const bool core = headerSize == 12;
+            if (!core && (headerSize < 40 || bytes.size() < fileHeader + headerSize)) {
+                return false;
+            }
+            const std::uint32_t pixelsAt = u32(10);
+            std::int64_t width = 0;
+            std::int64_t height = 0;
+            std::uint32_t bits = 0;
+            std::uint32_t compression = 0;
+            std::uint32_t colours = 0;
+            if (core) {
+                width = u16(fileHeader + 4);
+                height = u16(fileHeader + 6);
+                bits = u16(fileHeader + 10);
+            } else {
+                width = static_cast<std::int32_t>(u32(fileHeader + 4));
+                height = static_cast<std::int32_t>(u32(fileHeader + 8));
+                bits = u16(fileHeader + 14);
+                compression = u32(fileHeader + 16);
+                colours = u32(fileHeader + 32);
+            }
+            const bool topDown = height < 0;
+            height = std::abs(height);
+            if (width <= 0 || height == 0 || width > 1 << 16 || height > 1 << 16) {
+                return false;
+            }
+            // Channel masks: red, green, blue, alpha.
+            std::array<std::uint32_t, 4> masks{};
+            if (compression == 3 || compression == 6) {
+                if (bits != 16 && bits != 32) {
+                    return false;
+                }
+                const std::size_t at = fileHeader + 40;
+                const std::size_t count = headerSize >= 56 || compression == 6 ? 4 : 3;
+                if (bytes.size() < at + 4 * count) {
+                    return false;
+                }
+                for (std::size_t i = 0; i < count; ++i) {
+                    masks[i] = u32(at + 4 * i);
+                }
+            } else if (compression == 0 && bits == 16) {
+                masks = {0x7C00U, 0x03E0U, 0x001FU, 0};
+            } else if (compression == 0 && bits == 32) {
+                masks = {0x00FF0000U, 0x0000FF00U, 0x000000FFU, 0};
+            } else if (!(compression == 0 && (bits == 1 || bits == 4 || bits == 8 || bits == 24)) && !(compression == 1 && bits == 8) &&
+                       !(compression == 2 && bits == 4)) {
+                return false;
+            }
+            // The palette, blue, green, red (and a reserved byte but in a core header).
+            std::vector<std::array<unsigned char, 4>> palette;
+            if (bits <= 8) {
+                const std::size_t entry = core ? 3 : 4;
+                const std::size_t count = colours != 0 && colours <= (1U << bits) ? colours : 1U << bits;
+                const std::size_t at = fileHeader + headerSize;
+                for (std::size_t i = 0; i < count && at + entry * (i + 1) <= pixelsAt && at + entry * (i + 1) <= bytes.size(); ++i) {
+                    const std::size_t e = at + entry * i;
+                    palette.push_back({bytes[e + 2], bytes[e + 1], bytes[e], 255});
+                }
+                if (palette.empty()) {
+                    return false;
+                }
+            }
+            out.width = static_cast<std::uint32_t>(width);
+            out.height = static_cast<std::uint32_t>(height);
+            out.rgba.assign(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4, 0);
+            const auto put = [&](std::int64_t x, std::int64_t row, const std::array<unsigned char, 4>& pixel) {
+                if (x < 0 || x >= width || row < 0 || row >= height) {
+                    return;
+                }
+                const std::int64_t y = topDown ? row : height - 1 - row;
+                std::copy(pixel.begin(), pixel.end(), out.rgba.begin() + static_cast<std::ptrdiff_t>((y * width + x) * 4));
+            };
+            const auto entry = [&](std::uint32_t index) { return index < palette.size() ? palette[index] : std::array<unsigned char, 4>{0, 0, 0, 255}; };
+            if (pixelsAt >= bytes.size()) {
+                return false;
+            }
+            const std::span<const unsigned char> data = bytes.subspan(pixelsAt);
+            if (compression == 1 || compression == 2) {
+                // Runs: a count and a value, or an escape (0) then end of
+                // line (0), end of image (1), a move (2, dx, dy) or that many
+                // literal values, padded to a whole number of 16-bit words.
+                // Pixels a run never reaches are left see-through.
+                const bool four = compression == 2;
+                std::int64_t x = 0;
+                std::int64_t row = 0;
+                std::size_t at = 0;
+                while (at + 1 < data.size() && row < height) {
+                    const unsigned count = data[at];
+                    const unsigned value = data[at + 1];
+                    at += 2;
+                    if (count > 0) {
+                        for (unsigned i = 0; i < count; ++i) {
+                            put(x++, row, entry(four ? (i % 2 == 0 ? value >> 4U : value & 0xFU) : value));
+                        }
+                    } else if (value == 0) {
+                        x = 0;
+                        ++row;
+                    } else if (value == 1) {
+                        break;
+                    } else if (value == 2) {
+                        if (at + 1 >= data.size()) {
+                            return false;
+                        }
+                        x += data[at];
+                        row += data[at + 1];
+                        at += 2;
+                    } else {
+                        const std::size_t length = four ? (value + 1) / 2 : value;
+                        if (at + length > data.size()) {
+                            return false;
+                        }
+                        for (unsigned i = 0; i < value; ++i) {
+                            const unsigned byte = data[at + (four ? i / 2 : i)];
+                            put(x++, row, entry(four ? (i % 2 == 0 ? byte >> 4U : byte & 0xFU) : byte));
+                        }
+                        at += length + length % 2;
+                    }
+                }
+                return true;
+            }
+            const std::size_t stride = (static_cast<std::size_t>(width) * bits + 31) / 32 * 4;
+            if (data.size() < stride * static_cast<std::size_t>(height)) {
+                return false;
+            }
+            // A channel under `mask`, scaled to 8 bits.
+            const auto channel = [](std::uint32_t value, std::uint32_t mask) -> unsigned char {
+                if (mask == 0) {
+                    return 0;
+                }
+                const auto shift = static_cast<unsigned>(std::countr_zero(mask));
+                const std::uint32_t top = mask >> shift;
+                return static_cast<unsigned char>(((value & mask) >> shift) * 255U / top);
+            };
+            for (std::int64_t row = 0; row < height; ++row) {
+                const unsigned char* line = data.data() + stride * static_cast<std::size_t>(row);
+                for (std::int64_t x = 0; x < width; ++x) {
+                    const auto i = static_cast<std::size_t>(x);
+                    if (bits <= 8) {
+                        const std::size_t bit = i * bits;
+                        const unsigned shift = 8 - bits - static_cast<unsigned>(bit % 8);
+                        put(x, row, entry((line[bit / 8] >> shift) & ((1U << bits) - 1U)));
+                    } else if (bits == 24) {
+                        put(x, row, {line[i * 3 + 2], line[i * 3 + 1], line[i * 3], 255});
+                    } else {
+                        const std::uint32_t value =
+                            bits == 16 ? static_cast<std::uint32_t>(line[i * 2]) | static_cast<std::uint32_t>(line[i * 2 + 1]) << 8U
+                                       : static_cast<std::uint32_t>(line[i * 4]) | static_cast<std::uint32_t>(line[i * 4 + 1]) << 8U |
+                                             static_cast<std::uint32_t>(line[i * 4 + 2]) << 16U | static_cast<std::uint32_t>(line[i * 4 + 3]) << 24U;
+                        put(x, row, {channel(value, masks[0]), channel(value, masks[1]), channel(value, masks[2]),
+                                     masks[3] == 0 ? static_cast<unsigned char>(255) : channel(value, masks[3])});
+                    }
+                }
+            }
+            return true;
+        }
+
+    }  // namespace
+
+    /// A BMP's size and horizontal resolution: biXPelsPerMeter of a
+    /// BITMAPINFOHEADER (or later) header, reported per centimetre.  An OS/2
+    /// core header records a size but no resolution.
     bool bmpResolution(std::span<const unsigned char> bytes, ImageResolution& out) {
         constexpr std::size_t fileHeader = 14;
         constexpr std::size_t xPelsOffset = fileHeader + 24;
-        if (bytes.size() < xPelsOffset + 4 || bytes[0] != 'B' || bytes[1] != 'M') {
+        if (bytes.size() < fileHeader + 12 || bytes[0] != 'B' || bytes[1] != 'M') {
             return false;
         }
         const auto u32 = [&bytes](std::size_t at) {
             return static_cast<std::uint32_t>(bytes[at]) | static_cast<std::uint32_t>(bytes[at + 1]) << 8U | static_cast<std::uint32_t>(bytes[at + 2]) << 16U |
                    static_cast<std::uint32_t>(bytes[at + 3]) << 24U;
         };
-        if (u32(fileHeader) < 40) {
-            return false;  // an OS/2 core header records no resolution
+        if (u32(fileHeader) == 12) {
+            out.width = static_cast<std::uint32_t>(bytes[fileHeader + 4]) | static_cast<std::uint32_t>(bytes[fileHeader + 5]) << 8U;
+            out.height = static_cast<std::uint32_t>(bytes[fileHeader + 6]) | static_cast<std::uint32_t>(bytes[fileHeader + 7]) << 8U;
+            return true;
+        }
+        if (u32(fileHeader) < 40 || bytes.size() < xPelsOffset + 4) {
+            return false;
         }
         const auto width = static_cast<std::int32_t>(u32(fileHeader + 4));
         const auto height = static_cast<std::int32_t>(u32(fileHeader + 8));  // negative for a top-down image
@@ -345,7 +527,7 @@ namespace kicad::detail {
         return std::nullopt;
     }
 
-    std::optional<DecodedImage> decodePixels(std::span<const unsigned char> bytes) {
+    std::optional<DecodedImage> decodePixels(std::span<const unsigned char> bytes, bool bmp) {
         DecodedImage out;
         png_image image{};
         image.version = PNG_IMAGE_VERSION;
@@ -367,7 +549,31 @@ namespace kicad::detail {
             return out;
         }
 #endif
+        out = DecodedImage{};
+        if (bmp && bmpPixels(bytes, out)) {
+            return out;
+        }
         return std::nullopt;
+    }
+
+    std::optional<std::vector<unsigned char>> encodePng(const DecodedImage& image) {
+        png_image png{};
+        png.version = PNG_IMAGE_VERSION;
+        png.width = image.width;
+        png.height = image.height;
+        png.format = PNG_FORMAT_RGBA;
+        png_alloc_size_t size = 0;
+        if (png_image_write_to_memory(&png, nullptr, &size, 0, image.rgba.data(), 0, nullptr) == 0) {
+            png_image_free(&png);
+            return std::nullopt;
+        }
+        std::vector<unsigned char> out(size);
+        if (png_image_write_to_memory(&png, out.data(), &size, 0, image.rgba.data(), 0, nullptr) == 0) {
+            png_image_free(&png);
+            return std::nullopt;
+        }
+        out.resize(size);
+        return out;
     }
 
     std::optional<ImageFormat> decodeImage(std::span<const unsigned char> bytes) {

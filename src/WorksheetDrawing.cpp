@@ -138,8 +138,8 @@ namespace kicad::detail {
         return out;
     }
 
-    WorksheetPainter::WorksheetPainter(const worksheet::Content& worksheet, const ItemStyle& lines, const Environment& environment)
-        : _worksheet(worksheet), _lines(lines), _environment(environment) {}
+    WorksheetPainter::WorksheetPainter(const worksheet::Content& worksheet, const ItemStyle& lines, const Environment& environment, ImageSet& images)
+        : _worksheet(worksheet), _lines(lines), _environment(environment), _images(images) {}
 
     Result<std::vector<DrawnPage::Operation>> WorksheetPainter::draw(const WorksheetPage& page) {
         const worksheet::Setup& setup = _worksheet.setup;
@@ -218,22 +218,11 @@ namespace kicad::detail {
                                 if (!drawn({at})) {
                                     return {};
                                 }
-                                auto [found, added] = _imageIndex.try_emplace(&geometry.data, _images.size());
-                                if (added) {
-                                    auto pixels = decodePixels(geometry.data);
-                                    if (!pixels || pixels->width == 0 || pixels->height == 0) {
-                                        _imageIndex.erase(found);
-                                        return std::unexpected(Error{ErrorCode::InvalidValue, "a worksheet bitmap cannot be decoded"});
-                                    }
-                                    const auto format = decodeImage(geometry.data).value_or(ImageFormat::Png);
-                                    _images.push_back(DrawnImage{std::move(*pixels), geometry.data, format});
+                                const auto index = _images.add(geometry.data);
+                                if (!index) {
+                                    return std::unexpected(Error{ErrorCode::InvalidValue, "a worksheet bitmap cannot be decoded"});
                                 }
-                                const DrawnImage& image = _images[found->second];
-                                const double perPixel =
-                                    inch / static_cast<double>(imagePpi(imageResolution(image.encoded)).corrected) * geometry.scale.value_or(1.0);
-                                const Vector2d size(image.pixels.width * perPixel, image.pixels.height * perPixel);
-                                const geo::Matrix3x3d matrix = geo::translationMatrix(at - size / 2.0) * geo::scaleMatrix(size);
-                                out.emplace_back(DrawnPage::Image{found->second, matrix});
+                                out.emplace_back(placedImage(_images, *index, at, geometry.scale.value_or(1.0)));
                             }
                             return {};
                         },

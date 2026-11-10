@@ -84,7 +84,8 @@ TEST_CASE("worksheet drawing: repeats stop at the usable page") {
     const auto content = holding(kicad::worksheet::GeometryItemPtr(std::move(line)));
     kicad::ItemStyle style{kicad::Color4f(1, 2, 3, 1.0f), 0.25, kicad::board::FillType::None};
     kicad::Environment environment;
-    kicad::detail::WorksheetPainter painter(content, style, environment);
+    kicad::detail::ImageSet images;
+    kicad::detail::WorksheetPainter painter(content, style, environment, images);
     const auto operations = painter.draw({kicad::Vector2d(297.0, 210.0), 1, [](std::string_view t) { return std::string(t); }});
     REQUIRE(operations.has_value());
     CHECK(countOf<DrawnPage::Stroke>(*operations) == 3);
@@ -104,7 +105,8 @@ TEST_CASE("worksheet drawing: page options, labels and variables") {
     row.pages = kicad::worksheet::Pages::FirstOnly;
     const auto content = holding(kicad::worksheet::TextItemPtr(std::move(row)));
     kicad::Environment environment;
-    kicad::detail::WorksheetPainter painter(content, kicad::ItemStyle{}, environment);
+    kicad::detail::ImageSet images;
+    kicad::detail::WorksheetPainter painter(content, kicad::ItemStyle{}, environment, images);
     std::vector<std::string> asked;
     const auto expand = [&](std::string_view t) {
         asked.emplace_back(t);
@@ -122,13 +124,14 @@ TEST_CASE("worksheet drawing: page options, labels and variables") {
 TEST_CASE("worksheet drawing: every kind of item in a full worksheet") {
     const auto content = fullWorksheet();
     kicad::Environment environment;
-    kicad::detail::WorksheetPainter painter(content, kicad::ItemStyle{}, environment);
+    kicad::detail::ImageSet images;
+    kicad::detail::WorksheetPainter painter(content, kicad::ItemStyle{}, environment, images);
     const auto operations = painter.draw({kicad::Vector2d(297.0, 210.0), 1, [](std::string_view t) { return std::string(t); }});
     REQUIRE(operations.has_value());
     CHECK(countOf<DrawnPage::Image>(*operations) == 1);
-    REQUIRE(painter.images().size() == 1);
-    CHECK(painter.images()[0].pixels.width == 2);
-    CHECK(painter.images()[0].pixels.rgba.size() == 2 * 2 * 4);
+    REQUIRE(images.images().size() == 1);
+    CHECK(images.images()[0].pixels.width == 2);
+    CHECK(images.images()[0].pixels.rgba.size() == 2 * 2 * 4);
     // The bitmap is 2 pixels at 300 per inch, doubled, centred on its position.
     const auto& image = std::get<DrawnPage::Image>(*std::ranges::find_if(*operations, [](const auto& o) { return std::holds_alternative<DrawnPage::Image>(o); }));
     const double side = 2 * 25.4 / 300.0 * 2.0;
@@ -136,7 +139,7 @@ TEST_CASE("worksheet drawing: every kind of item in a full worksheet") {
     CHECK(std::abs(image.matrix[2, 0] - (297.0 - 10.0 - 40.0 - side / 2.0)) < 1e-9);
     // Drawn again, the bitmap is not decoded twice.
     REQUIRE(painter.draw({kicad::Vector2d(297.0, 210.0), 2, [](std::string_view t) { return std::string(t); }}).has_value());
-    CHECK(painter.images().size() == 1);
+    CHECK(images.images().size() == 1);
 }
 
 TEST_CASE("board pdf: the worksheet on the board's paper") {

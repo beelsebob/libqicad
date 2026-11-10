@@ -184,6 +184,14 @@ namespace kicad {
                 path.add(drawing.glyphs[i]);
                 file += "/G" + std::to_string(i) + " {\n" + path.out + "fill\n} bind def\n";
             }
+            // Names and links as pdfmarks, which a PDF distiller reads and a
+            // printer, without pdfmark, discards.
+            const bool marked = std::ranges::any_of(drawing.pages, [](const DrawnPage& page) {
+                return !page.name.empty() || std::ranges::any_of(page.annotations, [](const DrawnPage::Annotation& a) { return !std::holds_alternative<DrawnPage::Popup>(a); });
+            });
+            if (marked) {
+                file += "/pdfmark where { pop } { userdict /pdfmark /cleartomark load put } ifelse\n";
+            }
             file += "%%EndProlog\n%%BeginSetup\n" + (drawing.pages.empty() ? std::string() : pageSize(drawing.pages.front())) + "%%EndSetup\n";
 
             for (std::size_t p = 0; p < drawing.pages.size(); ++p) {
@@ -257,7 +265,7 @@ namespace kicad {
                                     }
                                 }
                                 path.out += ">\ngrestore\n";
-                            } else {
+                            } else if constexpr (std::is_same_v<O, DrawnPage::Glyph>) {
                                 // Glyph shapes are drawn with y flipped, as page points are.
                                 const geo::Matrix3x3d m = toPage * op.matrix * geo::scaleMatrix(Vector2d(1.0, -1.0));
                                 path.out += "gsave [" + drawingNumber(m[0, 0]) + ' ' + drawingNumber(m[0, 1]) + ' ' + drawingNumber(m[1, 0]) + ' ' +
@@ -268,6 +276,23 @@ namespace kicad {
                         operation);
                 }
                 file += path.out;
+                // The page's name, if it is the first page with it, and its links.
+                if (!page.name.empty() && detail::namedPage(drawing, page.name) == p) {
+                    file += "[ /Dest (" + postScriptString(page.name) + ") cvn /View [/Fit] /DEST pdfmark\n";
+                }
+                for (const auto& annotation : page.annotations) {
+                    const auto rect = [&](const geo::Box2d& box) {
+                        const Vector2d a = mapping(box.min());
+                        const Vector2d b = mapping(box.max());
+                        return "[ /Rect [" + drawingNumber(std::min(a.x(), b.x())) + ' ' + drawingNumber(std::min(a.y(), b.y())) + ' ' +
+                               drawingNumber(std::max(a.x(), b.x())) + ' ' + drawingNumber(std::max(a.y(), b.y())) + "] /Border [0 0 0] ";
+                    };
+                    if (const auto* link = std::get_if<DrawnPage::Link>(&annotation)) {
+                        file += rect(link->box) + "/Action << /Subtype /URI /URI (" + postScriptString(link->uri) + ") >> /Subtype /Link /ANN pdfmark\n";
+                    } else if (const auto* to = std::get_if<DrawnPage::PageLink>(&annotation); to && detail::namedPage(drawing, to->page)) {
+                        file += rect(to->box) + "/Dest (" + postScriptString(to->page) + ") cvn /Subtype /Link /ANN pdfmark\n";
+                    }
+                }
                 file += select(page.titleColour) + "/Helvetica findfont 12 scalefont setfont 18 " + drawingNumber(page.height - 24) + " moveto (" +
                         postScriptString(page.title) + ") show\nrestore\nshowpage\n";
             }

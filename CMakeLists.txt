@@ -113,6 +113,8 @@ add_library(kicad_rw
     src/BoardPadRules.cpp
     src/BoardPhysicalRules.cpp
     src/BoardDrawing.cpp
+    src/Drawing.cpp
+    src/SchematicDrawing.cpp
     src/BoardEditing.cpp
     src/BoardJobs.cpp
     src/BoardLengthRules.cpp

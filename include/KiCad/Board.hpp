@@ -90,6 +90,7 @@ namespace kicad {
 
     namespace detail {
         struct BoardAccess;
+        struct TextLine;
         class BoardJobs;
         struct CopperIndex;
         struct ZoneFillJob;
@@ -1685,9 +1686,11 @@ namespace kicad {
 
         /// The copper of `item` on `layer`, as layerShapes(); `fills` null means
         /// a job's copy, whose zones' fills must be passed to it.  `wholeLandsOnly`
-        /// gives only pads and vias, their own holes left undrilled.
+        /// gives only pads and vias, their own holes left undrilled.  `lines`,
+        /// when given, gathers the lines of the text drawn, on the board.
         [[nodiscard]] Result<std::vector<board::CopperShape>> shapesOn(const board::Item& item, const std::string& layer, const Environment& environment,
-                                                                       const board::ZoneFills* fills, bool wholeLandsOnly = false) const;
+                                                                       const board::ZoneFills* fills, bool wholeLandsOnly = false,
+                                                                       std::vector<detail::TextLine>* lines = nullptr) const;
 
         /// The zones' fills to draw with, or null for a job's copy, which has
         /// none of its own.

@@ -32,6 +32,7 @@ add_executable(kicad_rw_tests
     TestWorksheetDrawing.cpp
     TestDrawing.cpp
     TestStyledStrokes.cpp
+    TestSchematicDrawing.cpp
     TestJobset.cpp
     TestDatabaseLibrary.cpp
     TestDesignBlock.cpp
@@ -109,3 +110,8 @@ kicad_rw_set_test_options(kicad_rw_performance)
 
 add_test(NAME kicad_rw_performance COMMAND kicad_rw_performance)
 set_tests_properties(kicad_rw_performance PROPERTIES LABELS performance)
+if(KICAD_RW_WITH_POPPLER)
+    # Reading back what drawn PDFs say, as a viewer finds it.
+    target_link_libraries(kicad_rw_tests PRIVATE PkgConfig::poppler_cpp)
+    target_compile_definitions(kicad_rw_tests PRIVATE KICAD_RW_WITH_POPPLER=1)
+endif()

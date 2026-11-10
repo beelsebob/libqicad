@@ -1553,6 +1553,41 @@ namespace kicad {
         return out;
     }
 
+    Result<std::vector<detail::TextLine>> detail::textLines(const Text& text, const std::vector<fs::path>& fontPaths, bool useSystemFonts) {
+        const auto laidOut = layOutInFont(text.font, text.text, fontPaths, useSystemFonts, {}, text.markup);
+        if (!laidOut) {
+            return std::unexpected(laidOut.error());
+        }
+        // The lines as the layout splits them: at `\n`, a `\r` before it dropped.
+        std::vector<std::string> sources;
+        for (std::size_t from = 0;;) {
+            const std::size_t end = text.text.find('\n', from);
+            std::string line = text.text.substr(from, end == std::string::npos ? std::string::npos : end - from);
+            if (!line.empty() && line.back() == '\r') {
+                line.pop_back();
+            }
+            sources.push_back(std::move(line));
+            if (end == std::string::npos) {
+                break;
+            }
+            from = end + 1;
+        }
+        const double ascender = laidOut->layout.ascender;
+        std::vector<detail::TextLine> out;
+        for (std::size_t i = 0; i < laidOut->layout.lines.size() && i < sources.size(); ++i) {
+            std::string shownText = text.markup ? marked(sources[i]).text : sources[i];
+            const double width = laidOut->layout.lines[i].width;
+            if (shownText.empty() || !(width > 0.0) || !(ascender > 0.0)) {
+                continue;
+            }
+            // Font units have y up from the baseline: the square's top at the
+            // ascender, the baseline 0.8 of the way down.
+            const Matrix3x3d box = geo::translationMatrix(Vector2d{0.0, ascender}) * geo::scaleMatrix(Vector2d{width, -ascender / 0.8});
+            out.push_back({std::move(shownText), placeLine(text, *laidOut, i).matrix * box});
+        }
+        return out;
+    }
+
     Result<geo::BRep2d> detail::textBRep(const Text& text, const std::vector<fs::path>& fontPaths, bool useSystemFonts, bool simplify) {
         const auto& font = text.font;
         const auto laidOut = layOutInFont(font, text.text, fontPaths, useSystemFonts, {Outlines::Kind::Curves, 0.0}, text.markup);

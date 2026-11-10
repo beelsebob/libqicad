@@ -163,6 +163,10 @@ namespace kicad {
             /// What the footprint the item is in supplies to its text, if
             /// it is in one, shared by the footprint's items.
             std::shared_ptr<LazyFootprintValues> values;
+            /// Where the lines of the text drawn are gathered, in board
+            /// coordinates, when anything wants them: for drawings, to make
+            /// the text searchable.
+            std::vector<detail::TextLine>* lines = nullptr;
 
             /// Whether the item is in a footprint scaled other than evenly by 1.
             [[nodiscard]] bool scaled() const { return footprint && footprint->scale != Vector2d{1.0, 1.0}; }
@@ -1296,11 +1300,34 @@ namespace kicad {
             return placed(grown.brep(), position.matrix()).subtracted(letters);
         }
 
+        /// Gathers the lines of `text`, set in `layer`'s frame by `placement`,
+        /// on the board, when `layer` gathers them.
+        Result<void> gatherLines(const kicad::Text& text, const Matrix3x3d& placement, const CopperLayer& layer) {
+            if (!layer.lines) {
+                return {};
+            }
+            auto lines = detail::textLines(text, layer.environment.fontPaths, layer.environment.useSystemFonts);
+            if (!lines) {
+                return std::unexpected(lines.error());
+            }
+            for (auto& line : *lines) {
+                layer.lines->push_back({std::move(line.text), layer.frame * placement * line.matrix});
+            }
+            return {};
+        }
+
         /// The copper of text placed at `position` in `layer`'s frame.  In a
         /// scaled footprint it is set on the board by scaledText(), its pen
         /// for a knockout's margin the scaled text's.
         Result<BRep2d> placedTextCopper(const kicad::Text& stored, const geo::RigidTransform& position, bool knockout, const CopperLayer& layer) {
             const kicad::Text text = shown(stored, layer);
+            // In a scaled footprint, set as it is set on the board.
+            if (auto gathered = layer.scaled() ? gatherLines(scaledText(text, layer.footprint->scale), boardPlacement(position, *layer.footprint).matrix(),
+                                                             boardLayer(layer))
+                                               : gatherLines(text, position.matrix(), layer);
+                !gathered) {
+                return std::unexpected(gathered.error());
+            }
             if (!layer.scaled()) {
                 return textCopper(text, position, knockout, detail::textPen(text), layer.environment);
             }
@@ -1349,6 +1376,10 @@ namespace kicad {
             auto glyphs = box.brep(layer.environment);
             if (!glyphs) {
                 return glyphs;
+            }
+            const detail::FramedText framed = detail::textBoxText(box, layer.environment);
+            if (auto gathered = gatherLines(framed.text, framed.placement.matrix(), layer); !gathered) {
+                return std::unexpected(gathered.error());
             }
             const BRep2d letters = glyphs->simplified();
             const BRep2d frame = textBoxFrame(box);
@@ -1887,6 +1918,9 @@ namespace kicad {
                 content.text = std::move(*lines);
                 detail::FramedText framed = detail::framedText(content, box, grid, cell.margins);
                 framed.placement.angle = cell.position().angle;
+                if (auto gathered = gatherLines(framed.text, framed.placement.matrix(), layer); !gathered) {
+                    return std::unexpected(gathered.error());
+                }
                 const auto glyphs = framed.text.brep(layer.environment.fontPaths, layer.environment.useSystemFonts);
                 if (!glyphs) {
                     return std::unexpected(glyphs.error());
@@ -2336,6 +2370,9 @@ namespace kicad {
                 auto glyphs = text->brep(layer.environment);
                 if (!glyphs) {
                     return std::unexpected(glyphs.error());
+                }
+                if (auto gathered = gatherLines(text->text, text->position().matrix(), layer); !gathered) {
+                    return std::unexpected(gathered.error());
                 }
                 parts.push_back(glyphs->simplified());
             }
@@ -3381,6 +3418,11 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
         return shapesOn(item, layer, environment, ownFills());
     }
 
+    Result<std::vector<board::CopperShape>> detail::BoardAccess::shapesWithText(const Board& board, const board::Item& item, const std::string& layer,
+                                                                                const Environment& environment, std::vector<detail::TextLine>& lines) {
+        return board.shapesOn(item, layer, environment, board.ownFills(), false, &lines);
+    }
+
     Result<std::vector<board::CopperShape>> detail::BoardAccess::wholeLands(const Board& board, const board::Item& item, const std::string& layer,
                                                                             const Environment& environment) {
         return board.shapesOn(item, layer, environment, nullptr, true);
@@ -3392,7 +3434,7 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
     }
 
     Result<std::vector<board::CopperShape>> Board::shapesOn(const board::Item& item, const std::string& layer, const Environment& environment,
-                                                            const board::ZoneFills* fills, bool wholeLandsOnly) const {
+                                                            const board::ZoneFills* fills, bool wholeLandsOnly, std::vector<detail::TextLine>* lines) const {
         const std::vector<std::string> stack = copperLayers(layers());
         if (std::ranges::find(layers(), layer, &board::LayerDefinition::name) == layers().end()) {
             return std::unexpected(Error{ErrorCode::InvalidArgument, "\"" + layer + "\" is not a layer of the board"});
@@ -3404,7 +3446,8 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
             unshown->board = nullptr;
         }
         // A job's copy draws text as it is given, already expanded.
-        const CopperLayer on{layer, stack, unshown ? *unshown : environment, dashRatios(setup()), Matrix3x3d::identity(), 1.0, std::nullopt, _forJob ? nullptr : this, nullptr};
+        const CopperLayer on{layer, stack, unshown ? *unshown : environment, dashRatios(setup()), Matrix3x3d::identity(), 1.0, std::nullopt, _forJob ? nullptr : this, nullptr,
+                             lines};
         std::vector<board::CopperShape> out;
         // The zones' fills go by the identifier of the top-level item.
         const ItemId id = idOf(item);

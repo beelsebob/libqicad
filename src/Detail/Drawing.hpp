@@ -9,12 +9,18 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <functional>
+#include <map>
+#include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
 
 #include "Detail/ImageResolution.hpp"
+#include "KiCad/Common.hpp"
 #include "KiCad/Geometry/BRep.hpp"
 #include "KiCad/Geometry/Box.hpp"
 #include "KiCad/Geometry/Matrix.hpp"
@@ -41,12 +47,14 @@ namespace kicad::detail {
     /// stroke left in them writes no style of its own.
     using StrokeStyle = geo::StrokeStyle<double>;
 
-    /// An image a drawing places: its pixels, and the bytes they were decoded
-    /// from (a PNG or JPEG, as `format` says), for formats that embed those.
+    /// An image a drawing places: its pixels, the bytes they were decoded
+    /// from (a PNG, JPEG or BMP, as `format` says), for formats that embed
+    /// those, and its horizontal resolution (see imagePpi()).
     struct DrawnImage {
         DecodedImage pixels;
         std::vector<std::uint8_t> encoded;
         ImageFormat format = ImageFormat::Png;
+        long pixelsPerInch = 300;
     };
 
     /// One page of a drawing.  Its operations paint in order, each in the
@@ -87,23 +95,52 @@ namespace kicad::detail {
             std::size_t image;
             geo::Matrix3x3d matrix;
         };
-        using Operation = std::variant<SetColour, Fill, Stroke, Hatch, Glyph, Image>;
+        /// A line of `text` (UTF-8), invisible, for finding and copying: it
+        /// spans the unit square (x right along the line, y down) placed by
+        /// `matrix`, its baseline at y = 0.8, so that the square is the
+        /// line's box from the top of its letters to below their baseline.
+        /// PDF and SVG write it over the glyphs that draw the line;
+        /// PostScript, which has no invisible text, leaves it out.
+        struct Text {
+            std::string text;
+            geo::Matrix3x3d matrix;
+        };
+        using Operation = std::variant<SetColour, Fill, Stroke, Hatch, Glyph, Image, Text>;
 
-        /// A footprint's popup: where it is and what it says.
+        /// A note shown over `box`, such as a footprint's reference and
+        /// value: written by PDF and SVG, not PostScript.
         struct Popup {
             geo::Box2d box;
             std::string text;
         };
+        /// A link from `box` to `uri`, outside the drawing.
+        struct Link {
+            geo::Box2d box;
+            std::string uri;
+        };
+        /// A link from `box` to the page the drawing names `page` (see
+        /// `name`).  A link to a name no page has is left out.
+        struct PageLink {
+            geo::Box2d box;
+            std::string page;
+        };
+        using Annotation = std::variant<Popup, Link, PageLink>;
 
         /// The page's size in points.
         double width = 0.0;
         double height = 0.0;
         /// How drawing coordinates map onto this page.
         PageMapping mapping;
+        /// The name links reach this page by, and a PDF's named destination
+        /// for it: none when empty.  Where pages share a name, it is the
+        /// first's.
+        std::string name;
         std::string title;
         Color4f titleColour;
         std::vector<Operation> operations;
-        std::vector<Popup> popups;
+        /// Areas of the page, in drawing coordinates, that show a note or
+        /// lead elsewhere when clicked.
+        std::vector<Annotation> annotations;
     };
 
     /// A drawing's pages, each its own size, filled with `background` before
@@ -117,14 +154,50 @@ namespace kicad::detail {
         Color4f background;
     };
 
+    /// The images a drawing places, each decoded once however often it is
+    /// placed, and however many items hold the same bytes.
+    class ImageSet {
+    public:
+        /// The index in images() of the image `bytes` encode, decoding it the
+        /// first time.  Fails with ErrorCode::InvalidValue when no available
+        /// decoder (PNG, JPEG when built with libjpeg, and with `bmp` BMP) can
+        /// decode it, or it has no pixels.
+        [[nodiscard]] Result<std::size_t> add(std::span<const std::uint8_t> bytes, bool bmp = false);
+
+        [[nodiscard]] const std::vector<DrawnImage>& images() const noexcept { return _images; }
+
+        /// Takes the images, leaving none.
+        [[nodiscard]] std::vector<DrawnImage> take() noexcept {
+            _index.clear();
+            return std::move(_images);
+        }
+
+    private:
+        std::vector<DrawnImage> _images;
+        std::map<std::vector<std::uint8_t>, std::size_t> _index;
+    };
+
+    /// `images[index]` placed upright, centred on `center` (drawing
+    /// millimetres, y down), `scale` times the size its pixels have at
+    /// its horizontal resolution: 300 pixels per inch when it records none
+    /// that is usable (see imagePpi()).  Vertical resolution is ignored.
+    [[nodiscard]] DrawnPage::Image placedImage(const ImageSet& images, std::size_t index, const Vector2d& center, double scale);
+
     /// `drawing` as a PDF file, a page for each of its pages.
     [[nodiscard]] std::vector<std::uint8_t> drawingPdf(const Drawing& drawing);
 
     /// `drawing` as a PostScript file, a page for each of its pages.
     [[nodiscard]] std::vector<std::uint8_t> drawingPostScript(const Drawing& drawing);
 
-    /// Page `page` of `drawing` as an SVG file.
-    [[nodiscard]] std::vector<std::uint8_t> drawingSvg(const Drawing& drawing, std::size_t page);
+    /// Page `page` of `drawing` as an SVG file.  Each page is a file of its
+    /// own, so a link to another page leads to `pageFile` of that page's
+    /// index, and is left out when there is no `pageFile`.
+    [[nodiscard]] std::vector<std::uint8_t> drawingSvg(const Drawing& drawing, std::size_t page,
+                                                       const std::function<std::string(std::size_t)>& pageFile = {});
+
+    /// The index of the page `drawing` names `name`: the first, where pages
+    /// share it.
+    [[nodiscard]] std::optional<std::size_t> namedPage(const Drawing& drawing, std::string_view name);
 
     /// A number for a PDF, PostScript or SVG file.
     inline std::string drawingNumber(double value) {

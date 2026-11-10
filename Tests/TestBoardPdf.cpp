@@ -366,3 +366,64 @@ TEST_CASE("board pdf: arc tracks labelled with their nets following them") {
     // Bent tighter than half its width: unlabelled.
     CHECK(glyphsPlaced("AB", "0.1 -0.1", "0.2 0") == 0);
 }
+
+#if KICAD_RW_WITH_POPPLER
+#include <memory>
+
+#include <poppler-document.h>
+#include <poppler-page.h>
+
+TEST_CASE("board pdf: the board's text can be found") {
+    kicad::Stylesheet sheet;
+    sheet.pcb.drawing.layers.push_back({{std::string("F.SilkS"), std::string("F.Fab")}, 0});
+    const auto data = fullBoard().pdfData(drawingIn(sheet));
+    REQUIRE(data.has_value());
+    const std::unique_ptr<poppler::document> document{
+        poppler::document::load_from_raw_data(reinterpret_cast<const char*>(data->data()), static_cast<int>(data->size()))};
+    REQUIRE(document != nullptr);
+    REQUIRE(document->pages() == 1);
+    const std::unique_ptr<poppler::page> page{document->create_page(0)};
+    const auto utf8 = page->text().to_utf8();
+    const std::string found(utf8.begin(), utf8.end());
+    // The board's own text, a footprint's reference, and footprint text with
+    // its variable expanded, as drawn.
+    CHECK(found.find("Hello") != std::string::npos);
+    CHECK(found.find("R1") != std::string::npos);
+    CHECK(found.find("${REFERENCE}") == std::string::npos);
+}
+#endif
+
+#if KICAD_RW_WITH_POPPLER
+TEST_CASE("board pdf: text in boxes, tables and dimensions can be found") {
+    const std::string effects = "(effects (font (size 1 1)))";
+    auto board = kicad::Board::parse(
+        "(kicad_pcb (version 20260206)\n"
+        "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (5 \"F.SilkS\" user))\n"
+        "  (net 0 \"\")\n"
+        "  (gr_text_box \"Boxed note\\nsecond line\" (start 0 0) (end 30 8) (layer \"F.SilkS\") (border no) " + effects + ")\n"
+        "  (table (column_count 2) (layer \"F.SilkS\") (border (external no) (header no)) (separators (rows no) (cols no))"
+        " (column_widths 15 15) (row_heights 5) (cells"
+        " (table_cell \"Cell ${ADDR}\" (start 0 20) (end 15 25) (span 1 1) (layer \"F.SilkS\") " + effects + ")"
+        " (table_cell \"Other\" (start 15 20) (end 30 25) (span 1 1) (layer \"F.SilkS\") " + effects + ")))\n"
+        "  (dimension (type aligned) (layer \"F.SilkS\") (pts (xy 0 40) (xy 10 40)) (height 2)"
+        " (format (prefix \"Span \") (units 2) (units_format 0) (precision 2))"
+        " (style (thickness 0.1) (arrow_length 1) (text_position_mode 0))"
+        " (gr_text \"\" (at 5 42) (layer \"F.SilkS\") " + effects + ")))");
+    REQUIRE(board.has_value());
+    kicad::Stylesheet sheet;
+    sheet.pcb.drawing.layers.push_back({{std::string("F.SilkS")}, 0});
+    const auto data = board->pdfData(drawingIn(sheet));
+    REQUIRE(data.has_value());
+    const std::unique_ptr<poppler::document> document{
+        poppler::document::load_from_raw_data(reinterpret_cast<const char*>(data->data()), static_cast<int>(data->size()))};
+    REQUIRE(document != nullptr);
+    const std::unique_ptr<poppler::page> page{document->create_page(0)};
+    const auto utf8 = page->text().to_utf8();
+    const std::string found(utf8.begin(), utf8.end());
+    CHECK(found.find("Boxed note") != std::string::npos);
+    CHECK(found.find("second line") != std::string::npos);
+    CHECK(found.find("Cell A1") != std::string::npos);
+    CHECK(found.find("Other") != std::string::npos);
+    CHECK(found.find("Span 10.00") != std::string::npos);
+}
+#endif

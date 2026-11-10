@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <numbers>
 #include <optional>
+#include <string>
 #include <variant>
 #include <vector>
 
@@ -20,6 +21,19 @@ namespace kicad::detail {
     /// The outline of each glyph `text` draws in an outline face, in its own frame as brep() places them,
     /// one shape apiece in the order they are laid out; none for the strokes of a stroke font.
     [[nodiscard]] Result<std::vector<geo::BRep2d>> textGlyphs(const Text& text, const std::vector<std::filesystem::path>& fontPaths, bool useSystemFonts);
+
+    /// One line of text as it is shown: its text without markup, and the
+    /// matrix that places the unit square (x along the line, y down) over
+    /// its box, from its ascender to as far below its baseline as a quarter
+    /// of that, so that the baseline lies at y = 0.8.
+    struct TextLine {
+        std::string text;
+        Matrix3x3d matrix;
+    };
+
+    /// The lines `text` shows, in its own frame as brep() places them: none
+    /// for lines that show nothing.  Fails as Text::measure() fails.
+    [[nodiscard]] Result<std::vector<TextLine>> textLines(const Text& text, const std::vector<std::filesystem::path>& fontPaths, bool useSystemFonts);
 
     /// Text::brep(), simplified when `simplify` as BRep::simplified() would
     /// leave it: only its outline glyphs are, since its stroked glyphs come

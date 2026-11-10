@@ -35,7 +35,9 @@ namespace kicad::detail {
 
     enum class ImageFormat {
         Png,
-        Jpeg
+        Jpeg,
+        /// Decoded only where BMP is allowed: decodePixels() with `bmp`.
+        Bmp
     };
 
     /// The format of a PNG (libpng) or JPEG (libjpeg, when built with it) image
@@ -51,8 +53,13 @@ namespace kicad::detail {
     };
 
     /// The pixels of a PNG (libpng) or JPEG (libjpeg, when built with it)
-    /// image, or std::nullopt when no available decoder can decode it.
-    [[nodiscard]] std::optional<DecodedImage> decodePixels(std::span<const unsigned char> bytes);
+    /// image, and with `bmp` of a BMP image, or std::nullopt when no available
+    /// decoder can decode it.
+    [[nodiscard]] std::optional<DecodedImage> decodePixels(std::span<const unsigned char> bytes, bool bmp = false);
+
+    /// `image` as an 8-bit RGBA PNG, or std::nullopt when libpng cannot
+    /// write it.
+    [[nodiscard]] std::optional<std::vector<unsigned char>> encodePng(const DecodedImage& image);
 
     /// The resolution of a PNG (libpng) or JPEG (libjpeg, when built with it)
     /// image, and with `bmp` of a BMP image (its header), or std::nullopt when no

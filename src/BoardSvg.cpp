@@ -173,8 +173,10 @@ namespace kicad {
 
         /// Page `page` of `drawing` as an SVG of its size in points, its
         /// glyphs (those it places) as paths #g0, #g1, ... in <defs>, and its
-        /// popups as <title>s of transparent boxes, shown on hover.
-        std::vector<std::uint8_t> svgFile(const detail::Drawing& drawing, const DrawnPage& page) {
+        /// popups as <title>s of transparent boxes, shown on hover, and its
+        /// links as <a>s round such boxes, a page link leading to `pageFile`
+        /// of its page's index (or left out without `pageFile`).
+        std::vector<std::uint8_t> svgFile(const detail::Drawing& drawing, const DrawnPage& page, const std::function<std::string(std::size_t)>& pageFile) {
             const double scale = page.mapping.scale;
             const SvgMapping mapping{scale, page.mapping.origin};
             const std::string width = drawingNumber(page.width);
@@ -242,11 +244,30 @@ namespace kicad {
                         } else if constexpr (std::is_same_v<O, DrawnPage::Image>) {
                             const detail::DrawnImage& image = drawing.images[op.image];
                             const geo::Matrix3x3d m = toPage * op.matrix;
-                            const std::string uri = std::string(image.format == detail::ImageFormat::Jpeg ? "data:image/jpeg;base64," : "data:image/png;base64,") +
-                                                    detail::encodeBase64(image.encoded);
+                            // SVG viewers need only read PNG and JPEG, so a BMP is
+                            // embedded as a PNG of its pixels.
+                            std::string uri;
+                            if (image.format == detail::ImageFormat::Bmp) {
+                                const auto png = detail::encodePng(image.pixels);
+                                uri = png ? "data:image/png;base64," + detail::encodeBase64(*png) : "data:image/bmp;base64," + detail::encodeBase64(image.encoded);
+                            } else {
+                                uri = std::string(image.format == detail::ImageFormat::Jpeg ? "data:image/jpeg;base64," : "data:image/png;base64,") +
+                                      detail::encodeBase64(image.encoded);
+                            }
                             file += "<image width=\"1\" height=\"1\" preserveAspectRatio=\"none\" href=\"" + uri + "\" xlink:href=\"" + uri +
                                     "\" transform=\"matrix(" + drawingNumber(m[0, 0]) + ' ' + drawingNumber(m[0, 1]) + ' ' + drawingNumber(m[1, 0]) + ' ' +
                                     drawingNumber(m[1, 1]) + ' ' + drawingNumber(m[2, 0]) + ' ' + drawingNumber(m[2, 1]) + ")\"/>\n";
+                        } else if constexpr (std::is_same_v<O, DrawnPage::Text>) {
+                            // Transparent, at a size of 1 stretched over the
+                            // unit square, its baseline 0.8 down.
+                            if (op.text.empty()) {
+                                return;
+                            }
+                            const geo::Matrix3x3d m = toPage * op.matrix * geo::translationMatrix(Vector2d(0.0, 0.8));
+                            file += "<text x=\"0\" y=\"0\" font-family=\"Helvetica, Arial, sans-serif\" font-size=\"1\" textLength=\"1\" "
+                                    "lengthAdjust=\"spacingAndGlyphs\" xml:space=\"preserve\" fill-opacity=\"0\" transform=\"matrix(" +
+                                    drawingNumber(m[0, 0]) + ' ' + drawingNumber(m[0, 1]) + ' ' + drawingNumber(m[1, 0]) + ' ' + drawingNumber(m[1, 1]) + ' ' +
+                                    drawingNumber(m[2, 0]) + ' ' + drawingNumber(m[2, 1]) + ")\">" + xmlEscaped(op.text) + "</text>\n";
                         } else {
                             const geo::Matrix3x3d m = toPage * op.matrix;
                             file += "<use href=\"#g" + std::to_string(op.glyph) + "\" xlink:href=\"#g" + std::to_string(op.glyph) + "\" transform=\"matrix(" +
@@ -259,12 +280,27 @@ namespace kicad {
             }
             file += "<text x=\"18\" y=\"24\" font-family=\"Helvetica, Arial, sans-serif\" font-size=\"12\" fill=\"" + svgColour(page.titleColour) + "\">" +
                     xmlEscaped(page.title) + "</text>\n";
-            for (const auto& popup : page.popups) {
-                const Vector2d a = mapping(popup.box.min());
-                const Vector2d b = mapping(popup.box.max());
-                file += "<rect x=\"" + drawingNumber(std::min(a.x(), b.x())) + "\" y=\"" + drawingNumber(std::min(a.y(), b.y())) + "\" width=\"" +
-                        drawingNumber(std::abs(b.x() - a.x())) + "\" height=\"" + drawingNumber(std::abs(b.y() - a.y())) +
-                        "\" fill=\"none\" pointer-events=\"all\"><title>" + xmlEscaped(popup.text) + "</title></rect>\n";
+            for (const auto& annotation : page.annotations) {
+                const auto box = [&](const geo::Box2d& area) {
+                    const Vector2d a = mapping(area.min());
+                    const Vector2d b = mapping(area.max());
+                    return "<rect x=\"" + drawingNumber(std::min(a.x(), b.x())) + "\" y=\"" + drawingNumber(std::min(a.y(), b.y())) + "\" width=\"" +
+                           drawingNumber(std::abs(b.x() - a.x())) + "\" height=\"" + drawingNumber(std::abs(b.y() - a.y())) + "\" fill=\"none\" pointer-events=\"all\"";
+                };
+                const auto link = [&](const geo::Box2d& area, const std::string& href) {
+                    const std::string escaped = xmlEscaped(href);
+                    file += "<a href=\"" + escaped + "\" xlink:href=\"" + escaped + "\">" + box(area) + "/></a>\n";
+                };
+                if (const auto* popup = std::get_if<DrawnPage::Popup>(&annotation)) {
+                    file += box(popup->box) + "><title>" + xmlEscaped(popup->text) + "</title></rect>\n";
+                } else if (const auto* uri = std::get_if<DrawnPage::Link>(&annotation)) {
+                    link(uri->box, uri->uri);
+                } else {
+                    const auto& to = std::get<DrawnPage::PageLink>(annotation);
+                    if (const auto target = detail::namedPage(drawing, to.page); target && pageFile) {
+                        link(to.box, pageFile(*target));
+                    }
+                }
             }
             file += "</svg>\n";
             return {file.begin(), file.end()};
@@ -272,8 +308,8 @@ namespace kicad {
 
     }  // namespace
 
-    std::vector<std::uint8_t> detail::drawingSvg(const detail::Drawing& drawing, std::size_t page) {
-        return svgFile(drawing, drawing.pages[page]);
+    std::vector<std::uint8_t> detail::drawingSvg(const detail::Drawing& drawing, std::size_t page, const std::function<std::string(std::size_t)>& pageFile) {
+        return svgFile(drawing, drawing.pages[page], pageFile);
     }
 
     Result<std::vector<std::uint8_t>> Board::svgData(const Environment& environment, std::size_t page, FootprintPopupStyle footprintPopups) const {
@@ -285,7 +321,7 @@ namespace kicad {
             return std::unexpected(Error{ErrorCode::InvalidArgument, "page " + std::to_string(page) + " is past the drawing's " +
                                                                          std::to_string(drawing->pages.size()) + " page(s)"});
         }
-        return svgFile(*drawing, drawing->pages[page]);
+        return svgFile(*drawing, drawing->pages[page], {});
     }
 
     Result<void> Board::exportSvg(const std::filesystem::path& outPath, const Environment& environment, std::size_t page,

@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "Detail/BoardDrawing.hpp"
+#include "Detail/BoardJobs.hpp"
 #include "Detail/Colours.hpp"
 #include "Detail/Copper.hpp"
 #include "Detail/WorksheetDrawing.hpp"
@@ -734,6 +735,9 @@ namespace kicad {
             double hatchSpacing = 0.0;
         };
         std::map<std::string, std::vector<Drawn>> drawn;
+        // The lines of text each layer draws, on the board, laid invisibly
+        // over the drawn glyphs so the text can be found.
+        std::map<std::string, std::vector<detail::TextLine>> layerText;
         // Each copper layer's pad labels, by the pad they label (its
         // footprint and its index there), so a pad on several layers of a
         // group is labelled once.
@@ -763,7 +767,7 @@ namespace kicad {
             const auto [found, added] = layerParts.try_emplace(name);
             if (added) {
                 for (const auto& item : board.items()) {
-                    auto parts = board.layerShapes(item, name, shapesEnvironment);
+                    auto parts = BoardAccess::shapesWithText(board, item, name, shapesEnvironment, layerText[name]);
                     if (!parts) {
                         return std::unexpected(parts.error());
                     }
@@ -901,7 +905,7 @@ namespace kicad {
                 std::vector<Drawn> vias;
                 std::vector<Drawn> holes;
                 for (const auto& item : board.items()) {
-                    auto parts = board.copperShapes(item, name, shapesEnvironment);
+                    auto parts = BoardAccess::shapesWithText(board, item, name, shapesEnvironment, layerText[name]);
                     if (!parts) {
                         return std::unexpected(parts.error());
                     }
@@ -1041,9 +1045,10 @@ namespace kicad {
                                           box.min().y() - (pageHeight / scale - spanY) / 2.0 + 9.0 / scale),
                                  pageHeight};
         }
+        ImageSet images;
         std::optional<WorksheetPainter> painter;
         if (sheet) {
-            painter.emplace(*sheet, stylesheet.pcb.worksheetLines, environment);
+            painter.emplace(*sheet, stylesheet.pcb.worksheetLines, environment, images);
         }
         drawing.background = stylesheet.pcb.background.color;
 
@@ -1096,6 +1101,11 @@ namespace kicad {
                         out.emplace_back(DrawnPage::Stroke{shape.shape, shape.style->strokeWidth});
                     }
                 }
+                if (const auto lines = layerText.find(name); lines != layerText.end()) {
+                    for (const auto& line : lines->second) {
+                        out.emplace_back(DrawnPage::Text{line.text, settings.transform * line.matrix});
+                    }
+                }
             }
             // The pad, via and track labels over everything else: numbers in the
             // pad name style, net names in the net name style (the via net
@@ -1125,16 +1135,14 @@ namespace kicad {
             }
             page.title = group.title;
             page.titleColour = layerStyle(group.title).color;
-            page.popups = popups;
+            page.annotations.assign(popups.begin(), popups.end());
             page.width = pageWidth;
             page.height = pageHeight;
             page.mapping = mapping;
             drawing.pages.push_back(std::move(page));
         }
         drawing.glyphs = glyphs.shapes();
-        if (painter) {
-            drawing.images = painter->takeImages();
-        }
+        drawing.images = images.take();
         return drawing;
     }
 

@@ -54,13 +54,14 @@ namespace kicad::detail {
         std::function<std::string(std::string_view)> expand;
     };
 
-    /// Draws one worksheet onto pages, decoding each of its bitmaps once.
+    /// Draws one worksheet onto pages, its bitmaps in a shared ImageSet.
     class WorksheetPainter {
     public:
         /// `worksheet` drawn in `lines`'s colour, and at its stroke width
-        /// where the worksheet gives none, with the fonts of `environment`.
-        /// The worksheet and environment must outlive the painter.
-        WorksheetPainter(const worksheet::Content& worksheet, const ItemStyle& lines, const Environment& environment);
+        /// where the worksheet gives none, with the fonts of `environment`,
+        /// its bitmaps added to `images`.  The worksheet, environment and
+        /// images must outlive the painter.
+        WorksheetPainter(const worksheet::Content& worksheet, const ItemStyle& lines, const Environment& environment, ImageSet& images);
 
         /// The operations that draw the worksheet on `page`, in its item
         /// order, every repeated copy that is drawn (the first always, the
@@ -77,27 +78,19 @@ namespace kicad::detail {
         ///    unjustified, shown as written (no markup); when its expanded
         ///    width or height passes a nonzero `maxlen` or `maxheight` its
         ///    font is narrowed or shortened, that dimension alone, to fit;
-        ///  * bitmaps placed in the images() of this painter, centred on
-        ///    their position and sized by their resolution (300 pixels per
-        ///    inch when they record none) times their scale.
+        ///  * bitmaps added to the painter's ImageSet and placed as
+        ///    placedImage() places them, centred on their position, scaled
+        ///    by their scale.
         ///
         /// Fails with the text's errors (kicad::Text::brep), and with
         /// ErrorCode::InvalidValue for a bitmap that cannot be decoded.
         [[nodiscard]] Result<std::vector<DrawnPage::Operation>> draw(const WorksheetPage& page);
 
-        /// The images the operations drawn so far place, by index.
-        [[nodiscard]] const std::vector<DrawnImage>& images() const noexcept { return _images; }
-
-        /// Takes the images, leaving none.
-        [[nodiscard]] std::vector<DrawnImage> takeImages() noexcept { return std::move(_images); }
-
     private:
         const worksheet::Content& _worksheet;
         const ItemStyle& _lines;
         const Environment& _environment;
-        std::vector<DrawnImage> _images;
-        /// Each bitmap's index in `_images`, by the bitmap's data.
-        std::map<const std::vector<std::uint8_t>*, std::size_t> _imageIndex;
+        ImageSet& _images;
     };
 
 }  // namespace kicad::detail
