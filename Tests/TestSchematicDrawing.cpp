@@ -5,13 +5,16 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "Detail/SchematicDrawing.hpp"
 #include "KiCad/Environment.hpp"
+#include "KiCad/Geometry/Transform.hpp"
 #include "KiCad/Schematic.hpp"
 #include "KiCad/Schematic/ImageItem.hpp"
 #include "KiCad/Schematic/ShapeItem.hpp"
+#include "KiCad/Stylesheet.hpp"
 #include "KiCad/Symbol.hpp"
 #include "TestFramework.hpp"
 
@@ -421,4 +424,127 @@ TEST_CASE("schematic drawing: BMP images") {
     const auto coreBox = core.boundingBox(kicad::Environment{});
     REQUIRE(coreBox.has_value());
     CHECK(std::abs(coreBox->max().x() - 1.5 * 25.4 / 300.0) < 1e-9);
+}
+
+namespace {
+
+    using kicad::detail::DrawnPage;
+
+    constexpr const char* rootPath = "/a0000000-0000-4000-8000-000000000001";
+
+    /// The gates schematic placing `L:Gate` as U7 (dnp as `dnp` says) with a
+    /// wire, a junction, a label pointing left and a no-connect.
+    kicad::Schematic page(const std::string& dnp) {
+        const std::string effects = "(effects (font (size 1.27 1.27)))";
+        return gates(
+            "(wire (pts (xy 0 0) (xy 5 0)) (stroke (width 0) (type default)) (uuid \"a0000000-0000-4000-8000-000000000010\"))"
+            "(junction (at 5 0) (diameter 0) (color 0 0 0 0) (uuid \"a0000000-0000-4000-8000-000000000011\"))"
+            "(label \"NET\" (at 5 0 180) " + effects + " (uuid \"a0000000-0000-4000-8000-000000000012\"))"
+            "(no_connect (at 30 30) (uuid \"a0000000-0000-4000-8000-000000000013\"))"
+            "(symbol (lib_id \"L:Gate\") (at 10 20 90) (unit 1) (body_style 1)"
+            " (exclude_from_sim no) (in_bom yes) (on_board yes) (in_pos_files yes) (dnp " + dnp + ")"
+            " (uuid \"a0000000-0000-4000-8000-000000000002\")"
+            " (property \"Reference\" \"U?\" (at 10 15 0) " + effects + ")"
+            " (property \"Value\" \"SECRET\" (at 10 25 0) (effects (font (size 1.27 1.27)) (hide yes)))"
+            " (instances (project \"p\" (path \"" + rootPath + "\" (reference \"U7\") (unit 1)))))");
+    }
+
+    std::vector<DrawnPage::Operation> drawn(const kicad::Schematic& schematic, kicad::Environment environment = {}) {
+        environment = environment.forSchematic(schematic, "root.kicad_sch");
+        const auto pages = kicad::detail::schematicPages(schematic, environment);
+        REQUIRE(pages.size() == 1);
+        kicad::detail::ImageSet images;
+        auto operations = kicad::detail::drawSchematicItems(pages, 0, environment, images);
+        REQUIRE(operations.has_value());
+        return std::move(*operations);
+    }
+
+    /// The index of the first SetColour of `colour`, or the size when none.
+    std::size_t firstColour(const std::vector<DrawnPage::Operation>& operations, const kicad::Color4f& colour) {
+        for (std::size_t i = 0; i < operations.size(); ++i) {
+            if (const auto* set = std::get_if<DrawnPage::SetColour>(&operations[i]); set != nullptr && set->color == colour) {
+                return i;
+            }
+        }
+        return operations.size();
+    }
+
+    /// The searchable text operation showing `text`, or null.
+    const DrawnPage::Text* shown(const std::vector<DrawnPage::Operation>& operations, const std::string& text) {
+        for (const auto& operation : operations) {
+            if (const auto* line = std::get_if<DrawnPage::Text>(&operation); line != nullptr && line->text == text) {
+                return line;
+            }
+        }
+        return nullptr;
+    }
+
+}  // namespace
+
+TEST_CASE("schematic drawing: a page's items in their passes and styles") {
+    const auto schematic = page("no");
+    const auto operations = drawn(schematic);
+    const kicad::SchematicStyles styles = kicad::Stylesheet().schematic;
+
+    // The wire first, at its style's width as it stores none.
+    REQUIRE(!operations.empty());
+    CHECK(std::get<DrawnPage::SetColour>(operations[0]).color == styles.wire.color);
+    const auto& wire = std::get<DrawnPage::Stroke>(operations[1]);
+    CHECK(wire.width == styles.wire.strokeWidth);
+
+    // Labels before the symbol, the junction after it.
+    const auto label = firstColour(operations, styles.localLabel.color);
+    const auto body = firstColour(operations, styles.bodyOutline.color);
+    const auto junction = firstColour(operations, styles.junction.color);
+    CHECK(label < body);
+    std::size_t lastJunction = 0;
+    for (std::size_t i = 0; i < operations.size(); ++i) {
+        if (const auto* set = std::get_if<DrawnPage::SetColour>(&operations[i]); set != nullptr && set->color == styles.junction.color) {
+            lastJunction = i;
+        }
+    }
+    CHECK(junction < operations.size());
+    CHECK(lastJunction > body);
+    CHECK(std::holds_alternative<DrawnPage::Fill>(operations.back()));
+
+    // The reference shows this use's, the hidden value nothing.
+    CHECK(shown(operations, "U7") != nullptr);
+    CHECK(shown(operations, "U?") == nullptr);
+    CHECK(shown(operations, "SECRET") == nullptr);
+    CHECK(shown(operations, "1") != nullptr);  // the pin number
+
+    // The no-connect cross: two strokes in its style.
+    CHECK(firstColour(operations, styles.noConnectFlag.color) < operations.size());
+}
+
+TEST_CASE("schematic drawing: text pointing left still reads left to right") {
+    const auto operations = drawn(page("no"));
+    const auto* label = shown(operations, "NET");
+    REQUIRE(label != nullptr);
+    const Vector2d start = kicad::geo::transformPoint(label->matrix, Vector2d(0.0, 0.8));
+    const Vector2d end = kicad::geo::transformPoint(label->matrix, Vector2d(1.0, 0.8));
+    CHECK(end.x() > start.x());    // reads left to right
+    CHECK(end.x() <= 5.0 + 1e-9);  // and lies left of its anchor, the way it points
+    CHECK(start.y() < 0.0);        // above its wire
+}
+
+TEST_CASE("schematic drawing: a DNP symbol is dimmed and crossed") {
+    const auto operations = drawn(page("yes"));
+    const kicad::SchematicStyles styles = kicad::Stylesheet().schematic;
+    // Its outline is drawn at reduced opacity, never at full.
+    CHECK(firstColour(operations, styles.bodyOutline.color) == operations.size());
+    // The cross comes last: two strokes in the DNP style.
+    REQUIRE(operations.size() >= 3);
+    CHECK(std::get<DrawnPage::SetColour>(operations[operations.size() - 3]).color == styles.dnp.color);
+    CHECK(std::holds_alternative<DrawnPage::Stroke>(operations[operations.size() - 2]));
+    CHECK(std::holds_alternative<DrawnPage::Stroke>(operations[operations.size() - 1]));
+}
+
+TEST_CASE("schematic drawing: the drawing transform maps every item") {
+    kicad::Environment environment;
+    environment.stylesheet.schematic.drawing.transform = kicad::geo::scaleMatrix(Vector2d(2.0, 2.0));
+    const auto operations = drawn(page("no"), environment);
+    const auto& wire = std::get<DrawnPage::Stroke>(operations[1]);
+    CHECK(std::abs(wire.width - 2.0 * kicad::Stylesheet().schematic.wire.strokeWidth) < 1e-12);
+    CHECK(near(std::get<kicad::geo::BRep2d>(wire.shape).boundingBox().max(), Vector2d(10.0, 0.0)));
 }

@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "Detail/Drawing.hpp"
+#include "Detail/SchematicText.hpp"
 #include "KiCad/Schematic/ImageItem.hpp"
 #include "KiCad/Schematic/Symbol.hpp"
 #include "KiCad/Schematic/SymbolInstanceItem.hpp"
@@ -88,5 +89,58 @@ namespace kicad::detail {
     /// Fails with ErrorCode::InvalidValue when the definition, or an ancestor,
     /// is not in the schematic's cache, or the ancestry is circular.
     [[nodiscard]] Result<ResolvedSymbol> resolveSymbol(const Schematic& schematic, const schematic::SymbolInstanceItem& symbol, std::string_view sheetPath);
+
+    /// The operations that draw the items of `pages[index]` (see
+    /// schematicPages()) in `environment.stylesheet.schematic`'s styles,
+    /// mapped by its `drawing.transform`.  `environment` must show the root
+    /// (Environment::forSchematic), so that text is shown with the page's,
+    /// sheet's and symbol's values (inSheetScope(), inSymbolScope()).
+    ///
+    /// The order of the passes is our convention; the format documents only
+    /// that images come first and stored junctions last:
+    ///
+    ///  1. Graphics: images (drawImage()), wires and buses, bus entries,
+    ///     shapes, free text, text boxes, tables and rule areas.
+    ///  2. No-connect flags (the stylesheet's prototype, turned with the flag).
+    ///  3. Labels, then sheets: each sheet's box, its pins and its fields.
+    ///  4. Symbols (resolveSymbol()): each one's body, pins and fields.
+    ///  5. Junctions.
+    ///  6. Overlays: a cross over each DNP symbol's body.
+    ///
+    /// Within a pass items go in document order.  An item's own stroke width,
+    /// colour and fill win over its kind's style (SchematicStyles::colour());
+    /// a width of 0 is the style's, and a negative one draws no stroke.  Each
+    /// text is drawn as filled glyphs with its searchable lines over them.
+    ///
+    /// Our conventions, where the format leaves the drawing to its program:
+    ///
+    ///  * Text, fields and pin text are turned to read left to right or
+    ///    bottom to top, never mirrored, their justification following so they
+    ///    cover the same side of their anchor.  A symbol's fields turn with its
+    ///    rotation and mirror, from their stored places.
+    ///  * Text with no size is 1.27 mm; a pin with no length 2.54 mm; a
+    ///    symbol with no `pin_names` has its names inside at 0.5 mm; a junction
+    ///    with no diameter is 0.9 mm across; a directive label with no length
+    ///    has a 2.54 mm stem.
+    ///  * Labels sit beside their anchor along their direction: a local label
+    ///    just above (or left of) its line, a hierarchical label after its
+    ///    shape, a global label in a frame running on from its shape round
+    ///    the text, a directive label's shape at the end of its stem.  Shapes
+    ///    are the stylesheet's sheet-pin prototypes, at 1.4 times the text
+    ///    height (ours for directive shapes it lacks).  A sheet pin's name
+    ///    lies on the sheet's inner side of it.
+    ///  * Pin decorations are ours; inside names lie past the body end by the
+    ///    offset with the number over the pin, outside names over the pin
+    ///    and numbers under it.
+    ///  * A field showing its name reads `NAME: VALUE`.
+    ///  * Hatching is 0.5 mm apart, turned with the item.
+    ///  * A DNP symbol or sheet (its variant's override winning) is drawn at
+    ///    35% opacity, then crossed over its body (a sheet over its box).
+    ///  * Wires and buses take no width, colour or style from their net class.
+    ///
+    /// Fails when a symbol cannot be resolved, an image decoded or text laid
+    /// out.
+    [[nodiscard]] Result<std::vector<DrawnPage::Operation>> drawSchematicItems(const std::vector<SchematicPage>& pages, std::size_t index,
+                                                                             const Environment& environment, ImageSet& images);
 
 }  // namespace kicad::detail
