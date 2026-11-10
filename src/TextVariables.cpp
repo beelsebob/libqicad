@@ -2,6 +2,7 @@
 #include "Detail/Calculator.hpp"
 #include "Detail/DrillTotals.hpp"
 #include "Detail/Repository.hpp"
+#include "Detail/SchematicText.hpp"
 #include "Detail/SExpression.hpp"
 #include "Detail/Unrecognized.hpp"
 #include "Detail/FootprintVariables.hpp"
@@ -54,6 +55,9 @@ namespace kicad {
             }
             if (environment.boardPath) {
                 return environment.boardPath->parent_path();
+            }
+            if (environment.schematicPath) {
+                return environment.schematicPath->parent_path();
             }
             return std::nullopt;
         }
@@ -547,7 +551,29 @@ namespace kicad {
 
     std::string Schematic::expandTextVariables(std::string_view text, const Environment& environment) const {
         const StringMap titleBlockValues = titleBlockVariables(titleBlock());
-        Sources sources{&titleBlockValues};
+        // `${REFERENCE:FIELD}` across the hierarchy of the shown schematic,
+        // else of this one; its pages are found only if one is asked for.
+        const Schematic& root = environment.schematic ? *environment.schematic : *this;
+        std::optional<std::vector<detail::SchematicPage>> pages;
+        const TextResolver crossReference = [&](const std::string& name) -> std::optional<std::string> {
+            if (name.find(':') == std::string::npos) {
+                return std::nullopt;
+            }
+            if (!pages) {
+                pages = detail::schematicPages(root, environment);
+            }
+            return detail::schematicCrossReference(*pages, environment, name);
+        };
+        const TextResolver builtIns = [&](const std::string& name) -> std::optional<std::string> {
+            if (name == "FILENAME" && environment.schematicPath) {
+                return environment.schematicPath->filename().string();
+            }
+            if (name == "VARIANT") {
+                return environment.variant.value_or("");
+            }
+            return commonBuiltIn(environment, name);
+        };
+        Sources sources{&titleBlockValues, &crossReference, &builtIns};
         if (environment.project && environment.project->textVariables()) {
             sources.push_back(&*environment.project->textVariables());
         }
@@ -564,10 +590,16 @@ namespace kicad {
     }
 
     std::string Environment::shownText(std::string_view text) const {
-        if (!board || text.find('{') == std::string_view::npos) {
+        if (text.find('{') == std::string_view::npos) {
             return std::string(text);
         }
-        return board->expandTextVariables(text, *this);
+        if (board) {
+            return board->expandTextVariables(text, *this);
+        }
+        if (schematic) {
+            return schematic->expandTextVariables(text, *this);
+        }
+        return std::string(text);
     }
 
 }  // namespace kicad

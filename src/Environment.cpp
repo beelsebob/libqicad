@@ -61,6 +61,13 @@ namespace kicad {
         return out;
     }
 
+    Environment Environment::forSchematic(const Schematic& shown, std::string_view path) const {
+        Environment out = *this;
+        out.schematic = &shown;
+        out.schematicPath = resolvePath(path);
+        return out;
+    }
+
     Result<Schematic> Environment::loadSchematic(std::string_view path) const {
         ReadOptions options;
         if (projectPath) {

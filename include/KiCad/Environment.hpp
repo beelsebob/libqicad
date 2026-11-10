@@ -96,7 +96,15 @@ namespace kicad {
         /// The board file (`.kicad_pcb`), for its `FILENAME` and `FILEPATH`
         /// text variables.
         std::optional<std::filesystem::path> boardPath{};
-        /// The board variant text is shown for, by name; none (or a name a
+        /// The schematic whose text variables items show their text with
+        /// when drawn (Schematic::expandTextVariables): the root of the
+        /// hierarchy, whose symbols cross-references find; none shows text as
+        /// stored.  It must outlive the environment's use.
+        const Schematic* schematic = nullptr;
+        /// The root schematic file (`.kicad_sch`), for the root page's
+        /// `FILENAME`.
+        std::optional<std::filesystem::path> schematicPath{};
+        /// The board or schematic variant text is shown for, by name; none (or a name a
         /// footprint has no variant of) shows the footprint's own values.
         std::optional<std::string> variant{};
         /// How many levels deep a text variable's value is itself expanded.
@@ -117,7 +125,8 @@ namespace kicad {
         [[nodiscard]] Environment withTextScope(StringMap variables, TextResolver resolver = {}) const;
 
         /// `text` as the shown document shows it: its text variables
-        /// expanded as `board->expandTextVariables` expands them with this
+        /// expanded as `board->expandTextVariables`, else
+        /// `schematic->expandTextVariables`, expands them with this
         /// environment, or as stored when no document is shown.
         [[nodiscard]] std::string shownText(std::string_view text) const;
 
@@ -139,6 +148,10 @@ namespace kicad {
         /// reads it.  `shown` must outlive the result's use.
         [[nodiscard]] Environment forBoard(const Board& shown, std::string_view path) const;
         [[nodiscard]] Result<Schematic> loadSchematic(std::string_view path) const;
+        /// This environment for showing `shown`, the root of a hierarchy read
+        /// from `path`: its `schematic`, and its `schematicPath`
+        /// resolvePath(path).  `shown` must outlive the result's use.
+        [[nodiscard]] Environment forSchematic(const Schematic& shown, std::string_view path) const;
         [[nodiscard]] Result<Footprint> loadFootprint(std::string_view path) const;
         [[nodiscard]] Result<FootprintLibrary> loadFootprintLibrary(std::string_view path) const;
         [[nodiscard]] Result<SymbolLibrary> loadSymbolLibrary(std::string_view path) const;

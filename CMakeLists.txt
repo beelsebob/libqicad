@@ -174,6 +174,7 @@ add_library(kicad_rw
     src/SchematicHierarchy.cpp
     src/SchematicQueries.cpp
     src/SchematicReader.cpp
+    src/SchematicText.cpp
     src/SchematicWriter.cpp
     src/SExpression.cpp
     src/Unrecognized.cpp

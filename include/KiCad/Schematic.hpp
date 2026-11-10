@@ -180,11 +180,23 @@ namespace kicad {
         /// `text` with its text variables (`${NAME}`) expanded, and then, when
         /// `environment.expandEnvironmentVariables` is set, its environment
         /// variables (`${NAME}`, `$(NAME)`, `$NAME`, and `%NAME%` on Windows).
-        /// Text variables are looked up in
-        /// `environment.textVariables`, the title block, then the
-        /// `text_variables` of `environment.project`.  Unresolved references are kept verbatim; `\${` and `\@{`
-        /// give a literal `${` and `@{`; `@{...}` arithmetic is not evaluated,
-        /// though references inside it are expanded.
+        /// Text variables are looked up in `environment.textVariables` (the
+        /// symbol and sheet scopes text is drawn in, innermost first), the
+        /// title block, cross-references, the built-in names, then the
+        /// `text_variables` of `environment.project`.
+        ///
+        /// A cross-reference `${REFERENCE:FIELD}` is FIELD of the first symbol
+        /// in the hierarchy of `environment.schematic` (else of this one)
+        /// whose reference on its page is REFERENCE, shown in its own place;
+        /// FIELD is any of its field names, `REFERENCE`, `VALUE`, `FOOTPRINT`
+        /// or `UNIT`.  The built-in names are `FILENAME` (of
+        /// `environment.schematicPath`), `VARIANT`, `PROJECTNAME`,
+        /// `CURRENT_DATE`, `CURRENT_TIME_HH_MM_SS`, `CURRENT_TIME_LOCALE`,
+        /// `VCSHASH` and `VCSSHORTHASH`, as for a board; a page's own values
+        /// (`#`, `##`, `SHEETNAME`, `SHEETPATH`, `FILENAME`) come from its
+        /// sheet scope.  Unresolved references are kept verbatim; `\${` and
+        /// `\@{` give a literal `${` and `@{`; `@{...}` arithmetic is not
+        /// evaluated, though references inside it are expanded.
         [[nodiscard]] std::string expandTextVariables(std::string_view text, const Environment& environment) const;
 
         /// The sheet hierarchy with this schematic as its root, reading each
