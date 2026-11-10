@@ -86,7 +86,8 @@ namespace kicad::detail {
 
     }  // namespace
 
-    std::vector<SchematicPage> schematicPages(const Schematic& root, const Environment& environment) {
+    std::vector<SchematicPage> schematicPages(const Schematic& root, const Environment& environment,
+                                              const std::function<void(const std::string& parentPath, const Error& error)>& onError) {
         std::vector<SchematicPage> pages;
         std::map<std::string, std::size_t> byPath;
         root.forEachSheet(environment, [&](const Schematic& document, const SchematicSheet& sheet) {
@@ -103,6 +104,10 @@ namespace kicad::detail {
             page.document = sheet.schematic ? sheet.schematic.get() : &root;
             byPath[sheet.path] = pages.size();
             pages.push_back(std::move(page));
+        }, [&](const std::string& parentPath, const Error& error) {
+            if (onError) {
+                onError(parentPath, error);
+            }
         });
         return pages;
     }

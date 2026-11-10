@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -37,7 +38,11 @@ namespace kicad::detail {
 
     /// The pages of the hierarchy with `root` as its root, each sheet
     /// before the sheets it places (Schematic::forEachSheet, depth first).
-    [[nodiscard]] std::vector<SchematicPage> schematicPages(const Schematic& root, const Environment& environment);
+    /// A sheet that cannot be read is left out, with the sheets it would
+    /// place, and passed to `onError` (when given) with the path of the
+    /// sheet placing it.
+    [[nodiscard]] std::vector<SchematicPage> schematicPages(const Schematic& root, const Environment& environment,
+                                                            const std::function<void(const std::string& parentPath, const Error& error)>& onError = {});
 
     /// `environment` for text drawn on `pages[index]`, searched before its
     /// other sources: the page's values (`#`, its stored page, empty without

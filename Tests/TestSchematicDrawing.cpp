@@ -2,6 +2,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <filesystem>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -36,10 +37,11 @@ namespace {
 
     /// A schematic of format `version` caching a two-unit part `L:Gate` (with
     /// common artwork, a De Morgan body for unit 1, and an alternate on pin 1)
-    /// and `L:Nand`, which extends it by its local name, placing `placed`.
-    kicad::Schematic gates(const std::string& placed, const std::string& version = "20261015") {
+    /// and `L:Nand`, which extends it by its local name, placing `placed`, on
+    /// `paper`.
+    kicad::Schematic gates(const std::string& placed, const std::string& version = "20261015", const std::string& paper = "A4") {
         const std::string pin = "(effects (font (size 1.27 1.27)))";
-        const std::string text = "(kicad_sch (version " + version + ") (generator test) (uuid \"a0000000-0000-4000-8000-000000000001\") (paper \"A4\")"
+        const std::string text = "(kicad_sch (version " + version + ") (generator test) (uuid \"a0000000-0000-4000-8000-000000000001\") (paper \"" + paper + "\")"
             "(lib_symbols"
             " (symbol \"L:Gate\" (pin_names (offset 0.5)) (exclude_from_sim no) (in_bom yes) (on_board yes) (in_pos_files yes)"
             "  (symbol \"L:Gate_0_0\" (circle (center 0 0) (radius 1) (stroke (width 0) (type default)) (fill (type none))))"
@@ -547,4 +549,88 @@ TEST_CASE("schematic drawing: the drawing transform maps every item") {
     const auto& wire = std::get<DrawnPage::Stroke>(operations[1]);
     CHECK(std::abs(wire.width - 2.0 * kicad::Stylesheet().schematic.wire.strokeWidth) < 1e-12);
     CHECK(near(std::get<kicad::geo::BRep2d>(wire.shape).boundingBox().max(), Vector2d(10.0, 0.0)));
+}
+
+namespace {
+
+    namespace fs = std::filesystem;
+
+    /// A sheet symbol named `name`, with uuid `uuid`, placing `file` as page `page`.
+    std::string placedSheet(const std::string& uuid, const std::string& name, const std::string& file, const std::string& page) {
+        const std::string effects = "(effects (font (size 1.27 1.27)))";
+        return "(sheet (at 50 50) (size 20 10) (uuid \"" + uuid + "\")"
+               " (property \"Sheetname\" \"" + name + "\" (at 50 49 0) " + effects + ")"
+               " (property \"Sheetfile\" \"" + file + "\" (at 50 61 0) " + effects + ")"
+               " (instances (project \"p\" (path \"" + rootPath + "\" (page \"" + page + "\")))))";
+    }
+
+    /// A directory holding `child.kicad_sch` (A3, a gate that is U1 in the
+    /// root's sheet S1 and U2 in S2, and text showing its page values), and a
+    /// root (A4, page 1) placing it as S1 (page 2) and S2 (page 3).
+    struct Hierarchy {
+        fs::path directory = fs::temp_directory_path() / "kicad_rw_schematic_pages_test";
+        kicad::Schematic root;
+        kicad::Environment environment;
+
+        explicit Hierarchy(const std::string& more = "") {
+            fs::remove_all(directory);
+            fs::create_directories(directory);
+            const std::string effects = "(effects (font (size 1.27 1.27)))";
+            const std::string s1 = std::string(rootPath) + "/b0000000-0000-4000-8000-000000000001";
+            const std::string s2 = std::string(rootPath) + "/b0000000-0000-4000-8000-000000000002";
+            auto child = gates("(text \"page ${#} of ${##} in ${SHEETNAME}\" (at 0 40 0) " + effects + " (uuid \"c0000000-0000-4000-8000-000000000001\"))"
+                               "(symbol (lib_id \"L:Gate\") (at 10 20 0) (unit 1) (body_style 1)"
+                               " (exclude_from_sim no) (in_bom yes) (on_board yes) (in_pos_files yes) (dnp no)"
+                               " (uuid \"c0000000-0000-4000-8000-000000000002\")"
+                               " (property \"Reference\" \"U?\" (at 10 15 0) " + effects + ")"
+                               " (instances (project \"p\" (path \"" + s1 + "\" (reference \"U1\") (unit 1))"
+                               " (path \"" + s2 + "\" (reference \"U2\") (unit 1)))))",
+                               "20261015", "A3");
+            REQUIRE_OK(child.write(directory / "child.kicad_sch"));
+            root = gates(placedSheet("b0000000-0000-4000-8000-000000000001", "S1", "child.kicad_sch", "2") +
+                         placedSheet("b0000000-0000-4000-8000-000000000002", "S2", "child.kicad_sch", "3") + more +
+                         "(sheet_instances (path \"/\" (page \"1\")))");
+            environment.projectPath = directory / "p.kicad_pro";
+            environment = environment.forSchematic(root, (directory / "p.kicad_sch").string());
+        }
+        ~Hierarchy() { fs::remove_all(directory); }
+    };
+
+}  // namespace
+
+TEST_CASE("schematic drawing: a page for each use of a sheet, in hierarchy order") {
+    Hierarchy hierarchy;
+    const auto drawing = kicad::detail::drawSchematic(hierarchy.root, hierarchy.environment);
+    REQUIRE(drawing.has_value());
+    REQUIRE(drawing->pages.size() == 3);
+    const std::string s1 = std::string(rootPath) + "/b0000000-0000-4000-8000-000000000001";
+    const std::string s2 = std::string(rootPath) + "/b0000000-0000-4000-8000-000000000002";
+    CHECK(drawing->pages[0].name == rootPath);
+    CHECK(drawing->pages[1].name == s1);
+    CHECK(drawing->pages[2].name == s2);
+    CHECK(drawing->pages[0].title == "/");
+    CHECK(drawing->pages[1].title == "/S1/");
+    CHECK(drawing->pages[2].title == "/S2/");
+
+    // Each page its own document's paper: the root A4, the sheets A3, landscape.
+    constexpr double points = 72.0 / 25.4;
+    CHECK(std::abs(drawing->pages[0].width - 297.0 * points) < 1e-6);
+    CHECK(std::abs(drawing->pages[0].height - 210.0 * points) < 1e-6);
+    CHECK(std::abs(drawing->pages[1].width - 420.0 * points) < 1e-6);
+    CHECK(std::abs(drawing->pages[1].height - 297.0 * points) < 1e-6);
+    CHECK(drawing->pages[1].mapping.scale == points);
+
+    // Each use shows its own page values and references.
+    CHECK(shown(drawing->pages[1].operations, "page 2 of 3 in S1") != nullptr);
+    CHECK(shown(drawing->pages[2].operations, "page 3 of 3 in S2") != nullptr);
+    CHECK(shown(drawing->pages[1].operations, "U1") != nullptr);
+    CHECK(shown(drawing->pages[1].operations, "U2") == nullptr);
+    CHECK(shown(drawing->pages[2].operations, "U2") != nullptr);
+    CHECK(shown(drawing->pages[2].operations, "U1") == nullptr);
+    CHECK(drawing->background == hierarchy.environment.stylesheet.schematic.background.color);
+}
+
+TEST_CASE("schematic drawing: a sheet that cannot be read fails the drawing") {
+    Hierarchy hierarchy(placedSheet("b0000000-0000-4000-8000-000000000003", "Gone", "missing.kicad_sch", "4"));
+    CHECK(!kicad::detail::drawSchematic(hierarchy.root, hierarchy.environment).has_value());
 }

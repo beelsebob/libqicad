@@ -143,4 +143,23 @@ namespace kicad::detail {
     [[nodiscard]] Result<std::vector<DrawnPage::Operation>> drawSchematicItems(const std::vector<SchematicPage>& pages, std::size_t index,
                                                                              const Environment& environment, ImageSet& images);
 
+    /// The hierarchy with `root` as its root drawn as pages: one for each use
+    /// of a sheet (a sheet used twice gives two), in schematicPages() order,
+    /// the root first.  Each page shows its own use's references, values and
+    /// page values (drawSchematicItems()) and is:
+    ///
+    ///  * the size of its document's paper (paperSize()), at full size, its
+    ///    drawing coordinates the paper's millimetres (as they are with
+    ///    `drawing.transform` left at the identity);
+    ///  * named by its sheet's instance path (SchematicSheet::path), which
+    ///    is unique, for links and a PDF's destinations;
+    ///  * titled by its human-readable sheet path (`/`, `/A/`, ...).
+    ///
+    /// The background is `environment.stylesheet.schematic.background`.
+    /// `environment` must show the root (Environment::forSchematic).
+    ///
+    /// Fails when a sheet cannot be read (rather than leaving its pages out),
+    /// a paper size is unknown, or a page cannot be drawn.
+    [[nodiscard]] Result<Drawing> drawSchematic(const Schematic& root, const Environment& environment);
+
 }  // namespace kicad::detail

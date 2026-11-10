@@ -17,6 +17,7 @@
 #include "Detail/SchematicDrawing.hpp"
 #include "Detail/SchematicText.hpp"
 #include "Detail/Shapes.hpp"
+#include "Detail/WorksheetDrawing.hpp"
 #include "KiCad/Geometry/Transform.hpp"
 #include "KiCad/Indirect.hpp"
 #include "KiCad/Schematic.hpp"
@@ -1089,6 +1090,44 @@ namespace kicad::detail {
             }
         }
         return out;
+    }
+
+    Result<Drawing> drawSchematic(const Schematic& root, const Environment& environment) {
+        std::optional<Error> unread;
+        const std::vector<SchematicPage> pages = schematicPages(root, environment, [&](const std::string&, const Error& error) {
+            if (!unread) {
+                unread = error;
+            }
+        });
+        if (unread) {
+            return std::unexpected(*unread);
+        }
+
+        constexpr double pointsPerMillimetre = 72.0 / 25.4;
+        Drawing drawing;
+        drawing.background = environment.stylesheet.schematic.background.color;
+        ImageSet images;
+        for (std::size_t index = 0; index < pages.size(); ++index) {
+            const SchematicPage& page = pages[index];
+            auto paper = paperSize(page.document->pageSetup());
+            if (!paper) {
+                return std::unexpected(paper.error());
+            }
+            auto operations = drawSchematicItems(pages, index, environment, images);
+            if (!operations) {
+                return std::unexpected(operations.error());
+            }
+            DrawnPage drawn;
+            drawn.width = paper->x() * pointsPerMillimetre;
+            drawn.height = paper->y() * pointsPerMillimetre;
+            drawn.mapping = PageMapping{pointsPerMillimetre, Vector2d(0.0), drawn.height};
+            drawn.name = page.sheet.path;
+            drawn.title = page.sheetPath;
+            drawn.operations = std::move(*operations);
+            drawing.pages.push_back(std::move(drawn));
+        }
+        drawing.images = images.take();
+        return drawing;
     }
 
 }  // namespace kicad::detail
