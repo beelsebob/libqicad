@@ -280,33 +280,44 @@ TEST_CASE("drawing: searchable text") {
     const auto drawing = drawingOf({line("R1 10k", Vector2d(5, 5), Vector2d(12, 2)), line("Ω µF 𝔸 \xFF!", Vector2d(5, 20), Vector2d(16, 2)),
                                     line("", Vector2d(0, 0), Vector2d(1, 1))});
     const std::string pdf = text(kicad::detail::drawingPdf(drawing));
-    // Invisible, the line's five letters an em each and its space a
-    // quarter, squeezed into the box (24 points across, two to the unit),
+    // Invisible, in an em as tall as the box (4 points, two to the unit),
     // y flipped, the baseline 0.8 of the way down: 10 + 0.8 * 4 points below
-    // the top.  The second 1 shares the first's code, the space a quarter em.
-    CHECK(pdf.find("/W [2 [250]") != std::string::npos);
-    CHECK(pdf.find("q BT 3 Tr 4.5714 0.0000 0.0000 4.0000 10.0000 86.8000 Tm /T0 1 Tf <000000010002000100030004> Tj ET Q\n") != std::string::npos);
+    // the top.  Without advances the box's 12 by 2 is shared evenly but a
+    // space a quarter: letters 6 / 5.25 ems, the space a quarter that.  The
+    // second 1 shares the first's code; the second line's letters, at their
+    // own width, have codes of their own.
+    CHECK(pdf.find("q BT 3 Tr 4.0000 0.0000 0.0000 4.0000 10.0000 86.8000 Tm /T0 1 Tf <000000010002000100030004> Tj ET Q\n") != std::string::npos);
+    CHECK(pdf.find("/W [0 [1143 1143 286 1143 1143 1185 296 1185 1185 1185 1185 1185]]") != std::string::npos);
     // Codes are given in the order the code points first appear, and shared;
     // a stray byte is U+FFFD and a code point past the basic plane a
     // surrogate pair.
     CHECK(pdf.find("<0001> <0031>\n") != std::string::npos);
     CHECK(pdf.find("<0005> <03A9>\n") != std::string::npos);
-    CHECK(pdf.find("<0008> <D835DD38>\n") != std::string::npos);
-    CHECK(pdf.find("<0009> <FFFD>\n") != std::string::npos);
-    CHECK(pdf.find("11 beginbfchar\n") != std::string::npos);
+    CHECK(pdf.find("<0006> <0020>\n") != std::string::npos);
+    CHECK(pdf.find("<0009> <D835DD38>\n") != std::string::npos);
+    CHECK(pdf.find("<000A> <FFFD>\n") != std::string::npos);
+    CHECK(pdf.find("12 beginbfchar\n") != std::string::npos);
     CHECK(pdf.find("/Subtype /Type0 /BaseFont /Helvetica /Encoding /Identity-H") != std::string::npos);
     CHECK(pdf.find("/FontFile") == std::string::npos);
     CHECK(pdf.find("/T0 ") != std::string::npos);
     // An empty line draws nothing, and without text there is no text font.
-    CHECK(pdf.find("3 Tr", pdf.find("<000500020006000700020008000200090010> Tj")) == std::string::npos);
+    CHECK(pdf.find("3 Tr", pdf.find("<0005000600070008000600090006000A000B>Tj")) == std::string::npos);
     CHECK(text(kicad::detail::drawingPdf(drawingOf({}))).find("/Type0") == std::string::npos);
     // PostScript has no invisible text.
     CHECK(text(kicad::detail::drawingPostScript(drawing)).find("R1") == std::string::npos);
 
     const std::string svg = text(kicad::detail::drawingSvg(drawing, 0));
-    CHECK(svg.find("textLength=\"1\" lengthAdjust=\"spacingAndGlyphs\" xml:space=\"preserve\" fill-opacity=\"0\" "
-                   "transform=\"matrix(24.0000 0.0000 0.0000 4.0000 10.0000 13.2000)\">R1 10k</text>") != std::string::npos);
-    CHECK(svg.find("<text x=\"0\" y=\"0\" font-family=\"Helvetica, Arial, sans-serif\" font-size=\"1\" textLength=\"1\"") != std::string::npos);
+    CHECK(svg.find("<text x=\"0\" textLength=\"1\" lengthAdjust=\"spacingAndGlyphs\" y=\"0\" font-family=\"Helvetica, Arial, sans-serif\" font-size=\"1\" "
+                   "xml:space=\"preserve\" fill-opacity=\"0\" transform=\"matrix(24.0000 0.0000 0.0000 4.0000 10.0000 13.2000)\">R1 10k</text>") !=
+          std::string::npos);
+    // With advances, each character where its glyph starts.
+    DrawnPage::Text placed = line("AB C", Vector2d(0, 0), Vector2d(10, 2));
+    placed.advances = {0.3, 0.3, 0.1, 0.3};
+    const std::string spaced = text(kicad::detail::drawingSvg(drawingOf({placed}), 0));
+    CHECK(spaced.find("<text x=\"0.0000 0.3000 0.6000 0.7000\" y=\"0\"") != std::string::npos);
+    const std::string spacedPdf = text(kicad::detail::drawingPdf(drawingOf({placed})));
+    CHECK(spacedPdf.find("/W [0 [1500 1500 500 1500]]") != std::string::npos);
+    CHECK(spacedPdf.find("<0000000100020003> Tj") != std::string::npos);
 
 #if KICAD_RW_WITH_POPPLER
     const auto pages = extracted(kicad::detail::drawingPdf(drawing));

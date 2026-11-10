@@ -264,8 +264,20 @@ namespace kicad {
                                 return;
                             }
                             const geo::Matrix3x3d m = toPage * op.matrix * geo::translationMatrix(Vector2d(0.0, 0.8));
-                            file += "<text x=\"0\" y=\"0\" font-family=\"Helvetica, Arial, sans-serif\" font-size=\"1\" textLength=\"1\" "
-                                    "lengthAdjust=\"spacingAndGlyphs\" xml:space=\"preserve\" fill-opacity=\"0\" transform=\"matrix(" +
+                            // Each character where its glyph starts, when the
+                            // line says; else the whole stretched over the square.
+                            std::string x = "x=\"0\" textLength=\"1\" lengthAdjust=\"spacingAndGlyphs\"";
+                            if (!op.advances.empty() && op.advances.size() == detail::characterCount(op.text)) {
+                                x = "x=\"";
+                                double along = 0.0;
+                                for (std::size_t k = 0; k < op.advances.size(); ++k) {
+                                    x += (k == 0 ? "" : " ") + drawingNumber(along);
+                                    along += op.advances[k];
+                                }
+                                x += '"';
+                            }
+                            file += "<text " + x + " y=\"0\" font-family=\"Helvetica, Arial, sans-serif\" font-size=\"1\" "
+                                    "xml:space=\"preserve\" fill-opacity=\"0\" transform=\"matrix(" +
                                     drawingNumber(m[0, 0]) + ' ' + drawingNumber(m[0, 1]) + ' ' + drawingNumber(m[1, 0]) + ' ' + drawingNumber(m[1, 1]) + ' ' +
                                     drawingNumber(m[2, 0]) + ' ' + drawingNumber(m[2, 1]) + ")\">" + xmlEscaped(op.text) + "</text>\n";
                         } else {

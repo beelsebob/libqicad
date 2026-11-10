@@ -29,9 +29,15 @@ namespace kicad::detail {
     struct TextLine {
         std::string text;
         Matrix3x3d matrix;
+        /// Each character's share of the width, in order, as its glyphs are
+        /// set; empty when they could not be told apart.
+        std::vector<double> advances;
     };
 
-    /// The lines `text` shows, in its own frame as brep() places them: none
+    /// The lines `text` shows, in its own frame as brep() places them, a
+    /// piece for each run of a line set alike (see Text::markup), each over
+    /// its stretch of the line but all on its baseline, its characters as
+    /// written, so that a script copies and is found as plain text.  None
     /// for lines that show nothing.  Fails as Text::measure() fails.
     [[nodiscard]] Result<std::vector<TextLine>> textLines(const Text& text, const std::vector<std::filesystem::path>& fontPaths, bool useSystemFonts);
 

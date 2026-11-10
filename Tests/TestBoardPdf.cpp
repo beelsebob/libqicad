@@ -427,3 +427,27 @@ TEST_CASE("board pdf: text in boxes, tables and dimensions can be found") {
     CHECK(found.find("Span 10.00") != std::string::npos);
 }
 #endif
+
+#if KICAD_RW_WITH_POPPLER
+TEST_CASE("board pdf: scripts copy as plain text") {
+    auto board = kicad::Board::parse(
+        "(kicad_pcb (version 20260206)\n"
+        "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (5 \"F.SilkS\" user))\n"
+        "  (net 0 \"\")\n"
+        "  (gr_text \"V_{CC} I^{2}C H_{2}O ~{RESET} I_{max} 10^{-3}\" (at 20 10) (layer \"F.SilkS\") (effects (font (size 2 2)))))");
+    REQUIRE(board.has_value());
+    kicad::Stylesheet sheet;
+    sheet.pcb.drawing.layers.push_back({{std::string("F.SilkS")}, 0});
+    const auto data = board->pdfData(drawingIn(sheet));
+    REQUIRE(data.has_value());
+    const std::unique_ptr<poppler::document> document{
+        poppler::document::load_from_raw_data(reinterpret_cast<const char*>(data->data()), static_cast<int>(data->size()))};
+    REQUIRE(document != nullptr);
+    const std::unique_ptr<poppler::page> page{document->create_page(0)};
+    const auto utf8 = page->text().to_utf8();
+    const std::string found(utf8.begin(), utf8.end());
+    // Scripts and overbars copy as their plain characters, so that searching
+    // for I2C finds I^{2}C.
+    CHECK(found.find("VCC I2C H2O RESET Imax 10-3") != std::string::npos);
+}
+#endif

@@ -179,38 +179,55 @@ namespace kicad {
         }
 
         /// The fonts searchable text is shown in, invisibly: composite
-        /// (Type 0) fonts of two-byte codes, each of up to 65536, every code
-        /// as wide as advance() says, its code point given by the font's
-        /// ToUnicode map.
-        /// Code points take codes in the order they are first shown.  Their
-        /// glyphs are never drawn, so no font is embedded: a viewer stands in
-        /// a font of its own.  (Type 3 fonts, whose glyphs could have drawn
+        /// (Type 0) fonts of two-byte codes, each of up to 65536.  A code is
+        /// a character at a width, in thousandths of an em, so that the font
+        /// measures as the drawn text does: each character is as wide as its
+        /// glyph, which viewers need to tell words apart.  Codes are given in
+        /// the order they are first shown, their characters by the font's
+        /// ToUnicode map and their widths by its width array.  Their glyphs
+        /// are never drawn, so no font is embedded: a viewer stands in a
+        /// font of its own.  (Type 3 fonts, whose glyphs could have drawn
         /// nothing, are not searched by every viewer: Apple's PDFKit ignores
         /// their text.)
         struct TextFonts {
-            /// How far `c` advances, in thousandths of an em: a quarter em for a
-            /// space, so that a viewer takes it for one space and not for a
-            /// space and a gap; an em for anything else.
-            static unsigned advance(char32_t c) {
-                return c == U' ' || c == U'\u00A0' || (c >= U'\u2000' && c <= U'\u200A') || c == U'\u3000' ? 250 : 1000;
+            using Glyph = std::pair<char32_t, unsigned>;   // character, width
+            std::map<Glyph, std::pair<std::size_t, unsigned>> codes;  // font, code
+            std::vector<std::vector<Glyph>> fonts;                    // each font's glyphs, by code
+
+            /// Each of `text`'s characters' share of its line: `advances`
+            /// where it gives one for each, else even shares but a quarter
+            /// for a space.
+            static std::vector<double> shares(const std::vector<char32_t>& text, const std::vector<double>& advances) {
+                if (advances.size() == text.size()) {
+                    return advances;
+                }
+                const auto weight = [](char32_t c) {
+                    return c == U' ' || c == U'\u00A0' || (c >= U'\u2000' && c <= U'\u200A') || c == U'\u3000' ? 0.25 : 1.0;
+                };
+                double total = 0.0;
+                for (const char32_t c : text) {
+                    total += weight(c);
+                }
+                std::vector<double> out;
+                for (const char32_t c : text) {
+                    out.push_back(weight(c) / total);
+                }
+                return out;
             }
 
-
-            std::map<char32_t, std::pair<std::size_t, unsigned>> codes;  // font, code
-            std::vector<std::vector<char32_t>> fonts;                    // each font's code points, by code
-
-            /// `text` as runs of one font each: the font and its codes as a
-            /// hex string.
-            std::vector<std::pair<std::size_t, std::string>> runs(const std::vector<char32_t>& text) {
+            /// `text`, each character `widths[i]` thousandths of an em wide, as
+            /// runs of one font each: the font and its codes as a hex string.
+            std::vector<std::pair<std::size_t, std::string>> runs(const std::vector<char32_t>& text, const std::vector<unsigned>& widths) {
                 std::vector<std::pair<std::size_t, std::string>> out;
-                for (const char32_t c : text) {
-                    auto found = codes.find(c);
+                for (std::size_t i = 0; i < text.size(); ++i) {
+                    const Glyph glyph{text[i], widths[i]};
+                    auto found = codes.find(glyph);
                     if (found == codes.end()) {
                         if (fonts.empty() || fonts.back().size() == 65536) {
                             fonts.emplace_back();
                         }
-                        fonts.back().push_back(c);
-                        found = codes.emplace(c, std::pair{fonts.size() - 1, static_cast<unsigned>(fonts.back().size() - 1)}).first;
+                        fonts.back().push_back(glyph);
+                        found = codes.emplace(glyph, std::pair{fonts.size() - 1, static_cast<unsigned>(fonts.back().size() - 1)}).first;
                     }
                     const auto [font, code] = found->second;
                     if (out.empty() || out.back().first != font) {
@@ -268,22 +285,26 @@ namespace kicad {
                             path.out += "q " + pdfNumber(m[0, 0]) + ' ' + pdfNumber(m[0, 1]) + ' ' + pdfNumber(m[1, 0]) + ' ' + pdfNumber(m[1, 1]) + ' ' +
                                         pdfNumber(m[2, 0]) + ' ' + pdfNumber(m[2, 1]) + " cm /G" + std::to_string(op.glyph) + " Do Q\n";
                         } else if constexpr (std::is_same_v<O, DrawnPage::Text>) {
-                            // Each code its advance wide (see TextFonts), its box
-                            // from 0.2 below its baseline to 0.8 above: the line's
-                            // codes fill the unit square when squeezed by their
-                            // total advance, y flipped and the baseline 0.8 down.
+                            // Set in an em as tall as the square, each character
+                            // as wide as its share of the square: its box from 0.2
+                            // below its baseline to 0.8 above, y flipped and the
+                            // baseline 0.8 down.
                             const std::vector<char32_t> text = codePoints(op.text);
-                            if (text.empty()) {
+                            const double across = Vector2d(op.matrix[0, 0], op.matrix[0, 1]).magnitude();
+                            const double down = Vector2d(op.matrix[1, 0], op.matrix[1, 1]).magnitude();
+                            if (text.empty() || !(across > 0.0) || !(down > 0.0)) {
                                 return;
                             }
-                            double ems = 0.0;
-                            for (const char32_t c : text) {
-                                ems += TextFonts::advance(c) / 1000.0;
+                            const std::vector<double> shares = TextFonts::shares(text, op.advances);
+                            std::vector<unsigned> widths;
+                            for (const double share : shares) {
+                                widths.push_back(static_cast<unsigned>(std::lround(std::max(share, 0.0) * across / down * 1000.0)));
                             }
-                            const geo::Matrix3x3d m = toPage * op.matrix * geo::translationMatrix(Vector2d(0.0, 0.8)) * geo::scaleMatrix(Vector2d(1.0 / ems, -1.0));
+                            const geo::Matrix3x3d m =
+                                toPage * op.matrix * geo::translationMatrix(Vector2d(0.0, 0.8)) * geo::scaleMatrix(Vector2d(down / across, -1.0));
                             path.out += "q BT 3 Tr " + pdfNumber(m[0, 0]) + ' ' + pdfNumber(m[0, 1]) + ' ' + pdfNumber(m[1, 0]) + ' ' + pdfNumber(m[1, 1]) + ' ' +
                                         pdfNumber(m[2, 0]) + ' ' + pdfNumber(m[2, 1]) + " Tm";
-                            for (const auto& [font, codes] : fonts.runs(text)) {
+                            for (const auto& [font, codes] : fonts.runs(text, widths)) {
                                 path.out += " /T" + std::to_string(font) + " 1 Tf <" + codes + "> Tj";
                             }
                             path.out += " ET Q\n";
@@ -364,7 +385,7 @@ namespace kicad {
                                   "/Descent -200 /CapHeight 700 /StemV 80 >>");
                 const std::size_t descriptor = objects.size();
                 for (std::size_t f = 0; f < fonts.fonts.size(); ++f) {
-                    const std::vector<char32_t>& points = fonts.fonts[f];
+                    const std::vector<TextFonts::Glyph>& points = fonts.fonts[f];
                     std::string map = "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n"
                                       "/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n"
                                       "/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n";
@@ -374,7 +395,7 @@ namespace kicad {
                         for (std::size_t code = first; code < first + count; ++code) {
                             // UTF-16, as a surrogate pair beyond the basic plane.
                             char entry[32];
-                            const char32_t c = points[code];
+                            const char32_t c = points[code].first;
                             if (c < 0x10000) {
                                 std::snprintf(entry, sizeof entry, "<%04zX> <%04X>\n", code, static_cast<unsigned>(c));
                             } else {
@@ -390,14 +411,11 @@ namespace kicad {
                     objects.push_back("<< /Length " + std::to_string(map.size()) + " >>\nstream\n" + map + "endstream");
                     const std::size_t toUnicode = objects.size();
                     std::string widths;
-                    for (std::size_t code = 0; code < points.size(); ++code) {
-                        if (const unsigned advance = TextFonts::advance(points[code]); advance != 1000) {
-                            widths += ' ' + std::to_string(code) + " [" + std::to_string(advance) + ']';
-                        }
+                    for (const auto& [character, width] : points) {
+                        widths += ' ' + std::to_string(width);
                     }
                     objects.push_back("<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Helvetica /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) "
-                                      "/Supplement 0 >> /FontDescriptor " + std::to_string(descriptor) + " 0 R /DW 1000" +
-                                      (widths.empty() ? std::string() : " /W [" + widths.substr(1) + ']') + " >>");
+                                      "/Supplement 0 >> /FontDescriptor " + std::to_string(descriptor) + " 0 R /DW 1000 /W [0 [" + widths.substr(1) + "]] >>");
                     const std::size_t descendant = objects.size();
                     objects.push_back("<< /Type /Font /Subtype /Type0 /BaseFont /Helvetica /Encoding /Identity-H /DescendantFonts [" + std::to_string(descendant) +
                                       " 0 R] /ToUnicode " + std::to_string(toUnicode) + " 0 R >>");

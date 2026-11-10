@@ -1103,7 +1103,7 @@ namespace kicad {
                 }
                 if (const auto lines = layerText.find(name); lines != layerText.end()) {
                     for (const auto& line : lines->second) {
-                        out.emplace_back(DrawnPage::Text{line.text, settings.transform * line.matrix});
+                        out.emplace_back(DrawnPage::Text{line.text, settings.transform * line.matrix, line.advances});
                     }
                 }
             }

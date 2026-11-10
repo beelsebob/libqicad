@@ -104,6 +104,11 @@ namespace kicad::detail {
         struct Text {
             std::string text;
             geo::Matrix3x3d matrix;
+            /// Each character's share of the square's width, in order, so
+            /// that it lies over its glyph and the gaps between words are
+            /// where they are drawn; empty to share it evenly, a space a
+            /// quarter of another character's share.
+            std::vector<double> advances = {};
         };
         using Operation = std::variant<SetColour, Fill, Stroke, Hatch, Glyph, Image, Text>;
 
@@ -194,6 +199,15 @@ namespace kicad::detail {
     /// index, and is left out when there is no `pageFile`.
     [[nodiscard]] std::vector<std::uint8_t> drawingSvg(const Drawing& drawing, std::size_t page,
                                                        const std::function<std::string(std::size_t)>& pageFile = {});
+
+    /// How many characters UTF-8 `text` holds: its bytes that start one.
+    [[nodiscard]] inline std::size_t characterCount(std::string_view text) {
+        std::size_t out = 0;
+        for (const char c : text) {
+            out += (static_cast<unsigned char>(c) & 0xC0U) != 0x80 ? 1 : 0;
+        }
+        return out;
+    }
 
     /// The index of the page `drawing` names `name`: the first, where pages
     /// share it.

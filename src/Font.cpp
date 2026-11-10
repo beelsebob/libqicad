@@ -123,8 +123,27 @@ namespace kicad {
         /// One line of laid-out text, in font units: its advance and, when
         /// outlines were asked for, its glyphs' contours (or loops) with the
         /// line's start on the baseline at the origin and y up.
+        /// How a run of marked-up text is set: as it is, raised or lowered.
+        enum class Script : char;
+
+        /// A run of a line set alike: its text as shown, where it runs
+        /// along the line, and its size and rise, in font units.
+        struct LaidOutRun {
+            std::size_t begin = 0;  ///< Where its text starts in the shown line.
+            std::string text;
+            double from = 0.0;
+            double to = 0.0;
+            double scale = 1.0;
+            double rise = 0.0;
+            Script script;
+        };
+
         struct LaidOutLine {
             double width = 0.0;
+            std::vector<LaidOutRun> runs;
+            /// Where each glyph starts along the line, in font units, by the
+            /// byte of the shown line its cluster starts at.
+            std::vector<std::pair<std::size_t, double>> clusters;
             std::vector<geo::Polygon2d> contours;
             std::vector<geo::BRep2d::Loop> loops;
             /// Where each outline glyph's loops begin among `loops`, in the order they were laid out.
@@ -747,6 +766,14 @@ namespace kicad {
             std::size_t overbars = 0;
         };
 
+        /// The bytes of the UTF-8 character at `at` in `text`: 1 for a byte
+        /// that starts none.
+        std::size_t utf8Length(std::string_view text, std::size_t at) {
+            const auto lead = static_cast<unsigned char>(text[at]);
+            const std::size_t length = lead < 0xC0 ? 1 : lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : 4;
+            return std::min(length, text.size() - at);
+        }
+
         /// `line` as KiCad's text markup shows it: `~{...}` overbarred, `^{...}` superscript and
         /// `_{...}` subscript, nesting, each group ended by the first `}` after it; a subscript within a
         /// superscript or about it is a subscript, the sizes not compounding.  A group never closed, a
@@ -923,6 +950,7 @@ namespace kicad {
                 for (const std::size_t bar : run.overbars) {
                     bars[bar].first = std::min(bars[bar].first, advance / 64.0);
                 }
+                const double runStart = advance / 64.0;
                 if (!shape(buffer.get(), primary.font.get(), line, run.begin, run.end - run.begin)) {
                     return failure(ErrorCode::RenderingFailed, "cannot allocate a text buffer");
                 }
@@ -931,8 +959,9 @@ namespace kicad {
                 const hb_glyph_position_t* positions = hb_buffer_get_glyph_positions(buffer.get(), &count);
 
                 // Adds glyph `glyph` of `from` at the pen, offset by `position`, at the run's size and height.
-                const auto place = [&](const ShapingFace& from, hb_codepoint_t glyph, const hb_glyph_position_t& position) -> Result<void> {
+                const auto place = [&](const ShapingFace& from, hb_codepoint_t glyph, const hb_glyph_position_t& position, std::uint32_t cluster) -> Result<void> {
                     const double scale = from.scale * runScale;
+                    laidOut.clusters.emplace_back(cluster, advance / 64.0);
                     const geo::Vector<2, double> origin{(advance + position.x_offset * scale) / 64.0, position.y_offset * scale / 64.0 + runRise};
                     advance += position.x_advance * scale;
                     std::optional<detail::svg::CentreLines> strokes;
@@ -970,7 +999,7 @@ namespace kicad {
 
                 for (unsigned int i = 0; i < count;) {
                     if (glyphs[i].codepoint != 0) {
-                        if (auto placed = place(primary, glyphs[i].codepoint, positions[i]); !placed) {
+                        if (auto placed = place(primary, glyphs[i].codepoint, positions[i], glyphs[i].cluster); !placed) {
                             return std::unexpected(placed.error());
                         }
                         ++i;
@@ -1016,7 +1045,7 @@ namespace kicad {
                             continue;
                         }
                         for (unsigned int j = 0; j < fallbackCount; ++j) {
-                            if (auto placed = place(*fallback, fallbackGlyphs[j].codepoint, fallbackPositions[j]); !placed) {
+                            if (auto placed = place(*fallback, fallbackGlyphs[j].codepoint, fallbackPositions[j], fallbackGlyphs[j].cluster); !placed) {
                                 return std::unexpected(placed.error());
                             }
                         }
@@ -1025,7 +1054,7 @@ namespace kicad {
                     }
                     if (!placedRun) {
                         for (unsigned int j = i; j < end; ++j) {
-                            if (auto placed = place(primary, 0, positions[j]); !placed) {
+                            if (auto placed = place(primary, 0, positions[j], glyphs[j].cluster); !placed) {
                                 return std::unexpected(placed.error());
                             }
                         }
@@ -1035,6 +1064,8 @@ namespace kicad {
                 for (const std::size_t bar : run.overbars) {
                     bars[bar].second = std::max(bars[bar].second, advance / 64.0);
                 }
+                laidOut.runs.push_back({run.begin, std::string(line.substr(run.begin, run.end - run.begin)), runStart, advance / 64.0, runScale, runRise,
+                                        markup ? run.script : Script::None});
                 }
                 // Each overbar a stroke from a tenth of the size in from its run's start to as far short of
                 // its end, 1.23 times the size above the baseline: of the text's size, whatever its scripts.
@@ -1558,32 +1589,69 @@ namespace kicad {
         if (!laidOut) {
             return std::unexpected(laidOut.error());
         }
-        // The lines as the layout splits them: at `\n`, a `\r` before it dropped.
-        std::vector<std::string> sources;
-        for (std::size_t from = 0;;) {
-            const std::size_t end = text.text.find('\n', from);
-            std::string line = text.text.substr(from, end == std::string::npos ? std::string::npos : end - from);
-            if (!line.empty() && line.back() == '\r') {
-                line.pop_back();
-            }
-            sources.push_back(std::move(line));
-            if (end == std::string::npos) {
-                break;
-            }
-            from = end + 1;
-        }
         const double ascender = laidOut->layout.ascender;
+        if (!(ascender > 0.0)) {
+            return std::vector<detail::TextLine>{};
+        }
         std::vector<detail::TextLine> out;
-        for (std::size_t i = 0; i < laidOut->layout.lines.size() && i < sources.size(); ++i) {
-            std::string shownText = text.markup ? marked(sources[i]).text : sources[i];
-            const double width = laidOut->layout.lines[i].width;
-            if (shownText.empty() || !(width > 0.0) || !(ascender > 0.0)) {
-                continue;
+        for (std::size_t i = 0; i < laidOut->layout.lines.size(); ++i) {
+            // Runs set alike, one piece each over its stretch of the line, its
+            // characters as written: a script copies as plain text, so that
+            // I^{2}C is found by searching for I2C.
+            const auto& runs = laidOut->layout.lines[i].runs;
+            const Matrix3x3d line = placeLine(text, *laidOut, i).matrix;
+            for (std::size_t r = 0; r < runs.size();) {
+                std::size_t end = r + 1;
+                std::string piece = runs[r].text;
+                while (end < runs.size() && runs[end].script == runs[r].script && runs[end].rise == runs[r].rise && runs[end].scale == runs[r].scale) {
+                    piece += runs[end].text;
+                    ++end;
+                }
+                const double from = runs[r].from;
+                const double to = runs[end - 1].to;
+                // Each character's share of the piece's width: from where its
+                // glyph starts to where the next character's does, a character
+                // in another's cluster (a mark, a ligature's second letter)
+                // taking none.  Text set against the way the line runs, or
+                // shaped out of order, is spread evenly instead.
+                std::vector<double> advances;
+                if (to > from) {
+                    const auto& clusters = laidOut->layout.lines[i].clusters;
+                    std::vector<double> starts;
+                    for (std::size_t at = 0; at < piece.size();) {
+                        const std::size_t byte = runs[r].begin + at;
+                        double start = starts.empty() ? from : starts.back();
+                        bool found = false;
+                        for (const auto& [cluster, x] : clusters) {
+                            if (cluster == byte) {
+                                start = found ? std::min(start, x) : x;
+                                found = true;
+                            }
+                        }
+                        starts.push_back(start);
+                        at += utf8Length(piece, at);
+                    }
+                    bool ordered = true;
+                    for (std::size_t k = 0; k < starts.size(); ++k) {
+                        const double next = k + 1 < starts.size() ? starts[k + 1] : to;
+                        ordered = ordered && next >= starts[k];
+                        advances.push_back((next - starts[k]) / (to - from));
+                    }
+                    if (!ordered) {
+                        advances.clear();
+                    }
+                }
+                if (!piece.empty() && to != from) {
+                    // Font units have y up from the baseline: the square's top
+                    // at the ascender, its baseline 0.8 of the way down.  Every
+                    // piece sits on the line's baseline, at its size, so that
+                    // viewers read the line as one: a raised or lowered run is
+                    // only along it.
+                    const Matrix3x3d box = geo::translationMatrix(Vector2d{from, ascender}) * geo::scaleMatrix(Vector2d{to - from, -ascender / 0.8});
+                    out.push_back({std::move(piece), line * box, std::move(advances)});
+                }
+                r = end;
             }
-            // Font units have y up from the baseline: the square's top at the
-            // ascender, the baseline 0.8 of the way down.
-            const Matrix3x3d box = geo::translationMatrix(Vector2d{0.0, ascender}) * geo::scaleMatrix(Vector2d{width, -ascender / 0.8});
-            out.push_back({std::move(shownText), placeLine(text, *laidOut, i).matrix * box});
         }
         return out;
     }
