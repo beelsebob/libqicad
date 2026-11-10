@@ -175,10 +175,10 @@ namespace kicad {
         /// glyphs (those it places) as paths #g0, #g1, ... in <defs>, and its
         /// popups as <title>s of transparent boxes, shown on hover.
         std::vector<std::uint8_t> svgFile(const detail::Drawing& drawing, const DrawnPage& page) {
-            const double scale = drawing.mapping.scale;
-            const SvgMapping mapping{scale, drawing.mapping.origin};
-            const std::string width = drawingNumber(drawing.width);
-            const std::string height = drawingNumber(drawing.height);
+            const double scale = page.mapping.scale;
+            const SvgMapping mapping{scale, page.mapping.origin};
+            const std::string width = drawingNumber(page.width);
+            const std::string height = drawingNumber(page.height);
             std::string file = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" width=\"" +
                                width + "pt\" height=\"" + height + "pt\" viewBox=\"0 0 " + width + ' ' + height +
                                "\" stroke-miterlimit=\"10\">\n<title>" + xmlEscaped(page.title) + "</title>\n";

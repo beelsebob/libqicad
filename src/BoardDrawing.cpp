@@ -994,6 +994,10 @@ namespace kicad {
         }
 
         Drawing drawing;
+        // Every page of a board is the same size, mapped the same way.
+        double pageWidth = 0.0;
+        double pageHeight = 0.0;
+        PageMapping mapping;
         constexpr double pointsPerMillimetre = 72.0 / 25.4;
         // With the worksheet: the board's paper at full size, its worksheet
         // the project's drawing sheet when it names one that can be found
@@ -1020,22 +1024,22 @@ namespace kicad {
                     return std::unexpected(loaded.error());
                 }
             }
-            drawing.width = paper->x() * pointsPerMillimetre;
-            drawing.height = paper->y() * pointsPerMillimetre;
-            drawing.mapping = PageMapping{pointsPerMillimetre, Vector2d(0.0), drawing.height};
+            pageWidth = paper->x() * pointsPerMillimetre;
+            pageHeight = paper->y() * pointsPerMillimetre;
+            mapping = PageMapping{pointsPerMillimetre, Vector2d(0.0), pageHeight};
         } else {
             // A4 landscape, everything drawn fitted inside a margin, the same on every page.
-            drawing.width = 842.0;
-            drawing.height = 595.0;
+            pageWidth = 842.0;
+            pageHeight = 595.0;
             constexpr double margin = 36.0;
             const geo::Box2d box = extent.value_or(geo::Box2d{Vector2d(0.0), Vector2d(1.0)});
             const double spanX = std::max(box.max().x() - box.min().x(), 1e-3);
             const double spanY = std::max(box.max().y() - box.min().y(), 1e-3);
-            const double scale = std::min((drawing.width - 2 * margin) / spanX, (drawing.height - 2 * margin - 18.0) / spanY);
-            drawing.mapping = PageMapping{scale,
-                                          Vector2d(box.min().x() - (drawing.width / scale - spanX) / 2.0,
-                                                   box.min().y() - (drawing.height / scale - spanY) / 2.0 + 9.0 / scale),
-                                          drawing.height};
+            const double scale = std::min((pageWidth - 2 * margin) / spanX, (pageHeight - 2 * margin - 18.0) / spanY);
+            mapping = PageMapping{scale,
+                                 Vector2d(box.min().x() - (pageWidth / scale - spanX) / 2.0,
+                                          box.min().y() - (pageHeight / scale - spanY) / 2.0 + 9.0 / scale),
+                                 pageHeight};
         }
         std::optional<WorksheetPainter> painter;
         if (sheet) {
@@ -1122,6 +1126,9 @@ namespace kicad {
             page.title = group.title;
             page.titleColour = layerStyle(group.title).color;
             page.popups = popups;
+            page.width = pageWidth;
+            page.height = pageHeight;
+            page.mapping = mapping;
             drawing.pages.push_back(std::move(page));
         }
         drawing.glyphs = glyphs.shapes();

@@ -17,11 +17,11 @@ namespace {
     /// points, holding `operations`.
     kicad::detail::Drawing drawingOf(std::vector<DrawnPage::Operation> operations) {
         kicad::detail::Drawing drawing;
-        drawing.width = 100.0;
-        drawing.height = 100.0;
-        drawing.mapping = {2.0, Vector2d(0.0), 100.0};
         drawing.background = kicad::Color4f(255, 255, 255, 1.0f);
         DrawnPage page;
+        page.width = 100.0;
+        page.height = 100.0;
+        page.mapping = {2.0, Vector2d(0.0), 100.0};
         page.operations = std::move(operations);
         drawing.pages.push_back(std::move(page));
         return drawing;
@@ -148,4 +148,38 @@ TEST_CASE("drawing: hatching is plain whatever the stroke before it") {
     CHECK(pdf.find(" d\n", pdf.find("Q\n", hatchAt)) == std::string::npos);
     const std::string ps = text(kicad::detail::drawingPostScript(drawing));
     CHECK(ps.find("gsave\n0 setlinecap\n0 setlinejoin\n10.0000 setmiterlimit\n[] 0.0000 setdash\n") != std::string::npos);
+}
+
+TEST_CASE("drawing: each page has its own size") {
+    // 100 by 100, then two of 200 by 50 at half the scale.
+    auto drawing = drawingOf({DrawnPage::Stroke{vee(), 1.0}});
+    for (int i = 0; i < 2; ++i) {
+        DrawnPage page;
+        page.width = 200.0;
+        page.height = 50.0;
+        page.mapping = {1.0, Vector2d(0.0), 50.0};
+        page.operations = {DrawnPage::Stroke{vee(), 1.0}};
+        drawing.pages.push_back(std::move(page));
+    }
+    const std::string pdf = text(kicad::detail::drawingPdf(drawing));
+    CHECK(pdf.find("/MediaBox [0 0 100.0000 100.0000]") != std::string::npos);
+    CHECK(pdf.find("/MediaBox [0 0 200.0000 50.0000]") != std::string::npos);
+    // Each page is mapped by its own mapping: y flipped within its height.
+    CHECK(pdf.find("0.0000 100.0000 m\n20.0000 80.0000 l\n") != std::string::npos);
+    CHECK(pdf.find("0.0000 50.0000 m\n10.0000 40.0000 l\n") != std::string::npos);
+
+    const std::string ps = text(kicad::detail::drawingPostScript(drawing));
+    CHECK(ps.find("%%BoundingBox: 0 0 200 100\n") != std::string::npos);
+    CHECK(ps.find("%%BeginSetup\n<< /PageSize [100.0000 100.0000] >> setpagedevice\n%%EndSetup\n") != std::string::npos);
+    // The second page sets its size ahead of its save; the third, the same size, doesn't.
+    CHECK(ps.find("%%Page: 2 2\n%%PageBoundingBox: 0 0 200 50\n%%BeginPageSetup\n<< /PageSize [200.0000 50.0000] >> setpagedevice\n%%EndPageSetup\nsave\n") !=
+          std::string::npos);
+    CHECK(ps.find("%%Page: 3 3\nsave\n") != std::string::npos);
+    CHECK(ps.find("%%Page: 1 1\nsave\n") != std::string::npos);
+
+    const std::string first = text(kicad::detail::drawingSvg(drawing, 0));
+    const std::string second = text(kicad::detail::drawingSvg(drawing, 1));
+    CHECK(first.find("width=\"100.0000pt\" height=\"100.0000pt\" viewBox=\"0 0 100.0000 100.0000\"") != std::string::npos);
+    CHECK(second.find("width=\"200.0000pt\" height=\"50.0000pt\" viewBox=\"0 0 200.0000 50.0000\"") != std::string::npos);
+    CHECK(second.find("d=\"M 0.0000 0.0000 L 10.0000 10.0000 L 20.0000 0.0000\"") != std::string::npos);
 }

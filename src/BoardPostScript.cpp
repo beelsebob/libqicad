@@ -164,27 +164,44 @@ namespace kicad {
         /// `drawing` as PostScript, its glyphs as procedures G0, G1, ...
         /// that fill them in the current colour, y up.
         std::vector<std::uint8_t> postScriptFile(const detail::Drawing& drawing) {
-            const PageMapping& mapping = drawing.mapping;
-            const double scale = mapping.scale;
-            const std::string width = drawingNumber(drawing.width);
-            const std::string height = drawingNumber(drawing.height);
+            // The document's bounding box holds every page; each page whose
+            // size differs from the one before sets its own.
+            double widest = 0.0;
+            double tallest = 0.0;
+            for (const DrawnPage& page : drawing.pages) {
+                widest = std::max(widest, page.width);
+                tallest = std::max(tallest, page.height);
+            }
+            const auto pageSize = [](const DrawnPage& page) {
+                return "<< /PageSize [" + drawingNumber(page.width) + ' ' + drawingNumber(page.height) + "] >> setpagedevice\n";
+            };
             std::string file = "%!PS-Adobe-3.0\n%%Creator: kicad_rw\n%%LanguageLevel: 2\n%%BoundingBox: 0 0 " +
-                               std::to_string(static_cast<long>(std::ceil(drawing.width))) + ' ' + std::to_string(static_cast<long>(std::ceil(drawing.height))) +
-                               "\n%%HiResBoundingBox: 0 0 " + width + ' ' + height + "\n%%Pages: " + std::to_string(drawing.pages.size()) +
+                               std::to_string(static_cast<long>(std::ceil(widest))) + ' ' + std::to_string(static_cast<long>(std::ceil(tallest))) +
+                               "\n%%HiResBoundingBox: 0 0 " + drawingNumber(widest) + ' ' + drawingNumber(tallest) + "\n%%Pages: " + std::to_string(drawing.pages.size()) +
                                "\n%%DocumentNeededResources: font Helvetica\n%%EndComments\n%%BeginProlog\n";
             for (std::size_t i = 0; i < drawing.glyphs.size(); ++i) {
                 PostScriptPath path{PageMapping{1.0, Vector2d(0.0), 0.0}, {}};
                 path.add(drawing.glyphs[i]);
                 file += "/G" + std::to_string(i) + " {\n" + path.out + "fill\n} bind def\n";
             }
-            file += "%%EndProlog\n%%BeginSetup\n<< /PageSize [" + width + ' ' + height + "] >> setpagedevice\n%%EndSetup\n";
+            file += "%%EndProlog\n%%BeginSetup\n" + (drawing.pages.empty() ? std::string() : pageSize(drawing.pages.front())) + "%%EndSetup\n";
 
-            // The mapping as a matrix, for placing glyphs.
-            const geo::Matrix3x3d toPage = geo::translationMatrix(Vector2d(0.0, mapping.pageHeight)) * geo::scaleMatrix(Vector2d(scale, -scale)) *
-                                           geo::translationMatrix(Vector2d(-mapping.origin.x(), -mapping.origin.y()));
             for (std::size_t p = 0; p < drawing.pages.size(); ++p) {
                 const DrawnPage& page = drawing.pages[p];
-                file += "%%Page: " + std::to_string(p + 1) + ' ' + std::to_string(p + 1) + "\nsave\n";
+                const PageMapping& mapping = page.mapping;
+                const double scale = mapping.scale;
+                const std::string width = drawingNumber(page.width);
+                const std::string height = drawingNumber(page.height);
+                // The mapping as a matrix, for placing glyphs.
+                const geo::Matrix3x3d toPage = geo::translationMatrix(Vector2d(0.0, mapping.pageHeight)) * geo::scaleMatrix(Vector2d(scale, -scale)) *
+                                               geo::translationMatrix(Vector2d(-mapping.origin.x(), -mapping.origin.y()));
+                file += "%%Page: " + std::to_string(p + 1) + ' ' + std::to_string(p + 1) + '\n';
+                // Outside the page's save, so that its restore keeps the size.
+                if (p > 0 && (page.width != drawing.pages[p - 1].width || page.height != drawing.pages[p - 1].height)) {
+                    file += "%%PageBoundingBox: 0 0 " + std::to_string(static_cast<long>(std::ceil(page.width))) + ' ' +
+                            std::to_string(static_cast<long>(std::ceil(page.height))) + "\n%%BeginPageSetup\n" + pageSize(page) + "%%EndPageSetup\n";
+                }
+                file += "save\n";
                 PostScriptPath path{mapping, {}};
                 // Each page starts in the default stroke style, which its restore brings back.
                 StrokeStyle style;
@@ -251,7 +268,7 @@ namespace kicad {
                         operation);
                 }
                 file += path.out;
-                file += select(page.titleColour) + "/Helvetica findfont 12 scalefont setfont 18 " + drawingNumber(drawing.height - 24) + " moveto (" +
+                file += select(page.titleColour) + "/Helvetica findfont 12 scalefont setfont 18 " + drawingNumber(page.height - 24) + " moveto (" +
                         postScriptString(page.title) + ") show\nrestore\nshowpage\n";
             }
             file += "%%Trailer\n%%EOF\n";

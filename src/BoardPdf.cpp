@@ -157,7 +157,7 @@ namespace kicad {
 
         /// The content stream of `page` of `drawing`, without its title.
         std::string pageContent(const detail::Drawing& drawing, const DrawnPage& page, Paint& paint) {
-            const PageMapping& mapping = drawing.mapping;
+            const PageMapping& mapping = page.mapping;
             const double scale = mapping.scale;
             // The mapping as a matrix, for placing glyphs.
             const geo::Matrix3x3d toPage = geo::translationMatrix(Vector2d(0.0, mapping.pageHeight)) * geo::scaleMatrix(Vector2d(scale, -scale)) *
@@ -165,7 +165,7 @@ namespace kicad {
             PagePath path{mapping, {}};
             // Each page starts in the default stroke style.
             StrokeStyle style;
-            path.out += paint.select(drawing.background) + "0 0 " + pdfNumber(drawing.width) + ' ' + pdfNumber(drawing.height) + " re f\n";
+            path.out += paint.select(drawing.background) + "0 0 " + pdfNumber(page.width) + ' ' + pdfNumber(page.height) + " re f\n";
             for (const auto& operation : page.operations) {
                 std::visit(
                     [&](const auto& op) {
@@ -215,8 +215,6 @@ namespace kicad {
         /// ... and its glyphs as forms /G0, /G1, ..., filled in the colour
         /// they are drawn in, y up.
         std::vector<std::uint8_t> pdfFile(const detail::Drawing& drawing) {
-            const double width = drawing.width;
-            const double height = drawing.height;
             std::map<float, std::size_t> opacities{{1.0f, 0}};
             Paint paint{opacities};
             std::vector<std::string> contents;
@@ -272,19 +270,19 @@ namespace kicad {
             std::string kids;
             for (std::size_t p = 0; p < drawing.pages.size(); ++p) {
                 const auto& page = drawing.pages[p];
-                const std::string content = contents[p] + "BT /F1 12 Tf 18 " + pdfNumber(height - 24) + " Td (" + pdfString(page.title) + ") Tj ET\n";
+                const std::string content = contents[p] + "BT /F1 12 Tf 18 " + pdfNumber(page.height - 24) + " Td (" + pdfString(page.title) + ") Tj ET\n";
                 objects.push_back("<< /Length " + std::to_string(content.size()) + " >>\nstream\n" + content + "endstream");
                 const std::size_t contentObject = objects.size();
                 std::string annotations;
                 for (const auto& popup : page.popups) {
-                    const Vector2d a = drawing.mapping(popup.box.min());
-                    const Vector2d b = drawing.mapping(popup.box.max());
+                    const Vector2d a = page.mapping(popup.box.min());
+                    const Vector2d b = page.mapping(popup.box.max());
                     objects.push_back("<< /Type /Annot /Subtype /Square /Rect [" + pdfNumber(std::min(a.x(), b.x())) + ' ' + pdfNumber(std::min(a.y(), b.y())) +
                                       ' ' + pdfNumber(std::max(a.x(), b.x())) + ' ' + pdfNumber(std::max(a.y(), b.y())) + "] /Border [0 0 0] /F 4 /Contents (" +
                                       pdfString(popup.text) + ") >>");
                     annotations += std::to_string(objects.size()) + " 0 R ";
                 }
-                objects.push_back("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + pdfNumber(width) + ' ' + pdfNumber(height) + "] /Resources " + resources +
+                objects.push_back("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + pdfNumber(page.width) + ' ' + pdfNumber(page.height) + "] /Resources " + resources +
                                   " /Contents " + std::to_string(contentObject) + " 0 R" + (annotations.empty() ? "" : " /Annots [" + annotations + "]") + " >>");
                 kids += std::to_string(objects.size()) + " 0 R ";
             }

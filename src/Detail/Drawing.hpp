@@ -95,14 +95,19 @@ namespace kicad::detail {
             std::string text;
         };
 
+        /// The page's size in points.
+        double width = 0.0;
+        double height = 0.0;
+        /// How drawing coordinates map onto this page.
+        PageMapping mapping;
         std::string title;
         Color4f titleColour;
         std::vector<Operation> operations;
         std::vector<Popup> popups;
     };
 
-    /// A drawing's pages, all `width` by `height` points, each filled with
-    /// `background` before its operations, mapped onto the page by `mapping`.
+    /// A drawing's pages, each its own size, filled with `background` before
+    /// its operations.
     struct Drawing {
         std::vector<DrawnPage> pages;
         /// The shapes DrawnPage::Glyph places, y down, drawn once each.
@@ -110,9 +115,6 @@ namespace kicad::detail {
         /// The images DrawnPage::Image places.
         std::vector<DrawnImage> images;
         Color4f background;
-        double width = 0.0;
-        double height = 0.0;
-        PageMapping mapping;
     };
 
     /// `drawing` as a PDF file, a page for each of its pages.
