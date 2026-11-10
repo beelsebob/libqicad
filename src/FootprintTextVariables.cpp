@@ -79,9 +79,7 @@ namespace kicad {
         if (!environment.board || text.find('{') == std::string::npos) {
             return text;
         }
-        Environment scope = environment;
-        scope.textVariables.insert(scope.textVariables.begin(), local);
-        return environment.board->expandTextVariables(text, scope);
+        return environment.withTextScope(local).shownText(text);
     }
 
     std::optional<Environment> detail::footprintScope(const board::FootprintInstanceItem& footprint, const Environment& environment) {
@@ -92,13 +90,13 @@ namespace kicad {
     }
 
     Environment detail::inFootprintScope(const Environment& environment, std::shared_ptr<const FootprintValues> values, const StringMap& local) {
-        Environment out = environment;
-        out.textVariables.insert(out.textVariables.begin(), values->variables);
-        out.textVariables.insert(out.textVariables.begin(), local);
-        out.textResolvers.insert(out.textResolvers.begin(), [values = std::move(values)](const std::string& name) {
-            return name.starts_with("PROPERTY.") ? footprintValue(*values, name) : std::nullopt;
-        });
-        return out;
+        StringMap variables = values->variables;
+        return environment
+            .withTextScope(std::move(variables),
+                           [values = std::move(values)](const std::string& name) {
+                               return name.starts_with("PROPERTY.") ? footprintValue(*values, name) : std::nullopt;
+                           })
+            .withTextScope(local);
     }
 
     detail::FootprintValues detail::footprintValues(const board::FootprintInstanceItem& footprint, const Board& board, const Environment& environment) {

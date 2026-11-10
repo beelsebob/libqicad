@@ -211,12 +211,9 @@ namespace kicad {
             if (!layer.board || text.find('{') == std::string::npos) {
                 return text;
             }
-            if (!layer.values) {
-                Environment environment = layer.environment;
-                environment.textVariables.insert(environment.textVariables.begin(), local);
-                return layer.board->expandTextVariables(text, environment);
-            }
-            return layer.board->expandTextVariables(text, detail::inFootprintScope(layer.environment, layer.values->get(), local));
+            Environment environment = layer.values ? detail::inFootprintScope(layer.environment, layer.values->get(), local) : layer.environment.withTextScope(local);
+            environment.board = layer.board;
+            return environment.shownText(text);
         }
 
         /// `text` as shownText() shows it, `LAYER` the layer's name: the

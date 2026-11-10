@@ -111,6 +111,16 @@ namespace kicad {
         /// `environmentVariables`.
         bool useProcessEnvironment = true;
 
+        /// This environment with `variables`, then `resolver` when given,
+        /// searched before its other text-variable sources: the scope of an
+        /// item, a footprint, a symbol or a sheet.
+        [[nodiscard]] Environment withTextScope(StringMap variables, TextResolver resolver = {}) const;
+
+        /// `text` as the shown document shows it: its text variables
+        /// expanded as `board->expandTextVariables` expands them with this
+        /// environment, or as stored when no document is shown.
+        [[nodiscard]] std::string shownText(std::string_view text) const;
+
         /// The file `path` names: its text variables expanded (as by
         /// `project->expandTextVariables`, when there is a project), then its
         /// environment variables, with `KIPRJMOD` the directory of

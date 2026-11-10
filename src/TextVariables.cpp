@@ -92,34 +92,12 @@ namespace kicad {
             return {};
         }
 
-        /// The value of `name` among those the board itself supplies (see the
-        /// PCB format's board-context text variables), less the title
-        /// block's; each is worked out only when asked for.
-        std::optional<std::string> boardBuiltIn(const Board& board, const Environment& environment, const std::string& name) {
-            if (name == "FILENAME" || name == "FILEPATH") {
-                if (!environment.boardPath) {
-                    return std::nullopt;
-                }
-                return name == "FILENAME" ? environment.boardPath->filename().string() : environment.boardPath->string();
-            }
+        /// The value of `name` among the built-in names any document
+        /// supplies: `PROJECTNAME`, the current date and time, and the
+        /// version-control hashes; each is worked out only when asked for.
+        std::optional<std::string> commonBuiltIn(const Environment& environment, const std::string& name) {
             if (name == "PROJECTNAME") {
                 return environment.projectPath ? std::optional(environment.projectPath->stem().string()) : std::nullopt;
-            }
-            if (name == "VARIANT") {
-                return environment.variant.value_or("");
-            }
-            if (name == "VARIANT_DESC") {
-                if (auto* inputs = detail::RecordingTextInputs::current()) {
-                    inputs->variants = true;
-                }
-                return environment.variant ? variantDescription(board, *environment.variant) : std::string{};
-            }
-            if (name == "DRILL_OPERATIONS" || name == "DRILL_SITES" || name == "DRILL_GROUPS") {
-                if (auto* inputs = detail::RecordingTextInputs::current()) {
-                    inputs->drills = true;
-                }
-                const detail::DrillTotals totals = detail::drillTotals(board.content());
-                return std::to_string(name == "DRILL_OPERATIONS" ? totals.operations : name == "DRILL_SITES" ? totals.sites : totals.groups);
             }
             if (name == "CURRENT_DATE" || name == "CURRENT_TIME_HH_MM_SS" || name == "CURRENT_TIME_LOCALE") {
                 if (auto* inputs = detail::RecordingTextInputs::current()) {
@@ -149,6 +127,35 @@ namespace kicad {
                 return name == "VCSHASH" ? *hash : hash->substr(0, 8);
             }
             return std::nullopt;
+        }
+
+        /// The value of `name` among those the board itself supplies (see the
+        /// PCB format's board-context text variables), less the title
+        /// block's; each is worked out only when asked for.
+        std::optional<std::string> boardBuiltIn(const Board& board, const Environment& environment, const std::string& name) {
+            if (name == "FILENAME" || name == "FILEPATH") {
+                if (!environment.boardPath) {
+                    return std::nullopt;
+                }
+                return name == "FILENAME" ? environment.boardPath->filename().string() : environment.boardPath->string();
+            }
+            if (name == "VARIANT") {
+                return environment.variant.value_or("");
+            }
+            if (name == "VARIANT_DESC") {
+                if (auto* inputs = detail::RecordingTextInputs::current()) {
+                    inputs->variants = true;
+                }
+                return environment.variant ? variantDescription(board, *environment.variant) : std::string{};
+            }
+            if (name == "DRILL_OPERATIONS" || name == "DRILL_SITES" || name == "DRILL_GROUPS") {
+                if (auto* inputs = detail::RecordingTextInputs::current()) {
+                    inputs->drills = true;
+                }
+                const detail::DrillTotals totals = detail::drillTotals(board.content());
+                return std::to_string(name == "DRILL_OPERATIONS" ? totals.operations : name == "DRILL_SITES" ? totals.sites : totals.groups);
+            }
+            return commonBuiltIn(environment, name);
         }
 
         // A run of text-pass output; literal runs came from `\${...}` or
@@ -383,6 +390,42 @@ namespace kicad {
             return out;
         }
 
+        /// The context `@{...}` is calculated in for a document shown in
+        /// `environment`: the repository is opened only if a version-control
+        /// function asks.  Without a project or document path, the working
+        /// directory is the context.
+        class DocumentCalculator {
+        public:
+            explicit DocumentCalculator(const Environment& environment) : _directory(directoryOf(environment)) {}
+            DocumentCalculator(const DocumentCalculator&) = delete;
+            DocumentCalculator& operator=(const DocumentCalculator&) = delete;
+
+        private:
+            static std::optional<std::filesystem::path> directoryOf(const Environment& environment) {
+                if (auto directory = repositoryDirectory(environment)) {
+                    return directory;
+                }
+                std::error_code noDirectory;
+                std::filesystem::path working = std::filesystem::current_path(noDirectory);
+                return noDirectory ? std::nullopt : std::optional(std::move(working));
+            }
+
+            std::optional<std::filesystem::path> _directory;
+            mutable std::optional<std::unique_ptr<detail::Repository>> _repository;
+
+        public:
+            // After the members it reads, so built after them.
+            const detail::CalculatorContext context{
+                [this]() -> const detail::Repository* {
+                    if (!_repository) {
+                        _repository = _directory ? detail::Repository::open(*_directory) : nullptr;
+                    }
+                    return _repository->get();
+                },
+                _directory.value_or(std::filesystem::path{}),
+            };
+        };
+
     }  // namespace
 
     std::string Project::expandTextVariables(std::string_view text, const Environment& environment) const {
@@ -498,24 +541,8 @@ namespace kicad {
             sources.push_back(&*environment.project->textVariables());
         }
         sources.push_back(&propertyLookup);
-        // The repository is opened only if a version-control function asks.
-        // Without a project or board path, the working directory is the
-        // context.
-        std::error_code noDirectory;
-        const std::filesystem::path working = std::filesystem::current_path(noDirectory);
-        const std::optional<std::filesystem::path> directory =
-            repositoryDirectory(environment) ? repositoryDirectory(environment) : noDirectory ? std::nullopt : std::optional(working);
-        std::optional<std::unique_ptr<detail::Repository>> repository;
-        const detail::CalculatorContext calculator{
-            [&]() -> const detail::Repository* {
-                if (!repository) {
-                    repository = directory ? detail::Repository::open(*directory) : nullptr;
-                }
-                return repository->get();
-            },
-            directory.value_or(std::filesystem::path{}),
-        };
-        return expand(text, environment, sources, &calculator);
+        const DocumentCalculator calculator(environment);
+        return expand(text, environment, sources, &calculator.context);
     }
 
     std::string Schematic::expandTextVariables(std::string_view text, const Environment& environment) const {
@@ -525,6 +552,22 @@ namespace kicad {
             sources.push_back(&*environment.project->textVariables());
         }
         return expand(text, environment, sources);
+    }
+
+    Environment Environment::withTextScope(StringMap variables, TextResolver resolver) const {
+        Environment out = *this;
+        out.textVariables.insert(out.textVariables.begin(), std::move(variables));
+        if (resolver) {
+            out.textResolvers.insert(out.textResolvers.begin(), std::move(resolver));
+        }
+        return out;
+    }
+
+    std::string Environment::shownText(std::string_view text) const {
+        if (!board || text.find('{') == std::string_view::npos) {
+            return std::string(text);
+        }
+        return board->expandTextVariables(text, *this);
     }
 
 }  // namespace kicad
