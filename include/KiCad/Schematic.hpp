@@ -215,6 +215,13 @@ namespace kicad {
         /// Ids must be unique.
         [[nodiscard]] const std::vector<schematic::LibraryEntry>& librarySymbols() const noexcept { return content().librarySymbols; }
 
+        /// The definition in librarySymbols() whose id is `id`, or null.
+        [[nodiscard]] const Symbol* librarySymbol(std::string_view id) const;
+
+        /// The definition `symbol` uses: the one librarySymbols() holds under its
+        /// `lib_name`, else under its `lib_id`; null when there is none.
+        [[nodiscard]] const Symbol* librarySymbol(const schematic::SymbolInstanceItem& symbol) const;
+
         [[nodiscard]] const std::vector<schematic::Item>& items() const noexcept { return content().items; }
 
         /// The nets the labels of this file name (local, global and hierarchical

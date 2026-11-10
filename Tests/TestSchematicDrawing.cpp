@@ -2,12 +2,17 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "Detail/SchematicDrawing.hpp"
 #include "KiCad/Environment.hpp"
+#include "KiCad/Schematic.hpp"
 #include "KiCad/Schematic/ImageItem.hpp"
+#include "KiCad/Schematic/ShapeItem.hpp"
+#include "KiCad/Symbol.hpp"
 #include "TestFramework.hpp"
 
 namespace {
@@ -26,7 +31,140 @@ namespace {
         return kicad::geo::transformPoint(image.matrix, corner);
     }
 
+    /// A schematic of format `version` caching a two-unit part `L:Gate` (with
+    /// common artwork, a De Morgan body for unit 1, and an alternate on pin 1)
+    /// and `L:Nand`, which extends it by its local name, placing `placed`.
+    kicad::Schematic gates(const std::string& placed, const std::string& version = "20261015") {
+        const std::string pin = "(effects (font (size 1.27 1.27)))";
+        const std::string text = "(kicad_sch (version " + version + ") (generator test) (uuid \"a0000000-0000-4000-8000-000000000001\") (paper \"A4\")"
+            "(lib_symbols"
+            " (symbol \"L:Gate\" (pin_names (offset 0.5)) (exclude_from_sim no) (in_bom yes) (on_board yes) (in_pos_files yes)"
+            "  (symbol \"L:Gate_0_0\" (circle (center 0 0) (radius 1) (stroke (width 0) (type default)) (fill (type none))))"
+            "  (symbol \"L:Gate_1_1\" (rectangle (start 0 0) (end 1 1) (stroke (width 0) (type default)) (fill (type none)))"
+            "   (pin input line (at 0 0 0) (length 2) (name \"~\" " + pin + ") (number \"1\" " + pin + ") (alternate \"CLK\" input clock)))"
+            "  (symbol \"L:Gate_1_2\" (polyline (pts (xy 0 0) (xy 1 0)) (stroke (width 0) (type default)) (fill (type none))))"
+            "  (symbol \"L:Gate_2_1\" (pin output line (at 0 0 0) (length 2) (name \"Y\" " + pin + ") (number \"2\" " + pin + "))))"
+            " (symbol \"L:Nand\" (extends \"Gate\") (exclude_from_sim no) (in_bom yes) (on_board yes) (in_pos_files yes)))"
+            + placed + ")";
+        auto parsed = kicad::Schematic::parse(text);
+        REQUIRE(parsed.has_value());
+        return std::move(*parsed);
+    }
+
+    std::string placedGate(const std::string& id, const std::string& more) {
+        return "(symbol (lib_id \"" + id + "\") (at 10 20 90) " + more +
+               " (exclude_from_sim no) (in_bom yes) (on_board yes) (in_pos_files yes) (dnp no) (uuid \"a0000000-0000-4000-8000-000000000002\"))";
+    }
+
+    const kicad::schematic::SymbolInstanceItem& firstSymbol(const kicad::Schematic& schematic) {
+        for (const auto& item : schematic.items()) {
+            if (const auto* symbol = kicad::getIf<kicad::schematic::SymbolInstanceItem>(&item)) {
+                return *symbol;
+            }
+        }
+        throw std::logic_error("no placed symbol");
+    }
+
 }  // namespace
+
+TEST_CASE("schematic drawing: a placed symbol draws its unit's and style's bodies") {
+    const auto schematic = gates(placedGate("L:Gate", "(unit 1) (body_style 1) (pin \"1\" (uuid \"a0000000-0000-4000-8000-000000000003\") (alternate \"CLK\"))"));
+    const auto resolved = kicad::detail::resolveSymbol(schematic, firstSymbol(schematic), "/a0000000-0000-4000-8000-000000000001");
+    REQUIRE(resolved.has_value());
+    CHECK(resolved->unit == 1);
+    CHECK(resolved->bodyStyle == 1);
+    // The common circle and unit 1's rectangle; not the De Morgan polyline.
+    REQUIRE(resolved->items.size() == 2);
+    CHECK(kicad::getIf<kicad::schematic::ShapeItemPtr>(resolved->items[0]) != nullptr);
+    REQUIRE(resolved->pins.size() == 1);
+    const auto& pin = resolved->pins[0];
+    REQUIRE(pin.placed != nullptr);
+    REQUIRE(pin.alternate != nullptr);
+    CHECK(pin.name == "CLK");
+    CHECK(pin.number == "1");
+    CHECK(pin.style == kicad::schematic::PinGraphicStyle::Clock);
+    REQUIRE(resolved->pinNames != nullptr);
+    CHECK(resolved->pinNames->offset == 0.5);
+}
+
+TEST_CASE("schematic drawing: a symbol's unit and style are selected per sheet use") {
+    const std::string instances = "(instances (project \"p\" (path \"/a0000000-0000-4000-8000-000000000001/b\" (reference \"U1\") (unit 2))))";
+    const auto schematic = gates(placedGate("L:Gate", "(unit 1) (body_style 2) " + instances));
+    const auto& symbol = firstSymbol(schematic);
+    const auto here = kicad::detail::resolveSymbol(schematic, symbol, "/a0000000-0000-4000-8000-000000000001");
+    REQUIRE(here.has_value());
+    CHECK(here->unit == 1);
+    REQUIRE(here->items.size() == 2);  // common circle, De Morgan polyline
+    CHECK(here->pins.empty());
+    const auto there = kicad::detail::resolveSymbol(schematic, symbol, "/a0000000-0000-4000-8000-000000000001/b");
+    REQUIRE(there.has_value());
+    CHECK(there->unit == 2);
+    CHECK(there->items.size() == 1);  // unit 2 has no De Morgan body
+    CHECK(there->pins.empty());
+}
+
+TEST_CASE("schematic drawing: a placed symbol's body style 0 is the normal style") {
+    const auto schematic = gates(placedGate("L:Gate", "(unit 1) (body_style 0)"));
+    const auto resolved = kicad::detail::resolveSymbol(schematic, firstSymbol(schematic), "/");
+    REQUIRE(resolved.has_value());
+    CHECK(resolved->bodyStyle == 1);
+    CHECK(resolved->items.size() == 2);
+}
+
+TEST_CASE("schematic drawing: a derived symbol draws its parent's bodies") {
+    const auto schematic = gates(placedGate("L:Nand", "(unit 1) (body_style 1)"));
+    const auto resolved = kicad::detail::resolveSymbol(schematic, firstSymbol(schematic), "/");
+    REQUIRE(resolved.has_value());
+    CHECK(resolved->definition->libraryId() == "L:Nand");
+    CHECK(resolved->artwork->libraryId() == "L:Gate");
+    CHECK(resolved->items.size() == 2);
+    CHECK(resolved->pins.size() == 1);
+    CHECK(resolved->pinNames != nullptr);
+}
+
+TEST_CASE("schematic drawing: unresolved symbols, alternates and old tildes") {
+    const auto missing = gates(placedGate("L:Other", "(unit 1) (body_style 1)"));
+    const auto failed = kicad::detail::resolveSymbol(missing, firstSymbol(missing), "/");
+    REQUIRE(!failed.has_value());
+    CHECK(failed.error().code == kicad::ErrorCode::InvalidValue);
+
+    const auto old = gates(placedGate("L:Gate", "(unit 1) (convert 1) (pin \"1\" (uuid \"a0000000-0000-4000-8000-000000000003\") (alternate \"NONE\"))"), "20231120");
+    const auto resolved = kicad::detail::resolveSymbol(old, firstSymbol(old), "/");
+    REQUIRE(resolved.has_value());
+    REQUIRE(resolved->pins.size() == 1);
+    CHECK(resolved->pins[0].alternate == nullptr);
+    CHECK(resolved->pins[0].name.empty());
+    CHECK(resolved->pins[0].style == kicad::schematic::PinGraphicStyle::Line);
+
+    const auto current = gates(placedGate("L:Gate", "(unit 1) (body_style 1)"));
+    const auto literal = kicad::detail::resolveSymbol(current, firstSymbol(current), "/");
+    REQUIRE(literal.has_value());
+    CHECK(literal->pins[0].name == "~");
+}
+
+TEST_CASE("schematic drawing: library coordinates are mirrored, turned and moved") {
+    // (at 10 20 90): a positive 90 degrees takes schematic (x, y) to (y, -x).
+    const auto plain = gates(placedGate("L:Gate", "(unit 1) (body_style 1)"));
+    const auto a = kicad::detail::resolveSymbol(plain, firstSymbol(plain), "/");
+    REQUIRE(a.has_value());
+    // Library (1, 0) is schematic (1, 0), turned to (0, -1).
+    CHECK(near(kicad::geo::transformPoint(a->matrix, Vector2d(1.0, 0.0)), Vector2d(10.0, 19.0)));
+    // Library (0, 1) is schematic (0, -1), turned to (-1, 0).
+    CHECK(near(kicad::geo::transformPoint(a->matrix, Vector2d(0.0, 1.0)), Vector2d(9.0, 20.0)));
+
+    const auto mirrored = gates(placedGate("L:Gate", "(unit 1) (body_style 1) (mirror x)"));
+    const auto b = kicad::detail::resolveSymbol(mirrored, firstSymbol(mirrored), "/");
+    REQUIRE(b.has_value());
+    // Mirror x negates library y: (0, 1) becomes schematic (0, 1), turned to (1, 0).
+    CHECK(near(kicad::geo::transformPoint(b->matrix, Vector2d(0.0, 1.0)), Vector2d(11.0, 20.0)));
+    CHECK(near(kicad::geo::transformPoint(b->matrix, Vector2d(1.0, 0.0)), Vector2d(10.0, 19.0)));
+
+    const auto both = gates(placedGate("L:Gate", "(unit 1) (body_style 1) (mirror y)"));
+    const auto c = kicad::detail::resolveSymbol(both, firstSymbol(both), "/");
+    REQUIRE(c.has_value());
+    // Mirror y negates library x: (1, 0) becomes (-1, 0), turned to (0, 1).
+    CHECK(near(kicad::geo::transformPoint(c->matrix, Vector2d(1.0, 0.0)), Vector2d(10.0, 21.0)));
+}
 
 TEST_CASE("schematic drawing: images fill their bounding box") {
     kicad::schematic::ImageItem image(kicad::geo::RigidTransform{{10.0, 10.0}});

@@ -2,6 +2,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -17,19 +18,6 @@
 namespace kicad {
 
     namespace {
-
-        /// The definition a placed symbol uses, from the schematic's cache (by
-        /// `lib_name`, else `lib_id`), or nullptr.
-        const Symbol* definitionOf(const Schematic& schematic, const schematic::SymbolInstanceItem& symbol) {
-            const std::string& id = symbol.libraryName ? *symbol.libraryName : symbol.libraryId;
-            for (const auto& entry : schematic.librarySymbols()) {
-                const auto* definition = kicad::getIf<Symbol>(&entry);
-                if (definition != nullptr && definition->libraryId() == id) {
-                    return definition;
-                }
-            }
-            return nullptr;
-        }
 
         /// Collects nets, each once, in order of first use.
         class NetCollector {
@@ -50,6 +38,20 @@ namespace kicad {
         };
 
     }  // namespace
+
+    const Symbol* Schematic::librarySymbol(std::string_view id) const {
+        for (const auto& entry : librarySymbols()) {
+            const auto* definition = kicad::getIf<Symbol>(&entry);
+            if (definition != nullptr && definition->libraryId() == id) {
+                return definition;
+            }
+        }
+        return nullptr;
+    }
+
+    const Symbol* Schematic::librarySymbol(const schematic::SymbolInstanceItem& symbol) const {
+        return librarySymbol(symbol.libraryName ? *symbol.libraryName : symbol.libraryId);
+    }
 
     const std::vector<NetName>& Schematic::nets() const {
         return _nets.get(revision(), [this] {
@@ -88,7 +90,7 @@ namespace kicad {
                             break;
                     }
                 } else if (const auto* symbol = kicad::getIf<schematic::SymbolInstanceItem>(&item)) {
-                    const auto* definition = definitionOf(*this, *symbol);
+                    const auto* definition = librarySymbol(*symbol);
                     if (definition == nullptr || !definition->power()) {
                         continue;
                     }
