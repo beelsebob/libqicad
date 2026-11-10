@@ -3197,11 +3197,34 @@ namespace kicad::geo {
                 out.emplace_back(s, t);
             };
             const std::size_t pieces = std::max<std::size_t>(a.pieces, 32);
+            // Only stretches of `a` that come within the tolerance of `b`'s box can hold a crossing
+            // add() keeps: anything it finds further off is too far from `b`.  A Bézier stretch lies
+            // within its control points, so their box, doubly grown for rounding, is taken for it.
+            std::vector<char> near(pieces, 1);
+            for (std::size_t k = 0; k < pieces; ++k) {
+                const Edge stretch = piece(a.edge, static_cast<T>(k) / static_cast<T>(pieces), static_cast<T>(k + 1) / static_cast<T>(pieces));
+                Box<2, T> box;
+                if (const auto* curve = std::get_if<Bezier<2, T>>(&stretch)) {
+                    box = {curve->start, curve->start};
+                    for (const Vector<2, T>& point : {curve->control1, curve->control2, curve->end}) {
+                        box.start = {std::min(box.start.x(), point.x()), std::min(box.start.y(), point.y())};
+                        box.end = {std::max(box.end.x(), point.x()), std::max(box.end.y(), point.y())};
+                    }
+                } else {
+                    box = edgeBox(stretch);
+                }
+                near[k] = overlap(box, b.box, 2 * tolerance) ? 1 : 0;
+            }
             std::vector<std::optional<std::pair<T, T>>> sides(pieces + 1);
             for (std::size_t k = 0; k <= pieces; ++k) {
-                sides[k] = side(static_cast<T>(k) / static_cast<T>(pieces));
+                if ((k > 0 && near[k - 1]) || (k < pieces && near[k])) {
+                    sides[k] = side(static_cast<T>(k) / static_cast<T>(pieces));
+                }
             }
             for (std::size_t k = 0; k < pieces; ++k) {
+                if (!near[k]) {
+                    continue;
+                }
                 const auto& here = sides[k];
                 const auto& there = sides[k + 1];
                 const T lo = static_cast<T>(k) / static_cast<T>(pieces);
@@ -3224,15 +3247,29 @@ namespace kicad::geo {
                     const auto at = side(s);
                     return at ? sign * at->first : std::numeric_limits<T>::max();
                 };
+                // A golden-section search, keeping one of its two points from step to step: an
+                // evaluation a step, narrowing to as little of the stretch (0.618^41, about 4e-9)
+                // as 48 steps of thirds did with two.
+                const T ratio = (std::sqrt(T{5}) - 1) / 2;
                 T left = lo;
                 T right = hi;
-                for (int n = 0; n < 48 && right - left > std::numeric_limits<T>::epsilon(); ++n) {
-                    const T first = left + (right - left) / 3;
-                    const T second = right - (right - left) / 3;
-                    if (toward(first) < toward(second)) {
+                T first = right - ratio * (right - left);
+                T second = left + ratio * (right - left);
+                T atFirst = toward(first);
+                T atSecond = toward(second);
+                for (int n = 0; n < 41 && right - left > std::numeric_limits<T>::epsilon(); ++n) {
+                    if (atFirst < atSecond) {
                         right = second;
+                        second = first;
+                        atSecond = atFirst;
+                        first = right - ratio * (right - left);
+                        atFirst = toward(first);
                     } else {
                         left = first;
+                        first = second;
+                        atFirst = atSecond;
+                        second = left + ratio * (right - left);
+                        atSecond = toward(second);
                     }
                 }
                 const T deepest = (left + right) / 2;
