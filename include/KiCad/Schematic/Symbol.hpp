@@ -25,7 +25,8 @@ namespace kicad::schematic {
 
     /// A nested `(symbol BODY-NAME ...)` body.  The name encodes the unit and
     /// body style as `LIBRARY-ID_UNIT_STYLE`, where LIBRARY-ID is the complete
-    /// cached ID (library prefix included); see bodyUnitAndStyle().  Unit 0 is
+    /// cached ID (library prefix included, though KiCad 10 caches leave it
+    /// out, and both are read); see bodyUnitAndStyle().  Unit 0 is
     /// common to all units; style 1 is normal, style 2 the De Morgan alternate
     /// when `body_styles` declares it, and later styles the declared names.
     struct SymbolBody {

@@ -187,7 +187,7 @@ namespace kicad {
             // Names and links as pdfmarks, which a PDF distiller reads and a
             // printer, without pdfmark, discards.
             const bool marked = std::ranges::any_of(drawing.pages, [](const DrawnPage& page) {
-                return !page.name.empty() || std::ranges::any_of(page.annotations, [](const DrawnPage::Annotation& a) { return !std::holds_alternative<DrawnPage::Popup>(a); });
+                return !page.name.empty() || !page.places.empty() || std::ranges::any_of(page.annotations, [](const DrawnPage::Annotation& a) { return !std::holds_alternative<DrawnPage::Popup>(a); });
             });
             if (marked) {
                 file += "/pdfmark where { pop } { userdict /pdfmark /cleartomark load put } ifelse\n";
@@ -279,6 +279,13 @@ namespace kicad {
                 // The page's name, if it is the first page with it, and its links.
                 if (!page.name.empty() && detail::namedPage(drawing, page.name) == p) {
                     file += "[ /Dest (" + postScriptString(page.name) + ") cvn /View [/Fit] /DEST pdfmark\n";
+                }
+                for (const auto& place : page.places) {
+                    if (!place.name.empty() && detail::namedPage(drawing, place.name) == p && place.name != page.name) {
+                        const detail::ZoomedView v = detail::zoomedView(page, place.box);
+                        file += "[ /Dest (" + postScriptString(place.name) + ") cvn /View [/XYZ " + drawingNumber(v.left) + ' ' + drawingNumber(v.top) + ' ' +
+                                drawingNumber(v.zoom) + "] /DEST pdfmark\n";
+                    }
                 }
                 for (const auto& annotation : page.annotations) {
                     const auto rect = [&](const geo::Box2d& box) {

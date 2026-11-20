@@ -147,6 +147,11 @@ namespace kicad {
         /// fill's, text's or junction's); otherwise every item is drawn in its
         /// kind's style.
         bool itemColours = true;
+        /// The face text that names none of its own (or an empty one) is set
+        /// in, looked for as Font::measureText() looks for a face; the
+        /// library's default font when empty, or when no face of this name
+        /// is found.  By default Lucida Grande, our choice.
+        std::string font = "Lucida Grande";
         /// From schematic coordinates (millimetres) to drawing coordinates.
         geo::Matrix3x3d transform = geo::Matrix3x3d::identity();
         /// The name of the variant to draw, or none for the schematic as it
@@ -239,9 +244,10 @@ namespace kicad {
 
         /// The colour to draw an item of `kind` in: `own`, the colour the item
         /// stores, if it has one, it is not all zeros (red, green, blue and
-        /// alpha 0, which this library takes to mean "unset"; the formats'
-        /// documentation does not yet say) and `drawing.itemColours` is on;
-        /// otherwise `kind`'s.
+        /// alpha 0, which the format means as unspecified) and
+        /// `drawing.itemColours` is on; otherwise `kind`'s.  (A wire's or
+        /// bus's net class comes between the two; that is the caller's to
+        /// resolve, once connectivity has found the net class.)
         [[nodiscard]] Color4f colour(const std::optional<Color4f>& own, const ItemStyle& kind) const;
 
         friend bool operator==(const SchematicStyles&, const SchematicStyles&) = default;

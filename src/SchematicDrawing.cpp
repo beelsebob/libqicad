@@ -120,12 +120,17 @@ namespace kicad::detail {
             }
         }
 
-        // Library y is up and schematic y down; `mirror x` negates local y and
-        // `mirror y` local x.  The flip and the mirror are both diagonal, so
-        // their order does not matter.
+        // Library y is up and schematic y down.  The mirror is applied after
+        // the rotation, about the anchor in page axes: `mirror x` negates page
+        // y and `mirror y` page x.  The format document says the mirror comes
+        // first, in local axes; for a symbol turned 90 or 270 degrees that
+        // draws the mirror image of what KiCad shows (seen on a placed
+        // `(at X Y 270) (mirror x)` push button), so this order is ours,
+        // taken from that observation, pending the document's correction.
         const schematic::Mirror mirror = symbol.mirror.value_or(schematic::Mirror{});
-        const Vector2d factors(mirror.y ? -1.0 : 1.0, mirror.x ? 1.0 : -1.0);
-        resolved.matrix = symbol.position().matrix() * geo::scaleMatrix(factors);
+        const Vector2d factors(mirror.y ? -1.0 : 1.0, mirror.x ? -1.0 : 1.0);
+        resolved.matrix = geo::aboutPoint(geo::scaleMatrix(factors), symbol.position().position) * symbol.position().matrix() *
+                          geo::scaleMatrix(Vector2d(1.0, -1.0));
         return resolved;
     }
 

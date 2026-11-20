@@ -1,5 +1,7 @@
 // The text variables of a schematic's pages and symbols.
+#include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -14,7 +16,9 @@
 #include "KiCad/Schematic/Item.hpp"
 #include "KiCad/Schematic/Property.hpp"
 #include "KiCad/Schematic/SheetItem.hpp"
+#include "KiCad/Schematic/Symbol.hpp"
 #include "KiCad/Schematic/SymbolInstanceItem.hpp"
+#include "KiCad/Symbol.hpp"
 #include "TestFramework.hpp"
 
 namespace {
@@ -40,11 +44,12 @@ namespace {
 
     /// A symbol with a reference for each of `uses` (sheet path, reference).
     kicad::schematic::SymbolInstanceItem symbol(const std::string& uuid, std::vector<Property> fields,
-                                                const std::vector<std::pair<std::string, std::string>>& uses) {
+                                                const std::vector<std::pair<std::string, std::string>>& uses, const std::string& libraryId = "Device:R",
+                                                std::int64_t unit = 2) {
         kicad::schematic::SymbolInstanceItem out;
         out.uuid() = kicad::Uuid(uuid);
-        out.libraryId = "Device:R";
-        out.unit = 2;
+        out.libraryId = libraryId;
+        out.unit = unit;
         out.bodyStyle = 1;
         out.properties = std::move(fields);
         kicad::schematic::InstanceProject<kicad::schematic::SymbolSheetInstance> project{.name = "demo"};
@@ -55,9 +60,27 @@ namespace {
         return out;
     }
 
+    /// A definition `id` of `units` units, unit 2 named `unitName` when given.
+    kicad::Symbol definition(const std::string& id, int units, const std::optional<std::string>& unitName = std::nullopt) {
+        kicad::Symbol out;
+        out.setLibraryId(id);
+        out.items().emplace_back(field("Description", "Dual amplifier"));
+        out.items().emplace_back(field("ki_keywords", "opamp"));
+        for (int unit = 1; unit <= units; ++unit) {
+            kicad::schematic::SymbolBody body;
+            body.name = id + "_" + std::to_string(unit) + "_1";
+            if (unit == 2) {
+                body.unitName = unitName;
+            }
+            out.items().emplace_back(body);
+        }
+        return out;
+    }
+
     /// demo: the root (`/r`, page 1, titled) places a.kicad_sch twice, as A1
     /// (page 2, with a `Rev` field) and A2 (page 3); a.kicad_sch holds a
-    /// resistor, R1 in A1 and R2 in A2.  The root holds U1.
+    /// resistor, R1 in A1 and R2 in A2.  The root holds U1, and both units of
+    /// the dual amplifier U2 (U2A, U2B).
     struct Demo {
         fs::path directory = fs::temp_directory_path() / "kicad_rw_schematic_text_test";
         kicad::Schematic root;
@@ -81,6 +104,9 @@ namespace {
             content.items.emplace_back(sheet("a1", "A1", "2", {field("Rev", "B")}));
             content.items.emplace_back(sheet("a2", "A2", "3"));
             content.items.emplace_back(symbol("u", {field("Reference", "U1"), field("Value", "MCU")}, {{"/r", "U1"}}));
+            content.items.emplace_back(symbol("ua", {field("Reference", "U2"), field("Value", "first")}, {{"/r", "U2"}}, "Amp:Dual", 1));
+            content.items.emplace_back(symbol("ub", {field("Reference", "U2"), field("Value", "second")}, {{"/r", "U2"}}, "Amp:Dual", 2));
+            content.librarySymbols.emplace_back(definition("Amp:Dual", 2));
             content.sheetInstances.push_back({.path = "/", .page = "1"});
             root = kicad::Schematic(std::move(content));
             environment.projectPath = directory / "demo.kicad_pro";
@@ -119,7 +145,7 @@ TEST_CASE("schematic text: a page's own values") {
     Demo demo;
     const auto pages = kicad::detail::schematicPages(demo.root, demo.environment);
     const auto onRoot = kicad::detail::inSheetScope(demo.environment, pages, 0);
-    CHECK(onRoot.shownText("${#}/${##} ${SHEETPATH} ${FILENAME} ${TITLE}") == "1/3 / demo.kicad_sch Root title");
+    CHECK(onRoot.shownText("${#}/${##} ${SHEETNAME} ${SHEETPATH} ${FILENAME} ${TITLE}") == "1/3 Root / demo.kicad_sch Root title");
     const auto onA1 = kicad::detail::inSheetScope(demo.environment, pages, 1);
     // The child's title block is its own: empty, not the root's.
     CHECK(onA1.shownText("${#}/${##} ${SHEETNAME} ${SHEETPATH} ${FILENAME} [${TITLE}] ${Rev}") == "2/3 A1 /A1/ a.kicad_sch [] B");
@@ -134,7 +160,9 @@ TEST_CASE("schematic text: a symbol's fields on each use of its sheet") {
     const auto pages = kicad::detail::schematicPages(demo.root, demo.environment);
     const auto& resistor = firstSymbol(*pages[1].document);
     const auto onA1 = kicad::detail::inSymbolScope(kicad::detail::inSheetScope(demo.environment, pages, 1), resistor, "/r/a1");
-    CHECK(onA1.shownText("${REFERENCE} ${Reference} ${VALUE} ${FOOTPRINT} ${UNIT} ${Tolerance} ${SHEETNAME}") == "R1 R1 10k R_0603 2 10k 1% A1");
+    CHECK(onA1.shownText("${REFERENCE} ${Reference} ${VALUE} ${FOOTPRINT} [${UNIT}] ${Tolerance} ${SHEETNAME}") == "R1 R1 10k R_0603 [] 10k 1% A1");
+    // Fields case-insensitively, and as properties with underscores for spaces.
+    CHECK(onA1.shownText("${tolerance} ${PROPERTY.TOLERANCE} ${SYMBOL_LIBRARY}:${SYMBOL_NAME}") == "10k 1% 10k 1% Device:R");
     const auto onA2 = kicad::detail::inSymbolScope(kicad::detail::inSheetScope(demo.environment, pages, 2), resistor, "/r/a2");
     CHECK(onA2.shownText("${REFERENCE} on ${#}") == "R2 on 3");
 }
@@ -154,8 +182,14 @@ TEST_CASE("schematic text: a variant's field values") {
 
 TEST_CASE("schematic text: cross-references across the hierarchy") {
     Demo demo;
-    CHECK(demo.environment.shownText("${R2:REFERENCE} ${R1:Tolerance} ${U1:VALUE} ${R1:SHEETNAME}") == "R2 10k 1% MCU ${R1:SHEETNAME}");
-    CHECK(demo.environment.shownText("${R9:VALUE} ${R1:Nothing}") == "${R9:VALUE} ${R1:Nothing}");
+    CHECK(demo.environment.shownText("${R2:REFERENCE} ${R1:Tolerance} ${U1:VALUE}") == "R2 10k 1% MCU");
+    CHECK(demo.environment.shownText("${R9:VALUE} ${R1:Nothing} ${R1:SHEETNAME}") == "<Unresolved: R9> <Unresolved: R1:Nothing> <Unresolved: R1:SHEETNAME>");
+    // By instance path first: the sheet's path, then the symbol's UUID.
+    CHECK(demo.environment.shownText("${/r/a2/res:REFERENCE} ${/r/u:VALUE}") == "R2 MCU");
+    CHECK(demo.environment.shownText("${/r/zz:VALUE}") == "<Unknown reference: /r/zz>");
+    // An exact displayed reference wins; a parent reference takes the last
+    // unit with a one-letter suffix.
+    CHECK(demo.environment.shownText("${U2A:VALUE} ${U2B:VALUE} ${U2:VALUE} ${U2B:SHORT_REFERENCE}") == "first second second U2");
     // A field referring to itself is left as it is, without looping.
     CHECK(demo.environment.shownText("${R1:Loop}").find("R1:Loop") != std::string::npos);
 }
@@ -171,4 +205,50 @@ TEST_CASE("schematic text: lookup order") {
     // Without a shown document, text is as stored.
     kicad::Environment plain;
     CHECK(plain.shownText("${TITLE}") == "${TITLE}");
+}
+
+TEST_CASE("schematic text: a multi-unit symbol's references") {
+    Demo demo;
+    const auto pages = kicad::detail::schematicPages(demo.root, demo.environment);
+    std::vector<const kicad::schematic::SymbolInstanceItem*> amplifiers;
+    for (const auto& item : demo.root.items()) {
+        if (const auto* found = kicad::getIf<kicad::schematic::SymbolInstanceItem>(&item); found && found->libraryId == "Amp:Dual") {
+            amplifiers.push_back(found);
+        }
+    }
+    REQUIRE(amplifiers.size() == 2U);
+    const auto onRoot = kicad::detail::inSheetScope(demo.environment, pages, 0);
+    const auto second = kicad::detail::inSymbolScope(onRoot, demo.root, *amplifiers[1], "/r");
+    CHECK(second.shownText("${REFERENCE} ${SHORT_REFERENCE} ${UNIT} ${SYMBOL_DESCRIPTION} ${SYMBOL_KEYWORDS}") == "U2B U2 B Dual amplifier opamp");
+    // Without the definition the unit cannot be told.
+    CHECK(kicad::detail::inSymbolScope(onRoot, *amplifiers[1], "/r").shownText("${REFERENCE}") == "U2");
+}
+
+TEST_CASE("schematic text: unit suffixes") {
+    const kicad::Symbol dual = definition("Amp:Dual", 2);
+    const kicad::Symbol many = definition("Amp:Many", 30);
+    const kicad::Symbol named = definition("Amp:Named", 2, "Power");
+    const kicad::Symbol single = definition("Amp:Single", 1);
+    kicad::Environment environment;
+    CHECK(kicad::detail::unitSuffix(&single, 1, environment).empty());
+    CHECK(kicad::detail::unitSuffix(nullptr, 2, environment).empty());
+    CHECK(kicad::detail::unitSuffix(&dual, 1, environment) == "A");
+    CHECK(kicad::detail::unitSuffix(&many, 26, environment) == "Z");
+    CHECK(kicad::detail::unitSuffix(&many, 27, environment) == "AA");
+    CHECK(kicad::detail::unitSuffix(&many, 28, environment) == "AB");
+    CHECK(kicad::detail::unitSuffix(&named, 2, environment) == "Power");
+
+    kicad::project::Content content;
+    content.schematicSettings = kicad::project::SchematicSettings{};
+    content.schematicSettings->subpartIdSeparator = '.';
+    content.schematicSettings->subpartFirstId = '1';
+    const kicad::Project decimal(std::move(content));
+    environment.project = &decimal;
+    CHECK(kicad::detail::unitSuffix(&dual, 2, environment) == ".2");
+    CHECK(kicad::detail::unitSuffix(&named, 2, environment) == ".Power");
+}
+
+TEST_CASE("schematic text: calculations") {
+    Demo demo;
+    CHECK(demo.environment.shownText("@{1 + 2} \\@{1 + 2}") == "3 @{1 + 2}");
 }

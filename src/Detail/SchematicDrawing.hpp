@@ -67,7 +67,8 @@ namespace kicad::detail {
         const schematic::PinNames* pinNames = nullptr;
         const schematic::PinNumbers* pinNumbers = nullptr;
         /// Library coordinates (y up) to schematic coordinates (y down): the
-        /// mirror, then the rotation, then the move to `at`.
+        /// rotation, then the mirror in page axes about the anchor, then the
+        /// move to `at` (our order; see resolveSymbol()).
         geo::Matrix3x3d matrix;
     };
 
@@ -90,6 +91,40 @@ namespace kicad::detail {
     /// is not in the schematic's cache, or the ancestry is circular.
     [[nodiscard]] Result<ResolvedSymbol> resolveSymbol(const Schematic& schematic, const schematic::SymbolInstanceItem& symbol, std::string_view sheetPath);
 
+    /// A placed symbol as drawn on a page, for finding it: its reference on
+    /// that page, its value (empty without one), and the extent of its
+    /// body and pins in drawing coordinates (its position alone when it
+    /// draws nothing).
+    struct SymbolMark {
+        std::string reference;
+        std::string value;
+        geo::Box2d box;
+    };
+
+    /// A label as drawn on a page: its kind, its shown text (escapes
+    /// resolved) and the extent of its shape and text, in drawing
+    /// coordinates.
+    struct LabelMark {
+        schematic::TextKind kind = schematic::TextKind::Label;
+        std::string text;
+        geo::Box2d box;
+    };
+
+    /// A sheet pin as drawn on a page: the sheet symbol it is on, its shown
+    /// name, and the extent of its shape and name.
+    struct SheetPinMark {
+        const schematic::SheetItem* sheet = nullptr;
+        std::string name;
+        geo::Box2d box;
+    };
+
+    /// What a page's drawing records for finding things on it.
+    struct PageMarks {
+        std::vector<SymbolMark> symbols;
+        std::vector<LabelMark> labels;
+        std::vector<SheetPinMark> pins;
+    };
+
     /// The operations that draw the items of `pages[index]` (see
     /// schematicPages()) in `environment.stylesheet.schematic`'s styles,
     /// mapped by its `drawing.transform`.  `environment` must show the root
@@ -101,10 +136,11 @@ namespace kicad::detail {
     ///
     ///  1. Graphics: images (drawImage()), wires and buses, bus entries,
     ///     shapes, free text, text boxes, tables and rule areas.
-    ///  2. No-connect flags (the stylesheet's prototype, turned with the flag).
-    ///  3. Labels, then sheets: each sheet's box, its pins and its fields.
-    ///  4. Symbols (resolveSymbol()): each one's body, pins and fields.
-    ///  5. Junctions.
+    ///  2. Labels, then sheets: each sheet's box, its pins and its fields.
+    ///  3. Symbols (resolveSymbol()): each one's body, pins and fields.
+    ///  4. Junctions.
+    ///  5. No-connect flags (the stylesheet's prototype, turned with the
+    ///     flag), over the wires, pins and symbols they mark.
     ///  6. Overlays: a cross over each DNP symbol's body.
     ///
     /// Within a pass items go in document order.  An item's own stroke width,
@@ -122,13 +158,20 @@ namespace kicad::detail {
     ///    symbol with no `pin_names` has its names inside at 0.5 mm; a junction
     ///    with no diameter is 0.9 mm across; a directive label with no length
     ///    has a 2.54 mm stem.
+    ///  * Text with no face of its own is set in the stylesheet's
+    ///    `drawing.font`, where that face is found.
+    ///  * Label and sheet-pin text shows the name escapes (`{slash}` and the
+    ///    others the symbol library directory format lists) as the characters
+    ///    they stand for.
     ///  * Labels sit beside their anchor along their direction: a local label
     ///    just above (or left of) its line, a hierarchical label after its
-    ///    shape, a global label in a frame running on from its shape round
-    ///    the text, a directive label's shape at the end of its stem.  Shapes
-    ///    are the stylesheet's sheet-pin prototypes, at 1.4 times the text
-    ///    height (ours for directive shapes it lacks).  A sheet pin's name
-    ///    lies on the sheet's inner side of it.
+    ///    shape, a global label in one outline round its text as drawn
+    ///    (pointed at the anchor for input, at the far end for output, at both
+    ///    for bidirectional and tri-state, square otherwise), a directive
+    ///    label's shape at the end of its stem.  Shapes are the stylesheet's
+    ///    sheet-pin prototypes, at 1.4 times the text height (ours for
+    ///    directive shapes it lacks).  A sheet pin's shape lies inside the
+    ///    sheet against its edge, facing out, with its name inside it.
     ///  * Pin decorations are ours; inside names lie past the body end by the
     ///    offset with the number over the pin, outside names over the pin
     ///    and numbers under it.
@@ -138,10 +181,16 @@ namespace kicad::detail {
     ///    35% opacity, then crossed over its body (a sheet over its box).
     ///  * Wires and buses take no width, colour or style from their net class.
     ///
+    /// When `marks` is given, each symbol drawn whose reference does not
+    /// start with `#` (power and other virtual symbols; our convention),
+    /// each label but a directive label, and each sheet pin is added to it,
+    /// in document order.
+    ///
     /// Fails when a symbol cannot be resolved, an image decoded or text laid
     /// out.
     [[nodiscard]] Result<std::vector<DrawnPage::Operation>> drawSchematicItems(const std::vector<SchematicPage>& pages, std::size_t index,
-                                                                             const Environment& environment, ImageSet& images);
+                                                                             const Environment& environment, ImageSet& images,
+                                                                             PageMarks* marks = nullptr);
 
     /// The hierarchy with `root` as its root drawn as pages: one for each use
     /// of a sheet (a sheet used twice gives two), in schematicPages() order,
@@ -153,7 +202,25 @@ namespace kicad::detail {
     ///    `drawing.transform` left at the identity);
     ///  * named by its sheet's instance path (SchematicSheet::path), which
     ///    is unique, for links and a PDF's destinations;
-    ///  * titled by its human-readable sheet path (`/`, `/A/`, ...).
+    ///  * titled by its human-readable sheet path (`/`, `/A/`, ...);
+    ///  * linked to from its sheet symbol's box on its parent's page.
+    ///
+    /// Labels lead elsewhere when clicked (our convention): a local label
+    /// to the next local label with the same text on its page, a global
+    /// label to the next with the same text in the hierarchy (pages in
+    /// order, then document order), each wrapping round to the first; a
+    /// hierarchical label to the pin of the same name on the sheet symbol
+    /// placing its page, and that pin to the first such label.  A label
+    /// alone in its group leads nowhere.  Each target is a place
+    /// (DrawnPage::places) zoomed to it.
+    ///
+    /// The drawing's outline (our convention) has an entry for each page,
+    /// nested as the sheets are: the root's titled by the root file's name
+    /// (`/` when it has none), a sheet's by its sheet name.  Under each are
+    /// the pages it places, then its symbols (drawSchematicItems() marks),
+    /// in natural order of reference (digit runs compared as numbers), each
+    /// titled `REFERENCE` or `REFERENCE (VALUE)` and zoomed to its extent
+    /// grown by half its size on every side.
     ///
     /// The background is `environment.stylesheet.schematic.background`.
     /// `environment` must show the root (Environment::forSchematic).

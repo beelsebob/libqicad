@@ -1174,3 +1174,13 @@ TEST_CASE("schematic: placeSymbol caches the definition and places its pins") {
     CHECK(sheet.validate().empty());
     REQUIRE(sheet.canUndo());
 }
+
+TEST_CASE("schematic: cached bodies are named with or without the library prefix") {
+    kicad::Symbol symbol;
+    symbol.setLibraryId("74xGxx:74AHCT1G125");
+    const auto unitAndStyle = [&](std::string name) { return kicad::schematic::bodyUnitAndStyle(symbol, kicad::schematic::SymbolBody{std::move(name), std::nullopt, {}}); };
+    CHECK((unitAndStyle("74xGxx:74AHCT1G125_1_2") == std::pair<std::int64_t, std::int64_t>{1, 2}));
+    CHECK((unitAndStyle("74AHCT1G125_0_1") == std::pair<std::int64_t, std::int64_t>{0, 1}));  // as KiCad 10 writes them
+    CHECK(!unitAndStyle("74xGxx_1_1"));
+    CHECK(!unitAndStyle("Other_1_1"));
+}

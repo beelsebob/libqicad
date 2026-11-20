@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <map>
 #include <numbers>
 #include <string>
@@ -38,6 +39,49 @@ namespace kicad {
                 out += c;
             }
             return out;
+        }
+
+        /// A PDF text string for UTF-8 `text`: a literal when it is plain
+        /// ASCII, else UTF-16BE with its byte-order mark, in hex.  Bytes that
+        /// are not UTF-8 are taken as Latin-1.
+        std::string pdfTextString(std::string_view text) {
+            if (std::ranges::all_of(text, [](char c) { return static_cast<unsigned char>(c) >= 0x20 && static_cast<unsigned char>(c) < 0x7F; })) {
+                return '(' + pdfString(text) + ')';
+            }
+            std::string out = "<FEFF";
+            const auto unit = [&](unsigned value) {
+                char hex[8];
+                std::snprintf(hex, sizeof hex, "%04X", value);
+                out += hex;
+            };
+            for (std::size_t i = 0; i < text.size();) {
+                const auto byte = [&](std::size_t k) { return static_cast<unsigned char>(text[k]); };
+                const unsigned lead = byte(i);
+                const std::size_t length = lead < 0x80 ? 1 : (lead & 0xE0U) == 0xC0 ? 2 : (lead & 0xF0U) == 0xE0 ? 3 : (lead & 0xF8U) == 0xF0 ? 4 : 0;
+                char32_t c = lead;
+                bool valid = length != 0 && i + length <= text.size();
+                if (valid && length > 1) {
+                    c = lead & (0x7FU >> length);
+                    for (std::size_t k = 1; k < length; ++k) {
+                        valid = valid && (byte(i + k) & 0xC0U) == 0x80;
+                        c = (c << 6U) | (byte(i + k) & 0x3FU);
+                    }
+                }
+                if (!valid) {
+                    c = lead;
+                    i += 1;
+                } else {
+                    i += length;
+                }
+                if (c < 0x10000) {
+                    unit(static_cast<unsigned>(c));
+                } else {
+                    const char32_t v = c - 0x10000;
+                    unit(static_cast<unsigned>(0xD800 + (v >> 10U)));
+                    unit(static_cast<unsigned>(0xDC00 + (v & 0x3FFU)));
+                }
+            }
+            return out + '>';
         }
 
         /// Draws loops onto a PDF page.
@@ -424,7 +468,8 @@ namespace kicad {
             }
             const std::string resources = "<< /Font << /F1 3 0 R" + textFonts + " >> /ExtGState << " + states + ">> /XObject << " + forms + ">> >>";
             std::string kids;
-            std::map<std::string, std::size_t> destinations;  // each page's name, to its object
+            std::map<std::string, std::string> destinations;  // each page's and place's name, to its destination
+            std::vector<std::size_t> pageObjects;             // each page's object
             for (std::size_t p = 0; p < drawing.pages.size(); ++p) {
                 const auto& page = drawing.pages[p];
                 const std::string content = contents[p] + "BT /F1 12 Tf 18 " + pdfNumber(page.height - 24) + " Td (" + pdfString(page.title) + ") Tj ET\n";
@@ -455,19 +500,89 @@ namespace kicad {
                                   " /Contents " + std::to_string(contentObject) + " 0 R" + (annotations.empty() ? "" : " /Annots [" + annotations + "]") + " >>");
                 kids += std::to_string(objects.size()) + " 0 R ";
                 if (!page.name.empty()) {
-                    destinations.try_emplace(page.name, objects.size());
+                    destinations.try_emplace(page.name, "[" + std::to_string(objects.size()) + " 0 R /Fit]");
                 }
+                pageObjects.push_back(objects.size());
             }
             objects[1] = "<< /Type /Pages /Kids [" + kids + "] /Count " + std::to_string(drawing.pages.size()) + " >>";
+            const auto view = [&](std::size_t p, const geo::Box2d& box) {
+                const detail::ZoomedView v = detail::zoomedView(drawing.pages[p], box);
+                return "[" + std::to_string(pageObjects[p]) + " 0 R /XYZ " + pdfNumber(v.left) + ' ' + pdfNumber(v.top) + ' ' + pdfNumber(v.zoom) + "]";
+            };
+            // Places after every page, so that a page's name wins.
+            for (std::size_t p = 0; p < drawing.pages.size(); ++p) {
+                for (const auto& place : drawing.pages[p].places) {
+                    if (!place.name.empty()) {
+                        destinations.try_emplace(place.name, view(p, place.box));
+                    }
+                }
+            }
+            std::string catalog = "<< /Type /Catalog /Pages 2 0 R";
             // Named destinations, each its page fitted to the window, in a
             // name tree of one node: its names in byte order.
             if (!destinations.empty()) {
                 std::string names;
-                for (const auto& [name, object] : destinations) {
-                    names += '(' + pdfString(name) + ") [" + std::to_string(object) + " 0 R /Fit] ";
+                for (const auto& [name, destination] : destinations) {
+                    names += '(' + pdfString(name) + ") " + destination + ' ';
                 }
-                objects[0] = "<< /Type /Catalog /Pages 2 0 R /Names << /Dests << /Names [" + names + "] >> >> >>";
+                catalog += " /Names << /Dests << /Names [" + names + "] >> >>";
             }
+            // The outline: each list of siblings given its objects first, so
+            // that each entry can name its neighbours, then filled in.
+            using Entry = detail::Drawing::OutlineEntry;
+            const auto shown = [&](const std::vector<Entry>& list) {
+                std::vector<const Entry*> out;
+                for (const auto& entry : list) {
+                    if (entry.page < drawing.pages.size()) {
+                        out.push_back(&entry);
+                    }
+                }
+                return out;
+            };
+            const auto destination = [&](const Entry& entry) {
+                return entry.box ? view(entry.page, *entry.box) : "[" + std::to_string(pageObjects[entry.page]) + " 0 R /Fit]";
+            };
+            // Writes `list` under `parent`, returning its first and last objects.
+            const std::function<std::pair<std::size_t, std::size_t>(const std::vector<const Entry*>&, std::size_t, bool)> siblings =
+                [&](const std::vector<const Entry*>& list, std::size_t parent, bool top) -> std::pair<std::size_t, std::size_t> {
+                const std::size_t first = objects.size() + 1;
+                objects.resize(objects.size() + list.size());
+                for (std::size_t i = 0; i < list.size(); ++i) {
+                    const Entry& entry = *list[i];
+                    const std::size_t self = first + i;
+                    std::string out = "<< /Title " + pdfTextString(entry.title) + " /Parent " + std::to_string(parent) + " 0 R";
+                    if (i > 0) {
+                        out += " /Prev " + std::to_string(self - 1) + " 0 R";
+                    }
+                    if (i + 1 < list.size()) {
+                        out += " /Next " + std::to_string(self + 1) + " 0 R";
+                    }
+                    const auto children = shown(entry.children);
+                    if (!children.empty()) {
+                        const auto [childFirst, childLast] = siblings(children, self, false);
+                        const auto count = static_cast<long>(children.size());
+                        out += " /First " + std::to_string(childFirst) + " 0 R /Last " + std::to_string(childLast) + " 0 R /Count " +
+                               std::to_string(top ? count : -count);
+                    }
+                    objects[self - 1] = out + " /Dest " + destination(entry) + " >>";
+                }
+                return {first, first + list.size() - 1};
+            };
+            if (const auto top = shown(drawing.outline); !top.empty()) {
+                objects.emplace_back();
+                const std::size_t root = objects.size();
+                const auto [first, last] = siblings(top, root, true);
+                // Visible entries: the top level, and the children of each
+                // open top-level entry.
+                std::size_t visible = top.size();
+                for (const Entry* entry : top) {
+                    visible += shown(entry->children).size();
+                }
+                objects[root - 1] = "<< /Type /Outlines /First " + std::to_string(first) + " 0 R /Last " + std::to_string(last) + " 0 R /Count " +
+                                    std::to_string(visible) + " >>";
+                catalog += " /Outlines " + std::to_string(root) + " 0 R /PageMode /UseOutlines";
+            }
+            objects[0] = catalog + " >>";
 
             std::string file = "%PDF-1.4\n";
             std::vector<std::size_t> offsets;

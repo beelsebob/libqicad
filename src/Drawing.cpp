@@ -32,7 +32,27 @@ namespace kicad::detail {
                 return i;
             }
         }
+        for (std::size_t i = 0; i < drawing.pages.size(); ++i) {
+            for (const auto& place : drawing.pages[i].places) {
+                if (place.name == name) {
+                    return i;
+                }
+            }
+        }
         return std::nullopt;
+    }
+
+    ZoomedView zoomedView(const DrawnPage& page, const geo::Box2d& box) {
+        const Vector2d a = page.mapping(box.min());
+        const Vector2d b = page.mapping(box.max());
+        const double width = std::max(std::abs(b.x() - a.x()), 1.0);
+        const double height = std::max(std::abs(b.y() - a.y()), 1.0);
+        const double zoom = std::max(std::min(page.width / width, page.height / height), 1.0);
+        const Vector2d centre = (a + b) / 2.0;
+        // Kept on the page where the view fits on it.
+        const double left = std::clamp(centre.x() - page.width / zoom / 2.0, 0.0, page.width - page.width / zoom);
+        const double top = std::clamp(centre.y() + page.height / zoom / 2.0, page.height / zoom, page.height);
+        return {left, top, zoom};
     }
 
     DrawnPage::Image placedImage(const ImageSet& images, std::size_t index, const Vector2d& center, double scale) {

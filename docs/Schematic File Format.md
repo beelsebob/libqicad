@@ -110,7 +110,28 @@ Sheet pins use `input`, `output`, `bidirectional`, `tri_state`, or `passive`. Gl
 
 `power` with no value means global; the bare values, when present, are `global` or `local`. The four assembly flags are explicit yes/no in a current file. `pin_names`’ `offset` is a length. `body_styles` contains the optional bare atom `demorgan` followed by zero or more style names.
 
-Each nested body is another `symbol`: `(symbol BODY-NAME GRAPHIC-OR-PIN...)`. Current writers use `LIBRARY-ID_UNIT_STYLE` for `BODY-NAME`, where `LIBRARY-ID` is the complete cached ID, including its library prefix when one is present, and `UNIT` and `STYLE` are decimal integers. Unit `0` is common artwork shared by all units; positive units are the numbered logical units. Style `1` is the normal body style, with other integers selecting the style indexed by `body_styles` or the De Morgan alternative. This naming convention is the storage of body unit and style: there are no separate child members. Preserve an unrecognised body name rather than guessing its decomposition.
+Each nested body is another `symbol`: `(symbol BODY-NAME GRAPHIC-OR-PIN...)`.
+Its current name is `ITEM-NAME_UNIT_STYLE`, where `ITEM-NAME` is the item
+component of the outer cached `LIBRARY-ID`, with its library nickname and the
+first separating `:` removed.  Thus the body of cached
+`74xGxx:74AHCT1G125` is `74AHCT1G125_1_1`, not
+`74xGxx:74AHCT1G125_1_1`.  `lib_name` on a placed symbol is not involved.
+`UNIT` and `STYLE` are decimal integers. Unit `0` is common artwork shared by
+all units; positive units are the numbered logical units. Style `1` is the
+normal body style, with other integers selecting the style indexed by
+`body_styles` or the De Morgan alternative. This naming convention is the
+storage of body unit and style: there are no separate child members.
+
+This has been the S-expression schematic-cache spelling since the format's
+first current baseline; it is not a version-gated change. A strict semantic
+reader accepts the `ITEM-NAME_UNIT_STYLE` spelling only. A full cached-ID
+prefix is malformed input, not an alternate canonical spelling. A lenient
+lossless reader may retain such a body verbatim with a diagnostic, but must
+not give it precedence over a valid body or silently treat the two spellings
+as the same unit/style. Current writers always emit the item-name form.
+Derived cached symbols use the same parsing rule if they contain a nested
+body; current writers normally serialize a derived symbol through `extends`
+and do not emit inherited body records.
 
 ### Library pins
 
@@ -252,6 +273,61 @@ is solid; a connectable wire or bus with `default` style receives its net
 class's style.  The other stored style names are `solid`, `dash`, `dot`,
 `dash_dot`, and `dash_dot_dot`.
 
+### Colour ownership and precedence
+
+The colour in an `effects` record is the colour of that record's text.  It is
+not a general colour for every decoration belonging to the text object.  In
+particular, a local, hierarchical, or global label's text has this resolution:
+its explicit effects colour, then its effective net-class colour, then the
+label or bus stylesheet colour according to its resolved connection.  The
+label's flag/outline deliberately does **not** inherit the net-class colour:
+it uses the explicit effects colour when present, otherwise the label-kind
+stylesheet colour.  Thus an explicitly coloured label gives its text and flag
+the same colour, but an uncoloured connected label can give them different
+colours.  The same text/flag distinction applies to a sheet pin.  A sheet's
+rectangle uses its own `stroke` and `fill`; its fields are independent text
+objects and use their own `effects` colours.
+
+Library-symbol graphics retain their own serialized stroke and fill colours
+when drawn by a placed symbol.  Library text likewise retains its own text
+effects colour.  A placed symbol has no member that overrides those library
+colours; its fields are separate text objects whose effects colours apply only
+to those fields.  Library-pin line/decorations and its name and number do not
+have independently serialized colours in the current symbol grammar: their
+fallbacks are the pin, pin-name, and pin-number stylesheet colours.  A pin
+`name` or `number` effects record supplies text metrics, not a stored pin-text
+colour for this purpose.
+
+`bus_entry` is the bus-to-wire entry serialized by the schematic format.  It
+is a wire-layer item: an explicit entry `stroke` wins; otherwise its width,
+style, and colour resolve through the effective net class using the wire
+members.  It is not coloured or widened as a bus merely because one endpoint
+joins a bus.  (KiCad also has an internal bus-to-bus entry class; it is not a
+distinct current S-expression record.)
+
+A `net_chain`'s optional `color` is not normal plot data.  It is an
+interactive-editor highlight override for the selected chain's wires; a
+standard schematic/PDF plot does not apply it, so it neither replaces nor
+interposes between the stored wire colour and net-class colour.
+
+Junctions are an exception to the rule that only wires and buses inherit a
+net-class colour.  A junction's explicit `color` wins; otherwise a resolved
+junction uses its effective net-class colour, then its resolved junction-layer
+stylesheet colour.  The file does not store whether a junction is a wire or
+bus junction.  That can be resolved from connectivity and changes only the
+fallback stylesheet layer; the stored zero `diameter` still means the
+renderer/default junction size, subject to the net-class wire-width minimum.
+No-connect marks and other non-connectable graphics do not acquire a
+net-class colour merely by touching a net.
+
+A `text_box` has three independent colour-bearing parts: its border uses
+`stroke`, its fill follows the general `fill` rules above, and its text uses
+`effects`.  A `table_cell` similarly stores a fill and text effects, but no
+cell-local `stroke`: it contributes its fill/text and the enclosing `table`
+draws borders and separators.  The table's `border` and `separators` records
+each own a `stroke` (including its colour); no additional table-wide colour is
+serialized.
+
 KiCad's plot order is not file order.  It draws images first, then the
 background pass and foreground pass of all other items sorted by item type and
 layer.  A symbol involved in a symbol overlap has its visible fields and pins
@@ -294,14 +370,75 @@ overlay if that renderer option is enabled.  `exclude_from_sim`, `in_bom`,
 
 Schematic text, fields, labels, sheet-pin text, library text, text boxes, and
 table cells use the shared text-variable and markup rules.  A placed-symbol
-field additionally resolves its symbol fields and standard symbol values,
-including `REFERENCE`, `VALUE`, `FOOTPRINT`, and `UNIT`, in the current sheet
-instance.  `${REFERENCE:FIELD}` resolves a symbol reference in the hierarchy;
-an exact multi-unit reference is preferred, while an unqualified parent
-reference can resolve to a matching unit when no exact reference exists.
-Project and current-sheet/title-block variables are available through the
-normal contextual lookup chain.  Cross-reference results and instance fields
-must therefore be resolved separately for every plotted sheet instance.
+field additionally resolves its symbol fields and standard symbol values in
+the current sheet instance.  The following details are part of that
+resolution, rather than file rewriting rules.
+
+For a multi-unit symbol, `REFERENCE` is the displayed full reference: its base
+reference plus the selected unit suffix.  `SHORT_REFERENCE` is the base
+reference without that suffix.  The suffix is not invariably one of `A`, `B`,
+and so on: a library `unit_name` overrides it, and project schematic settings
+can choose a first identifier, a separator, or decimal numbering.  Under the
+ordinary letter setting, units continue `A` … `Z`, `AA`, `AB`, and so on; a
+configured separator is included in both `REFERENCE` and `UNIT`.  `UNIT`
+itself resolves to the unit's display suffix (or custom `unit_name`), not its
+decimal `unit` member.  The pin-qualified `UNIT(PIN)` form is the exception:
+it returns its suffix without that separator.
+
+All non-private symbol fields are direct variable names.  Their lookup is
+case-insensitive; built-in field names use their untranslated upper-case names
+(`REFERENCE`, `VALUE`, `FOOTPRINT`, `DATASHEET`, and `DESCRIPTION`).  A symbol
+also supplies `FOOTPRINT_LIBRARY`, `FOOTPRINT_NAME`, `SYMBOL_LIBRARY`,
+`SYMBOL_NAME`, `SYMBOL_DESCRIPTION`, `SYMBOL_KEYWORDS`, `SYMBOL_IS_POWER`,
+`SYMBOL_IS_LOCAL_POWER`, `EXCLUDE_FROM_BOM`, `EXCLUDE_FROM_BOARD`,
+`EXCLUDE_FROM_SIM`, and `DNP`.  The latter flags resolve to their displayed
+status text or the empty string.  Pin-qualified forms are
+`NET_NAME(PIN)`, `SHORT_NET_NAME(PIN)`, `NET_CLASS(PIN)`, `PIN_NAME(PIN)`,
+`PIN_BASE_NAME(PIN)`, `PIN_ALT_LIST(PIN)`, `REFERENCE(PIN)`,
+`SHORT_REFERENCE(PIN)`, and `UNIT(PIN)`.  Simulation `OP` forms are also
+symbol-local.  `${PROPERTY.NAME}` is supported for the properties exposed by
+the symbol property system; the `PROPERTY.` prefix is literal, underscores in
+`NAME` stand for spaces, and the property-name comparison is case-insensitive.
+Direct field names remain the portable way to read a custom field.
+
+`SHEETPATH` is the human-readable path of the current instance: it starts and
+ends with `/`, uses the displayed sheet names between them, and is `/` at the
+ordinary root.  Sheet names are inserted literally, so a `/` in a sheet name
+is not escaped and makes this display form ambiguous.  `SHEETNAME` is the
+current sheet's display name.  Native loading assigns an unnamed root the
+display name `Root` so that this variable resolves there; it is a display
+default, not a missing root `Sheetname` record written into the file.
+
+Labels and sheet pins supply their own non-private fields, then their enclosing
+sheet context; they do not expose a generic net-name or connection-type token.
+A global label additionally supplies `INTERSHEET_REFS` even if no such field
+was stored: it is the current calculated intersheet-reference string, including
+the project's configured prefix and suffix.  A directive label additionally
+has its resolved `DNP` state.  A text box supplies no item-local names beyond
+its text; it resolves through its current sheet.  Table cells additionally
+supply their table/cell functions before the same sheet lookup.
+
+`${TARGET:MEMBER}` resolves a schematic cross-reference. `TARGET` can be an
+instance/symbol UUID path (the hierarchical path ending in the target symbol
+UUID) or a displayed reference.  UUID-path lookup is tried first. For a
+reference, an exact displayed multi-unit reference, such as `U1A`, wins. An
+unqualified parent reference such as `U1` then uses KiCad's legacy fallback:
+it accepts a one-letter `A`–`Z` suffix and retains the last matching candidate
+in its hierarchy reference-list traversal. That traversal order is not a
+format ordering guarantee, so portable content must use the full displayed
+reference or UUID path when units are ambiguous. The target member is resolved
+in the target's own sheet-instance context, not the context of the text that
+made the reference. A found target without that member displays
+`<Unresolved: TARGET:MEMBER>`; a missing reference displays
+`<Unresolved: TARGET>`, while a UUID/path that identifies no item displays
+`<Unknown reference: TARGET>`.
+
+Schematic rendered text evaluates `@{...}` arithmetic after resolving nested
+`${...}` references, using the shared calculator. This applies to the text
+forms above, not just board text. Project and current-sheet/title-block
+variables are available through the normal contextual lookup chain.
+Cross-reference results and instance fields must therefore be resolved
+separately for every plotted sheet instance.
 
 The current text markup is the shared `~{...}`, `^{...}`, and `_{...}` form.
 Before `20210606`, apply the legacy overbar conversion described in the

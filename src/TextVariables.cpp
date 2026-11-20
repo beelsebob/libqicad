@@ -577,7 +577,8 @@ namespace kicad {
         if (environment.project && environment.project->textVariables()) {
             sources.push_back(&*environment.project->textVariables());
         }
-        return expand(text, environment, sources);
+        const DocumentCalculator calculator(environment);
+        return expand(text, environment, sources, &calculator.context);
     }
 
     Environment Environment::withTextScope(StringMap variables, TextResolver resolver) const {

@@ -72,10 +72,22 @@ namespace kicad {
     }
 
     std::optional<std::pair<std::int64_t, std::int64_t>> schematic::bodyUnitAndStyle(const Symbol& symbol, const schematic::SymbolBody& body) {
-        // LIBRARY-ID_UNIT_STYLE with decimal UNIT and STYLE.
-        const std::string prefix = symbol.libraryId() + "_";
+        // LIBRARY-ID_UNIT_STYLE with decimal UNIT and STYLE.  Schematic caches
+        // written by KiCad 10 (format 20260306) name bodies by the ID without
+        // its library prefix (`74AHCT1G125_1_1` in `74xGxx:74AHCT1G125`),
+        // though the format document gives the full ID; both are accepted.
+        // This library's convention, from observed files, not the documents.
+        const std::string& id = symbol.libraryId();
+        const auto colon = id.find(':');
+        std::string prefix = id + "_";
         if (!body.name.starts_with(prefix)) {
-            return std::nullopt;
+            if (colon == std::string::npos) {
+                return std::nullopt;
+            }
+            prefix = id.substr(colon + 1) + "_";
+            if (!body.name.starts_with(prefix)) {
+                return std::nullopt;
+            }
         }
         const std::string_view rest = std::string_view(body.name).substr(prefix.size());
         const auto sep = rest.find('_');

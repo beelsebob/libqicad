@@ -160,15 +160,19 @@ TEST_CASE("schematic drawing: library coordinates are mirrored, turned and moved
     const auto mirrored = gates(placedGate("L:Gate", "(unit 1) (body_style 1) (mirror x)"));
     const auto b = kicad::detail::resolveSymbol(mirrored, firstSymbol(mirrored), "/");
     REQUIRE(b.has_value());
-    // Mirror x negates library y: (0, 1) becomes schematic (0, 1), turned to (1, 0).
-    CHECK(near(kicad::geo::transformPoint(b->matrix, Vector2d(0.0, 1.0)), Vector2d(11.0, 20.0)));
-    CHECK(near(kicad::geo::transformPoint(b->matrix, Vector2d(1.0, 0.0)), Vector2d(10.0, 19.0)));
+    // Mirror x, after the turn, negates page y about the anchor: library
+    // (1, 0), turned to (0, -1), becomes (0, 1); (0, 1), turned to (-1, 0),
+    // stays.
+    CHECK(near(kicad::geo::transformPoint(b->matrix, Vector2d(0.0, 1.0)), Vector2d(9.0, 20.0)));
+    CHECK(near(kicad::geo::transformPoint(b->matrix, Vector2d(1.0, 0.0)), Vector2d(10.0, 21.0)));
 
     const auto both = gates(placedGate("L:Gate", "(unit 1) (body_style 1) (mirror y)"));
     const auto c = kicad::detail::resolveSymbol(both, firstSymbol(both), "/");
     REQUIRE(c.has_value());
-    // Mirror y negates library x: (1, 0) becomes (-1, 0), turned to (0, 1).
-    CHECK(near(kicad::geo::transformPoint(c->matrix, Vector2d(1.0, 0.0)), Vector2d(10.0, 21.0)));
+    // Mirror y, after the turn, negates page x: library (1, 0), turned to
+    // (0, -1), stays; (0, 1), turned to (-1, 0), becomes (1, 0).
+    CHECK(near(kicad::geo::transformPoint(c->matrix, Vector2d(1.0, 0.0)), Vector2d(10.0, 19.0)));
+    CHECK(near(kicad::geo::transformPoint(c->matrix, Vector2d(0.0, 1.0)), Vector2d(11.0, 20.0)));
 }
 
 TEST_CASE("schematic drawing: images fill their bounding box") {
@@ -507,10 +511,13 @@ TEST_CASE("schematic drawing: a page's items in their passes and styles") {
     }
     CHECK(junction < operations.size());
     CHECK(lastJunction > body);
-    CHECK(std::holds_alternative<DrawnPage::Fill>(operations.back()));
+
+    // The no-connect last of all, over what it marks.
+    CHECK(firstColour(operations, styles.noConnectFlag.color) > lastJunction);
+    CHECK(std::holds_alternative<DrawnPage::Stroke>(operations.back()));
 
     // The reference shows this use's, the hidden value nothing.
-    CHECK(shown(operations, "U7") != nullptr);
+    CHECK(shown(operations, "U7A") != nullptr);  // L:Gate has two units
     CHECK(shown(operations, "U?") == nullptr);
     CHECK(shown(operations, "SECRET") == nullptr);
     CHECK(shown(operations, "1") != nullptr);  // the pin number
@@ -528,6 +535,25 @@ TEST_CASE("schematic drawing: text pointing left still reads left to right") {
     CHECK(end.x() > start.x());    // reads left to right
     CHECK(end.x() <= 5.0 + 1e-9);  // and lies left of its anchor, the way it points
     CHECK(start.y() < 0.0);        // above its wire
+}
+
+TEST_CASE("schematic drawing: name escapes in labels, and a global label framed round its text") {
+    const std::string effects = "(effects (font (size 1.27 1.27)))";
+    const auto schematic = gates("(global_label \"~{A{slash}B}\" (shape output) (at 40 40 0) " + effects +
+                                 " (uuid \"a0000000-0000-4000-8000-000000000020\"))");
+    const auto operations = drawn(schematic);
+    CHECK(shown(operations, "A/B") != nullptr);
+    CHECK(shown(operations, "{slash}") == nullptr);
+    // The frame is one closed outline, from the anchor to just past the
+    // text, pointed at its far end.
+    const kicad::SchematicStyles styles = kicad::Stylesheet().schematic;
+    const auto first = firstColour(operations, styles.globalLabel.color);
+    REQUIRE(first + 1 < operations.size());
+    const auto& frame = std::get<DrawnPage::Stroke>(operations[first + 1]);
+    const auto box = std::get<kicad::geo::BRep2d>(frame.shape).boundingBox();
+    CHECK(std::abs(box.min().x() - 40.0) < 1e-9);
+    CHECK(box.max().x() > 41.0);
+    CHECK(box.max().x() < 50.0);
 }
 
 TEST_CASE("schematic drawing: a DNP symbol is dimmed and crossed") {
@@ -556,9 +582,9 @@ namespace {
     namespace fs = std::filesystem;
 
     /// A sheet symbol named `name`, with uuid `uuid`, placing `file` as page `page`.
-    std::string placedSheet(const std::string& uuid, const std::string& name, const std::string& file, const std::string& page) {
+    std::string placedSheet(const std::string& uuid, const std::string& name, const std::string& file, const std::string& page, const std::string& pins = "") {
         const std::string effects = "(effects (font (size 1.27 1.27)))";
-        return "(sheet (at 50 50) (size 20 10) (uuid \"" + uuid + "\")"
+        return "(sheet (at 50 50) (size 20 10) (uuid \"" + uuid + "\")" + pins +
                " (property \"Sheetname\" \"" + name + "\" (at 50 49 0) " + effects + ")"
                " (property \"Sheetfile\" \"" + file + "\" (at 50 61 0) " + effects + ")"
                " (instances (project \"p\" (path \"" + rootPath + "\" (page \"" + page + "\")))))";
@@ -572,7 +598,7 @@ namespace {
         kicad::Schematic root;
         kicad::Environment environment;
 
-        explicit Hierarchy(const std::string& more = "") {
+        explicit Hierarchy(const std::string& more = "", const std::string& childMore = "", const std::string& pins = "") {
             fs::remove_all(directory);
             fs::create_directories(directory);
             const std::string effects = "(effects (font (size 1.27 1.27)))";
@@ -584,11 +610,11 @@ namespace {
                                " (uuid \"c0000000-0000-4000-8000-000000000002\")"
                                " (property \"Reference\" \"U?\" (at 10 15 0) " + effects + ")"
                                " (instances (project \"p\" (path \"" + s1 + "\" (reference \"U1\") (unit 1))"
-                               " (path \"" + s2 + "\" (reference \"U2\") (unit 1)))))",
+                               " (path \"" + s2 + "\" (reference \"U2\") (unit 1)))))" + childMore,
                                "20261015", "A3");
             REQUIRE_OK(child.write(directory / "child.kicad_sch"));
-            root = gates(placedSheet("b0000000-0000-4000-8000-000000000001", "S1", "child.kicad_sch", "2") +
-                         placedSheet("b0000000-0000-4000-8000-000000000002", "S2", "child.kicad_sch", "3") + more +
+            root = gates(placedSheet("b0000000-0000-4000-8000-000000000001", "S1", "child.kicad_sch", "2", pins) +
+                         placedSheet("b0000000-0000-4000-8000-000000000002", "S2", "child.kicad_sch", "3", pins) + more +
                          "(sheet_instances (path \"/\" (page \"1\")))");
             environment.projectPath = directory / "p.kicad_pro";
             environment = environment.forSchematic(root, (directory / "p.kicad_sch").string());
@@ -623,14 +649,158 @@ TEST_CASE("schematic drawing: a page for each use of a sheet, in hierarchy order
     // Each use shows its own page values and references.
     CHECK(shown(drawing->pages[1].operations, "page 2 of 3 in S1") != nullptr);
     CHECK(shown(drawing->pages[2].operations, "page 3 of 3 in S2") != nullptr);
-    CHECK(shown(drawing->pages[1].operations, "U1") != nullptr);
-    CHECK(shown(drawing->pages[1].operations, "U2") == nullptr);
-    CHECK(shown(drawing->pages[2].operations, "U2") != nullptr);
-    CHECK(shown(drawing->pages[2].operations, "U1") == nullptr);
+    CHECK(shown(drawing->pages[1].operations, "U1A") != nullptr);
+    CHECK(shown(drawing->pages[1].operations, "U2A") == nullptr);
+    CHECK(shown(drawing->pages[2].operations, "U2A") != nullptr);
+    CHECK(shown(drawing->pages[2].operations, "U1A") == nullptr);
     CHECK(drawing->background == hierarchy.environment.stylesheet.schematic.background.color);
+}
+
+TEST_CASE("schematic drawing: sheet symbols link to their pages, and the outline nests sheets and symbols") {
+    Hierarchy hierarchy;
+    const auto drawing = kicad::detail::drawSchematic(hierarchy.root, hierarchy.environment);
+    REQUIRE(drawing.has_value());
+    const std::string s1 = std::string(rootPath) + "/b0000000-0000-4000-8000-000000000001";
+    const std::string s2 = std::string(rootPath) + "/b0000000-0000-4000-8000-000000000002";
+
+    // Each sheet symbol's box, on the root, leads to its own use's page.
+    const auto& links = drawing->pages[0].annotations;
+    REQUIRE(links.size() == 2);
+    const auto* first = std::get_if<kicad::detail::DrawnPage::PageLink>(&links[0]);
+    const auto* second = std::get_if<kicad::detail::DrawnPage::PageLink>(&links[1]);
+    REQUIRE(first != nullptr);
+    REQUIRE(second != nullptr);
+    CHECK(first->page == s1);
+    CHECK(second->page == s2);
+    CHECK(first->box.min() == kicad::Vector2d(50, 50));
+    CHECK(first->box.max() == kicad::Vector2d(70, 60));
+    CHECK(drawing->pages[1].annotations.empty());
+
+    // The root, by its file's name, with its sheets under it, each with
+    // its own use's symbol zoomed to.
+    REQUIRE(drawing->outline.size() == 1);
+    const auto& root = drawing->outline[0];
+    CHECK(root.title == "p.kicad_sch");
+    CHECK(root.page == 0);
+    CHECK(!root.box);
+    REQUIRE(root.children.size() >= 2);
+    CHECK(root.children[0].title == "S1");
+    CHECK(root.children[0].page == 1);
+    CHECK(root.children[1].title == "S2");
+    CHECK(root.children[1].page == 2);
+    REQUIRE(!root.children[0].children.empty());
+    CHECK(root.children[0].children[0].title.starts_with("U1"));
+    CHECK(root.children[0].children[0].page == 1);
+    REQUIRE(root.children[0].children[0].box.has_value());
+    CHECK(root.children[1].children[0].title.starts_with("U2"));
+
+    const auto pdf = hierarchy.root.pdfData(hierarchy.environment);
+    REQUIRE(pdf.has_value());
+    const std::string text(pdf->begin(), pdf->end());
+    CHECK(text.find("/Subtype /Link /Rect [") != std::string::npos);
+    CHECK(text.find("/Dest (" + s1 + ") >>") != std::string::npos);
+    CHECK(text.find("/Title (S1)") != std::string::npos);
+    CHECK(text.find("/Outlines") != std::string::npos);
+}
+
+TEST_CASE("schematic drawing: labels lead to their other uses, and hierarchical labels to their sheet pins") {
+    const std::string effects = "(effects (font (size 1.27 1.27)))";
+    const auto uuid = [](int n) { return " (uuid \"d0000000-0000-4000-8000-00000000000" + std::to_string(n) + "\"))"; };
+    // On the child: local labels A, A, B; a global G; a hierarchical H.
+    const std::string child = "(label \"A\" (at 100 100 0) " + effects + uuid(1) + "(label \"A\" (at 150 100 0) " + effects + uuid(2) +
+                              "(label \"B\" (at 200 100 0) " + effects + uuid(3) + "(global_label \"G\" (shape input) (at 100 150 0) " + effects + uuid(4) +
+                              "(hierarchical_label \"H\" (shape input) (at 100 200 0) " + effects + uuid(5);
+    // On the root: a global G, and a pin H on each sheet.
+    const std::string pins = " (pin \"H\" input (at 50 55 180) " + effects + " (uuid \"d0000000-0000-4000-8000-000000000006\"))";
+    Hierarchy hierarchy("(global_label \"G\" (shape input) (at 20 20 0) " + effects + uuid(7), child, pins);
+    const auto drawing = kicad::detail::drawSchematic(hierarchy.root, hierarchy.environment);
+    REQUIRE(drawing.has_value());
+    const std::string s1 = std::string(rootPath) + "/b0000000-0000-4000-8000-000000000001";
+    const std::string s2 = std::string(rootPath) + "/b0000000-0000-4000-8000-000000000002";
+    using Link = kicad::detail::DrawnPage::PageLink;
+    const auto links = [&](std::size_t page) {
+        std::vector<Link> out;
+        for (const auto& a : drawing->pages[page].annotations) {
+            if (const auto* l = std::get_if<Link>(&a)) {
+                out.push_back(*l);
+            }
+        }
+        return out;
+    };
+    const auto placeOf = [&](const std::string& name) -> std::optional<std::pair<std::size_t, kicad::geo::Box2d>> {
+        for (std::size_t p = 0; p < drawing->pages.size(); ++p) {
+            for (const auto& place : drawing->pages[p].places) {
+                if (place.name == name) {
+                    return std::pair{p, place.box};
+                }
+            }
+        }
+        return std::nullopt;
+    };
+    const auto near = [](const kicad::geo::Box2d& box, double x, double y) { return box.min().x() <= x && x <= box.max().x() && box.min().y() <= y + 2 && y - 2 <= box.max().y(); };
+
+    // S1's page: the two A's lead to each other, B nowhere, G onward, H to
+    // S1's pin on the root.
+    const auto onS1 = links(1);
+    std::size_t locals = 0;
+    for (const auto& l : onS1) {
+        const auto to = placeOf(l.page);
+        REQUIRE(to.has_value());
+        if (near(l.box, 101, 100)) {
+            ++locals;
+            CHECK(to->first == 1);
+            CHECK(near(to->second, 151, 100));
+        } else if (near(l.box, 151, 100)) {
+            ++locals;
+            CHECK(near(to->second, 101, 100));
+        } else if (near(l.box, 101, 150)) {
+            // Global: S1's G, then S2's, then the root's (page order: root, S1, S2).
+            CHECK(to->first == 2);
+        } else if (near(l.box, 101, 200)) {
+            CHECK(to->first == 0);
+            CHECK(near(to->second, 51, 55));
+        } else {
+            CHECK(!near(l.box, 201, 100));
+        }
+    }
+    CHECK(locals == 2);
+    CHECK(onS1.size() == 4);
+
+    // The root: two sheet links, its G leading to S1's, each pin to its own use's H.
+    const auto onRoot = links(0);
+    REQUIRE(onRoot.size() == 5);
+    CHECK(onRoot[0].page == s1);
+    CHECK(onRoot[1].page == s2);
+    std::size_t pinLinks = 0;
+    for (std::size_t i = 2; i < onRoot.size(); ++i) {
+        const auto to = placeOf(onRoot[i].page);
+        REQUIRE(to.has_value());
+        if (near(onRoot[i].box, 21, 20)) {
+            CHECK(to->first == 1);
+        } else {
+            ++pinLinks;
+            CHECK(near(to->second, 101, 200));
+        }
+    }
+    CHECK(pinLinks == 2);
+    // The pins' links come after the sheets', so they lie over them.
+    CHECK(placeOf(onRoot.back().page)->first == 2);
 }
 
 TEST_CASE("schematic drawing: a sheet that cannot be read fails the drawing") {
     Hierarchy hierarchy(placedSheet("b0000000-0000-4000-8000-000000000003", "Gone", "missing.kicad_sch", "4"));
     CHECK(!kicad::detail::drawSchematic(hierarchy.root, hierarchy.environment).has_value());
+}
+
+TEST_CASE("schematic drawing: pdfData writes a page for each use, named by its instance path") {
+    Hierarchy hierarchy;
+    const auto pdf = hierarchy.root.pdfData(hierarchy.environment);
+    REQUIRE(pdf.has_value());
+    const std::string text(pdf->begin(), pdf->end());
+    CHECK(text.starts_with("%PDF-1.4\n"));
+    CHECK(text.find("/Count 3") != std::string::npos);
+    CHECK(text.find("/Dests") != std::string::npos);
+
+    Hierarchy broken(placedSheet("b0000000-0000-4000-8000-000000000003", "Gone", "missing.kicad_sch", "4"));
+    CHECK(!broken.root.pdfData(broken.environment).has_value());
 }

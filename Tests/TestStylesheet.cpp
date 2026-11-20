@@ -140,6 +140,7 @@ TEST_CASE("stylesheet: default drawing settings") {
     CHECK(!sheet.pcb.drawing.netColours);
     CHECK(sheet.pcb.drawing.layers.empty());
     CHECK(!sheet.pcb.drawing.variant);
+    CHECK(sheet.schematic.drawing.font == "Lucida Grande");
     CHECK((sheet.pcb.drawing.transform == kicad::geo::Matrix3x3d::identity()));
 
     const Stylesheet before;
@@ -235,6 +236,7 @@ TEST_CASE("stylesheet file: everything round-trips") {
     sheet.schematic.drawing.itemColours = false;
     sheet.schematic.drawing.transform = kicad::geo::Matrix3x3d{{1, 0, 0}, {0, -1, 0}, {0, 297, 1}};
     sheet.schematic.drawing.variant = "Full";
+    sheet.schematic.drawing.font = "Helvetica";
     sheet.schematic.sheetPins.erase(kicad::schematic::LabelShape::Passive);
     CHECK((roundTripped(sheet) == sheet));
 }
@@ -380,4 +382,10 @@ TEST_CASE("stylesheet: an item's own colour wins unless unset or turned off") {
     CHECK((sch.colour(Color4f(0, 0, 0, 1.0f), sch.wire) == Color4f(0, 0, 0, 1.0f)));
     sch.drawing.itemColours = false;
     CHECK((sch.colour(own, sch.junction) == sch.junction.color));
+}
+
+TEST_CASE("stylesheet file: the schematic font") {
+    const Stylesheet sheet = parsed(R"json({ "schematic": { "drawing": { "font": "Optima" } } })json");
+    CHECK(sheet.schematic.drawing.font == "Optima");
+    CHECK((parsed(*sheet.serialize()) == sheet));
 }

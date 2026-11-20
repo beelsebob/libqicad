@@ -111,7 +111,16 @@ Every root symbol may contain nested body records:
 
 `(symbol BODY-NAME [(unit_name DISPLAY-NAME)] DRAWING-OR-PIN...)`
 
-The current body name is `ROOT-NAME_UNIT_STYLE`, where `ROOT-NAME` is the full outer symbol name, and `UNIT` and `STYLE` are decimal integers. Unit `0` means artwork common to all logical units. Positive units are the numbered logical units. Style `1` is normal; style `2` is the De Morgan alternate when `body_styles` contains `demorgan`, and higher values select later declared named styles. This encoded name is the only storage for unit/style membership; the child has no separate `unit` or `style` member.
+The current body name is `ROOT-NAME_UNIT_STYLE`, where `ROOT-NAME` is the
+outer symbol's item name and `UNIT` and `STYLE` are decimal integers. A
+standalone symbol library stores its outer symbols by item name, without a
+library nickname, so this is the same unprefixed spelling used when that
+symbol is copied into a schematic cache. Unit `0` means artwork common to all
+logical units. Positive units are the numbered logical units. Style `1` is
+normal; style `2` is the De Morgan alternate when `body_styles` contains
+`demorgan`, and higher values select later declared named styles. This encoded
+name is the only storage for unit/style membership; the child has no separate
+`unit` or `style` member.
 
 Do not split an unfamiliar body name by guessing. Preserve it as an opaque nested body or reject it in semantic strict mode. `unit_name` was added at `20220914` and labels a logical unit for display.
 

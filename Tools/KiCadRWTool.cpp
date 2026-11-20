@@ -9,6 +9,8 @@
 //   roundtrip [--lenient] INPUT OUTPUT
 //   exportPdf [--lenient] [--refill-zones] [--net-colours]
 //             [--project FILE.kicad_pro] [--stylesheet FILE.json] BOARD.kicad_pcb OUTPUT.pdf
+//   exportPdf [--lenient] [--project FILE.kicad_pro] [--stylesheet FILE.json]
+//             SCHEMATIC.kicad_sch OUTPUT.pdf
 //   exportPs [--lenient] [--refill-zones] [--net-colours]
 //            [--project FILE.kicad_pro] [--stylesheet FILE.json] BOARD.kicad_pcb OUTPUT.ps
 //   exportSvg [--lenient] [--refill-zones] [--net-colours]
@@ -53,6 +55,11 @@
 // one scale across the pages, each layer filled in the plain copper colour,
 // vias in it too, and non-plated holes in dark grey (plated holes show the
 // page).
+// `exportPdf` of a schematic draws its hierarchy, it the root, with
+// Schematic::exportPdf: a page for each use of a sheet, in the stylesheet's
+// schematic styles (the library's defaults without `--stylesheet`), under the
+// project (FILE.kicad_pro, else the schematic's namesake beside it, if there
+// is one).  `--refill-zones` and `--net-colours` do not apply.
 // `exportPs` draws the same as PostScript with Board::exportPostScript.
 // `exportSvg` draws page `--page` (from 0, default 0) of the same as an SVG
 // with Board::exportSvg.
@@ -227,6 +234,8 @@ namespace {
                      "  roundtrip [--lenient] INPUT OUTPUT\n"
                      "  exportPdf [--lenient] [--refill-zones] [--net-colours]\n"
                      "            [--project FILE.kicad_pro] [--stylesheet FILE.json] BOARD.kicad_pcb OUTPUT.pdf\n"
+                     "  exportPdf [--lenient] [--project FILE.kicad_pro] [--stylesheet FILE.json]\n"
+                     "            SCHEMATIC.kicad_sch OUTPUT.pdf\n"
                      "  exportPs [--lenient] [--refill-zones] [--net-colours]\n"
                      "           [--project FILE.kicad_pro] [--stylesheet FILE.json] BOARD.kicad_pcb OUTPUT.ps\n"
                      "  exportSvg [--lenient] [--refill-zones] [--net-colours]\n"
@@ -742,6 +751,51 @@ namespace {
             return false;
         }
         writeLogger.info("{} -> {} ({} page(s))", input.string(), output.string(), pages);
+        return true;
+    }
+
+    /// Reads the schematic at `input` and writes its hierarchy to `output` as a
+    /// PDF, a page for each use of a sheet.  Returns success.
+    bool exportSchematic(const fs::path& input, const fs::path& output, const kicad::ReadOptions& options, const DrawingOptions& colours) {
+        auto files = readBoardFiles(input, options, colours.project, std::nullopt, false);
+        if (!files) {
+            return false;
+        }
+        // Sheet files are found from the project's directory, and instances looked
+        // up under its name, so the namesake stands in when there is no project file.
+        kicad::ReadOptions schematicOptions = options;
+        schematicOptions.projectName = files->projectPath.stem().string();
+        auto result = timed("read " + input.string(), [&] { return kicad::Schematic::read(input, schematicOptions); });
+        if (!result) {
+            logError(readLogger, input, result.error());
+            return false;
+        }
+        logDiagnostics(input, *result);
+        const kicad::Schematic schematic = std::move(result->value);
+
+        kicad::Environment environment;
+        environment.projectPath = files->projectPath;
+        if (files->project) {
+            environment.project = &*files->project;
+        }
+        if (colours.stylesheet) {
+            auto read = timed("read " + colours.stylesheet->string(), [&] { return kicad::Stylesheet::read(*colours.stylesheet, options); });
+            if (!read) {
+                logError(readLogger, *colours.stylesheet, read.error());
+                return false;
+            }
+            logDiagnostics(*colours.stylesheet, *read);
+            environment.stylesheet = std::move(read->value);
+        }
+        environment.schematic = &schematic;
+        environment.schematicPath = input;
+
+        auto written = timed("draw and write " + output.string(), [&] { return schematic.exportPdf(output, environment); });
+        if (!written) {
+            logError(writeLogger, output, written.error());
+            return false;
+        }
+        writeLogger.info("{} -> {}", input.string(), output.string());
         return true;
     }
 
@@ -1267,6 +1321,12 @@ int main(int argc, char* argv[]) {
             } else {
                 files.push_back(args[i]);
             }
+        }
+        if (files.size() == 2 && colours.format == Format::Pdf && fs::path(files[0]).extension() == ".kicad_sch") {
+            if (refill || colours.nets) {
+                return usage();
+            }
+            return exportSchematic(fs::path(files[0]), fs::path(files[1]), options, colours) ? EXIT_SUCCESS : EXIT_FAILURE;
         }
         if (files.size() == 2) {
             return exportBoard(fs::path(files[0]), fs::path(files[1]), options, refill, colours) ? EXIT_SUCCESS : EXIT_FAILURE;

@@ -352,3 +352,57 @@ TEST_CASE("drawing: searchable text in many scripts, and turned") {
     CHECK(found.find("sheetpin") != std::string::npos);
 #endif
 }
+
+TEST_CASE("drawing: a PDF outline nests its entries, the top level open") {
+    auto drawing = drawingOf({});
+    using Entry = kicad::detail::Drawing::OutlineEntry;
+    Entry root{"root", 0, std::nullopt, {}};
+    root.children.push_back(Entry{"R1 (10k)", 0, kicad::geo::Box2d{Vector2d(10, 10), Vector2d(20, 15)}, {}});
+    Entry inner{"Gr\xC3\xBC\xC3\x9F" "e \xF0\x9F\x98\x80", 0, std::nullopt, {Entry{"leaf", 0, std::nullopt, {}}}};
+    root.children.push_back(std::move(inner));
+    root.children.push_back(Entry{"nowhere", 5, std::nullopt, {Entry{"lost", 0, std::nullopt, {}}}});
+    drawing.outline.push_back(std::move(root));
+
+    const std::string pdf = text(kicad::detail::drawingPdf(drawing));
+    CHECK(pdf.find("/PageMode /UseOutlines") != std::string::npos);
+    // The root: three visible entries (itself and its two shown children).
+    CHECK(pdf.find("<< /Type /Outlines /First ") != std::string::npos);
+    CHECK(pdf.find(" /Count 3 >>") != std::string::npos);
+    // Open at the top, closed below; a box is an /XYZ view in page points,
+    // centred on it and zoomed so it fills the page's shape.
+    CHECK(pdf.find("<< /Title (root) /Parent ") != std::string::npos);
+    CHECK(pdf.find(" /Count 2 /Dest [") != std::string::npos);
+    CHECK(pdf.find(" /Count -1 /Dest [") != std::string::npos);
+    CHECK(pdf.find("/Title (R1 \\(10k\\))") != std::string::npos);
+    CHECK(pdf.find(" 0 R /XYZ 20.0000 85.0000 5.0000] >>") != std::string::npos);
+    // Text beyond ASCII as UTF-16BE, a surrogate pair beyond the basic plane.
+    CHECK(pdf.find("/Title <FEFF0047007200FC00DF00650020D83DDE00>") != std::string::npos);
+    // An entry for a page there is not is left out, with its children.
+    CHECK(pdf.find("nowhere") == std::string::npos);
+    CHECK(pdf.find("lost") == std::string::npos);
+    // Without an outline, none.
+    CHECK(text(kicad::detail::drawingPdf(drawingOf({}))).find("/Outlines") == std::string::npos);
+}
+
+TEST_CASE("drawing: links can lead to a place on a page, zoomed to it") {
+    auto drawing = drawingOf({});
+    DrawnPage& page = drawing.pages.front();
+    page.name = "page";
+    page.places = {DrawnPage::Place{"spot", kicad::geo::Box2d{Vector2d(10, 10), Vector2d(20, 15)}}, DrawnPage::Place{"page", kicad::geo::Box2d{}}};
+    page.annotations = {DrawnPage::PageLink{kicad::geo::Box2d{Vector2d(0, 0), Vector2d(5, 5)}, "spot"}};
+    CHECK(kicad::detail::namedPage(drawing, "spot") == std::optional<std::size_t>(0));
+
+    const std::string pdf = text(kicad::detail::drawingPdf(drawing));
+    CHECK(pdf.find("/Dest (spot) >>") != std::string::npos);
+    const auto spot = pdf.find("(spot) [");
+    REQUIRE(spot != std::string::npos);
+    CHECK(pdf.find(" 0 R /XYZ 20.0000 85.0000 5.0000] ", spot) < pdf.find(']', spot) + 1);
+    // A page's name wins over a place's.
+    const auto named = pdf.find("(page) [");
+    REQUIRE(named != std::string::npos);
+    CHECK(pdf.find(" 0 R /Fit] ", named) < pdf.find(']', named) + 1);
+
+    const std::string ps = text(kicad::detail::drawingPostScript(drawing));
+    CHECK(ps.find("[ /Dest (spot) cvn /View [/XYZ 20.0000 85.0000 5.0000] /DEST pdfmark\n") != std::string::npos);
+    CHECK(ps.find("/Dest (spot) cvn /Subtype /Link /ANN pdfmark") != std::string::npos);
+}

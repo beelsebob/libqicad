@@ -575,6 +575,11 @@ namespace kicad {
                     drawing.itemColours = *b;
                 }
             }
+            if (const Json* v = members->get("font")) {
+                if (auto name = stringAt(ctx, *v, members->pathOf("font"))) {
+                    drawing.font = std::move(*name);
+                }
+            }
             readPlacement(ctx, *members, drawing);
             members->finish();
         }
@@ -1022,6 +1027,9 @@ namespace kicad {
             OrderedJson settings = OrderedJson::object();
             if (schematic.drawing.itemColours != defaults.drawing.itemColours) {
                 settings["item_colours"] = schematic.drawing.itemColours;
+            }
+            if (schematic.drawing.font != defaults.drawing.font) {
+                settings["font"] = schematic.drawing.font;
             }
             placementJson(schematic.drawing, defaults.drawing, settings);
             if (!settings.empty()) {

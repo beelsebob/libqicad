@@ -123,8 +123,9 @@ namespace kicad::detail {
             geo::Box2d box;
             std::string uri;
         };
-        /// A link from `box` to the page the drawing names `page` (see
-        /// `name`).  A link to a name no page has is left out.
+        /// A link from `box` to the page or place the drawing names `page`
+        /// (see `name` and `places`; namedPage()).  A link to a name nothing
+        /// has is left out.
         struct PageLink {
             geo::Box2d box;
             std::string page;
@@ -146,12 +147,38 @@ namespace kicad::detail {
         /// Areas of the page, in drawing coordinates, that show a note or
         /// lead elsewhere when clicked.
         std::vector<Annotation> annotations;
+
+        /// A spot on the page links can lead to, by `name`: a PDF's named
+        /// destination, shown zoomed to `box` (zoomedView()).
+        struct Place {
+            std::string name;
+            geo::Box2d box;
+        };
+        /// The page's places.  Where a place shares a name with a page or an
+        /// earlier place, the first wins.
+        std::vector<Place> places;
     };
 
     /// A drawing's pages, each its own size, filled with `background` before
     /// its operations.
     struct Drawing {
+        /// An entry in a PDF's outline (its bookmarks): `title` (UTF-8),
+        /// leading to pages[`page`], zoomed to `box` (in that page's drawing
+        /// coordinates) where it has one, else the whole page fitted, with
+        /// `children` nested under it.  Entries at the top level start open,
+        /// those below closed (our convention).  PostScript and SVG leave the
+        /// outline out.
+        struct OutlineEntry {
+            std::string title;
+            std::size_t page = 0;
+            std::optional<geo::Box2d> box;
+            std::vector<OutlineEntry> children;
+        };
+
         std::vector<DrawnPage> pages;
+        /// The outline's top-level entries, in order; an entry for a page the
+        /// drawing does not have is left out, with its children.
+        std::vector<OutlineEntry> outline;
         /// The shapes DrawnPage::Glyph places, y down, drawn once each.
         std::vector<geo::BRep2d> glyphs;
         /// The images DrawnPage::Image places.
@@ -210,8 +237,20 @@ namespace kicad::detail {
     }
 
     /// The index of the page `drawing` names `name`: the first, where pages
-    /// share it.
+    /// share it; else of the page holding the first place so named.
     [[nodiscard]] std::optional<std::size_t> namedPage(const Drawing& drawing, std::string_view name);
+
+    /// A view of `page` zoomed to `box` (drawing coordinates): its top
+    /// left corner in page points and its zoom, such that `box` fills as much
+    /// of a window the page's shape as it can, centred, but kept within the
+    /// page.  PDF's `/XYZ`, which
+    /// viewers honour more widely than `/FitR`.
+    struct ZoomedView {
+        double left = 0.0;
+        double top = 0.0;
+        double zoom = 1.0;
+    };
+    [[nodiscard]] ZoomedView zoomedView(const DrawnPage& page, const geo::Box2d& box);
 
     /// A number for a PDF, PostScript or SVG file.
     inline std::string drawingNumber(double value) {

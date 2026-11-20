@@ -116,6 +116,7 @@ add_library(kicad_rw
     src/Drawing.cpp
     src/SchematicDrawing.cpp
     src/SchematicPainter.cpp
+    src/SchematicPdf.cpp
     src/BoardEditing.cpp
     src/BoardJobs.cpp
     src/BoardLengthRules.cpp

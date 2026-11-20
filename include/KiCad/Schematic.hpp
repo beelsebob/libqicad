@@ -185,18 +185,20 @@ namespace kicad {
         /// title block, cross-references, the built-in names, then the
         /// `text_variables` of `environment.project`.
         ///
-        /// A cross-reference `${REFERENCE:FIELD}` is FIELD of the first symbol
-        /// in the hierarchy of `environment.schematic` (else of this one)
-        /// whose reference on its page is REFERENCE, shown in its own place;
-        /// FIELD is any of its field names, `REFERENCE`, `VALUE`, `FOOTPRINT`
-        /// or `UNIT`.  The built-in names are `FILENAME` (of
+        /// A cross-reference `${TARGET:MEMBER}` is MEMBER of the symbol in the
+        /// hierarchy of `environment.schematic` (else of this one) whose
+        /// instance path, else displayed reference, is TARGET, shown in its
+        /// own place (see detail::schematicCrossReference for the fallback and
+        /// the unresolved markers).  The built-in names are `FILENAME` (of
         /// `environment.schematicPath`), `VARIANT`, `PROJECTNAME`,
         /// `CURRENT_DATE`, `CURRENT_TIME_HH_MM_SS`, `CURRENT_TIME_LOCALE`,
         /// `VCSHASH` and `VCSSHORTHASH`, as for a board; a page's own values
         /// (`#`, `##`, `SHEETNAME`, `SHEETPATH`, `FILENAME`) come from its
-        /// sheet scope.  Unresolved references are kept verbatim; `\${` and
-        /// `\@{` give a literal `${` and `@{`; `@{...}` arithmetic is not
-        /// evaluated, though references inside it are expanded.
+        /// sheet scope.
+        ///
+        /// `@{...}` is calculated after the references in it are expanded,
+        /// as on a board; one that fails is kept.  Unresolved references are
+        /// kept verbatim; `\${` and `\@{` give a literal `${` and `@{`.
         [[nodiscard]] std::string expandTextVariables(std::string_view text, const Environment& environment) const;
 
         /// The sheet hierarchy with this schematic as its root, reading each
@@ -361,6 +363,49 @@ namespace kicad {
 
         /// Every problem strict writing would report for this Schematic.
         [[nodiscard]] std::vector<Error> validate() const;
+
+        // --- drawing ----------------------------------------------------------------
+
+        // The hierarchy with this schematic as its root drawn as a PDF: a page
+        // for each use of a sheet (a sheet used twice gives two), the root
+        // first, then depth-first in document order.  Sheets are found and
+        // read as for hierarchy().  Each page is its document's paper (its
+        // `paper`, A4 landscape without one; see detail::paperSize for the
+        // named sizes) at full size, schematic millimetres the paper's from
+        // its top-left corner, filled with the stylesheet's schematic
+        // background.  Each page is a named destination, its sheet's instance
+        // path, and titled by its human-readable sheet path (`/`, `/A/`, ...).
+        //
+        // On each page, in the styles of `environment.stylesheet.schematic`
+        // and mapped by its drawing transform, are drawn in passes (the order
+        // is this library's convention; the format documents only that images
+        // come first and junctions last): images, wires, buses, bus entries,
+        // shapes, free text, text boxes, tables and rule areas; no-connect
+        // flags; labels, then sheets with their pins and fields; symbols, each
+        // its selected unit and body style with its pins and fields; junctions;
+        // and a cross over each DNP symbol and sheet, which are drawn at 35%
+        // opacity.  An item's own stroke and fill win over its kind's style.
+        // Text is drawn as filled glyphs with searchable text over it,
+        // expanded with its page's, sheet's and symbol's values (references,
+        // units and values as this use of the sheet records them).  See
+        // detail::drawSchematicItems for the conventions where the format
+        // leaves the drawing to its program.
+        // `environment` gives the fonts, text variables, project and the
+        // cache sheets are read through; its schematic is replaced by this
+        // one (its `schematicPath` kept, as the root's file).
+        //
+        // Not drawn yet: the worksheet and title block; links from a sheet's
+        // box to its pages; intersheet references on global labels; net
+        // highlighting, ERC markers and the grid.
+        //
+        // Fails with the error of reading a sheet (rather than leaving its
+        // pages out), of an unknown paper size, and of a placed symbol whose
+        // definition cannot be resolved (ErrorCode::InvalidValue), an image
+        // that cannot be decoded or text that cannot be laid out; and,
+        // writing, ErrorCode::IoError.
+        [[nodiscard]] Result<std::vector<std::uint8_t>> pdfData(const Environment& environment) const;
+        /// Write pdfData() atomically to `outPath`.
+        [[nodiscard]] Result<void> exportPdf(const std::filesystem::path& outPath, const Environment& environment) const;
 
         friend bool operator==(const Schematic&, const Schematic&) = default;
 
