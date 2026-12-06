@@ -69,6 +69,9 @@ namespace kicad {
         FontNotFound,          ///< No font with the requested face name could be found.
         RenderingFailed,       ///< Text could not be laid out in a font (a missing glyph, an unreadable font, ...).
         DocumentChanged,       ///< A document changed while work derived from it was in progress, so the work was abandoned.
+        NetworkError,          ///< A file could not be downloaded, or a repository cloned.
+        InvalidArchive,        ///< An archive or compressed file could not be unpacked.
+        NotALibrary,           ///< What was to be installed as a library holds none that can be read.
     };
 
     /// Stable, human-readable name of an error code (e.g. "TypeMismatch").

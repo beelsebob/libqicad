@@ -28,6 +28,7 @@ add_executable(kicad_rw_tests
     TestSymbolLibrary.cpp
     TestSymbolLibraryDirectory.cpp
     TestSymbolLibraries.cpp
+    TestLibraryManager.cpp
     TestCustomRules.cpp
     TestWorksheet.cpp
     TestWorksheetDrawing.cpp
@@ -79,7 +80,7 @@ add_executable(kicad_rw_tests
 
 # A font test draws on several threads at once.
 find_package(Threads REQUIRED)
-target_link_libraries(kicad_rw_tests PRIVATE kicad_rw::kicad_rw PkgConfig::libgit2 Threads::Threads)
+target_link_libraries(kicad_rw_tests PRIVATE kicad_rw::kicad_rw PkgConfig::libgit2 LibArchive::LibArchive Threads::Threads)
 # The S-expression layer is internal; its unit tests reach it directly.
 target_include_directories(kicad_rw_tests PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_compile_definitions(kicad_rw_tests PRIVATE

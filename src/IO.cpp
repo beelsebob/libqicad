@@ -80,6 +80,12 @@ namespace kicad {
                 return "RenderingFailed";
             case ErrorCode::DocumentChanged:
                 return "DocumentChanged";
+            case ErrorCode::NetworkError:
+                return "NetworkError";
+            case ErrorCode::InvalidArchive:
+                return "InvalidArchive";
+            case ErrorCode::NotALibrary:
+                return "NotALibrary";
         }
         return "Unknown";
     }

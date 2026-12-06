@@ -26,6 +26,7 @@
 //       [--colour auto|always|never] [--project FILE.kicad_pro]
 //       [--sym-lib-table FILE] [--fp-lib-table FILE] [--var NAME=VALUE]... [--no-libraries]
 //       SCHEMATIC.kicad_sch
+//   installLibrary [--to DIRECTORY] URL
 //
 // Progress, warnings and errors are logged on standard error, a line each
 // giving the time, the level, the component (read, write, zones, export, drc or
@@ -146,6 +147,21 @@
 // on current ones), then the project's text variables, then each `--var`;
 // KIPRJMOD is the project's directory.
 // `--no-libraries` reads no table, and so does not run those checks.
+//
+// `installLibrary` fetches the library, or collection of libraries, at URL and
+// installs it with LibraryManager::install: an archive over http, https or ftp
+// (zip, 7z, tar, gz, bz2, xz, lz, zst), or a `.git` repository over http, https
+// or ssh.  It goes in DIRECTORY, else in libkicad_rw's directory for the user
+// (LibraryManager::storageDirectory()) under the name the URL gives it
+// (LibraryManager::installationName()).  When a clone must authenticate, SSH
+// tries the agent's keys, then asks on the terminal for a key file and its
+// passphrase; HTTP asks for a user name and password (or token).  A server
+// whose identity cannot be verified (an SSH host not in `~/.ssh/known_hosts`)
+// is gone on with only if the terminal says so.  Without a terminal, nothing
+// is asked.  When standard error is a terminal, a clone shows its progress as
+// git does (`Cloning into`, the server's `remote:` text, `Receiving objects`,
+// `Resolving deltas` and, when it takes a while, `Updating files`), and a
+// download a progress bar.  The libraries installed are printed, a line each.
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -157,6 +173,7 @@
 #include <filesystem>
 #include <format>
 #include <iostream>
+#include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -168,6 +185,15 @@
 #include <tuple>
 #include <utility>
 #include <vector>
+
+#if defined(_WIN32)
+#include <io.h>
+#include <windows.h>
+#else
+#include <sys/ioctl.h>
+#include <termios.h>
+#include <unistd.h>
+#endif
 
 #include "KiCad/Board.hpp"
 #include "KiCad/Common.hpp"
@@ -183,6 +209,7 @@
 #include "KiCad/FootprintLibraries.hpp"
 #include "KiCad/FootprintLibrary.hpp"
 #include "KiCad/Jobset.hpp"
+#include "KiCad/LibraryManager.hpp"
 #include "KiCad/LibraryPaths.hpp"
 #include "KiCad/LibraryTable.hpp"
 #include "KiCad/LibraryTable/Kind.hpp"
@@ -196,6 +223,7 @@
 #include "KiCad/Worksheet.hpp"
 
 #include "Detail/Copper.hpp"
+#include "Detail/LibraryManager.hpp"
 #include "Detail/Logger.hpp"
 
 namespace {
@@ -287,7 +315,8 @@ namespace {
                      "  erc [--lenient] [--json | --rpt | --rpt-json] [--units mm|in|mils] [--all]\n"
                      "      [--colour auto|always|never] [--project FILE.kicad_pro]\n"
                      "      [--sym-lib-table FILE] [--fp-lib-table FILE] [--var NAME=VALUE]... [--no-libraries]\n"
-                     "      SCHEMATIC.kicad_sch\n";
+                     "      SCHEMATIC.kicad_sch\n"
+                     "  installLibrary [--to DIRECTORY] URL\n";
         return 2;
     }
 
@@ -1442,6 +1471,484 @@ namespace {
         return erc::totals(report).errors > 0 ? boardHasErrors : boardClean;
     }
 
+    // --- installing libraries ------------------------------------------------------------
+
+    const Logger installLogger("install");
+
+    /// The terminal, for questions; none when there is no terminal to ask.
+    class Terminal {
+    public:
+        Terminal() {
+#if defined(_WIN32)
+            _input = GetStdHandle(STD_INPUT_HANDLE);
+            DWORD mode = 0;
+            _open = _input != INVALID_HANDLE_VALUE && GetConsoleMode(_input, &mode);
+#else
+            _file = std::fopen("/dev/tty", "r+");
+#endif
+        }
+
+        Terminal(const Terminal&) = delete;
+        Terminal& operator=(const Terminal&) = delete;
+
+        ~Terminal() {
+#if !defined(_WIN32)
+            if (_file != nullptr) {
+                std::fclose(_file);
+            }
+#endif
+        }
+
+        [[nodiscard]] bool open() const {
+#if defined(_WIN32)
+            return _open;
+#else
+            return _file != nullptr;
+#endif
+        }
+
+        /// The line typed after `question`, without echoing it when `hidden`;
+        /// none at the end of input.
+        std::optional<std::string> ask(std::string_view question, bool hidden = false) {
+            if (!open()) {
+                return std::nullopt;
+            }
+#if defined(_WIN32)
+            std::cerr << question << std::flush;
+            DWORD mode = 0;
+            GetConsoleMode(_input, &mode);
+            if (hidden) {
+                SetConsoleMode(_input, mode & ~static_cast<DWORD>(ENABLE_ECHO_INPUT));
+            }
+            std::string line;
+            const bool read = static_cast<bool>(std::getline(std::cin, line));
+            if (hidden) {
+                SetConsoleMode(_input, mode);
+                std::cerr << "\n";
+            }
+            if (!read) {
+                return std::nullopt;
+            }
+#else
+            std::fputs(std::string(question).c_str(), _file);
+            std::fflush(_file);
+            const int descriptor = fileno(_file);
+            termios was{};
+            const bool quiet = hidden && tcgetattr(descriptor, &was) == 0;
+            if (quiet) {
+                termios silent = was;
+                silent.c_lflag &= ~static_cast<tcflag_t>(ECHO);
+                tcsetattr(descriptor, TCSAFLUSH, &silent);
+            }
+            std::string line;
+            bool read = false;
+            for (int c = std::fgetc(_file); c != EOF; c = std::fgetc(_file)) {
+                read = true;
+                if (c == '\n') {
+                    break;
+                }
+                line.push_back(static_cast<char>(c));
+            }
+            if (quiet) {
+                tcsetattr(descriptor, TCSAFLUSH, &was);
+                std::fputs("\n", _file);
+                std::fflush(_file);
+            }
+            if (!read) {
+                return std::nullopt;
+            }
+#endif
+            if (line.ends_with('\r')) {
+                line.pop_back();
+            }
+            return line;
+        }
+
+        void tell(std::string_view text) {
+#if defined(_WIN32)
+            std::cerr << text << std::flush;
+#else
+            if (_file != nullptr) {
+                std::fputs(std::string(text).c_str(), _file);
+                std::fflush(_file);
+            }
+#endif
+        }
+
+    private:
+#if defined(_WIN32)
+        HANDLE _input = INVALID_HANDLE_VALUE;
+        bool _open = false;
+#else
+        std::FILE* _file = nullptr;
+#endif
+    };
+
+    /// The first of the usual SSH private keys that exists, else the first of them.
+    fs::path defaultSshKey() {
+        const char* home = std::getenv("HOME");
+#if defined(_WIN32)
+        if (home == nullptr) {
+            home = std::getenv("USERPROFILE");
+        }
+#endif
+        const fs::path directory = fs::path(home ? home : "") / ".ssh";
+        for (const char* name : {"id_ed25519", "id_ecdsa", "id_rsa"}) {
+            std::error_code ignored;
+            if (fs::exists(directory / name, ignored)) {
+                return directory / name;
+            }
+        }
+        return directory / "id_ed25519";
+    }
+
+    /// Whether standard error is a terminal, so progress can be drawn on it.
+    bool errorIsTerminal() {
+#if defined(_WIN32)
+        return _isatty(_fileno(stderr)) != 0;
+#else
+        return isatty(STDERR_FILENO) != 0;
+#endif
+    }
+
+    /// Standard error's width in columns, 80 when it cannot be told.
+    std::size_t errorColumns() {
+#if defined(_WIN32)
+        CONSOLE_SCREEN_BUFFER_INFO info;
+        if (GetConsoleScreenBufferInfo(GetStdHandle(STD_ERROR_HANDLE), &info)) {
+            return static_cast<std::size_t>(std::max(20, info.srWindow.Right - info.srWindow.Left + 1));
+        }
+#else
+        winsize size{};
+        if (ioctl(STDERR_FILENO, TIOCGWINSZ, &size) == 0 && size.ws_col >= 20) {
+            return size.ws_col;
+        }
+#endif
+        return 80;
+    }
+
+    /// A quantity of bytes as git shows it: `123 bytes`, `12.34 KiB`, ...
+    std::string gitBytes(double bytes, std::string_view per = "") {
+        if (bytes < 1024) {
+            return std::format("{} bytes{}", static_cast<std::uint64_t>(bytes), per);
+        }
+        constexpr std::array units{"KiB", "MiB", "GiB", "TiB"};
+        std::size_t unit = 0;
+        bytes /= 1024;
+        while (bytes >= 1024 && unit + 1 < units.size()) {
+            bytes /= 1024;
+            ++unit;
+        }
+        return std::format("{:.2f} {}{}", bytes, units[unit], per);
+    }
+
+    /// Seconds since `start`.
+    double secondsSince(std::chrono::steady_clock::time_point start) {
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    }
+
+    /// A clone's progress drawn on standard error as git draws its own: the
+    /// server's text after `remote: `, then objects received, deltas resolved
+    /// and (when it takes a while) files checked out, each line redrawn in
+    /// place until it is done.
+    class CloneDisplay {
+    public:
+        explicit CloneDisplay(const fs::path& into) { std::cerr << std::format("Cloning into '{}'...\n", into.string()); }
+
+        CloneDisplay(const CloneDisplay&) = delete;
+        CloneDisplay& operator=(const CloneDisplay&) = delete;
+        ~CloneDisplay() { finish(); }
+
+        /// Text the server sent.
+        void remote(std::string_view text) {
+            for (const char c : text) {
+                if (c == '\r' || c == '\n') {
+                    draw("remote: " + _remote, c == '\n');
+                    _remote.clear();
+                } else {
+                    _remote.push_back(c);
+                }
+            }
+        }
+
+        void progress(const kicad::libraryManager::CloneProgress& p) {
+            if (!_received && p.totalObjects > 0) {
+                const bool done = p.receivedObjects >= p.totalObjects;
+                const double seconds = std::max(secondsSince(_start), 0.001);
+                const std::string line =
+                    std::format("Receiving objects: {:3}% ({}/{}), {} | {}", percent(p.receivedObjects, p.totalObjects), p.receivedObjects, p.totalObjects,
+                                gitBytes(static_cast<double>(p.receivedBytes)), gitBytes(static_cast<double>(p.receivedBytes) / seconds, "/s"));
+                update(line, done, percent(p.receivedObjects, p.totalObjects));
+                _received = done;
+                return;
+            }
+            if (_received && !_resolved && p.totalDeltas > 0) {
+                const bool done = p.resolvedDeltas >= p.totalDeltas;
+                update(std::format("Resolving deltas: {:3}% ({}/{})", percent(p.resolvedDeltas, p.totalDeltas), p.resolvedDeltas, p.totalDeltas), done,
+                       percent(p.resolvedDeltas, p.totalDeltas));
+                _resolved = done;
+                return;
+            }
+            if (p.totalFiles > 0 && !_checkedOut) {
+                // Shown, as git shows it, only once checking out has taken a second.
+                if (!_checkoutStart) {
+                    _checkoutStart = std::chrono::steady_clock::now();
+                }
+                const bool done = p.checkedOutFiles >= p.totalFiles;
+                if (secondsSince(*_checkoutStart) >= 1.0 || (done && _checkoutShown)) {
+                    _checkoutShown = true;
+                    update(std::format("Updating files: {:3}% ({}/{})", percent(p.checkedOutFiles, p.totalFiles), p.checkedOutFiles, p.totalFiles), done,
+                           percent(p.checkedOutFiles, p.totalFiles));
+                }
+                _checkedOut = done;
+            }
+        }
+
+        /// Ends a line left to be redrawn.
+        void finish() {
+            if (!_remote.empty()) {
+                draw("remote: " + _remote, true);
+                _remote.clear();
+            }
+            if (_open) {
+                std::cerr << "\n";
+                _open = false;
+            }
+        }
+
+    private:
+        static std::uint64_t percent(std::uint64_t done, std::uint64_t total) { return total == 0 ? 0 : std::min<std::uint64_t>(100, done * 100 / total); }
+
+        /// Redraws the current line, at most every tenth of a second unless the
+        /// percentage changed, or it is done (then with `, done.`).
+        void update(const std::string& line, bool done, std::uint64_t shown) {
+            const auto now = std::chrono::steady_clock::now();
+            if (!done && shown == _lastPercent && now - _lastDrawn < std::chrono::milliseconds(100)) {
+                return;
+            }
+            _lastPercent = shown;
+            _lastDrawn = now;
+            draw(done ? line + ", done." : line, done);
+        }
+
+        /// Draws `line` over the one being redrawn, ending it when `ends`.
+        void draw(const std::string& line, bool ends) {
+            std::string padded = line;
+            if (padded.size() < _width) {
+                padded.append(_width - padded.size(), ' ');
+            }
+            std::cerr << "\r" << padded << (ends ? "\n" : "") << std::flush;
+            _open = !ends;
+            _width = ends ? 0 : line.size();
+            if (ends) {
+                _lastPercent = std::numeric_limits<std::uint64_t>::max();
+            }
+        }
+
+        std::chrono::steady_clock::time_point _start = std::chrono::steady_clock::now();
+        std::chrono::steady_clock::time_point _lastDrawn{};
+        std::uint64_t _lastPercent = std::numeric_limits<std::uint64_t>::max();
+        std::optional<std::chrono::steady_clock::time_point> _checkoutStart;
+        std::string _remote;
+        std::size_t _width = 0;
+        bool _open = false;
+        bool _received = false;
+        bool _resolved = false;
+        bool _checkedOut = false;
+        bool _checkoutShown = false;
+    };
+
+    /// A download's progress drawn on standard error as a bar:
+    /// `NAME [#####-----]  34%  1.20 MiB / 3.50 MiB  850.00 KiB/s`, or without
+    /// the bar and the total when its size is not known.
+    class DownloadBar {
+    public:
+        explicit DownloadBar(std::string name) : _name(std::move(name)) {}
+
+        DownloadBar(const DownloadBar&) = delete;
+        DownloadBar& operator=(const DownloadBar&) = delete;
+        ~DownloadBar() { finish(); }
+
+        void progress(std::uint64_t done, std::uint64_t total) {
+            const auto now = std::chrono::steady_clock::now();
+            const bool complete = total > 0 && done >= total;
+            if (done == 0 && total == 0) {
+                return;  // Nothing heard yet.
+            }
+            if (!complete && now - _lastDrawn < std::chrono::milliseconds(100)) {
+                return;
+            }
+            if (complete && _completeDrawn) {
+                return;
+            }
+            _lastDrawn = now;
+            _completeDrawn = complete;
+            const double seconds = std::max(secondsSince(_start), 0.001);
+            const std::string rate = gitBytes(static_cast<double>(done) / seconds, "/s");
+            std::string line;
+            if (total > 0) {
+                const std::uint64_t shown = std::min<std::uint64_t>(100, done * 100 / total);
+                const std::string tail =
+                    std::format(" {:3}%  {} / {}  {}", shown, gitBytes(static_cast<double>(done)), gitBytes(static_cast<double>(total)), rate);
+                // One width for the whole download, leaving room for the longest figures.
+                if (_bar == 0) {
+                    const std::size_t columns = errorColumns() - 1;
+                    const std::size_t fixed = _name.size() + 3 + 48;
+                    _bar = std::clamp<std::size_t>(columns > fixed ? columns - fixed : 10, 10, 50);
+                }
+                const std::size_t width = _bar;
+                const auto filled = static_cast<std::size_t>(static_cast<double>(width) * static_cast<double>(std::min(done, total)) / static_cast<double>(total));
+                line = _name + " [" + std::string(filled, '#') + std::string(width - filled, '-') + "]" + tail;
+            } else {
+                line = std::format("{}  {}  {}", _name, gitBytes(static_cast<double>(done)), rate);
+            }
+            std::string padded = line;
+            if (padded.size() < _width) {
+                padded.append(_width - padded.size(), ' ');
+            }
+            std::cerr << "\r" << padded << std::flush;
+            _width = line.size();
+            _open = true;
+        }
+
+        void finish() {
+            if (_open) {
+                std::cerr << "\n";
+                _open = false;
+            }
+        }
+
+    private:
+        std::string _name;
+        std::chrono::steady_clock::time_point _start = std::chrono::steady_clock::now();
+        std::chrono::steady_clock::time_point _lastDrawn{};
+        std::size_t _width = 0;
+        std::size_t _bar = 0;
+        bool _open = false;
+        bool _completeDrawn = false;
+    };
+
+    int installLibrary(std::string_view url, std::optional<fs::path> to) {
+        namespace manager = kicad::libraryManager;
+        if (!to) {
+            const auto storage = kicad::LibraryManager::storageDirectory(manager::Owner::LibKiCadRw, manager::Scope::User);
+            if (!storage) {
+                installLogger.error("there is no directory for the user's libraries: give one with --to");
+                return EXIT_FAILURE;
+            }
+            to = *storage / kicad::LibraryManager::installationName(url);
+        }
+        Terminal terminal;
+        manager::InstallOptions options;
+        options.credentials = [&](const manager::CredentialRequest& request) -> std::optional<manager::Credential> {
+            if (!terminal.open()) {
+                return std::nullopt;
+            }
+            if (request.attempt > 3) {
+                terminal.tell("Too many attempts.\n");
+                return std::nullopt;
+            }
+            if (request.attempt > 1) {
+                terminal.tell("Those credentials were refused.\n");
+            }
+            if (request.usernameOnly) {
+                const auto name = terminal.ask(std::format("User name for {} [git]: ", request.url));
+                if (!name) {
+                    return std::nullopt;
+                }
+                return manager::Username{name->empty() ? std::string("git") : *name};
+            }
+            if (request.sshKey) {
+                const std::string user = request.username.value_or("git");
+                const fs::path suggested = defaultSshKey();
+                const auto key = terminal.ask(std::format("SSH key for {} (as {}) [{}]: ", request.url, user, suggested.string()));
+                if (!key) {
+                    return std::nullopt;
+                }
+                const fs::path privateKey = key->empty() ? suggested : fs::path(*key);
+                const auto passphrase = terminal.ask(std::format("Passphrase for {} (empty for none): ", privateKey.string()), true);
+                if (!passphrase) {
+                    return std::nullopt;
+                }
+                return manager::SshKey{user, privateKey, std::nullopt, *passphrase};
+            }
+            if (request.password) {
+                std::string user = request.username.value_or("");
+                if (user.empty() || request.attempt > 1) {
+                    const auto name = terminal.ask(std::format("User name for {}: ", request.url));
+                    if (!name) {
+                        return std::nullopt;
+                    }
+                    user = *name;
+                }
+                const auto password = terminal.ask(std::format("Password (or token) for {}: ", user), true);
+                if (!password) {
+                    return std::nullopt;
+                }
+                return manager::UsernamePassword{user, *password};
+            }
+            return std::nullopt;
+        };
+        options.unverifiedHost = [&](const manager::UnverifiedHost& host) {
+            if (!terminal.open()) {
+                return false;
+            }
+            if (host.ssh) {
+                terminal.tell(
+                    std::format("The authenticity of host '{}' can't be established (it is not in ~/.ssh/known_hosts, or its key differs).\n", host.host));
+                if (!host.fingerprint.empty()) {
+                    terminal.tell(std::format("Its key fingerprint is {}.\n", host.fingerprint));
+                }
+            } else {
+                terminal.tell(std::format("The certificate of '{}' is not trusted.\n", host.host));
+            }
+            const auto answer = terminal.ask("Are you sure you want to continue connecting (yes/no)? ");
+            return answer && *answer == "yes";
+        };
+
+        installLogger.info("installing {} in {}", url, to->string());
+        // Progress, when there is a terminal to see it.
+        std::optional<CloneDisplay> clone;
+        std::optional<DownloadBar> download;
+        if (errorIsTerminal()) {
+            if (kicad::detail::installSource(url) == kicad::detail::InstallSource::Repository) {
+                clone.emplace(*to);
+                options.remoteText = [&](std::string_view text) { clone->remote(text); };
+                options.cloneProgress = [&](const manager::CloneProgress& progress) {
+                    clone->progress(progress);
+                    return true;
+                };
+            } else {
+                download.emplace(kicad::detail::unpackedName(url));
+                options.progress = [&](std::uint64_t done, std::uint64_t total) {
+                    download->progress(done, total);
+                    return true;
+                };
+            }
+        }
+        kicad::LibraryManager libraries(std::vector<fs::path>{});
+        const auto installed = timed("install", [&] { return libraries.install(url, *to, options); });
+        if (clone) {
+            clone->finish();
+        }
+        if (download) {
+            download->finish();
+        }
+        if (!installed) {
+            installLogger.error("{}: {}: {}", url, kicad::to_string(installed.error().code), installed.error().message);
+            return EXIT_FAILURE;
+        }
+        installLogger.info("installed {} symbol and {} footprint librar(ies) in {}", installed->symbolLibraries.size(), installed->footprintLibraries.size(),
+                           installed->path.string());
+        for (const auto& library : installed->symbolLibraries) {
+            std::cout << library.string() << "\n";
+        }
+        for (const auto& library : installed->footprintLibraries) {
+            std::cout << library.string() << "\n";
+        }
+        return EXIT_SUCCESS;
+    }
+
 }  // namespace
 
 int main(int argc, char* argv[]) {
@@ -1618,6 +2125,20 @@ int main(int argc, char* argv[]) {
         const int formats = int{asked.json} + int{asked.rpt} + int{asked.rptJson};
         if (files.size() == 1 && !files.front().starts_with("--") && formats <= 1) {
             return checkSchematic(fs::path(files.front()), options, asked);
+        }
+    }
+    if (command == "installLibrary") {
+        std::optional<fs::path> to;
+        std::vector<std::string_view> urls;
+        for (std::size_t i = 0; i < args.size(); ++i) {
+            if (args[i] == "--to" && i + 1 < args.size()) {
+                to = fs::path(args[++i]);
+            } else {
+                urls.push_back(args[i]);
+            }
+        }
+        if (urls.size() == 1 && !urls.front().starts_with("--") && options.validation == kicad::Validation::Strict) {
+            return installLibrary(urls.front(), to);
         }
     }
     return usage();

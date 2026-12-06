@@ -44,8 +44,10 @@ Requires CMake ≥ 3.25, a C++23 compiler with `<expected>`, nlohmann_json ≥ 3
 and libjpeg (used only to read image resolution when old schematics are
 upgraded), FreeType, HarfBuzz and Fontconfig (used only by
 `Font::measureText`), ICU's common library (Unicode case mapping in
-rendered-text arithmetic) and libgit2 ≥ 1.5 (repository information in rendered
-text, found with pkg-config).
+rendered-text arithmetic), libgit2 ≥ 1.5 (repository information in rendered
+text, and cloning libraries; found with pkg-config), and libcurl and libarchive ≥ 3.3
+(downloading and unpacking libraries; on macOS Homebrew's libarchive is found
+automatically).
 
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -226,6 +228,46 @@ waiting, and the `ElectricalRules` job keeps the authoritative report up to date
 KiCad writes its own in, with KiCad's English messages and item descriptions
 (`erc::kicadItemDescription()`).
 
+### Finding and installing libraries
+
+`LibraryManager` finds the symbol libraries (`.kicad_sym`, `.kicad_symdir`) and
+footprint libraries (`.pretty`) in a list of directories, without a library table,
+naming each by its file name as KiCad's stock tables do. Make one and keep it: it reads
+each library the first time its contents are wanted.
+
+```cpp
+kicad::LibraryManager libraries;  // LibraryManager::defaultSearchPaths()
+for (const auto& symbol : libraries.findSymbols("Device:R")) {  // or "R", in any library
+    std::println("{} in {}", symbol.libraryId(), symbol.libraryPath().string());
+}
+std::span<const kicad::InstalledFootprint> all = libraries.footprints();
+```
+
+`kicadDirectories()` names where KiCad keeps libraries (its installations' `symbols`
+and `footprints`, each version's `3rdparty`, and what its configuration says), and
+`storageDirectory()` where libkicad_rw and the running application keep their own:
+`~/Library/Application Support/libkicad_rw` or `…/<bundle identifier>` (and
+`/Library/Application Support/…`) on macOS, `$XDG_DATA_HOME/…` (and
+`/usr/local/share/…`) on Linux, and `%LOCALAPPDATA%\…` (and `%ProgramData%\…`) on
+Windows. `LibraryManager::install()` downloads an archive (`http`, `https` or `ftp`:
+zip, 7z, tar, gz, bz2, xz, lz, zst) or clones a `.git` repository (`http`, `https` or
+`ssh`), checks that it holds a library that can be read, puts it in place, and adds it
+to the manager, which finds it at once (spans it gave before are no longer valid):
+
+```cpp
+const std::string url = "https://example.com/MyLibraries.zip";
+auto installed = libraries.install(
+    url, *kicad::LibraryManager::storageDirectory(kicad::libraryManager::Owner::LibKiCadRw,
+                                                   kicad::libraryManager::Scope::User) /
+             kicad::LibraryManager::installationName(url));
+```
+
+A clone that must authenticate tries the SSH agent's keys, then asks
+`InstallOptions::credentials` for a user name and password (HTTP) or an SSH key file and
+passphrase; `InstallOptions::unverifiedHost` decides whether to go on with an SSH host not
+in `~/.ssh/known_hosts` (else it is refused). `InstallOptions::progress`,
+`cloneProgress` and `remoteText` report how far a download or clone has got.
+
 ### Command-line tools
 
 Two small utility tools are provided, mostly for the purposes of testing the
@@ -270,6 +312,16 @@ project's, with KiCad's path variables, the project's text variables and any
 
 ```bash
 ./build/kicad_rw_tool erc path/to/root.kicad_sch
+```
+
+`kicad_rw_tool installLibrary` installs a library, or collection of them, from a URL as
+`LibraryManager::install()` does, in libkicad_rw's directory for the user (or the one
+`--to` names), asking on the terminal for any credentials a clone needs, and whether to
+trust an SSH host it does not know. On a terminal it shows a clone's progress as git does,
+and a download's as a progress bar:
+
+```bash
+./build/kicad_rw_tool installLibrary https://github.com/example/kicad-libraries.git
 ```
 
 `kicad_rw_tool drc` checks a board's design rules, under the project and custom rules

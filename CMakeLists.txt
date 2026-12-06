@@ -92,6 +92,20 @@ find_package(ICU REQUIRED COMPONENTS uc)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(libgit2 REQUIRED IMPORTED_TARGET libgit2>=1.5)
 
+# Installing libraries (LibraryManager::install): downloads, and unpacking
+# archives.  Homebrew keeps its libarchive out of the default search paths
+# (macOS's own has no headers).
+find_package(CURL REQUIRED)
+if(APPLE AND NOT LibArchive_ROOT AND NOT DEFINED ENV{LibArchive_ROOT})
+    foreach(prefix /opt/homebrew/opt/libarchive /usr/local/opt/libarchive)
+        if(EXISTS ${prefix}/include/archive.h)
+            set(LibArchive_ROOT ${prefix})
+            break()
+        endif()
+    endforeach()
+endif()
+find_package(LibArchive 3.3 REQUIRED)
+
 # Rendering board drawings to PNG.
 if(KICAD_RW_WITH_POPPLER)
     pkg_check_modules(poppler_cpp REQUIRED IMPORTED_TARGET poppler-cpp)
@@ -160,6 +174,8 @@ add_library(kicad_rw
     src/FootprintTextVariables.cpp
     src/FootprintPadIterator.cpp
     src/LibraryTable.cpp
+    src/LibraryInstall.cpp
+    src/LibraryManager.cpp
     src/LibraryPaths.cpp
     src/SymbolLibraries.cpp
     src/SymbolParity.cpp
@@ -221,7 +237,11 @@ target_include_directories(kicad_rw
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
-target_link_libraries(kicad_rw PUBLIC nlohmann_json::nlohmann_json PRIVATE PNG::PNG ICU::uc PkgConfig::libgit2 Threads::Threads)
+target_link_libraries(kicad_rw PUBLIC nlohmann_json::nlohmann_json PRIVATE PNG::PNG ICU::uc PkgConfig::libgit2 CURL::libcurl LibArchive::LibArchive Threads::Threads)
+if(APPLE)
+    # The application's bundle identifier (LibraryManager::processIdentifier).
+    target_link_libraries(kicad_rw PRIVATE "-framework CoreFoundation")
+endif()
 target_compile_definitions(kicad_rw PRIVATE KICAD_RW_VERSION="${PROJECT_VERSION}")
 if(KICAD_RW_WITH_JPEG)
     target_link_libraries(kicad_rw PRIVATE JPEG::JPEG)
@@ -373,6 +393,18 @@ if(KICAD_RW_BUILD_TESTS)
                              kicad_rw_tool_erc_library_unreadable kicad_rw_tool_erc_library_unreadable_rpt kicad_rw_tool_erc_no_libraries
                              kicad_rw_tool_erc_bad_var
                              PROPERTIES ENVIRONMENT "KICAD_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/no-kicad-settings")
+        # installLibrary refuses what it cannot install before fetching anything,
+        # in libkicad_rw's directory for the user unless told otherwise.
+        add_test(NAME kicad_rw_tool_install_library_refused
+                 COMMAND kicad_rw_tool installLibrary --to ${CMAKE_CURRENT_BINARY_DIR}/never-installed file:///nowhere/Libraries.zip)
+        set_tests_properties(kicad_rw_tool_install_library_refused PROPERTIES PASS_REGULAR_EXPRESSION
+                             "installing file:///nowhere/Libraries.zip in [^\n]*never-installed\n.*InvalidArgument")
+        add_test(NAME kicad_rw_tool_install_library_default COMMAND kicad_rw_tool installLibrary file:///nowhere/Libraries.tar.gz)
+        set_tests_properties(kicad_rw_tool_install_library_default PROPERTIES PASS_REGULAR_EXPRESSION
+                             "installing file:///nowhere/Libraries.tar.gz in [^\n]*libkicad_rw.Libraries\n"
+                             ENVIRONMENT "HOME=${CMAKE_CURRENT_BINARY_DIR}/install-home;XDG_DATA_HOME=;LOCALAPPDATA=${CMAKE_CURRENT_BINARY_DIR}/install-home")
+        add_test(NAME kicad_rw_tool_install_library_usage COMMAND kicad_rw_tool installLibrary --to somewhere)
+        set_tests_properties(kicad_rw_tool_install_library_usage PROPERTIES PASS_REGULAR_EXPRESSION "installLibrary \\[--to DIRECTORY\\] URL")
         set(drc_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/drc.kicad_pcb)
         set(drc_clean_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/drc_clean.kicad_pcb)
         string(ASCII 27 esc)

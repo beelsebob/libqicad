@@ -41,6 +41,7 @@
 #include "KiCad/Item.hpp"
 #include "KiCad/ItemIterator.hpp"
 #include "KiCad/Jobset.hpp"
+#include "KiCad/LibraryManager.hpp"
 #include "KiCad/LibraryPaths.hpp"
 #include "KiCad/LibraryTable.hpp"
 #include "KiCad/LocalState.hpp"
