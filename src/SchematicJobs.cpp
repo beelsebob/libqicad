@@ -25,7 +25,8 @@ namespace kicad {
                        a.stylesheet == b.stylesheet && a.textVariables == b.textVariables && a.projectPath == b.projectPath &&
                        a.schematicPath == b.schematicPath && a.variant == b.variant && a.textVariableDepth == b.textVariableDepth &&
                        a.expandEnvironmentVariables == b.expandEnvironmentVariables && a.environmentVariables == b.environmentVariables &&
-                       a.useProcessEnvironment == b.useProcessEnvironment && a.schematicCache == b.schematicCache;
+                       a.useProcessEnvironment == b.useProcessEnvironment && a.schematicCache == b.schematicCache &&
+                       a.symbolLibraries == b.symbolLibraries;
             }
 
             bool sameProject(const Project* a, const Project* b) { return a == b || (a && b && *a == *b); }
@@ -83,43 +84,47 @@ namespace kicad {
             const JobTag now = tagOf(revision);
             engine.commit(now);
             if (engine.wantsFresh<schematic::JobKind::Snapshot>()) {
-                auto snapshot = std::make_shared<SchematicSnapshot>();
-                snapshot->root = std::make_shared<const Schematic>(schematic::Content(schematic.content()));
-                snapshot->project = _project;
-                Environment environment = *_inputs;
-                environment.project = _project.get();
-                environment.schematicCache = std::make_shared<SchematicCache>();
-                environment.schematic = snapshot->root.get();
-                snapshot->environment = std::move(environment);
-                // The pages again, their root this copy (and the sheet symbols
-                // placed on it its own); the other documents are the cache's,
-                // which never change.
-                snapshot->pages = pages;
-                const auto& ownItems = schematic.items();
-                const auto& copiedItems = snapshot->root->items();
-                for (auto& page : snapshot->pages) {
-                    if (page.sheet.schematic) {
-                        snapshot->sheets.push_back(page.sheet.schematic);
-                    } else {
-                        page.document = snapshot->root.get();
-                    }
-                    if (page.parent && !pages[*page.parent].sheet.schematic) {
-                        for (std::size_t i = 0; i < ownItems.size(); ++i) {
-                            if (kicad::getIf<schematic::SheetItem>(&ownItems[i]) == page.placing) {
-                                page.placing = kicad::getIf<schematic::SheetItem>(&copiedItems[i]);
-                                break;
-                            }
-                        }
-                    }
-                }
-                engine.store<schematic::JobKind::Snapshot>(now, std::move(snapshot));
+                engine.store<schematic::JobKind::Snapshot>(now, schematicSnapshot(schematic, pages, *_inputs, _project));
             }
             engine.startReady();
         }
 
-        Result<schematic::Connectivity> JobTraits<schematic::JobKind::Connectivity>::run(const JobRun<schematic::Connectivity>& job,
-                                                                                          const SchematicSnapshot& snapshot) {
-            return schematicConnectivity(snapshot.pages, snapshot.environment, job.stop);
+        std::shared_ptr<SchematicSnapshot> schematicSnapshot(const Schematic& schematic, const std::vector<SchematicPage>& pages, const Environment& inputs,
+                                                             std::shared_ptr<const Project> project) {
+            auto snapshot = std::make_shared<SchematicSnapshot>();
+            snapshot->root = std::make_shared<const Schematic>(schematic::Content(schematic.content()));
+            snapshot->project = std::move(project);
+            Environment environment = inputs;
+            environment.project = snapshot->project.get();
+            environment.schematicCache = std::make_shared<SchematicCache>();
+            environment.schematic = snapshot->root.get();
+            snapshot->environment = std::move(environment);
+            // The pages again, their root this copy (and the sheet symbols
+            // placed on it its own); the other documents are the cache's,
+            // which never change.
+            snapshot->pages = pages;
+            const auto& ownItems = schematic.items();
+            const auto& copiedItems = snapshot->root->items();
+            for (auto& page : snapshot->pages) {
+                if (page.sheet.schematic) {
+                    snapshot->sheets.push_back(page.sheet.schematic);
+                } else {
+                    page.document = snapshot->root.get();
+                }
+                if (page.parent && !pages[*page.parent].sheet.schematic) {
+                    for (std::size_t i = 0; i < ownItems.size(); ++i) {
+                        if (kicad::getIf<schematic::SheetItem>(&ownItems[i]) == page.placing) {
+                            page.placing = kicad::getIf<schematic::SheetItem>(&copiedItems[i]);
+                            break;
+                        }
+                    }
+                }
+            }
+            return snapshot;
+        }
+
+        Result<SchematicGraph> JobTraits<schematic::JobKind::Connectivity>::run(const JobRun<SchematicGraph>& job, const SchematicSnapshot& snapshot) {
+            return schematicGraph(snapshot.pages, snapshot.environment, job.stop);
         }
 
         SchematicJobsHolder::SchematicJobsHolder() noexcept = default;
@@ -190,7 +195,12 @@ namespace kicad {
         if (!jobCurrent(schematic::JobKind::Connectivity)) {
             return nullptr;
         }
-        return _jobs.get()->engine.slot<schematic::JobKind::Connectivity>().value;
+        auto graph = _jobs.get()->engine.slot<schematic::JobKind::Connectivity>().value;
+        if (!graph) {
+            return nullptr;
+        }
+        const schematic::Connectivity* connectivity = &graph->connectivity;
+        return std::shared_ptr<const schematic::Connectivity>(std::move(graph), connectivity);
     }
 
 }  // namespace kicad

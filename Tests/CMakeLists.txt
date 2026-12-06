@@ -27,6 +27,7 @@ add_executable(kicad_rw_tests
     TestSchematic.cpp
     TestSymbolLibrary.cpp
     TestSymbolLibraryDirectory.cpp
+    TestSymbolLibraries.cpp
     TestCustomRules.cpp
     TestWorksheet.cpp
     TestWorksheetDrawing.cpp
@@ -34,6 +35,7 @@ add_executable(kicad_rw_tests
     TestStyledStrokes.cpp
     TestSchematicDrawing.cpp
     TestSchematicConnectivity.cpp
+    TestElectricalRules.cpp
     TestSchematicText.cpp
     TestJobset.cpp
     TestDatabaseLibrary.cpp

@@ -9,8 +9,9 @@ legacy connectivity engine can differ on malformed or ambiguous drawings.
 
 ## Geometric connectivity
 
-Convert coordinates to the schematic internal coordinate grid (100 nm per unit) before
-comparing them. The electrical connection points of page objects are:
+Round each coordinate independently to the nearest 0.0001 mm (100 nm)
+before comparing connection points. Exact half-way values round away
+from zero. After rounding, equal coordinate pairs coincide. The electrical connection points of page objects are:
 
 | Item | Points |
 | --- | --- |
@@ -32,7 +33,7 @@ also collect all wire and bus segments containing that point, including
 their interiors. Coincident port positions themselves compare exactly.
 The native segment containment test allows squared distance at most
 3 internal coordinate units squared, using the integer segment-distance
-calculation. It does not use the displayed line width or the snap grid.
+calculation. It does not use the displayed line width.
 Thus a T intersection joins without an explicit junction, as does a pin
 or label on a wire's interior. A junction joins unsplit compatible wires
 passing through it. Two interior-crossing segments with no port there

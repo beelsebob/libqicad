@@ -14,6 +14,7 @@
 #include "KiCad/Schematic/ImageItem.hpp"
 #include "KiCad/Schematic/Symbol.hpp"
 #include "KiCad/Schematic/SymbolInstanceItem.hpp"
+#include "KiCad/Worksheet.hpp"
 
 namespace kicad {
     class Schematic;
@@ -223,5 +224,16 @@ namespace kicad::detail {
     /// a paper size is unknown, or a page cannot be drawn.
     [[nodiscard]] Result<Drawing> drawSchematic(const Schematic& root, const Environment& environment,
                                                 const schematic::Connectivity* connectivity = nullptr);
+
+    /// The worksheet a schematic's pages are drawn on: none when
+    /// `environment.stylesheet` draws none; else the project's schematic
+    /// drawing sheet when it names one (none for `empty.kicad_wks`) that can be
+    /// read; else the stylesheet's.  Fails when the named sheet is there but
+    /// cannot be read.
+    [[nodiscard]] Result<std::optional<worksheet::Content>> schematicWorksheet(const Environment& environment);
+
+    /// The scope of the worksheet's text on page `index` of a hierarchy: the
+    /// page's (inSheetScope()), with `PAPER` and `KICAD_VERSION`.
+    [[nodiscard]] Environment worksheetScope(const Environment& environment, const std::vector<SchematicPage>& pages, std::size_t index);
 
 }  // namespace kicad::detail

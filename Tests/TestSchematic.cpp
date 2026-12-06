@@ -735,6 +735,45 @@ TEST_CASE("schematic: variant in_bom is inverted before 20260306") {
                 "maybe");
 }
 
+TEST_CASE("schematic: pin-map overrides on a placed symbol and its variants") {
+    using kicad::schematic::PinMapEdit;
+    using kicad::schematic::PinMapMode;
+    // Members in any order; the last mode and map win; edits keep their order.
+    const std::string body = symbolWithUuid(
+        SYM, "(pin_map_override (edit \"3\" \"2\") (map \"A\") (mode identity) (map \"SOT\") (mode named_map) (edit \"1\" \"[4,5]\")) "
+             "(instances (project \"p\" (path \"/" + ROOT + "\" (reference \"R1\") (unit 1) (variant (name \"V\") (pin_map_override (mode delegate))) "
+             "(variant (name \"W\") (pin_map_override (mode library_default))) (variant (name \"X\") (dnp yes)))))");
+    const auto parsed = kicad::Schematic::parse(sch(body));
+    REQUIRE_OK(parsed);
+    const auto symbol = all_of<kicad::schematic::SymbolInstanceItem>(parsed->items()).at(0);
+    REQUIRE(symbol.pinMapOverride.has_value());
+    CHECK(symbol.pinMapOverride->mode == PinMapMode::NamedMap);
+    CHECK_EQ(symbol.pinMapOverride->map, std::string("SOT"));
+    CHECK((symbol.pinMapOverride->edits == std::vector<PinMapEdit>{{"3", "2"}, {"1", "[4,5]"}}));
+    const auto& variants = symbol.instances.at(0).paths.at(0).variants;
+    REQUIRE(variants.size() == 3);
+    CHECK(variants[0].pinMapOverride->mode == PinMapMode::Delegate);
+    CHECK(variants[1].pinMapOverride->isDefault());
+    // Absent: the variant inherits the base override.
+    CHECK(!variants[2].pinMapOverride);
+
+    // Written straight after dnp: mode first, then the map, then the edits; a default one not at all.
+    const auto written = parsed->serialize();
+    REQUIRE_OK(written);
+    const std::string flat = test::flat(*written);
+    CHECK(flat.find("(dnp no) (pin_map_override (mode named_map) (map \"SOT\") (edit \"3\" \"2\") (edit \"1\" \"[4,5]\"))") != std::string::npos);
+    CHECK(flat.find("(variant (name \"V\") (pin_map_override (mode delegate)))") != std::string::npos);
+    CHECK(flat.find("(variant (name \"W\"))") != std::string::npos);
+    // A map is written only for named_map.
+    const auto identity = kicad::Schematic::parse(sch(symbolWithUuid(SYM, "(pin_map_override (map \"A\") (mode identity) (edit \"3\" \"2\"))")));
+    REQUIRE_OK(identity);
+    const auto rewritten = identity->serialize();
+    REQUIRE_OK(rewritten);
+    CHECK(test::flat(*rewritten).find("(pin_map_override (mode identity) (edit \"3\" \"2\"))") != std::string::npos);
+    // An unknown mode is an error.
+    expectError(sch(symbolWithUuid(SYM, "(pin_map_override (mode sideways))")), kicad::ErrorCode::InvalidValue, "sideways");
+}
+
 TEST_CASE("schematic: specification clarifications") {
     using kicad::ErrorCode;
     // Field id is inert in every version and is not written.

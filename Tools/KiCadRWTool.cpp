@@ -22,6 +22,10 @@
 //   drc [--lenient] [--refill-zones] [--json | --rpt] [--all] [--colour auto|always|never]
 //       [--kicad-quirk NAME]... [--kicad-quirks]
 //       [--project FILE.kicad_pro] [--rules FILE.kicad_dru] BOARD.kicad_pcb
+//   erc [--lenient] [--json | --rpt | --rpt-json] [--units mm|in|mils] [--all]
+//       [--colour auto|always|never] [--project FILE.kicad_pro]
+//       [--sym-lib-table FILE] [--fp-lib-table FILE] [--var NAME=VALUE]... [--no-libraries]
+//       SCHEMATIC.kicad_sch
 //
 // Progress, warnings and errors are logged on standard error, a line each
 // giving the time, the level, the component (read, write, zones, export, drc or
@@ -114,6 +118,34 @@
 //
 // Its exit status is 0 if the board has no errors, 1 if it has, and 2 if it could not
 // be checked.  Warnings, ignored and excluded violations do not make it fail.
+//
+// `erc` checks the electrical rules of the hierarchy with SCHEMATIC as its root,
+// under the project (FILE.kicad_pro, else the schematic's namesake beside it), the
+// annotation checks included, and writes what it finds to standard output: by sheet
+// in page order, errors then warnings, a line each with the file's name, its label,
+// its position to 0.01 mm, the sheet's path and the violation (erc::describe());
+// then a summary as `drc`'s.  `--all` lists ignored and excluded violations, and
+// the checks that could not run, too; `--json` writes the whole report instead (see
+// erc::encode()), with the schematic's path as `schematic`.  `--rpt` writes it as a
+// report file in the text form KiCad writes one (see erc::reportFile()), and
+// `--rpt-json` in its JSON form (erc::reportJson()), each created at the local time,
+// positioned in `--units` (millimetres unless asked), listing the checks the rules
+// ignore; with `--all`, excluded violations too.  Its exit status is as `drc`'s.
+//
+// `erc` compares each placed symbol's embedded definition with its library's
+// (lib_symbol_issues, lib_symbol_mismatch) and checks its variants' symbol
+// overrides (variant_symbol_invalid, variant_symbol_incompatible), finding
+// the libraries through the global symbol library table (`--sym-lib-table`,
+// else `sym-lib-table` in KiCad's settings directory: KICAD_CONFIG_HOME/10.0,
+// else the platform's) and the project's (`sym-lib-table` beside the
+// project).  It looks footprints up likewise (footprint_link_issues,
+// pin_map_bad_pad, pin_map_unmapped_pin) through `--fp-lib-table`, else the
+// settings directory's `fp-lib-table`, and the project's.  Their paths expand
+// KiCad's path variables (the process environment, `kicad_common.json` and the
+// stock defaults, libraryPaths::pathVariables(), historical names falling back
+// on current ones), then the project's text variables, then each `--var`;
+// KIPRJMOD is the project's directory.
+// `--no-libraries` reads no table, and so does not run those checks.
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -145,15 +177,19 @@
 #include "KiCad/DesignBlockLibrary.hpp"
 #include "KiCad/DesignBlockLibrary/Members.hpp"
 #include "KiCad/DesignRules.hpp"
+#include "KiCad/ElectricalRules.hpp"
 #include "KiCad/Environment.hpp"
 #include "KiCad/Footprint.hpp"
+#include "KiCad/FootprintLibraries.hpp"
 #include "KiCad/FootprintLibrary.hpp"
 #include "KiCad/Jobset.hpp"
+#include "KiCad/LibraryPaths.hpp"
 #include "KiCad/LibraryTable.hpp"
 #include "KiCad/LibraryTable/Kind.hpp"
 #include "KiCad/LocalState.hpp"
 #include "KiCad/Project.hpp"
 #include "KiCad/Schematic.hpp"
+#include "KiCad/SymbolLibraries.hpp"
 #include "KiCad/SymbolLibrary.hpp"
 #include "KiCad/Stylesheet.hpp"
 #include "KiCad/SymbolLibraryDirectory.hpp"
@@ -172,6 +208,7 @@ namespace {
     const Logger zonesLogger("zones");
     const Logger exportLogger("export");
     const Logger drcLogger("drc");
+    const Logger ercLogger("erc");
     const Logger timingLogger("timing");
 
     /// Whether to report how long each stage takes (`--timing`).
@@ -246,7 +283,11 @@ namespace {
                      "            BOARD.kicad_pcb OUTPUT.png\n"
                      "  drc [--lenient] [--refill-zones] [--json | --rpt] [--all] [--colour auto|always|never]\n"
                      "      [--kicad-quirk NAME]... [--kicad-quirks]\n"
-                     "      [--project FILE.kicad_pro] [--rules FILE.kicad_dru] BOARD.kicad_pcb\n";
+                     "      [--project FILE.kicad_pro] [--rules FILE.kicad_dru] BOARD.kicad_pcb\n"
+                     "  erc [--lenient] [--json | --rpt | --rpt-json] [--units mm|in|mils] [--all]\n"
+                     "      [--colour auto|always|never] [--project FILE.kicad_pro]\n"
+                     "      [--sym-lib-table FILE] [--fp-lib-table FILE] [--var NAME=VALUE]... [--no-libraries]\n"
+                     "      SCHEMATIC.kicad_sch\n";
         return 2;
     }
 
@@ -799,18 +840,79 @@ namespace {
         return true;
     }
 
-    /// How `drc` checks and reports.
+    /// How `drc` and `erc` check and report.
     struct CheckOptions {
         bool refill = false;
         bool json = false;
         bool rpt = false;
+        bool rptJson = false;  ///< `erc`'s only.
+        kicad::erc::ReportUnits units = kicad::erc::ReportUnits::Millimetres;
         bool all = false;
         kicad::detail::logging::Colour colour = kicad::detail::logging::Colour::Automatic;
         std::optional<fs::path> project;  ///< Else the board's namesake.
         std::optional<fs::path> rules;    ///< Else the board's namesake.
         /// KiCad's defects to reproduce.
         std::set<kicad::drc::KiCadQuirk> kicadQuirks;
+        /// `erc`'s: whether to find symbols' libraries, the global symbol
+        /// library table (else the settings directory's) and the path
+        /// variables that win over all others.
+        bool libraries = true;
+        std::optional<fs::path> symbolLibraryTable;
+        std::optional<fs::path> footprintLibraryTable;
+        kicad::StringMap variables;
     };
+
+    /// The libraries of `kind` (SymbolLibraries or FootprintLibraries) `erc`
+    /// looks placed symbols' library IDs up in, as `asked` finds them for the
+    /// project at `projectPath`, with `table` as the global table if given (see
+    /// the header comment).  None if no table could be resolved, which has
+    /// been logged.
+    template <class Libraries>
+    std::shared_ptr<const Libraries> openLibraries(kicad::libraryTable::Kind kind, const fs::path& projectPath, const kicad::Project* project,
+                                                   const CheckOptions& asked, const std::optional<fs::path>& table) {
+        namespace paths = kicad::libraryPaths;
+        const std::string fileName(kicad::libraryTable::fileName(kind));
+        std::vector<kicad::Error> warnings;
+        paths::VariableOptions about;
+        kicad::StringMap variables = paths::pathVariables(about, &warnings);
+        for (const auto& warning : warnings) {
+            readLogger.warning("{}: {}", kicad::to_string(warning.code), warning.message);
+        }
+        // KIPRJMOD is the project's directory, whatever the process
+        // environment says; the project's text variables come before both.
+        std::error_code error;
+        const fs::path directory = fs::absolute(projectPath, error).parent_path();
+        variables["KIPRJMOD"] = directory.generic_string();
+        if (project && project->textVariables()) {
+            for (const auto& [name, value] : *project->textVariables()) {
+                variables[name] = value;
+            }
+        }
+        for (const auto& [name, value] : asked.variables) {
+            variables[name] = value;
+        }
+        std::optional<fs::path> global = table;
+        if (!global && about.settingsDirectory) {
+            global = *about.settingsDirectory / fileName;
+        }
+        std::optional<fs::path> local = directory / fileName;
+        if (!fs::exists(*local, error)) {
+            local.reset();
+        }
+        kicad::libraryTable::ResolveOptions resolving;
+        resolving.validation = kicad::Validation::Lenient;
+        resolving.variables = std::move(variables);
+        resolving.useEnvironment = true;
+        resolving.fallbackName = paths::historicalAlias;
+        auto opened = timed(kind == kicad::libraryTable::Kind::Symbol ? "read symbol library tables" : "read footprint library tables", [&] { return Libraries::open(global, local, resolving); });
+        const fs::path named = local.value_or(global.value_or(fs::path(fileName)));
+        if (!opened) {
+            logError(readLogger, named, opened.error());
+            return nullptr;
+        }
+        logDiagnostics(named, *opened);
+        return opened->value;
+    }
 
     /// `drc`'s exit statuses.
     constexpr int boardClean = 0;
@@ -1243,6 +1345,103 @@ namespace {
         return drc::totals(*report).errors > 0 ? boardHasErrors : boardClean;
     }
 
+    Listing listingOf(const kicad::erc::Violation& violation) {
+        if (violation.exclusion) {
+            return Listing::Excluded;
+        }
+        return violation.severity == kicad::Severity::Error     ? Listing::Error
+               : violation.severity == kicad::Severity::Warning ? Listing::Warning
+                                                                : Listing::Ignored;
+    }
+
+    /// Checks the electrical rules of the hierarchy whose root is at `input`, and
+    /// writes what it finds.  Returns `erc`'s exit status (as `drc`'s).
+    int checkSchematic(const fs::path& input, const kicad::ReadOptions& options, const CheckOptions& asked) {
+        namespace erc = kicad::erc;
+        kicad::detail::logging::setColour(asked.colour);
+        auto files = readBoardFiles(input, options, asked.project, std::nullopt, false);
+        if (!files) {
+            return couldNotCheck;
+        }
+        kicad::ReadOptions schematicOptions = options;
+        schematicOptions.projectName = files->projectPath.stem().string();
+        auto result = timed("read " + input.string(), [&] { return kicad::Schematic::read(input, schematicOptions); });
+        if (!result) {
+            logError(readLogger, input, result.error());
+            return couldNotCheck;
+        }
+        logDiagnostics(input, *result);
+        const kicad::Schematic schematic = std::move(result->value);
+        kicad::Environment environment;
+        environment.projectPath = files->projectPath;
+        if (files->project) {
+            environment.project = &*files->project;
+        }
+        environment.schematic = &schematic;
+        environment.schematicPath = input;
+        if (asked.libraries) {
+            environment.symbolLibraries = openLibraries<kicad::SymbolLibraries>(kicad::libraryTable::Kind::Symbol, files->projectPath, environment.project,
+                                                                                asked, asked.symbolLibraryTable);
+            environment.footprintLibraries = openLibraries<kicad::FootprintLibraries>(kicad::libraryTable::Kind::Footprint, files->projectPath,
+                                                                                      environment.project, asked, asked.footprintLibraryTable);
+        }
+
+        auto checked = timed("check electrical rules", [&] { return schematic.checkElectricalRulesAndWait(environment); });
+        if (!checked) {
+            logError(ercLogger, input, checked.error());
+            return couldNotCheck;
+        }
+        const erc::Report& report = *checked;
+        for (const auto& warning : report.warnings) {
+            ercLogger.warning("{}: {}", input.string(), warning.message);
+        }
+        if (asked.json) {
+            kicad::Json out = kicad::Json::object();
+            out["schematic"] = input.string();
+            out.update(erc::encode(report));
+            std::cout << out.dump(2) << '\n';
+        } else if (asked.rpt || asked.rptJson) {
+            erc::ReportFileOptions about;
+            about.schematicName = input.filename().string();
+            about.created = localTimeNow();
+            about.checks = schematic.electricalRules(environment).checks;
+            about.exclusions = asked.all;
+            about.units = asked.units;
+            if (asked.rpt) {
+                std::cout << erc::reportFile(report, about);
+            } else {
+                std::cout << erc::reportJson(report, about).dump(4) << '\n';
+            }
+        } else {
+            namespace logging = kicad::detail::logging;
+            const bool coloured = asked.colour == logging::Colour::Always || (asked.colour == logging::Colour::Automatic && logging::wantsColour(stdout));
+            const Painter paint(coloured ? terminalDepth() : ColourDepth::None, environment.project, environment.stylesheet);
+            const std::string file = input.filename().string();
+            for (const auto& group : erc::bySheet(report)) {
+                for (const std::size_t index : group.violations) {
+                    const erc::Violation& violation = report.violations[index];
+                    const Listing listing = listingOf(violation);
+                    if (!asked.all && listing > Listing::Warning) {
+                        continue;
+                    }
+                    const kicad::Point2d at = violation.locations.empty() ? kicad::Point2d{} : violation.locations.front().point;
+                    std::cout << file << ": " << paint.label(listing) << ": (" << shownCoordinate(at.x()) << ", " << shownCoordinate(at.y()) << ") on "
+                              << report.sheets[group.sheet].name << ": " << erc::describe(violation) << '\n';
+                }
+            }
+            if (asked.all) {
+                for (const auto& skipped : report.skipped) {
+                    std::cout << "not run: " << erc::to_string(skipped.check) << " (" << erc::to_string(skipped.reason) << ")\n";
+                }
+            }
+            const erc::Totals counted = erc::totals(report);
+            const std::size_t checks = erc::allChecks().size();
+            std::cout << std::format("{}: {} error(s), {} warning(s), {} ignored, {} excluded; {} of {} checks run\n", file, counted.errors, counted.warnings,
+                                     counted.ignored, counted.excluded, checks - report.skipped.size(), checks);
+        }
+        return erc::totals(report).errors > 0 ? boardHasErrors : boardClean;
+    }
+
 }  // namespace
 
 int main(int argc, char* argv[]) {
@@ -1370,6 +1569,55 @@ int main(int argc, char* argv[]) {
         }
         if (files.size() == 1 && !files.front().starts_with("--") && !(asked.json && asked.rpt)) {
             return checkBoard(fs::path(files.front()), options, asked);
+        }
+    }
+    if (command == "erc") {
+        CheckOptions asked;
+        std::vector<std::string_view> files;
+        for (std::size_t i = 0; i < args.size(); ++i) {
+            if (args[i] == "--json") {
+                asked.json = true;
+            } else if (args[i] == "--rpt") {
+                asked.rpt = true;
+            } else if (args[i] == "--rpt-json") {
+                asked.rptJson = true;
+            } else if (args[i] == "--units" && i + 1 < args.size()) {
+                const std::string_view units = args[++i];
+                if (units != "mm" && units != "in" && units != "mils") {
+                    return usage();
+                }
+                asked.units = units == "mm" ? kicad::erc::ReportUnits::Millimetres : units == "in" ? kicad::erc::ReportUnits::Inches : kicad::erc::ReportUnits::Mils;
+            } else if (args[i] == "--all") {
+                asked.all = true;
+            } else if (args[i] == "--project" && i + 1 < args.size()) {
+                asked.project = fs::path(args[++i]);
+            } else if (args[i] == "--sym-lib-table" && i + 1 < args.size()) {
+                asked.symbolLibraryTable = fs::path(args[++i]);
+            } else if (args[i] == "--fp-lib-table" && i + 1 < args.size()) {
+                asked.footprintLibraryTable = fs::path(args[++i]);
+            } else if (args[i] == "--var" && i + 1 < args.size()) {
+                const std::string_view assignment = args[++i];
+                const std::size_t equals = assignment.find('=');
+                if (equals == std::string_view::npos || equals == 0) {
+                    return usage();
+                }
+                asked.variables[std::string(assignment.substr(0, equals))] = std::string(assignment.substr(equals + 1));
+            } else if (args[i] == "--no-libraries") {
+                asked.libraries = false;
+            } else if (args[i] == "--colour" && i + 1 < args.size()) {
+                namespace logging = kicad::detail::logging;
+                const std::string_view when = args[++i];
+                if (when != "auto" && when != "always" && when != "never") {
+                    return usage();
+                }
+                asked.colour = when == "auto" ? logging::Colour::Automatic : when == "always" ? logging::Colour::Always : logging::Colour::Never;
+            } else {
+                files.push_back(args[i]);
+            }
+        }
+        const int formats = int{asked.json} + int{asked.rpt} + int{asked.rptJson};
+        if (files.size() == 1 && !files.front().starts_with("--") && formats <= 1) {
+            return checkSchematic(fs::path(files.front()), options, asked);
         }
     }
     return usage();

@@ -115,6 +115,7 @@ add_library(kicad_rw
     src/BoardDrawing.cpp
     src/Drawing.cpp
     src/SchematicConnectivity.cpp
+    src/SchematicElectricalRules.cpp
     src/SchematicDrawing.cpp
     src/SchematicPainter.cpp
     src/SchematicPdf.cpp
@@ -146,6 +147,7 @@ add_library(kicad_rw
     src/DRCExpression.cpp
     src/DesignRuleReport.cpp
     src/DesignRules.cpp
+    src/ElectricalRules.cpp
     src/DesignRuleRepeats.cpp
     src/Environment.cpp
     src/TextVariables.cpp
@@ -153,10 +155,14 @@ add_library(kicad_rw
     src/Stylesheet.cpp
     src/StylesheetIO.cpp
     src/SvgGlyphs.cpp
+    src/FootprintLibraries.cpp
     src/FootprintLibrary.cpp
     src/FootprintTextVariables.cpp
     src/FootprintPadIterator.cpp
     src/LibraryTable.cpp
+    src/LibraryPaths.cpp
+    src/SymbolLibraries.cpp
+    src/SymbolParity.cpp
     src/Detail/Colours.cpp
     src/Detail/Files.cpp
     src/Detail/ImageResolution.cpp
@@ -323,6 +329,50 @@ if(KICAD_RW_BUILD_TESTS)
         set_tests_properties(kicad_rw_tool_timing_after_export PROPERTIES PASS_REGULAR_EXPRESSION "usage: kicad_rw_tool \\[--timing\\] COMMAND")
         add_test(NAME kicad_rw_tool_timing_alone COMMAND kicad_rw_tool --timing)
         set_tests_properties(kicad_rw_tool_timing_alone PROPERTIES PASS_REGULAR_EXPRESSION "usage: kicad_rw_tool \\[--timing\\] COMMAND")
+        set(erc_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/full.kicad_sch)
+        add_test(NAME kicad_rw_tool_erc COMMAND kicad_rw_tool erc --colour never ${erc_fixture})
+        set_tests_properties(kicad_rw_tool_erc PROPERTIES
+                             PASS_REGULAR_EXPRESSION "full.kicad_sch: error: \\(103.81, 60.00\\) on /: Pin not connected: pin 1 \\(~\\) of R1.*8 error\\(s\\), 8 warning\\(s\\), 1 ignored, 0 excluded. 59 of [0-9]+ checks run")
+        # The fixture's project table names its own library, whose R differs from the copy in the schematic.
+        add_test(NAME kicad_rw_tool_erc_library_mismatch COMMAND kicad_rw_tool erc --colour never ${erc_fixture})
+        set_tests_properties(kicad_rw_tool_erc_library_mismatch PROPERTIES PASS_REGULAR_EXPRESSION
+                             "full.kicad_sch: warning: \\(100.00, 60.00\\) on /: Symbol differs from its library's \\(\"R\" in library \"Device\"\\): symbol R1\n")
+        add_test(NAME kicad_rw_tool_erc_library_mismatch_rpt COMMAND kicad_rw_tool erc --rpt ${erc_fixture})
+        set_tests_properties(kicad_rw_tool_erc_library_mismatch_rpt PROPERTIES PASS_REGULAR_EXPRESSION
+                             "\n\\[lib_symbol_mismatch\\]: Symbol 'R' doesn't match copy in library 'Device'\n    . warning\n    @\\(100\\.00 mm, 60\\.00 mm\\): Symbol R1 \\[R\\]\n")
+        # `--var` wins over the project's directory, so the library is not found.
+        add_test(NAME kicad_rw_tool_erc_library_unreadable COMMAND kicad_rw_tool erc --colour never --var KIPRJMOD=${CMAKE_CURRENT_BINARY_DIR}/no-such-project ${erc_fixture})
+        set_tests_properties(kicad_rw_tool_erc_library_unreadable PROPERTIES PASS_REGULAR_EXPRESSION
+                             "warning: \\(100.00, 60.00\\) on /: Symbol's library or symbol not found \\(\"R\" in library \"Device\": the library \"Device\" could not be read: .*8 error\\(s\\), 8 warning\\(s\\), 1 ignored, 0 excluded. 59 of")
+        add_test(NAME kicad_rw_tool_erc_library_unreadable_rpt COMMAND kicad_rw_tool erc --rpt --var KIPRJMOD=/no-such-project ${erc_fixture})
+        set_tests_properties(kicad_rw_tool_erc_library_unreadable_rpt PROPERTIES PASS_REGULAR_EXPRESSION
+                             "\n\\[lib_symbol_issues\\]: The symbol library 'Device' was not found at '/no-such-project/full.kicad_sym'\n    . warning\n")
+        add_test(NAME kicad_rw_tool_erc_no_libraries COMMAND kicad_rw_tool erc --colour never --no-libraries ${erc_fixture})
+        set_tests_properties(kicad_rw_tool_erc_no_libraries PROPERTIES PASS_REGULAR_EXPRESSION
+                             "8 error\\(s\\), 7 warning\\(s\\), 1 ignored, 0 excluded. 52 of [0-9]+ checks run")
+        add_test(NAME kicad_rw_tool_erc_bad_var COMMAND kicad_rw_tool erc --var NOVALUE ${erc_fixture})
+        set_tests_properties(kicad_rw_tool_erc_bad_var PROPERTIES PASS_REGULAR_EXPRESSION "usage: kicad_rw_tool")
+        add_test(NAME kicad_rw_tool_erc_json COMMAND kicad_rw_tool erc --json ${erc_fixture})
+        set_tests_properties(kicad_rw_tool_erc_json PROPERTIES PASS_REGULAR_EXPRESSION "\"check\": \"pin_not_connected\"")
+        # `;` would split a pattern, so `.` stands for it.  The read's warnings come first.
+        add_test(NAME kicad_rw_tool_erc_rpt COMMAND kicad_rw_tool erc --rpt ${erc_fixture})
+        set_tests_properties(kicad_rw_tool_erc_rpt PROPERTIES PASS_REGULAR_EXPRESSION
+                             "\nERC report \\([0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9], Encoding UTF8\\)\nReport includes: Errors, Warnings\n\n\\*\\*\\*\\*\\* Sheet /\n\\[pin_not_connected\\]: Pin not connected\n    . error\n    @\\(103\\.81 mm, 60\\.00 mm\\): Symbol R1 Pin 1 \\[~, Passive, Line\\]\n.*\n \\*\\* ERC messages: 16  Errors 8  Warnings 8\n\n \\*\\* Ignored checks:\n    - Four or more connections at one point\n")
+        add_test(NAME kicad_rw_tool_erc_rpt_json COMMAND kicad_rw_tool erc --rpt-json --units mils ${erc_fixture})
+        set_tests_properties(kicad_rw_tool_erc_rpt_json PROPERTIES PASS_REGULAR_EXPRESSION
+                             "\n{\n    \"\\$schema\": \"https://schemas.kicad.org/erc.v1.json\",\n    \"source\": \"full.kicad_sch\",.*\"coordinate_units\": \"mils\",.*\"type\": \"pin_not_connected\",.*\"ignored_checks\": \\[")
+        add_test(NAME kicad_rw_tool_erc_two_formats COMMAND kicad_rw_tool erc --rpt --rpt-json ${erc_fixture})
+        set_tests_properties(kicad_rw_tool_erc_two_formats PROPERTIES PASS_REGULAR_EXPRESSION "usage: kicad_rw_tool")
+        # The project's fp-lib-table has Local, with R_0603, and not Elsewhere.
+        add_test(NAME kicad_rw_tool_erc_footprints COMMAND kicad_rw_tool erc --rpt ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/erc_footprints/footprints.kicad_sch)
+        set_tests_properties(kicad_rw_tool_erc_footprints PROPERTIES PASS_REGULAR_EXPRESSION
+                             "\\*\\*\\*\\*\\* Sheet /\n\\[footprint_link_issues\\]: The current configuration does not include the footprint library 'Elsewhere'\n    . warning\n    @\\(76\\.20 mm, 50\\.80 mm\\): Symbol R2 \\[R\\]\n\n \\*\\* ERC messages: 1  Errors 0  Warnings 1\n")
+        # Never the settings of whoever runs the tests: a settings directory with nothing in it.
+        set_tests_properties(kicad_rw_tool_erc_footprints kicad_rw_tool_erc kicad_rw_tool_erc_json kicad_rw_tool_erc_rpt kicad_rw_tool_erc_rpt_json
+                             kicad_rw_tool_erc_two_formats kicad_rw_tool_erc_library_mismatch kicad_rw_tool_erc_library_mismatch_rpt
+                             kicad_rw_tool_erc_library_unreadable kicad_rw_tool_erc_library_unreadable_rpt kicad_rw_tool_erc_no_libraries
+                             kicad_rw_tool_erc_bad_var
+                             PROPERTIES ENVIRONMENT "KICAD_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/no-kicad-settings")
         set(drc_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/drc.kicad_pcb)
         set(drc_clean_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/drc_clean.kicad_pcb)
         string(ASCII 27 esc)

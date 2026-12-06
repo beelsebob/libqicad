@@ -39,6 +39,9 @@ namespace kicad::libraryTable {
         /// Also look variables up in the process environment.  Off by default:
         /// the format never consults it implicitly.
         bool useEnvironment = false;
+        /// The name a variable without a value falls back on (expandUri()):
+        /// libraryPaths::historicalAlias for KiCad's own.  None by default.
+        FallbackName fallbackName{};
     };
 
     /// One library after resolution.

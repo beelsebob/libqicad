@@ -935,23 +935,23 @@ TEST_CASE("symbol library: tolerant reading and compatibility forms") {
     const auto strict = loose->serialize();
     CHECK(!strict && strict.error().code == ErrorCode::MissingRequiredField);
 
-    // A shape without a stroke has the default one: 0.1524 mm, type default.
+    // A shape without a stroke has the stored default: width 0, type default.
     const auto bare = kicad::SymbolLibrary::parse(library("(symbol \"A\" (symbol \"A_1_1\" (rectangle (start 0 0) (end 1 1))))", "20200126"));
     REQUIRE_OK(bare);
     const auto shape = all_of<kicad::schematic::ShapeItem>(body(symbol(*bare, "A"), 0).items).at(0);
     REQUIRE(shape.stroke);
-    CHECK_EQ(*shape.stroke->width, 0.1524);
+    CHECK_EQ(*shape.stroke->width, 0.0);
     CHECK(*shape.stroke->type == kicad::StrokeType::Default);
     const auto bareText = bare->serialize();
     REQUIRE_OK(bareText);
-    CHECK(test::flat(*bareText).find("(stroke (width 0.1524) (type default))") != std::string::npos);
+    CHECK(test::flat(*bareText).find("(stroke (width 0) (type default))") != std::string::npos);
     // A typed shape built without one is written with it too.
     auto built = bare->content();
     auto& builtSymbol = kicad::get<kicad::Symbol>(built.symbols.at(0));
     kicad::get<kicad::schematic::ShapeItem>(kicad::get<kicad::schematic::SymbolBody>(builtSymbol.items().at(0)).items.at(0)).stroke.reset();
     const auto builtText = kicad::SymbolLibrary(built).serialize();
     REQUIRE_OK(builtText);
-    CHECK(test::flat(*builtText).find("(stroke (width 0.1524) (type default))") != std::string::npos);
+    CHECK(test::flat(*builtText).find("(stroke (width 0) (type default))") != std::string::npos);
 }
 
 TEST_CASE("symbol library: legacy arcs in a schematic's cache are selected by their form") {
@@ -1034,10 +1034,10 @@ TEST_CASE("symbol library: items outside a body in a schematic's cache move into
     REQUIRE_OK(s);
     const auto& cached = kicad::get<kicad::Symbol>(s->librarySymbols().at(0));
     REQUIRE(cached.items().size() == 3U);
-    // A cached shape without a stroke has the default one too.
+    // A cached shape without a stroke has the stored default too.
     const auto circle = all_of<kicad::schematic::ShapeItem>(body(cached, 0).items).at(0);
     REQUIRE(circle.stroke);
-    CHECK_EQ(*circle.stroke->width, 0.1524);
+    CHECK_EQ(*circle.stroke->width, 0.0);
     CHECK(*circle.stroke->type == kicad::StrokeType::Default);
     const auto& unit = body(cached, 1);
     CHECK_EQ(unit.name, std::string("S_1_1"));
@@ -1047,21 +1047,32 @@ TEST_CASE("symbol library: items outside a body in a schematic's cache move into
     const auto text = s->serialize();
     REQUIRE_OK(text);
     CHECK(text->find("(rectangle") > positionOf(*text, "(symbol \"S_1_1\""));
-    CHECK(test::flat(*text).find("(stroke (width 0.1524) (type default))") != std::string::npos);
+    CHECK(test::flat(*text).find("(radius 1) (stroke (width 0) (type default))") != std::string::npos);
     const auto again = kicad::Schematic::parse(*text);
     REQUIRE_OK(again);
     CHECK((kicad::get<kicad::Symbol>(again->librarySymbols().at(0)).items() == cached.items()));
 }
 
-TEST_CASE("symbol library: schematic caches keep library-only members verbatim") {
+TEST_CASE("symbol library: schematic caches type the footprint members the schematic format lists") {
     const auto s = kicad::Schematic::parse(
         "(kicad_sch (version 20261015) (uuid \"a0000000-0000-4000-8000-0000000000aa\")\n"
-        "(lib_symbols (symbol \"L:S\" (pin_maps (pin_map \"m\" (entry \"1\" \"2\"))) "
+        "(lib_symbols (symbol \"L:S\" (associated_footprints (footprint \"F:A\" (map \"m\"))) (pin_maps (pin_map \"m\" (entry \"1\" \"2\"))) "
         "(symbol \"S_1_1\" (unit_name \"U\")))))");
     REQUIRE_OK(s);
     const auto& cached = kicad::get<kicad::Symbol>(s->librarySymbols().at(0));
-    CHECK(!cached.pinMaps());
-    CHECK_EQ(rawLists(cached.items(), "pin_maps").size(), 1U);
+    // The schematic format lists footprint associations and pin maps among a
+    // cached definition's members, so they are typed as in a library.
+    REQUIRE(cached.pinMaps());
+    REQUIRE(cached.pinMaps()->maps.size() == 1);
+    CHECK_EQ(cached.pinMaps()->maps[0].entries.at(0).pad, std::string("2"));
+    CHECK(rawLists(cached.items(), "pin_maps").empty());
+    REQUIRE(cached.associatedFootprints());
+    CHECK_EQ(cached.associatedFootprints()->footprints.at(0).footprint, std::string("F:A"));
+    const auto text = s->serialize();
+    REQUIRE_OK(text);
+    const auto again = kicad::Schematic::parse(*text);
+    REQUIRE_OK(again);
+    CHECK(kicad::get<kicad::Symbol>(again->librarySymbols().at(0)) == cached);
     // unit_name is read in a cache too: KiCad writes it there, and the
     // reference's unit suffix uses it.
     REQUIRE(body(cached, 0).unitName);

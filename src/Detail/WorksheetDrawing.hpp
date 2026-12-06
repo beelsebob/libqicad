@@ -4,6 +4,7 @@
 // each repeated copy resolved against the page's corners.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -57,6 +58,24 @@ namespace kicad::detail {
         /// thickness); 0 for none.
         double minimumPen = 0.0;
     };
+
+    /// One copy of a worksheet's text as it is placed on a page, before its
+    /// text variables are expanded.
+    struct WorksheetText {
+        /// The text item's index in the worksheet's `items`.
+        std::size_t item = 0;
+        /// Which copy of it (0 the first).
+        std::int64_t copy = 0;
+        /// Its text, its `incrlabel` step applied (incrementLabel()).
+        std::string text;
+        /// Where it is, in the paper's millimetres from its top-left corner.
+        Point2d position;
+    };
+
+    /// The texts of `worksheet` on page `number` (from 1) of paper `size`, in
+    /// its item order: every copy that WorksheetPainter::draw() draws, with
+    /// the items whose page option excludes the page left out.
+    [[nodiscard]] std::vector<WorksheetText> worksheetTexts(const worksheet::Content& worksheet, const Vector2d& size, std::int64_t number);
 
     /// Draws one worksheet onto pages, its bitmaps in a shared ImageSet.
     class WorksheetPainter {

@@ -20,6 +20,7 @@ namespace kicad::schematic {
     enum class JobKind : std::size_t {
         Snapshot,      ///< The hierarchy as it stood, and the standard inputs.
         Connectivity,  ///< Schematic::connectivity(): the hierarchy's nets.
+        ElectricalRules,  ///< Schematic::electricalRuleReport(): the rules checked.
         count,
     };
 

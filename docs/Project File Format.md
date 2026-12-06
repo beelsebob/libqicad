@@ -101,8 +101,17 @@ The `schematic` settings group may additionally contain the following.
 | Operating-point overlay | Voltage/current precision are integers; voltage/current range are strings. |
 | Annotation | `annotate_start_num`, `annotation.sort_order`, and `annotation.method` are integers.  `subpart_id_separator` and `subpart_first_id` are Unicode character codes. |
 | Symbol comparison | `compare_symbols` has boolean switches for `missing_fields`, `extra_fields`, `field_texts`, `field_visibilities`, `field_styles`, `field_positions`, `pin_name_number_visibilities`, `pin_alt_function_definitions`, `exclude_from_board_flags`, `dnp_flags`, `exclude_from_bom_flags`, and `exclude_from_position_file_flags`. |
+| Connection grid | `connection_grid_size` is a real number of mils, default 50. After conversion to the nearest 100 nm, values outside 25 to 10000 mil inclusive and missing values use 50 mil for `endpoint_off_grid`. A nonnumeric JSON value is a type error in strict reading; permissive loading treats it as absent. |
 | Output and BOM | `page_layout_descr_file`, `plot_directory`, and `bom_export_filename` are strings.  `bom_settings`, `bom_presets`, `bom_fmt_settings`, and `bom_fmt_presets` are BOM-dialog persistence data and should be losslessly preserved if not implemented. |
 | Simulation | KiCad may place `ngspice` and other simulation preference objects here. They are optional application state; preserve them unchanged when unsupported. |
+
+The symbol comparison options are stored under `schematic.compare_symbols`.
+The default `true` switches are `missing_fields`, `field_texts`,
+`pin_alt_function_definitions`, `exclude_from_board_flags` and
+`exclude_from_position_file_flags`. All other switches listed above
+default to `false`. These affect symbol library parity (`lib_symbol_mismatch`),
+which otherwise compares the definition's content while ignoring identity,
+UUIDs and unit identifiers and excluding the simulation-exclusion flag.
 
 The full drawing names summarized above are
 `drawing.dashed_lines_dash_length_ratio`, `drawing.dashed_lines_gap_length_ratio`,
@@ -316,19 +325,25 @@ the normal KiCad names such as `F.Cu`, `In1.Cu`, and `B.Cu`.
 
 ## ERC
 
+See [Electrical Rule Checking](Electrical%20Rule%20Checking.md) for the
+complete test inventory, default severities, pin matrix, connectivity
+conditions and report semantics.
+
 `erc.rule_severities` maps a stable ERC rule identifier to one of the strings
 `ignore`, `warning`, or `error`.  A reader should accept unrecognised rule
 identifiers and preserve them.  `erc.erc_exclusions` is an array of exclusion
-records.  Its current representation is protocol-JSON generated data rather
-than a stable hand-authored schema, so a clean-room implementation should
-retain each record verbatim.  Older files use either a string or a two-element
-array of marker identity and optional comment; retaining either form is enough
-for interoperability.
+records. Each current record has a marker object and optional comment;
+the [ERC exclusion schema](Electrical%20Rule%20Checking.md#exclusions-and-reports)
+describes the marker fields and legacy pipe-delimited spelling.
+Preserve unresolved records and unknown members. Older files use
+either a string or a two-element array of marker identity and optional comment.
 
 `erc.pin_map` is a 12 by 12 array of integers.  Rows and columns use this order:
 input, output, bidirectional, tri-state, passive, not internally connected,
 unspecified, power input, power output, open collector, open emitter, and not
-connected.  Values are 0 for permitted, 1 for warning, and 2 for error.  Reject
+connected.  Values are 0 for permitted, 1 for warning, and 2 for error.
+Native readers also accept 3, the reserved unconnected classification.
+Reject
 or ignore a pin map whose outer or inner dimension is not 12.
 
 ## Board settings
@@ -518,7 +533,10 @@ configuration and should not be distributed by default.
 
 ## Validation and forward compatibility
 
-Defined numeric values should be read permissively.  Do not make range
+Defined numeric values should be read permissively. A strict reader may
+reject a value of the wrong JSON type for a typed setting; a lenient
+reader may treat that value as absent when resolving its effective
+default. Do not make range
 rejection a file-format rule: applications may clamp or diagnose a value when
 they use it, but a lossless reader should retain it.  In particular, do not
 require non-negative tuning values, constrain opacity or corner percentages,

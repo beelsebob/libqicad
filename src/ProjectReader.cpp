@@ -197,6 +197,7 @@ namespace kicad {
             r.optional("subpart_id_separator", v.subpartIdSeparator, anyInteger);
             r.optional("subpart_first_id", v.subpartFirstId, anyInteger);
             r.optional("compare_symbols", v.compareSymbols, symbolComparison);
+            r.optional("connection_grid_size", v.connectionGridSize, anyReal);
             r.optional("page_layout_descr_file", v.pageLayoutDescriptionFile, anyString);
             r.optional("plot_directory", v.plotDirectory, anyString);
             r.optional("bom_export_filename", v.bomExportFilename, anyString);

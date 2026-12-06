@@ -9,7 +9,9 @@
 #include <vector>
 
 #include "Detail/Jobs.hpp"
+#include "Detail/SchematicGraph.hpp"
 #include "Detail/SchematicText.hpp"
+#include "KiCad/ElectricalRules.hpp"
 #include "KiCad/Environment.hpp"
 #include "KiCad/Project.hpp"
 #include "KiCad/Schematic.hpp"
@@ -43,11 +45,27 @@ namespace kicad::detail {
         static constexpr bool fromOwner = true;
     };
 
+    /// A snapshot of the hierarchy with `schematic` as its root, whose pages
+    /// are `pages` (walked through `inputs`' cache), under `inputs` and
+    /// `project` (which `inputs.project` is taken to be a copy of).
+    [[nodiscard]] std::shared_ptr<SchematicSnapshot> schematicSnapshot(const Schematic& schematic, const std::vector<SchematicPage>& pages,
+                                                                       const Environment& inputs, std::shared_ptr<const Project> project);
+
+    /// The connection graph, whose `connectivity` is Schematic::connectivity().
     template <>
     struct JobTraits<schematic::JobKind::Connectivity> {
-        using Output = schematic::Connectivity;
+        using Output = SchematicGraph;
         static constexpr std::array needs{schematic::JobKind::Snapshot};
         static Result<Output> run(const JobRun<Output>& job, const SchematicSnapshot& snapshot);
+    };
+
+    /// The electrical rule check under the rules the files specify
+    /// (Schematic::electricalRules()).
+    template <>
+    struct JobTraits<schematic::JobKind::ElectricalRules> {
+        using Output = erc::Report;
+        static constexpr std::array needs{schematic::JobKind::Snapshot, schematic::JobKind::Connectivity};
+        static Result<Output> run(const JobRun<Output>& job, const SchematicSnapshot& snapshot, const SchematicGraph& graph);
     };
 
     /// The connectivity of the hierarchy whose pages are `pages`, as

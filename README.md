@@ -181,6 +181,51 @@ need generated data that no file holds. Every other
 check is listed in `Report::skipped`, so a report with no violations does not yet mean a board
 passes everything KiCad checks.
 
+### Checking electrical rules
+
+A schematic hierarchy's electrical rules are checked in the same way, under the rules
+its project specifies or any others (`erc::RuleSet`): pins left unconnected or
+undriven, conflicting pin types by the project's pin matrix, labels and sheet pins
+that do not match, names at odds, units missing, text variables left unresolved and
+the rest of `docs/Electrical Rule Checking.md`. Each violation carries its items,
+locations and the marker a project's `erc_exclusions` can exclude it by (see
+`KiCad/ElectricalRules.hpp`).
+
+```cpp
+auto report = schematic->checkElectricalRulesAndWait(environment.forSchematic(*schematic, "root.kicad_sch"));
+for (const auto& violation : report->violations) {
+    std::println("{}: {}", to_string(violation.severity), erc::describe(violation));
+}
+```
+
+Placed symbols are compared with their libraries' definitions (`lib_symbol_issues`,
+`lib_symbol_mismatch`) when the environment carries `SymbolLibraries`: the libraries a
+global and a project `sym-lib-table` name, read when first wanted, derived symbols
+flattened onto their roots. `libraryPaths::pathVariables()` sets up the path variables
+their URIs use as KiCad would (the process environment, `kicad_common.json`, the stock
+library defaults), and `libraryPaths::userSettingsDirectory()` finds the global table:
+
+```cpp
+const auto settings = kicad::libraryPaths::userSettingsDirectory();
+kicad::libraryTable::ResolveOptions options{.validation = kicad::Validation::Lenient,
+                                            .variables = kicad::libraryPaths::pathVariables(),
+                                            .useEnvironment = true,
+                                            .fallbackName = kicad::libraryPaths::historicalAlias};
+auto libraries = kicad::SymbolLibraries::open(*settings / "sym-lib-table", projectDirectory / "sym-lib-table", options);
+environment.symbolLibraries = libraries->value;
+```
+
+Variants' symbol overrides are checked against the same libraries
+(`variant_symbol_invalid`, `variant_symbol_incompatible`). With `FootprintLibraries` (the
+same, from `fp-lib-table`s) in `environment.footprintLibraries`, placed symbols' footprint
+fields and pin maps are checked against the footprints they name (`footprint_link_issues`,
+`pin_map_bad_pad`, `pin_map_unmapped_pin`). Checks without what they need, simulation
+models among them, are not run, and the report's `skipped` says so. `Schematic::checkElectricalRules()` is the same without
+waiting, and the `ElectricalRules` job keeps the authoritative report up to date.
+`erc::reportFile()` and `erc::reportJson()` write a report in the text and JSON forms
+KiCad writes its own in, with KiCad's English messages and item descriptions
+(`erc::kicadItemDescription()`).
+
 ### Command-line tools
 
 Two small utility tools are provided, mostly for the purposes of testing the
@@ -212,6 +257,19 @@ could only be read in part are reported and not written):
 
 ```bash
 ./build/kicad_rw_tool roundtrip --lenient in.kicad_pro out.kicad_pro
+```
+
+`kicad_rw_tool erc` checks a schematic hierarchy's electrical rules, under the project
+beside it (or the one `--project` names), listing errors and then warnings by sheet;
+`--json` writes the whole report, and `--rpt` or `--rpt-json` a report file in KiCad's
+text or JSON form (positions in `--units mm|in|mils`). It compares placed symbols with
+their libraries through KiCad's global symbol library table (in its settings directory,
+`KICAD_CONFIG_HOME/10.0` when that is set; or the table `--sym-lib-table` names) and the
+project's, with KiCad's path variables, the project's text variables and any
+`--var NAME=VALUE`; `--no-libraries` leaves them out. Its exit status is as `drc`'s:
+
+```bash
+./build/kicad_rw_tool erc path/to/root.kicad_sch
 ```
 
 `kicad_rw_tool drc` checks a board's design rules, under the project and custom rules

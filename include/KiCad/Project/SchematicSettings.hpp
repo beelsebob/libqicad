@@ -74,7 +74,10 @@ namespace kicad::project {
         friend bool operator==(const AnnotationSettings&, const AnnotationSettings&) = default;
     };
 
-    /// `schematic.compareSymbols`
+    /// `schematic.compare_symbols`: what lib_symbol_mismatch compares.  Unset,
+    /// `missing_fields`, `field_texts`, `pin_alt_function_definitions`,
+    /// `exclude_from_board_flags` and `exclude_from_position_file_flags` are on,
+    /// the others off.
     struct SymbolComparison {
         std::optional<bool> missingFields;
         std::optional<bool> extraFields;
@@ -115,6 +118,10 @@ namespace kicad::project {
         std::optional<std::int64_t> subpartFirstId;      ///< Historical integer character code.
 
         std::optional<SymbolComparison> compareSymbols;
+        /// `connection_grid_size`, in mils (50 if unset): the grid endpoint_off_grid
+        /// checks connection points against.  Kept as read; the check uses 50 mil
+        /// for a value outside 25 to 10000 mil once rounded to 100 nm.
+        std::optional<double> connectionGridSize;
 
         std::optional<std::string> pageLayoutDescriptionFile;
         std::optional<std::string> plotDirectory;

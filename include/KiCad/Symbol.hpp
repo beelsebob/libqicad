@@ -22,7 +22,9 @@ namespace kicad {
     ///
     /// The members from `jumper_pin_groups` on have layouts in the symbol-library
     /// specification and are typed in symbol libraries; in a schematic's cache
-    /// they are kept verbatim in `items`.  They are written whenever present.
+    /// the footprint associations and pin maps, which the schematic's own
+    /// specification lists there, are typed too, and the rest kept verbatim in
+    /// `items`.  They are written whenever present.
     class Symbol {
     public:
         Symbol() = default;

@@ -57,6 +57,8 @@ namespace kicad::schematic {
         bool fieldsAutoplaced = false;
         std::vector<Property> properties;
         std::vector<SymbolInstancePin> pins;
+        /// The base `pin_map_override`; absent means library default.
+        std::optional<PinMapOverride> pinMapOverride;
         std::vector<InstanceProject<SymbolSheetInstance>> instances;
         CustomProperties customProperties;
 

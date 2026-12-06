@@ -182,6 +182,7 @@ namespace kicad::detail {
         w.optional("subpart_id_separator", v.subpartIdSeparator);
         w.optional("subpart_first_id", v.subpartFirstId);
         w.optional("compare_symbols", v.compareSymbols);
+        w.optional("connection_grid_size", v.connectionGridSize);
         w.optional("page_layout_descr_file", v.pageLayoutDescriptionFile);
         w.optional("plot_directory", v.plotDirectory);
         w.optional("bom_export_filename", v.bomExportFilename);

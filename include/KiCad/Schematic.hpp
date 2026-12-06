@@ -25,6 +25,7 @@
 #include "KiCad/Common.hpp"
 #include "KiCad/Document.hpp"
 #include "KiCad/Drawing.hpp"
+#include "KiCad/ElectricalRules.hpp"
 #include "KiCad/EmbeddedFiles.hpp"
 #include "KiCad/ItemIterator.hpp"
 #include "KiCad/Nets.hpp"
@@ -500,6 +501,84 @@ namespace kicad {
         /// leaves a choice).  Null until the job has been asked for and
         /// committed since the schematic last changed.
         [[nodiscard]] std::shared_ptr<const schematic::Connectivity> connectivity() const noexcept;
+
+        // --- checking electrical rules ------------------------------------------------
+        //
+        // A check looks at the hierarchy with this schematic as its root as it
+        // stands, under an erc::RuleSet (see ElectricalRules.hpp), and says what
+        // breaks it, as `docs/Electrical Rule Checking.md` describes.  As for a
+        // board's design rules, there are two ways to ask:
+        //
+        //     // The authoritative list, for the standard inputs:
+        //     schematic.setStandardInputs(environment);
+        //     schematic.ensureJob(schematic::JobKind::ElectricalRules);
+        //     schematic.waitForJobs();  // or commitJobs() from a ready handler
+        //     std::shared_ptr<const erc::Report> report = schematic.electricalRuleReport();
+        //
+        //     // Under any rules, its report arriving on another thread:
+        //     schematic.checkElectricalRules(environment, [](Result<erc::Report> report) { ... });
+        //
+        // The hierarchy is walked, and its sheets read, on the calling thread; the
+        // rest is done on another.  Checks are made on the stored geometry: nothing
+        // is cleaned up first.  simulation_model_issue, which needs simulation
+        // models, is listed in Report::skipped; so are the checks needing symbol
+        // libraries (lib_symbol_issues, lib_symbol_mismatch and the variant
+        // checks) when the environment has none (Environment::symbolLibraries),
+        // and those needing footprint libraries (footprint_link_issues,
+        // pin_map_bad_pad, pin_map_unmapped_pin) when it has none of those
+        // (Environment::footprintLibraries).
+        //
+        // Our conventions, where the documents leave a choice open:
+        //
+        //  * A check at Ignore is run, its findings marked so, so that a report can
+        //    show them; the documents run none.  The pin matrix and the assertions
+        //    are the exceptions: an ignored matrix entry is set aside before pairs
+        //    are chosen, and with unresolved_variable ignored no assertion is
+        //    looked for.
+        //  * The pin-map definition checks, whose markers name no sheet instance
+        //    (pin_map_bad_pad among them), run on the first use of each document
+        //    only.
+        //  * footprint_link_issues' preliminary parse of a footprint ID never
+        //    fails (it repairs what it would object to), so its "not a valid
+        //    footprint identifier" message is never given.  A library whose
+        //    location has no directory, whose variables have no value or whose
+        //    backend is not KiCad's is one the configuration does not include;
+        //    a footprint with no file in it is not found.  One whose file exists
+        //    but cannot be read passes footprint_link_issues (KiCad's check only
+        //    asks whether the file exists) and is skipped by the pad checks.
+        //  * A violation's items are described in our own words (erc::describe()),
+        //    in reports too, not in KiCad's.
+
+        /// The rule set the files specify: every check, the annotation checks
+        /// included, at its `erc.rule_severities` severity (else its default), and
+        /// `environment.project`'s pin matrix and exclusions.  Exclusions that
+        /// cannot be decoded are reported in its warnings.
+        [[nodiscard]] erc::RuleSet electricalRules(const Environment& environment) const;
+
+        /// Checks the hierarchy under `rules`.  Without an environment, a default one
+        /// (no project) is used.  `progress` and `completion` are called on the
+        /// checking thread.
+        void checkElectricalRules(erc::RuleSet rules, std::optional<Environment> environment, erc::Completion completion,
+                                  erc::ProgressCallback progress = {}) const;
+        /// As checkElectricalRules(electricalRules(environment), environment, ...).
+        void checkElectricalRules(const Environment& environment, erc::Completion completion, erc::ProgressCallback progress = {}) const;
+
+        /// As checkElectricalRules(rules, environment, ...), but on this thread,
+        /// returning the report once it is made.  `progress` is called on this thread.
+        [[nodiscard]] Result<erc::Report> checkElectricalRulesAndWait(erc::RuleSet rules, std::optional<Environment> environment,
+                                                                      erc::ProgressCallback progress = {}) const;
+        /// As checkElectricalRulesAndWait(electricalRules(environment), environment, ...).
+        [[nodiscard]] Result<erc::Report> checkElectricalRulesAndWait(const Environment& environment, erc::ProgressCallback progress = {}) const;
+
+        /// Whether `report` describes this schematic as it now is: false once an
+        /// edit has come since the check began.  (Edits to other sheets' files are
+        /// not seen.)  Item references in a stale report may name other items.
+        [[nodiscard]] bool isCurrent(const erc::Report& report) const;
+
+        /// The ElectricalRules job's report on the hierarchy as it now stands under
+        /// the standard inputs; null until the job has been asked for and committed
+        /// since the schematic last changed, or if it failed (see jobError()).
+        [[nodiscard]] std::shared_ptr<const erc::Report> electricalRuleReport() const noexcept;
 
         friend bool operator==(const Schematic&, const Schematic&) = default;
 

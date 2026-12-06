@@ -1,5 +1,7 @@
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -546,4 +548,33 @@ TEST_CASE("Board::expandTextVariables keeps what history it found before a gap")
     std::filesystem::remove(root / ".git" / "shallow");
     CHECK(shown("@{vcsfileidentifier(\"x.txt\")}") == hexOf(b));
     std::filesystem::remove_all(root);
+}
+
+TEST_CASE("Environment: KIPRJMOD is the project's directory, whatever the process environment says") {
+    namespace fs = std::filesystem;
+    const char* saved = std::getenv("KIPRJMOD");
+    const std::optional<std::string> before = saved ? std::optional<std::string>(saved) : std::nullopt;
+#if defined(_WIN32)
+    _putenv_s("KIPRJMOD", "/elsewhere");
+#else
+    setenv("KIPRJMOD", "/elsewhere", 1);
+#endif
+    Environment environment;
+    environment.projectPath = fs::path("/work/demo/demo.kicad_pro");
+    environment.useProcessEnvironment = true;
+    const fs::path resolved = environment.resolvePath("${KIPRJMOD}/b.kicad_sch");
+    // Set explicitly, it wins.
+    environment.environmentVariables["KIPRJMOD"] = "/chosen";
+    const fs::path chosen = environment.resolvePath("${KIPRJMOD}/b.kicad_sch");
+#if defined(_WIN32)
+    _putenv_s("KIPRJMOD", before ? before->c_str() : "");
+#else
+    if (before) {
+        setenv("KIPRJMOD", before->c_str(), 1);
+    } else {
+        unsetenv("KIPRJMOD");
+    }
+#endif
+    CHECK(resolved == fs::path("/work/demo/b.kicad_sch"));
+    CHECK(chosen == fs::path("/chosen/b.kicad_sch"));
 }

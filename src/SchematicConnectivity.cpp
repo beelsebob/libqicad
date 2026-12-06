@@ -18,6 +18,7 @@
 
 #include "Detail/DesignRules.hpp"
 #include "Detail/SchematicDrawing.hpp"
+#include "Detail/SchematicGraph.hpp"
 #include "Detail/SchematicJobs.hpp"
 #include "Detail/SchematicText.hpp"
 #include "KiCad/Geometry/Transform.hpp"
@@ -35,40 +36,7 @@ namespace kicad::detail {
 
         // --- geometry -------------------------------------------------------------
 
-        /// A point on the internal coordinate grid: 100 nm a unit.
-        struct GridPoint {
-            std::int64_t x = 0;
-            std::int64_t y = 0;
-
-            friend auto operator<=>(const GridPoint&, const GridPoint&) = default;
-        };
-
-        constexpr double unitsPerMillimetre = 10000.0;
-
-        GridPoint onGrid(const Point2d& p) { return {std::llround(p.x() * unitsPerMillimetre), std::llround(p.y() * unitsPerMillimetre)}; }
-
-        /// Whether `p` lies on the segment from `a` to `b`: its squared
-        /// distance from it at most 3 units squared.
-        bool onSegment(const GridPoint& p, const GridPoint& a, const GridPoint& b) {
-            const long double dx = static_cast<long double>(b.x - a.x);
-            const long double dy = static_cast<long double>(b.y - a.y);
-            const long double px = static_cast<long double>(p.x - a.x);
-            const long double py = static_cast<long double>(p.y - a.y);
-            const long double length2 = dx * dx + dy * dy;
-            const long double t = px * dx + py * dy;
-            long double distance2 = 0.0L;
-            if (length2 == 0.0L || t <= 0.0L) {
-                distance2 = px * px + py * py;
-            } else if (t >= length2) {
-                const long double qx = static_cast<long double>(p.x - b.x);
-                const long double qy = static_cast<long double>(p.y - b.y);
-                distance2 = qx * qx + qy * qy;
-            } else {
-                const long double cross = dx * py - dy * px;
-                distance2 = cross * cross / length2;
-            }
-            return distance2 <= 3.0L;
-        }
+        constexpr double unitsPerMillimetre = schematicUnitsPerMillimetre;
 
         /// The distance from `p` to the segment `a`-`b`, in millimetres.
         double distanceTo(const Point2d& p, const Point2d& a, const Point2d& b) {
@@ -218,26 +186,8 @@ namespace kicad::detail {
 
         // --- names ----------------------------------------------------------------
 
-        /// `text` with the net-name encoding: each `/` spelt `{slash}`, and
-        /// carriage returns and line feeds removed; nothing else changed.
-        std::string escapedName(std::string_view text) {
-            std::string out;
-            for (const char c : text) {
-                if (c == '/') {
-                    out += "{slash}";
-                } else if (c != '\r' && c != '\n') {
-                    out += c;
-                }
-            }
-            return out;
-        }
+        std::string escapedName(std::string_view text) { return escapedNetName(text); }
 
-
-        /// A pin number's pad number P: the first contact its stacked
-        /// notation (`[ITEM,...]`, from 20250901; items escaped with `\\`
-        /// from 20260622) expands to, a range `A1-A3` giving its start
-        /// without padding; the whole number when it is not stacked or is
-        /// malformed.
         /// The numbers of `symbol`'s active pins.
         std::vector<std::string> numbersOf(const ResolvedSymbol& symbol) {
             std::vector<std::string> out;
@@ -247,56 +197,7 @@ namespace kicad::detail {
             return out;
         }
 
-        std::string firstContact(const std::string& number, std::int64_t version) {
-            if (version < 20250901 || number.size() < 2 || number.front() != '[' || number.back() != ']') {
-                return number;
-            }
-            const bool escaping = version >= 20260622;
-            // The first item, up to an unescaped comma, and where its unescaped hyphen is.
-            std::string item;
-            std::optional<std::size_t> hyphen;
-            for (std::size_t i = 1; i + 1 < number.size(); ++i) {
-                const char c = number[i];
-                if (escaping && c == '\\' && i + 2 < number.size()) {
-                    item += number[++i];
-                } else if (c == ',') {
-                    break;
-                } else if (c == '[' || c == ']') {
-                    return number;
-                } else {
-                    if (c == '-') {
-                        if (hyphen) {
-                            return number;
-                        }
-                        hyphen = item.size();
-                    }
-                    item += c;
-                }
-            }
-            if (item.empty()) {
-                return number;
-            }
-            if (!hyphen) {
-                return item;
-            }
-            // A range: matching prefixes, decimal suffixes, ascending.
-            const auto split = [](std::string_view part) -> std::optional<std::pair<std::string, std::uint64_t>> {
-                std::size_t digits = part.size();
-                while (digits > 0 && part[digits - 1] >= '0' && part[digits - 1] <= '9') {
-                    --digits;
-                }
-                if (digits == part.size() || part.size() - digits > 18) {
-                    return std::nullopt;
-                }
-                return std::pair{std::string(part.substr(0, digits)), std::stoull(std::string(part.substr(digits)))};
-            };
-            const auto from = split(std::string_view(item).substr(0, *hyphen));
-            const auto to = split(std::string_view(item).substr(*hyphen + 1));
-            if (!from || !to || from->first != to->first || from->second > to->second) {
-                return number;
-            }
-            return from->first + std::to_string(from->second);
-        }
+        std::string firstContact(const std::string& number, std::int64_t version) { return firstPinContact(number, version); }
 
         /// The FNV-1a hash of `text` (our stand-in for the native UUID hash).
         std::uint32_t fnv1a(std::string_view text) {
@@ -310,7 +211,7 @@ namespace kicad::detail {
 
         // --- buses ----------------------------------------------------------------
 
-        using Aliases = std::map<std::string, std::vector<std::string>>;
+        using Aliases = BusAliases;
 
         /// The members of a group's list, split at unquoted, unescaped spaces
         /// and commas; braces after `^`, `_` or `~` kept in their member.
@@ -349,68 +250,6 @@ namespace kicad::detail {
             }
             if (!current.empty()) {
                 out.push_back(std::move(current));
-            }
-            return out;
-        }
-
-        /// A vector's members: PREFIX[M..N]SUFFIX, ascending, zero-padded when a
-        /// bound has a leading zero.  None when `text` is no vector.
-        std::optional<std::vector<std::string>> vectorMembers(std::string_view text) {
-            const auto marker = [](char c) { return c == '^' || c == '_' || c == '~'; };
-            // Markup around the whole name stays on each member.
-            if (text.size() > 3 && marker(text[0]) && text[1] == '{' && text.back() == '}') {
-                auto inner = vectorMembers(text.substr(2, text.size() - 3));
-                if (!inner) {
-                    return std::nullopt;
-                }
-                for (auto& member : *inner) {
-                    member = std::string(text.substr(0, 2)) + member + "}";
-                }
-                return inner;
-            }
-            // Markup around only the range is dropped.
-            if (const std::size_t wrapped = text.find("{["); wrapped != std::string_view::npos && wrapped > 0 && marker(text[wrapped - 1])) {
-                const std::size_t end = text.find("]}", wrapped);
-                if (end == std::string_view::npos) {
-                    return std::nullopt;
-                }
-                std::string plain(text.substr(0, wrapped - 1));
-                plain += text.substr(wrapped + 1, end - wrapped);
-                plain += text.substr(end + 2);
-                return vectorMembers(plain);
-            }
-            const std::size_t open = text.find('[');
-            if (open == std::string_view::npos || open == 0) {
-                return std::nullopt;
-            }
-            const std::size_t dots = text.find("..", open);
-            const std::size_t close = text.find(']', open);
-            if (dots == std::string_view::npos || close == std::string_view::npos || dots > close) {
-                return std::nullopt;
-            }
-            const std::string_view prefix = text.substr(0, open);
-            const std::string_view first = text.substr(open + 1, dots - open - 1);
-            const std::string_view last = text.substr(dots + 2, close - dots - 2);
-            const std::string_view suffix = text.substr(close + 1);
-            const auto digits = [](std::string_view s) { return !s.empty() && std::ranges::all_of(s, [](char c) { return c >= '0' && c <= '9'; }); };
-            if (!digits(first) || !digits(last) || prefix.find(' ') != std::string_view::npos ||
-                !std::ranges::all_of(suffix, [](char c) { return c == '+' || c == '-' || c == 'P' || c == 'N'; })) {
-                return std::nullopt;
-            }
-            const std::uint64_t a = std::stoull(std::string(first));
-            const std::uint64_t b = std::stoull(std::string(last));
-            if (a == b || std::max(a, b) - std::min(a, b) > 100000) {
-                return std::nullopt;
-            }
-            const bool padded = (first.size() > 1 && first[0] == '0') || (last.size() > 1 && last[0] == '0');
-            const std::size_t width = padded ? std::max(first.size(), last.size()) : 0;
-            std::vector<std::string> out;
-            for (std::uint64_t i = std::min(a, b); i <= std::max(a, b); ++i) {
-                std::string number = std::to_string(i);
-                if (number.size() < width) {
-                    number.insert(0, width - number.size(), '0');
-                }
-                out.push_back(std::string(prefix) + number + std::string(suffix));
             }
             return out;
         }
@@ -469,18 +308,6 @@ namespace kicad::detail {
             return std::nullopt;
         }
 
-        /// The leaves of the bus label `text`; none when it is no bus, or
-        /// its aliases are cyclic (then it is a scalar name).
-        std::optional<std::vector<std::string>> busLeaves(std::string_view text, const Aliases& aliases) {
-            std::set<std::string> expanding;
-            bool cyclic = false;
-            auto out = expandBus(text, aliases, false, expanding, cyclic);
-            if (cyclic) {
-                return std::nullopt;
-            }
-            return out;
-        }
-
         /// The bus aliases: the project's map when it has one, else every
         /// sheet's `bus_alias` records (the last of a name winning), names and
         /// members trimmed.
@@ -521,135 +348,13 @@ namespace kicad::detail {
 
         // --- what is on a page ----------------------------------------------------
 
-        /// What a node of a page is: a conductor or a port.
-        enum class NodeKind { Wire, Bus, Junction, Label, Pin, SheetPin, Entry };
+        using Node = GraphNode;
+        using Port = GraphPort;
+        using Segment = GraphSegment;
+        using Claim = NameClaim;
+        using Page = GraphPage;
 
-        struct Node {
-            NodeKind kind = NodeKind::Wire;
-            std::size_t item = 0;
-            /// A pin's index among its symbol's active pins, or a sheet pin's.
-            std::size_t sub = 0;
-        };
-
-        /// How a port propagates (the documents' table of compatible ports).
-        enum class Contact { Anchor, Wire, Bus, EntryWire, BusBus, Inert };
-
-        bool compatible(Contact a, Contact b) {
-            const auto one = [](Contact x, Contact y) {
-                switch (x) {
-                    case Contact::Anchor: return y != Contact::Inert;
-                    case Contact::Wire: return y == Contact::Anchor || y == Contact::Wire || y == Contact::EntryWire;
-                    case Contact::Bus: return y == Contact::Anchor || y == Contact::Bus || y == Contact::BusBus;
-                    case Contact::EntryWire: return y == Contact::Anchor || y == Contact::Wire;
-                    case Contact::BusBus: return y == Contact::Anchor || y == Contact::Bus || y == Contact::BusBus;
-                    case Contact::Inert: return false;
-                }
-                return false;
-            };
-            return one(a, b) && one(b, a);
-        }
-
-        struct Port {
-            GridPoint at;
-            Point2d where;
-            std::size_t node = 0;
-            Contact contact = Contact::Anchor;
-        };
-
-        struct Segment {
-            GridPoint a;
-            GridPoint b;
-            Point2d from;
-            Point2d to;
-            std::size_t node = 0;
-            bool bus = false;
-            /// The stored stroke width (0 for none, or a default).
-            double width = 0.0;
-        };
-
-        /// A name an item gives its net, with what ranks it.
-        struct Claim {
-            /// The global island it names.
-            std::size_t island = 0;
-            /// 1 (global label) to 8 (ordinary pin).
-            int priority = 8;
-            /// The name as resolved, and as the net's full name.
-            std::string name;
-            std::string full;
-            std::size_t depth = 0;
-            /// Within a priority, lower first: an actual power symbol, an
-            /// output sheet pin.
-            int preference = 0;
-            std::string uuid;
-            std::string path;
-            /// Whether it is global (a global label or power pin).
-            bool global = false;
-            std::size_t page = 0;
-            /// The node on its page claiming it.
-            std::size_t node = 0;
-        };
-
-        bool ranksBefore(const Claim& a, const Claim& b) {
-            const bool padA = a.full.find("-Pad") != std::string::npos;
-            const bool padB = b.full.find("-Pad") != std::string::npos;
-            return std::tie(a.priority, a.depth, a.preference, padA, a.full, a.uuid, a.path) <
-                   std::tie(b.priority, b.depth, b.preference, padB, b.full, b.uuid, b.path);
-        }
-
-        /// An ordinary pin, for automatic names.
-        struct PinWitness {
-            std::size_t island = 0;
-            std::size_t page = 0;
-            std::size_t depth = 0;
-            bool onPowerSymbol = false;
-            bool names = true;
-            bool noConnectType = false;
-            /// The annotated reference R, the displayed one U, the library
-            /// base name N and the shown number P.
-            std::string reference;
-            std::string displayed;
-            std::string name;
-            std::string number;
-            /// The pad number P: the first contact of a stacked number.
-            std::string pad;
-            bool nameDuplicated = false;
-            std::string uuid;
-            std::string path;
-        };
-
-        struct Page {
-            std::vector<Node> nodes;
-            std::vector<Port> ports;
-            std::vector<Segment> segments;
-            /// The island of each node, and how many there are.
-            std::vector<std::size_t> island;
-            std::size_t islands = 0;
-            /// Each island's: whether it holds a bus; its classes.
-            std::vector<bool> bus;
-            std::vector<std::vector<std::string>> classes;
-            std::set<std::size_t> busJunctions;
-            /// Each island's lowest item UUID, for ordering weak names.
-            std::vector<std::string> lowestUuid;
-        };
-
-        /// An item's own UUID text; empty without one.
-        std::string itemUuid(const schematic::Item& item) {
-            std::string out;
-            std::visit(
-                [&](const auto& held) {
-                    if constexpr (requires { held->uuid(); }) {
-                        if (const auto& id = held->uuid()) {
-                            out = id->str();
-                        }
-                    } else if constexpr (requires { held->uuid; }) {
-                        if (const auto& id = held->uuid) {
-                            out = id->str();
-                        }
-                    }
-                },
-                item);
-            return out;
-        }
+        std::string itemUuid(const schematic::Item& item) { return schematicItemUuid(item); }
 
         std::string netClassField(const std::vector<schematic::Property>& fields, const Environment& scope) {
             for (const auto& field : fields) {
@@ -668,7 +373,280 @@ namespace kicad::detail {
 
     }  // namespace
 
-    Result<schematic::Connectivity> schematicConnectivity(const std::vector<SchematicPage>& pages, const Environment& environment, const std::atomic<bool>* stop) {
+    ConnectionPoint connectionPoint(const Point2d& p) { return {std::llround(p.x() * unitsPerMillimetre), std::llround(p.y() * unitsPerMillimetre)}; }
+
+    bool onSegment(const ConnectionPoint& p, const ConnectionPoint& a, const ConnectionPoint& b) {
+        const long double dx = static_cast<long double>(b.x - a.x);
+        const long double dy = static_cast<long double>(b.y - a.y);
+        const long double px = static_cast<long double>(p.x - a.x);
+        const long double py = static_cast<long double>(p.y - a.y);
+        const long double length2 = dx * dx + dy * dy;
+        const long double t = px * dx + py * dy;
+        long double distance2 = 0.0L;
+        if (length2 == 0.0L || t <= 0.0L) {
+            distance2 = px * px + py * py;
+        } else if (t >= length2) {
+            const long double qx = static_cast<long double>(p.x - b.x);
+            const long double qy = static_cast<long double>(p.y - b.y);
+            distance2 = qx * qx + qy * qy;
+        } else {
+            const long double cross = dx * py - dy * px;
+            distance2 = cross * cross / length2;
+        }
+        return distance2 <= 3.0L;
+    }
+
+    bool compatible(Contact a, Contact b) {
+        const auto one = [](Contact x, Contact y) {
+            switch (x) {
+                case Contact::Anchor: return y != Contact::Inert;
+                case Contact::Wire: return y == Contact::Anchor || y == Contact::Wire || y == Contact::EntryWire;
+                case Contact::Bus: return y == Contact::Anchor || y == Contact::Bus || y == Contact::BusBus;
+                case Contact::EntryWire: return y == Contact::Anchor || y == Contact::Wire;
+                case Contact::BusBus: return y == Contact::Anchor || y == Contact::Bus || y == Contact::BusBus;
+                case Contact::Inert: return false;
+            }
+            return false;
+        };
+        return one(a, b) && one(b, a);
+    }
+
+    bool ranksBefore(const NameClaim& a, const NameClaim& b) {
+        const bool padA = a.full.find("-Pad") != std::string::npos;
+        const bool padB = b.full.find("-Pad") != std::string::npos;
+        return std::tie(a.priority, a.depth, a.preference, padA, a.full, a.uuid, a.path) <
+               std::tie(b.priority, b.depth, b.preference, padB, b.full, b.uuid, b.path);
+    }
+
+    std::size_t SchematicGraph::pageOf(std::size_t island) const {
+        return static_cast<std::size_t>(std::ranges::upper_bound(offset, island) - offset.begin()) - 1;
+    }
+
+    std::string escapedNetName(std::string_view text) {
+        std::string out;
+        for (const char c : text) {
+            if (c == '/') {
+                out += "{slash}";
+            } else if (c != '\r' && c != '\n') {
+                out += c;
+            }
+        }
+        return out;
+    }
+
+    std::optional<std::vector<std::string>> pinContacts(const std::string& number, std::int64_t version) {
+        if (version < 20250901 || number.empty() || number.front() != '[') {
+            return std::vector<std::string>{number};
+        }
+        if (number.size() < 2 || number.back() != ']') {
+            return std::nullopt;
+        }
+        const bool escaping = version >= 20260622;
+        // The items, split at unescaped commas, each with where its unescaped
+        // hyphens are.
+        struct Piece {
+            std::string text;
+            std::vector<std::size_t> hyphens;
+        };
+        std::vector<Piece> pieces(1);
+        for (std::size_t i = 1; i + 1 < number.size(); ++i) {
+            const char c = number[i];
+            if (escaping && c == '\\') {
+                if (i + 2 >= number.size()) {
+                    return std::nullopt;
+                }
+                pieces.back().text += number[++i];
+            } else if (c == ',') {
+                pieces.emplace_back();
+            } else if (c == '[' || c == ']') {
+                return std::nullopt;
+            } else {
+                if (c == '-') {
+                    pieces.back().hyphens.push_back(pieces.back().text.size());
+                }
+                pieces.back().text += c;
+            }
+        }
+        const auto split = [](std::string_view part) -> std::optional<std::pair<std::string, std::uint64_t>> {
+            std::size_t digits = part.size();
+            while (digits > 0 && part[digits - 1] >= '0' && part[digits - 1] <= '9') {
+                --digits;
+            }
+            if (digits == part.size() || part.size() - digits > 18) {
+                return std::nullopt;
+            }
+            return std::pair{std::string(part.substr(0, digits)), std::stoull(std::string(part.substr(digits)))};
+        };
+        std::vector<std::string> out;
+        for (const Piece& piece : pieces) {
+            if (piece.text.empty()) {
+                return std::nullopt;
+            }
+            if (piece.hyphens.empty()) {
+                out.push_back(piece.text);
+                continue;
+            }
+            if (piece.hyphens.size() > 1) {
+                return std::nullopt;
+            }
+            const std::size_t hyphen = piece.hyphens.front();
+            const auto from = split(std::string_view(piece.text).substr(0, hyphen));
+            const auto to = split(std::string_view(piece.text).substr(hyphen + 1));
+            if (!from || !to || from->first != to->first || from->second > to->second || to->second - from->second > 100000) {
+                return std::nullopt;
+            }
+            for (std::uint64_t n = from->second; n <= to->second; ++n) {
+                out.push_back(from->first + std::to_string(n));
+            }
+        }
+        return out;
+    }
+
+    std::string firstPinContact(const std::string& number, std::int64_t version) {
+        if (version < 20250901 || number.size() < 2 || number.front() != '[' || number.back() != ']') {
+            return number;
+        }
+        const bool escaping = version >= 20260622;
+        // The first item, up to an unescaped comma, and where its unescaped hyphen is.
+        std::string item;
+        std::optional<std::size_t> hyphen;
+        for (std::size_t i = 1; i + 1 < number.size(); ++i) {
+            const char c = number[i];
+            if (escaping && c == '\\' && i + 2 < number.size()) {
+                item += number[++i];
+            } else if (c == ',') {
+                break;
+            } else if (c == '[' || c == ']') {
+                return number;
+            } else {
+                if (c == '-') {
+                    if (hyphen) {
+                        return number;
+                    }
+                    hyphen = item.size();
+                }
+                item += c;
+            }
+        }
+        if (item.empty()) {
+            return number;
+        }
+        if (!hyphen) {
+            return item;
+        }
+        // A range: matching prefixes, decimal suffixes, ascending.
+        const auto split = [](std::string_view part) -> std::optional<std::pair<std::string, std::uint64_t>> {
+            std::size_t digits = part.size();
+            while (digits > 0 && part[digits - 1] >= '0' && part[digits - 1] <= '9') {
+                --digits;
+            }
+            if (digits == part.size() || part.size() - digits > 18) {
+                return std::nullopt;
+            }
+            return std::pair{std::string(part.substr(0, digits)), std::stoull(std::string(part.substr(digits)))};
+        };
+        const auto from = split(std::string_view(item).substr(0, *hyphen));
+        const auto to = split(std::string_view(item).substr(*hyphen + 1));
+        if (!from || !to || from->first != to->first || from->second > to->second) {
+            return number;
+        }
+        return from->first + std::to_string(from->second);
+    }
+
+    /// A vector's members: PREFIX[M..N]SUFFIX, ascending, zero-padded when a
+    /// bound has a leading zero.  None when `text` is no vector.
+    std::optional<std::vector<std::string>> vectorMembers(std::string_view text) {
+        const auto marker = [](char c) { return c == '^' || c == '_' || c == '~'; };
+        // Markup around the whole name stays on each member.
+        if (text.size() > 3 && marker(text[0]) && text[1] == '{' && text.back() == '}') {
+            auto inner = vectorMembers(text.substr(2, text.size() - 3));
+            if (!inner) {
+                return std::nullopt;
+            }
+            for (auto& member : *inner) {
+                member = std::string(text.substr(0, 2)) + member + "}";
+            }
+            return inner;
+        }
+        // Markup around only the range is dropped.
+        if (const std::size_t wrapped = text.find("{["); wrapped != std::string_view::npos && wrapped > 0 && marker(text[wrapped - 1])) {
+            const std::size_t end = text.find("]}", wrapped);
+            if (end == std::string_view::npos) {
+                return std::nullopt;
+            }
+            std::string plain(text.substr(0, wrapped - 1));
+            plain += text.substr(wrapped + 1, end - wrapped);
+            plain += text.substr(end + 2);
+            return vectorMembers(plain);
+        }
+        const std::size_t open = text.find('[');
+        if (open == std::string_view::npos || open == 0) {
+            return std::nullopt;
+        }
+        const std::size_t dots = text.find("..", open);
+        const std::size_t close = text.find(']', open);
+        if (dots == std::string_view::npos || close == std::string_view::npos || dots > close) {
+            return std::nullopt;
+        }
+        const std::string_view prefix = text.substr(0, open);
+        const std::string_view first = text.substr(open + 1, dots - open - 1);
+        const std::string_view last = text.substr(dots + 2, close - dots - 2);
+        const std::string_view suffix = text.substr(close + 1);
+        const auto digits = [](std::string_view s) { return !s.empty() && std::ranges::all_of(s, [](char c) { return c >= '0' && c <= '9'; }); };
+        if (!digits(first) || !digits(last) || prefix.find(' ') != std::string_view::npos ||
+            !std::ranges::all_of(suffix, [](char c) { return c == '+' || c == '-' || c == 'P' || c == 'N'; })) {
+            return std::nullopt;
+        }
+        const std::uint64_t a = std::stoull(std::string(first));
+        const std::uint64_t b = std::stoull(std::string(last));
+        if (a == b || std::max(a, b) - std::min(a, b) > 100000) {
+            return std::nullopt;
+        }
+        const bool padded = (first.size() > 1 && first[0] == '0') || (last.size() > 1 && last[0] == '0');
+        const std::size_t width = padded ? std::max(first.size(), last.size()) : 0;
+        std::vector<std::string> out;
+        for (std::uint64_t i = std::min(a, b); i <= std::max(a, b); ++i) {
+            std::string number = std::to_string(i);
+            if (number.size() < width) {
+                number.insert(0, width - number.size(), '0');
+            }
+            out.push_back(std::string(prefix) + number + std::string(suffix));
+        }
+        return out;
+    }
+
+    /// The leaves of the bus label `text`; none when it is no bus, or
+    /// its aliases are cyclic (then it is a scalar name).
+    std::optional<std::vector<std::string>> busLeaves(std::string_view text, const BusAliases& aliases) {
+        std::set<std::string> expanding;
+        bool cyclic = false;
+        auto out = expandBus(text, aliases, false, expanding, cyclic);
+        if (cyclic) {
+            return std::nullopt;
+        }
+        return out;
+    }
+
+    /// An item's own UUID text; empty without one.
+    std::string schematicItemUuid(const schematic::Item& item) {
+        std::string out;
+        std::visit(
+            [&](const auto& held) {
+                if constexpr (requires { held->uuid(); }) {
+                    if (const auto& id = held->uuid()) {
+                        out = id->str();
+                    }
+                } else if constexpr (requires { held->uuid; }) {
+                    if (const auto& id = held->uuid) {
+                        out = id->str();
+                    }
+                }
+            },
+            item);
+        return out;
+    }
+
+    Result<SchematicGraph> schematicGraph(const std::vector<SchematicPage>& pages, const Environment& environment, const std::atomic<bool>* stop) {
         // The connectivity-derived values are empty in its input names.
         const ConnectivityInputScope inputScope;
         const auto stopped = [&] { return stop && stop->load(std::memory_order_relaxed); };
@@ -717,7 +695,7 @@ namespace kicad::detail {
                 page.nodes.push_back({kind, item, sub});
                 return page.nodes.size() - 1;
             };
-            const auto addPort = [&](const Point2d& at, std::size_t node, Contact contact) { page.ports.push_back({onGrid(at), at, node, contact}); };
+            const auto addPort = [&](const Point2d& at, std::size_t node, Contact contact) { page.ports.push_back({connectionPoint(at), at, node, contact}); };
 
             // Claims of this page's items, made once islands are known: by node.
             struct PendingClaim {
@@ -756,7 +734,7 @@ namespace kicad::detail {
                     first = first ? first : point;
                     if (previous) {
                         const double stored = wire->stroke && wire->stroke->width ? std::max(*wire->stroke->width, 0.0) : 0.0;
-                        page.segments.push_back({onGrid(*previous), onGrid(*point), *previous, *point, node, wire->bus, stored});
+                        page.segments.push_back({connectionPoint(*previous), connectionPoint(*point), *previous, *point, node, wire->bus, stored});
                     }
                     previous = point;
                 }
@@ -765,7 +743,7 @@ namespace kicad::detail {
                     addPort(*previous, node, wire->bus ? Contact::Bus : Contact::Wire);
                 }
             }
-            const auto touchesBus = [&](const GridPoint& p) {
+            const auto touchesBus = [&](const ConnectionPoint& p) {
                 return std::ranges::any_of(page.segments, [&](const Segment& s) { return s.bus && onSegment(p, s.a, s.b); });
             };
 
@@ -773,7 +751,7 @@ namespace kicad::detail {
                 const auto& item = items[i];
                 if (const auto* junction = kicad::getIf<schematic::JunctionItem>(&item)) {
                     const Point2d at = junction->position().position;
-                    const bool onBus = touchesBus(onGrid(at));
+                    const bool onBus = touchesBus(connectionPoint(at));
                     if (onBus) {
                         page.busJunctions.insert(i);
                     }
@@ -781,8 +759,8 @@ namespace kicad::detail {
                 } else if (const auto* entry = kicad::getIf<schematic::BusEntryItem>(&item)) {
                     const Point2d a = entry->position().position;
                     const Point2d b = a + entry->size.value_or(Point2d());
-                    const bool busA = touchesBus(onGrid(a));
-                    const bool busB = touchesBus(onGrid(b));
+                    const bool busA = touchesBus(connectionPoint(a));
+                    const bool busB = touchesBus(connectionPoint(b));
                     const std::size_t node = addNode(NodeKind::Entry, i);
                     // An end on a bus is its bus side, which joins nothing (so
                     // an entry between two buses does not join them); an end
@@ -864,6 +842,7 @@ namespace kicad::detail {
                     if (!resolved) {
                         continue;
                     }
+                    page.symbols.emplace(i, *resolved);
                     const Symbol* definition = resolved->definition;
                     const auto power = definition ? definition->power() : std::nullopt;
                     const StringMap values = symbolValues(document, *symbol, sheetPage.sheet.path, scope, status);
@@ -940,6 +919,7 @@ namespace kicad::detail {
                         }
                         PinWitness witness;
                         witness.page = index;
+                        witness.node = node;
                         witness.depth = depth[index];
                         witness.onPowerSymbol = power.has_value();
                         witness.names = names && !power;
@@ -984,7 +964,7 @@ namespace kicad::detail {
             for (std::size_t n = 0; n < page.nodes.size(); ++n) {
                 (void)islands.add();
             }
-            std::map<GridPoint, std::vector<std::size_t>> at;
+            std::map<ConnectionPoint, std::vector<std::size_t>> at;
             for (std::size_t p = 0; p < page.ports.size(); ++p) {
                 at[page.ports[p].at].push_back(p);
             }
@@ -1048,6 +1028,7 @@ namespace kicad::detail {
                 for (const auto& [node, name] : directives) {
                     const auto& label = kicad::get<schematic::TextItem>(items[page.nodes[node].item]);
                     if (outline.distance(label.position().position) <= edgeTolerance) {
+                        page.attachedDirectives.insert(node);
                         addClass(areaClasses, name);
                     }
                 }
@@ -1241,6 +1222,7 @@ namespace kicad::detail {
                     member.full = found->slot;
                     member.global = claim->global;
                     member.depth = claim->depth;
+                    member.synthetic = true;
                     memberKeys.emplace_back("M\x1f" + member.full, scalar.island);
                     synthetic.push_back(std::move(member));
                 }
@@ -1266,8 +1248,8 @@ namespace kicad::detail {
                 addClass(out.nets[found->second].assignedClasses, name);
             }
         }
-        const auto best = winners();
-        for (const auto& [root, claim] : best) {
+        const auto netWinners = winners();
+        for (const auto& [root, claim] : netWinners) {
             out.nets[netIndex.at(root)].name = claim->full;
         }
 
@@ -1470,7 +1452,36 @@ namespace kicad::detail {
             }
             out.sheets.push_back(std::move(connections));
         }
-        return out;
+
+        SchematicGraph graph;
+        graph.offset = std::move(offset);
+        graph.netOfIsland.resize(total);
+        graph.islandDriver.resize(total);
+        for (std::size_t island = 0; island < total; ++island) {
+            graph.netOfIsland[island] = netIndex.at(nets.find(island));
+            if (const Claim* best = islandBest[island]) {
+                graph.islandDriver[island] = static_cast<std::size_t>(best - claims.data());
+            }
+        }
+        graph.netDriver.resize(out.nets.size());
+        for (const auto& [root, claim] : netWinners) {
+            graph.netDriver[netIndex.at(root)] = static_cast<std::size_t>(claim - claims.data());
+        }
+        graph.pages = std::move(sheets);
+        graph.claims = std::move(claims);
+        graph.witnesses = std::move(witnesses);
+        graph.netPath = std::move(netPath);
+        graph.aliases = aliases;
+        graph.connectivity = std::move(out);
+        return graph;
+    }
+
+    Result<schematic::Connectivity> schematicConnectivity(const std::vector<SchematicPage>& pages, const Environment& environment, const std::atomic<bool>* stop) {
+        auto graph = schematicGraph(pages, environment, stop);
+        if (!graph) {
+            return std::unexpected(graph.error());
+        }
+        return std::move(graph->connectivity);
     }
 
 }  // namespace kicad::detail

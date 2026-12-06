@@ -190,7 +190,7 @@ namespace kicad::detail::sch {
                     },
                     g.shape);
                 if (libraryShape && !g.stroke) {
-                    l.add(stroke(Stroke{.width = defaultShapeStrokeWidth, .type = StrokeType::Default, .color = {}, .extra = {}}));
+                    l.add(stroke(Stroke{.width = 0.0, .type = StrokeType::Default, .color = {}, .extra = {}}));
                 }
                 optStroke(l, g.stroke);
                 optFill(l, g.fill);
@@ -439,6 +439,29 @@ namespace kicad::detail::sch {
                 return l;
             }
 
+            /// Omitted when library default with no edits (and nothing unknown).
+            static void pinMapOverride(List& parent, const std::optional<schematic::PinMapOverride>& o) {
+                if (!o || (o->isDefault() && o->extra.empty())) {
+                    return;
+                }
+                static constexpr std::array<std::string_view, 4> modes = {"library_default", "named_map", "identity", "delegate"};
+                List l("pin_map_override");
+                List mode("mode");
+                mode.symbol(std::string(modes[static_cast<std::size_t>(o->mode)]));
+                l.add(std::move(mode));
+                if (o->mode == schematic::PinMapMode::NamedMap) {
+                    optString(l, "map", o->map);
+                }
+                for (const auto& e : o->edits) {
+                    List edit("edit");
+                    edit.string(e.pin);
+                    edit.string(e.pad);
+                    l.add(std::move(edit));
+                }
+                extra(l, o->extra);
+                parent.add(std::move(l));
+            }
+
             static List variant(const schematic::Variant& v) {
                 List l("variant");
                 l.add(stringForm("name", v.name));
@@ -455,6 +478,7 @@ namespace kicad::detail::sch {
                     l.add(std::move(field));
                 }
                 optString(l, "symbol_override", v.symbolOverride);
+                pinMapOverride(l, v.pinMapOverride);
                 extra(l, v.extra);
                 return l;
             }
@@ -507,6 +531,7 @@ namespace kicad::detail::sch {
                 l.add(flag("on_board", s.onBoard));
                 l.add(flag("in_pos_files", s.inPositionFiles));
                 l.add(flag("dnp", s.doNotPopulate));
+                pinMapOverride(l, s.pinMapOverride);
                 optBool(l, "fields_autoplaced", s.fieldsAutoplaced);
                 uuid(l, s.uuid());
                 properties(l, s.properties);

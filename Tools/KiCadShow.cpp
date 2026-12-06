@@ -461,6 +461,7 @@ namespace {
             p.field("exclude_from_position_file_flags", c.excludeFromPositionFileFlags);
             p.unknown(c.extra);
         });
+        p.field("connection_grid_size", s.connectionGridSize, "mils");
         p.field("page_layout_descr_file", s.pageLayoutDescriptionFile);
         p.field("plot_directory", s.plotDirectory);
         p.field("bom_export_filename", s.bomExportFilename);
@@ -475,7 +476,7 @@ namespace {
         static constexpr std::array<std::string_view, kicad::project::pinTypeCount> names = {
             "input",       "output",      "bidirectional", "tri-state",      "passive",      "not internally connected",
             "unspecified", "power input", "power output",  "open collector", "open emitter", "not connected"};
-        p.section("Pin map (. ok, W warning, E error, digits undefined; columns in row order)", [&] {
+        p.section("Pin map (. ok, W warning, E error, U unconnected, digits undefined; columns in row order)", [&] {
             std::string header(27, ' ');
             for (std::size_t c = 0; c < kicad::project::pinTypeCount; ++c) {
                 header += std::format("{:>3}", c + 1);
@@ -493,6 +494,9 @@ namespace {
                             break;
                         case kicad::project::PinConflict::Error:
                             row += "  E";
+                            break;
+                        case kicad::project::PinConflict::Unconnected:
+                            row += "  U";
                             break;
                         default:
                             row += std::format("{:>3}", static_cast<std::int64_t>(cell));

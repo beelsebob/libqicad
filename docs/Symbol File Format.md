@@ -59,6 +59,28 @@ There are two forms:
 
 Do not copy inherited graphics or pins into a derived symbol during a lossless read. Keep the inheritance relationship and apply normal inheritance at evaluation time. Canonical derived-symbol output contains `extends`, `property`, `associated_footprints`, `pin_maps`, `embedded_fonts`, and `embedded_files`. The four known Boolean flags `exclude_from_sim`, `in_bom`, `on_board`, and `in_pos_files` are also readable on a derived symbol and have their ordinary Boolean meanings. Current canonical output does not normally emit those derived overrides, so retain them verbatim in lossless data rather than merging them into the parent or dropping them. Other root-symbol members or nested body graphics in a derived symbol are non-canonical extension material: preserve them losslessly rather than silently applying, merging, or discarding them.
 
+### Effective derived fields
+
+For evaluation of a derived definition, begin with the root definition
+and apply each descendant's overrides in inheritance order, from the
+root's direct child through the requested symbol. Take the root's
+body graphics, pins and units. For each mandatory field, a descendant's
+nonempty stored text replaces the whole inherited field (including
+its position, attributes and flags); an empty text inherits the
+existing field regardless of the descendant's other effects. For a
+nonmandatory field, match its exact, case-sensitive name, and either
+replace the whole inherited field or add it. An explicitly empty
+nonmandatory field is still an override. The deepest descendant's
+nonempty keywords and footprint-filter list replace earlier ones;
+an empty list or string inherits. Exclusion flags are inherited
+from the root for this flattening operation. Resolve the effective
+pin-map/associated-footprint bundle as described in the next section
+on footprint associations and pin maps.
+An effective flattened symbol takes the requested symbol's name
+and library identifier. This evaluation does not change the stored
+inheritance relationship. Cyclic or missing-parent inheritance is
+invalid input and need not produce a meaningful effective definition.
+
 ### Root-symbol members
 
 | Member | Layout and meaning |
@@ -89,7 +111,41 @@ Fields are visible or hidden symbol metadata and use `property`, not `custom_pro
 
 `(property [private] NAME VALUE (at X Y ANGLE) [(show_name yes|no)] [(do_not_autoplace yes|no)] [(hide yes|no)] [(effects ...)] [(custom_property NAME VALUE)]...)`
 
-`private` is a positional bare atom before the field name. It was introduced for writer output at `20241209`, but readers accept it at every version. `at` is required in current output. `show_name` controls the field-name label; `do_not_autoplace` prevents automatic placement; `hide` controls visibility. A historical `(id INTEGER)` child is ignored at every read version and is never written. Standard names such as `Reference`, `Value`, `Footprint`, `Datasheet`, `Description`, `ki_keywords`, and `ki_fp_filters` are ordinary string keys at the syntax level. A clean-room implementation must retain unknown names.
+`private` is a positional bare atom before the field name. It was introduced for writer output at `20241209`, but readers accept it at every version. `at` is required in current output. `show_name` controls the field-name label; `do_not_autoplace` prevents automatic placement; `hide` controls visibility. A historical `(id INTEGER)` child is ignored at every read version and is never written. Standard names such as `Reference`, `Value`, `Footprint`, `Datasheet`, and `Description` identify the mandatory fields. The following historical property names use the same syntax but have special model semantics.
+
+| Property name | Meaning |
+| --- | --- |
+| `ki_keywords` | Symbol keyword string. |
+| `ki_fp_filters` | Whitespace-separated footprint filters, with the shared name escapes decoded per filter. |
+| `ki_description` | Legacy spelling of the mandatory `Description` field (used through KiCad 7); only its text is transferred. Current output uses `Description`. |
+| `ki_locked` | Unit lock. Presence locks the symbol units against interchange, irrespective of the property value. Absence means unlocked. Canonical output for a locked root uses an empty-valued `ki_locked` property with ordinary field position/effects. Derived symbols inherit the root lock. |
+
+The five mandatory fields always exist in the parsed definition, even if
+no corresponding property occurs in the file. An omitted field has
+empty text, position `(0, 0)`, angle zero, default stroke font (no
+explicit face), size 1.27 × 1.27 mm, thickness zero, centre justification,
+line spacing 1, no bold or italic, unspecified colour, name not shown,
+and no private flag. Reference and Value are visible; Footprint,
+Datasheet and Description are hidden. These values participate in enabled
+library parity comparisons. A present mandatory property replaces the
+entire default field; mandatory names are recognized ignoring case.
+
+If both `Description` and `ki_description` occur, read them in file order.
+A `Description` property replaces the entire field, and a subsequent
+`ki_description` updates only its text. Thus the last occurrence controls
+the text, and the ordinary property, if present, controls its attributes.
+The `ki_description` property itself never supplies effects or position.
+When a descendant is flattened, however, its mandatory Description field
+with nonempty text replaces the whole inherited field. This applies even
+when that field's text came from `ki_description`, in which case the
+remaining attributes are those of the descendant's default Description
+field (or its own ordinary Description property, if present).
+
+Other property names, including unrecognized `ki_` names, are ordinary user fields. Preserve them. The four reserved keys above are consumed into their corresponding model attributes or mandatory field; their original property styling is not separately compared.
+
+Library symbols have no serialized `dnp` flag. The placed schematic symbol and its variants carry that state. The library parity option `dnp_flags` therefore normally compares false on both sides of a file-based comparison.
+
+A field angle is part of its text style, even though it is stored as the third value of `at`. The underlying text attributes `underline`, `keep_upright` and `multiline` have no separate native symbol-file field or effects keywords. For library fields their default values are false, false and true respectively. Ordinary file readers need no extra members for them; they compare equal after loading.
 
 `custom_property` is a metadata pair attached to the enclosing field, pin, text, text box, or—starting with `20261015`—graphic shape. It is not an alias for a visible `property` field. It was introduced for symbol data at `20260830`; shape custom properties begin at `20261015`.
 
@@ -104,6 +160,8 @@ A map name selects a named pin-to-pad relation. Pin maps are:
 `(pin_maps (pin_map MAP-NAME (entry PIN-NUMBER PAD-NUMBER)...)...)`
 
 Entries are strings; neither a pin number nor a pad number is necessarily numeric. Pin maps were added at `20260629`. Map names are unique in canonical data: when duplicate `pin_map` lists occur, the later contents replace the earlier contents but retain the earlier list's position among distinct maps. An associated-footprint `map` is allowed to name no map; retain that unresolved association rather than rejecting the whole symbol.
+
+Pin maps and associated footprints inherit as **one bundle**. Starting from the requested symbol, choose the first ancestor (including the symbol itself) with a nonempty pin-map collection or nonempty associated-footprint list. Use both of that definition's collections, even if one is empty. If both collections are empty, inherit both from the parent. Do not merge map names or footprint entries between ancestors. Explicitly empty records are equivalent to empty collections and do not block inheritance. A named map with no entries still counts as a map.
 
 ## Unit and body storage
 
@@ -162,7 +220,7 @@ Each shape, graphic text, or text box can begin with positional bare `private` b
 | ellipse | `(ellipse [private] (center X Y) (major_radius R) (minor_radius R) (rotation_angle A) (stroke ...) [(fill ...)] ...)` |
 | elliptical arc | `(ellipse_arc [private] (center X Y) (major_radius R) (minor_radius R) (rotation_angle A) (start_angle A) (end_angle A) (stroke ...) [(fill ...)] ...)` |
 
-A Bezier has exactly four points: start, first control, second control, end. A filled polyline is closed by meaning; a writer should either repeat the first point as the last point or write a closed outline consistently. Rectangle radius is a length. `stroke` is required in current writer output but a tolerant reader accepts a shape without it, using the historical default stroke: width `0.1524` mm (six mil) and type `default`. This rule applies equally to a standalone symbol library and to a library symbol cached in a schematic’s `lib_symbols` section. A strict current writer must emit that explicit stroke rather than refuse the otherwise complete shape.
+A Bezier has exactly four points: start, first control, second control, end. A filled polyline is closed by meaning; a writer should either repeat the first point as the last point or write a closed outline consistently. Rectangle radius is a length. `stroke` is required in current writer output. For library shapes, an entirely absent `stroke` retains the stored default width of zero and type `default`. A present `stroke` with no `width` instead starts at six mil (0.1524 mm) and type `default`; explicit `(width 0)` retains zero. These are the values used for library parity, regardless of the width substituted when drawing a zero-width stroke. The rule applies equally to standalone and cached library definitions. A current writer emits an explicit stroke.
 
 Text is exceptional: its stored angle is tenths of a degree, not degrees. This applies at every symbol-library version and also to a library symbol cached in a schematic. Text-box angle is degrees. Text effects contain the text’s visible font and justification. A library graphic text is hidden by `(effects ... (hide yes))`; historical bare `hide` in its effects also means `hide yes`. Hidden graphic text remains a `text` primitive. Do not convert it to `property`: `property` is not legal in a nested body, a field cannot preserve unit/body-style membership, and an empty property name is invalid. A lossless writer retains the text primitive in place. A graphic text does not validly carry `uuid`, `locked`, `exclude_from_sim`, `fields_autoplaced`, or label-field members. If such an extension accompanies hidden text, retain the whole original text list or refuse canonical writing; do not partially convert it. Modern designs should use fields for new hidden metadata where unit/style-specific placement is not required.
 

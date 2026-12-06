@@ -2027,6 +2027,32 @@ namespace kicad::detail {
 
     }  // namespace
 
+    Result<std::optional<worksheet::Content>> schematicWorksheet(const Environment& environment) {
+        if (!environment.stylesheet.schematic.drawing.worksheet) {
+            return std::nullopt;
+        }
+        const project::SchematicSettings* settings = environment.project && environment.project->schematicSettings() ? &*environment.project->schematicSettings() : nullptr;
+        if (settings && settings->pageLayoutDescriptionFile && !settings->pageLayoutDescriptionFile->empty()) {
+            const std::string& file = *settings->pageLayoutDescriptionFile;
+            if (std::filesystem::path(file).filename() == "empty.kicad_wks") {
+                return std::nullopt;
+            }
+            if (auto loaded = environment.loadWorksheet(file)) {
+                return loaded->content();
+            } else if (loaded.error().code != ErrorCode::IoError) {
+                return std::unexpected(loaded.error());
+            }
+        }
+        return environment.stylesheet.worksheet;
+    }
+
+    Environment worksheetScope(const Environment& environment, const std::vector<SchematicPage>& pages, std::size_t index) {
+        const Generator& generator = Generator::currentLibKiCadRw;
+        return inSheetScope(environment, pages, index)
+            .withTextScope(StringMap{{"PAPER", paperName(pages[index].document->pageSetup())},
+                                     {"KICAD_VERSION", generator.name + (generator.version ? " " + *generator.version : "")}});
+    }
+
     Result<Drawing> drawSchematic(const Schematic& root, const Environment& environment, const schematic::Connectivity* connectivity) {
         std::optional<Error> unread;
         const std::vector<SchematicPage> pages = schematicPages(root, environment, [&](const std::string&, const Error& error) {
@@ -2055,29 +2081,13 @@ namespace kicad::detail {
         std::vector<Drawing::OutlineEntry> entries(pages.size());
         std::vector<PageMarks> allMarks(pages.size());
 
-        // The worksheet: the project's schematic drawing sheet when it names
-        // one that can be found (none for `empty.kicad_wks`), else the
-        // stylesheet's.
-        std::optional<worksheet::Content> projectSheet;
-        const worksheet::Content* sheet = nullptr;
-        if (environment.stylesheet.schematic.drawing.worksheet) {
-            sheet = &environment.stylesheet.worksheet;
-            const project::SchematicSettings* settings = environment.project ? environment.project->schematicSettings() ? &*environment.project->schematicSettings() : nullptr : nullptr;
-            if (settings && settings->pageLayoutDescriptionFile && !settings->pageLayoutDescriptionFile->empty()) {
-                const std::string& file = *settings->pageLayoutDescriptionFile;
-                if (std::filesystem::path(file).filename() == "empty.kicad_wks") {
-                    sheet = nullptr;
-                } else if (auto loaded = environment.loadWorksheet(file)) {
-                    projectSheet = loaded->content();
-                    sheet = &*projectSheet;
-                } else if (loaded.error().code != ErrorCode::IoError) {
-                    return std::unexpected(loaded.error());
-                }
-            }
+        auto sheet = schematicWorksheet(environment);
+        if (!sheet) {
+            return std::unexpected(sheet.error());
         }
         std::optional<WorksheetPainter> worksheetPainter;
-        if (sheet) {
-            worksheetPainter.emplace(*sheet, environment.stylesheet.schematic.worksheetLines, environment, images);
+        if (*sheet) {
+            worksheetPainter.emplace(**sheet, environment.stylesheet.schematic.worksheetLines, environment, images);
         }
         for (std::size_t index = 0; index < pages.size(); ++index) {
             const SchematicPage& page = pages[index];
@@ -2092,12 +2102,7 @@ namespace kicad::detail {
             }
             DrawnPage drawn;
             if (worksheetPainter) {
-                // Its variables are the page's: its number in the whole
-                // hierarchy, its sheet, file and title block.
-                const Generator& generator = Generator::currentLibKiCadRw;
-                const Environment pageScope = inSheetScope(environment, pages, index).withTextScope(
-                    StringMap{{"PAPER", paperName(page.document->pageSetup())},
-                              {"KICAD_VERSION", generator.name + (generator.version ? " " + *generator.version : "")}});
+                const Environment pageScope = worksheetScope(environment, pages, index);
                 auto lines = worksheetPainter->draw(
                     WorksheetPage{*paper, static_cast<std::int64_t>(index + 1), [&](std::string_view text) { return pageScope.shownText(std::string(text)); },
                                   drawingSettings(environment.project).defaultPen});

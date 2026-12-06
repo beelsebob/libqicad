@@ -37,9 +37,11 @@ namespace kicad {
 
     class SymbolLibraryDirectory;
 
-    /// The stroke width of a library-symbol shape that has no `stroke` (6 mil,
-    /// with type `default`), in a library or a schematic's cache: supplied when
-    /// such a shape is read, and written when a typed shape has none.
+    /// The stroke width of a library-symbol shape whose `stroke` has no
+    /// `width` (6 mil), in a library or a schematic's cache, as library parity
+    /// takes it.  A shape with no `stroke` at all has width 0 and type
+    /// `default`: supplied when such a shape is read, and written when a
+    /// typed shape has none.
     inline constexpr double defaultShapeStrokeWidth = 0.1524;
 
     /// Whether `name` is a canonical standalone-library symbol name: nonempty,

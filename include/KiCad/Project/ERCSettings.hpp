@@ -32,12 +32,13 @@ namespace kicad::project {
     inline constexpr std::size_t pinTypeCount = 12;
 
     /// `erc.pin_map` cell value.  Numbers are read permissively: a value other
-    /// than the three defined ones is retained as read (static_cast to and from
+    /// than the four defined ones is retained as read (static_cast to and from
     /// std::int64_t) and written back unchanged.
     enum class PinConflict : std::int64_t {
-        Ok = 0,       ///< Connection permitted.
-        Warning = 1,  ///< Connection produces a warning.
-        Error = 2,    ///< Connection produces an error.
+        Ok = 0,           ///< Connection permitted.
+        Warning = 1,      ///< Connection produces a warning.
+        Error = 2,        ///< Connection produces an error.
+        Unconnected = 3,  ///< Reserved: the unconnected classification, checked as an error.
     };
 
     using PinMap = std::array<std::array<PinConflict, pinTypeCount>, pinTypeCount>;

@@ -117,15 +117,118 @@ Expansion is one pass, variable names are case-sensitive, and an unresolved
 variable remains unresolved. An empty-braced sequence, ${}, is literal text;
 there is no separate escape for a literal ${ sequence. An unresolved variable
 makes the row unusable when opened. The set of available variables is supplied
-by the calling application. It does not implicitly consult the process
-environment, but an application may explicitly opt in to process-environment
-variables. For portable project tables, use ${KIPRJMOD}; do not rely on a bare
-relative URI, whose resolution for ordinary library rows is
-process-context-dependent.
+by the calling application. An independent resolver may explicitly opt in to process-environment
+variables, as described below. For portable project tables, use ${KIPRJMOD}; do not rely on a bare
+relative URI. For an ordinary local library row a bare relative URI
+is resolved against the process working directory when opened. There
+is no implicit base of either the table directory or the project
+directory. KiCad's graphical application changes its working directory
+to the active project directory on activation, while the CLI leaves
+the working directory alone. A nested `Table` row instead has the
+separate containing-table relative rule below.
 
 Description is display-only text. It has no effect on lookup. Hidden affects
 presentation but does not disable the row. Disabled prevents validation,
 opening, enumeration, and normal use of the row.
+
+### Installed libraries and path variables
+
+The standard symbol library table names the installation's stock
+symbol directory using `${KICAD10_SYMBOL_DIR}` in KiCad 10 (the major
+version number changes with the application). Its built-in default is
+the `symbols` directory within the installation's stock library data
+location. Common installations use the following paths:
+
+| Platform | Usual stock symbol directory |
+| --- | --- |
+| macOS | `/Applications/KiCad/KiCad.app/Contents/SharedSupport/symbols` (relative to the actual application bundle) |
+| Windows | `<KiCad installation>/share/kicad/symbols` |
+| Linux | `/usr/share/kicad/symbols` (or the distribution/build's configured stock library directory) |
+| Linux AppImage | `${APPDIR}/share/kicad/symbols` |
+
+These are installation defaults rather than fixed file-format paths.
+A typical Windows installation root is `%ProgramFiles%\KiCad\10.0`.
+This is a conventional location rather than a required installation
+path or a fallback compiled into the library resolver. It can be
+relocated. KiCad determines its actual root from the executable in
+`bin` below the installation root,
+so the stock root is the sibling `share/kicad` directory and the
+symbol root its `symbols` child. The stock EDA data root may differ
+from the general application data root. On Windows `KICAD_STOCK_DATA_HOME` can override the latter root
+used for libraries. It names the directory directly containing
+`symbols`, `footprints` and the other stock subdirectories; do not
+append `share/kicad` to the override. Linux compiled installations use the configured
+stock-library root, and macOS uses the running application's bundle.
+A separate tool may obtain the path from an explicitly configured
+installation root or from the user without needing to find KiCad's
+executable. The other standard library roots, including
+`KICAD10_FOOTPRINT_DIR`, follow the same installation root convention.
+
+KiCad's Configure Paths preferences are stored in `kicad_common.json`
+in the same versioned user configuration directory as the global
+`sym-lib-table` (see [Electrical Rule Checking](Electrical%20Rule%20Checking.md#erc-report-file-layout)
+for that location). The `environment.vars` member is a JSON object
+mapping variable names to string values. For example:
+
+```json
+{
+  "environment": {
+    "vars": {
+      "KICAD10_SYMBOL_DIR": "/opt/eda/symbols",
+      "MY_SYMBOLS": "/home/user/my_symbols"
+    }
+  }
+}
+```
+
+Built-in defaults are normally omitted from this object. A built-in
+variable explicitly set in the process environment to a nonempty
+value overrides the saved preference and built-in default. The user
+preference supplies the value when there is no external override.
+KiCad exports its configured path variables to its own environment;
+other processes do not automatically inherit them. Variables not
+found by the native expansion can fall back from historical forms
+such as `KICAD_SYMBOL_DIR`, or `KICAD` followed by any nonempty
+sequence of decimal digits and `_SYMBOL_DIR`, to the active major
+version's `KICAD10_SYMBOL_DIR`. This is not restricted to KiCad 6–9;
+versioned forms of `FOOTPRINT_DIR`, `3DMODEL_DIR`, and `3RD_PARTY`
+likewise fall back to the active version. The historical unversioned
+`KICAD_SYMBOL_DIR` and `KISYS3DMOD` are also supported. An explicit
+value for the requested name takes precedence over the alias fallback.
+The unversioned names `KICAD_FOOTPRINT_DIR`, `KICAD_3DMODEL_DIR`
+and `KICAD_3RD_PARTY` do not have that automatic alias fallback.
+An explicitly defined environment variable of any of these names
+can still be expanded normally.
+
+`KICAD10_3RD_PARTY` defaults to `BASE/KiCad/10.0/3rdparty` on
+macOS/Windows and `BASE/kicad/10.0/3rdparty` on Linux. If
+`KICAD_DOCUMENTS_HOME` is defined, its value is BASE. Otherwise BASE
+is the OS Documents directory on macOS and Windows (including any
+redirected folder, such as a Windows OneDrive Documents folder).
+On Linux, BASE is the XDG user data directory (`XDG_DATA_HOME`, normally
+`~/.local/share` if unset or empty), not the XDG Documents directory.
+Thus the usual Linux default is `~/.local/share/kicad/10.0/3rdparty`.
+A standalone tool without access to the Windows known-folder resolver may
+use `%USERPROFILE%\Documents` as a clearly documented fallback.
+
+Project text-variable resolution precedes environment lookup.
+`KIPRJMOD` is reserved for the absolute loaded project directory;
+KiCad sets the process variable on project activation, replacing
+any pre-existing value. For an independent resolver with project
+context, use that directory in preference to an inherited process
+environment value consistently for library table and schematic
+resolution. A project text variable explicitly named `KIPRJMOD`
+would take the ordinary earlier text-variable resolution path in
+the native expansion, but is not the normal use of the reserved
+name.
+
+For independent library resolvers, provide an explicit variable map
+or tool-level overrides, optionally seed it from the process
+environment and the selected version's user settings and known
+installation defaults. Explicit tool options can take precedence over
+that environment. Report an unresolved URI as unavailable rather than
+inventing a stock library. Preserve the URI text as stored when writing
+library tables.
 
 ## Options string
 

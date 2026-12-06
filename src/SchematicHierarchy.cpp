@@ -129,9 +129,8 @@ namespace kicad {
         if (environment.projectPath) {
             walk.projectDirectory = normalPath(environment.projectPath->parent_path());
             walk.projectName = environment.projectPath->stem().string();
-            if (!(environment.useProcessEnvironment && std::getenv("KIPRJMOD"))) {
-                walk.environment.environmentVariables.try_emplace("KIPRJMOD", walk.projectDirectory->string());
-            }
+            // The project's directory, not the process environment's KIPRJMOD.
+            walk.environment.environmentVariables.try_emplace("KIPRJMOD", walk.projectDirectory->string());
             // The root schematic, so that a sheet naming it is caught.
             open.insert(*walk.projectDirectory / (walk.projectName + ".kicad_sch"));
         }

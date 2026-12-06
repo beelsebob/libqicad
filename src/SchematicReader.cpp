@@ -1069,6 +1069,62 @@ namespace kicad::detail::sch {
             return f;
         }
 
+        /// `(pin_map_override (mode MODE) [(map NAME)] [(edit PIN PAD)]...)`, its
+        /// children in any order: a repeated mode or map keeps the last value.
+        std::optional<schematic::PinMapOverride> pinMapOverride(Ctx& c, const List& l, const std::string& path) {
+            schematic::PinMapOverride o;
+            Members m(c, l, path);
+            m.on(
+                "mode",
+                [&](const List& v, const std::string& at) {
+                    if (!arity(c, v, at, 1, 1)) {
+                        return false;
+                    }
+                    const auto mode = keyword<schematic::PinMapMode>(c, v.args[0], at,
+                                                                     {{"library_default", schematic::PinMapMode::LibraryDefault},
+                                                                      {"named_map", schematic::PinMapMode::NamedMap},
+                                                                      {"identity", schematic::PinMapMode::Identity},
+                                                                      {"delegate", schematic::PinMapMode::Delegate}});
+                    if (mode) {
+                        o.mode = *mode;
+                    }
+                    return mode.has_value();
+                },
+                /*repeatable=*/true);
+            m.on(
+                "map",
+                [&](const List& v, const std::string& at) {
+                    auto name = singleString(c, v, at);
+                    if (name) {
+                        o.map = std::move(*name);
+                    }
+                    return name.has_value();
+                },
+                /*repeatable=*/true);
+            m.on(
+                "edit",
+                [&](const List& v, const std::string& at) {
+                    if (!arity(c, v, at, 2, 2)) {
+                        return false;
+                    }
+                    o.edits.push_back(schematic::PinMapEdit{v.args[0].atom().value, v.args[1].atom().value});
+                    return true;
+                },
+                /*repeatable=*/true);
+            m.run(0, o.extra);
+            if (!m.valid()) {
+                return std::nullopt;
+            }
+            return o;
+        }
+
+        void pinMapOverrideMember(Ctx& c, Members& m, std::optional<schematic::PinMapOverride>& out) {
+            m.on("pin_map_override", [&c, &out](const List& v, const std::string& at) {
+                out = pinMapOverride(c, v, at);
+                return out.has_value();
+            });
+        }
+
         /// `(variant (name STRING) ...)`.  Before 20260306 the stored `in_bom` bit
         /// had the inverse meaning: it is inverted.
         std::optional<schematic::Variant> instanceVariant(Ctx& c, const List& l, const std::string& path) {
@@ -1092,6 +1148,7 @@ namespace kicad::detail::sch {
                 },
                 /*repeatable=*/true);
             m.string("symbol_override", v.symbolOverride);
+            pinMapOverrideMember(c, m, v.pinMapOverride);
             m.run(0, v.extra);
             m.require("name");
             if (!m.valid()) {
@@ -1315,6 +1372,7 @@ namespace kicad::detail::sch {
                     return pin.has_value();
                 },
                 /*repeatable=*/true);
+            pinMapOverrideMember(c, m, s.pinMapOverride);
             m.on("instances", [&](const List& v, const std::string& at) {
                 return assign(s.instances, instances<schematic::SymbolSheetInstance>(c, v, at, symbolInstance));
             });
@@ -1687,11 +1745,11 @@ namespace kicad::detail::sch {
         }
 
         /// A library-symbol shape, in a library or a schematic's cache: one without
-        /// a stroke has the default stroke (0.1524 mm, type default).
+        /// a stroke has the stored default (width 0, type default).
         std::optional<schematic::ShapeItem> libraryShape(Ctx& c, const List& l, const std::string& path, ShapeKind shape) {
             auto g = graphic(c, l, path, shape, Context::Library);
             if (g && !g->stroke) {
-                g->stroke = Stroke{.width = defaultShapeStrokeWidth, .type = StrokeType::Default, .color = {}, .extra = {}};
+                g->stroke = Stroke{.width = 0.0, .type = StrokeType::Default, .color = {}, .extra = {}};
             }
             return g;
         }
@@ -1963,6 +2021,17 @@ namespace kicad::detail::sch {
             std::vector<schematic::SymbolBodyItem> rootItems;
             if (c.library) {
                 libraryMembers(c, m, s, derived);
+            } else {
+                // A schematic's cache lists footprint associations and pin maps
+                // among its members, in the symbol library's layout.
+                m.on("associated_footprints", [&](const List& v, const std::string& at) {
+                    s.associatedFootprints() = associatedFootprints(c, v, at);
+                    return s.associatedFootprints().has_value();
+                });
+                m.on("pin_maps", [&](const List& v, const std::string& at) {
+                    s.pinMaps() = pinMaps(c, v, at);
+                    return s.pinMaps().has_value();
+                });
             }
             // A derived symbol's other members are non-canonical extension material:
             // kept verbatim in place, never applied.

@@ -59,6 +59,20 @@ namespace kicad::detail {
             return *item.pages == worksheet::Pages::FirstOnly ? number == 1 : number != 1;
         }
 
+        /// The copies of a text that are drawn on paper of `size`, each with where
+        /// it is: the first always, the others when they lie in the usable page.
+        std::vector<std::pair<std::int64_t, Point2d>> placedCopies(const worksheet::TextItem& text, const worksheet::Setup& setup, const Vector2d& size) {
+            std::vector<std::pair<std::int64_t, Point2d>> out;
+            for (std::int64_t copy = 0; copy < copies(text); ++copy) {
+                const Point2d at = worksheet::resolveCoordinate(worksheet::Coordinate{text.placement.position.x(), text.placement.position.y(), text.anchor},
+                                                                setup, size, copy, text.incrementX.value_or(0.0), text.incrementY.value_or(0.0));
+                if (copy == 0 || onUsablePage(at, setup, size)) {
+                    out.emplace_back(copy, at);
+                }
+            }
+            return out;
+        }
+
         geo::BRep2d::Loop polyline(const std::vector<Point2d>& points, bool closed) {
             geo::BRep2d::Loop loop;
             for (std::size_t i = 0; i + 1 < points.size(); ++i) {
@@ -237,13 +251,7 @@ namespace kicad::detail {
                 if (!onPage(text, page.number)) {
                     continue;
                 }
-                for (std::int64_t copy = 0; copy < copies(text); ++copy) {
-                    const Point2d at = worksheet::resolveCoordinate(
-                        worksheet::Coordinate{text.placement.position.x(), text.placement.position.y(), text.anchor}, setup, page.size, copy,
-                        text.incrementX.value_or(0.0), text.incrementY.value_or(0.0));
-                    if (copy > 0 && !onUsablePage(at, setup, page.size)) {
-                        continue;
-                    }
+                for (const auto& [copy, at] : placedCopies(text, setup, page.size)) {
                     kicad::Text shown = text.text;
                     shown.markup = false;
                     shown.text = page.expand(copy == 0 ? std::string_view(text.text.text)
@@ -293,6 +301,21 @@ namespace kicad::detail {
                         out.emplace_back(DrawnPage::Text{std::move(line.text), placed * line.matrix, std::move(line.advances)});
                     }
                 }
+            }
+        }
+        return out;
+    }
+
+    std::vector<WorksheetText> worksheetTexts(const worksheet::Content& worksheet, const Vector2d& size, std::int64_t number) {
+        std::vector<WorksheetText> out;
+        for (std::size_t index = 0; index < worksheet.items.size(); ++index) {
+            const auto* textItem = std::get_if<worksheet::TextItemPtr>(&worksheet.items[index]);
+            if (textItem == nullptr || !onPage(**textItem, number)) {
+                continue;
+            }
+            const worksheet::TextItem& text = **textItem;
+            for (const auto& [copy, at] : placedCopies(text, worksheet.setup, size)) {
+                out.push_back({index, copy, copy == 0 ? text.text.text : incrementLabel(text.text.text, copy * text.incrementLabel.value_or(1)), at});
             }
         }
         return out;

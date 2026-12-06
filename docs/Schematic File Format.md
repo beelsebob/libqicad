@@ -154,7 +154,63 @@ A placed symbol is `(symbol [(lib_name STRING)] (lib_id LIBRARY-ID) (at X Y ANGL
 
 A placed pin is exactly `(pin PIN-NUMBER (uuid U) [(alternate ALTERNATE-NAME)])`. Its UUID is the placed pin's own persistent identity; it is not, and does not bind to, a library-pin UUID. The pin number selects the corresponding pin in the referenced library symbol. It supplies neither geometry nor electrical type. A `uuid` unexpectedly present on a library pin is unknown data and must be preserved as such, not used for this association.
 
-Symbol instance data, when present on the symbol, is `(instances (project PROJECT-NAME (path UUID-PATH (reference REFERENCE) (unit INTEGER) [(variant ...)]... )...)...)`. Within a symbol variant, current members are `(name STRING)`, flags using the same explicit booleans, `(field (name STRING) (value STRING))`, `(symbol_override LIBRARY-ID)`, and pin-map overrides. A reader that does not implement variants must preserve every variant list unchanged.
+Symbol instance data, when present on the symbol, is `(instances (project PROJECT-NAME (path UUID-PATH (reference REFERENCE) (unit INTEGER) [(variant ...)]... )...)...)`. Within a symbol variant, current members are `(name STRING)`, flags using the same explicit booleans, `(field (name STRING) (value STRING))`, `(symbol_override LIBRARY-ID)`, and [pin-map overrides](#pin-map-overrides). A reader that does not implement variants must preserve every variant list unchanged.
+
+### Pin map overrides
+
+The placed-symbol record and each of its instance-path variant records
+may contain:
+
+```
+(pin_map_override
+  (mode library_default|named_map|identity|delegate)
+  [(map MAP-NAME)]
+  [(edit PIN-NUMBER PAD-NUMBER)]...)
+```
+
+The vertical bars and brackets denote alternatives and optional members,
+not literal tokens. Modes are unquoted keywords. Names and numbers are
+strings, canonically quoted. The mode defaults to `library_default`;
+`map` stores a named map selection, and each `edit` stores one sparse
+pin-to-pad replacement. Readers accept these child members in any
+order. Repeated mode or map members use the last value; edits retain
+order and the first matching pin edit is used. A writer emits mode,
+then a nonempty map name only for `named_map`, then edits in stored
+order. The map name has no effect under other modes and is intentionally
+omitted from canonical output for them, even if it was present on
+input. Omit the entire override when its mode is `library_default`
+and it has no edits. In canonical current output, place the base
+override directly after the symbol's `dnp` member, before optional
+`passthrough`, `locked`, `fields_autoplaced`, UUID, fields, pins and
+`instances`. Within a variant, the override follows the other variant
+attributes, fields and any `symbol_override`.
+
+For an active variant, if the instance has a record for that variant,
+use that variant's entire pin map override. On reading a variant,
+initialize that override from the placed symbol's base override, then
+replace it if the variant contains an explicit `pin_map_override`.
+Consequently an omitted override inherits the base; an explicit
+`(pin_map_override (mode library_default))` resets it. Without a
+matching variant record, use the placed symbol's base override. The
+native writer omits default-mode/no-edit overrides even in a variant,
+so an explicitly reset variant can revert to base mapping on native
+write/read when the base has a non-default override. A `delegate` override on a later unit resolves to
+unit 1's override for the same base component reference, compared
+case-insensitively, including the corresponding active variant. Search
+sheet instances in hierarchy order and use the first matching unit-1
+placement. If unit 1 is unavailable or improperly delegates, use
+library default. Canonical delegates have no map or edits.
+
+Resolve the effective library pin-map/associated-footprint bundle as
+specified in [Symbol File Format](Symbol%20File%20Format.md#footprint-associations-and-pin-maps).
+`named_map` selects that exact named map if present. `library_default`,
+or a missing named map, selects the first association whose complete
+footprint ID equals the instance's assigned footprint, and uses its
+named map if present. `identity` bypasses both maps and sparse edits.
+Except in identity mode, a matching sparse edit wins over a map's entry.
+Then use an exact pin-number map entry if present. Otherwise fall back
+to the pin's own number, checking for an exact or expanded stacked-pin
+identity against available pad numbers when an actual footprint is loaded.
 
 ## Sheets and sheet instances
 
@@ -1020,6 +1076,9 @@ If the final UUID cannot name a placed symbol in this file, do not discard or at
 Move legacy `value` and `footprint` to the placed symbol's Value and Footprint fields, then omit them from the current instance entry. If the destination field is absent, create a hidden field at the symbol position with angle `0`. Apply legacy entries in file order; when more than one supplies a value for the same destination field, the last one wins. Current writers place resolvable symbol instance data under each placed symbol and do not normally emit `symbol_instances`.
 
 ## Connectivity, graphics, and areas
+
+See [Electrical Rule Checking](Electrical%20Rule%20Checking.md) for how
+the schematic hierarchy and its resolved connectivity are validated.
 
 The derived electrical graph, name scopes, buses, pin contacts and
 net-class assignments are specified in [Schematic Connectivity](Schematic%20Connectivity.md).

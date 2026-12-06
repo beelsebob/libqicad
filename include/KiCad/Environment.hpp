@@ -33,6 +33,8 @@ namespace kicad {
     }
     class SymbolLibrary;
     class SymbolLibraryDirectory;
+    class SymbolLibraries;
+    class FootprintLibraries;
     class Worksheet;
 
     namespace designBlockLibrary {
@@ -85,12 +87,23 @@ namespace kicad {
         const Project* project = nullptr;
         /// The project file (`.kicad_pro`).  Its directory holds the root
         /// schematic, is the base of the root's relative sheet files, and is
-        /// the value of `KIPRJMOD` when no other source defines it; its stem is
+        /// the value of `KIPRJMOD` unless `environmentVariables` sets it (the
+        /// process environment's is not used); its stem is
         /// the project name sheet instances are looked up under.
         std::optional<std::filesystem::path> projectPath{};
         /// Where documents read on the way are kept; copies of an Environment
         /// share it.  Null reads every file afresh.
         std::shared_ptr<SchematicCache> schematicCache = std::make_shared<SchematicCache>();
+        /// The symbol libraries placed symbols' library IDs name (see
+        /// SymbolLibraries.hpp), which the electrical rule check compares their
+        /// cached definitions with; none skips the checks that need them.
+        /// Copies share it.
+        std::shared_ptr<const SymbolLibraries> symbolLibraries{};
+        /// The footprint libraries placed symbols' Footprint fields and
+        /// footprint associations name (see FootprintLibraries.hpp), which the
+        /// electrical rule check looks their footprints and pads up in; none
+        /// skips the checks that need them.  Copies share it.
+        std::shared_ptr<const FootprintLibraries> footprintLibraries{};
         /// The board whose text variables items show their text with when
         /// measured, hit-tested or drawn (Board::expandTextVariables, with
         /// the item's own and its footprint's values first); none shows text
@@ -141,7 +154,7 @@ namespace kicad {
         /// The file `path` names: its text variables expanded (as by
         /// `project->expandTextVariables`, when there is a project), then its
         /// environment variables, with `KIPRJMOD` the directory of
-        /// `projectPath` when no other source defines it.  A relative result
+        /// `projectPath` unless `environmentVariables` sets it.  A relative result
         /// is found from that directory (left relative without a
         /// `projectPath`).  The result is normal.
         [[nodiscard]] std::filesystem::path resolvePath(std::string_view path) const;

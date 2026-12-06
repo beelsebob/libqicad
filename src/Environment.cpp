@@ -38,9 +38,8 @@ namespace kicad {
             std::error_code ec;
             const auto absolute = std::filesystem::absolute(projectPath->parent_path(), ec);
             projectDirectory = (ec ? projectPath->parent_path() : absolute).lexically_normal();
-            if (!(useProcessEnvironment && std::getenv("KIPRJMOD"))) {
-                environment.environmentVariables.try_emplace("KIPRJMOD", projectDirectory->string());
-            }
+            // The project's directory, not the process environment's KIPRJMOD.
+            environment.environmentVariables.try_emplace("KIPRJMOD", projectDirectory->string());
         }
         const std::string expanded = project ? project->expandTextVariables(path, environment) : Project().expandTextVariables(path, environment);
         auto resolved = detail::fromUtf8(expanded);

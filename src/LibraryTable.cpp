@@ -192,7 +192,17 @@ namespace kicad {
 
     // --- variables ------------------------------------------------------------------------
 
-    libraryTable::ExpandedUri libraryTable::expandUri(std::string_view uri, const std::map<std::string, std::string>& variables, bool useEnvironment) {
+    libraryTable::ExpandedUri libraryTable::expandUri(std::string_view uri, const std::map<std::string, std::string>& variables, bool useEnvironment,
+                                                      const FallbackName& fallback) {
+        const auto valueOf = [&](const std::string& name) -> std::optional<std::string> {
+            if (const auto it = variables.find(name); it != variables.end()) {
+                return it->second;
+            }
+            if (const char* value = useEnvironment ? std::getenv(name.c_str()) : nullptr) {
+                return std::string(value);
+            }
+            return std::nullopt;
+        };
         libraryTable::ExpandedUri out;
         std::size_t i = 0;
         while (i < uri.size()) {
@@ -201,10 +211,14 @@ namespace kicad {
                 const auto end = uri.find(close, i + 2);
                 if (end != std::string_view::npos && end > i + 2) {
                     const std::string name(uri.substr(i + 2, end - i - 2));
-                    if (const auto it = variables.find(name); it != variables.end()) {
-                        out.text += it->second;
-                    } else if (const char* value = useEnvironment ? std::getenv(name.c_str()) : nullptr) {
-                        out.text += value;
+                    std::optional<std::string> value = valueOf(name);
+                    if (!value && fallback) {
+                        if (const auto other = fallback(name); other && *other != name) {
+                            value = valueOf(*other);
+                        }
+                    }
+                    if (value) {
+                        out.text += *value;
                     } else {
                         out.text += uri.substr(i, end + 1 - i);
                         if (std::ranges::find(out.unresolved, name) == out.unresolved.end()) {
@@ -878,7 +892,7 @@ namespace kicad {
                     if (!row.name || !row.type || !row.uri) {
                         continue;
                     }
-                    auto uri = libraryTable::expandUri(*row.uri, _variables, _options.useEnvironment);
+                    auto uri = libraryTable::expandUri(*row.uri, _variables, _options.useEnvironment, _options.fallbackName);
                     const auto backend = libraryTable::backend(_kind, *row.type);
                     if (backend == libraryTable::Backend::Table) {
                         if (row.disabled) {
