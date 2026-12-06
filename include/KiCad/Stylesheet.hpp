@@ -157,6 +157,14 @@ namespace kicad {
         /// The name of the variant to draw, or none for the schematic as it
         /// is without one.
         std::optional<std::string> variant;
+        /// Draw the worksheet on each page: the project's schematic drawing
+        /// sheet (none for `empty.kicad_wks`), else the stylesheet's.
+        bool worksheet = true;
+        /// Draw hop-over bridges where wires and buses cross, sized by the
+        /// project's `drawing.hop_over_size_choice` (none without a project
+        /// or with choice 0).  On by default, as KiCad's interactive plotting
+        /// does; a plot job's `show_hop_over` would turn it off.
+        bool hopOvers = true;
 
         friend bool operator==(const SchematicDrawingSettings&, const SchematicDrawingSettings&) = default;
     };
@@ -195,6 +203,8 @@ namespace kicad {
         ItemStyle bus;
         ItemStyle busEntry;
         ItemStyle junction;
+        /// A junction touching a bus (the fallback when its net class gives no colour).
+        ItemStyle busJunction;
         ItemStyle noConnectFlag;
 
         // Text and labels.
@@ -264,10 +274,9 @@ namespace kicad {
     /// Replace them to match another program.
     struct Stylesheet {
         /// The worksheet drawn around a document that names none of its own,
-        /// in its document's `worksheetLines` style.  By default the default
-        /// setup, a border round the usable page and a title block in its
-        /// bottom-right corner showing the title, company, revision, date and
-        /// sheet number.
+        /// in its document's `worksheetLines` style.  By default the format's
+        /// built-in standard worksheet: a framed border with a coordinate band
+        /// and the standard title block.
         worksheet::Content worksheet;
 
         BoardStyles pcb;
@@ -309,7 +318,7 @@ namespace kicad {
         //     },
         //     "schematic": {
         //       "styles": { "background": "#ffffff", "wire": { "color": "#008000", "stroke_width": 0.2 }, ... },
-        //       "drawing": { "item_colours": false, "transform": [...], "variant": "Lite" },
+        //       "drawing": { "item_colours": false, "transform": [...], "variant": "Lite", "hop_overs": false, "worksheet": false },
         //       "prototypes": {
         //         "no_connect": [ { "paths": [[[-0.6, -0.6], [0.6, 0.6]]], "stroke_width": 0.15 } ],
         //         "sheet_pins": { "input": [ ... ], ... }
@@ -347,7 +356,7 @@ namespace kicad {
         //    numbers.  `variant` null is none.
         //  * `schematic.styles`: `background`, `worksheet_lines`,
         //    `page_border`, `grid`, `wire`, `bus`, `bus_entry`, `junction`,
-        //    `no_connect`, `text`, `local_label`, `global_label`,
+        //    `bus_junction`, `no_connect`, `text`, `local_label`, `global_label`,
         //    `hierarchical_label`, `directive_label`, `body_outline`,
         //    `body_fill`, `pin`, `pin_name`, `pin_number`, `reference`,
         //    `value`, `field`, `hidden_item`, `sheet_border`, `sheet_fill`,

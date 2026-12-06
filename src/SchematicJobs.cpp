@@ -1,0 +1,196 @@
+// A Schematic's jobs: a snapshot of its hierarchy, and what is derived from it.
+#include "Detail/SchematicJobs.hpp"
+
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "KiCad/Environment.hpp"
+#include "KiCad/Indirect.hpp"
+#include "KiCad/Schematic.hpp"
+#include "KiCad/Schematic/Items.hpp"
+
+namespace kicad {
+
+    namespace detail {
+
+        namespace {
+
+            /// Whether text would show the same under both, as far as can be
+            /// told.  Resolvers cannot be compared, so they count as differing.
+            bool sameEnvironment(const Environment& a, const Environment& b) {
+                return a.textResolvers.empty() && b.textResolvers.empty() && a.fontPaths == b.fontPaths && a.useSystemFonts == b.useSystemFonts &&
+                       a.stylesheet == b.stylesheet && a.textVariables == b.textVariables && a.projectPath == b.projectPath &&
+                       a.schematicPath == b.schematicPath && a.variant == b.variant && a.textVariableDepth == b.textVariableDepth &&
+                       a.expandEnvironmentVariables == b.expandEnvironmentVariables && a.environmentVariables == b.environmentVariables &&
+                       a.useProcessEnvironment == b.useProcessEnvironment && a.schematicCache == b.schematicCache;
+            }
+
+            bool sameProject(const Project* a, const Project* b) { return a == b || (a && b && *a == *b); }
+
+        }  // namespace
+
+        void SchematicJobs::copyFrom(const SchematicJobs& other) {
+            engine.copyResults(other.engine);
+            _inputs = other._inputs;
+            _project = other._project;
+            _documents = other._documents;
+            _paths = other._paths;
+            _generation = other._generation;
+        }
+
+        void SchematicJobs::setInputs(const Environment& environment) {
+            if (_inputs && sameEnvironment(*_inputs, environment) && sameProject(_project.get(), environment.project)) {
+                return;
+            }
+            auto inputs = std::make_shared<Environment>(environment);
+            _project = environment.project ? std::make_shared<const Project>(*environment.project) : nullptr;
+            inputs->project = _project.get();
+            _inputs = std::move(inputs);
+            ++_generation;
+        }
+
+        bool SchematicJobs::madeUnder(const Environment& environment) const {
+            return _inputs && sameEnvironment(*_inputs, environment) && sameProject(_project.get(), environment.project);
+        }
+
+        void SchematicJobs::pump(const Schematic& schematic, std::uint64_t revision) {
+            if (!_inputs) {
+                setInputs(Environment{});
+            }
+            // While something is asked for, the hierarchy is walked again, so
+            // that a sheet read afresh makes the results stale.
+            std::vector<SchematicPage> pages;
+            const bool walking = engine.pending();
+            Environment shown = *_inputs;
+            shown.schematic = &schematic;
+            if (walking) {
+                pages = schematicPages(schematic, shown);
+                std::vector<const Schematic*> documents;
+                std::vector<std::string> paths;
+                for (const auto& page : pages) {
+                    documents.push_back(page.sheet.schematic.get());
+                    paths.push_back(page.sheet.path);
+                }
+                if (documents != _documents || paths != _paths) {
+                    _documents = std::move(documents);
+                    _paths = std::move(paths);
+                    ++_generation;
+                }
+            }
+            const JobTag now = tagOf(revision);
+            engine.commit(now);
+            if (engine.wantsFresh<schematic::JobKind::Snapshot>()) {
+                auto snapshot = std::make_shared<SchematicSnapshot>();
+                snapshot->root = std::make_shared<const Schematic>(schematic::Content(schematic.content()));
+                snapshot->project = _project;
+                Environment environment = *_inputs;
+                environment.project = _project.get();
+                environment.schematicCache = std::make_shared<SchematicCache>();
+                environment.schematic = snapshot->root.get();
+                snapshot->environment = std::move(environment);
+                // The pages again, their root this copy (and the sheet symbols
+                // placed on it its own); the other documents are the cache's,
+                // which never change.
+                snapshot->pages = pages;
+                const auto& ownItems = schematic.items();
+                const auto& copiedItems = snapshot->root->items();
+                for (auto& page : snapshot->pages) {
+                    if (page.sheet.schematic) {
+                        snapshot->sheets.push_back(page.sheet.schematic);
+                    } else {
+                        page.document = snapshot->root.get();
+                    }
+                    if (page.parent && !pages[*page.parent].sheet.schematic) {
+                        for (std::size_t i = 0; i < ownItems.size(); ++i) {
+                            if (kicad::getIf<schematic::SheetItem>(&ownItems[i]) == page.placing) {
+                                page.placing = kicad::getIf<schematic::SheetItem>(&copiedItems[i]);
+                                break;
+                            }
+                        }
+                    }
+                }
+                engine.store<schematic::JobKind::Snapshot>(now, std::move(snapshot));
+            }
+            engine.startReady();
+        }
+
+        Result<schematic::Connectivity> JobTraits<schematic::JobKind::Connectivity>::run(const JobRun<schematic::Connectivity>& job,
+                                                                                          const SchematicSnapshot& snapshot) {
+            return schematicConnectivity(snapshot.pages, snapshot.environment, job.stop);
+        }
+
+        SchematicJobsHolder::SchematicJobsHolder() noexcept = default;
+
+        SchematicJobsHolder::SchematicJobsHolder(const SchematicJobsHolder& other) {
+            if (other._jobs) {
+                _jobs = std::make_unique<SchematicJobs>();
+                _jobs->copyFrom(*other._jobs);
+            }
+        }
+
+        SchematicJobsHolder::SchematicJobsHolder(SchematicJobsHolder&& other) noexcept = default;
+        SchematicJobsHolder& SchematicJobsHolder::operator=(SchematicJobsHolder&& other) noexcept = default;
+        SchematicJobsHolder::~SchematicJobsHolder() = default;
+
+        SchematicJobs& SchematicJobsHolder::ensure() {
+            if (!_jobs) {
+                _jobs = std::make_unique<SchematicJobs>();
+            }
+            return *_jobs;
+        }
+
+    }  // namespace detail
+
+    void Schematic::setStandardInputs(const Environment& environment) { _jobs.ensure().setInputs(environment); }
+
+    void Schematic::ensureJob(schematic::JobKind kind) {
+        auto& jobs = _jobs.ensure();
+        jobs.engine.want(kind);
+        jobs.pump(*this, revision());
+    }
+
+    void Schematic::commitJobs() {
+        if (auto* jobs = _jobs.get()) {
+            jobs->pump(*this, revision());
+        }
+    }
+
+    bool Schematic::jobsPending() const noexcept {
+        const auto* jobs = _jobs.get();
+        return jobs && jobs->engine.pending();
+    }
+
+    void Schematic::waitForJobs() {
+        auto* jobs = _jobs.get();
+        if (!jobs) {
+            return;
+        }
+        for (;;) {
+            jobs->pump(*this, revision());
+            if (!jobs->engine.pending()) {
+                return;
+            }
+            jobs->engine.waitForFinished();
+        }
+    }
+
+    void Schematic::setJobsReadyHandler(std::function<void()> handler) { _jobs.ensure().engine.setReadyHandler(std::move(handler)); }
+
+    bool Schematic::jobCurrent(schematic::JobKind kind) const noexcept {
+        const auto* jobs = _jobs.get();
+        return jobs && jobs->engine.tagOf(kind) == jobs->tagOf(revision());
+    }
+
+    std::optional<Error> Schematic::jobError(schematic::JobKind kind) const { return jobCurrent(kind) ? _jobs.get()->engine.errorOf(kind) : std::nullopt; }
+
+    std::shared_ptr<const schematic::Connectivity> Schematic::connectivity() const noexcept {
+        if (!jobCurrent(schematic::JobKind::Connectivity)) {
+            return nullptr;
+        }
+        return _jobs.get()->engine.slot<schematic::JobKind::Connectivity>().value;
+    }
+
+}  // namespace kicad

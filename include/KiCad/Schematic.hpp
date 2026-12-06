@@ -28,6 +28,7 @@
 #include "KiCad/EmbeddedFiles.hpp"
 #include "KiCad/ItemIterator.hpp"
 #include "KiCad/Nets.hpp"
+#include "KiCad/Schematic/Connectivity.hpp"
 #include "KiCad/Schematic/FootprintAssociation.hpp"
 #include "KiCad/Schematic/Instances.hpp"
 #include "KiCad/Schematic/Item.hpp"
@@ -82,6 +83,33 @@ namespace kicad {
     struct Environment;
 
     class Schematic;
+
+    namespace detail {
+        class SchematicJobs;
+
+        /// A Schematic's jobs and their results, made when first needed.  A
+        /// copy takes the results, but no running job; holders always compare
+        /// equal, as results derive from the content.
+        class SchematicJobsHolder {
+        public:
+            SchematicJobsHolder() noexcept;
+            SchematicJobsHolder(const SchematicJobsHolder& other);
+            SchematicJobsHolder(SchematicJobsHolder&& other) noexcept;
+            SchematicJobsHolder& operator=(const SchematicJobsHolder& other) = delete;
+            SchematicJobsHolder& operator=(SchematicJobsHolder&& other) noexcept;
+            ~SchematicJobsHolder();
+
+            [[nodiscard]] SchematicJobs* get() const noexcept { return _jobs.get(); }
+
+            /// The jobs, made if there are none yet.
+            [[nodiscard]] SchematicJobs& ensure();
+
+            friend bool operator==(const SchematicJobsHolder& /*a*/, const SchematicJobsHolder& /*b*/) noexcept { return true; }
+
+        private:
+            std::unique_ptr<SchematicJobs> _jobs;
+        };
+    }  // namespace detail
 
     /// A sheet of the hierarchy of a schematic, as Schematic::forEachSheet
     /// visits it.
@@ -249,8 +277,8 @@ namespace kicad {
         /// name a net as written.  Local and hierarchical labels and local power
         /// symbols name one only within their sheet, so their names are
         /// qualified by the sheet's path of sheet names: "/SDA" on the root,
-        /// "/A/SDA" in sheet A placed on it.  (This qualification is the
-        /// library's own convention; the format documents none.)  A power
+        /// "/A/SDA" in sheet A placed on it, a `/` within a sheet name
+        /// spelled `{slash}`.  A power
         /// symbol is one whose cached definition (by `lib_name`, else `lib_id`)
         /// has `power`; its net is its `Value` property.  Sheets that cannot be
         /// read are skipped.  Each sheet's own nets are cached on its schematic
@@ -368,8 +396,10 @@ namespace kicad {
 
         // The hierarchy with this schematic as its root drawn as a PDF: a page
         // for each use of a sheet (a sheet used twice gives two), the root
-        // first, then depth-first in document order.  Sheets are found and
-        // read as for hierarchy().  Each page is its document's paper (its
+        // first, then sibling subtrees by KiCad's page-number order (integer
+        // pages before natural-sorted strings), ties retaining document-order
+        // depth-first traversal. Sheets are found and read as for hierarchy().
+        // Each page is its document's paper (its
         // `paper`, A4 landscape without one; see detail::paperSize for the
         // named sizes) at full size, schematic millimetres the paper's from
         // its top-left corner, filled with the stylesheet's schematic
@@ -377,26 +407,31 @@ namespace kicad {
         // path, and titled by its human-readable sheet path (`/`, `/A/`, ...).
         //
         // On each page, in the styles of `environment.stylesheet.schematic`
-        // and mapped by its drawing transform, are drawn in passes (the order
-        // is this library's convention; the format documents only that images
-        // come first and junctions last): images, wires, buses, bus entries,
-        // shapes, free text, text boxes, tables and rule areas; no-connect
-        // flags; labels, then sheets with their pins and fields; symbols, each
-        // its selected unit and body style with its pins and fields; junctions;
-        // and a cross over each DNP symbol and sheet, which are drawn at 35%
-        // opacity.  An item's own stroke and fill win over its kind's style.
-        // Text is drawn as filled glyphs with searchable text over it,
-        // expanded with its page's, sheet's and symbol's values (references,
-        // units and values as this use of the sheet records them).  See
-        // detail::drawSchematicItems for the conventions where the format
-        // leaves the drawing to its program.
+        // and mapped by its drawing transform, the items are drawn in the
+        // order and with the geometry the format documents give: images, a
+        // background pass, then sheets, symbols (each its selected units and
+        // body styles with its pins and fields), labels, rule areas, tables,
+        // wires and graphics, bus entries and no-connect flags, and junctions
+        // last.  DNP symbols and sheets are dimmed and crossed.  An item's own
+        // stroke and fill win over its kind's style.  Text is drawn as filled
+        // glyphs with searchable text over it, expanded with its page's,
+        // sheet's and symbol's values (references, units and values as this
+        // use of the sheet records them).  See detail::drawSchematicItems for
+        // the conventions where the format leaves the drawing to its program.
         // `environment` gives the fonts, text variables, project and the
         // cache sheets are read through; its schematic is replaced by this
         // one (its `schematicPath` kept, as the root's file).
         //
-        // Not drawn yet: the worksheet and title block; links from a sheet's
-        // box to its pages; intersheet references on global labels; net
-        // highlighting, ERC markers and the grid.
+        // Each page shows the worksheet first (the project's schematic
+        // drawing sheet, none for `empty.kicad_wks`, else the stylesheet's,
+        // when the stylesheet's `drawing.worksheet` is on), its variables the
+        // page's.  Global labels' intersheet references are calculated.
+        //
+        // Wires, buses, bus entries, junctions and label text take their net
+        // class's colour, width and style where they have none of their own
+        // (see connectivity()); the Connectivity job's result is used when it
+        // is current and was made under `environment`, else it is derived
+        // afresh.  Not drawn yet: net highlighting, ERC markers and the grid.
         //
         // Fails with the error of reading a sheet (rather than leaving its
         // pages out), of an unknown paper size, and of a placed symbol whose
@@ -406,6 +441,65 @@ namespace kicad {
         [[nodiscard]] Result<std::vector<std::uint8_t>> pdfData(const Environment& environment) const;
         /// Write pdfData() atomically to `outPath`.
         [[nodiscard]] Result<void> exportPdf(const std::filesystem::path& outPath, const Environment& environment) const;
+
+        // --- jobs ------------------------------------------------------------------
+        //
+        // Jobs derive results from the hierarchy with this schematic as its root
+        // in the background, as a Board's do (see Board's `jobs` section).  Each
+        // runs on a snapshot: a copy of this schematic, the other sheets'
+        // documents as the cache holds them, and the standard inputs.
+        //
+        //     schematic.setStandardInputs(environment);
+        //     schematic.ensureJob(schematic::JobKind::Connectivity);
+        //     schematic.waitForJobs();  // or commitJobs() from a ready handler
+        //     std::shared_ptr<const schematic::Connectivity> nets = schematic.connectivity();
+        //
+        // A result is current for this schematic's content, the standard inputs,
+        // and the documents of the hierarchy as it was last walked: each commit
+        // while a job is asked for walks it again through the inputs' cache, and
+        // a sheet read afresh (or a sheet added or removed) makes results stale.
+
+        /// What jobs make their results under: a copy of `environment` (its
+        /// schematic replaced by this one) and its project.  Until set, a
+        /// default environment with no project.  Setting what is already set
+        /// changes nothing, unless the environment has `textResolvers`, which
+        /// cannot be compared.
+        void setStandardInputs(const Environment& environment);
+
+        /// Asks for job `kind`'s result, and through it its dependencies',
+        /// starting what can start (see commitJobs()).
+        void ensureJob(schematic::JobKind kind);
+
+        /// On the schematic's thread: moves the results of the jobs that have
+        /// finished into the schematic, then starts what is asked for and can
+        /// now start.
+        void commitJobs();
+
+        /// Whether a job asked for has yet to make its result, or any is running.
+        [[nodiscard]] bool jobsPending() const noexcept;
+
+        /// On the schematic's thread: commits results until no job is pending.
+        void waitForJobs();
+
+        /// Sets what is called, on the thread of a job that has finished,
+        /// whenever commitJobs() has something to do.  It must not touch the
+        /// schematic, and is not called once this returns or the schematic is
+        /// destroyed.
+        void setJobsReadyHandler(std::function<void()> handler);
+
+        /// Whether job `kind` has a result, or has failed, for the schematic as
+        /// it now stands under the standard inputs.
+        [[nodiscard]] bool jobCurrent(schematic::JobKind kind) const noexcept;
+
+        /// Why job `kind` has no result for the schematic as it now stands, if it failed.
+        [[nodiscard]] std::optional<Error> jobError(schematic::JobKind kind) const;
+
+        /// The Connectivity job's result for the schematic as it now stands:
+        /// the hierarchy's nets, as `docs/Schematic Connectivity.md` derives
+        /// them (see detail::schematicConnectivity for our conventions where it
+        /// leaves a choice).  Null until the job has been asked for and
+        /// committed since the schematic last changed.
+        [[nodiscard]] std::shared_ptr<const schematic::Connectivity> connectivity() const noexcept;
 
         friend bool operator==(const Schematic&, const Schematic&) = default;
 
@@ -423,6 +517,7 @@ namespace kicad {
 
         detail::Cache<std::vector<NetName>> _nets;
         detail::Cache<std::vector<SheetNet>> _sheetNets;
+        detail::SchematicJobsHolder _jobs;
     };
 
     /// Changes a Schematic within Document::transaction, recording each change.

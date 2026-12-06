@@ -33,6 +33,7 @@ add_executable(kicad_rw_tests
     TestDrawing.cpp
     TestStyledStrokes.cpp
     TestSchematicDrawing.cpp
+    TestSchematicConnectivity.cpp
     TestSchematicText.cpp
     TestJobset.cpp
     TestDatabaseLibrary.cpp

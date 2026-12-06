@@ -1,7 +1,6 @@
 // A schematic drawn as pages of painting operations.
 #include "Detail/SchematicDrawing.hpp"
 
-#include <set>
 #include <string>
 
 #include "Detail/ImageResolution.hpp"
@@ -29,19 +28,6 @@ namespace kicad::detail {
             return symbol.unit.value_or(1);
         }
 
-        /// `definition`'s parent in `schematic`'s cache (see resolveSymbol()).
-        const Symbol* parentOf(const Schematic& schematic, const Symbol& definition) {
-            const std::string& name = *definition.extends();
-            if (const auto* parent = schematic.librarySymbol(name)) {
-                return parent;
-            }
-            const auto colon = definition.libraryId().find(':');
-            if (colon == std::string::npos || name.find(':') != std::string::npos) {
-                return nullptr;
-            }
-            return schematic.librarySymbol(definition.libraryId().substr(0, colon + 1) + name);
-        }
-
         std::string pinText(const std::optional<schematic::PinText>& text, std::int64_t version) {
             if (!text || (version < literalTildeVersion && text->text.text == "~")) {
                 return {};
@@ -57,33 +43,25 @@ namespace kicad::detail {
         if (resolved.definition == nullptr) {
             return std::unexpected(Error{ErrorCode::InvalidValue, "the schematic caches no definition of symbol " + symbol.libraryId});
         }
-        std::set<const Symbol*> seen;
-        for (const Symbol* definition = resolved.definition;; definition = parentOf(schematic, *definition)) {
-            if (definition == nullptr) {
-                return std::unexpected(Error{ErrorCode::InvalidValue, "the schematic caches no parent of symbol " + resolved.artwork->libraryId()});
-            }
-            if (!seen.insert(definition).second) {
-                return std::unexpected(Error{ErrorCode::InvalidValue, "symbol " + definition->libraryId() + " extends itself"});
-            }
-            resolved.artwork = definition;
-            if (resolved.pinNames == nullptr && definition->pinNames()) {
-                resolved.pinNames = &*definition->pinNames();
-            }
-            if (resolved.pinNumbers == nullptr && definition->pinNumbers()) {
-                resolved.pinNumbers = &*definition->pinNumbers();
-            }
-            if (!definition->extends()) {
-                break;
-            }
+        // Cached definitions are flattened: a cached `extends` is metadata,
+        // not a link to follow.
+        resolved.artwork = resolved.definition;
+        if (resolved.definition->pinNames()) {
+            resolved.pinNames = &*resolved.definition->pinNames();
+        }
+        if (resolved.definition->pinNumbers()) {
+            resolved.pinNumbers = &*resolved.definition->pinNumbers();
         }
 
+        // An explicit unit or body style of 0 selects the artwork of every
+        // unit or style; an absent body style is 1.
         resolved.unit = selectedUnit(symbol, sheetPath);
-        resolved.bodyStyle = symbol.bodyStyle && *symbol.bodyStyle >= 1 ? *symbol.bodyStyle : 1;
+        resolved.bodyStyle = symbol.bodyStyle.value_or(1);
+        const auto selected = [](std::int64_t stored, std::int64_t wanted) { return stored == 0 || wanted == 0 || stored == wanted; };
         for (const auto& child : resolved.artwork->items()) {
             const auto* body = kicad::getIf<schematic::SymbolBody>(&child);
             const auto unitAndStyle = body != nullptr ? schematic::bodyUnitAndStyle(*resolved.artwork, *body) : std::nullopt;
-            if (!unitAndStyle || (unitAndStyle->first != 0 && unitAndStyle->first != resolved.unit) ||
-                (unitAndStyle->second != 0 && unitAndStyle->second != resolved.bodyStyle)) {
+            if (!unitAndStyle || !selected(unitAndStyle->first, resolved.unit) || !selected(unitAndStyle->second, resolved.bodyStyle)) {
                 continue;
             }
             for (const auto& item : body->items) {
@@ -120,13 +98,9 @@ namespace kicad::detail {
             }
         }
 
-        // Library y is up and schematic y down.  The mirror is applied after
-        // the rotation, about the anchor in page axes: `mirror x` negates page
-        // y and `mirror y` page x.  The format document says the mirror comes
-        // first, in local axes; for a symbol turned 90 or 270 degrees that
-        // draws the mirror image of what KiCad shows (seen on a placed
-        // `(at X Y 270) (mirror x)` push button), so this order is ours,
-        // taken from that observation, pending the document's correction.
+        // Library y is up and schematic y down.  The rotation comes first,
+        // then the mirror in page axes about the anchor (`mirror x` negates
+        // page y, `mirror y` page x), then the move to `at`.
         const schematic::Mirror mirror = symbol.mirror.value_or(schematic::Mirror{});
         const Vector2d factors(mirror.y ? -1.0 : 1.0, mirror.x ? -1.0 : 1.0);
         resolved.matrix = geo::aboutPoint(geo::scaleMatrix(factors), symbol.position().position) * symbol.position().matrix() *

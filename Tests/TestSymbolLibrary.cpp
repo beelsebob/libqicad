@@ -741,7 +741,7 @@ TEST_CASE("symbol library: hidden text stays a text primitive in its body") {
     // A library symbol cached in a schematic keeps it as text too.
     const auto sch = kicad::Schematic::parse(
         "(kicad_sch (version 20261015) (uuid \"a0000000-0000-4000-8000-0000000000aa\")\n"
-        "(lib_symbols (symbol \"L:S\" (symbol \"L:S_1_1\" (text \"t\" (at 0 0 1800) "
+        "(lib_symbols (symbol \"L:S\" (symbol \"S_1_1\" (text \"t\" (at 0 0 1800) "
         "(effects (font (size 1 1)) hide))))))");
     REQUIRE_OK(sch);
     const auto& cached = body(kicad::get<kicad::Symbol>(sch->librarySymbols().at(0)), 0);
@@ -957,7 +957,7 @@ TEST_CASE("symbol library: tolerant reading and compatibility forms") {
 TEST_CASE("symbol library: legacy arcs in a schematic's cache are selected by their form") {
     const auto sch = kicad::Schematic::parse(
         "(kicad_sch (version 20261015) (uuid \"a0000000-0000-4000-8000-0000000000aa\")\n"
-        "(lib_symbols (symbol \"L:S\" (symbol \"L:S_1_1\" "
+        "(lib_symbols (symbol \"L:S\" (symbol \"S_1_1\" "
         "(arc (start 1 0) (end 0 1) (radius (at 0 0) (length 1) (angles 0 90)) (stroke (width 0) (type default))) "
         "(arc (start 1 0) (end 1 0) (radius (at 0 0) (length 1) (angles 0 0)) (stroke (width 0) (type default)))))))");
     REQUIRE_OK(sch);
@@ -1027,7 +1027,7 @@ TEST_CASE("symbol library: files") {
 TEST_CASE("symbol library: items outside a body in a schematic's cache move into unit 1, style 1") {
     const auto s = kicad::Schematic::parse(
         "(kicad_sch (version 20261015) (uuid \"a0000000-0000-4000-8000-0000000000aa\")\n"
-        "(lib_symbols (symbol \"L:S\" (property \"Reference\" \"U\" (at 0 0 0)) (symbol \"L:S_0_1\" "
+        "(lib_symbols (symbol \"L:S\" (property \"Reference\" \"U\" (at 0 0 0)) (symbol \"S_0_1\" "
         "(circle (center 0 0) (radius 1))) "
         "(rectangle (start 0 0) (end 1 1) (stroke (width 0) (type default))) " +
         pin("1") + ")))");
@@ -1040,13 +1040,13 @@ TEST_CASE("symbol library: items outside a body in a schematic's cache move into
     CHECK_EQ(*circle.stroke->width, 0.1524);
     CHECK(*circle.stroke->type == kicad::StrokeType::Default);
     const auto& unit = body(cached, 1);
-    CHECK_EQ(unit.name, std::string("L:S_1_1"));
+    CHECK_EQ(unit.name, std::string("S_1_1"));
     REQUIRE(unit.items.size() == 2U);
     CHECK(kicad::holdsAlternative<kicad::schematic::ShapeItem>(unit.items[0]));
     CHECK(kicad::holdsAlternative<kicad::schematic::LibraryPin>(unit.items[1]));
     const auto text = s->serialize();
     REQUIRE_OK(text);
-    CHECK(text->find("(rectangle") > positionOf(*text, "(symbol \"L:S_1_1\""));
+    CHECK(text->find("(rectangle") > positionOf(*text, "(symbol \"S_1_1\""));
     CHECK(test::flat(*text).find("(stroke (width 0.1524) (type default))") != std::string::npos);
     const auto again = kicad::Schematic::parse(*text);
     REQUIRE_OK(again);
@@ -1057,10 +1057,13 @@ TEST_CASE("symbol library: schematic caches keep library-only members verbatim")
     const auto s = kicad::Schematic::parse(
         "(kicad_sch (version 20261015) (uuid \"a0000000-0000-4000-8000-0000000000aa\")\n"
         "(lib_symbols (symbol \"L:S\" (pin_maps (pin_map \"m\" (entry \"1\" \"2\"))) "
-        "(symbol \"L:S_1_1\" (unit_name \"U\")))))");
+        "(symbol \"S_1_1\" (unit_name \"U\")))))");
     REQUIRE_OK(s);
     const auto& cached = kicad::get<kicad::Symbol>(s->librarySymbols().at(0));
     CHECK(!cached.pinMaps());
     CHECK_EQ(rawLists(cached.items(), "pin_maps").size(), 1U);
-    CHECK(!body(cached, 0).unitName);
+    // unit_name is read in a cache too: KiCad writes it there, and the
+    // reference's unit suffix uses it.
+    REQUIRE(body(cached, 0).unitName);
+    CHECK_EQ(*body(cached, 0).unitName, std::string("U"));
 }

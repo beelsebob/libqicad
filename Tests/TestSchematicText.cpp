@@ -68,7 +68,7 @@ namespace {
         out.items().emplace_back(field("ki_keywords", "opamp"));
         for (int unit = 1; unit <= units; ++unit) {
             kicad::schematic::SymbolBody body;
-            body.name = id + "_" + std::to_string(unit) + "_1";
+            body.name = id.substr(id.find(':') + 1) + "_" + std::to_string(unit) + "_1";
             if (unit == 2) {
                 body.unitName = unitName;
             }
@@ -246,9 +246,50 @@ TEST_CASE("schematic text: unit suffixes") {
     environment.project = &decimal;
     CHECK(kicad::detail::unitSuffix(&dual, 2, environment) == ".2");
     CHECK(kicad::detail::unitSuffix(&named, 2, environment) == ".Power");
+
+    // Decimal units count from 1 whatever the digit.
+    kicad::project::Content fromZero;
+    fromZero.schematicSettings = kicad::project::SchematicSettings{};
+    fromZero.schematicSettings->subpartFirstId = '0';
+    const kicad::Project zero(std::move(fromZero));
+    environment.project = &zero;
+    CHECK(kicad::detail::unitSuffix(&dual, 1, environment) == "1");
+    CHECK(kicad::detail::unitSuffix(&dual, 2, environment) == "2");
+}
+
+TEST_CASE("schematic text: a symbol's footprint parts and status flags") {
+    auto placed = symbol("a0000000-0000-4000-8000-0000000000f1", {field("Reference", "R1"), field("Footprint", "Pads")}, {{"/r", "R1"}});
+    placed.doNotPopulate = true;
+    placed.inBom = false;
+    const kicad::Environment environment;
+    const auto values = kicad::detail::symbolValues(placed, "/r", environment);
+    // Without a colon the whole footprint is the library.
+    CHECK(values.at("FOOTPRINT_LIBRARY") == "Pads");
+    CHECK(values.at("FOOTPRINT_NAME").empty());
+    CHECK(values.at("DNP") == "DNP");
+    CHECK(values.at("EXCLUDE_FROM_BOM") == "Excluded from BOM");
+    CHECK(values.at("EXCLUDE_FROM_BOARD").empty());
+    CHECK(values.at("EXCLUDE_FROM_SIM").empty());
+    CHECK(values.at("SYMBOL_IS_POWER").empty());
+    // A sheet excluded from simulation excludes what it holds.
+    kicad::detail::SheetStatus status;
+    status.excludeFromSim = true;
+    kicad::Schematic document;
+    const auto inSheet = kicad::detail::symbolValues(document, placed, "/r", environment, status);
+    CHECK(inSheet.at("EXCLUDE_FROM_SIM") == "Excluded from simulation");
 }
 
 TEST_CASE("schematic text: calculations") {
     Demo demo;
     CHECK(demo.environment.shownText("@{1 + 2} \\@{1 + 2}") == "3 @{1 + 2}");
+}
+
+TEST_CASE("schematic text: shared brace escapes") {
+    using kicad::detail::decodedBraceEscapes;
+    CHECK(decodedBraceEscapes("A{slash}B") == "A/B");
+    CHECK(decodedBraceEscapes("{quote}{comma}{space}{dollar}{brace}") == "', ${");
+    CHECK(decodedBraceEscapes("{unknown}") == "{unknown}");
+    CHECK(decodedBraceEscapes("${A{slash}B}") == "${A/B}");
+    CHECK(decodedBraceEscapes("~{x}") == "~{x}");
+    CHECK(decodedBraceEscapes("{brace}slash}") == "{slash}");
 }

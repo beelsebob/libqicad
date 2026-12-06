@@ -1,10 +1,14 @@
 // The items of one page of a schematic drawn as painting operations: see
 // drawSchematicItems() in Detail/SchematicDrawing.hpp.
 //
-// Every glyph and outline here (pin decorations, label and sheet-pin frames,
-// junction dots, line endings, the DNP cross, hatching) is this library's own
-// design; the format documents say only what the stored values mean.
+// Where the format documents give the geometry (pin decorations and text,
+// label frames and offsets, directive marks, dashes, hatching, junction sizes,
+// the DNP cross and dimming, the order of drawing) it is followed; the rest
+// (hierarchical and sheet-pin shapes beyond the stylesheet's, line endings,
+// the placement of directive-label text) is this library's own design.
 #include <algorithm>
+#include <filesystem>
+#include <iterator>
 #include <cmath>
 #include <numbers>
 #include <map>
@@ -16,15 +20,19 @@
 #include <variant>
 #include <vector>
 
+#include "Detail/Colours.hpp"
 #include "Detail/FramedText.hpp"
 #include "Detail/Paths.hpp"
 #include "Detail/SchematicDrawing.hpp"
+#include "Detail/SchematicJobs.hpp"
 #include "Detail/SchematicText.hpp"
 #include "Detail/Shapes.hpp"
 #include "Detail/WorksheetDrawing.hpp"
 #include "KiCad/Geometry/Transform.hpp"
 #include "KiCad/Indirect.hpp"
+#include "KiCad/Project.hpp"
 #include "KiCad/Schematic.hpp"
+#include "KiCad/Schematic/Connectivity.hpp"
 #include "KiCad/Schematic/Items.hpp"
 
 namespace kicad::detail {
@@ -35,65 +43,118 @@ namespace kicad::detail {
         using geo::Matrix3x3d;
         using schematic::LabelShape;
 
-        // Sizes the format leaves to the program drawing it: all ours.
+        /// A mil and a schematic internal unit, in millimetres.
+        constexpr double mil = 0.0254;
+        constexpr double internalUnit = 1e-4;
+
+        /// `length` rounded to internal units.
+        double roundedToUnits(double length) { return std::round(length / internalUnit) * internalUnit; }
+
+        // Sizes the format documents for absent values.
         /// A font size where text gives none.
-        constexpr double defaultTextSize = 1.27;
+        constexpr double defaultTextSize = 50 * mil;
         /// A pin's length where it gives none.
-        constexpr double defaultPinLength = 2.54;
-        /// The inside-name offset where a symbol has no `pin_names`.
-        constexpr double defaultPinNameOffset = 0.5;
-        /// A junction's diameter where it gives none (or 0).
-        constexpr double defaultJunctionDiameter = 0.9;
+        constexpr double defaultPinLength = 100 * mil;
+        /// The inside-name offset where a symbol has no `pin_names` offset.
+        constexpr double defaultPinNameOffset = 20 * mil;
         /// A directive label's stem where it gives no length.
-        constexpr double defaultDirectiveLength = 2.54;
-        /// Between a line and text set beside it.
-        constexpr double textGap = 0.3;
+        constexpr double defaultDirectiveLength = 100 * mil;
+        /// The size of a directive label's mark (a round mark's radius).
+        constexpr double directiveSymbolSize = 20 * mil;
+        /// The width of the DNP cross.
+        constexpr double dnpCrossWidth = 18 * mil;
         /// A library shape's stroke where it has none at all (the format's
         /// historical default stroke).
         constexpr double historicalLibraryWidth = 0.1524;
-        /// The spacing and width of hatching.
-        constexpr double hatchPitch = 0.5;
-        constexpr double hatchWidth = 0.1;
-        /// The size of a pin decoration, and of a line ending without one.
-        constexpr double decorationSize = 0.8;
-        /// How opaque a DNP symbol or sheet, and its fields, are drawn.
-        constexpr float dnpOpacity = 0.35f;
-        /// A sheet-pin or label frame's size, in its text's heights.
-        constexpr double frameScale = 1.4;
 
-        /// Label and sheet-pin text with the escapes the format documents for
-        /// characters names cannot hold (`{slash}`, `{backslash}`,
-        /// `{dblquote}`, `{lt}`, `{gt}`, `{bar}`, `{colon}`, `{tab}`,
-        /// `{return}`) shown as those characters.  The schematic format does
-        /// not yet say that these apply to label text; the table is the symbol
-        /// library directory format's, and applying it here is our convention.
-        std::string unescapedName(const std::string& text) {
-            static constexpr std::pair<std::string_view, std::string_view> escapes[] = {
-                {"{slash}", "/"}, {"{backslash}", "\\"}, {"{dblquote}", "\""}, {"{lt}", "<"}, {"{gt}", ">"},
-                {"{bar}", "|"},   {"{colon}", ":"},       {"{tab}", "\t"},     {"{return}", "\n"},
-            };
-            if (text.find('{') == std::string::npos) {
-                return text;
+        // Sizes the format leaves to the program drawing it: ours.
+        /// The size of a line ending that gives none.
+        constexpr double lineEndingSize = 0.8;
+
+        /// The drawing settings of a project, with the format's defaults for
+        /// those it lacks, in millimetres.
+        struct DrawingSettings {
+            double dashRatio = 12.0;
+            double gapRatio = 3.0;
+            double textOffsetRatio = 0.15;
+            double labelSizeRatio = 0.375;
+            /// The pin decoration size; 0 for one from the pin's text sizes.
+            double pinSymbolSize = 0.0;
+            /// A junction's diameter where it gives none (or 0).
+            double junctionDiameter = 0.0;
+            /// Whether DNP symbols and sheets are crossed.
+            bool dnpMarkers = true;
+            /// The renderer's default pen: the default line thickness.
+            double defaultPen = 6 * mil;
+            /// Intersheet references.
+            /// Whether intersheet references show: the project's setting,
+            /// when it has one, else each field's own visibility.
+            std::optional<bool> intersheetsShow;
+            bool intersheetsOwnPage = true;
+            bool intersheetsShort = false;
+            std::string intersheetsPrefix = "[";
+            std::string intersheetsSuffix = "]";
+        };
+
+        DrawingSettings drawingSettings(const Project* project) {
+            DrawingSettings out;
+            const project::SchematicDrawing* drawing =
+                project && project->schematicSettings() && project->schematicSettings()->drawing ? &*project->schematicSettings()->drawing : nullptr;
+            if (drawing) {
+                out.dashRatio = drawing->dashedLinesDashLengthRatio.value_or(out.dashRatio);
+                out.gapRatio = drawing->dashedLinesGapLengthRatio.value_or(out.gapRatio);
+                out.textOffsetRatio = drawing->textOffsetRatio.value_or(out.textOffsetRatio);
+                out.labelSizeRatio = drawing->labelSizeRatio.value_or(out.labelSizeRatio);
+                out.pinSymbolSize = drawing->pinSymbolSize.value_or(0.0) * mil;
+                out.dnpMarkers = drawing->showDnpMarkers.value_or(true);
+                out.defaultPen = drawing->defaultLineThickness.value_or(6.0) * mil;
+                out.intersheetsShow = drawing->intersheetsReferenceShow;
+                out.intersheetsOwnPage = drawing->intersheetsReferenceOwnPage.value_or(true);
+                out.intersheetsShort = drawing->intersheetsReferenceShort.value_or(false);
+                out.intersheetsPrefix = drawing->intersheetsReferencePrefix.value_or("[");
+                out.intersheetsSuffix = drawing->intersheetsReferenceSuffix.value_or("]");
             }
-            std::string out;
-            out.reserve(text.size());
-            for (std::size_t i = 0; i < text.size();) {
-                bool matched = false;
-                if (text[i] == '{') {
-                    for (const auto& [escape, character] : escapes) {
-                        if (std::string_view(text).substr(i, escape.size()) == escape) {
-                            out += character;
-                            i += escape.size();
-                            matched = true;
-                            break;
-                        }
+            // Junctions: the size choice (3 by default) multiplies the
+            // Default net class's wire width (6 mil by default).
+            static constexpr double multipliers[] = {0.0, 1.7, 4.0, 6.0, 9.0, 12.0};
+            std::int64_t choice = drawing ? drawing->junctionSizeChoice.value_or(3) : 3;
+            if (choice < 0 || choice > 5) {
+                choice = 3;
+            }
+            double wireWidth = 6.0;
+            if (project) {
+                for (const auto& netClass : project->netClasses()) {
+                    if (netClass.name == "Default" && netClass.wireWidth) {
+                        wireWidth = *netClass.wireWidth;
                     }
                 }
-                if (!matched) {
-                    out += text[i++];
-                }
             }
+            out.junctionDiameter = std::max(multipliers[choice] * wireWidth * mil, internalUnit);
             return out;
+        }
+
+        /// A colour as a DNP item shows it: desaturated (its HSL saturation
+        /// zero, its lightness kept) and mixed equally with `background`.
+        Color4f dimmed(const Color4f& c, const Color4f& background) {
+            const float lightness = (std::max({c.r(), c.g(), c.b()}) + std::min({c.r(), c.g(), c.b()})) / 2.0f;
+            return Color4f((lightness + background.r()) / 2.0f, (lightness + background.g()) / 2.0f, (lightness + background.b()) / 2.0f, c.a());
+        }
+
+        /// The pen width the format gives `text` (of `font`'s size): its own
+        /// thickness when over an internal unit (1.6 times for bold), else a
+        /// fifth of its width when bold, else `fallback` when over an internal
+        /// unit, else an eighth of its width; at most a quarter of its smaller
+        /// dimension, each rounded to internal units.
+        double textPen(const kicad::Text& text, double fallback) {
+            const double width = std::abs(text.font.width.value_or(text.font.height.value_or(1.27)));
+            const double height = std::abs(text.font.height.value_or(width));
+            const bool bold = text.font.bold.value_or(false);
+            const double thickness = text.font.thickness.value_or(0.0);
+            double pen = thickness > internalUnit ? thickness * (bold ? 1.6 : 1.0)
+                       : bold                     ? roundedToUnits(width / 5.0)
+                       : fallback > internalUnit  ? fallback
+                                                  : roundedToUnits(width / 8.0);
+            return std::min(pen, roundedToUnits(0.25 * std::min(width, height)));
         }
 
         /// The page direction of a stored cardinal angle in degrees (y down,
@@ -117,6 +178,127 @@ namespace kicad::detail {
 
         BRep2d segment(const Point2d& a, const Point2d& b) {
             return BRep2d{{polyline({a, b}, false)}};
+        }
+
+        /// A straight wire or bus segment, as a hop-over sees it.
+        struct Crossable {
+            Point2d start;
+            Point2d end;
+        };
+
+        /// The straight segments of every wire and bus in `items`.
+        template <class Items>
+        std::vector<Crossable> crossables(const Items& items) {
+            std::vector<Crossable> out;
+            for (const auto& item : items) {
+                if (const auto* wire = kicad::getIf<schematic::WireItem>(&item)) {
+                    const Point2d* previous = nullptr;
+                    for (const auto& element : wire->points) {
+                        const auto* point = std::get_if<Point2d>(&element);
+                        if (point && previous) {
+                            out.push_back({*previous, *point});
+                        }
+                        if (point || std::holds_alternative<PathArc>(element)) {
+                            previous = point;
+                        }
+                    }
+                }
+            }
+            return out;
+        }
+
+        /// The hop-over radius the project's `drawing.hop_over_size_choice`
+        /// gives, in millimetres: its multiplier of `default_line_thickness`
+        /// (6 mil when absent).  An absent or unknown choice is 0, none.
+        double hopOverRadius(const Project* project) {
+            if (!project || !project->schematicSettings() || !project->schematicSettings()->drawing) {
+                return 0.0;
+            }
+            const auto& drawing = *project->schematicSettings()->drawing;
+            static constexpr double multipliers[] = {0.0, 1.7, 4.0, 6.0, 9.0, 12.0};
+            const std::int64_t choice = drawing.hopOverSizeChoice.value_or(0);
+            if (choice < 0 || choice > 5) {
+                return 0.0;
+            }
+            return multipliers[choice] * drawing.defaultLineThickness.value_or(6.0) * 0.0254;
+        }
+
+        /// Whether segment `a` hops over segment `b` where they cross: the
+        /// shallower one does, and of equal and opposite slopes the negative.
+        bool hops(const Crossable& a, const Crossable& b) {
+            const Vector2d da = a.end - a.start;
+            const Vector2d db = b.end - b.start;
+            // |dya/dxa| against |dyb/dxb| without dividing, so vertical is steepest.
+            const double steepA = std::abs(da.y()) * std::abs(db.x());
+            const double steepB = std::abs(db.y()) * std::abs(da.x());
+            if (steepA != steepB) {
+                return steepA < steepB;
+            }
+            return da.x() * da.y() < 0.0 && db.x() * db.y() > 0.0;
+        }
+
+        /// Where `a` and `b` cross strictly inside both, if they do.
+        std::optional<Point2d> crossing(const Crossable& a, const Crossable& b) {
+            const Vector2d da = a.end - a.start;
+            const Vector2d db = b.end - b.start;
+            const double denominator = da.x() * db.y() - da.y() * db.x();
+            if (denominator == 0.0) {
+                return std::nullopt;  // parallel or collinear: no hop
+            }
+            const Vector2d ab = b.start - a.start;
+            const double s = (ab.x() * db.y() - ab.y() * db.x()) / denominator;
+            const double t = (ab.x() * da.y() - ab.y() * da.x()) / denominator;
+            constexpr double inside = 1e-9;
+            if (s <= inside || s >= 1.0 - inside || t <= inside || t >= 1.0 - inside) {
+                return std::nullopt;
+            }
+            return a.start + da * s;
+        }
+
+        /// The edges of `hopping` with a semicircular bridge of `radius` over
+        /// each of `others` it hops, in order from its start; the straight
+        /// pieces alone and the bridges alone.
+        struct HoppedSegment {
+            std::vector<geo::Line2d> straights;
+            std::vector<geo::Arc2d> bridges;
+        };
+
+        HoppedSegment hopped(const Crossable& hopping, const std::vector<Crossable>& others, double radius) {
+            const Vector2d along = hopping.end - hopping.start;
+            const double length = along.magnitude();
+            HoppedSegment out;
+            if (!(radius > 0.0) || !(length > 0.0)) {
+                out.straights.emplace_back(hopping.start, hopping.end);
+                return out;
+            }
+            const Vector2d u = along / length;
+            std::vector<Point2d> crossings;
+            for (const auto& other : others) {
+                if (const auto c = crossing(hopping, other); c && hops(hopping, other)) {
+                    // Adjacent duplicates are dropped as they are found.
+                    if (crossings.empty() || crossings.back() != *c) {
+                        crossings.push_back(*c);
+                    }
+                }
+            }
+            std::ranges::stable_sort(crossings, {}, [&](const Point2d& c) { return (c - hopping.start).dot(u); });
+            // The bridge bulges to C + R(sin t, -cos t), t the direction
+            // reduced to [0, pi): centred on C from -u around to +u.
+            const double direction = std::atan2(u.y(), u.x());
+            double t = std::fmod(direction, std::numbers::pi);
+            if (t < 0.0) {
+                t += std::numbers::pi;
+            }
+            const bool forward = std::abs(std::remainder(direction - t, 2.0 * std::numbers::pi)) < std::numbers::pi / 2.0;
+            Point2d from = hopping.start;
+            for (const auto& c : crossings) {
+                out.straights.emplace_back(from, c - u * radius);
+                out.bridges.push_back(geo::Arc2d{c, radius, Angled::radians(direction + std::numbers::pi),
+                                                 Angled::radians(forward ? std::numbers::pi : -std::numbers::pi)});
+                from = c + u * radius;
+            }
+            out.straights.emplace_back(from, hopping.end);
+            return out;
         }
 
         /// `shape` as a BRep: one loop, open for an arc, a Bézier or an open
@@ -148,42 +330,45 @@ namespace kicad::detail {
             return shape;
         }
 
-        /// Lines `hatchPitch` apart across `box` and past it, at `angle`
-        /// degrees to x, for clipping to a region inside it.
-        std::vector<std::pair<Vector2d, Vector2d>> hatchLines(const geo::Box2d& box, double angle) {
+        /// Lines `pitch` apart across `box` and past it, at `angle` degrees
+        /// to x, for clipping to a region inside it.
+        std::vector<std::pair<Vector2d, Vector2d>> hatchLines(const geo::Box2d& box, double angle, double pitch) {
             const Vector2d along = Vector2d(std::cos(angle * std::numbers::pi / 180.0), std::sin(angle * std::numbers::pi / 180.0));
             const Vector2d across(-along.y(), along.x());
             const Vector2d centre = (box.min() + box.max()) / 2.0;
-            const double reach = (box.max() - box.min()).magnitude() / 2.0 + hatchPitch;
+            const double reach = (box.max() - box.min()).magnitude() / 2.0 + pitch;
             std::vector<std::pair<Vector2d, Vector2d>> lines;
-            for (double offset = -std::floor(reach / hatchPitch) * hatchPitch; offset <= reach; offset += hatchPitch) {
+            for (double offset = -std::floor(reach / pitch) * pitch; offset <= reach; offset += pitch) {
                 const Vector2d middle = centre + across * offset;
                 lines.emplace_back(middle - along * reach, middle + along * reach);
             }
             return lines;
         }
 
-        /// The stroke pattern of `type` for a stroke `width` wide: our own
-        /// dash, dot and gap lengths, with round ends so dots show.
-        StrokeStyle strokeStyle(std::optional<StrokeType> type, double width) {
+        /// The stroke pattern of `type` for a stroke `width` wide, with the
+        /// project's dash and gap ratios: dashes of width * max(dash - 1, 1),
+        /// dots of a fifth of the width and gaps of width * max(gap + 1, 1),
+        /// all centreline lengths, with round ends.
+        StrokeStyle strokeStyle(std::optional<StrokeType> type, double width, const DrawingSettings& settings) {
             StrokeStyle style;
             style.cap = StrokeStyle::Cap::round;
             style.join = StrokeStyle::Join::round;
-            const double w = std::max(width, 0.05);
-            const double dash = 5.0 * w;
-            const double gap = 3.0 * w;
+            const double w = std::max(width, internalUnit);
+            const double dash = w * std::max(settings.dashRatio - 1.0, 1.0);
+            const double dot = w * 0.2;
+            const double gap = w * std::max(settings.gapRatio + 1.0, 1.0);
             switch (type.value_or(StrokeType::Solid)) {
                 case StrokeType::Dash:
                     style.dashes = {dash, gap};
                     break;
                 case StrokeType::Dot:
-                    style.dashes = {0.0, gap};
+                    style.dashes = {dot, gap};
                     break;
                 case StrokeType::DashDot:
-                    style.dashes = {dash, gap, 0.0, gap};
+                    style.dashes = {dash, gap, dot, gap};
                     break;
                 case StrokeType::DashDotDot:
-                    style.dashes = {dash, gap, 0.0, gap, 0.0, gap};
+                    style.dashes = {dash, gap, dot, gap, dot, gap};
                     break;
                 case StrokeType::Solid:
                 case StrokeType::Default:
@@ -293,32 +478,24 @@ namespace kicad::detail {
             return *out;
         }
 
-        /// Whether `a` sorts before `b`, runs of digits compared as numbers.
-        bool naturalLess(std::string_view a, std::string_view b) {
-            std::size_t i = 0;
-            std::size_t j = 0;
-            const auto digit = [](char c) { return c >= '0' && c <= '9'; };
-            while (i < a.size() && j < b.size()) {
-                if (digit(a[i]) && digit(b[j])) {
-                    std::size_t ei = i;
-                    std::size_t ej = j;
-                    while (ei < a.size() && digit(a[ei])) ++ei;
-                    while (ej < b.size() && digit(b[ej])) ++ej;
-                    std::string_view x = a.substr(i, ei - i);
-                    std::string_view y = b.substr(j, ej - j);
-                    x.remove_prefix(std::min(x.find_first_not_of('0'), x.size()));
-                    y.remove_prefix(std::min(y.find_first_not_of('0'), y.size()));
-                    if (x.size() != y.size()) return x.size() < y.size();
-                    if (x != y) return x < y;
-                    i = ei;
-                    j = ej;
-                } else {
-                    if (a[i] != b[j]) return a[i] < b[j];
-                    ++i;
-                    ++j;
+        /// For each shown text of a global label, the pages showing one, in
+        /// order and each once.
+        std::map<std::string, std::vector<std::size_t>> globalLabelPages(const std::vector<SchematicPage>& pages, const Environment& environment) {
+            std::map<std::string, std::vector<std::size_t>> out;
+            for (std::size_t index = 0; index < pages.size(); ++index) {
+                const Environment scope = inSheetScope(environment, pages, index);
+                for (const auto& item : pages[index].document->items()) {
+                    const auto* text = kicad::getIf<schematic::TextItem>(&item);
+                    if (text == nullptr || text->kind != schematic::TextKind::GlobalLabel) {
+                        continue;
+                    }
+                    auto& list = out[inFieldScope(scope, text->properties).shownText(decodedBraceEscapes(text->text.text))];
+                    if (list.empty() || list.back() != index) {
+                        list.push_back(index);
+                    }
                 }
             }
-            return a.size() - i < b.size() - j || (a.size() - i == b.size() - j && a < b);
+            return out;
         }
 
         class Painter {
@@ -328,6 +505,8 @@ namespace kicad::detail {
             , _environment(environment)
             , _images(images)
             {
+                _settings = drawingSettings(environment.project);
+                _dimInto = styles.background.color;
                 // The stylesheet's face, where it can be found; else the
                 // library's default font.
                 if (!styles.drawing.font.empty()) {
@@ -372,7 +551,9 @@ namespace kicad::detail {
             // --- primitives -------------------------------------------------------
 
             void colour(Color4f c) {
-                c.a() *= _opacity;
+                if (_dimmed) {
+                    c = dimmed(c, _dimInto);
+                }
                 if (!_current || *_current != c) {
                     _current = c;
                     _out.emplace_back(DrawnPage::SetColour{c});
@@ -395,13 +576,17 @@ namespace kicad::detail {
                 _out.emplace_back(DrawnPage::Stroke{shape, width, style});
             }
 
-            void stroke(const BRep2d& shape, double width, const Color4f& c) { stroke(shape, width, c, strokeStyle(StrokeType::Solid, width)); }
+            void stroke(const BRep2d& shape, double width, const Color4f& c) { stroke(shape, width, c, strokeStyle(StrokeType::Solid, width, _settings)); }
 
-            /// `region` (in a frame `matrix` places) hatched as `type` says.
-            void hatch(const BRep2d& region, const Matrix3x3d& matrix, schematic::FillType type, const Color4f& c) {
+            /// `region` (in a frame `matrix` places) hatched as `type` says,
+            /// for a shape stroked `shapeWidth` wide: lines half that wide
+            /// (in internal units), forty of their widths apart.
+            void hatch(const BRep2d& region, const Matrix3x3d& matrix, schematic::FillType type, const Color4f& c, double shapeWidth) {
+                const double width = std::max(std::floor(shapeWidth / 2.0 / internalUnit) * internalUnit, internalUnit);
+                const double pitch = 40.0 * width;
                 std::vector<std::pair<Vector2d, Vector2d>> lines;
                 const auto add = [&](double angle) {
-                    for (const auto& [a, b] : hatchLines(region.boundingBox(), angle)) {
+                    for (const auto& [a, b] : hatchLines(region.boundingBox(), angle, pitch)) {
                         lines.emplace_back(geo::transformPoint(matrix, a), geo::transformPoint(matrix, b));
                     }
                 };
@@ -412,7 +597,7 @@ namespace kicad::detail {
                     add(-45.0);
                 }
                 colour(c);
-                _out.emplace_back(DrawnPage::Hatch{region.transformed(matrix), std::move(lines), hatchWidth});
+                _out.emplace_back(DrawnPage::Hatch{region.transformed(matrix), std::move(lines), width});
             }
 
             /// `placed`, its variables already expanded, filled in `c` and laid
@@ -421,7 +606,7 @@ namespace kicad::detail {
                 if (placed.text.text.empty()) {
                     return {};
                 }
-                const kicad::Text faced = inFace(placed.text);
+                const kicad::Text faced = withSchematicPitch(inFace(placed.text), !placed.text.font.face.value_or("").empty());
                 auto glyphs = textBRep(faced, _environment.fontPaths, _environment.useSystemFonts, false);
                 if (!glyphs) {
                     return std::unexpected(glyphs.error());
@@ -432,9 +617,37 @@ namespace kicad::detail {
                     return std::unexpected(lines.error());
                 }
                 for (auto& line : *lines) {
+                    if (!_searchable) {
+                        break;
+                    }
                     _out.emplace_back(DrawnPage::Text{std::move(line.text), placed.matrix * line.matrix, std::move(line.advances)});
                 }
                 return {};
+            }
+
+            /// `text` with its line spacing set so that, in a face standing in
+            /// for the default stroke font (not one of its own), its lines are
+            /// 1.68 x 0.9583 x its height x its line spacing apart, rounded to
+            /// internal units, as the format gives the default font's pitch.
+            kicad::Text withSchematicPitch(kicad::Text text, bool ownFace) {
+                if (ownFace || text.text.find('\n') == std::string::npos) {
+                    return text;
+                }
+                const double height = std::abs(text.font.height.value_or(text.font.width.value_or(1.27)));
+                const double spacing = text.font.lineSpacing.value_or(1.0);
+                const double wanted = roundedToUnits(1.68 * 0.9583 * height * spacing);
+                kicad::Text probe = text;
+                probe.text = "A\nA";
+                probe.font.lineSpacing = 1.0;
+                auto lines = textLines(probe, _environment.fontPaths, _environment.useSystemFonts);
+                if (!lines || lines->size() < 2) {
+                    return text;
+                }
+                const double natural = (geo::transformPoint((*lines)[1].matrix, Point2d()) - geo::transformPoint((*lines)[0].matrix, Point2d())).magnitude();
+                if (natural > 0.0) {
+                    text.font.lineSpacing = wanted / natural;
+                }
+                return text;
             }
 
             /// The width `text`'s glyphs span, as drawn (markup applied).
@@ -455,11 +668,20 @@ namespace kicad::detail {
 
             // --- shapes -----------------------------------------------------------
 
-            /// `item` placed by `matrix`: stroked at its own width, else
-            /// `defaultWidth` (none when negative), in its own colour, else
-            /// `kind`'s; filled as its fill says.  `scale` multiplies its
-            /// stored widths (for prototypes drawn in units other than mm).
-            void shape(const schematic::ShapeItem& item, const Matrix3x3d& matrix, const ItemStyle& kind, double defaultWidth, double scale = 1.0) {
+            /// Which of a shape's parts a pass draws: the background pass its
+            /// background, colour and hatch fills, the foreground pass its
+            /// outline fill and stroke.
+            enum class Pass { All, Background, Foreground };
+
+            /// `item` placed by `matrix`, the parts `pass` draws: stroked at
+            /// its own width, else `defaultWidth` (none when negative), in its
+            /// own colour, else `kind`'s; filled as its fill says.  `scale`
+            /// multiplies its stored widths (for prototypes drawn in units
+            /// other than mm).
+            void shape(const schematic::ShapeItem& item, const Matrix3x3d& matrix, const ItemStyle& kind, double defaultWidth, double scale = 1.0,
+                       Pass pass = Pass::All) {
+                const bool back = pass != Pass::Foreground;
+                const bool fore = pass != Pass::Background;
                 const BRep2d local = shapeBRep(item.shape);
                 double width = defaultWidth;
                 if (item.stroke && item.stroke->width) {
@@ -472,24 +694,32 @@ namespace kicad::detail {
                         case schematic::FillType::None:
                             break;
                         case schematic::FillType::Outline:
-                            fill(region.transformed(matrix), strokeColour);
+                            if (fore) {
+                                fill(region.transformed(matrix), strokeColour);
+                            }
                             break;
                         case schematic::FillType::Background:
-                            fill(region.transformed(matrix), _styles.bodyFill.color);
+                            if (back) {
+                                fill(region.transformed(matrix), _styles.bodyFill.color);
+                            }
                             break;
                         case schematic::FillType::Color:
-                            fill(region.transformed(matrix), _styles.colour(item.fill->color, kind));
+                            if (back) {
+                                fill(region.transformed(matrix), _styles.colour(item.fill->color, kind));
+                            }
                             break;
                         case schematic::FillType::Hatch:
                         case schematic::FillType::ReverseHatch:
                         case schematic::FillType::CrossHatch:
-                            hatch(region, matrix, *item.fill->type, strokeColour);
+                            if (back) {
+                                    hatch(region, matrix, *item.fill->type, strokeColour, width > 0.0 ? width : std::max(defaultWidth, kind.strokeWidth));
+                            }
                             break;
                     }
                 }
-                if (width > 0.0) {
+                if (fore && width > 0.0) {
                     const BRep2d placed = local.transformed(matrix);
-                    stroke(placed, width, strokeColour, strokeStyle(item.stroke ? item.stroke->type : std::nullopt, width));
+                    stroke(placed, width, strokeColour, strokeStyle(item.stroke ? item.stroke->type : std::nullopt, width, _settings));
                     if (local.loops.size() == 1 && !local.loops.front().edges.empty() && !local.loops.front().closed(1e-9)) {
                         const auto& edges = placed.loops.front().edges;
                         ending(item.startShape, BRep2d::startPoint(edges.front()), BRep2d::endPoint(edges.front()), width, strokeColour);
@@ -503,7 +733,7 @@ namespace kicad::detail {
                 if (!end || end->style == LineEndingStyle::None || (tip - from).magnitude() == 0.0) {
                     return;
                 }
-                const double length = end->length.value_or(decorationSize * 1.5);
+                const double length = end->length.value_or(lineEndingSize * 1.5);
                 const double across = end->width.value_or(length * 0.6);
                 const double w = end->stroke && end->stroke->width && *end->stroke->width > 0.0 ? *end->stroke->width : width;
                 const Color4f c = end->stroke ? _styles.colour(end->stroke->color, ItemStyle{lineColour}) : lineColour;
@@ -533,25 +763,116 @@ namespace kicad::detail {
 
             void wire(const schematic::WireItem& item) {
                 const ItemStyle& kind = item.bus ? _styles.bus : _styles.wire;
-                connection(BRep2d{{pathLoop(item.points)}}, item.stroke, kind);
+                const bool straight = std::ranges::all_of(item.points, [](const auto& e) { return std::holds_alternative<Point2d>(e); });
+                if (!(_hopOverRadius > 0.0) || !straight || item.points.size() < 2) {
+                    connection(BRep2d{{pathLoop(item.points)}}, item.stroke, kind, netOf(&item), item.bus);
+                    return;
+                }
+                const auto& own = item.stroke;
+                if (own && own->width && *own->width < 0.0) {
+                    return;
+                }
+                const ConnectionStroke resolved = connectionStroke(own, kind, netOf(&item), item.bus);
+                const double width = resolved.width;
+                const Color4f colour = resolved.colour;
+                const StrokeStyle style = resolved.style;
+                // Each segment of the wire on its own, its bridges solid and
+                // the dash pattern restarted on every straight piece.  A solid
+                // wire keeps its pieces in one run, joined.
+                BRep2d::Loop run;
+                for (std::size_t i = 0; i + 1 < item.points.size(); ++i) {
+                    const Crossable segment{std::get<Point2d>(item.points[i]), std::get<Point2d>(item.points[i + 1])};
+                    const HoppedSegment pieces = hopped(segment, _crossables, _hopOverRadius);
+                    if (style.dashes.empty()) {
+                        for (std::size_t k = 0; k < pieces.straights.size(); ++k) {
+                            run.edges.emplace_back(pieces.straights[k]);
+                            if (k < pieces.bridges.size()) {
+                                run.edges.emplace_back(pieces.bridges[k]);
+                            }
+                        }
+                        continue;
+                    }
+                    for (const auto& line : pieces.straights) {
+                        stroke(BRep2d{{BRep2d::Loop{{line}}}}, width, colour, style);
+                    }
+                    for (const auto& bridge : pieces.bridges) {
+                        stroke(BRep2d{{BRep2d::Loop{{bridge}}}}, width, colour);
+                    }
+                }
+                if (!run.edges.empty()) {
+                    stroke(BRep2d{{std::move(run)}}, width, colour, style);
+                }
             }
 
             void busEntry(const schematic::BusEntryItem& item) {
                 const Point2d at = item.position().position;
-                connection(segment(at, at + item.size.value_or(Point2d())), item.stroke, _styles.busEntry);
+                // A wire-layer item: its class through its wire side.
+                connection(segment(at, at + item.size.value_or(Point2d())), item.stroke, _styles.busEntry, netOf(&item), false);
             }
 
-            void connection(const BRep2d& shape, const std::optional<Stroke>& own, const ItemStyle& kind) {
-                const double width = own && own->width && *own->width > 0.0 ? *own->width : kind.strokeWidth;
+            void connection(const BRep2d& shape, const std::optional<Stroke>& own, const ItemStyle& kind, const schematic::ConnectedNet* net, bool bus) {
                 if (own && own->width && *own->width < 0.0) {
                     return;
                 }
-                stroke(shape, width, _styles.colour(own ? own->color : std::nullopt, kind), strokeStyle(own ? own->type : std::nullopt, width));
+                const ConnectionStroke resolved = connectionStroke(own, kind, net, bus);
+                stroke(shape, resolved.width, resolved.colour, resolved.style);
+            }
+
+            /// How a wire, bus or bus entry is stroked.
+            struct ConnectionStroke {
+                double width = 0.0;
+                Color4f colour;
+                StrokeStyle style;
+            };
+
+            /// Each of a connectable item's width, colour and style: its own
+            /// where it has one, else its net class's (`bus_width` for a bus,
+            /// `wire_width` otherwise; `schematic_color`; `line_style`), else
+            /// its kind's.
+            ConnectionStroke connectionStroke(const std::optional<Stroke>& own, const ItemStyle& kind, const schematic::ConnectedNet* net, bool bus) const {
+                const project::NetClass* settings = net ? &net->settings : nullptr;
+                ConnectionStroke out;
+                const std::optional<double> classWidth = settings ? (bus ? settings->busWidth : settings->wireWidth) : std::nullopt;
+                out.width = own && own->width && *own->width > 0.0 ? *own->width : classWidth && *classWidth > 0.0 ? *classWidth * mil : kind.strokeWidth;
+                out.colour = colourOf(own ? own->color : std::nullopt, net, kind);
+                std::optional<StrokeType> type = own ? own->type : std::nullopt;
+                if ((!type || *type == StrokeType::Default) && settings && settings->lineStyle && *settings->lineStyle >= 0 && *settings->lineStyle <= 4) {
+                    static constexpr StrokeType styles[] = {StrokeType::Solid, StrokeType::Dash, StrokeType::Dot, StrokeType::DashDot, StrokeType::DashDotDot};
+                    type = styles[*settings->lineStyle];
+                }
+                out.style = strokeStyle(type, out.width, _settings);
+                return out;
+            }
+
+            /// An item's colour: its own where it has one, else its net
+            /// class's `schematic_color`, else its kind's.  Like an item's own
+            /// colour, the class's is used only with `drawing.itemColours`.
+            Color4f colourOf(const std::optional<Color4f>& own, const schematic::ConnectedNet* net, const ItemStyle& kind) const {
+                if (own && _styles.drawing.itemColours && *own != Color4f(0, 0, 0, 0.0f)) {
+                    return *own;
+                }
+                if (net && net->settings.schematicColor && _styles.drawing.itemColours) {
+                    if (const auto parsed = parseColour(*net->settings.schematicColor); parsed && parsed->a() > 0.0f) {
+                        return *parsed;
+                    }
+                }
+                return kind.color;
             }
 
             void junction(const schematic::JunctionItem& item) {
-                const double diameter = item.diameter && *item.diameter > 0.0 ? *item.diameter : defaultJunctionDiameter;
-                fill(BRep2d(geo::Circle2d{item.position().position, diameter / 2.0}.brep()), _styles.colour(item.color, _styles.junction));
+                const schematic::ConnectedNet* net = netOf(&item);
+                double diameter = item.diameter && *item.diameter > 0.0 ? *item.diameter : _settings.junctionDiameter;
+                // At least 1.7 times its own class's wire width (a bus
+                // junction's too), truncated to internal units; a diameter of
+                // one unit (no junctions) is kept.
+                const std::int64_t units = std::llround(diameter / internalUnit);
+                if (units != 1 && net && net->settings.wireWidth) {
+                    const double least = std::floor(1.7 * *net->settings.wireWidth * mil / internalUnit) * internalUnit;
+                    diameter = std::max(diameter, least);
+                }
+                const double radius = std::max(std::floor(diameter / 2.0 / internalUnit), 1.0) * internalUnit;
+                const ItemStyle& kind = _busJunctions.contains(&item) ? _styles.busJunction : _styles.junction;
+                fill(BRep2d(geo::Circle2d{item.position().position, radius}.brep()), colourOf(item.color, net, kind));
             }
 
             void noConnect(const schematic::NoConnectItem& item) {
@@ -572,7 +893,16 @@ namespace kicad::detail {
             /// Free text: as stored, turned to stay legible.
             Result<void> freeText(const schematic::TextItem& item) {
                 const auto& kind = _styles.text;
-                return positionedText(item.text, item.position().matrix(), kind, _environment);
+                // Its angle normalised to horizontal or vertical, the nearer:
+                // [0, 45], (135, 225] and [315, 360) horizontal.
+                double degrees = std::fmod(item.position().angle.degrees(), 360.0);
+                if (degrees < 0.0) {
+                    degrees += 360.0;
+                }
+                const bool horizontal = degrees <= 45.0 || (degrees > 135.0 && degrees <= 225.0) || degrees >= 315.0;
+                geo::RigidTransform placed = item.position();
+                placed.angle = Angled::degrees(horizontal ? 0.0 : 90.0);
+                return positionedText(item.text, placed.matrix(), kind, _environment);
             }
 
             /// `text` in the frame `matrix` places (y down), its variables
@@ -596,7 +926,8 @@ namespace kicad::detail {
                 return positionedText(framed.text, outer * framed.placement.matrix(), kind, environment);
             }
 
-            Result<void> textBox(const schematic::TextBoxItem& item, const Matrix3x3d& outer, const ItemStyle& kind, double defaultWidth, const Environment& environment) {
+            Result<void> textBox(const schematic::TextBoxItem& item, const Matrix3x3d& outer, const ItemStyle& kind, double defaultWidth, const Environment& environment,
+                                 Pass pass = Pass::All) {
                 schematic::ShapeItem frame;
                 frame.shape = geo::Box2d{Point2d(), item.size};
                 frame.stroke = item.stroke;
@@ -605,13 +936,16 @@ namespace kicad::detail {
                     // A text box with no stroke has no border.
                     frame.stroke = Stroke{.width = -1.0};
                 }
-                shape(frame, outer * item.position().matrix(), kind, defaultWidth);
+                shape(frame, outer * item.position().matrix(), kind, defaultWidth, 1.0, pass);
+                if (pass == Pass::Background) {
+                    return {};
+                }
                 geo::RigidTransform local = item.position();
                 return boxText(item.text, geo::Box2d{Point2d(), item.size}, geo::RigidTransform{Point2d(), local.angle}, item.margins,
                                outer * geo::translationMatrix(local.position), kind, environment);
             }
 
-            Result<void> table(const schematic::TableItem& item) {
+            Result<void> table(const schematic::TableItem& item, Pass pass = Pass::All) {
                 const ItemStyle& kind = _styles.notes;
                 std::vector<geo::Box2d> boxes;
                 std::optional<geo::Box2d> whole;
@@ -650,7 +984,10 @@ namespace kicad::detail {
                         back.shape = boxes[i];
                         back.fill = cell.fill;
                         back.stroke = Stroke{.width = -1.0};
-                        shape(back, Matrix3x3d::identity(), kind, -1.0);
+                        shape(back, Matrix3x3d::identity(), kind, -1.0, 1.0, pass);
+                    }
+                    if (pass == Pass::Background) {
+                        continue;
                     }
                     if (auto drawn = boxText(cell.text, geo::Box2d{Point2d(), cell.size}, geo::RigidTransform{Point2d(), cell.position().angle}, cell.margins,
                                              geo::translationMatrix(cell.position().position), kind, _environment);
@@ -658,9 +995,12 @@ namespace kicad::detail {
                         return drawn;
                     }
                 }
+                if (pass == Pass::Background) {
+                    return {};
+                }
                 const auto lineOf = [&](const std::optional<Stroke>& own) {
                     const double width = own && own->width && *own->width > 0.0 ? *own->width : kind.strokeWidth;
-                    return std::tuple{width, _styles.colour(own ? own->color : std::nullopt, kind), strokeStyle(own ? own->type : std::nullopt, width)};
+                    return std::tuple{width, _styles.colour(own ? own->color : std::nullopt, kind), strokeStyle(own ? own->type : std::nullopt, width, _settings)};
                 };
                 const std::optional<Stroke> borderStroke = item.border ? item.border->stroke : std::nullopt;
                 const std::optional<Stroke> separatorStroke = item.separators ? item.separators->stroke : std::nullopt;
@@ -692,10 +1032,10 @@ namespace kicad::detail {
                 return {};
             }
 
-            void ruleArea(const schematic::RuleAreaItem& item) {
+            void ruleArea(const schematic::RuleAreaItem& item, Pass pass = Pass::All) {
                 schematic::ShapeItem boundary = item.boundary;
                 boundary.shape = closedShape(shapeBRep(boundary.shape));
-                shape(boundary, Matrix3x3d::identity(), _styles.ruleArea, _styles.ruleArea.strokeWidth);
+                shape(boundary, Matrix3x3d::identity(), _styles.ruleArea, _styles.ruleArea.strokeWidth, 1.0, pass);
             }
 
             // --- labels and sheets ------------------------------------------------
@@ -735,23 +1075,93 @@ namespace kicad::detail {
                 return {item};
             }
 
+            /// The side of a line along `direction` that text beside it sits
+            /// on: above a horizontal line, left of a vertical one.
+            static Vector2d upFrom(const Vector2d& direction) {
+                return std::abs(direction.x()) >= std::abs(direction.y()) ? Vector2d(0.0, -1.0) : Vector2d(-1.0, 0.0);
+            }
+
             /// Text reading away from `at` along `direction` (or, when
-            /// legibility turns it, ending there), starting `from` along it,
-            /// centred on the line through `at` when `centred`, else sitting
-            /// just beside it.
-            Result<void> labelText(const kicad::Text& stored, const Point2d& at, const Vector2d& direction, double from, bool centred, const ItemStyle& kind,
-                                   const Environment& environment) {
+            /// legibility turns it, ending there), starting `along` it and
+            /// `across` toward upFrom(); its middle on that line when
+            /// `centred`, else its baseline.
+            Result<void> labelText(const kicad::Text& stored, const Point2d& at, const Vector2d& direction, double along, double across, bool centred,
+                                   const ItemStyle& kind, const Environment& environment, const schematic::ConnectedNet* net = nullptr) {
                 if (stored.hidden.value_or(false)) {
                     return {};
                 }
                 kicad::Text shown = withFont(stored, kind.strokeWidth);
-                shown.text = unescapedName(environment.shownText(stored.text));
+                shown.text = environment.shownText(decodedBraceEscapes(stored.text));
                 shown.justification = Justification{HorizontalJustification::Left, centred ? VerticalJustification::Center : VerticalJustification::Bottom};
-                const Vector2d up = std::abs(direction.x()) >= std::abs(direction.y()) ? Vector2d(0.0, -1.0) : Vector2d(-1.0, 0.0);
-                const Point2d anchor = at + direction * from + (centred ? Vector2d() : up * textGap);
+                const Vector2d up = upFrom(direction);
+                const Point2d anchor = at + direction * along + up * across;
                 // The text's down axis is away from `up`, so that flipping it
                 // to read left to right keeps it on the same side of its line.
-                return text(legible(std::move(shown), anchor, direction, -up), _styles.colour(stored.font.color, kind));
+                // The text, unlike its flag, takes its net class's colour.
+                return text(legible(std::move(shown), anchor, direction, -up), colourOf(stored.font.color, net, kind));
+            }
+
+            /// A directive label's mark at `centre`, along `direction`: its
+            /// half-length along it.
+            double directiveMark(LabelShape mark, const Point2d& centre, const Vector2d& direction, const ItemStyle& kind, const Color4f& c) {
+                const double size = directiveSymbolSize;
+                const double half = mark == LabelShape::Dot ? 0.7 * size : mark == LabelShape::Rectangle ? 0.8 * size : size;
+                if (const auto found = _styles.sheetPins.find(mark); found != _styles.sheetPins.end()) {
+                    for (const auto& part : found->second) {
+                        shape(part, pointing(centre - direction * half, direction, 2.0 * half), kind, kind.strokeWidth, 2.0 * half);
+                    }
+                    return half;
+                }
+                const Vector2d side(-direction.y(), direction.x());
+                switch (mark) {
+                    case LabelShape::Dot:
+                        fill(BRep2d(geo::Circle2d{centre, half}.brep()), c);
+                        break;
+                    case LabelShape::Diamond:
+                        stroke(BRep2d{{polyline({centre + direction * half, centre + side * (2.0 * half), centre - direction * half, centre - side * (2.0 * half)}, true)}},
+                               kind.strokeWidth, c);
+                        break;
+                    case LabelShape::Rectangle:
+                        stroke(BRep2d{{polyline({centre + direction * half + side * (2.0 * half), centre - direction * half + side * (2.0 * half),
+                                                 centre - direction * half - side * (2.0 * half), centre + direction * half - side * (2.0 * half)},
+                                                true)}},
+                               kind.strokeWidth, c);
+                        break;
+                    default:
+                        stroke(BRep2d(geo::Circle2d{centre, half}.brep()), kind.strokeWidth, c);
+                        break;
+                }
+                return half;
+            }
+
+            /// The intersheet references of a global label showing `text`.
+            std::string intersheetReferences(const std::string& text) const {
+                const auto found = _globalPages.find(text);
+                std::string inside = "?";
+                if (found != _globalPages.end()) {
+                    std::vector<std::string> numbers;
+                    for (const std::size_t page : found->second) {
+                        if (page != _pageIndex || _settings.intersheetsOwnPage) {
+                            numbers.push_back((*_pages)[page].sheet.page.value_or(""));
+                        }
+                    }
+                    inside.clear();
+                    if (_settings.intersheetsShort && numbers.size() > 2) {
+                        inside = numbers.front() + ".." + numbers.back();
+                    } else {
+                        for (std::size_t i = 0; i < numbers.size(); ++i) {
+                            inside += (i ? "," : "") + numbers[i];
+                        }
+                    }
+                }
+                return _settings.intersheetsPrefix + inside + _settings.intersheetsSuffix;
+            }
+
+            /// A directive label's stem direction for its stored angle: 0 up,
+            /// 90 left, 180 down and 270 right.
+            static Vector2d directiveDirection(double degrees) {
+                const Vector2d d = pageDirection(degrees);
+                return Vector2d(d.y(), -d.x());
             }
 
             Result<void> label(const schematic::TextItem& item) {
@@ -761,60 +1171,84 @@ namespace kicad::detail {
                                                                                             : _styles.directiveLabel;
                 const Point2d at = item.position().position;
                 const Vector2d direction = pageDirection(item.position().angle.degrees());
-                const Color4f c = _styles.colour(std::nullopt, kind);
+                // Its own fields first, then a global label's references.
+                const bool typed = item.kind == schematic::TextKind::GlobalLabel || item.kind == schematic::TextKind::HierarchicalLabel;
+                Environment scope = inFieldScope(_environment, item.properties).withTextScope(netValues(netOf(&item), localName(&item), typed ? item.shape : std::nullopt));
+                std::vector<schematic::Property> properties = item.properties;
+                // The flag takes the text's own colour, else its kind's.
+                const Color4f c = _styles.colour(item.text.font.color, kind);
                 const std::size_t firstOperation = _out.size();
-                const double height = withFont(item.text, 0.0).font.height.value_or(defaultTextSize);
-                const double scale = height * frameScale;
+                const kicad::Text font = withFont(item.text, kind.strokeWidth);
+                const double height = *font.font.height;
+                const double offset = roundedToUnits(height * _settings.textOffsetRatio);
                 Result<void> drawn;
                 switch (item.kind) {
                     case schematic::TextKind::Label:
-                        drawn = labelText(item.text, at, direction, 0.0, false, kind, _environment);
+                        drawn = labelText(item.text, at, direction, 0.0, offset + textPen(font, 0.0), false, kind, scope, netOf(&item));
                         break;
                     case schematic::TextKind::HierarchicalLabel:
+                        // The flag one text height long, the text past it by
+                        // the offset and the text's width.
                         for (const auto& part : prototype(item.shape.value_or(LabelShape::Input))) {
-                            shape(part, pointing(at, direction, scale), kind, kind.strokeWidth, scale);
+                            shape(part, pointing(at, direction, height), kind, kind.strokeWidth, height);
                         }
-                        drawn = labelText(item.text, at, direction, scale + textGap, true, kind, _environment);
+                        drawn = labelText(item.text, at, direction, offset + *font.font.width, 0.0, true, kind, scope, netOf(&item));
                         break;
                     case schematic::TextKind::GlobalLabel: {
-                        kicad::Text shown = withFont(item.text, kind.strokeWidth);
-                        shown.text = unescapedName(_environment.shownText(item.text.text));
-                        auto width = drawnWidth(shown);
-                        if (!width) {
-                            return std::unexpected(width.error());
+                        kicad::Text shown = font;
+                        shown.text = scope.shownText(decodedBraceEscapes(item.text.text));
+                        auto textWidth = drawnWidth(shown);
+                        if (!textWidth) {
+                            return std::unexpected(textWidth.error());
                         }
-                        // One outline round the text, in units of `scale`:
-                        // a point at the anchor for a signal coming in, at the
-                        // far end for one going out, at both for one going
-                        // both ways, and square ends otherwise.
                         const LabelShape kindOfShape = item.shape.value_or(LabelShape::Input);
                         const bool bothWays = kindOfShape == LabelShape::Bidirectional || kindOfShape == LabelShape::TriState;
-                        const double nearTip = kindOfShape == LabelShape::Input || bothWays ? 0.5 : 0.0;
-                        const double farTip = kindOfShape == LabelShape::Output || bothWays ? 0.5 : 0.0;
-                        const double end = nearTip + (*width + 2.0 * textGap) / scale;
-                        std::vector<Point2d> outline;
-                        if (nearTip > 0.0) {
-                            outline.emplace_back(0.0, 0.0);
+                        const bool inward = kindOfShape == LabelShape::Input || bothWays;
+                        const bool outward = kindOfShape == LabelShape::Output || bothWays;
+                        const double margin = roundedToUnits(height * _settings.labelSizeRatio);
+                        const double h = height / 2.0 + margin;
+                        const double pen = textPen(font, 0.0);
+                        const double x = *textWidth + 2.0 * margin + pen + 3.0 * internalUnit;
+                        const double y = h + pen + 3.0 * internalUnit;
+                        // The frame extending to -x from the anchor.
+                        std::vector<Point2d> outline{Point2d(0.0, 0.0), Point2d(0.0, -y), Point2d(-x, -y), Point2d(-x, 0.0), Point2d(-x, y), Point2d(0.0, y)};
+                        if (inward) {
+                            outline[0] = Point2d(h, 0.0);
+                            for (auto& p : outline) {
+                                p = Point2d(p.x() - h, p.y());
+                            }
                         }
-                        outline.emplace_back(nearTip, -0.5);
-                        outline.emplace_back(end, -0.5);
-                        if (farTip > 0.0) {
-                            outline.emplace_back(end + farTip, 0.0);
+                        if (outward) {
+                            outline[3] = Point2d(outline[3].x() - h, 0.0);
                         }
-                        outline.emplace_back(end, 0.5);
-                        outline.emplace_back(nearTip, 0.5);
-                        stroke(BRep2d{{polyline(outline, true)}}.transformed(pointing(at, direction, scale)), kind.strokeWidth, c);
-                        drawn = labelText(item.text, at, direction, nearTip * scale + textGap, true, kind, _environment);
+                        stroke(BRep2d{{polyline(outline, true)}}.transformed(pointing(at, -direction, 1.0)), kind.strokeWidth, c);
+                        const double along = margin + (inward ? 0.75 * height : 0.0);
+                        const double across = -0.0715 * height;
+                        // Its intersheet references: the field shown as the
+                        // project says, moved by the label's text offset.
+                        scope = scope.withTextScope(StringMap{{"INTERSHEET_REFS", intersheetReferences(shown.text)}});
+                        const Vector2d textOffset = direction * along + upFrom(direction) * across;
+                        for (auto& property : properties) {
+                            if (property.name == "Intersheetrefs") {
+                                if (_settings.intersheetsShow) {
+                                    property.hide = !*_settings.intersheetsShow;
+                                    property.text.hidden = std::nullopt;
+                                }
+                                property.position.position = property.position.position + textOffset;
+                            }
+                        }
+                        drawn = labelText(item.text, at, direction, along, across, true, kind, scope, netOf(&item));
                         break;
                     }
                     case schematic::TextKind::DirectiveLabel: {
+                        // No text of its own: its fields show what it says.
                         const double length = item.length.value_or(defaultDirectiveLength);
-                        stroke(segment(at, at + direction * length), kind.strokeWidth, c);
-                        const double mark = height * 0.6;
-                        for (const auto& part : prototype(item.shape.value_or(LabelShape::Round))) {
-                            shape(part, pointing(at + direction * length, direction, mark), kind, kind.strokeWidth, mark);
-                        }
-                        drawn = labelText(item.text, at, direction, length + mark + textGap, true, kind, _environment);
+                        const LabelShape mark = item.shape.value_or(LabelShape::Round);
+                        const double half = mark == LabelShape::Dot ? 0.7 * directiveSymbolSize : mark == LabelShape::Rectangle ? 0.8 * directiveSymbolSize : directiveSymbolSize;
+                        const Vector2d stem = directiveDirection(item.position().angle.degrees());
+                        stroke(segment(at, at + stem * std::max(length - half, 0.0)), kind.strokeWidth, c);
+                        directiveMark(mark, at + stem * length, stem, kind, c);
+                        drawn = {};
                         break;
                     }
                     case schematic::TextKind::Text:
@@ -824,9 +1258,9 @@ namespace kicad::detail {
                     return drawn;
                 }
                 if (_marks && item.kind != schematic::TextKind::DirectiveLabel) {
-                    _marks->labels.push_back({item.kind, unescapedName(_environment.shownText(item.text.text)), extentSince(firstOperation).value_or(geo::Box2d{at, at})});
+                    _marks->labels.push_back({item.kind, scope.shownText(decodedBraceEscapes(item.text.text)), extentSince(firstOperation).value_or(geo::Box2d{at, at})});
                 }
-                return fields(item.properties, Matrix3x3d::identity(), kind, kind, _environment, {});
+                return fields(properties, Matrix3x3d::identity(), kind, kind, scope, {});
             }
 
             /// The visible fields of an item, each at its stored place, turned
@@ -853,159 +1287,286 @@ namespace kicad::detail {
                 return {};
             }
 
-            Result<void> sheet(const schematic::SheetItem& item, std::string_view parentPath) {
-                const bool dnp = effectiveDnp(item.doNotPopulate, item.instances, parentPath, _variant);
-                const float opacity = _opacity;
-                if (dnp) {
-                    _opacity *= dnpOpacity;
+            /// A sheet's fill, for the background pass: its own, else the
+            /// stylesheet's when it has none.
+            void sheetBackground(const schematic::SheetItem& item) {
+                const Point2d at = item.position().position;
+                const geo::Box2d box{at, at + item.size};
+                schematic::ShapeItem frame;
+                frame.shape = box;
+                frame.stroke = Stroke{.width = -1.0};
+                frame.fill = item.fill;
+                if (!item.fill.type || *item.fill.type == schematic::FillType::None) {
+                    if (!item.fill.color || *item.fill.color == Color4f(0, 0, 0, 0.0f)) {
+                        fill(BRep2d(box.brep()), _styles.sheetFill.color);
+                        frame.fill.reset();
+                    } else {
+                        frame.fill->type = schematic::FillType::Color;
+                    }
                 }
+                if (frame.fill) {
+                    shape(frame, Matrix3x3d::identity(), _styles.sheetBorder, -1.0);
+                }
+            }
+
+            /// The colour a sheet's fill shows: its own, else the stylesheet's.
+            Color4f sheetFillColour(const schematic::SheetItem& item) const {
+                if (item.fill.color && *item.fill.color != Color4f(0, 0, 0, 0.0f) && (!item.fill.type || *item.fill.type == schematic::FillType::None ||
+                                                                                    *item.fill.type == schematic::FillType::Color)) {
+                    return _styles.colour(item.fill.color, _styles.sheetFill);
+                }
+                return _styles.sheetFill.color;
+            }
+
+            /// A sheet's border, pins and fields, and its DNP cross.
+            Result<void> sheet(const schematic::SheetItem& item, std::string_view parentPath) {
+                // A DNP sheet's border, pins and fields are dimmed into its fill.
+                const bool dnp = effectiveDnp(item.doNotPopulate, item.instances, parentPath, _variant);
+                _dimmed = dnp;
+                _dimInto = sheetFillColour(item);
+                const std::size_t first = _out.size();
                 const Point2d at = item.position().position;
                 const geo::Box2d box{at, at + item.size};
                 schematic::ShapeItem frame;
                 frame.shape = box;
                 frame.stroke = item.stroke;
-                frame.fill = item.fill;
-                if (!item.fill.type || *item.fill.type == schematic::FillType::None) {
-                    // A sheet with no fill colour of its own takes the stylesheet's.
-                    if (!item.fill.color || *item.fill.color == Color4f(0, 0, 0, 0.0f)) {
-                        fill(BRep2d(box.brep()), _styles.sheetFill.color);
-                    } else {
-                        frame.fill->type = schematic::FillType::Color;
-                    }
-                }
                 shape(frame, Matrix3x3d::identity(), _styles.sheetBorder, _styles.sheetBorder.strokeWidth);
 
-                for (const auto& pin : item.pins) {
+                for (std::size_t pinIndex = 0; pinIndex < item.pins.size(); ++pinIndex) {
+                    const auto& pin = item.pins[pinIndex];
                     const Point2d anchor = pin.position().position;
-                    const Vector2d direction = pageDirection(pin.position().angle.degrees());
-                    const double height = withFont(pin.text, 0.0).font.height.value_or(defaultTextSize);
-                    const double scale = height * frameScale;
-                    // The shape lies inside the sheet against its edge, facing
-                    // out as the pin does, and the name inside it.
-                    const Point2d centre = (box.min() + box.max()) / 2.0;
-                    const Vector2d toward = (centre - anchor).dot(direction) > 0.0 ? direction : -direction;
+                    // The stored angle names the side the pin faces out of;
+                    // its flag and name extend inward from it, the input and
+                    // output flags exchanged.
+                    const Vector2d inward = -pageDirection(pin.position().angle.degrees());
+                    const kicad::Text font = withFont(pin.text, _styles.sheetPin.strokeWidth);
+                    const double height = *font.font.height;
+                    const double offset = roundedToUnits(height * _settings.textOffsetRatio);
+                    const LabelShape flag = pin.shape == LabelShape::Input ? LabelShape::Output : pin.shape == LabelShape::Output ? LabelShape::Input : pin.shape;
                     const std::size_t firstOperation = _out.size();
-                    for (const auto& part : prototype(pin.shape)) {
-                        shape(part, pointing(anchor + toward * scale, -toward, scale), _styles.sheetPin, _styles.sheetPin.strokeWidth, scale);
+                    for (const auto& part : prototype(flag)) {
+                        shape(part, pointing(anchor, inward, height), _styles.sheetPin, _styles.sheetPin.strokeWidth, height);
                     }
-                    if (auto drawn = labelText(pin.text, anchor, toward, scale + textGap, true, _styles.sheetPin, _environment); !drawn) {
+                    const schematic::ConnectedNet* pinNet = sheetPinNet(&item, pinIndex);
+                    const Environment pinScope = _environment.withTextScope(netValues(pinNet, localName(&item, pinIndex), pin.shape));
+                    if (auto drawn = labelText(pin.text, anchor, inward, offset + *font.font.width, 0.0, true, _styles.sheetPin, pinScope, pinNet);
+                        !drawn) {
                         return drawn;
                     }
                     if (_marks) {
-                        _marks->pins.push_back({&item, unescapedName(_environment.shownText(pin.text.text)), extentSince(firstOperation).value_or(geo::Box2d{anchor, anchor})});
+                        _marks->pins.push_back({&item, pinScope.shownText(decodedBraceEscapes(pin.text.text)), extentSince(firstOperation).value_or(geo::Box2d{anchor, anchor})});
                     }
                 }
                 if (auto drawn = fields(item.properties, Matrix3x3d::identity(), _styles.sheetName, _styles.sheetField, _environment, {}, &_styles.sheetFileName); !drawn) {
                     return drawn;
                 }
-                _opacity = opacity;
-                if (dnp) {
-                    dnpCross(box);
+                _dimmed = false;
+                _dimInto = _styles.background.color;
+                if (dnp && _settings.dnpMarkers) {
+                    cross(expandedCross(box, extentSince(first).value_or(box)));
                 }
                 return {};
             }
 
             // --- symbols ----------------------------------------------------------
 
-            Result<void> symbol(const Schematic& document, const schematic::SymbolInstanceItem& item, std::string_view sheetPath, std::vector<geo::Box2d>& dnpBoxes) {
+            /// A placed symbol resolved for drawing on the use `sheetPath` of its sheet.
+            struct PreparedSymbol {
+                ResolvedSymbol resolved;
+                Environment scope;
+                StringMap values;
+                bool dnp = false;
+            };
+
+            Result<PreparedSymbol> prepare(const Schematic& document, const schematic::SymbolInstanceItem& item, std::string_view sheetPath) {
                 auto resolved = resolveSymbol(document, item, sheetPath);
                 if (!resolved) {
                     return std::unexpected(resolved.error());
                 }
-                const Environment scope = inSymbolScope(_environment, document, item, sheetPath);
-                const StringMap values = symbolValues(document, item, sheetPath, _environment);
-                const bool dnp = effectiveDnp(item.doNotPopulate, item.instances, sheetPath, _variant);
-                const float opacity = _opacity;
-                if (dnp) {
-                    _opacity *= dnpOpacity;
+                // Its pin-qualified net functions, after its own values.
+                const TextResolver pinNets = [pages = _pages, page = _pageIndex, symbol = &item, environment = _environment](const std::string& name) {
+                    return symbolPinNet(*pages, page, *symbol, name, environment);
+                };
+                return PreparedSymbol{std::move(*resolved), inSymbolScope(_environment.withTextScope({}, pinNets), document, item, sheetPath, _sheetStatus),
+                                      symbolValues(document, item, sheetPath, _environment, _sheetStatus), effectiveDnp(item.doNotPopulate, item.instances, sheetPath, _variant)};
+            }
+
+            /// A symbol's background fills, of every unit and style selected,
+            /// for the background pass.
+            Result<void> symbolBackground(const Schematic& document, const schematic::SymbolInstanceItem& item, std::string_view sheetPath) {
+                auto prepared = prepare(document, item, sheetPath);
+                if (!prepared) {
+                    return std::unexpected(prepared.error());
                 }
-                const std::size_t firstOperation = _out.size();
-                const Matrix3x3d& m = resolved->matrix;
-                for (const auto* body : resolved->items) {
+                _dimmed = prepared->dnp;
+                for (const auto* body : prepared->resolved.items) {
                     if (const auto* shapeItem = kicad::getIf<schematic::ShapeItem>(body)) {
                         const double width = !shapeItem->stroke ? historicalLibraryWidth : _styles.bodyOutline.strokeWidth;
-                        shape(*shapeItem, m, _styles.bodyOutline, width);
-                    } else if (const auto* textItem = kicad::getIf<schematic::TextItem>(body)) {
-                        // Library text: y up, so its down axis is library -y.
-                        const Matrix3x3d frame = m * geo::translationMatrix(textItem->position().position) *
-                                                 geo::scaleMatrix(Vector2d(1.0, -1.0)) * placementRotationMatrix(textItem->position().angle);
-                        if (auto drawn = positionedText(textItem->text, frame, _styles.bodyOutline, scope); !drawn) {
-                            return drawn;
-                        }
+                        shape(*shapeItem, prepared->resolved.matrix, _styles.bodyOutline, width, 1.0, Pass::Background);
                     } else if (const auto* box = kicad::getIf<schematic::TextBoxItem>(body)) {
-                        if (auto drawn = textBox(*box, m * geo::scaleMatrix(Vector2d(1.0, -1.0)), _styles.bodyOutline, _styles.bodyOutline.strokeWidth, scope);
+                        if (auto drawn = textBox(*box, prepared->resolved.matrix * geo::scaleMatrix(Vector2d(1.0, -1.0)), _styles.bodyOutline,
+                                                 _styles.bodyOutline.strokeWidth, prepared->scope, Pass::Background);
                             !drawn) {
                             return drawn;
                         }
                     }
                 }
-                for (const auto& pin : resolved->pins) {
-                    if (auto drawn = this->pin(*resolved, pin, scope); !drawn) {
-                        return drawn;
+                _dimmed = false;
+                return {};
+            }
+
+            /// A symbol's body (but its background fills), pins and fields,
+            /// and its DNP cross; the extent of everything drawn for it.
+            Result<std::optional<geo::Box2d>> symbol(const Schematic& document, const schematic::SymbolInstanceItem& item, std::string_view sheetPath) {
+                auto prepared = prepare(document, item, sheetPath);
+                if (!prepared) {
+                    return std::unexpected(prepared.error());
+                }
+                const ResolvedSymbol& resolved = prepared->resolved;
+                const Environment& scope = prepared->scope;
+                _dimmed = prepared->dnp;
+                const std::size_t firstOperation = _out.size();
+                const Matrix3x3d& m = resolved.matrix;
+                for (const auto* body : resolved.items) {
+                    if (const auto* shapeItem = kicad::getIf<schematic::ShapeItem>(body)) {
+                        const double width = !shapeItem->stroke ? historicalLibraryWidth : _styles.bodyOutline.strokeWidth;
+                        shape(*shapeItem, m, _styles.bodyOutline, width, 1.0, Pass::Foreground);
+                    } else if (const auto* textItem = kicad::getIf<schematic::TextItem>(body)) {
+                        // Library text: y up, so its down axis is library -y.
+                        const Matrix3x3d frame = m * geo::translationMatrix(textItem->position().position) *
+                                                 geo::scaleMatrix(Vector2d(1.0, -1.0)) * placementRotationMatrix(textItem->position().angle);
+                        if (auto drawn = positionedText(textItem->text, frame, _styles.bodyOutline, scope); !drawn) {
+                            return std::unexpected(drawn.error());
+                        }
+                    } else if (const auto* box = kicad::getIf<schematic::TextBoxItem>(body)) {
+                        if (auto drawn = textBox(*box, m * geo::scaleMatrix(Vector2d(1.0, -1.0)), _styles.bodyOutline, _styles.bodyOutline.strokeWidth, scope,
+                                                 Pass::Foreground);
+                            !drawn) {
+                            return std::unexpected(drawn.error());
+                        }
                     }
                 }
-                // The body's extent, for the DNP mark, before the fields.
+                const std::optional<geo::Box2d> body = extentSince(firstOperation);
+                if (auto drawn = pins(resolved, scope); !drawn) {
+                    return std::unexpected(drawn.error());
+                }
                 const std::optional<geo::Box2d> extent = extentSince(firstOperation);
-                // Fields turn with the symbol's rotation and then its mirror
-                // in page axes, as its body does (resolveSymbol()), not its
-                // flip of y.
+                if (auto drawn = symbolFields(item, *prepared); !drawn) {
+                    return std::unexpected(drawn.error());
+                }
+                _dimmed = false;
+                if (prepared->dnp && _settings.dnpMarkers && body && extent) {
+                    _crosses[&item] = expandedCross(*body, *extent);
+                    cross(_crosses[&item]);
+                }
+                const std::optional<geo::Box2d> whole = extentSince(firstOperation);
+                if (_marks) {
+                    const auto found = prepared->values.find("Reference");
+                    const std::string reference = scope.shownText(found != prepared->values.end() ? found->second : std::string());
+                    const bool power = prepared->resolved.definition && prepared->resolved.definition->power();
+                    if (!reference.empty() && !power) {
+                        const auto value = prepared->values.find("Value");
+                        const Point2d at = item.position().position;
+                        _marks->symbols.push_back(
+                            {reference, value != prepared->values.end() ? scope.shownText(value->second) : std::string(), extent.value_or(geo::Box2d{at, at})});
+                    }
+                }
+                return whole;
+            }
+
+            /// A symbol's pins and fields drawn again, over symbols it overlaps.
+            Result<void> symbolOverlay(const Schematic& document, const schematic::SymbolInstanceItem& item, std::string_view sheetPath) {
+                auto prepared = prepare(document, item, sheetPath);
+                if (!prepared) {
+                    return std::unexpected(prepared.error());
+                }
+                _dimmed = prepared->dnp;
+                _searchable = false;
+                Result<void> drawn = pins(prepared->resolved, prepared->scope);
+                if (drawn) {
+                    drawn = symbolFields(item, *prepared);
+                }
+                _searchable = true;
+                _dimmed = false;
+                if (const auto found = _crosses.find(&item); drawn && found != _crosses.end()) {
+                    cross(found->second);
+                }
+                return drawn;
+            }
+
+            /// A symbol's fields, turned with its rotation and then its mirror
+            /// in page axes, as its body is (resolveSymbol()).
+            Result<void> symbolFields(const schematic::SymbolInstanceItem& item, const PreparedSymbol& prepared) {
                 const schematic::Mirror mirror = item.mirror.value_or(schematic::Mirror{});
                 const Matrix3x3d turn = geo::scaleMatrix(Vector2d(mirror.y ? -1.0 : 1.0, mirror.x ? -1.0 : 1.0)) * placementRotationMatrix(item.position().angle);
-                if (auto drawn = fields(item.properties, turn, _styles.reference, _styles.field, scope, values, &_styles.value); !drawn) {
-                    return drawn;
-                }
-                _opacity = opacity;
-                if (dnp && extent) {
-                    dnpBoxes.push_back(*extent);
-                }
-                if (_marks) {
-                    const auto found = values.find("Reference");
-                    const std::string reference = scope.shownText(found != values.end() ? found->second : std::string());
-                    if (!reference.empty() && !reference.starts_with('#')) {
-                        const auto value = values.find("Value");
-                        const Point2d at = item.position().position;
-                        _marks->symbols.push_back({reference, value != values.end() ? scope.shownText(value->second) : std::string(), extent.value_or(geo::Box2d{at, at})});
+                return fields(item.properties, turn, _styles.reference, _styles.field, prepared.scope, prepared.values, &_styles.value);
+            }
+
+            Result<void> pins(const ResolvedSymbol& symbol, const Environment& scope) {
+                for (const auto& pin : symbol.pins) {
+                    if (auto drawn = this->pin(symbol, pin, scope); !drawn) {
+                        return drawn;
                     }
                 }
                 return {};
             }
 
-            /// A pin: its line, its decoration at the body end, its name and number.
+            /// A pin: its line, its decoration at the body end, its name and
+            /// number, all laid out in page axes.
             Result<void> pin(const ResolvedSymbol& symbol, const ResolvedPin& pin, const Environment& scope) {
                 const auto& library = *pin.library;
                 if (library.hide.value_or(false) || !library.at) {
                     return {};
                 }
                 const Matrix3x3d& m = symbol.matrix;
-                const Point2d start = library.at->position;
                 const double angle = library.at->angle.degrees() * std::numbers::pi / 180.0;
-                const Vector2d along(std::cos(angle), std::sin(angle));  // library y up
-                const Vector2d side(-along.y(), along.x());
                 const double length = library.length.value_or(defaultPinLength);
-                const Point2d end = start + along * length;
+                const Point2d anchor = geo::transformPoint(m, library.at->position);
+                const Point2d body = geo::transformPoint(m, library.at->position + Vector2d(std::cos(angle), std::sin(angle)) * length);
+                if (!((anchor - body).magnitude() > 0.0)) {
+                    return {};
+                }
+                // e toward the anchor, t across the pin, and the primary side:
+                // above a horizontal pin, left of a vertical one.
+                const Vector2d e = (anchor - body) / (anchor - body).magnitude();
+                const Vector2d t(-e.y(), e.x());
+                const bool horizontal = std::abs(e.x()) >= std::abs(e.y());
+                const Vector2d primary = horizontal ? Vector2d(0.0, -1.0) : Vector2d(-1.0, 0.0);
                 const double width = _styles.pin.strokeWidth;
                 const Color4f c = _styles.pin.color;
-                const auto place = [&](const BRep2d& shape) { return shape.transformed(m); };
-                const double s = decorationSize;
+
+                const auto heightOf = [](const std::optional<schematic::PinText>& stored) {
+                    return stored && stored->text.font.height ? *stored->text.font.height : defaultTextSize;
+                };
+                const double numberSize = heightOf(library.number);
+                const double nameSize = library.name && library.name->text.font.height && *library.name->text.font.height > 0.0 ? *library.name->text.font.height
+                                                                                                                                  : numberSize;
+                const double r = _settings.pinSymbolSize > 0.0 ? _settings.pinSymbolSize : numberSize / 2.0;
+                const double clockR = _settings.pinSymbolSize > 0.0 ? _settings.pinSymbolSize : nameSize / 2.0;
                 using Style = schematic::PinGraphicStyle;
-                const bool bubble = pin.style == Style::Inverted || pin.style == Style::InvertedClock;
-                stroke(place(segment(start, bubble ? end - along * s : end)), width, c);
+                const Style style = pin.style;
+                const bool bubble = style == Style::Inverted || style == Style::InvertedClock;
+                const bool inwardClock = style == Style::Clock || style == Style::InvertedClock || style == Style::ClockLow;
+                const Point2d lineStart = bubble ? body + e * (2.0 * r) : style == Style::EdgeClockHigh ? body + e * (2.0 * clockR) : body;
+                stroke(segment(lineStart, anchor), width, c);
                 if (bubble) {
-                    stroke(place(BRep2d(geo::Circle2d{end - along * (s / 2.0), s / 2.0}.brep())), width, c);
+                    stroke(BRep2d(geo::Circle2d{body + e * r, r}.brep()), width, c);
                 }
-                if (pin.style == Style::Clock || pin.style == Style::InvertedClock || pin.style == Style::ClockLow || pin.style == Style::EdgeClockHigh) {
-                    stroke(place(BRep2d{{polyline({end + side * (s / 2.0), end + along * s, end - side * (s / 2.0)}, false)}}), width, c);
+                if (inwardClock) {
+                    stroke(BRep2d{{polyline({body + t * clockR, body - e * (2.0 * clockR), body - t * clockR}, false)}}, width, c);
                 }
-                if (pin.style == Style::InputLow || pin.style == Style::ClockLow || pin.style == Style::EdgeClockHigh) {
-                    stroke(place(BRep2d{{polyline({end, end + side * s, end - along * (1.5 * s)}, false)}}), width, c);
+                if (style == Style::EdgeClockHigh) {
+                    stroke(BRep2d{{polyline({body + t * clockR, body + e * (2.0 * clockR), body - t * clockR}, false)}}, width, c);
                 }
-                if (pin.style == Style::OutputLow) {
-                    stroke(place(segment(end + side * s, end - along * (1.5 * s))), width, c);
+                if (style == Style::InputLow || style == Style::ClockLow) {
+                    stroke(BRep2d{{polyline({body + e * (2.0 * r), body + e * (2.0 * r) + primary * (2.0 * r), body}, false)}}, width, c);
                 }
-                if (pin.style == Style::NonLogic) {
-                    const double h = s / 2.0;
-                    stroke(place(segment(end - along * h - side * h, end + along * h + side * h)), width, c);
-                    stroke(place(segment(end - along * h + side * h, end + along * h - side * h)), width, c);
+                if (style == Style::OutputLow) {
+                    stroke(segment(body + primary * (2.0 * r), body + e * (2.0 * r)), width, c);
+                }
+                if (style == Style::NonLogic) {
+                    stroke(segment(body + Vector2d(-r, -r), body + Vector2d(r, r)), width, c);
+                    stroke(segment(body + Vector2d(-r, r), body + Vector2d(r, -r)), width, c);
                 }
 
                 const bool showNames = !(symbol.pinNames && symbol.pinNames->hide.value_or(false));
@@ -1013,8 +1574,10 @@ namespace kicad::detail {
                 const std::string name = showNames ? scope.shownText(pin.name) : std::string();
                 const std::string number = showNumbers ? scope.shownText(pin.number) : std::string();
                 const double offset = symbol.pinNames ? symbol.pinNames->offset.value_or(defaultPinNameOffset) : defaultPinNameOffset;
-                // Library text along the pin, its down axis library -y turned with it.
-                const auto setText = [&](const std::optional<schematic::PinText>& stored, const std::string& shown, const Point2d& anchor,
+                // Text reads left to right, or bottom to top beside a vertical
+                // pin, its top toward the primary side.
+                const Vector2d reading = horizontal ? Vector2d(1.0, 0.0) : Vector2d(0.0, -1.0);
+                const auto setText = [&](const std::optional<schematic::PinText>& stored, const std::string& shown, const Point2d& at,
                                          HorizontalJustification h, VerticalJustification v, const ItemStyle& kind) -> Result<void> {
                     if (shown.empty()) {
                         return {};
@@ -1022,41 +1585,102 @@ namespace kicad::detail {
                     kicad::Text text = withFont(stored ? stored->text : kicad::Text{}, kind.strokeWidth);
                     text.text = shown;
                     text.justification = Justification{h, v};
-                    const PlacedText placed =
-                        legible(std::move(text), geo::transformPoint(m, anchor), geo::transformDirection(m, along), geo::transformDirection(m, -side));
-                    return this->text(placed, _styles.colour(stored ? stored->text.font.color : std::nullopt, kind));
+                    return this->text(legible(std::move(text), at, reading, -primary), _styles.colour(stored ? stored->text.font.color : std::nullopt, kind));
                 };
-                const Point2d middle = start + along * (length / 2.0);
-                const double gap = textGap + width / 2.0;
+                // Beside the line: the renderer's default pen, 4 mil and the
+                // offset ratio's share of 24 mil clear of its centreline,
+                // centred along it.
+                const auto clearance = [&](const std::optional<schematic::PinText>&, const ItemStyle&) {
+                    return _settings.defaultPen + 4.0 * mil + std::round(24.0 * _settings.textOffsetRatio) * mil;
+                };
+                const Point2d middle = body + (anchor - body) / 2.0;
+                const auto onPrimary = [&](const std::optional<schematic::PinText>& stored, const std::string& shown, const ItemStyle& kind) {
+                    return setText(stored, shown, middle + primary * clearance(stored, kind), HorizontalJustification::Center, VerticalJustification::Bottom, kind);
+                };
+                const auto onOther = [&](const std::optional<schematic::PinText>& stored, const std::string& shown, const ItemStyle& kind) {
+                    return setText(stored, shown, middle - primary * clearance(stored, kind), HorizontalJustification::Center, VerticalJustification::Top, kind);
+                };
                 if (offset > 0.0) {
-                    // Inside: the name past the body end, the number over the pin.
-                    if (auto drawn = setText(library.name, name, end + along * offset, HorizontalJustification::Left, VerticalJustification::Center, _styles.pinName);
-                        !drawn) {
+                    // Inside: the name from the body end inward by the offset,
+                    // the number on the primary side.
+                    const HorizontalJustification h = (-e).dot(reading) > 0.0 ? HorizontalJustification::Left : HorizontalJustification::Right;
+                    if (auto drawn = setText(library.name, name, body - e * offset, h, VerticalJustification::Center, _styles.pinName); !drawn) {
                         return drawn;
                     }
-                    return setText(library.number, number, middle + side * gap, HorizontalJustification::Center, VerticalJustification::Bottom, _styles.pinNumber);
+                    return onPrimary(library.number, number, _styles.pinNumber);
                 }
-                // Outside: the name over the pin and the number under it; a
-                // lone number takes the name's side.
-                if (auto drawn = setText(library.name, name, middle + side * gap, HorizontalJustification::Center, VerticalJustification::Bottom, _styles.pinName);
-                    !drawn) {
+                // Outside: the name on the primary side and the number on the
+                // other; one alone takes the primary side.
+                if (name.empty()) {
+                    return onPrimary(library.number, number, _styles.pinNumber);
+                }
+                if (auto drawn = onPrimary(library.name, name, _styles.pinName); !drawn) {
                     return drawn;
                 }
-                if (name.empty()) {
-                    return setText(library.number, number, middle + side * gap, HorizontalJustification::Center, VerticalJustification::Bottom, _styles.pinNumber);
-                }
-                return setText(library.number, number, middle - side * gap, HorizontalJustification::Center, VerticalJustification::Top, _styles.pinNumber);
+                return onOther(library.number, number, _styles.pinNumber);
             }
 
-            /// Our DNP mark: a cross corner to corner of `box`.
-            void dnpCross(const geo::Box2d& box) {
-                const double w = _styles.dnp.strokeWidth;
-                stroke(segment(box.min(), box.max()), w, _styles.dnp.color);
-                stroke(segment(Point2d(box.min().x(), box.max().y()), Point2d(box.max().x(), box.min().y())), w, _styles.dnp.color);
+            /// The box a DNP cross spans: `body` grown toward the rest of
+            /// `whole` by the larger of 0.6 of its reach past `body` along an
+            /// axis and 0.3 of the other's, each rounded to internal units.
+            static geo::Box2d expandedCross(const geo::Box2d& body, const geo::Box2d& whole) {
+                const double reachX = std::max({body.min().x() - whole.min().x(), whole.max().x() - body.max().x(), 0.0});
+                const double reachY = std::max({body.min().y() - whole.min().y(), whole.max().y() - body.max().y(), 0.0});
+                const double x = roundedToUnits(std::max(0.6 * reachX, 0.3 * reachY));
+                const double y = roundedToUnits(std::max(0.6 * reachY, 0.3 * x));
+                return geo::Box2d{body.min() - Vector2d(x, y), body.max() + Vector2d(x, y)};
+            }
+
+            /// The DNP mark: the diagonals of `box`, 18 mil wide.
+            void cross(const geo::Box2d& box) {
+                stroke(segment(box.min(), box.max()), dnpCrossWidth, _styles.dnp.color);
+                stroke(segment(Point2d(box.min().x(), box.max().y()), Point2d(box.max().x(), box.min().y())), dnpCrossWidth, _styles.dnp.color);
             }
 
             std::optional<std::string> _variant;
+            /// The status the sheets placing the page give its symbols.
+            SheetStatus _sheetStatus;
+            /// The pages, the one drawn, and the pages (in order, each once)
+            /// holding a global label of each shown text.
+            const std::vector<SchematicPage>* _pages = nullptr;
+            std::size_t _pageIndex = 0;
+            std::map<std::string, std::vector<std::size_t>> _globalPages;
+            /// The page's wire and bus segments, which wires hop, and the
+            /// radius they hop with (none when not positive).
+            std::vector<Crossable> _crossables;
+            double _hopOverRadius = 0.0;
             PageMarks* _marks = nullptr;
+            /// The net each connectable item of the page is on, by its address,
+            /// and each sheet pin's, by its sheet's address and index.
+            std::map<const void*, const schematic::ConnectedNet*> _nets;
+            std::map<std::pair<const void*, std::size_t>, const schematic::ConnectedNet*> _sheetPinNets;
+            /// Local names (SheetConnections), by item and by sheet pin.
+            std::map<const void*, std::string> _localNames;
+            std::map<std::pair<const void*, std::size_t>, std::string> _sheetPinLocalNames;
+
+            [[nodiscard]] std::string localName(const void* item) const {
+                const auto found = _localNames.find(item);
+                return found == _localNames.end() ? std::string() : found->second;
+            }
+
+            [[nodiscard]] std::string localName(const void* sheet, std::size_t pin) const {
+                const auto found = _sheetPinLocalNames.find({sheet, pin});
+                return found == _sheetPinLocalNames.end() ? std::string() : found->second;
+            }
+            /// The junctions touching a bus, by address.
+            std::set<const void*> _busJunctions;
+            /// Each DNP symbol's cross, to draw again over symbols it overlaps.
+            std::map<const void*, geo::Box2d> _crosses;
+
+            [[nodiscard]] const schematic::ConnectedNet* netOf(const void* item) const {
+                const auto found = _nets.find(item);
+                return found == _nets.end() ? nullptr : found->second;
+            }
+
+            [[nodiscard]] const schematic::ConnectedNet* sheetPinNet(const void* sheet, std::size_t pin) const {
+                const auto found = _sheetPinNets.find({sheet, pin});
+                return found == _sheetPinNets.end() ? nullptr : found->second;
+            }
 
         private:
             const SchematicStyles& _styles;
@@ -1064,7 +1688,13 @@ namespace kicad::detail {
             ImageSet& _images;
             std::vector<DrawnPage::Operation> _out;
             std::optional<Color4f> _current;
-            float _opacity = 1.0f;
+            /// Whether text drawn gets searchable lines (not when drawn again).
+            bool _searchable = true;
+            /// Whether colours are dimmed, as for a DNP item, and the colour
+            /// they are mixed with.
+            bool _dimmed = false;
+            Color4f _dimInto;
+            DrawingSettings _settings;
             /// The face text naming none is set in; empty for the default font.
             std::string _face;
 
@@ -1108,17 +1738,68 @@ namespace kicad::detail {
     }  // namespace
 
     Result<std::vector<DrawnPage::Operation>> drawSchematicItems(const std::vector<SchematicPage>& pages, std::size_t index, const Environment& environment,
-                                                                 ImageSet& images, PageMarks* marks) {
+                                                                 ImageSet& images, PageMarks* marks, const schematic::Connectivity* connectivity) {
         const SchematicPage& page = pages[index];
         const Schematic& document = *page.document;
         const SchematicStyles& styles = environment.stylesheet.schematic;
-        const Environment scope = inSheetScope(environment, pages, index);
+        Environment scope = inSheetScope(environment, pages, index);
+        scope.connectivity = connectivity;
         Painter painter(styles, scope, images);
         painter._variant = styles.drawing.variant ? styles.drawing.variant : environment.variant;
+        painter._sheetStatus = sheetStatus(pages, index, painter._variant);
+        painter._pages = &pages;
+        painter._pageIndex = index;
+        painter._globalPages = globalLabelPages(pages, environment);
         const std::size_t firstSymbol = marks ? marks->symbols.size() : 0;
         const std::size_t firstLabel = marks ? marks->labels.size() : 0;
         const std::size_t firstPin = marks ? marks->pins.size() : 0;
         painter._marks = marks;
+        if (const schematic::SheetConnections* connections = connectivity ? connectivity->sheet(page.sheet.path) : nullptr) {
+            const auto& items = document.items();
+            for (const auto& [item, net] : connections->items) {
+                if (item < items.size()) {
+                    std::visit(
+                        [&](const auto& held) {
+                            if constexpr (requires { held.get(); }) {
+                                painter._nets[held.get()] = &connectivity->nets[net];
+                            }
+                        },
+                        items[item]);
+                }
+            }
+            for (const std::size_t item : connections->busJunctions) {
+                if (const auto* junction = item < items.size() ? kicad::getIf<schematic::JunctionItem>(&items[item]) : nullptr) {
+                    painter._busJunctions.insert(junction);
+                }
+            }
+            for (const auto& [where, net] : connections->sheetPins) {
+                if (const auto* sheet = where.first < items.size() ? kicad::getIf<schematic::SheetItem>(&items[where.first]) : nullptr) {
+                    painter._sheetPinNets[{sheet, where.second}] = &connectivity->nets[net];
+                }
+            }
+            for (const auto& [item, local] : connections->itemLocalNames) {
+                if (item < items.size()) {
+                    std::visit(
+                        [&](const auto& held) {
+                            if constexpr (requires { held.get(); }) {
+                                painter._localNames[held.get()] = local;
+                            }
+                        },
+                        items[item]);
+                }
+            }
+            for (const auto& [where, local] : connections->sheetPinLocalNames) {
+                if (const auto* sheet = where.first < items.size() ? kicad::getIf<schematic::SheetItem>(&items[where.first]) : nullptr) {
+                    painter._sheetPinLocalNames[{sheet, where.second}] = local;
+                }
+            }
+        }
+        if (styles.drawing.hopOvers) {
+            painter._hopOverRadius = hopOverRadius(environment.project);
+            if (painter._hopOverRadius > 0.0) {
+                painter._crossables = crossables(document.items());
+            }
+        }
         const std::string_view sheetPath = page.sheet.path;
 
         const auto each = [&](auto&& draw) -> Result<void> {
@@ -1131,109 +1812,170 @@ namespace kicad::detail {
         };
         using namespace schematic;
 
-        // Graphics: images under everything, then wires and buses, bus
-        // entries, shapes, text, text boxes, tables and rule areas.
-        for (auto pass : {0, 1, 2, 3, 4, 5, 6, 7}) {
-            auto drawn = each([&](const schematic::Item& item) -> Result<void> {
-                switch (pass) {
-                    case 0:
-                        if (const auto* image = getIf<ImageItem>(&item)) {
-                            return painter.image(*image);
+        // Images under everything; then a background pass and a foreground
+        // pass, each in the order sheets, symbols, directive labels, rule
+        // areas, hierarchical, global and local labels, tables, wires, buses
+        // and graphic lines, bus entries, no-connect flags, text boxes, free
+        // text and other graphic shapes.  Symbols overlapping another have
+        // their pins and fields drawn again after the passes, and junctions
+        // come last.
+        const auto drawn = [&]() -> Result<void> {
+            if (auto r = each([&](const schematic::Item& item) -> Result<void> {
+                    if (const auto* image = getIf<ImageItem>(&item)) {
+                        return painter.image(*image);
+                    }
+                    return {};
+                });
+                !r) {
+                return r;
+            }
+            using Pass = Painter::Pass;
+            // A graphic line: a lone straight segment, drawn with the wires.
+            const auto isLine = [](const ShapeItem& shape) {
+                const auto* brep = std::get_if<BRep2d>(&shape.shape);
+                return brep != nullptr && brep->loops.size() == 1 && brep->loops.front().edges.size() == 1 &&
+                       std::holds_alternative<geo::Line2d>(brep->loops.front().edges.front());
+            };
+            const auto pass = [&](Pass which, std::vector<std::pair<const SymbolInstanceItem*, geo::Box2d>>* extents) -> Result<void> {
+                const bool fore = which == Pass::Foreground;
+                const auto step = [&](auto&& draw) { return each(draw); };
+                if (auto r = step([&](const schematic::Item& item) -> Result<void> {
+                        if (const auto* sheet = getIf<SheetItem>(&item)) {
+                            if (!fore) {
+                                painter.sheetBackground(*sheet);
+                                return {};
+                            }
+                            return painter.sheet(*sheet, sheetPath);
                         }
-                        break;
-                    case 1:
-                        if (const auto* wire = getIf<WireItem>(&item)) {
-                            painter.wire(*wire);
+                        return {};
+                    });
+                    !r) {
+                    return r;
+                }
+                if (auto r = step([&](const schematic::Item& item) -> Result<void> {
+                        if (const auto* symbol = getIf<SymbolInstanceItem>(&item)) {
+                            if (!fore) {
+                                return painter.symbolBackground(document, *symbol, sheetPath);
+                            }
+                            auto extent = painter.symbol(document, *symbol, sheetPath);
+                            if (!extent) {
+                                return std::unexpected(extent.error());
+                            }
+                            if (*extent) {
+                                extents->emplace_back(symbol, **extent);
+                            }
                         }
-                        break;
-                    case 2:
+                        return {};
+                    });
+                    !r) {
+                    return r;
+                }
+                for (const TextKind kind : {TextKind::DirectiveLabel, TextKind::Text, TextKind::HierarchicalLabel, TextKind::GlobalLabel, TextKind::Label}) {
+                    if (auto r = step([&](const schematic::Item& item) -> Result<void> {
+                            if (kind == TextKind::Text) {
+                                // Rule areas come between directive and hierarchical labels.
+                                if (const auto* area = getIf<RuleAreaItem>(&item)) {
+                                    painter.ruleArea(*area, which);
+                                }
+                                return {};
+                            }
+                            if (const auto* text = getIf<TextItem>(&item); fore && text != nullptr && text->kind == kind) {
+                                return painter.label(*text);
+                            }
+                            return {};
+                        });
+                        !r) {
+                        return r;
+                    }
+                }
+                if (auto r = step([&](const schematic::Item& item) -> Result<void> {
+                        if (const auto* table = getIf<TableItem>(&item)) {
+                            return painter.table(*table, which);
+                        }
+                        return {};
+                    });
+                    !r) {
+                    return r;
+                }
+                step([&](const schematic::Item& item) -> Result<void> {
+                    if (const auto* wire = getIf<WireItem>(&item); fore && wire != nullptr) {
+                        painter.wire(*wire);
+                    } else if (const auto* shape = getIf<ShapeItem>(&item); shape != nullptr && isLine(*shape)) {
+                        painter.shape(*shape, Matrix3x3d::identity(), styles.notes, styles.notes.strokeWidth, 1.0, which);
+                    }
+                    return {};
+                });
+                if (fore) {
+                    step([&](const schematic::Item& item) -> Result<void> {
                         if (const auto* entry = getIf<BusEntryItem>(&item)) {
                             painter.busEntry(*entry);
                         }
-                        break;
-                    case 3:
-                        if (const auto* shape = getIf<ShapeItem>(&item)) {
-                            painter.shape(*shape, Matrix3x3d::identity(), styles.notes, styles.notes.strokeWidth);
+                        return {};
+                    });
+                    step([&](const schematic::Item& item) -> Result<void> {
+                        if (const auto* flag = getIf<NoConnectItem>(&item)) {
+                            painter.noConnect(*flag);
                         }
-                        break;
-                    case 4:
-                        if (const auto* text = getIf<TextItem>(&item); text != nullptr && text->kind == TextKind::Text) {
+                        return {};
+                    });
+                }
+                if (auto r = step([&](const schematic::Item& item) -> Result<void> {
+                        if (const auto* box = getIf<TextBoxItem>(&item)) {
+                            return painter.textBox(*box, Matrix3x3d::identity(), styles.notes, styles.notes.strokeWidth, scope, which);
+                        }
+                        return {};
+                    });
+                    !r) {
+                    return r;
+                }
+                if (auto r = step([&](const schematic::Item& item) -> Result<void> {
+                        if (const auto* text = getIf<TextItem>(&item); fore && text != nullptr && text->kind == TextKind::Text) {
                             return painter.freeText(*text);
                         }
-                        break;
-                    case 5:
-                        if (const auto* box = getIf<TextBoxItem>(&item)) {
-                            return painter.textBox(*box, Matrix3x3d::identity(), styles.notes, styles.notes.strokeWidth, scope);
-                        }
-                        break;
-                    case 6:
-                        if (const auto* table = getIf<TableItem>(&item)) {
-                            return painter.table(*table);
-                        }
-                        break;
-                    case 7:
-                        if (const auto* area = getIf<RuleAreaItem>(&item)) {
-                            painter.ruleArea(*area);
-                        }
-                        break;
+                        return {};
+                    });
+                    !r) {
+                    return r;
                 }
+                step([&](const schematic::Item& item) -> Result<void> {
+                    if (const auto* shape = getIf<ShapeItem>(&item); shape != nullptr && !isLine(*shape)) {
+                        painter.shape(*shape, Matrix3x3d::identity(), styles.notes, styles.notes.strokeWidth, 1.0, which);
+                    }
+                    return {};
+                });
                 return {};
-            });
-            if (!drawn) {
-                return std::unexpected(drawn.error());
+            };
+            std::vector<std::pair<const SymbolInstanceItem*, geo::Box2d>> extents;
+            if (auto r = pass(Pass::Background, nullptr); !r) {
+                return r;
             }
-        }
-
-        // Labels, then sheets with their pins and fields.
-        if (auto drawn = each([&](const schematic::Item& item) -> Result<void> {
-                if (const auto* text = getIf<TextItem>(&item); text != nullptr && text->kind != TextKind::Text) {
-                    return painter.label(*text);
-                }
-                return {};
-            });
-            !drawn) {
-            return std::unexpected(drawn.error());
-        }
-        std::vector<geo::Box2d> dnpBoxes;
-        if (auto drawn = each([&](const schematic::Item& item) -> Result<void> {
-                if (const auto* sheet = getIf<SheetItem>(&item)) {
-                    return painter.sheet(*sheet, sheetPath);
-                }
-                return {};
-            });
-            !drawn) {
-            return std::unexpected(drawn.error());
-        }
-
-        // Symbols: bodies, pins, fields.
-        if (auto drawn = each([&](const schematic::Item& item) -> Result<void> {
-                if (const auto* symbol = getIf<SymbolInstanceItem>(&item)) {
-                    return painter.symbol(document, *symbol, sheetPath, dnpBoxes);
-                }
-                return {};
-            });
-            !drawn) {
-            return std::unexpected(drawn.error());
-        }
-
-        each([&](const schematic::Item& item) -> Result<void> {
-            if (const auto* junction = getIf<JunctionItem>(&item)) {
-                painter.junction(*junction);
+            if (auto r = pass(Pass::Foreground, &extents); !r) {
+                return r;
             }
+            // Pins and fields of overlapping symbols, over the others.
+            const auto overlaps = [](const geo::Box2d& a, const geo::Box2d& b) {
+                return a.min().x() < b.max().x() && b.min().x() < a.max().x() && a.min().y() < b.max().y() && b.min().y() < a.max().y();
+            };
+            for (std::size_t i = 0; i < extents.size(); ++i) {
+                for (std::size_t j = 0; j < extents.size(); ++j) {
+                    if (i != j && overlaps(extents[i].second, extents[j].second)) {
+                        if (auto r = painter.symbolOverlay(document, *extents[i].first, sheetPath); !r) {
+                            return r;
+                        }
+                        break;
+                    }
+                }
+            }
+            each([&](const schematic::Item& item) -> Result<void> {
+                if (const auto* junction = getIf<JunctionItem>(&item)) {
+                    painter.junction(*junction);
+                }
+                return {};
+            });
             return {};
-        });
-
-        // No-connects over everything they mark: wires, pins and symbols.
-        each([&](const schematic::Item& item) -> Result<void> {
-            if (const auto* flag = getIf<NoConnectItem>(&item)) {
-                painter.noConnect(*flag);
-            }
-            return {};
-        });
-
-        // Overlays.
-        for (const auto& box : dnpBoxes) {
-            painter.dnpCross(box);
+        }();
+        if (!drawn) {
+            return std::unexpected(drawn.error());
         }
 
         std::vector<DrawnPage::Operation> out = painter.take();
@@ -1260,80 +2002,23 @@ namespace kicad::detail {
 
     namespace {
 
-        /// `box` grown about its centre to at least a quarter of `page`'s
-        /// drawing width and height, so that a view of it shows its
-        /// surroundings.
-        geo::Box2d placeBox(const DrawnPage& page, const geo::Box2d& box) {
-            const Vector2d least(page.width / page.mapping.scale / 4.0, page.height / page.mapping.scale / 4.0);
-            const Vector2d size(std::max(box.size().x(), least.x()), std::max(box.size().y(), least.y()));
-            const Point2d centre = (box.min() + box.max()) / 2.0;
-            return geo::Box2d{centre - size / 2.0, centre + size / 2.0};
-        }
-
-        /// The label links drawSchematic() documents.
+        /// The links drawSchematic() documents: a hierarchical label to the
+        /// page placing its page, and a sheet pin to the page its sheet
+        /// places.
         void linkLabels(const std::vector<SchematicPage>& pages, const std::vector<PageMarks>& marks, Drawing& drawing) {
-            // Each label or pin a link leads to is a place, added once.
-            std::set<std::string> placed;
-            const auto target = [&](std::size_t page, std::string_view what, std::size_t index, const geo::Box2d& box) {
-                std::string name = pages[page].sheet.path + "#" + std::string(what) + std::to_string(index);
-                if (placed.insert(name).second) {
-                    drawing.pages[page].places.push_back({name, placeBox(drawing.pages[page], box)});
-                }
-                return name;
-            };
-            const auto link = [&](std::size_t page, const geo::Box2d& box, std::string to) {
-                drawing.pages[page].annotations.push_back(DrawnPage::PageLink{box, std::move(to)});
-            };
-            // Each label of a group leads to the next, the last to the first.
-            using Use = std::pair<std::size_t, std::size_t>;  // page, label
-            const auto cycle = [&](const std::map<std::string, std::vector<Use>>& groups) {
-                for (const auto& [text, uses] : groups) {
-                    if (uses.size() < 2) {
-                        continue;
-                    }
-                    for (std::size_t k = 0; k < uses.size(); ++k) {
-                        const auto [page, label] = uses[k];
-                        const auto [nextPage, nextLabel] = uses[(k + 1) % uses.size()];
-                        link(page, marks[page].labels[label].box, target(nextPage, "label", nextLabel, marks[nextPage].labels[nextLabel].box));
-                    }
-                }
-            };
-            std::map<std::string, std::vector<Use>> global;
             for (std::size_t page = 0; page < pages.size(); ++page) {
-                std::map<std::string, std::vector<Use>> local;
-                const auto& labels = marks[page].labels;
-                for (std::size_t i = 0; i < labels.size(); ++i) {
-                    if (labels[i].kind == schematic::TextKind::Label) {
-                        local[labels[i].text].emplace_back(page, i);
-                    } else if (labels[i].kind == schematic::TextKind::GlobalLabel) {
-                        global[labels[i].text].emplace_back(page, i);
-                    }
-                }
-                cycle(local);
-            }
-            cycle(global);
-
-            // Hierarchical labels and the pins of the sheet symbol placing their page.
-            for (std::size_t page = 0; page < pages.size(); ++page) {
-                if (!pages[page].placing || !pages[page].parent) {
-                    continue;
-                }
-                const std::size_t parent = *pages[page].parent;
-                const auto& labels = marks[page].labels;
-                const auto& pins = marks[parent].pins;
-                for (std::size_t j = 0; j < pins.size(); ++j) {
-                    if (pins[j].sheet != pages[page].placing) {
-                        continue;
-                    }
-                    bool first = true;
-                    for (std::size_t i = 0; i < labels.size(); ++i) {
-                        if (labels[i].kind != schematic::TextKind::HierarchicalLabel || labels[i].text != pins[j].name) {
-                            continue;
+                if (const auto parent = pages[page].parent) {
+                    for (const auto& label : marks[page].labels) {
+                        if (label.kind == schematic::TextKind::HierarchicalLabel) {
+                            drawing.pages[page].annotations.push_back(DrawnPage::PageLink{label.box, pages[*parent].sheet.path});
                         }
-                        link(page, labels[i].box, target(parent, "pin", j, pins[j].box));
-                        if (first) {
-                            link(parent, pins[j].box, target(page, "label", i, labels[i].box));
-                            first = false;
+                    }
+                }
+                for (const auto& pin : marks[page].pins) {
+                    for (std::size_t child = 0; child < pages.size(); ++child) {
+                        if (pages[child].parent == page && pages[child].placing == pin.sheet) {
+                            drawing.pages[page].annotations.push_back(DrawnPage::PageLink{pin.box, pages[child].sheet.path});
+                            break;
                         }
                     }
                 }
@@ -1342,7 +2027,7 @@ namespace kicad::detail {
 
     }  // namespace
 
-    Result<Drawing> drawSchematic(const Schematic& root, const Environment& environment) {
+    Result<Drawing> drawSchematic(const Schematic& root, const Environment& environment, const schematic::Connectivity* connectivity) {
         std::optional<Error> unread;
         const std::vector<SchematicPage> pages = schematicPages(root, environment, [&](const std::string&, const Error& error) {
             if (!unread) {
@@ -1352,6 +2037,15 @@ namespace kicad::detail {
         if (unread) {
             return std::unexpected(*unread);
         }
+        std::optional<schematic::Connectivity> derived;
+        if (!connectivity) {
+            auto made = schematicConnectivity(pages, environment);
+            if (!made) {
+                return std::unexpected(made.error());
+            }
+            derived = std::move(*made);
+            connectivity = &*derived;
+        }
 
         constexpr double pointsPerMillimetre = 72.0 / 25.4;
         Drawing drawing;
@@ -1360,6 +2054,31 @@ namespace kicad::detail {
         const Matrix3x3d& transform = environment.stylesheet.schematic.drawing.transform;
         std::vector<Drawing::OutlineEntry> entries(pages.size());
         std::vector<PageMarks> allMarks(pages.size());
+
+        // The worksheet: the project's schematic drawing sheet when it names
+        // one that can be found (none for `empty.kicad_wks`), else the
+        // stylesheet's.
+        std::optional<worksheet::Content> projectSheet;
+        const worksheet::Content* sheet = nullptr;
+        if (environment.stylesheet.schematic.drawing.worksheet) {
+            sheet = &environment.stylesheet.worksheet;
+            const project::SchematicSettings* settings = environment.project ? environment.project->schematicSettings() ? &*environment.project->schematicSettings() : nullptr : nullptr;
+            if (settings && settings->pageLayoutDescriptionFile && !settings->pageLayoutDescriptionFile->empty()) {
+                const std::string& file = *settings->pageLayoutDescriptionFile;
+                if (std::filesystem::path(file).filename() == "empty.kicad_wks") {
+                    sheet = nullptr;
+                } else if (auto loaded = environment.loadWorksheet(file)) {
+                    projectSheet = loaded->content();
+                    sheet = &*projectSheet;
+                } else if (loaded.error().code != ErrorCode::IoError) {
+                    return std::unexpected(loaded.error());
+                }
+            }
+        }
+        std::optional<WorksheetPainter> worksheetPainter;
+        if (sheet) {
+            worksheetPainter.emplace(*sheet, environment.stylesheet.schematic.worksheetLines, environment, images);
+        }
         for (std::size_t index = 0; index < pages.size(); ++index) {
             const SchematicPage& page = pages[index];
             auto paper = paperSize(page.document->pageSetup());
@@ -1367,17 +2086,32 @@ namespace kicad::detail {
                 return std::unexpected(paper.error());
             }
             PageMarks& pageMarks = allMarks[index];
-            auto operations = drawSchematicItems(pages, index, environment, images, &pageMarks);
+            auto operations = drawSchematicItems(pages, index, environment, images, &pageMarks, connectivity);
             if (!operations) {
                 return std::unexpected(operations.error());
             }
             DrawnPage drawn;
+            if (worksheetPainter) {
+                // Its variables are the page's: its number in the whole
+                // hierarchy, its sheet, file and title block.
+                const Generator& generator = Generator::currentLibKiCadRw;
+                const Environment pageScope = inSheetScope(environment, pages, index).withTextScope(
+                    StringMap{{"PAPER", paperName(page.document->pageSetup())},
+                              {"KICAD_VERSION", generator.name + (generator.version ? " " + *generator.version : "")}});
+                auto lines = worksheetPainter->draw(
+                    WorksheetPage{*paper, static_cast<std::int64_t>(index + 1), [&](std::string_view text) { return pageScope.shownText(std::string(text)); },
+                                  drawingSettings(environment.project).defaultPen});
+                if (!lines) {
+                    return std::unexpected(lines.error());
+                }
+                drawn.operations = std::move(*lines);
+            }
             drawn.width = paper->x() * pointsPerMillimetre;
             drawn.height = paper->y() * pointsPerMillimetre;
             drawn.mapping = PageMapping{pointsPerMillimetre, Vector2d(0.0), drawn.height};
             drawn.name = page.sheet.path;
             drawn.title = page.sheetPath;
-            drawn.operations = std::move(*operations);
+            std::move(operations->begin(), operations->end(), std::back_inserter(drawn.operations));
             drawing.pages.push_back(std::move(drawn));
 
             // The sheet symbol placing this page leads to it.
@@ -1386,30 +2120,47 @@ namespace kicad::detail {
             if (page.placing && page.parent) {
                 const Point2d at = page.placing->position().position;
                 drawing.pages[*page.parent].annotations.push_back(DrawnPage::PageLink{transformedBox(geo::Box2d{at, at + page.placing->size}, transform), page.sheet.path});
-                std::string_view path = page.sheetPath;
-                path.remove_suffix(path.ends_with('/') ? 1 : 0);
-                entry.title = std::string(path.substr(path.rfind('/') + 1));
-            } else {
-                const std::string file = environment.schematicPath ? toUtf8(environment.schematicPath->filename()) : std::string();
-                entry.title = file.empty() ? "/" : file;
             }
-            std::vector<SymbolMark> marks = pageMarks.symbols;
-            std::ranges::stable_sort(marks, [](const SymbolMark& a, const SymbolMark& b) { return naturalLess(a.reference, b.reference); });
-            for (const auto& mark : marks) {
-                const Vector2d grow = mark.box.size() / 2.0;
-                entry.children.push_back({mark.value.empty() ? mark.reference : mark.reference + " (" + mark.value + ")", index,
-                                          geo::Box2d{mark.box.min() - grow, mark.box.max() + grow}, {}});
+            // `SHEETNAME (Page PAGE)`, or `Page PAGE` without a name; the
+            // root's name is `Root` when it has none.
+            const std::string sheetName = page.sheet.name.value_or(page.parent ? "" : "Root");
+            const std::string pageTitle = "Page " + page.sheet.page.value_or("");
+            entry.title = sheetName.empty() ? pageTitle : sheetName + " (" + pageTitle + ")";
+            // Its hierarchical labels, then its symbols, each group sorted
+            // by title and leading to the page; each entry to its object.
+            const auto group = [&](std::string title, std::vector<Drawing::OutlineEntry> members) {
+                if (members.empty()) {
+                    return;
+                }
+                std::ranges::stable_sort(members, {}, &Drawing::OutlineEntry::title);
+                entry.children.push_back({std::move(title), index, std::nullopt, std::move(members)});
+            };
+            std::vector<Drawing::OutlineEntry> labels;
+            for (const auto& mark : pageMarks.labels) {
+                if (mark.kind == schematic::TextKind::HierarchicalLabel) {
+                    labels.push_back({mark.text, index, mark.box, {}});
+                }
             }
+            group("Hierarchical Labels", std::move(labels));
+            std::vector<Drawing::OutlineEntry> symbols;
+            for (const auto& mark : pageMarks.symbols) {
+                symbols.push_back({mark.reference, index, mark.box, {}});
+            }
+            group("Symbols", std::move(symbols));
         }
         linkLabels(pages, allMarks, drawing);
 
-        // Nest each page under its parent, ahead of the parent's symbols;
+        // Nest each page under its parent, after the parent's groups;
         // children come after their parents, so the deepest go first.
+        std::vector<std::size_t> groups(pages.size());
+        for (std::size_t index = 0; index < pages.size(); ++index) {
+            groups[index] = entries[index].children.size();
+        }
         for (std::size_t index = pages.size(); index-- > 1;) {
             if (const auto parent = pages[index].parent) {
                 auto& siblings = entries[*parent].children;
-                // Backwards, each inserted first, leaves them in order.
-                siblings.insert(siblings.begin(), std::move(entries[index]));
+                // Backwards, each inserted first after the groups, leaves them in order.
+                siblings.insert(siblings.begin() + static_cast<std::ptrdiff_t>(groups[*parent]), std::move(entries[index]));
             }
         }
         if (!pages.empty()) {

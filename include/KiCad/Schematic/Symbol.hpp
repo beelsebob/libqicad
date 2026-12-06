@@ -24,9 +24,9 @@ namespace kicad::schematic {
     using SymbolBodyItem = std::variant<ShapeItemPtr, TextItemPtr, TextBoxItemPtr, LibraryPin, Comment, Unrecognized>;
 
     /// A nested `(symbol BODY-NAME ...)` body.  The name encodes the unit and
-    /// body style as `LIBRARY-ID_UNIT_STYLE`, where LIBRARY-ID is the complete
-    /// cached ID (library prefix included, though KiCad 10 caches leave it
-    /// out, and both are read); see bodyUnitAndStyle().  Unit 0 is
+    /// body style as `ITEM-NAME_UNIT_STYLE`, where ITEM-NAME is the symbol's
+    /// ID without its library nickname (`R_1_1` in `Device:R`); a name with
+    /// the full ID is kept but names no unit; see bodyUnitAndStyle().  Unit 0 is
     /// common to all units; style 1 is normal, style 2 the De Morgan alternate
     /// when `body_styles` declares it, and later styles the declared names.
     struct SymbolBody {

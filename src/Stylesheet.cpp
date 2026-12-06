@@ -96,21 +96,79 @@ namespace kicad {
         const auto stroke = [](const Point2d& start, const Point2d& end) { return geo::BRep2d{{{{geo::Line2d{start, end}}}}}; };
         pcb.dnpMarker = {stroke({-0.5, -0.5}, {0.5, 0.5}), stroke({-0.5, 0.5}, {0.5, -0.5})};
 
-        // The worksheet: a border round the usable page, and a 110 mm by
-        // 32 mm title block in its bottom-right corner, its title on a 12 mm
-        // row and the rest in two columns of two 10 mm rows below it.
+        // The worksheet: the format's built-in standard layout.  Margins of
+        // 10 mm, 1.5 mm text, 0.15 mm lines and text strokes; an outer frame
+        // round the usable page and an inner one 2 mm inside it, the band
+        // between ticked every 50 mm and labelled 1, 2, ... across and A, B,
+        // ... down; and the title block in the bottom-right corner.
         worksheet.generator = Generator::currentLibKiCadRw;
+        worksheet.setup.textSize = Vector2d(1.5, 1.5);
+        worksheet.setup.lineWidth = 0.15;
+        worksheet.setup.textLineWidth = 0.15;
         auto& sheetItems = worksheet.items;
-        sheetItems.emplace_back(sheetGeometry(Rectangle{geo::Box2d{Point2d(0, 0), Point2d(0, 0)}, std::nullopt}, Anchor::LeftTop));
-        sheetItems.emplace_back(sheetGeometry(Rectangle{geo::Box2d{Point2d(110, 32), Point2d(0, 0)}, std::nullopt}));
-        sheetItems.emplace_back(sheetGeometry(Line{geo::Line2d{Point2d(110, 20), Point2d(0, 20)}, std::nullopt}));
-        sheetItems.emplace_back(sheetGeometry(Line{geo::Line2d{Point2d(110, 10), Point2d(0, 10)}, std::nullopt}));
-        sheetItems.emplace_back(sheetGeometry(Line{geo::Line2d{Point2d(55, 20), Point2d(55, 0)}, std::nullopt}));
-        sheetItems.emplace_back(sheetText("${TITLE}", 108, 26, 3.0));
-        sheetItems.emplace_back(sheetText("${COMPANY}", 108, 15, 1.8));
-        sheetItems.emplace_back(sheetText("Rev: ${REVISION}", 53, 15, 1.8));
-        sheetItems.emplace_back(sheetText("Date: ${ISSUE_DATE}", 108, 5, 1.8));
-        sheetItems.emplace_back(sheetText("Sheet ${#} of ${##}", 53, 5, 1.8));
+        const auto rectangle = [&](Point2d from, Point2d to, Anchor anchor, Anchor endAnchor) {
+            sheetItems.emplace_back(sheetGeometry(Rectangle{geo::Box2d{from, to}, std::nullopt}, anchor, endAnchor));
+        };
+        const auto rule = [&](Point2d from, Point2d to, Anchor anchor, std::int64_t repeat = 1, double incrementX = 0.0, double incrementY = 0.0) {
+            auto item = sheetGeometry(Line{geo::Line2d{from, to}, std::nullopt}, anchor, anchor);
+            if (repeat > 1) {
+                item.repeat = repeat;
+                item.incrementX = incrementX;
+                item.incrementY = incrementY;
+            }
+            sheetItems.emplace_back(std::move(item));
+        };
+        rectangle(Point2d(0, 0), Point2d(0, 0), Anchor::LeftTop, Anchor::RightBottom);
+        rectangle(Point2d(2, 2), Point2d(2, 2), Anchor::LeftTop, Anchor::RightBottom);
+        // Ticks across the band every 50 mm from the left or top margin.
+        rule(Point2d(50, 0), Point2d(50, 2), Anchor::LeftTop, 30, 50.0, 0.0);
+        rule(Point2d(50, 0), Point2d(50, 2), Anchor::LeftBottom, 30, 50.0, 0.0);
+        rule(Point2d(0, 50), Point2d(2, 50), Anchor::LeftTop, 30, 0.0, 50.0);
+        rule(Point2d(0, 50), Point2d(2, 50), Anchor::RightTop, 30, 0.0, 50.0);
+        // Their labels, centred in the band at 25 mm and then every 50 mm.
+        const auto band = [&](std::string first, Point2d at, Anchor anchor, double incrementX, double incrementY) {
+            worksheet::TextItem item = sheetText(std::move(first), at.x(), at.y(), 1.3);
+            item.anchor = anchor;
+            item.text.justification = Justification{HorizontalJustification::Center, VerticalJustification::Center};
+            item.repeat = 100;
+            item.incrementX = incrementX;
+            item.incrementY = incrementY;
+            item.incrementLabel = 1;
+            sheetItems.emplace_back(std::move(item));
+        };
+        band("1", Point2d(25, 1), Anchor::LeftTop, 50.0, 0.0);
+        band("1", Point2d(25, 1), Anchor::LeftBottom, 50.0, 0.0);
+        band("A", Point2d(1, 25), Anchor::LeftTop, 0.0, 50.0);
+        band("A", Point2d(1, 25), Anchor::RightTop, 0.0, 50.0);
+        // The title block, from the usable page's bottom-right corner.
+        rectangle(Point2d(110, 34), Point2d(2, 2), Anchor::RightBottom, Anchor::RightBottom);
+        for (const double y : {5.5, 8.5, 12.5, 18.5}) {
+            rule(Point2d(110, y), Point2d(2, y), Anchor::RightBottom);
+        }
+        rule(Point2d(90, 8.5), Point2d(90, 5.5), Anchor::RightBottom);
+        rule(Point2d(26, 8.5), Point2d(26, 2), Anchor::RightBottom);
+        const auto field = [&](std::string text, double x, double y, bool bold = false, double size = 1.5, bool italic = false) {
+            worksheet::TextItem item = sheetText(std::move(text), x, y, size);
+            if (bold) {
+                item.text.font.bold = true;
+            }
+            if (italic) {
+                item.text.font.italic = true;
+            }
+            sheetItems.emplace_back(std::move(item));
+        };
+        field("Date: ${ISSUE_DATE}", 87, 6.9);
+        field("${KICAD_VERSION}", 109, 4.1);
+        field("Rev: ${REVISION}", 24, 6.9, true);
+        field("Size: ${PAPER}", 109, 6.9);
+        field("Id: ${#}/${##}", 24, 4.1);
+        field("Title: ${TITLE}", 109, 10.7, true, 2.0, true);
+        field("File: ${FILENAME}", 109, 14.3);
+        field("Sheet: ${SHEETPATH}", 109, 17);
+        field("${COMPANY}", 109, 20, true);
+        for (int i = 0; i < 4; ++i) {
+            field("${COMMENT" + std::to_string(i + 1) + "}", 109, 23.0 + 3.0 * i);
+        }
 
         // Layers.  Copper: the outer layers a warm and a cool hue, the inner
         // ones spread around the wheel between them so neighbours differ.
@@ -179,6 +237,7 @@ namespace kicad {
         sch.bus = ink(Color4f(20, 60, 170, 1.0f), 0.3);
         sch.busEntry = ink(Color4f(20, 60, 170, 1.0f), 0.15);
         sch.junction = ink(Color4f(20, 130, 40, 1.0f), 0.0);
+        sch.busJunction = ink(Color4f(20, 60, 170, 1.0f), 0.0);
         sch.noConnectFlag = ink(Color4f(40, 40, 200, 1.0f), 0.15);
 
         sch.text = ink(Color4f(30, 30, 110, 1.0f), 0.15);

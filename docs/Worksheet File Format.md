@@ -139,6 +139,44 @@ For a page whose physical size is W by H, the worksheet's usable rectangle is:
 
 ## Coordinates and anchors
 
+### Standard built-in worksheet
+
+When no external layout is specified, KiCad's standard worksheet uses
+10 mm margins on all four sides, 1.5 mm square ordinary text and 0.15 mm
+line and text widths. Its geometry, in the worksheet anchor convention
+below, is as follows. The outer frame follows the usable rectangle and
+the inner frame is inset 2 mm from it on all sides. A 2 mm coordinate band
+lies between them. Draw ticks across the band every 50 mm from the
+left or top margin, on both opposing sides, with up to 30 ticks.
+Place 1.3 mm square coordinate labels at 25 mm then every 50 mm,
+up to 100 copies: the horizontal labels count 1, 2, … and the
+vertical labels count A, B, … (centred horizontally). Clip repeated
+items using the normal worksheet repeat rules.
+
+The title block is at the bottom-right, in coordinates relative to
+the usable rectangle's right-bottom corner (positive X left, positive
+Y up). It is bounded by the rectangle from (110,34) to (2,2).
+Horizontal rules span X=110 to X=2 at Y=5.5, 8.5, 12.5 and 18.5.
+Vertical rules run at X=90 between Y=5.5 and 8.5, and at X=26
+between Y=2 and 8.5. The text uses ordinary left and vertical-centre
+justification. Its positions are:
+
+| Text | X | Y | Special font |
+| --- | ---: | ---: | --- |
+| `Date: ${ISSUE_DATE}` | 87 | 6.9 | |
+| `${KICAD_VERSION}` | 109 | 4.1 | |
+| `Rev: ${REVISION}` | 24 | 6.9 | bold |
+| `Size: ${PAPER}` | 109 | 6.9 | |
+| `Id: ${#}/${##}` | 24 | 4.1 | |
+| `Title: ${TITLE}` | 109 | 10.7 | 2 mm square, bold italic |
+| `File: ${FILENAME}` | 109 | 14.3 | |
+| `Sheet: ${SHEETPATH}` | 109 | 17 | |
+| `${COMPANY}` | 109 | 20 | bold |
+| `${COMMENT1}` through `${COMMENT4}` | 109 | 23, 26, 29, 32 | |
+
+This is the built-in layout only; a selected custom worksheet supplies
+its own geometry and fields.
+
 A coordinate record has this layout:
 
     (KIND X Y [ANCHOR])

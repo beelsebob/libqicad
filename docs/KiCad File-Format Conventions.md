@@ -660,6 +660,41 @@ string containing `~{` but does not opt into this markup stores literal text.
 
 ## Names, paths, and security-sensitive data
 
+### Shared brace escapes in names and displayed text
+
+The following case-sensitive brace tokens are decoded by the shared
+display-string unescaping operation. They are distinct from the lexical
+backslash escapes used to quote a string in a file.
+
+| Token | Decoded character |
+| --- | --- |
+| `{slash}` | / |
+| `{backslash}` | backslash |
+| `{dblquote}` | double quote |
+| `{quote}` | apostrophe |
+| `{lt}` | < |
+| `{gt}` | > |
+| `{bar}` | vertical bar |
+| `{comma}` | comma |
+| `{colon}` | colon |
+| `{space}` | space |
+| `{dollar}` | dollar sign |
+| `{tab}` | horizontal tab |
+| `{return}` | line feed |
+| `{brace}` | opening brace |
+
+Unknown tokens retain their braces and text. Braces immediately introduced
+by $, ~, ^ or _ retain their variable/markup role, even if their contents
+spell an escape name. Escapes nested inside those braces are decoded.
+Decoded characters are not themselves subjected to a second unescape
+pass. This decoding operation is broader than any particular domain's
+encoding operation. In particular, the net-name encoder replaces
+only literal slashes with `{slash}` and removes carriage returns and
+line feeds. It does not encode the other characters in the table.
+See [Schematic Connectivity](Schematic%20Connectivity.md#names-and-name-scopes)
+for the distinction between a stored label, its displayed text and its
+resolved connectivity name.
+
 Library item names, library nicknames, filesystem names, URIs, ODBC connection
 strings, and project-variable expressions are distinct domains. Quoting a
 string in an S-expression does not make it safe as a filename, shell argument,

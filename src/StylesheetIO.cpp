@@ -130,6 +130,7 @@ namespace kicad {
             {"bus", &SchematicStyles::bus},
             {"bus_entry", &SchematicStyles::busEntry},
             {"junction", &SchematicStyles::junction},
+            {"bus_junction", &SchematicStyles::busJunction},
             {"no_connect", &SchematicStyles::noConnectFlag},
             {"text", &SchematicStyles::text},
             {"local_label", &SchematicStyles::localLabel},
@@ -578,6 +579,16 @@ namespace kicad {
             if (const Json* v = members->get("font")) {
                 if (auto name = stringAt(ctx, *v, members->pathOf("font"))) {
                     drawing.font = std::move(*name);
+                }
+            }
+            if (const Json* v = members->get("hop_overs")) {
+                if (const auto b = boolAt(ctx, *v, members->pathOf("hop_overs"))) {
+                    drawing.hopOvers = *b;
+                }
+            }
+            if (const Json* v = members->get("worksheet")) {
+                if (const auto b = boolAt(ctx, *v, members->pathOf("worksheet"))) {
+                    drawing.worksheet = *b;
                 }
             }
             readPlacement(ctx, *members, drawing);
@@ -1030,6 +1041,12 @@ namespace kicad {
             }
             if (schematic.drawing.font != defaults.drawing.font) {
                 settings["font"] = schematic.drawing.font;
+            }
+            if (schematic.drawing.hopOvers != defaults.drawing.hopOvers) {
+                settings["hop_overs"] = schematic.drawing.hopOvers;
+            }
+            if (schematic.drawing.worksheet != defaults.drawing.worksheet) {
+                settings["worksheet"] = schematic.drawing.worksheet;
             }
             placementJson(schematic.drawing, defaults.drawing, settings);
             if (!settings.empty()) {

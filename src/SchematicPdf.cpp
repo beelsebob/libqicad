@@ -5,6 +5,7 @@
 #include "Detail/Drawing.hpp"
 #include "Detail/Files.hpp"
 #include "Detail/SchematicDrawing.hpp"
+#include "Detail/SchematicJobs.hpp"
 #include "KiCad/Environment.hpp"
 #include "KiCad/Schematic.hpp"
 
@@ -13,7 +14,13 @@ namespace kicad {
     Result<std::vector<std::uint8_t>> Schematic::pdfData(const Environment& environment) const {
         Environment shown = environment;
         shown.schematic = this;
-        auto drawing = detail::drawSchematic(*this, shown);
+        // The Connectivity job's result, when it is current and was made
+        // under this environment.
+        std::shared_ptr<const schematic::Connectivity> nets;
+        if (const auto* jobs = _jobs.get(); jobs && jobs->madeUnder(environment)) {
+            nets = connectivity();
+        }
+        auto drawing = detail::drawSchematic(*this, shown, nets.get());
         if (!drawing) {
             return std::unexpected(drawing.error());
         }

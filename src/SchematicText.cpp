@@ -1,10 +1,15 @@
 // The text variables of a schematic's pages and symbols.
 #include "Detail/SchematicText.hpp"
+#include "Detail/SchematicDrawing.hpp"
 
 #include <algorithm>
+#include <charconv>
+#include <cctype>
 #include <map>
+#include <numeric>
 #include <set>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 
@@ -72,6 +77,95 @@ namespace kicad::detail {
             return colon == std::string::npos ? std::pair(std::string{}, text) : std::pair(text.substr(0, colon), text.substr(colon + 1));
         }
 
+        /// The whole-number page value, if `page` is one.  KiCad puts these
+        /// before every non-integer page value.
+        std::optional<std::int64_t> integerPageNumber(std::string_view page) {
+            while (!page.empty() && std::isspace(static_cast<unsigned char>(page.front()))) {
+                page.remove_prefix(1);
+            }
+            while (!page.empty() && std::isspace(static_cast<unsigned char>(page.back()))) {
+                page.remove_suffix(1);
+            }
+            if (page.empty()) {
+                return std::nullopt;
+            }
+            if (page.front() == '+') {
+                page.remove_prefix(1);
+            }
+            std::int64_t value;
+            const auto [at, error] = std::from_chars(page.data(), page.data() + page.size(), value);
+            if (error != std::errc{} || at != page.data() + page.size()) {
+                return std::nullopt;
+            }
+            return value;
+        }
+
+        /// A case-sensitive natural comparison for a non-integer page string.
+        /// Digits compare as whole runs, so `A2` precedes `A10`.
+        int naturalPageCompare(std::string_view left, std::string_view right) {
+            std::size_t l = 0;
+            std::size_t r = 0;
+            while (l < left.size() && r < right.size()) {
+                const bool leftDigit = std::isdigit(static_cast<unsigned char>(left[l]));
+                const bool rightDigit = std::isdigit(static_cast<unsigned char>(right[r]));
+                if (leftDigit && rightDigit) {
+                    const std::size_t leftBegin = l;
+                    const std::size_t rightBegin = r;
+                    while (l < left.size() && std::isdigit(static_cast<unsigned char>(left[l]))) {
+                        ++l;
+                    }
+                    while (r < right.size() && std::isdigit(static_cast<unsigned char>(right[r]))) {
+                        ++r;
+                    }
+                    const std::string_view leftDigits = left.substr(leftBegin, l - leftBegin);
+                    const std::string_view rightDigits = right.substr(rightBegin, r - rightBegin);
+                    const std::size_t leftFirst = leftDigits.find_first_not_of('0');
+                    const std::size_t rightFirst = rightDigits.find_first_not_of('0');
+                    const std::string_view leftValue = leftFirst == std::string_view::npos ? std::string_view("0") : leftDigits.substr(leftFirst);
+                    const std::string_view rightValue = rightFirst == std::string_view::npos ? std::string_view("0") : rightDigits.substr(rightFirst);
+                    if (leftValue.size() != rightValue.size()) {
+                        return leftValue.size() < rightValue.size() ? -1 : 1;
+                    }
+                    if (const int result = leftValue.compare(rightValue); result != 0) {
+                        return result < 0 ? -1 : 1;
+                    }
+                    continue;
+                }
+                if (left[l] != right[r]) {
+                    return static_cast<unsigned char>(left[l]) < static_cast<unsigned char>(right[r]) ? -1 : 1;
+                }
+                ++l;
+                ++r;
+            }
+            if (l == left.size() && r == right.size()) {
+                return 0;
+            }
+            return l == left.size() ? -1 : 1;
+        }
+
+        /// KiCad's page comparison: complete integers are numeric and precede
+        /// every other page value; the remaining strings compare naturally.
+        int comparePageNumbers(std::string_view left, std::string_view right) {
+            if (left == right) {
+                return 0;
+            }
+            const auto leftInteger = integerPageNumber(left);
+            const auto rightInteger = integerPageNumber(right);
+            if (leftInteger && rightInteger) {
+                if (*leftInteger == *rightInteger) {
+                    return 0;
+                }
+                return *leftInteger < *rightInteger ? -1 : 1;
+            }
+            if (leftInteger) {
+                return -1;
+            }
+            if (rightInteger) {
+                return 1;
+            }
+            return naturalPageCompare(left, right);
+        }
+
         /// The sheet symbol whose UUID is `id` in `document`, or null.
         const schematic::SheetItem* sheetItem(const Schematic& document, const Uuid& id) {
             for (const schematic::Item& item : document.items()) {
@@ -122,7 +216,16 @@ namespace kicad::detail {
             return base;
         }
 
-        StringMap valuesOf(const Symbol* definition, const schematic::SymbolInstanceItem& symbol, std::string_view sheetPath, const Environment& environment) {
+        /// `status` with `variant`'s overrides of its flags.
+        void applyVariant(SheetStatus& status, const schematic::Variant& variant) {
+            status.dnp = variant.dnp.value_or(status.dnp);
+            status.excludeFromBom = variant.inBom ? !*variant.inBom : status.excludeFromBom;
+            status.excludeFromBoard = variant.onBoard ? !*variant.onBoard : status.excludeFromBoard;
+            status.excludeFromSim = variant.excludeFromSimulation.value_or(status.excludeFromSim);
+        }
+
+        StringMap valuesOf(const Symbol* definition, const schematic::SymbolInstanceItem& symbol, std::string_view sheetPath, const Environment& environment,
+                           const SheetStatus& status) {
             StringMap out = fieldsOf(symbol.properties);
             const schematic::SymbolSheetInstance* instance = instanceOf(symbol, sheetPath);
             if (instance && environment.variant) {
@@ -152,9 +255,10 @@ namespace kicad::detail {
             copy("Datasheet", "DATASHEET");
             copy("Description", "DESCRIPTION");
             if (const auto footprint = out.find("Footprint"); footprint != out.end()) {
-                auto [library, name] = splitLibraryId(footprint->second);
-                out["FOOTPRINT_LIBRARY"] = std::move(library);
-                out["FOOTPRINT_NAME"] = std::move(name);
+                // Without a colon the whole field is the library.
+                const std::size_t colon = footprint->second.find(':');
+                out["FOOTPRINT_LIBRARY"] = footprint->second.substr(0, colon);
+                out["FOOTPRINT_NAME"] = colon == std::string::npos ? std::string() : footprint->second.substr(colon + 1);
             }
             auto [library, name] = splitLibraryId(symbol.libraryId);
             out["SYMBOL_LIBRARY"] = std::move(library);
@@ -163,6 +267,24 @@ namespace kicad::detail {
                 out["SYMBOL_DESCRIPTION"] = definitionField(*definition, "Description").value_or("");
                 out["SYMBOL_KEYWORDS"] = definitionField(*definition, "ki_keywords").value_or("");
             }
+            // The status flags, the variant's overrides winning and the
+            // enclosing sheets' status included; false flags are empty.
+            SheetStatus own{symbol.doNotPopulate, !symbol.inBom, !symbol.onBoard, symbol.excludeFromSimulation};
+            if (instance && environment.variant) {
+                for (const schematic::Variant& variant : instance->variants) {
+                    if (variant.name == *environment.variant) {
+                        applyVariant(own, variant);
+                    }
+                }
+            }
+            const auto flag = [&](const char* key, bool set, const char* text) { out[key] = set ? text : ""; };
+            flag("DNP", own.dnp || status.dnp, "DNP");
+            flag("EXCLUDE_FROM_BOM", own.excludeFromBom || status.excludeFromBom, "Excluded from BOM");
+            flag("EXCLUDE_FROM_BOARD", own.excludeFromBoard || status.excludeFromBoard, "Excluded from board");
+            flag("EXCLUDE_FROM_SIM", own.excludeFromSim || status.excludeFromSim, "Excluded from simulation");
+            const auto power = definition ? definition->power() : std::nullopt;
+            flag("SYMBOL_IS_POWER", power.has_value(), "Power Symbol");
+            flag("SYMBOL_IS_LOCAL_POWER", power == schematic::PowerKind::Local, "Local Power Symbol");
             return out;
         }
 
@@ -265,7 +387,7 @@ namespace kicad::detail {
             return out + *unitName;
         }
         if (first >= '0' && first <= '9') {
-            return out + std::to_string(unit - 1 + (first - '0'));
+            return out + std::to_string(unit);  // one-based, whatever the digit
         }
         const bool lower = first >= 'a' && first <= 'z';
         const char base = lower ? 'a' : 'A';
@@ -307,7 +429,53 @@ namespace kicad::detail {
                     onError(parentPath, error);
                 }
             });
-        return pages;
+
+        // KiCad's plotter sorts the complete hierarchy by the page number at
+        // the first divergent sheet.  Consequently a parent's whole subtree
+        // stays together, even if a child page number crosses a sibling's.
+        std::vector<std::size_t> original(pages.size());
+        std::iota(original.begin(), original.end(), 0);
+        const auto ancestry = [&pages](std::size_t page) {
+            std::vector<std::size_t> result;
+            for (std::optional<std::size_t> at = page; at; at = pages[*at].parent) {
+                result.push_back(*at);
+            }
+            std::reverse(result.begin(), result.end());
+            return result;
+        };
+        std::stable_sort(original.begin(), original.end(), [&](std::size_t left, std::size_t right) {
+            const std::vector<std::size_t> leftPath = ancestry(left);
+            const std::vector<std::size_t> rightPath = ancestry(right);
+            std::size_t common = 0;
+            while (common < leftPath.size() && common < rightPath.size() && leftPath[common] == rightPath[common]) {
+                ++common;
+            }
+            if (common == leftPath.size() || common == rightPath.size()) {
+                return leftPath.size() < rightPath.size();
+            }
+            const std::string& leftPage = pages[leftPath[common]].sheet.page.value_or("");
+            const std::string& rightPage = pages[rightPath[common]].sheet.page.value_or("");
+            if (const int comparison = comparePageNumbers(leftPage, rightPage); comparison != 0) {
+                return comparison < 0;
+            }
+            // The initial depth-first traversal is KiCad's virtual-page
+            // tie-breaker.  It is unique for a well-formed built hierarchy.
+            return left < right;
+        });
+
+        std::vector<std::size_t> newIndex(pages.size());
+        for (std::size_t index = 0; index < original.size(); ++index) {
+            newIndex[original[index]] = index;
+        }
+        std::vector<SchematicPage> sorted;
+        sorted.reserve(pages.size());
+        for (const std::size_t oldIndex : original) {
+            sorted.push_back(std::move(pages[oldIndex]));
+            if (sorted.back().parent) {
+                sorted.back().parent = newIndex[*sorted.back().parent];
+            }
+        }
+        return sorted;
     }
 
     Environment inSheetScope(const Environment& environment, const std::vector<SchematicPage>& pages, std::size_t index) {
@@ -337,12 +505,44 @@ namespace kicad::detail {
         return out.withTextScope(std::move(values));
     }
 
-    StringMap symbolValues(const Schematic& document, const schematic::SymbolInstanceItem& symbol, std::string_view sheetPath, const Environment& environment) {
-        return valuesOf(document.librarySymbol(symbol), symbol, sheetPath, environment);
+    SheetStatus sheetStatus(const std::vector<SchematicPage>& pages, std::size_t index, const std::optional<std::string>& variant) {
+        SheetStatus out;
+        for (std::optional<std::size_t> at = index; at; at = pages[*at].parent) {
+            const SchematicPage& page = pages[*at];
+            if (!page.placing || !page.parent) {
+                continue;
+            }
+            const schematic::SheetItem& sheet = *page.placing;
+            SheetStatus own{sheet.doNotPopulate, !sheet.inBom, !sheet.onBoard, sheet.excludeFromSimulation};
+            if (variant) {
+                for (const auto& project : sheet.instances) {
+                    for (const auto& instance : project.paths) {
+                        if (instance.path != pages[*page.parent].sheet.path) {
+                            continue;
+                        }
+                        for (const schematic::Variant& v : instance.variants) {
+                            if (v.name == *variant) {
+                                applyVariant(own, v);
+                            }
+                        }
+                    }
+                }
+            }
+            out.dnp = out.dnp || own.dnp;
+            out.excludeFromBom = out.excludeFromBom || own.excludeFromBom;
+            out.excludeFromBoard = out.excludeFromBoard || own.excludeFromBoard;
+            out.excludeFromSim = out.excludeFromSim || own.excludeFromSim;
+        }
+        return out;
+    }
+
+    StringMap symbolValues(const Schematic& document, const schematic::SymbolInstanceItem& symbol, std::string_view sheetPath, const Environment& environment,
+                           const SheetStatus& status) {
+        return valuesOf(document.librarySymbol(symbol), symbol, sheetPath, environment, status);
     }
 
     StringMap symbolValues(const schematic::SymbolInstanceItem& symbol, std::string_view sheetPath, const Environment& environment) {
-        return valuesOf(nullptr, symbol, sheetPath, environment);
+        return valuesOf(nullptr, symbol, sheetPath, environment, {});
     }
 
     std::optional<std::string> symbolValue(const StringMap& values, const std::string& name) {
@@ -363,8 +563,9 @@ namespace kicad::detail {
         return std::nullopt;
     }
 
-    Environment inSymbolScope(const Environment& environment, const Schematic& document, const schematic::SymbolInstanceItem& symbol, std::string_view sheetPath) {
-        return symbolScope(environment, symbolValues(document, symbol, sheetPath, environment));
+    Environment inSymbolScope(const Environment& environment, const Schematic& document, const schematic::SymbolInstanceItem& symbol, std::string_view sheetPath,
+                              const SheetStatus& status) {
+        return symbolScope(environment, symbolValues(document, symbol, sheetPath, environment, status));
     }
 
     Environment inSymbolScope(const Environment& environment, const schematic::SymbolInstanceItem& symbol, std::string_view sheetPath) {
@@ -387,9 +588,13 @@ namespace kicad::detail {
             return target.starts_with('/') ? "<Unknown reference: " + target + ">" : "<Unresolved: " + target + ">";
         }
         const SchematicPage& page = pages[found->page];
-        const StringMap values = symbolValues(*page.document, *found->symbol, page.sheet.path, environment);
+        const StringMap values = symbolValues(*page.document, *found->symbol, page.sheet.path, environment, sheetStatus(pages, found->page, environment.variant));
         const auto value = symbolValue(values, member);
         if (!value) {
+            // Its pin-qualified net functions, after its own values.
+            if (auto pinNet = symbolPinNet(pages, found->page, *found->symbol, member, environment)) {
+                return pinNet;
+            }
             return "<Unresolved: " + target + ":" + member + ">";
         }
         const auto key = std::tuple(found->symbol, page.sheet.path, member);
@@ -405,6 +610,195 @@ namespace kicad::detail {
         --crossReferenceDepth;
         resolving.erase(key);
         return shown;
+    }
+
+    namespace {
+        thread_local int connectivityInput = 0;
+
+        std::optional<std::string_view> shapeName(schematic::LabelShape shape) {
+            switch (shape) {
+                case schematic::LabelShape::Input: return "Input";
+                case schematic::LabelShape::Output: return "Output";
+                case schematic::LabelShape::Bidirectional: return "Bidirectional";
+                case schematic::LabelShape::TriState: return "Tri-State";
+                case schematic::LabelShape::Passive: return "Passive";
+                default: return std::nullopt;
+            }
+        }
+
+        /// `NAME(ARG)` split, when NAME is a pin-qualified net function.
+        std::optional<std::pair<std::string, std::string>> pinFunction(const std::string& member) {
+            for (const char* function : {"NET_NAME", "SHORT_NET_NAME", "NET_CLASS"}) {
+                const std::string_view f = function;
+                if (member.size() > f.size() + 1 && member.starts_with(f) && member[f.size()] == '(' && member.back() == ')') {
+                    return std::pair{std::string(f), member.substr(f.size() + 1, member.size() - f.size() - 2)};
+                }
+            }
+            return std::nullopt;
+        }
+
+        std::string pinNetText(const std::string& function, const schematic::ConnectedNet* net, const std::string& local) {
+            if (!net) {
+                return {};
+            }
+            if (function == "NET_NAME") {
+                return net->name;
+            }
+            if (function == "NET_CLASS") {
+                return net->netClass;
+            }
+            std::string lower = local.substr(0, 11);
+            std::ranges::transform(lower, lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            return lower == "unconnected" ? std::string("NC") : local;
+        }
+
+        /// The item index of `symbol` in `document`, if it is there.
+        std::optional<std::size_t> indexIn(const Schematic& document, const schematic::SymbolInstanceItem& symbol) {
+            const auto& items = document.items();
+            for (std::size_t i = 0; i < items.size(); ++i) {
+                if (kicad::getIf<schematic::SymbolInstanceItem>(&items[i]) == &symbol) {
+                    return i;
+                }
+            }
+            return std::nullopt;
+        }
+
+        /// The value of `function` for the active pin numbered `number` of
+        /// `symbol` on `pages[page]`; none when it has no such pin.
+        std::optional<std::string> activePinNet(const std::vector<SchematicPage>& pages, std::size_t page, const schematic::SymbolInstanceItem& symbol,
+                                                const std::string& function, const std::string& number, const Environment& environment) {
+            const SchematicPage& on = pages[page];
+            auto resolved = resolveSymbol(*on.document, symbol, on.sheet.path);
+            if (!resolved) {
+                return std::nullopt;
+            }
+            for (std::size_t k = 0; k < resolved->pins.size(); ++k) {
+                if (resolved->pins[k].number != number) {
+                    continue;
+                }
+                const schematic::SheetConnections* connections = environment.connectivity ? environment.connectivity->sheet(on.sheet.path) : nullptr;
+                const auto item = indexIn(*on.document, symbol);
+                if (!connections || !item) {
+                    return std::string();
+                }
+                const auto net = connections->symbolPins.find({*item, k});
+                if (net == connections->symbolPins.end()) {
+                    return std::string();
+                }
+                const auto local = connections->symbolPinLocalNames.find({*item, k});
+                return pinNetText(function, &environment.connectivity->nets[net->second],
+                                  local == connections->symbolPinLocalNames.end() ? std::string() : local->second);
+            }
+            return std::nullopt;
+        }
+    }  // namespace
+
+    ConnectivityInputScope::ConnectivityInputScope() { ++connectivityInput; }
+    ConnectivityInputScope::~ConnectivityInputScope() { --connectivityInput; }
+
+    StringMap netValues(const schematic::ConnectedNet* net, const std::string& local, std::optional<schematic::LabelShape> shape) {
+        StringMap out{{"NET_NAME", net && !connectivityInput ? net->name : std::string()},
+                      {"SHORT_NET_NAME", net && !connectivityInput ? local : std::string()},
+                      {"NET_CLASS", net && !connectivityInput ? net->netClass : std::string()}};
+        if (const auto name = shape ? shapeName(*shape) : std::nullopt) {
+            out.emplace("CONNECTION_TYPE", *name);
+        }
+        return out;
+    }
+
+    StringMap unresolvedPinNets(const std::vector<std::string>& numbers) {
+        StringMap out;
+        for (const auto& number : numbers) {
+            for (const char* function : {"NET_NAME", "SHORT_NET_NAME", "NET_CLASS"}) {
+                out.emplace(std::string(function) + "(" + number + ")", std::string());
+            }
+        }
+        return out;
+    }
+
+    std::optional<std::string> symbolPinNet(const std::vector<SchematicPage>& pages, std::size_t page, const schematic::SymbolInstanceItem& symbol,
+                                            const std::string& member, const Environment& environment) {
+        const auto function = pinFunction(member);
+        if (!function) {
+            return std::nullopt;
+        }
+        if (connectivityInput) {
+            return std::string();
+        }
+        const auto& [name, number] = *function;
+        if (auto found = activePinNet(pages, page, symbol, name, number, environment)) {
+            return found;
+        }
+        // Another unit of its definition, placed under the same reference.
+        const Schematic& document = *pages[page].document;
+        const Symbol* definition = document.librarySymbol(symbol);
+        std::optional<std::int64_t> unit;
+        if (definition) {
+            for (const auto& item : definition->items()) {
+                const auto* body = std::get_if<schematic::SymbolBody>(&item);
+                const auto unitAndStyle = body ? schematic::bodyUnitAndStyle(*definition, *body) : std::nullopt;
+                if (!unitAndStyle || unitAndStyle->first == 0) {
+                    continue;
+                }
+                for (const auto& bodyItem : body->items) {
+                    const auto* pin = std::get_if<schematic::LibraryPin>(&bodyItem);
+                    // A legacy `~` is an empty number.
+                    const std::string stored = pin && pin->number ? pin->number->text.text : std::string();
+                    if (pin && pin->number && (stored == "~" && document.version() < 20250318 ? std::string() : stored) == number) {
+                        unit = unitAndStyle->first;
+                        break;
+                    }
+                }
+                if (unit) {
+                    break;
+                }
+            }
+        }
+        if (!unit) {
+            return "<Unresolved: pin " + number + ">";
+        }
+        const auto reference = baseReferenceOf(symbol, pages[page].sheet.path);
+        for (std::size_t index = 0; index < pages.size(); ++index) {
+            for (const schematic::Item& item : pages[index].document->items()) {
+                const auto* other = kicad::getIf<schematic::SymbolInstanceItem>(&item);
+                if (other && baseReferenceOf(*other, pages[index].sheet.path) == reference &&
+                    unitOf(*other, pages[index].sheet.path) == *unit) {
+                    return activePinNet(pages, index, *other, name, number, environment).value_or(std::string());
+                }
+            }
+        }
+        return "<Unit " + unitSuffix(definition, *unit, environment) + " not placed>";
+    }
+
+    std::string decodedBraceEscapes(const std::string& text) {
+        static constexpr std::pair<std::string_view, std::string_view> escapes[] = {
+            {"{slash}", "/"},  {"{backslash}", "\\"}, {"{dblquote}", "\""}, {"{quote}", "'"},   {"{lt}", "<"},
+            {"{gt}", ">"},     {"{bar}", "|"},         {"{comma}", ","},      {"{colon}", ":"},   {"{space}", " "},
+            {"{dollar}", "$"}, {"{tab}", "\t"},        {"{return}", "\n"},    {"{brace}", "{"},
+        };
+        if (text.find('{') == std::string::npos) {
+            return text;
+        }
+        std::string out;
+        out.reserve(text.size());
+        for (std::size_t i = 0; i < text.size();) {
+            const bool introduced = i > 0 && std::string_view("$~^_").find(text[i - 1]) != std::string_view::npos;
+            bool matched = false;
+            if (text[i] == '{' && !introduced) {
+                for (const auto& [escape, character] : escapes) {
+                    if (std::string_view(text).substr(i, escape.size()) == escape) {
+                        out += character;
+                        i += escape.size();
+                        matched = true;
+                        break;
+                    }
+                }
+            }
+            if (!matched) {
+                out += text[i++];
+            }
+        }
+        return out;
     }
 
 }  // namespace kicad::detail

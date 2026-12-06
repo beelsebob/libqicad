@@ -114,6 +114,7 @@ add_library(kicad_rw
     src/BoardPhysicalRules.cpp
     src/BoardDrawing.cpp
     src/Drawing.cpp
+    src/SchematicConnectivity.cpp
     src/SchematicDrawing.cpp
     src/SchematicPainter.cpp
     src/SchematicPdf.cpp
@@ -174,6 +175,7 @@ add_library(kicad_rw
     src/QrCode.cpp
     src/SchematicEditing.cpp
     src/SchematicHierarchy.cpp
+    src/SchematicJobs.cpp
     src/SchematicQueries.cpp
     src/SchematicReader.cpp
     src/SchematicText.cpp

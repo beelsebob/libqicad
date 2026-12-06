@@ -348,7 +348,7 @@ TEST_CASE("schematic: field validation") {
     expectError(sch("(rule_area (dnp no))"), ErrorCode::MissingRequiredField, "(polyline ...)");
     expectError(sch("(rule_area (polyline (pts (xy 0 0) (xy 1 1))) (polyline (pts (xy 0 0) (xy 1 1))))"), ErrorCode::DuplicateEntry, "polyline");
     expectError(sch("(lib_symbols (symbol \"L:S\" (power somewhere)))"), ErrorCode::InvalidValue, "somewhere");
-    expectError(sch("(lib_symbols (symbol \"L:S\" (symbol \"L:S_1_1\" (pin passive squiggle))))"), ErrorCode::InvalidValue, "squiggle");
+    expectError(sch("(lib_symbols (symbol \"L:S\" (symbol \"S_1_1\" (pin passive squiggle))))"), ErrorCode::InvalidValue, "squiggle");
     expectError(sch("(lib_symbols (symbol \"L:S\") (symbol \"L:S\"))"), ErrorCode::DuplicateEntry, "L:S");
     expectError(sch("(wire (pts (xy 0 0) (xy 1 1)) (custom_property \"only-name\") " + U + ")"), ErrorCode::InvalidDimensions, "custom_property");
     // The assembly flags are explicit yes/no, never presence forms.
@@ -364,7 +364,7 @@ TEST_CASE("schematic: booleans follow the version rules") {
     // Bare hide in pin_names, pin_numbers and library pins before 20241004 only.
     const auto old =
         kicad::Schematic::parse(sch("(lib_symbols (symbol \"L:S\" (pin_names hide) (pin_numbers hide) "
-                                    "(symbol \"L:S_1_1\" (pin input line hide))))",
+                                    "(symbol \"S_1_1\" (pin input line hide))))",
                                     "20240901"));
     REQUIRE_OK(old);
     const auto& library = kicad::get<kicad::Symbol>(old->librarySymbols().at(0));
@@ -382,7 +382,7 @@ TEST_CASE("schematic: defined upgrades are applied on read") {
     const auto s =
         kicad::Schematic::parse(sch("(page \"A3\")\n"
                                     "(lib_symbols (symbol \"L:S\" (property \"Value\" \"~\" (at 0 0 0) (id 1))\n"
-                                    "  (symbol \"L:S_1_1\" (pin unconnected line (name \"~\") (number \"~\")))))\n"
+                                    "  (symbol \"S_1_1\" (pin unconnected line (name \"~\") (number \"~\")))))\n"
                                     "(text_box \"T\" (start 1 2) (end 11 7) " +
                                         U + ")",
                                     "20200401"));
@@ -521,7 +521,7 @@ TEST_CASE("schematic: image scales are converted to keep the displayed size") {
 TEST_CASE("schematic: old overbar notation is converted") {
     const auto s =
         kicad::Schematic::parse(sch("(lib_symbols (symbol \"L:S\" (property \"Value\" \"~Q\" (at 0 0 0)) (property \"Note\" \"~N~\" (at 0 0 0))\n"
-                                    "  (symbol \"L:S_1_1\" (text \"~T~x\" (at 0 0 0)) (pin input line (name \"~CLK~\") (number \"~\")))))\n"
+                                    "  (symbol \"S_1_1\" (text \"~T~x\" (at 0 0 0)) (pin input line (name \"~CLK~\") (number \"~\")))))\n"
                                     "(text \"~RESET~ and ~CS\" (at 0 0 0) " +
                                         U +
                                         ")\n"
@@ -757,7 +757,7 @@ TEST_CASE("schematic: specification clarifications") {
     CHECK_EQ(all_of<kicad::schematic::BusEntryItem>(marks->items()).at(0).customProperties.at(0).value, std::string("d"));
 
     // Library pins have no UUID member: one is kept as unknown data.
-    const auto pinUuid = kicad::Schematic::parse(sch("(lib_symbols (symbol \"L:S\" (symbol \"L:S_1_1\" (pin input line " + U + "))))"));
+    const auto pinUuid = kicad::Schematic::parse(sch("(lib_symbols (symbol \"L:S\" (symbol \"S_1_1\" (pin input line " + U + "))))"));
     REQUIRE_OK(pinUuid);
     const auto& library = kicad::get<kicad::Symbol>(pinUuid->librarySymbols().at(0));
     const auto pin = all_of<kicad::schematic::LibraryPin>(all_of<kicad::schematic::SymbolBody>(library.items()).at(0).items).at(0);
@@ -1088,7 +1088,7 @@ TEST_CASE("schematic: nets of the whole hierarchy") {
     REQUIRE_OK(sub.write(directory / "a.kicad_sch"));
 
     auto root = schematicWith(
-        {sheetNamed("a1", "A", "a.kicad_sch", "/r", "2"), sheetNamed("a2", "B", "a.kicad_sch", "/r", "3"),
+        {sheetNamed("a1", "A", "a.kicad_sch", "/r", "2"), sheetNamed("a2", "B/2", "a.kicad_sch", "/r", "3"),
          sheetNamed("mm", "M", "missing.kicad_sch", "/r", "4")});
     REQUIRE_OK(root.transaction("Edit", [](auto& m) {
         m.addItem(label(TextKind::Label, "SDA"));
@@ -1096,7 +1096,7 @@ TEST_CASE("schematic: nets of the whole hierarchy") {
     }));
     kicad::Environment environment;
     environment.projectPath = directory / "demo.kicad_pro";
-    const std::vector<kicad::NetName> expected = {{"/SDA"}, {"VBUS"}, {"/A/SDA"}, {"/A/CLK"}, {"GND"}, {"/A/VREF"}, {"/B/SDA"}, {"/B/CLK"}, {"/B/VREF"}};
+    const std::vector<kicad::NetName> expected = {{"/SDA"}, {"VBUS"}, {"/A/SDA"}, {"/A/CLK"}, {"GND"}, {"/A/VREF"}, {"/B{slash}2/SDA"}, {"/B{slash}2/CLK"}, {"/B{slash}2/VREF"}};  // a slash in a sheet name escaped
     CHECK((root.nets(environment) == expected));
 
     fs::remove_all(directory);
@@ -1175,12 +1175,13 @@ TEST_CASE("schematic: placeSymbol caches the definition and places its pins") {
     REQUIRE(sheet.canUndo());
 }
 
-TEST_CASE("schematic: cached bodies are named with or without the library prefix") {
+TEST_CASE("schematic: cached bodies are named without the library prefix") {
     kicad::Symbol symbol;
     symbol.setLibraryId("74xGxx:74AHCT1G125");
     const auto unitAndStyle = [&](std::string name) { return kicad::schematic::bodyUnitAndStyle(symbol, kicad::schematic::SymbolBody{std::move(name), std::nullopt, {}}); };
-    CHECK((unitAndStyle("74xGxx:74AHCT1G125_1_2") == std::pair<std::int64_t, std::int64_t>{1, 2}));
-    CHECK((unitAndStyle("74AHCT1G125_0_1") == std::pair<std::int64_t, std::int64_t>{0, 1}));  // as KiCad 10 writes them
+    CHECK((unitAndStyle("74AHCT1G125_1_2") == std::pair<std::int64_t, std::int64_t>{1, 2}));
+    CHECK((unitAndStyle("74AHCT1G125_0_1") == std::pair<std::int64_t, std::int64_t>{0, 1}));
+    CHECK(!unitAndStyle("74xGxx:74AHCT1G125_1_2"));  // the full ID is malformed
     CHECK(!unitAndStyle("74xGxx_1_1"));
     CHECK(!unitAndStyle("Other_1_1"));
 }

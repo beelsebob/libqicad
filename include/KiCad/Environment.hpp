@@ -28,6 +28,9 @@ namespace kicad {
     class LocalState;
     class Project;
     class Schematic;
+    namespace schematic {
+        struct Connectivity;
+    }
     class SymbolLibrary;
     class SymbolLibraryDirectory;
     class Worksheet;
@@ -101,6 +104,11 @@ namespace kicad {
         /// hierarchy, whose symbols cross-references find; none shows text as
         /// stored.  It must outlive the environment's use.
         const Schematic* schematic = nullptr;
+        /// The connectivity of `schematic`'s hierarchy, for the net values
+        /// symbols give their text and cross-references (`NET_NAME(PIN)`
+        /// and the like); none gives them empty.  It must outlive the
+        /// environment's use.
+        const schematic::Connectivity* connectivity = nullptr;
         /// The root schematic file (`.kicad_sch`), for the root page's
         /// `FILENAME`.
         std::optional<std::filesystem::path> schematicPath{};

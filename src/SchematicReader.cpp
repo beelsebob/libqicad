@@ -72,22 +72,14 @@ namespace kicad {
     }
 
     std::optional<std::pair<std::int64_t, std::int64_t>> schematic::bodyUnitAndStyle(const Symbol& symbol, const schematic::SymbolBody& body) {
-        // LIBRARY-ID_UNIT_STYLE with decimal UNIT and STYLE.  Schematic caches
-        // written by KiCad 10 (format 20260306) name bodies by the ID without
-        // its library prefix (`74AHCT1G125_1_1` in `74xGxx:74AHCT1G125`),
-        // though the format document gives the full ID; both are accepted.
-        // This library's convention, from observed files, not the documents.
+        // ITEM-NAME_UNIT_STYLE with decimal UNIT and STYLE, ITEM-NAME the
+        // library ID without its library nickname and first `:`.  A body
+        // named after the full cached ID is malformed and names no unit.
         const std::string& id = symbol.libraryId();
         const auto colon = id.find(':');
-        std::string prefix = id + "_";
+        const std::string prefix = (colon == std::string::npos ? id : id.substr(colon + 1)) + "_";
         if (!body.name.starts_with(prefix)) {
-            if (colon == std::string::npos) {
-                return std::nullopt;
-            }
-            prefix = id.substr(colon + 1) + "_";
-            if (!body.name.starts_with(prefix)) {
-                return std::nullopt;
-            }
+            return std::nullopt;
         }
         const std::string_view rest = std::string_view(body.name).substr(prefix.size());
         const auto sep = rest.find('_');
@@ -1764,9 +1756,11 @@ namespace kicad::detail::sch {
             schematic::SymbolBody b;
             b.name = symbolName(c, l.args[0].atom().value);
             Members m(c, l, path);
-            if (c.library) {
-                m.string("unit_name", b.unitName);
-            }
+            // Read in a schematic's lib_symbols cache too.  The schematic
+            // document's body syntax omits it, but KiCad writes it there
+            // (seen in a user's KiCad 10 schematic) and the document's unit
+            // suffix rule relies on it.  Our reading, pending the document.
+            m.string("unit_name", b.unitName);
             drawItemMembers(c, m, b.items);
             if (c.library) {
                 // Fields are symbol-level: one in a body is invalid (kept leniently).
@@ -2056,7 +2050,8 @@ namespace kicad::detail::sch {
             // libraries and caches: they move into that body (created after the
             // others when missing).
             if (!rootItems.empty()) {
-                const std::string name = s.libraryId() + "_1_1";
+                const auto colon = s.libraryId().find(':');
+                const std::string name = (colon == std::string::npos ? s.libraryId() : s.libraryId().substr(colon + 1)) + "_1_1";
                 auto it = std::ranges::find_if(s.items(), [&](const schematic::SymbolItem& item) {
                     const auto* b = kicad::getIf<schematic::SymbolBody>(&item);
                     return b != nullptr && b->name == name;

@@ -113,9 +113,11 @@ namespace kicad {
             std::map<std::string, std::string, std::less<>> from;
         };
 
-        /// `net`'s effective class under `settings`, as the specification composes one.  *Net
-        /// chains' classes do not take part.
-        [[nodiscard]] EffectiveNetClass effectiveNetClass(const project::NetSettings& settings, const NetName& net);
+        /// `net`'s effective class under `settings`, as the specification composes one, the
+        /// classes in `assigned` (a schematic's own `Netclass` assignments) taking part beside
+        /// the project's assignments and patterns.  *Net chains' classes do not take part.
+        [[nodiscard]] EffectiveNetClass effectiveNetClass(const project::NetSettings& settings, const NetName& net,
+                                                          const std::vector<std::string>& assigned = {});
 
         /// The name of `net`'s effective class under `settings`: see Project::netclass().
         [[nodiscard]] NetClass netClassOf(const project::NetSettings& settings, const NetName& net);

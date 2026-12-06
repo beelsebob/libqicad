@@ -222,7 +222,7 @@ namespace kicad {
 
         }  // namespace
 
-        EffectiveNetClass effectiveNetClass(const project::NetSettings& settings, const NetName& net) {
+        EffectiveNetClass effectiveNetClass(const project::NetSettings& settings, const NetName& net, const std::vector<std::string>& assigned) {
             // Every class its assignments and its patterns name, once each.
             std::vector<std::string> named;
             const auto add = [&](const std::string& name) {
@@ -239,6 +239,9 @@ namespace kicad {
                 if (std::regex_match(net.name, entry.pattern)) {
                     add(entry.netclass);
                 }
+            }
+            for (const auto& name : assigned) {
+                add(name);
             }
             if (named.empty()) {
                 named.push_back("Default");

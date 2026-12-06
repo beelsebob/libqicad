@@ -389,3 +389,10 @@ TEST_CASE("stylesheet file: the schematic font") {
     CHECK(sheet.schematic.drawing.font == "Optima");
     CHECK((parsed(*sheet.serialize()) == sheet));
 }
+
+TEST_CASE("stylesheet file: schematic hop-overs") {
+    CHECK(Stylesheet().schematic.drawing.hopOvers);
+    const Stylesheet sheet = parsed(R"json({ "schematic": { "drawing": { "hop_overs": false } } })json");
+    CHECK(!sheet.schematic.drawing.hopOvers);
+    CHECK((parsed(*sheet.serialize()) == sheet));
+}

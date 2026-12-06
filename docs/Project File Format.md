@@ -119,7 +119,16 @@ prefixes, and suffixes are strings.  `subpart_id_separator` and
 `subpart_first_id` are historical integer character codes, not general Unicode
 scalar values.
 
+For `drawing.hop_over_size_choice`, the six choices select radius multipliers
+0, 1.7, 4, 6, 9 and 12 of `drawing.default_line_thickness`, respectively.
+Absent or out-of-range values fall back to the application default (initially
+0). See [Wire and bus hop-overs](Schematic%20File%20Format.md#wire-and-bus-hop-overs)
+for the crossing and rendering semantics.
+
 ## Net settings
+
+For the derivation of schematic net names, bus members and label/rule-area
+assignments, see [Schematic Connectivity](Schematic%20Connectivity.md).
 
 `net_settings.classes` is an array of net-class objects.  Each has a required
 `name` string; the class named `Default` is the fallback class.  `priority` is
@@ -128,10 +137,13 @@ explicitly.  `schematic_color` and `pcb_color` are colour strings.  The
 remaining optional dimensions `clearance`, `track_width`, `via_diameter`,
 `via_drill`, `microvia_diameter`, `microvia_drill`, `diff_pair_width`,
 `diff_pair_gap`, and `diff_pair_via_gap` are millimetres.  `wire_width` and
-`bus_width` are mils.  `line_style` is an integer, and `tuning_profile` is a
+`bus_width` are mils.  `line_style` is an integer: -1 default, 0 solid,
+1 dash, 2 dot, 3 dash_dot, 4 dash_dot_dot. `tuning_profile` is a
 profile-name string.
 
 `net_settings.net_colors` maps a net name to a colour string.
+This per-net colour map is not consulted by schematic wire, bus, junction
+or label colour resolution; they use the effective class's schematic colour.
 `netclass_assignments` maps a net or hierarchical net name to an array of
 net-class names.  `netclass_patterns` is an array of objects with `pattern` and
 `netclass` strings.  `net_chain_classes` and `net_chain_netclasses` map a net

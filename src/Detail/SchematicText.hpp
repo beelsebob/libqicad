@@ -13,6 +13,7 @@
 #include "KiCad/Common.hpp"
 #include "KiCad/Environment.hpp"
 #include "KiCad/Schematic.hpp"
+#include "KiCad/Schematic/Connectivity.hpp"
 #include "KiCad/Schematic/SheetItem.hpp"
 #include "KiCad/Schematic/Property.hpp"
 #include "KiCad/Schematic/SymbolInstanceItem.hpp"
@@ -37,8 +38,10 @@ namespace kicad::detail {
         std::string sheetPath;
     };
 
-    /// The pages of the hierarchy with `root` as its root, each sheet
-    /// before the sheets it places (Schematic::forEachSheet, depth first).
+    /// The pages of the hierarchy with `root` as its root. A parent is before
+    /// all of its descendants; sibling subtrees are ordered by the placed
+    /// sheet's page value using KiCad's integer-then-natural comparison, then
+    /// by the original depth-first walk.
     /// A sheet that cannot be read is left out, with the sheets it would
     /// place, and passed to `onError` (when given) with the path of the
     /// sheet placing it.
@@ -57,14 +60,26 @@ namespace kicad::detail {
 
     /// The suffix that names unit `unit` of `definition` in a reference: none
     /// for a definition of a single unit (or none); else its body's
-    /// `unit_name`, if it has one, or the unit counted from the first
-    /// identifier of `environment.project`'s schematic settings (`A` without
-    /// one): in decimal when that identifier is a digit, else in letters
-    /// continuing `Z`, `AA`, `AB`.  Either follows the settings' separator,
-    /// when they give a nonzero one.  The format leaves how decimal
-    /// numbering is chosen, and whether a `unit_name` takes the separator,
-    /// undocumented: both are our conventions.
+    /// `unit_name`, if it has one; else, when the first identifier of
+    /// `environment.project`'s schematic settings is a digit, the unit's
+    /// one-based decimal number; else the unit counted in letters from that
+    /// identifier (`A` without one), continuing `Z`, `AA`, `AB`.  Either
+    /// follows the settings' separator, when they give a nonzero one.
     [[nodiscard]] std::string unitSuffix(const Symbol* definition, std::int64_t unit, const Environment& environment);
+
+    /// Status a symbol takes from the sheets enclosing it: each flag set when
+    /// any sheet symbol placing the page or an ancestor sets it (a variant's
+    /// overrides winning).
+    struct SheetStatus {
+        bool dnp = false;
+        bool excludeFromBom = false;
+        bool excludeFromBoard = false;
+        bool excludeFromSim = false;
+    };
+
+    /// The status the sheets placing `pages[index]` give its symbols, drawn
+    /// in `variant`.
+    [[nodiscard]] SheetStatus sheetStatus(const std::vector<SchematicPage>& pages, std::size_t index, const std::optional<std::string>& variant);
 
     /// The values `symbol`, placed in `document` (whose cache holds its
     /// definition), gives its text on the use of its sheet whose instance
@@ -78,17 +93,21 @@ namespace kicad::detail {
     ///   and `UNIT`, the suffix;
     /// - `VALUE`, `FOOTPRINT`, `DATASHEET` and `DESCRIPTION`, the fields;
     ///   `FOOTPRINT_LIBRARY` and `FOOTPRINT_NAME`, the footprint field split
-    ///   at its first `:` (all name and no library without one, our
-    ///   convention);
-    /// - `SYMBOL_LIBRARY` and `SYMBOL_NAME`, its `lib_id` split the same
-    ///   way; `SYMBOL_DESCRIPTION` and `SYMBOL_KEYWORDS`, its definition's
-    ///   `Description` and `ki_keywords` fields.
+    ///   at its first `:` (all library and no name without one);
+    /// - `SYMBOL_LIBRARY` and `SYMBOL_NAME`, its `lib_id` split at its first
+    ///   `:` (all name without one); `SYMBOL_DESCRIPTION` and
+    ///   `SYMBOL_KEYWORDS`, its definition's `Description` and `ki_keywords`
+    ///   fields;
+    /// - the status flags, each its text when set (by the symbol, the
+    ///   variant drawn, or `status`) and empty when not: `DNP` (`DNP`),
+    ///   `EXCLUDE_FROM_BOM` (`Excluded from BOM`), `EXCLUDE_FROM_BOARD`
+    ///   (`Excluded from board`), `EXCLUDE_FROM_SIM` (`Excluded from
+    ///   simulation`), `SYMBOL_IS_POWER` (`Power Symbol`) and
+    ///   `SYMBOL_IS_LOCAL_POWER` (`Local Power Symbol`).
     ///
-    /// The status flags (`DNP`, `EXCLUDE_FROM_*`, `SYMBOL_IS_POWER`,
-    /// `SYMBOL_IS_LOCAL_POWER`), whose displayed text the format does not
-    /// give, and the pin-qualified and simulation forms, are not supplied.
+    /// The pin-qualified and simulation forms are not supplied.
     [[nodiscard]] StringMap symbolValues(const Schematic& document, const schematic::SymbolInstanceItem& symbol, std::string_view sheetPath,
-                                         const Environment& environment);
+                                         const Environment& environment, const SheetStatus& status = {});
 
     /// As above without the symbol's definition: as for a single unit, and
     /// without the names its definition gives.
@@ -104,7 +123,7 @@ namespace kicad::detail {
     /// the use of its sheet whose instance path is `sheetPath`:
     /// symbolValues() searched first, as symbolValue() looks them up.
     [[nodiscard]] Environment inSymbolScope(const Environment& environment, const Schematic& document, const schematic::SymbolInstanceItem& symbol,
-                                            std::string_view sheetPath);
+                                            std::string_view sheetPath, const SheetStatus& status = {});
 
     /// As above without the symbol's definition (see symbolValues()).
     [[nodiscard]] Environment inSymbolScope(const Environment& environment, const schematic::SymbolInstanceItem& symbol, std::string_view sheetPath);
@@ -128,5 +147,52 @@ namespace kicad::detail {
     /// `environment.textVariableDepth`, or is already being resolved further
     /// up (a cycle), so that it is left as it is.
     [[nodiscard]] std::optional<std::string> schematicCrossReference(const std::vector<SchematicPage>& pages, const Environment& environment, const std::string& name);
+
+    /// The values a label or sheet pin on `net`, with local name `local`,
+    /// gives its text: `NET_NAME`, the net's full name; `SHORT_NET_NAME`,
+    /// `local`; `NET_CLASS`, its effective class; all empty without a net.
+    /// For a global or hierarchical label or sheet pin, `shape` gives
+    /// `CONNECTION_TYPE`: `Input`, `Output`, `Bidirectional`, `Tri-State` or
+    /// `Passive` (none for the directive shapes).  Names stay encoded,
+    /// `{slash}` and all.  Searched before the item's own fields.
+    [[nodiscard]] StringMap netValues(const schematic::ConnectedNet* net, const std::string& local, std::optional<schematic::LabelShape> shape = std::nullopt);
+
+    /// The pin-qualified values `NET_NAME(PIN)`, `SHORT_NET_NAME(PIN)` and
+    /// `NET_CLASS(PIN)`, all empty, for each of `numbers`: what they are
+    /// while connectivity's input names are worked out.
+    [[nodiscard]] StringMap unresolvedPinNets(const std::vector<std::string>& numbers);
+
+    /// While one is alive on a thread, the connectivity-derived values
+    /// resolve empty there, through cross-references too: the scope of
+    /// connectivity's input names.
+    struct ConnectivityInputScope {
+        ConnectivityInputScope();
+        ~ConnectivityInputScope();
+        ConnectivityInputScope(const ConnectivityInputScope&) = delete;
+        ConnectivityInputScope& operator=(const ConnectivityInputScope&) = delete;
+    };
+
+    /// The pin-qualified net function `member` (`NET_NAME(PIN)`,
+    /// `SHORT_NET_NAME(PIN)`, `NET_CLASS(PIN)`) of `symbol` on `pages[page]`,
+    /// from `environment.connectivity`; none when `member` is not one.  PIN
+    /// is the complete stored number, matched exactly.  It is looked for
+    /// among the symbol's active pins, then its definition's other units,
+    /// resolved on the first placed symbol (page order, then document
+    /// order) with the same base reference showing that unit, whatever its
+    /// `lib_id`; a legacy `~` number is empty (`NET_NAME()`):
+    /// `<Unit U not placed>` when none is, `<Unresolved: pin PIN>` when no
+    /// unit has the pin.  `SHORT_NET_NAME(PIN)` is the pin's local name, `NC`
+    /// when that starts with `unconnected` (in any case).  Empty without a
+    /// connection, and inside a ConnectivityInputScope.
+    [[nodiscard]] std::optional<std::string> symbolPinNet(const std::vector<SchematicPage>& pages, std::size_t page, const schematic::SymbolInstanceItem& symbol,
+                                                          const std::string& member, const Environment& environment);
+
+    /// `text` with the shared brace escapes (KiCad File-Format Conventions)
+    /// decoded: `{slash}` as `/` and so on.  Unknown tokens keep their
+    /// braces, a brace just after `$`, `~`, `^` or `_` keeps its variable or
+    /// markup role (escapes inside it are still decoded), and what is decoded
+    /// is not decoded again.  Stored label and sheet-pin text is decoded
+    /// before its variables are resolved.
+    std::string decodedBraceEscapes(const std::string& text);
 
 }  // namespace kicad::detail

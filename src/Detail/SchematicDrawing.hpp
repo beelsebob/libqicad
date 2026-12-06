@@ -10,6 +10,7 @@
 
 #include "Detail/Drawing.hpp"
 #include "Detail/SchematicText.hpp"
+#include "KiCad/Schematic/Connectivity.hpp"
 #include "KiCad/Schematic/ImageItem.hpp"
 #include "KiCad/Schematic/Symbol.hpp"
 #include "KiCad/Schematic/SymbolInstanceItem.hpp"
@@ -51,8 +52,8 @@ namespace kicad::detail {
 
     /// A placed symbol with its definition found and its artwork selected.
     struct ResolvedSymbol {
-        /// The definition the symbol names, and the one its bodies come from:
-        /// the same unless it `extends` another (its root ancestor then).
+        /// The definition the symbol names, and the one its bodies come from
+        /// (the same: cached definitions are flattened).
         const Symbol* definition = nullptr;
         const Symbol* artwork = nullptr;
         /// The unit and body style selected.
@@ -62,13 +63,12 @@ namespace kicad::detail {
         std::vector<const schematic::SymbolBodyItem*> items;
         /// The selected bodies' pins, in document order.
         std::vector<ResolvedPin> pins;
-        /// `pin_names` and `pin_numbers`, from the nearest of the definition
-        /// and its ancestors that has them.
+        /// The definition's `pin_names` and `pin_numbers`, if it has them.
         const schematic::PinNames* pinNames = nullptr;
         const schematic::PinNumbers* pinNumbers = nullptr;
         /// Library coordinates (y up) to schematic coordinates (y down): the
         /// rotation, then the mirror in page axes about the anchor, then the
-        /// move to `at` (our order; see resolveSymbol()).
+        /// move to `at`, as the format documents.
         geo::Matrix3x3d matrix;
     };
 
@@ -76,19 +76,14 @@ namespace kicad::detail {
     /// instance path is `sheetPath`, resolved for drawing.
     ///
     /// Its unit is the one its `instances` record for `sheetPath` (in any
-    /// project), else its own `unit`, else 1; the format does not say which of
-    /// the two wins, so this is our convention.  A body style that is absent or
-    /// below 1 is 1 (style 0 means "every style" only on library items, so we
-    /// take it as the normal style on a placed symbol).  Bodies whose names do
-    /// not encode a unit and style are left out.
+    /// project), else its own `unit`, else 1; its body style its own, else 1.
+    /// An explicit 0 for either selects the artwork of every unit or style.
+    /// Bodies whose names do not encode a unit and style are left out.
     ///
-    /// A definition that `extends` another takes its bodies, `pin_names` and
-    /// `pin_numbers` from its ancestors.  A parent is found under the id
-    /// `extends` gives, else under that id with the child's library prefix
-    /// (`Lib:`), since library `extends` names are local; also our convention.
+    /// Cached definitions are flattened: a cached `extends` is not followed.
     ///
-    /// Fails with ErrorCode::InvalidValue when the definition, or an ancestor,
-    /// is not in the schematic's cache, or the ancestry is circular.
+    /// Fails with ErrorCode::InvalidValue when the definition is not in the
+    /// schematic's cache.
     [[nodiscard]] Result<ResolvedSymbol> resolveSymbol(const Schematic& schematic, const schematic::SymbolInstanceItem& symbol, std::string_view sheetPath);
 
     /// A placed symbol as drawn on a page, for finding it: its reference on
@@ -131,58 +126,59 @@ namespace kicad::detail {
     /// (Environment::forSchematic), so that text is shown with the page's,
     /// sheet's and symbol's values (inSheetScope(), inSymbolScope()).
     ///
-    /// The order of the passes is our convention; the format documents only
-    /// that images come first and stored junctions last:
+    /// The order is the documents': images; a background pass (background,
+    /// colour and hatch fills, sheet fills included) and a foreground pass
+    /// (strokes and outline fills), each over sheets (box, pins, fields),
+    /// symbols (body, pins, fields), directive labels, rule areas,
+    /// hierarchical, global and local labels, tables, wires, buses and
+    /// graphic lines, bus entries and no-connect flags, then text boxes, free
+    /// text and other graphic shapes; the pins and fields of symbols whose
+    /// boxes overlap another's, again (without searchable text); then
+    /// junctions.  Within a kind items go in document order.  An item's own
+    /// stroke width, colour and fill win over its kind's style
+    /// (SchematicStyles::colour()); a width of 0 is the style's, and a
+    /// negative one draws no stroke.  Each text is drawn as filled glyphs with
+    /// its searchable lines over them.
     ///
-    ///  1. Graphics: images (drawImage()), wires and buses, bus entries,
-    ///     shapes, free text, text boxes, tables and rule areas.
-    ///  2. Labels, then sheets: each sheet's box, its pins and its fields.
-    ///  3. Symbols (resolveSymbol()): each one's body, pins and fields.
-    ///  4. Junctions.
-    ///  5. No-connect flags (the stylesheet's prototype, turned with the
-    ///     flag), over the wires, pins and symbols they mark.
-    ///  6. Overlays: a cross over each DNP symbol's body.
+    /// As the documents give them, with the project's drawing settings: the
+    /// symbol transform (rotation, then the mirror in page axes); dash, dot
+    /// and gap lengths; hatching; junction diameters; pin decorations and the
+    /// placement of pin names and numbers; text pens and label offsets;
+    /// hierarchical-label and sheet-pin flags (a sheet pin's extending inward,
+    /// input and output exchanged); global label frames and intersheet
+    /// references; directive stems and marks (a directive label showing only
+    /// its fields); default sizes; and DNP symbols and sheets, dimmed (HSL
+    /// lightness, mixed equally with the background, or a sheet's with its
+    /// fill) and crossed, unless `show_dnp_markers` is off.
     ///
-    /// Within a pass items go in document order.  An item's own stroke width,
-    /// colour and fill win over its kind's style (SchematicStyles::colour());
-    /// a width of 0 is the style's, and a negative one draws no stroke.  Each
-    /// text is drawn as filled glyphs with its searchable lines over them.
+    /// Our conventions, where the documents leave the drawing to its program:
     ///
-    /// Our conventions, where the format leaves the drawing to its program:
-    ///
-    ///  * Text, fields and pin text are turned to read left to right or
-    ///    bottom to top, never mirrored, their justification following so they
-    ///    cover the same side of their anchor.  A symbol's fields turn with its
-    ///    rotation and mirror, from their stored places.
-    ///  * Text with no size is 1.27 mm; a pin with no length 2.54 mm; a
-    ///    symbol with no `pin_names` has its names inside at 0.5 mm; a junction
-    ///    with no diameter is 0.9 mm across; a directive label with no length
-    ///    has a 2.54 mm stem.
+    ///  * Text is turned to read left to right or bottom to top, never
+    ///    mirrored, its justification following so it covers the same side of
+    ///    its anchor.
     ///  * Text with no face of its own is set in the stylesheet's
     ///    `drawing.font`, where that face is found.
-    ///  * Label and sheet-pin text shows the name escapes (`{slash}` and the
-    ///    others the symbol library directory format lists) as the characters
-    ///    they stand for.
-    ///  * Labels sit beside their anchor along their direction: a local label
-    ///    just above (or left of) its line, a hierarchical label after its
-    ///    shape, a global label in one outline round its text as drawn
-    ///    (pointed at the anchor for input, at the far end for output, at both
-    ///    for bidirectional and tri-state, square otherwise), a directive
-    ///    label's shape at the end of its stem.  Shapes are the stylesheet's
-    ///    sheet-pin prototypes, at 1.4 times the text height (ours for
-    ///    directive shapes it lacks).  A sheet pin's shape lies inside the
-    ///    sheet against its edge, facing out, with its name inside it.
-    ///  * Pin decorations are ours; inside names lie past the body end by the
-    ///    offset with the number over the pin, outside names over the pin
-    ///    and numbers under it.
-    ///  * A field showing its name reads `NAME: VALUE`.
-    ///  * Hatching is 0.5 mm apart, turned with the item.
-    ///  * A DNP symbol or sheet (its variant's override winning) is drawn at
-    ///    35% opacity, then crossed over its body (a sheet over its box).
-    ///  * Wires and buses take no width, colour or style from their net class.
+    ///  * Flag shapes are the stylesheet's prototypes (the documented shapes
+    ///    by default), one text height long.
+    ///  * The `Intersheetrefs` field shows as the project's
+    ///    `intersheets_ref_show` says when it gives it, else as stored.
+    ///  * A net class's colour, like an item's own, is used only with the
+    ///    stylesheet's `drawing.itemColours` (on by default, as native plots
+    ///    always use both; turning it off is ours, like a monochrome plot).
     ///
-    /// When `marks` is given, each symbol drawn whose reference does not
-    /// start with `#` (power and other virtual symbols; our convention),
+    /// With `connectivity` (of the hierarchy `pages` are of), a wire, bus or
+    /// bus entry with no width, colour or style of its own (a style of
+    /// `default`) takes its net class's (`bus_width` for a bus, `wire_width`
+    /// otherwise, `schematic_color`, `line_style`), a bus entry through its
+    /// wire side; a junction with no colour of its own, and the text (not
+    /// the flag) of a label or sheet pin with none, take the class's colour,
+    /// a junction touching a bus falling back on `bus_junction`.  A junction
+    /// is at least 1.7 times its class's wire width across (truncated to
+    /// internal units, its radius at least one), unless its diameter is one
+    /// unit.  The project's `net_colors` are not used.  Without it they
+    /// take their kind's.
+    ///
+    /// When `marks` is given, each symbol drawn that is not a power symbol,
     /// each label but a directive label, and each sheet pin is added to it,
     /// in document order.
     ///
@@ -190,7 +186,8 @@ namespace kicad::detail {
     /// out.
     [[nodiscard]] Result<std::vector<DrawnPage::Operation>> drawSchematicItems(const std::vector<SchematicPage>& pages, std::size_t index,
                                                                              const Environment& environment, ImageSet& images,
-                                                                             PageMarks* marks = nullptr);
+                                                                             PageMarks* marks = nullptr,
+                                                                             const schematic::Connectivity* connectivity = nullptr);
 
     /// The hierarchy with `root` as its root drawn as pages: one for each use
     /// of a sheet (a sheet used twice gives two), in schematicPages() order,
@@ -205,28 +202,26 @@ namespace kicad::detail {
     ///  * titled by its human-readable sheet path (`/`, `/A/`, ...);
     ///  * linked to from its sheet symbol's box on its parent's page.
     ///
-    /// Labels lead elsewhere when clicked (our convention): a local label
-    /// to the next local label with the same text on its page, a global
-    /// label to the next with the same text in the hierarchy (pages in
-    /// order, then document order), each wrapping round to the first; a
-    /// hierarchical label to the pin of the same name on the sheet symbol
-    /// placing its page, and that pin to the first such label.  A label
-    /// alone in its group leads nowhere.  Each target is a place
-    /// (DrawnPage::places) zoomed to it.
+    /// A hierarchical label leads, when clicked, to its parent page, and a
+    /// sheet pin to the child page its sheet places; local and global labels
+    /// lead nowhere.  Each target is a place (DrawnPage::places) zoomed to it.
     ///
-    /// The drawing's outline (our convention) has an entry for each page,
-    /// nested as the sheets are: the root's titled by the root file's name
-    /// (`/` when it has none), a sheet's by its sheet name.  Under each are
-    /// the pages it places, then its symbols (drawSchematicItems() marks),
-    /// in natural order of reference (digit runs compared as numbers), each
-    /// titled `REFERENCE` or `REFERENCE (VALUE)` and zoomed to its extent
-    /// grown by half its size on every side.
+    /// The drawing's outline has an entry for each page, nested as the sheets
+    /// are, titled `SHEETNAME (Page PAGE)`, or `Page PAGE` for a sheet with no
+    /// name (the root's name `Root` when it has none).  Under each are a
+    /// `Hierarchical Labels` group and a `Symbols` group (drawSchematicItems()
+    /// marks, power symbols excluded), each sorted lexically and zoomed to
+    /// the item's exact box, then the pages it places.
     ///
     /// The background is `environment.stylesheet.schematic.background`.
-    /// `environment` must show the root (Environment::forSchematic).
+    /// `environment` must show the root (Environment::forSchematic).  Items
+    /// are styled by their nets' classes (drawSchematicItems()) as
+    /// `connectivity` gives them, which must be of this hierarchy under
+    /// `environment`; derived with schematicConnectivity() when not given.
     ///
     /// Fails when a sheet cannot be read (rather than leaving its pages out),
     /// a paper size is unknown, or a page cannot be drawn.
-    [[nodiscard]] Result<Drawing> drawSchematic(const Schematic& root, const Environment& environment);
+    [[nodiscard]] Result<Drawing> drawSchematic(const Schematic& root, const Environment& environment,
+                                                const schematic::Connectivity* connectivity = nullptr);
 
 }  // namespace kicad::detail

@@ -131,13 +131,13 @@ must preserve unfamiliar settings rather than assign them these meanings.
 | `sheet_path` | string, empty | A serialized sheet UUID path for single-sheet mode when `plot_all` is false. |
 | `plot_drawing_sheet` | Boolean, `true` | Include the resolved worksheet/title block on each output page. |
 | `black_and_white` | Boolean, `false` | Disable colour output. |
-| `show_hop_over` | Boolean, `false` | Draw wire/bus hop-over bridges where the schematic display settings permit them. |
+| `show_hop_over` | Boolean, `false` | Enable wire/bus hop-over bridges for the plot. A positive project `drawing.hop_over_size_choice` is also required for visible bridges. See [Wire and bus hop-overs](Schematic%20File%20Format.md#wire-and-bus-hop-overs). |
 | `page_size` | `"auto"`, `"A4"`, or `"A"`; `"auto"` | `auto` uses each screen's stored paper. `A4` and `A` use that size with the screen orientation and scale the schematic to fit. |
 | `use_background_color` | Boolean, `true` | In colour output, paint the schematic page area with the selected theme's background colour before plotting items. |
 | `min_pen_width` | integer internal unit, `847` | Minimum plotted pen width. It is a renderer/output setting, not a schematic-file line-width conversion. |
 | `color_theme` | string, empty | The name or path resolved by KiCad's colour-settings loader. It selects the rendering stylesheet; it does not modify stored colours. |
 | `pdf_property_popups` | Boolean, `true` | Add PDF property-menu annotations for eligible symbols, labels, and sheets. |
-| `pdf_hierarchical_links` | Boolean, `true` | Add PDF links between a sheet symbol/sheet pin and its child page, and between a hierarchical label and its parent page. It takes precedence over a property popup for that same navigation target. |
+| `pdf_hierarchical_links` | Boolean, `true` | Add PDF links between a sheet symbol/sheet pin and its child page, and between a hierarchical label and its parent page. It takes precedence over a property popup for that same navigation target. It does not control the PDF page outline, which the native PDF writer creates regardless. |
 | `pdf_metadata` | Boolean, `true` | Populate PDF metadata, including resolved author and subject where available. |
 | `variant_name` | string, empty | Select one named schematic variant. An empty value uses the unqualified/default state. |
 | `variant_names` | array of strings, empty | Command/API multi-variant input. The current job handler uses the first entry when `variant_name` is empty. |

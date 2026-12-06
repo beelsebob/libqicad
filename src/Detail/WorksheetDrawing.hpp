@@ -52,6 +52,10 @@ namespace kicad::detail {
         std::int64_t number = 1;
         /// The page's text, its text variables expanded.
         std::function<std::string(std::string_view)> expand;
+        /// The narrowest pen lines, polygon outlines and text with a pen
+        /// width of their own are drawn with (a schematic's default line
+        /// thickness); 0 for none.
+        double minimumPen = 0.0;
     };
 
     /// Draws one worksheet onto pages, its bitmaps in a shared ImageSet.
@@ -78,6 +82,7 @@ namespace kicad::detail {
         ///    unjustified, shown as written (no markup); when its expanded
         ///    width or height passes a nonzero `maxlen` or `maxheight` its
         ///    font is narrowed or shortened, that dimension alone, to fit;
+        ///    drawn as filled glyphs with its searchable lines over them;
         ///  * bitmaps added to the painter's ImageSet and placed as
         ///    placedImage() places them, centred on their position, scaled
         ///    by their scale.

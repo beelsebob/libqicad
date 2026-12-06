@@ -129,9 +129,10 @@ prefix is malformed input, not an alternate canonical spelling. A lenient
 lossless reader may retain such a body verbatim with a diagnostic, but must
 not give it precedence over a valid body or silently treat the two spellings
 as the same unit/style. Current writers always emit the item-name form.
-Derived cached symbols use the same parsing rule if they contain a nested
-body; current writers normally serialize a derived symbol through `extends`
-and do not emit inherited body records.
+Native schematic caches contain flattened definitions. The native cache
+loader does not link derived symbols. A cached `extends` is unsupported
+inheritance metadata. In a standalone symbol library the parent name
+identifies a symbol in that library.
 
 ### Library pins
 
@@ -159,7 +160,7 @@ Symbol instance data, when present on the symbol, is `(instances (project PROJEC
 
 A hierarchical sheet is `(sheet (at X Y) (size WIDTH HEIGHT) (exclude_from_sim yes|no) (in_bom yes|no) (on_board yes|no) (dnp yes|no) [(fields_autoplaced yes)] (stroke ...) (fill ...) (uuid U) (property ...) (pin ...) [(instances ...)] [(custom_property NAME VALUE)]...)`.
 
-Its child file is the value of property `Sheetfile`, normally interpreted relative to the parent schematic. Its display name is property `Sheetname`. A sheet pin is `(pin TEXT SHAPE (at X Y ANGLE) (uuid U) (effects ...))`. Here `TEXT` is positional and `SHAPE` is the positional bare shape atom. Sheet pins can use the five shapes listed for labels.
+Its child file is the value of property `Sheetfile`, normally interpreted relative to the parent schematic. Its display name is property `Sheetname`. A sheet pin is `(pin TEXT SHAPE (at X Y ANGLE) (uuid U) (effects ...))`. Here `TEXT` is positional and `SHAPE` is the positional bare shape atom. Sheet pins can use the five shapes listed for labels. Sheet pins have no serialized fields or property members in any supported version.
 
 Per-sheet instance data is `(instances (project PROJECT-NAME (path UUID-PATH (page PAGE) [(variant ...)]...)...)...)`. At the root, current writers emit `(sheet_instances (path UUID-PATH (page PAGE)) ...)`. An empty root path is serialized as `"/"`. A non-root canonical sheet path begins with `/` and contains slash-separated sheet UUIDs. Treat it as an identity path, not a filesystem path.
 
@@ -180,13 +181,65 @@ the instance-specific reference, field, page, and sheet values resolved anew
 on each page.
 
 KiCad's PDF plotter first builds the hierarchy and then sorts it
-hierarchically by the persisted sheet `page` values.  A parent precedes its
-descendants; siblings are ordered by page number using KiCad's page-number
-comparison.  Equal page numbers fall back to the original hierarchy walk and
-then to the instance identity.  It is therefore not simply raw file order or
-an unsorted depth-first traversal.  A selected-pages plot filters that ordered
-list by stored page number.  A current-sheet plot contains only its selected
-instance.
+hierarchically by the persisted sheet `page` values. A parent precedes all of
+its descendants. At their first divergence, sibling subtrees are ordered by
+the two sibling page strings: equal strings compare equal; complete signed
+integer strings compare numerically and sort before every non-integer string;
+all remaining strings use a case-sensitive natural comparison, so `A2` comes
+before `A10`. An omitted page is the empty non-integer string, therefore comes
+after numeric pages and before a nonempty natural-sort string. The native
+integer conversion accepts its platform's `ToLong` spelling; writers should
+use uncomplicated decimal page strings rather than rely on whitespace,
+overflow, or different spellings of the same number. Equal page comparisons
+fall back to the original depth-first virtual-page order, then to KiCad's
+internal sheet-path hash—not to a lexicographic UUID path. Thus the whole
+subtree of sibling `B` page `3` precedes the whole subtree of sibling `A` page
+`5`, even where a child of `A` has page `2`. It is therefore not simply raw
+file order or an unsorted depth-first traversal. A selected-pages plot filters
+that ordered list by stored page number. A current-sheet plot contains only
+its selected instance.
+
+The native PDF writer also creates a page outline independently of the
+hierarchical-link option. A page is titled `SHEETNAME (Page PAGE)` when it has
+a sheet name, otherwise `Page PAGE`, and is nested below the outline entry of
+its parent page. This is a PDF presentation detail rather than an additional
+file identifier: duplicate parent titles make the native parent lookup
+ambiguous. `pdf_hierarchical_links` controls clickable navigation objects in
+the plotted sheet symbols and hierarchical labels, not whether that page
+outline exists.
+
+The ordinary root page uses its sheet-name field, normally initialized to
+`Root` by native loading. PAGE is the stored instance page string, not its
+position in the ordered PDF. The hierarchical-link option creates direct
+links from sheet objects and sheet pins to their child page, and from
+hierarchical labels to the parent page when present. Local and global labels
+do not receive those direct links. Their property popups and the global
+label intersheet-reference field's page-link menu are separate annotations.
+
+Each page outline also contains up to two named groups, normally
+`Hierarchical Labels` and `Symbols` (localized by the application).
+The Symbols group lists the displayed references of plotted non-power
+symbols, including unit suffixes where applicable. The Hierarchical
+Labels group lists the resolved displayed text of hierarchical labels.
+Each entry navigates to the bounding rectangle of its object on that
+page. Group entries navigate to the page itself. Within each group,
+entries are sorted lexically by title, not by position or numeric part
+of a reference. Empty groups are omitted. The groups precede child
+page entries that are subsequently added to the page outline.
+
+With PDF property popups enabled, clicking a normal symbol offers its
+nonempty resolved field values and library keywords, including fields
+whose text is hidden. A sheet offers a direct link to its child page
+when hierarchical links are enabled, otherwise its popup includes
+the child-page link and sheet fields. A hierarchical label links
+directly to its immediate parent page if present; a sheet pin links
+to its child page. These links take precedence over the label/pin
+property popup. A local/global label can instead offer a popup
+containing its resolved net name, effective net class and field values.
+The global label's separately drawn intersheet-reference field offers
+links to its referenced pages. There is no general direct link from
+one global/local label to another. Explicit text hyperlinks are
+independent of these automatic annotations.
 
 Each page uses the `paper` setting of the screen/file shown by that sheet
 instance, including a `User` page's stored dimensions and orientation.  The
@@ -206,20 +259,50 @@ screen's title block.  In ordinary schematic text, `${#}`, `${SHEETNAME}`, and
 `${SHEETPATH}` likewise use the current instance.  `${##}` is the hierarchy's
 total sheet count, not the count remaining after page selection.
 
+Render the worksheet using the [Worksheet File Format](Worksheet%20File%20Format.md)
+coordinate, repeat, anchor, margin, text-substitution and page-option rules.
+If no custom layout is selected, use the application's built-in standard
+worksheet. An empty layout explicitly allowed to remain empty draws nothing.
+The worksheet occupies the schematic's actual paper rectangle, from (0,0)
+to (paper width,paper height), using X right and Y down, before any common
+plot scaling to the output paper. The title block is worksheet text and
+geometry, with its variables resolved from that instance's title block and
+project context. It has no independently positioned schematic rectangle.
+For worksheet page1only/notonpage1, the first page is virtual page 1 of the
+complete hierarchy, regardless of which pages are exported. Draw worksheet
+bitmaps first, then its remaining generated items in worksheet order, before
+the schematic item passes. Use the worksheet layer colour (black in
+monochrome), with explicit worksheet text colours in colour output. Plot
+worksheet line/rectangle/polygon and text widths at least as wide as the
+renderer default pen width.
+
+The schematic plot has no editor grid, cursor, selection/highlight
+overlays, or separate page-border primitive. The optional page
+background is a rectangular colour fill, not a drawn frame. The
+worksheet supplies the visible page frame and title block. Disabling
+it or selecting the empty worksheet leaves no frame, apart from
+explicit items drawn in the schematic. ERC markers are editor-only
+and are not plotted. Persisted ERC exclusion data does not generate
+plotted markers.
+
 ### Placed symbols, pins, and fields
 
 A placed symbol draws library artwork and pins whose library `unit` is either
 `0` (common) or the placed symbol's selected `unit`, and whose `body_style` is
 either `0` (common) or the placed symbol's selected `body_style`.  The normal
 placed body style is `1`; `0` is the library item's all-style value, not the
-normal placed-style number.
+normal placed-style number. An absent placed body style defaults to 1; an
+explicit 0 selects artwork of all styles in native plotting, just as an
+explicit unit 0 selects artwork of all units. For a particular sheet instance
+the matching instance path's `unit` takes precedence over the placed `unit`;
+the latter remains the fallback when no instance entry matches.
 
-Library geometry is transformed in this order: first apply the local mirror,
-then the placed-symbol rotation, then translate by the placed symbol's `at`
-position.  `mirror x` reflects the local coordinate's Y component (across the
-local X axis); `mirror y` reflects its X component.  Applying both is the
-equivalent 180-degree local reflection.  This convention is compatible with
-the schematic's stored-coordinate angle rule in **Scope and conventions**.
+Library geometry is transformed in this order: first apply the placed-symbol
+rotation, then apply the mirror in page axes about the symbol's anchor, then
+translate by the placed symbol's `at` position. `mirror x` negates the
+rotated Y component; `mirror y` negates the rotated X component. In particular,
+at 90 or 270 degrees the reflection exchanges axes relative to a local-first
+reflection. Applying both is equivalent to a further 180-degree rotation.
 
 Symbol fields are already placed in schematic/page coordinates.  The symbol
 transform does not move their stored anchors.  KiCad does, however, derive
@@ -227,6 +310,40 @@ their effective text orientation and justification from the parent symbol's
 rotation and mirror while drawing, so that a field stays attached and legible.
 The stored field `at`, effects, and justification remain the authoritative
 file data; do not rewrite them merely to record a drawing-time adjustment.
+
+For symbol fields, a quarter-turn of the owner interchanges horizontal and
+vertical text. The displayed text remains readable and unmirrored. Reflect
+the justification as needed to keep the text on the transformed side of its
+anchor. Library pin text likewise uses horizontal or readable vertical text.
+Use the same page-axis mirror order when transforming the field's local
+text box to determine those sides. Its serialized anchor is already in
+page coordinates.
+
+In plots, symbol fields use the centre of their transformed text bounding
+box for the drawing anchor, with centred horizontal and vertical
+justification. This preserves the original text's extent on the intended
+side while keeping its glyphs readable. For symbol library graphic text,
+transform its local anchor and select horizontal or vertical orientation
+according to the transformed text axis. When that axis reverses, swap
+left and right justification; when a reflection reverses the multiline
+stacking direction, swap top and bottom justification accordingly.
+Pin names and numbers use the transformed pin direction and the
+readable horizontal or vertical pin-text placement rules below.
+
+Ordinary local/global/hierarchical labels and sheet pins use readable
+horizontal or vertical text, with the justification determined by
+their extension direction. Free schematic text has its angle normalized
+on loading to horizontal (0) or vertical (90), nearest cardinal axis:
+after normalization to [0,360), intervals [0,45], (135,225] and
+[315,360) become 0; other angles become 90. The stored text
+justification is read independently. Text boxes retain their supplied
+angle and line layout; a symbol-owned text box transforms its corners
+and swaps horizontal/vertical orientation for a quarter-turn.
+The schematic effects parser accepts a mirror justification atom for
+compatibility but ignores it; it does not request mirrored glyphs.
+An owner's mirror transforms placement and justification, not the
+glyph outlines. In ordinary cardinal text, vertical reading is bottom
+to top.
 
 Only a visible field with nonempty resolved text is drawn.  A library pin is
 drawn only when its own `hide` is false and the renderer has not globally
@@ -237,6 +354,17 @@ before version `20250318`; in a current file it is ordinary text.  There is no
 separate plotting rule which hides a Value field on a power symbol or a
 Reference beginning with `#`: visibility is controlled by the field itself.
 
+Standard schematic plot jobs and the plot dialog explicitly disable
+hidden pins and hidden fields; editor visibility preferences do not
+change this. Pin names and numbers suppressed by the library's
+pin_names/pin_numbers hide flags stay suppressed in plots.
+Private library items are skipped. A force-visible field can pass the
+initial field visibility test, but the standard plot still suppresses a
+field whose visibility flag is false. Standalone symbol-library SVG
+export has a separate include-hidden-pins option, which uses the
+normal pin and text colours when enabled; that is not a schematic
+plot option.
+
 A nonzero library `pin_names offset` selects the inside-name layout: the name
 is placed from the pin's inner/body end by that offset.  A zero offset selects
 the outside layout alongside the pin.  Pin names and numbers are laid out on
@@ -245,6 +373,30 @@ the name-side layout.  Their exact clearance, font metrics, stacked-number
 layout, and decoration geometry are renderer policy rather than serialized
 geometry.
 
+For pin decorations let B be the body end and e the unit vector toward the
+connection anchor. The inversion circle has centre B+r*e and radius r, and
+the pin line starts at B+2r*e. A clock triangle has base transverse to the
+pin at B (half-width r) and tip B-2r*e. Falling-edge clock instead points
+outward to B+2r*e, where its straight pin line starts. An inverted clock
+combines the circle with the inward triangle. Active-low input adds a
+right-angle flag from B+2r*e extending 2r to the upper side for horizontal
+pins or left side for vertical pins, then returning diagonally to B. The
+clock-low shape combines this with the inward clock triangle. Active-low
+output uses the diagonal from B displaced 2r to that same side to B+2r*e.
+Non-logic uses an X centred at B with half-width and half-height r.
+The project's nonzero `drawing.pin_symbol_size` supplies r. Otherwise an
+external decoration uses half the number text size, and a clock triangle
+uses half the name size (number size if the name size is zero).
+
+For pin text alongside the line, the perpendicular clearance from its
+centreline is the default text pen width plus 4 mil plus
+round(24 * `drawing.text_offset_ratio`) mil. The text is centred along the
+pin length. The upper side of horizontal pins and left side of vertical
+pins are the primary sides. With inside names, numbers use the primary
+side and names extend inward from B by the stored pin-name offset. With
+outside names and numbers, names use the primary side and numbers the
+opposite side. If only one is visible it uses the primary side.
+
 For a placed pin, an `alternate` names the matching library alternate.  It
 replaces the effective pin name, electrical type, and graphical style; it does
 not create independent placed-pin geometry.  A renderer that cannot resolve
@@ -252,6 +404,46 @@ the named alternate must retain the placed-pin record and use no invented
 alternate geometry.
 
 ### Graphics, colours, and draw order
+
+The plot performs a background pass over the selected symbol artwork of all
+applicable units/styles before its foreground pass. Common unit 0 artwork
+participates in both passes according to its own fill and stroke. In both
+page passes the relative order of the major item kinds is sheet, symbol,
+directive label, rule area, hierarchical label, global label, local label,
+table, wire/bus/graphic line, bus entries, then no-connect flags. Fields and
+pins belonging to a symbol or sheet are drawn as part of that owner. The DNP
+cross belongs to the owner's foreground rendering. Junctions follow the
+ordinary passes and the symbol-overlap field/pin redraw.
+
+The native page background pass visits every item, but placed symbols
+return without drawing in that pass. During the page foreground pass
+each placed symbol performs its own local background and foreground
+passes in succession. Its background fill can thus cover an earlier
+symbol. After the ordinary page passes, repeat the fields (including
+their local-power icon where applicable), selected pins and DNP cross
+of every symbol whose full bounding box overlaps another symbol's.
+The symbol body's other artwork is not repeated. Junctions follow
+this redraw.
+
+For software-stroked lines, let W be the effective stroke width, D the
+project dash-length ratio (default 12) and G the gap ratio (default 3).
+Centreline dash length is W*max(D-1,1), dot length is 0.2W, and gap length
+is W*max(G+1,1). The style sequences are dash-gap, dot-gap, dash-gap-dot-gap,
+and dash-gap-dot-gap-dot-gap. Plot backends may implement their own dashes.
+For schematic shape hatching the hatch stroke width is half the effective
+shape width (integer internal units), and the spacing parameter is forty
+times the hatch stroke width, or approximately twenty times the shape width.
+
+Free text boxes, free text and ordinary graphic shapes follow no-connect
+flags in that order (descending item type). Images on the page precede
+both main passes. A bitmap belonging to a symbol is drawn in that symbol's
+background pass. The background pass draws background and explicit-colour
+shape fills and hatch patterns, including page-level graphics and text-box
+fills, as well as sheet fills. The foreground pass draws strokes and
+outline-colour fills. In monochrome plots background body fills are omitted;
+colour fills with a visible stroke are also omitted. The symbol overlap
+test uses the full axis-aligned symbol bounding box, including pins and
+visible fields.
 
 `fill` has these file meanings: `none` is unfilled; `outline` fills with the
 item's effective stroke colour; `background` fills with the schematic body
@@ -272,6 +464,21 @@ precedence over the net class.  A non-connectable graphic with `default` style
 is solid; a connectable wire or bus with `default` style receives its net
 class's style.  The other stored style names are `solid`, `dash`, `dot`,
 `dash_dot`, and `dash_dot_dot`.
+
+Resolve the wire or bus connection in its current sheet instance first,
+including hierarchical connectivity and the selected net-name driver
+(labels, power symbols and automatically named pin nets). Apply the
+project's net-class assignments and patterns to the resolved full name
+using the [Project File Format](Project%20File%20Format.md#net-settings)
+composite-class rules. Where no connection name exists use Default;
+an automatically named connection is still a named net for this lookup.
+The selected class supplies wire_width or bus_width, schematic colour
+and line_style. The numeric line_style values are -1 default, 0 solid,
+1 dash, 2 dot, 3 dash_dot and 4 dash_dot_dot.
+Include schematic-local net-class assignments from resolved `Netclass`
+fields on connected items and attached rule areas. Collect their names
+across all subgraphs of the net; assignments on a bus also contribute
+to its member nets.
 
 ### Colour ownership and precedence
 
@@ -317,6 +524,34 @@ stylesheet colour.  The file does not store whether a junction is a wire or
 bus junction.  That can be resolved from connectivity and changes only the
 fallback stylesheet layer; the stored zero `diameter` still means the
 renderer/default junction size, subject to the net-class wire-width minimum.
+
+The initial diameter is the explicit nonzero diameter or the project's
+junction choice resolved against Default's wire width. Once connectivity
+is known, increase it to at least 1.7 times the junction's own effective
+net class wire width (also for bus junctions, using wire_width rather
+than bus_width). This minimum applies to explicit and default sizes.
+Native integer geometry truncates the minimum to internal units and
+uses radius max(floor(diameter/2),1). The special initial diameter of
+one internal unit bypasses the minimum (the no-junction size choice).
+The bus junction fallback is the stylesheet's separate bus-junction
+colour; it may be chosen equal to the bus colour by the stylesheet.
+
+Schematic wires, buses, labels and junctions do not consult the project's
+per-net `net_colors` map for their rendered colours. This applies equally
+to automatic net names and bus member names. The colour theme's
+override-item-colours option on the editor canvas bypasses both
+explicit item and net-class colour selection. Native schematic plotting
+does not honor this override for coloured wire, bus, junction and label
+rendering. In a native colour plot, a wire's or bus's explicit stroke
+colour and a junction's explicit colour still take precedence over
+their resolved class's schematic colour; the same holds for a label's
+explicit effects colour for its text. With no explicit colour, the
+class colour still applies. Label outlines continue to use explicit
+effects colour or their layer colour. The plot settings provide no
+separate option to disable class colours while retaining different
+layer colours. Monochrome is the built-in way to suppress these
+colours in a plot. A colour renderer may independently offer a
+layer-colours-only policy, but that is an application option.
 No-connect marks and other non-connectable graphics do not acquire a
 net-class colour merely by touching a net.
 
@@ -337,21 +572,80 @@ and must not be used as a portable overlap rule.
 
 ### Connectivity marks, labels, and sheets
 
+#### Wire and bus hop-overs
+
+Hop-overs are generated display geometry. The stored segments, their endpoints,
+and their electrical connectivity are unchanged. The project setting
+`schematic.drawing.hop_over_size_choice` selects the radius multiplier for the
+project's `drawing.default_line_thickness` (normally 6 mil). The radius is
+independent of the individual wire or bus stroke width.
+
+| Choice | Name | Radius multiplier | Diameter at 6 mil default |
+| --- | --- | --- | --- |
+| 0 | None | 0 | 0 |
+| 1 | Smallest | 1.7 | 20.4 mil |
+| 2 | Small | 4 | 48 mil |
+| 3 | Medium | 6 | 72 mil |
+| 4 | Large | 9 | 108 mil |
+| 5 | Largest | 12 | 144 mil |
+
+An absent or out-of-range choice uses the application's default schematic
+choice, initially 0. The editor uses a positive radius to enable hop-overs.
+Interactive plotting uses the same setting, across plot formats. A schematic
+plot job (including PDF) additionally requires `show_hop_over` to be true.
+A zero choice gives no visible bridge even when the job enables hop-overs.
+
+Consider crossings of two finite straight wire or bus segments, including
+wire/bus and bus/bus pairs. Graphic lines and bus entries do not participate.
+The intersection must be strictly interior to both segments. Collinear
+overlaps, shared endpoints and T-junctions produce no hop. A stored junction
+dot is not separately tested by this geometry calculation: an ordinary
+connected crossing has segments split at the junction, which excludes it.
+An unsplit interior crossing with a stored junction can still acquire a hop.
+
+The shallower segment hops: compare the absolute slopes `abs(dy/dx)` in
+schematic coordinates, with vertical segments treated as infinitely steep.
+For equal absolute slopes of opposite sign the negative slope hops. Thus a
+horizontal wire hops over a vertical one, and of two crossing 45-degree
+diagonals the one rising to the right hops. The decision is independent of
+file order and applies equally to angled segments and buses.
+
+For crossing point C and radius R, let u be the unit direction of the hopping
+segment from its stored start to its end. Replace the straight interval from
+`C - R*u` to `C + R*u` by a semicircle through `C + R*(sin(t), -cos(t))`,
+where t is the segment's direction angle `atan2(dy, dx)` reduced modulo pi to
+`[0, pi)`. With X right and Y down this bulges upwards for a horizontal
+segment, and its side is invariant under reversal of the endpoints. The
+centreline gap has length 2R. The native geometry rounds the two endpoints
+to the schematic internal coordinate grid and truncates each midpoint offset
+toward zero on that grid. The crossing itself is computed on that grid.
+The crossed segment remains straight. The bridge uses the effective stroke
+width and colour of the hopping segment, with a solid stroke regardless of
+its dash style. The remaining straight pieces retain its resolved line
+style, with the dash pattern restarted for each piece.
+
+Crossing points are processed in increasing distance from the stored start.
+KiCad suppresses adjacent duplicate crossing points during candidate
+collection, before sorting. It does not merge overlapping bridges, clamp
+their radii, or skip a crossing for being too close to an endpoint. Each
+retained crossing receives the full radius, even if consecutive straight
+pieces run backwards between overlapping bridges or beyond an original
+segment endpoint.
+
 A junction dot is drawn only for a stored `junction` record.  Connectivity can
 be inferred for netlisting without creating a plotted junction.  A zero
 `diameter` means the renderer's default junction diameter; it does not encode
 an implied junction.  Dangling-end indicators are editor overlays: the PDF
 plot path draws none for wires, labels, sheet pins, or symbol pins.
 
-For every label kind and sheet pin, `at` is the connection anchor.  Its
+For ordinary local, hierarchical and global labels, `at` is the connection anchor. Its
 cardinal angle chooses the direction away from that anchor: `0` is +X, `90` is
 −Y, `180` is −X, and `270` is +Y in schematic coordinates.  The label or pin
 body extends in that directed orientation.  `shape` selects the stored
 electrical/graphic shape in the same orientation; it does not change the
 anchor or connectivity point.  `fields_autoplaced` records placement history
-only and adds no plotted object.  A global label's intersheet-reference text
-is a resolved text field: it is drawn only when that field is present and
-visible.
+only and adds no plotted object. A global label's intersheet-reference text
+is a resolved field, described below.
 
 A sheet draws its stored rectangle, effective stroke and fill, its visible
 Sheetname and Sheetfile fields (and any other visible fields), and its stored
@@ -366,7 +660,152 @@ When it is true, KiCad dims the symbol/sheet and its fields and may add a DNP
 overlay if that renderer option is enabled.  `exclude_from_sim`, `in_bom`,
 `on_board`, and `in_pos_files` do not independently alter plotted geometry.
 
+Dimmed symbol colours are desaturated and mixed equally with the page
+background. The DNP symbol cross consists of the two diagonals of the
+body bounding rectangle expanded toward the pins. If X and Y are the
+maximum extensions of the body-and-pins box beyond the body box on each
+axis, the expansion is x=max(0.6X,0.3Y), then y=max(0.6Y,0.3x). Round
+these margins to internal units. The cross stroke is 18 mil and uses the
+DNP marker colour.
+
+Desaturation sets HSL saturation to zero, preserving lightness
+(max(R,G,B)+min(R,G,B))/2 and alpha before mixing. A sheet's own DNP
+state dims its border, fields and pins on the parent page; its border mixes
+with its sheet fill colour. Descendant symbols are plotted according to
+their own effective variant DNP flags, even when an ancestor sheet is DNP.
+Inherited sheet DNP still contributes to their `${DNP}` value and assembly
+status. The sheet cross uses the same expansion formula and 18 mil width
+as the symbol cross, using the sheet rectangle and its full bounding box.
+
+For local labels, the text anchor is offset above the horizontal connection
+line or left of the vertical one by round(H*text_offset_ratio)+pen width,
+where H is text height and the ratio defaults to 0.15. Hierarchical labels
+and sheet pins instead offset along their extension direction by
+round(H*text_offset_ratio)+the requested text width.
+
+The local-label offset uses the label's effective text pen with no supplied
+renderer default. The pin-text clearance uses the plot renderer's default
+pen width, ordinarily the project default line thickness. For ordinary
+text the effective pen is the explicit thickness if greater than one
+internal unit, multiplied by 1.6 for bold stroke-font text. Otherwise
+bold uses round(text width/5), and regular text uses the supplied renderer
+default or, absent a positive default greater than one internal unit,
+round(text width/8). Clamp the result to round(0.25*min(abs(width),
+abs(height))). Outline fonts use their glyph outlines.
+
+For hierarchical labels use the following closed polygons in units of
+half the requested text height, relative to the anchor and extending left:
+
+| Shape | Vertices |
+| --- | --- |
+| input | (0,0), (-1,-1), (-2,-1), (-2,1), (-1,1) |
+| output | (-2,0), (-1,1), (0,1), (0,-1), (-1,-1) |
+| bidirectional, tri_state | (0,0), (-1,-1), (-2,0), (-1,1) |
+| passive | (0,-1), (-2,-1), (-2,1), (0,1) |
+
+Rotate the polygon to the actual extension direction. Sheet pins use this
+same geometry, but their stored angle identifies the outward-facing side:
+0 right, 90 top, 180 left, 270 bottom. The flag and text extend inward from
+that edge into the sheet. Exchange input and output polygon shapes for
+sheet pins; the other three shapes are unchanged.
+
+For global labels let M=round(H*label_size_ratio), normally 0.375H. The
+text anchor offset along the extension is M, plus 0.75H for input,
+bidirectional and tri-state shapes. Shift the anchor 0.0715H down for
+horizontal labels or right for vertical labels. For a frame extending left,
+let h=H/2+M, x=measured text box width+2M+pen width+3 internal units and
+y=h+pen width+3 internal units. Its six successive vertices relative to
+the connection are (0,0), (0,-y), (-x,-y), (-x,0), (-x,y), (0,y).
+Input, bidirectional and tri-state shapes move the first vertex right by h
+and then move all vertices left by h. Output, bidirectional and tri-state
+shapes move the fourth vertex left by h. Close the outline and rotate it
+to the label's extension direction.
+
+Directive labels have a stem ending at a mark whose centre is the stored
+pin length from the anchor. The round mark has radius `symbol_size`, the
+filled dot radius 0.7 times that size, the diamond transverse half-width
+twice that size and axial half-height equal to that size. The rectangle
+uses the same extents with the size multiplied by 0.8. The stem ends at
+the near axial edge of the mark.
+
+The directive stem length is serialized as `(length L)`. Its mark size
+is fixed at 20 mil for file-based rendering; there is no serialized
+symbol-size member in the schematic directive-label grammar. Directive
+labels have no separately drawn primary text: their visible properties
+use their stored field anchors, effects and justification. For automatic
+placement let S be the mark size (twice for diamond and rectangle), M the
+text offset (1.5 times for italic), and L the stem length. In the default
+downward-stem orientation the first field is at (S+M,L) from the anchor,
+horizontal and left-justified; for an upward stem use (S+M,-L).
+For stems to the left or right use (-L,-S-M) or (L,-S-M), respectively,
+vertical and left-justified. For subsequent nonempty fields decrease L
+by the preceding field height plus M.
+The directive stem directions for stored angles 0, 90, 180 and 270 are
+up, left, down and right, respectively.
+
 ### Text resolution and layout
+
+#### Default and substitute fonts
+
+An explicit font face in effects requests that face. Without it,
+schematic text uses the renderer's default font, which can be supplied
+by the plotting application (the native CLI has a font-name override).
+The default native application font is KiCad's built-in Newstroke
+stroke font. Its glyph artwork and individual advance widths are
+font data, not part of the schematic file format. The KiCad
+distribution includes that data in its Newstroke font resources, with
+their accompanying licensing information. An independent renderer
+may use an independently licensed substitute font; matching every
+Newstroke contour and advance is needed only for exact visual
+reproduction. This document does not reproduce the font artwork.
+
+Use the requested text width and height independently when scaling
+glyph metrics. Newstroke is proportionally spaced: glyph advances
+are per-character metrics, not a fixed multiple of the requested
+width. Its native normalized glyph coordinate unit is 1/21 of the
+requested glyph size. A substitute should preserve the requested
+nominal sizes, pen width, anchoring, justification and markup and
+use its own measured glyph advances for text extents (including
+label frames). Do not assume that all glyphs are one text-width wide.
+For default Newstroke multi-line text the baseline pitch is
+approximately 1.68 * 0.9583 * requested text height * line_spacing,
+rounded to the schematic coordinate grid. The stored line_spacing
+defaults to 1. Use this nominal pitch for a compatible substitute
+stroke font unless the caller selects different font metrics.
+
+Displayed label and sheet-pin text, including hierarchical-label PDF
+bookmark titles, decodes the [shared brace escapes](KiCad%20File-Format%20Conventions.md#shared-brace-escapes-in-names-and-displayed-text)
+in the stored text before variable resolution. For example, A{slash}B
+is displayed as A/B. A variable's replacement text is inserted as
+returned by its resolver, without a second shared brace-unescape pass.
+A visible field with `show_name` displays its
+name, followed by `: ` and its resolved value, both in the editor and in plots.
+The decimal unit suffix is selected when `subpart_first_id` is an ASCII
+digit, and is the unit's one-based decimal number regardless of that digit.
+Custom `unit_name` values receive the configured separator too.
+Footprint splitting uses colon-separated components: without a colon,
+`FOOTPRINT_LIBRARY` is the entire field and `FOOTPRINT_NAME` is empty.
+For true status flags the literal expansions are `DNP`, `Excluded from BOM`,
+`Excluded from board`, `Excluded from simulation`, `Power Symbol`, and
+`Local Power Symbol`, respectively. False flags expand to empty text.
+The exclusion and DNP expansions include the enclosing sheet's effective
+status. A leading `#` in a reference suppresses ordinary component netlisting;
+power status itself comes from the library definition's `power` member.
+
+Absent ordinary text and pin text sizes default to 50 mil (1.27 mm), pin
+length to 100 mil (2.54 mm), pin-name offset to 20 mil (0.508 mm), and
+directive stem length to 100 mil. The default directive is a round mark with
+20 mil radius. Junction choice 3 is the default and gives a diameter of
+six times the Default net class wire width. Choices 0–5 use multipliers
+0, 1.7, 4, 6, 9, 12, with a minimum of one internal coordinate unit.
+
+Local net names are qualified by their driving sheet instance's human-readable
+path, including its trailing slash. At root this gives `/SDA`, and in A it
+gives `/A/SDA`. Escape each sheet name for net-name use, including `{slash}`
+for a literal slash within a name. Global labels and global power pins omit
+the path; local power pins retain it. Automatic pin-generated net names are
+already qualified by their generating pin identifiers and do not receive this
+additional path prefix.
 
 Schematic text, fields, labels, sheet-pin text, library text, text boxes, and
 table cells use the shared text-variable and markup rules.  A placed-symbol
@@ -409,14 +848,133 @@ current sheet's display name.  Native loading assigns an unnamed root the
 display name `Root` so that this variable resolves there; it is a display
 default, not a missing root `Sheetname` record written into the file.
 
-Labels and sheet pins supply their own non-private fields, then their enclosing
-sheet context; they do not expose a generic net-name or connection-type token.
+Labels supply their own non-private fields and their enclosing sheet
+context. Label and sheet-pin contexts also supply `NET_NAME`,
+`SHORT_NET_NAME`, and `NET_CLASS` from their resolved connection.
+Hierarchical/global labels and sheet pins additionally supply
+`CONNECTION_TYPE`. In an English-language application its values are
+`Input`, `Output`, `Bidirectional`, `Tri-State` and `Passive` for
+input, output, bidirectional, tri_state and passive respectively.
+These are localized display strings. The sheet-pin icon's visual
+input/output exchange does not change this value. A local or directive
+label has no built-in CONNECTION_TYPE; directive mark shapes do not
+produce type strings such as Dot or Round.
+
+The label resolver checks operating-point variables and cross-references
+first, then the built-in connection variables (and directive status
+variables where applicable), then fields by exact case-sensitive field
+name, then the sheet context. Thus a field named NET_NAME on a label
+cannot override its connection name. Symbol lookup differs: ordinary
+symbol fields are checked case-insensitively before the pin-qualified
+functions, except that connectivity-input suppression and
+cross-references take precedence.
+
+The net-name variables return the connectivity name verbatim, including
+`{slash}` for literal slashes. NET_NAME includes any hierarchy prefix;
+SHORT_NET_NAME requests the item's published local name, not the
+substring after the final hierarchy separator. See
+[Local names and text variables](Schematic%20Connectivity.md#local-names-and-text-variables)
+for its selection. NET_CLASS returns the complete effective class name,
+including all comma-separated constituents for a composite class
+(for example Power,Default if those are its constituents). An absent
+connection yields empty text, but a lone named label is itself a naming
+claim and normally has a connection after connectivity calculation,
+even without any wire: the class may therefore resolve to Default.
+Where a connection exists but has an empty name (e.g. an isolated
+directive anchor), class lookup still runs for that name.
+
+The pin-qualified symbol forms behave the same way, except
+SHORT_NET_NAME(PIN) returns NC if the local name starts with
+unconnected (case-insensitive). For an ordinary connected automatic
+net it returns the automatic name itself. These are direct resolver
+values and are not subjected to
+the original stored text's brace-unescaping operation again. Thus a field
+containing `${NET_NAME(1)}` can visibly contain `/A{slash}B`, even
+though the label that named the net displays A/B. Connectivity-derived
+name and class variables resolve empty while evaluating the input
+names for the connectivity calculation, to prevent a circular dependency.
+This also applies to a power symbol's Value using a pin-net function and
+to cross-references that eventually invoke such a resolver. During
+connectivity-input evaluation a thread-local input scope is inherited
+through nested field and cross-reference evaluation. After the graph has
+been calculated, these functions can use the published connections.
+
+The pin argument is the exact complete effective pin-number string of
+the resolved pin after the reader's historical conversions, compared
+case-sensitively, without trimming or
+expanding stacked notation. For the pin numbered [1,3] use
+`${R1:NET_NAME([1,3])}`; neither 1 nor 3 individually selects that pin
+unless a separate pin has that number. The same lookup is used by
+`${NET_NAME([1,3])}` within the symbol. A cross-reference by symbol
+reference or UUID path invokes the target symbol's resolver with its
+own sheet context. For pin-net functions search the target's active
+pins first. If absent, search the library's other units, then find the
+first placed matching component reference and unit in the hierarchy and
+resolve the connection on that instance. A known but unplaced unit
+returns `<Unit U not placed>` (where U is its unit display suffix);
+an unknown pin returns `<Unresolved: pin NUMBER>`. If the chosen
+instance lacks that pin or its connection, return empty text.
+
+The other-unit search tests only the candidate's instance-resolved
+base reference and selected unit number. It does not also require
+the same lib_id. It searches the entire hierarchy in its native
+page-number order, taking the first matching symbol in the screen's
+item traversal order, with no preference for the requesting sheet
+instance. Repeated uses of one schematic file are visited as
+separate instances using their own annotation. Ambiguous duplicate
+references consequently need not resolve within the requesting sheet.
+
+In a file older than 20250318, a library pin number consisting of
+the single character ~ is loaded as the empty number. Its placed
+pin is linked to that converted library number, and NET_NAME()
+selects it. NET_NAME(~) selects only a pin whose effective number
+is a literal tilde (as allowed from 20250318).
+
+A free text or text box, a sheet-symbol field, or an unqualified
+symbol field has no implicit current net: a bare NET_NAME,
+SHORT_NET_NAME or NET_CLASS there is unresolved absent a user field
+or other variable of that name. They may still resolve an explicit
+cross-reference such as `${R1:NET_NAME(2)}`. A symbol's own text
+and fields can use the pin-qualified forms directly. Merely placing
+text geometrically on a wire does not establish a net context.
 A global label additionally supplies `INTERSHEET_REFS` even if no such field
 was stored: it is the current calculated intersheet-reference string, including
 the project's configured prefix and suffix.  A directive label additionally
 has its resolved `DNP` state.  A text box supplies no item-local names beyond
 its text; it resolves through its current sheet.  Table cells additionally
 supply their table/cell functions before the same sheet lookup.
+
+#### Intersheet references
+
+Build a map from each global label's resolved displayed text to the set of
+virtual page numbers containing a global label with that text. Include
+every sheet instance in the hierarchy, including repeated instances of
+the same schematic file. Multiple matching labels on a page produce one
+entry. Sort by virtual page number and then replace each virtual number
+with its stored page string. With `drawing.intersheets_ref_own_page` false,
+remove the current instance's number before formatting (default true).
+Join the strings with commas and no spaces. With
+`drawing.intersheets_ref_short` true (default false), a list longer than
+two entries instead uses its first and last page strings joined by `..`,
+even if intervening page numbers are not contiguous. An empty resulting
+list yields an empty interior; an unknown label yields `?`.
+Always surround the result with `drawing.intersheets_ref_prefix` and
+`drawing.intersheets_ref_suffix`, defaulting to `[` and `]`.
+
+The special global-label field is named `Intersheetrefs` and normally
+stores `${INTERSHEET_REFS}`. Native construction supplies this field if
+missing, and recalculating references sets its visibility to
+`drawing.intersheets_ref_show` (default false). Its stored position and
+effects control its rendering; add the global label's schematic text
+offset to the field position in the plot. For a newly supplied field
+at the label anchor with no other fields, automatic placement moves it
+along the label extension direction by the larger dimension of the
+label's body bounding box plus twice the ordinary text offset.
+It is horizontal for horizontal labels and vertical otherwise, with
+right justification for left/down extensions and left justification
+for right/up extensions. Preserve existing authored placement.
+The PDF field can offer a menu of links to the listed pages independent
+of the hierarchical-links option.
 
 `${TARGET:MEMBER}` resolves a schematic cross-reference. `TARGET` can be an
 instance/symbol UUID path (the hierarchical path ending in the target symbol
@@ -462,6 +1020,9 @@ If the final UUID cannot name a placed symbol in this file, do not discard or at
 Move legacy `value` and `footprint` to the placed symbol's Value and Footprint fields, then omit them from the current instance entry. If the destination field is absent, create a hidden field at the symbol position with angle `0`. Apply legacy entries in file order; when more than one supplies a value for the same destination field, the last one wins. Current writers place resolvable symbol instance data under each placed symbol and do not normally emit `symbol_instances`.
 
 ## Connectivity, graphics, and areas
+
+The derived electrical graph, name scopes, buses, pin contacts and
+net-class assignments are specified in [Schematic Connectivity](Schematic%20Connectivity.md).
 
 Canonical wire and bus forms have exactly two points: `(wire|bus (pts (xy X1 Y1) (xy X2 Y2)) (stroke ...) (uuid U) [(locked yes)] [(custom_property NAME VALUE)]...)`. More than two wire/bus points are non-canonical. A tolerant reader may retain them as one polyline but must not silently change connectivity by splitting or discarding them. `polyline` is a graphic shape, not a wire or bus; it may have two or more points and a two-point top-level polyline is compatible with an old graphic line.
 

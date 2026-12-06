@@ -108,10 +108,18 @@ namespace kicad {
     std::vector<NetName> Schematic::nets(const Environment& environment) const {
         NetCollector collector;
         // Each sheet's local nets are qualified by its scope, its path of sheet
-        // names ending in "/"; a parent is always visited before its sheets.
+        // names ending in "/", a `/` in a name spelled `{slash}`; a parent is
+        // always visited before its sheets.
+        const auto escaped = [](const std::string& name) {
+            std::string out;
+            for (const char c : name) {
+                out += c == '/' ? std::string("{slash}") : std::string(1, c);
+            }
+            return out;
+        };
         std::map<std::string, std::string> scopes;
         forEachSheet(environment, [&](const Schematic& document, const SchematicSheet& sheet) {
-            const std::string scope = sheet.parentPath ? scopes.at(*sheet.parentPath) + sheet.name.value_or("") + "/" : "/";
+            const std::string scope = sheet.parentPath ? scopes.at(*sheet.parentPath) + escaped(sheet.name.value_or("")) + "/" : "/";
             scopes[sheet.path] = scope;
             for (const auto& net : document.sheetNets()) {
                 collector.note(net.local ? scope + net.name : net.name);

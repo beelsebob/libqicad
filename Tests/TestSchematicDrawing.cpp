@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
+#include <numbers>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -12,6 +13,7 @@
 #include "Detail/SchematicDrawing.hpp"
 #include "KiCad/Environment.hpp"
 #include "KiCad/Geometry/Transform.hpp"
+#include "KiCad/Project.hpp"
 #include "KiCad/Schematic.hpp"
 #include "KiCad/Schematic/ImageItem.hpp"
 #include "KiCad/Schematic/ShapeItem.hpp"
@@ -44,11 +46,11 @@ namespace {
         const std::string text = "(kicad_sch (version " + version + ") (generator test) (uuid \"a0000000-0000-4000-8000-000000000001\") (paper \"" + paper + "\")"
             "(lib_symbols"
             " (symbol \"L:Gate\" (pin_names (offset 0.5)) (exclude_from_sim no) (in_bom yes) (on_board yes) (in_pos_files yes)"
-            "  (symbol \"L:Gate_0_0\" (circle (center 0 0) (radius 1) (stroke (width 0) (type default)) (fill (type none))))"
-            "  (symbol \"L:Gate_1_1\" (rectangle (start 0 0) (end 1 1) (stroke (width 0) (type default)) (fill (type none)))"
+            "  (symbol \"Gate_0_0\" (circle (center 0 0) (radius 1) (stroke (width 0) (type default)) (fill (type none))))"
+            "  (symbol \"Gate_1_1\" (rectangle (start 0 0) (end 1 1) (stroke (width 0) (type default)) (fill (type none)))"
             "   (pin input line (at 0 0 0) (length 2) (name \"~\" " + pin + ") (number \"1\" " + pin + ") (alternate \"CLK\" input clock)))"
-            "  (symbol \"L:Gate_1_2\" (polyline (pts (xy 0 0) (xy 1 0)) (stroke (width 0) (type default)) (fill (type none))))"
-            "  (symbol \"L:Gate_2_1\" (pin output line (at 0 0 0) (length 2) (name \"Y\" " + pin + ") (number \"2\" " + pin + "))))"
+            "  (symbol \"Gate_1_2\" (polyline (pts (xy 0 0) (xy 1 0)) (stroke (width 0) (type default)) (fill (type none))))"
+            "  (symbol \"Gate_2_1\" (pin output line (at 0 0 0) (length 2) (name \"Y\" " + pin + ") (number \"2\" " + pin + "))))"
             " (symbol \"L:Nand\" (extends \"Gate\") (exclude_from_sim no) (in_bom yes) (on_board yes) (in_pos_files yes)))"
             + placed + ")";
         auto parsed = kicad::Schematic::parse(text);
@@ -108,23 +110,29 @@ TEST_CASE("schematic drawing: a symbol's unit and style are selected per sheet u
     CHECK(there->pins.empty());
 }
 
-TEST_CASE("schematic drawing: a placed symbol's body style 0 is the normal style") {
+TEST_CASE("schematic drawing: an explicit unit or body style 0 selects all of them") {
     const auto schematic = gates(placedGate("L:Gate", "(unit 1) (body_style 0)"));
     const auto resolved = kicad::detail::resolveSymbol(schematic, firstSymbol(schematic), "/");
     REQUIRE(resolved.has_value());
-    CHECK(resolved->bodyStyle == 1);
-    CHECK(resolved->items.size() == 2);
+    CHECK(resolved->bodyStyle == 0);
+    CHECK(resolved->items.size() == 3);  // common circle, normal rectangle, De Morgan polyline
+    CHECK(resolved->pins.size() == 1);
+    const auto all = gates(placedGate("L:Gate", "(unit 0) (body_style 1)"));
+    const auto every = kicad::detail::resolveSymbol(all, firstSymbol(all), "/");
+    REQUIRE(every.has_value());
+    CHECK(every->items.size() == 2);  // common circle, unit 1's rectangle
+    CHECK(every->pins.size() == 2);   // unit 1's and unit 2's
 }
 
-TEST_CASE("schematic drawing: a derived symbol draws its parent's bodies") {
+TEST_CASE("schematic drawing: a cached derived symbol is not linked to its parent") {
     const auto schematic = gates(placedGate("L:Nand", "(unit 1) (body_style 1)"));
     const auto resolved = kicad::detail::resolveSymbol(schematic, firstSymbol(schematic), "/");
     REQUIRE(resolved.has_value());
     CHECK(resolved->definition->libraryId() == "L:Nand");
-    CHECK(resolved->artwork->libraryId() == "L:Gate");
-    CHECK(resolved->items.size() == 2);
-    CHECK(resolved->pins.size() == 1);
-    CHECK(resolved->pinNames != nullptr);
+    CHECK(resolved->artwork->libraryId() == "L:Nand");
+    CHECK(resolved->items.empty());
+    CHECK(resolved->pins.empty());
+    CHECK(resolved->pinNames == nullptr);
 }
 
 TEST_CASE("schematic drawing: unresolved symbols, alternates and old tildes") {
@@ -475,6 +483,22 @@ namespace {
         return operations.size();
     }
 
+    /// The first stroke drawn in `colour` whose shape ends at `end`, or null.
+    const DrawnPage::Stroke* strokeIn(const std::vector<DrawnPage::Operation>& operations, const kicad::Color4f& colour, const Vector2d& end) {
+        std::optional<kicad::Color4f> current;
+        for (const auto& operation : operations) {
+            if (const auto* set = std::get_if<DrawnPage::SetColour>(&operation)) {
+                current = set->color;
+            } else if (const auto* stroke = std::get_if<DrawnPage::Stroke>(&operation); stroke != nullptr && current == colour) {
+                const auto box = std::get<kicad::geo::BRep2d>(stroke->shape).boundingBox();
+                if ((box.max() - end).magnitude() < 1e-9) {
+                    return stroke;
+                }
+            }
+        }
+        return nullptr;
+    }
+
     /// The searchable text operation showing `text`, or null.
     const DrawnPage::Text* shown(const std::vector<DrawnPage::Operation>& operations, const std::string& text) {
         for (const auto& operation : operations) {
@@ -492,29 +516,25 @@ TEST_CASE("schematic drawing: a page's items in their passes and styles") {
     const auto operations = drawn(schematic);
     const kicad::SchematicStyles styles = kicad::Stylesheet().schematic;
 
-    // The wire first, at its style's width as it stores none.
-    REQUIRE(!operations.empty());
-    CHECK(std::get<DrawnPage::SetColour>(operations[0]).color == styles.wire.color);
-    const auto& wire = std::get<DrawnPage::Stroke>(operations[1]);
-    CHECK(wire.width == styles.wire.strokeWidth);
+    // The wire at its style's width, as it stores none.
+    const auto* wire = strokeIn(operations, styles.wire.color, Vector2d(5.0, 0.0));
+    REQUIRE(wire != nullptr);
+    CHECK(wire->width == styles.wire.strokeWidth);
 
-    // Labels before the symbol, the junction after it.
-    const auto label = firstColour(operations, styles.localLabel.color);
+    // The symbol, then labels, then wires, then no-connects; junctions last.
     const auto body = firstColour(operations, styles.bodyOutline.color);
-    const auto junction = firstColour(operations, styles.junction.color);
-    CHECK(label < body);
-    std::size_t lastJunction = 0;
-    for (std::size_t i = 0; i < operations.size(); ++i) {
-        if (const auto* set = std::get_if<DrawnPage::SetColour>(&operations[i]); set != nullptr && set->color == styles.junction.color) {
-            lastJunction = i;
-        }
-    }
-    CHECK(junction < operations.size());
-    CHECK(lastJunction > body);
-
-    // The no-connect last of all, over what it marks.
-    CHECK(firstColour(operations, styles.noConnectFlag.color) > lastJunction);
-    CHECK(std::holds_alternative<DrawnPage::Stroke>(operations.back()));
+    const auto label = firstColour(operations, styles.localLabel.color);
+    const auto wires = firstColour(operations, styles.wire.color);
+    const auto flag = firstColour(operations, styles.noConnectFlag.color);
+    CHECK(body < label);
+    CHECK(label < wires);
+    CHECK(wires < flag);
+    REQUIRE(operations.size() >= 2);
+    CHECK(std::get<DrawnPage::SetColour>(operations[operations.size() - 2]).color == styles.junction.color);
+    CHECK(std::holds_alternative<DrawnPage::Fill>(operations.back()));
+    // A junction of diameter 0 is six times the Default wire width (6 mil) across.
+    const auto dot = std::get<DrawnPage::Fill>(operations.back()).shape.boundingBox();
+    CHECK(std::abs(dot.size().x() - 6.0 * 6.0 * 0.0254) < 1e-9);
 
     // The reference shows this use's, the hidden value nothing.
     CHECK(shown(operations, "U7A") != nullptr);  // L:Gate has two units
@@ -559,22 +579,29 @@ TEST_CASE("schematic drawing: name escapes in labels, and a global label framed 
 TEST_CASE("schematic drawing: a DNP symbol is dimmed and crossed") {
     const auto operations = drawn(page("yes"));
     const kicad::SchematicStyles styles = kicad::Stylesheet().schematic;
-    // Its outline is drawn at reduced opacity, never at full.
+    // Its outline is desaturated (HSL lightness) and mixed equally with the background.
     CHECK(firstColour(operations, styles.bodyOutline.color) == operations.size());
-    // The cross comes last: two strokes in the DNP style.
-    REQUIRE(operations.size() >= 3);
-    CHECK(std::get<DrawnPage::SetColour>(operations[operations.size() - 3]).color == styles.dnp.color);
-    CHECK(std::holds_alternative<DrawnPage::Stroke>(operations[operations.size() - 2]));
-    CHECK(std::holds_alternative<DrawnPage::Stroke>(operations[operations.size() - 1]));
+    const kicad::Color4f c = styles.bodyOutline.color;
+    const kicad::Color4f bg = styles.background.color;
+    const float lightness = (std::max({c.r(), c.g(), c.b()}) + std::min({c.r(), c.g(), c.b()})) / 2.0f;
+    const kicad::Color4f dimmed((lightness + bg.r()) / 2.0f, (lightness + bg.g()) / 2.0f, (lightness + bg.b()) / 2.0f, c.a());
+    CHECK(firstColour(operations, dimmed) < operations.size());
+    // The cross is part of the symbol: two 18 mil strokes in the DNP style,
+    // before the labels drawn after symbols.
+    const auto cross = firstColour(operations, styles.dnp.color);
+    REQUIRE(cross + 2 < operations.size());
+    CHECK(cross < firstColour(operations, styles.localLabel.color));
+    CHECK(std::abs(std::get<DrawnPage::Stroke>(operations[cross + 1]).width - 18 * 0.0254) < 1e-12);
+    CHECK(std::holds_alternative<DrawnPage::Stroke>(operations[cross + 2]));
 }
 
 TEST_CASE("schematic drawing: the drawing transform maps every item") {
     kicad::Environment environment;
     environment.stylesheet.schematic.drawing.transform = kicad::geo::scaleMatrix(Vector2d(2.0, 2.0));
     const auto operations = drawn(page("no"), environment);
-    const auto& wire = std::get<DrawnPage::Stroke>(operations[1]);
-    CHECK(std::abs(wire.width - 2.0 * kicad::Stylesheet().schematic.wire.strokeWidth) < 1e-12);
-    CHECK(near(std::get<kicad::geo::BRep2d>(wire.shape).boundingBox().max(), Vector2d(10.0, 0.0)));
+    const auto* wire = strokeIn(operations, kicad::Stylesheet().schematic.wire.color, Vector2d(10.0, 0.0));
+    REQUIRE(wire != nullptr);
+    CHECK(std::abs(wire->width - 2.0 * kicad::Stylesheet().schematic.wire.strokeWidth) < 1e-12);
 }
 
 namespace {
@@ -676,40 +703,48 @@ TEST_CASE("schematic drawing: sheet symbols link to their pages, and the outline
     CHECK(first->box.max() == kicad::Vector2d(70, 60));
     CHECK(drawing->pages[1].annotations.empty());
 
-    // The root, by its file's name, with its sheets under it, each with
-    // its own use's symbol zoomed to.
+    // Pages titled by sheet name and page, the root `Root`, its sheets under
+    // it, each with its own use's symbol zoomed to.
     REQUIRE(drawing->outline.size() == 1);
     const auto& root = drawing->outline[0];
-    CHECK(root.title == "p.kicad_sch");
+    CHECK(root.title == "Root (Page 1)");
     CHECK(root.page == 0);
     CHECK(!root.box);
     REQUIRE(root.children.size() >= 2);
-    CHECK(root.children[0].title == "S1");
+    CHECK(root.children[0].title == "S1 (Page 2)");
     CHECK(root.children[0].page == 1);
-    CHECK(root.children[1].title == "S2");
+    CHECK(root.children[1].title == "S2 (Page 3)");
     CHECK(root.children[1].page == 2);
+    // Each page's symbols in a group leading to the page, each to its box.
     REQUIRE(!root.children[0].children.empty());
-    CHECK(root.children[0].children[0].title.starts_with("U1"));
-    CHECK(root.children[0].children[0].page == 1);
-    REQUIRE(root.children[0].children[0].box.has_value());
-    CHECK(root.children[1].children[0].title.starts_with("U2"));
+    const auto& symbols = root.children[0].children[0];
+    CHECK(symbols.title == "Symbols");
+    CHECK(!symbols.box);
+    REQUIRE(symbols.children.size() == 1);
+    CHECK(symbols.children[0].title.starts_with("U1"));
+    CHECK(symbols.children[0].page == 1);
+    REQUIRE(symbols.children[0].box.has_value());
+    REQUIRE(!root.children[1].children.empty());
+    REQUIRE(!root.children[1].children[0].children.empty());
+    CHECK(root.children[1].children[0].children[0].title.starts_with("U2"));
 
     const auto pdf = hierarchy.root.pdfData(hierarchy.environment);
     REQUIRE(pdf.has_value());
     const std::string text(pdf->begin(), pdf->end());
     CHECK(text.find("/Subtype /Link /Rect [") != std::string::npos);
     CHECK(text.find("/Dest (" + s1 + ") >>") != std::string::npos);
-    CHECK(text.find("/Title (S1)") != std::string::npos);
+    CHECK(text.find("/Title (S1 \\(Page 2\\))") != std::string::npos);
     CHECK(text.find("/Outlines") != std::string::npos);
 }
 
-TEST_CASE("schematic drawing: labels lead to their other uses, and hierarchical labels to their sheet pins") {
+TEST_CASE("schematic drawing: hierarchical labels lead to the parent page, sheet pins to their sheet's page") {
     const std::string effects = "(effects (font (size 1.27 1.27)))";
     const auto uuid = [](int n) { return " (uuid \"d0000000-0000-4000-8000-00000000000" + std::to_string(n) + "\"))"; };
-    // On the child: local labels A, A, B; a global G; a hierarchical H.
-    const std::string child = "(label \"A\" (at 100 100 0) " + effects + uuid(1) + "(label \"A\" (at 150 100 0) " + effects + uuid(2) +
-                              "(label \"B\" (at 200 100 0) " + effects + uuid(3) + "(global_label \"G\" (shape input) (at 100 150 0) " + effects + uuid(4) +
-                              "(hierarchical_label \"H\" (shape input) (at 100 200 0) " + effects + uuid(5);
+    // On the child: local labels A, B; a global G; hierarchical labels H and C.
+    const std::string child = "(label \"A\" (at 100 100 0) " + effects + uuid(1) + "(label \"B\" (at 200 100 0) " + effects + uuid(3) +
+                              "(global_label \"G\" (shape input) (at 100 150 0) " + effects + uuid(4) +
+                              "(hierarchical_label \"H\" (shape input) (at 100 200 0) " + effects + uuid(5) +
+                              "(hierarchical_label \"C\" (shape input) (at 100 250 0) " + effects + uuid(8);
     // On the root: a global G, and a pin H on each sheet.
     const std::string pins = " (pin \"H\" input (at 50 55 180) " + effects + " (uuid \"d0000000-0000-4000-8000-000000000006\"))";
     Hierarchy hierarchy("(global_label \"G\" (shape input) (at 20 20 0) " + effects + uuid(7), child, pins);
@@ -727,64 +762,32 @@ TEST_CASE("schematic drawing: labels lead to their other uses, and hierarchical 
         }
         return out;
     };
-    const auto placeOf = [&](const std::string& name) -> std::optional<std::pair<std::size_t, kicad::geo::Box2d>> {
-        for (std::size_t p = 0; p < drawing->pages.size(); ++p) {
-            for (const auto& place : drawing->pages[p].places) {
-                if (place.name == name) {
-                    return std::pair{p, place.box};
-                }
-            }
-        }
-        return std::nullopt;
-    };
     const auto near = [](const kicad::geo::Box2d& box, double x, double y) { return box.min().x() <= x && x <= box.max().x() && box.min().y() <= y + 2 && y - 2 <= box.max().y(); };
 
-    // S1's page: the two A's lead to each other, B nowhere, G onward, H to
-    // S1's pin on the root.
+    // S1's page: each hierarchical label leads to the root page; nothing else leads anywhere.
     const auto onS1 = links(1);
-    std::size_t locals = 0;
-    for (const auto& l : onS1) {
-        const auto to = placeOf(l.page);
-        REQUIRE(to.has_value());
-        if (near(l.box, 101, 100)) {
-            ++locals;
-            CHECK(to->first == 1);
-            CHECK(near(to->second, 151, 100));
-        } else if (near(l.box, 151, 100)) {
-            ++locals;
-            CHECK(near(to->second, 101, 100));
-        } else if (near(l.box, 101, 150)) {
-            // Global: S1's G, then S2's, then the root's (page order: root, S1, S2).
-            CHECK(to->first == 2);
-        } else if (near(l.box, 101, 200)) {
-            CHECK(to->first == 0);
-            CHECK(near(to->second, 51, 55));
-        } else {
-            CHECK(!near(l.box, 201, 100));
-        }
-    }
-    CHECK(locals == 2);
-    CHECK(onS1.size() == 4);
+    REQUIRE(onS1.size() == 2);
+    CHECK(onS1[0].page == drawing->pages[0].name);
+    CHECK(onS1[1].page == drawing->pages[0].name);
+    CHECK(near(onS1[0].box, 101, 200));
 
-    // The root: two sheet links, its G leading to S1's, each pin to its own use's H.
+    // The root: the two sheets, then each sheet's pin, each to its own use's page.
     const auto onRoot = links(0);
-    REQUIRE(onRoot.size() == 5);
+    REQUIRE(onRoot.size() == 4);
     CHECK(onRoot[0].page == s1);
     CHECK(onRoot[1].page == s2);
-    std::size_t pinLinks = 0;
-    for (std::size_t i = 2; i < onRoot.size(); ++i) {
-        const auto to = placeOf(onRoot[i].page);
-        REQUIRE(to.has_value());
-        if (near(onRoot[i].box, 21, 20)) {
-            CHECK(to->first == 1);
-        } else {
-            ++pinLinks;
-            CHECK(near(to->second, 101, 200));
-        }
-    }
-    CHECK(pinLinks == 2);
-    // The pins' links come after the sheets', so they lie over them.
-    CHECK(placeOf(onRoot.back().page)->first == 2);
+    CHECK(onRoot[2].page == s1);
+    CHECK(onRoot[3].page == s2);
+    CHECK(near(onRoot[2].box, 51, 55));
+
+    // The child's outline: its hierarchical labels, sorted, before its symbols.
+    const auto& page = drawing->outline[0].children[0];
+    REQUIRE(page.children.size() == 2);
+    CHECK(page.children[0].title == "Hierarchical Labels");
+    REQUIRE(page.children[0].children.size() == 2);
+    CHECK(page.children[0].children[0].title == "C");
+    CHECK(page.children[0].children[1].title == "H");
+    CHECK(page.children[1].title == "Symbols");
 }
 
 TEST_CASE("schematic drawing: a sheet that cannot be read fails the drawing") {
@@ -803,4 +806,330 @@ TEST_CASE("schematic drawing: pdfData writes a page for each use, named by its i
 
     Hierarchy broken(placedSheet("b0000000-0000-4000-8000-000000000003", "Gone", "missing.kicad_sch", "4"));
     CHECK(!broken.root.pdfData(broken.environment).has_value());
+}
+
+TEST_CASE("schematic drawing: a symbol's background fills lie under its common artwork") {
+    // The text is in common unit 0, before unit 1's filled box in the file.
+    const std::string text = "(kicad_sch (version 20261015) (generator test) (uuid \"a0000000-0000-4000-8000-000000000001\") (paper \"A4\")"
+        "(lib_symbols (symbol \"L:Box\" (exclude_from_sim no) (in_bom yes) (on_board yes) (in_pos_files yes)"
+        " (symbol \"Box_0_1\" (text \"LABEL\" (at 0 0 0) (effects (font (size 1 1)))))"
+        " (symbol \"Box_1_1\" (rectangle (start -5 5) (end 5 -5) (stroke (width 0) (type default)) (fill (type background))))))"
+        "(symbol (lib_id \"L:Box\") (at 50 50 0) (unit 1) (body_style 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (in_pos_files yes) (dnp no)"
+        " (uuid \"a0000000-0000-4000-8000-000000000002\")))";
+    const auto schematic = kicad::Schematic::parse(text);
+    REQUIRE(schematic.has_value());
+    const auto operations = drawn(*schematic);
+    const kicad::SchematicStyles styles = kicad::Stylesheet().schematic;
+    REQUIRE(styles.bodyFill.color != styles.bodyOutline.color);
+    const auto fill = firstColour(operations, styles.bodyFill.color);
+    std::size_t label = operations.size();
+    for (std::size_t i = 0; i < operations.size(); ++i) {
+        if (const auto* t = std::get_if<DrawnPage::Text>(&operations[i]); t != nullptr && t->text == "LABEL") {
+            label = i;
+            break;
+        }
+    }
+    REQUIRE(fill < operations.size());
+    REQUIRE(label < operations.size());
+    CHECK(fill < label);
+}
+
+namespace {
+
+    std::string wireBetween(double x0, double y0, double x1, double y1, const std::string& type, int id) {
+        return "(wire (pts (xy " + std::to_string(x0) + " " + std::to_string(y0) + ") (xy " + std::to_string(x1) + " " + std::to_string(y1) +
+               ")) (stroke (width 0) (type " + type + ")) (uuid \"b0000000-0000-4000-8000-0000000000" + std::to_string(10 + id) + "\"))";
+    }
+
+    kicad::Project hopProject(std::int64_t choice) {
+        kicad::project::Content content;
+        content.schematicSettings.emplace();
+        content.schematicSettings->drawing.emplace();
+        content.schematicSettings->drawing->hopOverSizeChoice = choice;
+        return kicad::Project{std::move(content)};
+    }
+
+    /// Every edge stroked in `operations`.
+    std::vector<kicad::geo::BRep2d::Edge> strokedEdges(const std::vector<DrawnPage::Operation>& operations) {
+        std::vector<kicad::geo::BRep2d::Edge> edges;
+        for (const auto& operation : operations) {
+            if (const auto* stroke = std::get_if<DrawnPage::Stroke>(&operation)) {
+                if (const auto* shape = std::get_if<kicad::geo::BRep2d>(&stroke->shape)) {
+                    for (const auto& loop : shape->loops) {
+                        edges.insert(edges.end(), loop.edges.begin(), loop.edges.end());
+                    }
+                }
+            }
+        }
+        return edges;
+    }
+
+    std::vector<kicad::geo::Arc2d> arcs(const std::vector<kicad::geo::BRep2d::Edge>& edges) {
+        std::vector<kicad::geo::Arc2d> out;
+        for (const auto& edge : edges) {
+            if (const auto* arc = std::get_if<kicad::geo::Arc2d>(&edge)) {
+                out.push_back(*arc);
+            }
+        }
+        return out;
+    }
+
+}  // namespace
+
+TEST_CASE("schematic drawing: a horizontal wire hops a vertical one, bulging up") {
+    // A horizontal wire drawn right to left, crossing a vertical one at (5, 0).
+    const auto schematic = gates(wireBetween(10, 0, 0, 0, "default", 0) + wireBetween(5, -5, 5, 5, "default", 1));
+    const kicad::Project project = hopProject(3);  // medium: 6 x 6 mil
+    kicad::Environment environment;
+    environment.project = &project;
+    const auto found = arcs(strokedEdges(drawn(schematic, environment)));
+    REQUIRE(found.size() == 1);
+    const double radius = 6.0 * 6.0 * 0.0254;
+    CHECK(std::abs(found[0].radius - radius) < 1e-12);
+    CHECK(near(found[0].center, Vector2d(5.0, 0.0)));
+    // From C - R u to C + R u (u is -x), through C + R(sin 0, -cos 0): up.
+    CHECK(near(found[0].startPoint(), Vector2d(5.0 + radius, 0.0)));
+    CHECK(near(found[0].endPoint(), Vector2d(5.0 - radius, 0.0)));
+    CHECK(near(found[0].midPoint(), Vector2d(5.0, -radius)));
+}
+
+TEST_CASE("schematic drawing: no hop without a size, when turned off, or at a T or shared end") {
+    const auto crossing = gates(wireBetween(0, 0, 10, 0, "default", 0) + wireBetween(5, -5, 5, 5, "default", 1));
+    const kicad::Project none = hopProject(0);
+    const kicad::Project bad = hopProject(9);
+    const kicad::Project large = hopProject(4);
+    kicad::Environment environment;
+    CHECK(arcs(strokedEdges(drawn(crossing, environment))).empty());
+    environment.project = &none;
+    CHECK(arcs(strokedEdges(drawn(crossing, environment))).empty());
+    environment.project = &bad;
+    CHECK(arcs(strokedEdges(drawn(crossing, environment))).empty());
+    environment.project = &large;
+    CHECK(arcs(strokedEdges(drawn(crossing, environment))).size() == 1);
+    environment.stylesheet.schematic.drawing.hopOvers = false;
+    CHECK(arcs(strokedEdges(drawn(crossing, environment))).empty());
+    environment.stylesheet.schematic.drawing.hopOvers = true;
+
+    const auto tee = gates(wireBetween(0, 0, 10, 0, "default", 0) + wireBetween(5, 0, 5, 5, "default", 1) + wireBetween(10, 0, 10, 5, "default", 2));
+    CHECK(arcs(strokedEdges(drawn(tee, environment))).empty());
+}
+
+TEST_CASE("schematic drawing: of crossing diagonals the one rising to the right hops") {
+    // (0, 10) to (10, 0) rises to the right (dy/dx < 0 with y down).
+    const auto schematic = gates(wireBetween(0, 0, 10, 10, "default", 0) + wireBetween(0, 10, 10, 0, "default", 1));
+    const kicad::Project project = hopProject(2);
+    kicad::Environment environment;
+    environment.project = &project;
+    const auto found = arcs(strokedEdges(drawn(schematic, environment)));
+    REQUIRE(found.size() == 1);
+    const double radius = 4.0 * 6.0 * 0.0254;
+    const Vector2d u = Vector2d(1.0, -1.0) / std::sqrt(2.0);
+    CHECK(near(found[0].startPoint(), Vector2d(5.0, 5.0) - u * radius));
+    CHECK(near(found[0].endPoint(), Vector2d(5.0, 5.0) + u * radius));
+    // t = 135 degrees reduced to [0, pi): the bulge is to (sin t, -cos t).
+    const double t = 3.0 * std::numbers::pi / 4.0;
+    CHECK(near(found[0].midPoint(), Vector2d(5.0, 5.0) + Vector2d(std::sin(t), -std::cos(t)) * radius));
+}
+
+TEST_CASE("schematic drawing: a dashed wire's bridges are solid, its pieces dashed afresh") {
+    const auto schematic = gates(wireBetween(0, 0, 20, 0, "dash", 0) + wireBetween(5, -5, 5, 5, "default", 1) + wireBetween(5.1, -5, 5.1, 5, "default", 2));
+    const kicad::Project project = hopProject(5);  // overlapping bridges, kept whole
+    kicad::Environment environment;
+    environment.project = &project;
+    const auto operations = drawn(schematic, environment);
+    std::size_t dashedLines = 0;
+    std::size_t solidArcs = 0;
+    for (const auto& operation : operations) {
+        if (const auto* stroke = std::get_if<DrawnPage::Stroke>(&operation)) {
+            const auto& loops = std::get<kicad::geo::BRep2d>(stroke->shape).loops;
+            if (loops.size() == 1 && loops[0].edges.size() == 1) {
+                if (std::holds_alternative<kicad::geo::Arc2d>(loops[0].edges[0])) {
+                    solidArcs += stroke->style.dashes.empty() ? 1 : 0;
+                } else if (!stroke->style.dashes.empty()) {
+                    ++dashedLines;
+                }
+            }
+        }
+    }
+    CHECK(solidArcs == 2);
+    CHECK(dashedLines == 3);
+}
+
+TEST_CASE("schematic drawing: dashes and pin decorations as the documents size them") {
+    const std::string effects = "(effects (font (size 1.27 1.27)))";
+    const auto schematic = gates("(polyline (pts (xy 0 50) (xy 10 50)) (stroke (width 0.2) (type dash_dot)) (fill (type none))"
+                                 " (uuid \"a0000000-0000-4000-8000-000000000030\"))");
+    const auto operations = drawn(schematic);
+    const DrawnPage::Stroke* dashed = nullptr;
+    for (const auto& operation : operations) {
+        if (const auto* stroke = std::get_if<DrawnPage::Stroke>(&operation); stroke != nullptr && !stroke->style.dashes.empty()) {
+            dashed = stroke;
+        }
+    }
+    REQUIRE(dashed != nullptr);
+    // Dash 0.2 * (12 - 1), gap 0.2 * (3 + 1), dot a fifth of the width.
+    REQUIRE(dashed->style.dashes.size() == 4U);
+    CHECK(std::abs(dashed->style.dashes[0] - 2.2) < 1e-12);
+    CHECK(std::abs(dashed->style.dashes[1] - 0.8) < 1e-12);
+    CHECK(std::abs(dashed->style.dashes[2] - 0.04) < 1e-12);
+
+    // An inverted pin: its circle of radius half the number size, touching
+    // the body end, and its line from the circle's far side.
+    const auto inverted = kicad::Schematic::parse(
+        "(kicad_sch (version 20261015) (generator test) (uuid \"a0000000-0000-4000-8000-000000000001\") (paper \"A4\")"
+        "(lib_symbols (symbol \"L:Inv\" (exclude_from_sim no) (in_bom yes) (on_board yes) (in_pos_files yes)"
+        " (symbol \"Inv_1_1\" (pin input inverted (at 0 0 0) (length 5) (name \"\" " + effects + ") (number \"1\" " + effects + ")))))"
+        "(symbol (lib_id \"L:Inv\") (at 100 100 0) (unit 1) (body_style 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (in_pos_files yes) (dnp no)"
+        " (uuid \"a0000000-0000-4000-8000-000000000002\")))");
+    REQUIRE(inverted.has_value());
+    const auto pinOperations = drawn(*inverted);
+    const kicad::SchematicStyles styles = kicad::Stylesheet().schematic;
+    std::optional<kicad::Color4f> current;
+    std::vector<kicad::geo::Box2d> boxes;
+    for (const auto& operation : pinOperations) {
+        if (const auto* set = std::get_if<DrawnPage::SetColour>(&operation)) {
+            current = set->color;
+        } else if (const auto* stroke = std::get_if<DrawnPage::Stroke>(&operation); stroke != nullptr && current == styles.pin.color) {
+            boxes.push_back(std::get<kicad::geo::BRep2d>(stroke->shape).boundingBox());
+        }
+    }
+    REQUIRE(boxes.size() == 2U);
+    // The anchor at x 100, the body end at x 105; the circle spans 103.73 to 105.
+    CHECK(std::abs(boxes[0].min().x() - 100.0) < 1e-9);
+    CHECK(std::abs(boxes[0].max().x() - (105.0 - 1.27)) < 1e-9);
+    CHECK(std::abs(boxes[1].min().x() - (105.0 - 1.27)) < 1e-6);
+    CHECK(std::abs(boxes[1].max().x() - 105.0) < 1e-6);
+}
+
+TEST_CASE("schematic drawing: the worksheet and intersheet references") {
+    const std::string effects = "(effects (font (size 1.27 1.27)))";
+    const auto global = [&](int n) {
+        return "(global_label \"G\" (shape input) (at 20 20 0) " + effects + " (uuid \"e0000000-0000-4000-8000-00000000000" + std::to_string(n) +
+               "\") (property \"Intersheetrefs\" \"${INTERSHEET_REFS}\" (at 40 20 0) " + effects + "))";
+    };
+    Hierarchy hierarchy(global(1) + global(2), global(3));
+    const auto drawing = kicad::detail::drawSchematic(hierarchy.root, hierarchy.environment);
+    REQUIRE(drawing.has_value());
+    const auto texts = [&](std::size_t page) {
+        std::vector<std::string> out;
+        for (const auto& operation : drawing->pages[page].operations) {
+            if (const auto* line = std::get_if<DrawnPage::Text>(&operation)) {
+                out.push_back(line->text);
+            }
+        }
+        return out;
+    };
+    const auto has = [](const std::vector<std::string>& list, const std::string& text) { return std::ranges::find(list, text) != list.end(); };
+    // Every page with a G, each once, by its stored page number.
+    CHECK(has(texts(0), "[1,2,3]"));
+    CHECK(has(texts(2), "[1,2,3]"));
+    // The built-in worksheet, its variables the page's.
+    CHECK(has(texts(0), "Id: 1/3"));
+    CHECK(has(texts(1), "Id: 2/3"));
+    CHECK(has(texts(1), "Sheet: /S1/"));
+    CHECK(has(texts(1), "Size: A3"));
+    CHECK(has(texts(0), "A"));  // the coordinate band
+    // Turned off by the stylesheet.
+    hierarchy.environment.stylesheet.schematic.drawing.worksheet = false;
+    const auto bare = kicad::detail::drawSchematic(hierarchy.root, hierarchy.environment);
+    REQUIRE(bare.has_value());
+    for (const auto& operation : bare->pages[0].operations) {
+        if (const auto* line = std::get_if<DrawnPage::Text>(&operation)) {
+            CHECK(!line->text.starts_with("Id: "));
+        }
+    }
+}
+
+TEST_CASE("schematic drawing: directive stems and sheet-pin flags point as documented") {
+    const std::string effects = "(effects (font (size 1.27 1.27)))";
+    // A directive label at angle 0 has its stem upward.
+    const auto directive = gates("(directive_label \"D\" (length 2.54) (shape round) (at 40 40 0) " + effects +
+                                 " (uuid \"a0000000-0000-4000-8000-000000000040\"))");
+    const auto operations = drawn(directive);
+    const kicad::SchematicStyles styles = kicad::Stylesheet().schematic;
+    const auto* stem = strokeIn(operations, styles.directiveLabel.color, Vector2d(40.0, 40.0));
+    REQUIRE(stem != nullptr);
+    const auto box = std::get<kicad::geo::BRep2d>(stem->shape).boundingBox();
+    CHECK(std::abs(box.min().y() - (40.0 - (2.54 - 0.508))) < 1e-9);
+    CHECK(std::abs(box.min().x() - 40.0) < 1e-9);
+
+    // A sheet pin facing left (180) on the sheet's left edge: its flag lies
+    // inside the sheet, from the edge inward one text height.
+    const auto sheet = gates(placedSheet("b0000000-0000-4000-8000-000000000009", "S", "child.kicad_sch", "2",
+                                         " (pin \"P\" passive (at 50 55 180) " + effects + " (uuid \"d0000000-0000-4000-8000-000000000009\"))"));
+    const auto sheetOperations = drawn(sheet);
+    std::optional<kicad::Color4f> current;
+    std::optional<kicad::geo::Box2d> flag;
+    for (const auto& operation : sheetOperations) {
+        if (const auto* set = std::get_if<DrawnPage::SetColour>(&operation)) {
+            current = set->color;
+        } else if (const auto* stroke = std::get_if<DrawnPage::Stroke>(&operation); stroke != nullptr && current == styles.sheetPin.color && !flag) {
+            flag = std::get<kicad::geo::BRep2d>(stroke->shape).boundingBox();
+        }
+    }
+    REQUIRE(flag.has_value());
+    CHECK(std::abs(flag->min().x() - 50.0) < 1e-9);
+    CHECK(std::abs(flag->max().x() - 51.27) < 1e-9);
+}
+
+namespace {
+
+    /// The searchable lines of `operations` reading `text`.
+    std::vector<kicad::detail::DrawnPage::Text> linesReading(const std::vector<kicad::detail::DrawnPage::Operation>& operations, const std::string& text) {
+        std::vector<kicad::detail::DrawnPage::Text> out;
+        for (const auto& operation : operations) {
+            if (const auto* line = std::get_if<kicad::detail::DrawnPage::Text>(&operation); line != nullptr && line->text == text) {
+                out.push_back(*line);
+            }
+        }
+        return out;
+    }
+
+}  // namespace
+
+TEST_CASE("schematic drawing: free text turns to the nearer of horizontal and vertical") {
+    const std::string effects = "(effects (font (size 1.27 1.27)))";
+    const auto operations = drawn(gates("(text \"tilted\" (at 10 10 30) " + effects + " (uuid \"e0000000-0000-4000-8000-000000000001\"))"
+                                        "(text \"steep\" (at 10 30 60) " + effects + " (uuid \"e0000000-0000-4000-8000-000000000002\"))"));
+    const auto tilted = linesReading(operations, "tilted");
+    const auto steep = linesReading(operations, "steep");
+    REQUIRE(tilted.size() == 1);
+    REQUIRE(steep.size() == 1);
+    const auto along = [](const kicad::detail::DrawnPage::Text& line) { return kicad::geo::transformDirection(line.matrix, Vector2d(1.0, 0.0)); };
+    CHECK(std::abs(along(tilted[0]).y()) < 1e-9);
+    CHECK(std::abs(along(steep[0]).x()) < 1e-9);
+}
+
+TEST_CASE("schematic drawing: lines of text are the stroke font's pitch apart") {
+    const std::string effects = "(effects (font (size 1.27 1.27)) (justify left top))";
+    const auto operations = drawn(gates("(text \"one\\ntwo\" (at 10 10 0) " + effects + " (uuid \"e0000000-0000-4000-8000-000000000003\"))"));
+    const auto one = linesReading(operations, "one");
+    const auto two = linesReading(operations, "two");
+    REQUIRE(one.size() == 1);
+    REQUIRE(two.size() == 1);
+    const double pitch = (kicad::geo::transformPoint(two[0].matrix, Vector2d(0.0, 0.0)) - kicad::geo::transformPoint(one[0].matrix, Vector2d(0.0, 0.0))).magnitude();
+    CHECK(std::abs(pitch - std::round(1.68 * 0.9583 * 1.27 / 1e-4) * 1e-4) < 1e-6);
+}
+
+TEST_CASE("schematic drawing: an overlapping DNP symbol's cross is drawn again") {
+    const std::string effects = "(effects (font (size 1.27 1.27)))";
+    const auto placed = [&](const std::string& id, double x, const std::string& dnp) {
+        return "(symbol (lib_id \"L:Gate\") (at " + std::to_string(x) + " 20 0) (unit 1) (body_style 1)"
+               " (exclude_from_sim no) (in_bom yes) (on_board yes) (in_pos_files yes) (dnp " + dnp + ")"
+               " (uuid \"" + id + "\") (property \"Reference\" \"U1\" (at 10 15 0) " + effects + ")"
+               " (instances (project \"p\" (path \"" + rootPath + "\" (reference \"U1\") (unit 1)))))";
+    };
+    const auto operations = drawn(gates(placed("e0000000-0000-4000-8000-000000000004", 10, "yes") + placed("e0000000-0000-4000-8000-000000000005", 10.5, "no")));
+    const auto& styles = kicad::Stylesheet().schematic;
+    std::size_t crosses = 0;
+    std::optional<kicad::Color4f> current;
+    for (const auto& operation : operations) {
+        if (const auto* set = std::get_if<kicad::detail::DrawnPage::SetColour>(&operation)) {
+            current = set->color;
+        } else if (std::holds_alternative<kicad::detail::DrawnPage::Stroke>(operation) && current == styles.dnp.color) {
+            ++crosses;
+        }
+    }
+    // Two strokes a cross, drawn twice.
+    CHECK(crosses == 4);
 }

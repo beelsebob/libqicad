@@ -9,6 +9,7 @@
 #include <type_traits>
 #include <utility>
 
+#include "Detail/Shapes.hpp"
 #include "KiCad/Worksheet/Items.hpp"
 
 namespace kicad::detail {
@@ -153,7 +154,7 @@ namespace kicad::detail {
         };
         const auto lineWidth = [&](const std::optional<double>& own) {
             const double width = own.value_or(setup.lineWidth);
-            return width > 0.0 ? width : _lines.strokeWidth;
+            return std::max(width > 0.0 ? width : _lines.strokeWidth, page.minimumPen);
         };
 
         for (const auto& item : _worksheet.items) {
@@ -211,7 +212,7 @@ namespace kicad::detail {
                                 colour(_lines.color);
                                 out.emplace_back(DrawnPage::Fill{region});
                                 if (const double width = geometry.lineWidth.value_or(0.0); width > 0.0) {
-                                    out.emplace_back(DrawnPage::Stroke{std::move(region), width});
+                                    out.emplace_back(DrawnPage::Stroke{std::move(region), std::max(width, page.minimumPen)});
                                 }
                             } else {
                                 const Point2d at = resolve(geometry.position.value_or(Point2d{}), shape.anchor, copy);
@@ -255,6 +256,9 @@ namespace kicad::detail {
                     if (!shown.font.thickness && setup.textLineWidth > 0.0) {
                         shown.font.thickness = setup.textLineWidth;
                     }
+                    if (shown.font.thickness && *shown.font.thickness > 0.0 && page.minimumPen > 0.0) {
+                        shown.font.thickness = std::max(*shown.font.thickness, page.minimumPen);
+                    }
                     shown.justification = shown.justification.value_or(Justification{HorizontalJustification::Left, VerticalJustification::Center});
                     const double maxLength = text.maxLength.value_or(0.0);
                     const double maxHeight = text.maxHeight.value_or(0.0);
@@ -278,7 +282,16 @@ namespace kicad::detail {
                         continue;
                     }
                     colour(shown.font.color.value_or(_lines.color));
-                    out.emplace_back(DrawnPage::Fill{glyphs->transformed(geo::RigidTransform{at, text.placement.angle}.matrix())});
+                    const geo::Matrix3x3d placed = geo::RigidTransform{at, text.placement.angle}.matrix();
+                    out.emplace_back(DrawnPage::Fill{glyphs->transformed(placed)});
+                    // Searchable lines over the glyphs.
+                    auto lines = textLines(shown, _environment.fontPaths, _environment.useSystemFonts);
+                    if (!lines) {
+                        return std::unexpected(lines.error());
+                    }
+                    for (auto& line : *lines) {
+                        out.emplace_back(DrawnPage::Text{std::move(line.text), placed * line.matrix, std::move(line.advances)});
+                    }
                 }
             }
         }

@@ -163,8 +163,9 @@ namespace kicad {
 
 namespace kicad::schematic {
 
-    /// The (unit, style) a body name encodes as `LIBRARY-ID_UNIT_STYLE`, or
-    /// std::nullopt for a name that does not follow the convention.
+    /// The (unit, style) a body name encodes as `ITEM-NAME_UNIT_STYLE` (the
+    /// library ID without its `Lib:` nickname), or std::nullopt for a name
+    /// that does not follow the convention, the full cached ID's included.
     [[nodiscard]] std::optional<std::pair<std::int64_t, std::int64_t>> bodyUnitAndStyle(const Symbol& symbol, const SymbolBody& body);
 
     /// A child of `lib_symbols`: a definition, or kept verbatim.
