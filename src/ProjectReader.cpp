@@ -115,6 +115,11 @@ namespace kicad {
             r.optional("filename", v.filename, anyString);
         });
 
+        const auto schematicVariant = objectOf<project::SchematicVariant>([](ObjectReader& r, project::SchematicVariant& v) {
+            r.required("name", v.name, anyString);
+            r.optional("description", v.description, anyString);
+        });
+
         const auto fieldNameTemplate = objectOf<project::FieldNameTemplate>([](ObjectReader& r, project::FieldNameTemplate& v) {
             r.optional("name", v.name, anyString);
             r.optional("visible", v.visible, boolean);
@@ -188,6 +193,7 @@ namespace kicad {
 
         const auto schematicSettings = objectOf<project::SchematicSettings>([](ObjectReader& r, project::SchematicSettings& v) {
             r.optional("top_level_sheets", v.topLevelSheets, arrayOf(topLevelSheet));
+            r.optional("variants", v.variants, arrayOf(schematicVariant));
             r.optional("drawing", v.drawing, schematicDrawing);
             r.optional("bus_aliases", v.busAliases, mapOf(arrayOf(StringParser{.format = StringFormat::NonEmpty}), MapKeys::NonEmpty));
             r.optional("legacy_lib_dir", v._legacy.libraryDirectory, anyJson);

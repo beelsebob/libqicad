@@ -432,6 +432,18 @@ namespace kicad {
 
     }  // namespace
 
+    std::string detail::projectShownText(std::string_view text, const Environment& environment) {
+        if (text.find('{') == std::string_view::npos) {
+            return std::string(text);
+        }
+        const TextResolver builtIns = [&](const std::string& name) { return commonBuiltIn(environment, name); };
+        Sources sources{&builtIns};
+        if (environment.project && environment.project->textVariables()) {
+            sources.push_back(&*environment.project->textVariables());
+        }
+        return expand(text, environment, sources);
+    }
+
     std::string Project::expandTextVariables(std::string_view text, const Environment& environment) const {
         Sources sources;
         if (textVariables()) {

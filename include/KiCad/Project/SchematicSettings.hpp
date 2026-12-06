@@ -24,6 +24,17 @@ namespace kicad::project {
         friend bool operator==(const TopLevelSheet&, const TopLevelSheet&) = default;
     };
 
+    /// `schematic.variants[]`: a declared variant.  With the variant names
+    /// that sheet and symbol instances record, these make up a schematic's
+    /// variants; a repeated name takes the last entry's description.
+    struct SchematicVariant {
+        std::string name;  ///< Required.
+        std::optional<std::string> description;
+        Json extra = Json::object();
+
+        friend bool operator==(const SchematicVariant&, const SchematicVariant&) = default;
+    };
+
     /// `schematic.drawing.field_names[]`
     struct FieldNameTemplate {
         std::optional<std::string> name;
@@ -108,6 +119,7 @@ namespace kicad::project {
     /// are any other members not listed here.
     struct SchematicSettings {
         std::optional<std::vector<TopLevelSheet>> topLevelSheets;
+        std::optional<std::vector<SchematicVariant>> variants;
         std::optional<SchematicDrawing> drawing;
         /// Non-empty alias name -> non-empty bus member names.
         std::optional<std::map<std::string, StringList>> busAliases;

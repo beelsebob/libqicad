@@ -198,6 +198,8 @@ add_library(kicad_rw
     src/SchematicEditing.cpp
     src/SchematicHierarchy.cpp
     src/SchematicJobs.cpp
+    src/SchematicNetlist.cpp
+    src/NetlistWriters.cpp
     src/SchematicQueries.cpp
     src/SchematicReader.cpp
     src/SchematicText.cpp

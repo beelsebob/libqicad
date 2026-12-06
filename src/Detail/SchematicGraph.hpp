@@ -21,6 +21,7 @@
 #include "KiCad/Common.hpp"
 #include "KiCad/Environment.hpp"
 #include "KiCad/Schematic/Connectivity.hpp"
+#include "KiCad/Schematic/ShapeItem.hpp"
 
 namespace kicad::detail {
 
@@ -193,6 +194,23 @@ namespace kicad::detail {
             return connectivity.nets[netOfIsland[islandOf(page, node)]];
         }
     };
+
+    /// A rule area's outline, as a closed polygon: its boundary's vertices,
+    /// joined straight.
+    struct RuleAreaOutline {
+        std::vector<Point2d> points;
+
+        /// The distance from `p` to the outline, in millimetres.
+        [[nodiscard]] double distance(const Point2d& p) const;
+        /// Whether `p` is inside, or on the outline within `tolerance`.
+        [[nodiscard]] bool contains(const Point2d& p, double tolerance) const;
+        /// Whether the segment `a`-`b` overlaps the area: either end in it,
+        /// or crossing its outline.
+        [[nodiscard]] bool overlaps(const Point2d& a, const Point2d& b, double tolerance) const;
+    };
+
+    /// The outline of a rule area whose boundary is `shape`.
+    [[nodiscard]] RuleAreaOutline ruleAreaOutline(const schematic::GraphicShape& shape);
 
     /// The graph of the hierarchy whose pages are `pages` (see
     /// schematicConnectivity() for what it derives and its conventions).

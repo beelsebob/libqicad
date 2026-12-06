@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -119,6 +120,11 @@ namespace kicad::detail {
         std::vector<SymbolMark> symbols;
         std::vector<LabelMark> labels;
         std::vector<SheetPinMark> pins;
+        /// The extent of everything drawn for each placed symbol and sheet
+        /// symbol (body, pins and shown fields, not a DNP cross), in page
+        /// coordinates: before the drawing transform.
+        std::map<const schematic::SymbolInstanceItem*, geo::Box2d> symbolExtents;
+        std::map<const schematic::SheetItem*, geo::Box2d> sheetExtents;
     };
 
     /// The operations that draw the items of `pages[index]` (see

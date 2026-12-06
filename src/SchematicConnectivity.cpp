@@ -32,12 +32,6 @@ namespace kicad::detail {
 
     namespace {
 
-        using schematic::TextKind;
-
-        // --- geometry -------------------------------------------------------------
-
-        constexpr double unitsPerMillimetre = schematicUnitsPerMillimetre;
-
         /// The distance from `p` to the segment `a`-`b`, in millimetres.
         double distanceTo(const Point2d& p, const Point2d& a, const Point2d& b) {
             const Vector2d d = b - a;
@@ -48,74 +42,6 @@ namespace kicad::detail {
             return (p - q).magnitude();
         }
 
-        /// A rule area's outline, as a closed polygon.
-        struct Outline {
-            std::vector<Point2d> points;
-
-            [[nodiscard]] double distance(const Point2d& p) const {
-                double best = std::numeric_limits<double>::infinity();
-                for (std::size_t i = 0; i < points.size(); ++i) {
-                    best = std::min(best, distanceTo(p, points[i], points[(i + 1) % points.size()]));
-                }
-                return best;
-            }
-
-            /// Whether `p` is inside, or on the outline within `tolerance`.
-            [[nodiscard]] bool contains(const Point2d& p, double tolerance) const {
-                if (points.size() < 3) {
-                    return false;
-                }
-                if (distance(p) <= tolerance) {
-                    return true;
-                }
-                bool inside = false;
-                for (std::size_t i = 0, j = points.size() - 1; i < points.size(); j = i++) {
-                    const Point2d& a = points[i];
-                    const Point2d& b = points[j];
-                    if ((a.y() > p.y()) != (b.y() > p.y()) && p.x() < (b.x() - a.x()) * (p.y() - a.y()) / (b.y() - a.y()) + a.x()) {
-                        inside = !inside;
-                    }
-                }
-                return inside;
-            }
-
-            /// Whether the segment `a`-`b` overlaps the area: either end in it,
-            /// or crossing its outline.
-            [[nodiscard]] bool overlaps(const Point2d& a, const Point2d& b, double tolerance) const {
-                if (contains(a, tolerance) || contains(b, tolerance)) {
-                    return true;
-                }
-                const auto side = [](const Point2d& p, const Point2d& q, const Point2d& r) {
-                    const double v = (q.x() - p.x()) * (r.y() - p.y()) - (q.y() - p.y()) * (r.x() - p.x());
-                    return (v > 0.0) - (v < 0.0);
-                };
-                const auto within = [](const Point2d& p, const Point2d& q, const Point2d& r) {
-                    return std::min(p.x(), q.x()) <= r.x() && r.x() <= std::max(p.x(), q.x()) && std::min(p.y(), q.y()) <= r.y() && r.y() <= std::max(p.y(), q.y());
-                };
-                for (const Point2d& vertex : points) {
-                    if (distanceTo(vertex, a, b) <= tolerance) {
-                        return true;
-                    }
-                }
-                for (std::size_t i = 0; i < points.size(); ++i) {
-                    const Point2d& c = points[i];
-                    const Point2d& d = points[(i + 1) % points.size()];
-                    const int abc = side(a, b, c);
-                    const int abd = side(a, b, d);
-                    const int cda = side(c, d, a);
-                    const int cdb = side(c, d, b);
-                    if (abc * abd < 0 && cda * cdb < 0) {
-                        return true;
-                    }
-                    // Touching: an end of one on the other.
-                    if ((abc == 0 && within(a, b, c)) || (abd == 0 && within(a, b, d)) || (cda == 0 && within(c, d, a)) || (cdb == 0 && within(c, d, b))) {
-                        return true;
-                    }
-                }
-                return false;
-            }
-        };
-
         void addBRep(const geo::BRep2d& brep, std::vector<Point2d>& out) {
             for (const auto& loop : brep.loops) {
                 for (const auto& edge : loop.edges) {
@@ -125,33 +51,107 @@ namespace kicad::detail {
             }
         }
 
-        Outline outlineOf(const schematic::GraphicShape& shape) {
-            Outline out;
-            std::visit(
-                [&](const auto& s) {
-                    using S = std::decay_t<decltype(s)>;
-                    if constexpr (std::is_same_v<S, geo::BRep2d>) {
-                        addBRep(s, out.points);
-                    } else if constexpr (std::is_same_v<S, geo::Box2d>) {
-                        out.points = {s.min(), Point2d(s.max().x(), s.min().y()), s.max(), Point2d(s.min().x(), s.max().y())};
-                    } else if constexpr (requires { s.brep(); }) {
-                        addBRep(geo::BRep2d(s.brep()), out.points);
-                    }
-                },
-                shape);
-            // Consecutive edges share their ends: keep each vertex once.
-            std::vector<Point2d> unique;
-            for (const Point2d& p : out.points) {
-                if (unique.empty() || (unique.back() - p).magnitude() > 1e-9) {
-                    unique.push_back(p);
-                }
-            }
-            if (unique.size() > 1 && (unique.front() - unique.back()).magnitude() <= 1e-9) {
-                unique.pop_back();
-            }
-            out.points = std::move(unique);
-            return out;
+    }  // namespace
+
+    double RuleAreaOutline::distance(const Point2d& p) const {
+        double best = std::numeric_limits<double>::infinity();
+        for (std::size_t i = 0; i < points.size(); ++i) {
+            best = std::min(best, distanceTo(p, points[i], points[(i + 1) % points.size()]));
         }
+        return best;
+    }
+
+    bool RuleAreaOutline::contains(const Point2d& p, double tolerance) const {
+        if (points.size() < 3) {
+            return false;
+        }
+        if (distance(p) <= tolerance) {
+            return true;
+        }
+        bool inside = false;
+        for (std::size_t i = 0, j = points.size() - 1; i < points.size(); j = i++) {
+            const Point2d& a = points[i];
+            const Point2d& b = points[j];
+            if ((a.y() > p.y()) != (b.y() > p.y()) && p.x() < (b.x() - a.x()) * (p.y() - a.y()) / (b.y() - a.y()) + a.x()) {
+                inside = !inside;
+            }
+        }
+        return inside;
+    }
+
+    bool RuleAreaOutline::overlaps(const Point2d& a, const Point2d& b, double tolerance) const {
+        if (contains(a, tolerance) || contains(b, tolerance)) {
+            return true;
+        }
+        const auto side = [](const Point2d& p, const Point2d& q, const Point2d& r) {
+            const double v = (q.x() - p.x()) * (r.y() - p.y()) - (q.y() - p.y()) * (r.x() - p.x());
+            return (v > 0.0) - (v < 0.0);
+        };
+        const auto within = [](const Point2d& p, const Point2d& q, const Point2d& r) {
+            return std::min(p.x(), q.x()) <= r.x() && r.x() <= std::max(p.x(), q.x()) && std::min(p.y(), q.y()) <= r.y() && r.y() <= std::max(p.y(), q.y());
+        };
+        for (const Point2d& vertex : points) {
+            if (distanceTo(vertex, a, b) <= tolerance) {
+                return true;
+            }
+        }
+        for (std::size_t i = 0; i < points.size(); ++i) {
+            const Point2d& c = points[i];
+            const Point2d& d = points[(i + 1) % points.size()];
+            const int abc = side(a, b, c);
+            const int abd = side(a, b, d);
+            const int cda = side(c, d, a);
+            const int cdb = side(c, d, b);
+            if (abc * abd < 0 && cda * cdb < 0) {
+                return true;
+            }
+            // Touching: an end of one on the other.
+            if ((abc == 0 && within(a, b, c)) || (abd == 0 && within(a, b, d)) || (cda == 0 && within(c, d, a)) || (cdb == 0 && within(c, d, b))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    RuleAreaOutline ruleAreaOutline(const schematic::GraphicShape& shape) {
+        RuleAreaOutline out;
+        std::visit(
+            [&](const auto& s) {
+                using S = std::decay_t<decltype(s)>;
+                if constexpr (std::is_same_v<S, geo::BRep2d>) {
+                    addBRep(s, out.points);
+                } else if constexpr (std::is_same_v<S, geo::Box2d>) {
+                    out.points = {s.min(), Point2d(s.max().x(), s.min().y()), s.max(), Point2d(s.min().x(), s.max().y())};
+                } else if constexpr (requires { s.brep(); }) {
+                    addBRep(geo::BRep2d(s.brep()), out.points);
+                }
+            },
+            shape);
+        // Consecutive edges share their ends: keep each vertex once.
+        std::vector<Point2d> unique;
+        for (const Point2d& p : out.points) {
+            if (unique.empty() || (unique.back() - p).magnitude() > 1e-9) {
+                unique.push_back(p);
+            }
+        }
+        if (unique.size() > 1 && (unique.front() - unique.back()).magnitude() <= 1e-9) {
+            unique.pop_back();
+        }
+        out.points = std::move(unique);
+        return out;
+    }
+
+    namespace {
+
+        using schematic::TextKind;
+
+        // --- geometry -------------------------------------------------------------
+
+        constexpr double unitsPerMillimetre = schematicUnitsPerMillimetre;
+
+        using Outline = RuleAreaOutline;
+
+        Outline outlineOf(const schematic::GraphicShape& shape) { return ruleAreaOutline(shape); }
 
         // --- union-find -----------------------------------------------------------
 

@@ -1360,6 +1360,9 @@ namespace kicad::detail {
                 if (auto drawn = fields(item.properties, Matrix3x3d::identity(), _styles.sheetName, _styles.sheetField, _environment, {}, &_styles.sheetFileName); !drawn) {
                     return drawn;
                 }
+                if (_marks) {
+                    _marks->sheetExtents[&item] = extentSince(first).value_or(box);
+                }
                 _dimmed = false;
                 _dimInto = _styles.background.color;
                 if (dnp && _settings.dnpMarkers) {
@@ -1453,6 +1456,10 @@ namespace kicad::detail {
                 const std::optional<geo::Box2d> extent = extentSince(firstOperation);
                 if (auto drawn = symbolFields(item, *prepared); !drawn) {
                     return std::unexpected(drawn.error());
+                }
+                if (_marks) {
+                    const Point2d at = item.position().position;
+                    _marks->symbolExtents[&item] = extentSince(firstOperation).value_or(geo::Box2d{at, at});
                 }
                 _dimmed = false;
                 if (prepared->dnp && _settings.dnpMarkers && body && extent) {

@@ -228,6 +228,26 @@ waiting, and the `ElectricalRules` job keeps the authoritative report up to date
 KiCad writes its own in, with KiCad's English messages and item descriptions
 (`erc::kicadItemDescription()`).
 
+### Exporting netlists
+
+A schematic hierarchy exports its netlist in the formats `docs/Netlist Export.md`
+describes: the native version-E file a board is updated from, its generic XML form, and
+the OrCAD PCB II, CADSTAR, PADS-PCB and Allegro/Telesis text formats. The SPICE formats
+need a simulation model resolver, so they are refused. Connectivity is derived afresh
+under the chosen variant and the job's text-variable overrides (`netlist::Options`).
+Annotation and duplicate sheet names are checked first, but their warnings do not stop
+the export. `Schematic::netlist()` gives the version-E tree itself (`KiCad/Schematic/Netlist.hpp`).
+
+```cpp
+netlist::Options options{.format = netlist::Format::Pads};
+auto warnings = schematic->exportNetlist("board.asc", environment.forSchematic(*schematic, "root.kicad_sch"), options);
+```
+
+Library URIs and variants' alternate symbols come from `environment.symbolLibraries`.
+Footprints' pads come from `environment.footprintLibraries`, and pins map onto them as
+pin maps say. An Allegro export also writes its device files into a `devices` directory
+beside the main file.
+
 ### Finding and installing libraries
 
 `LibraryManager` finds the symbol libraries (`.kicad_sym`, `.kicad_symdir`) and

@@ -35,6 +35,7 @@
 #include "KiCad/Schematic/Item.hpp"
 #include "KiCad/Schematic/Legacy.hpp"
 #include "KiCad/Schematic/LibraryPin.hpp"
+#include "KiCad/Schematic/Netlist.hpp"
 #include "KiCad/Schematic/Property.hpp"
 #include "KiCad/Schematic/Versions.hpp"
 #include "KiCad/Symbol.hpp"
@@ -579,6 +580,45 @@ namespace kicad {
         /// the standard inputs; null until the job has been asked for and committed
         /// since the schematic last changed, or if it failed (see jobError()).
         [[nodiscard]] std::shared_ptr<const erc::Report> electricalRuleReport() const noexcept;
+
+        // --- netlists ------------------------------------------------------------------
+        //
+        // The hierarchy with this schematic as its root exported as a netlist,
+        // as `docs/Netlist Export.md` describes it (see netlist::Format).  The
+        // hierarchy is read through `environment` (its schematic replaced by
+        // this one, its `schematicPath` the root's file and the design's
+        // source); the job's text-variable overrides and the variant exported
+        // (netlist::Options) are applied, and connectivity is derived afresh
+        // under them.  Library URIs come from `environment.symbolLibraries`,
+        // variants' alternate symbols from it too, and footprints' pads, for
+        // mapping pins to pads, from `environment.footprintLibraries`; without
+        // them those parts are left out (no library entries), unchanged (no
+        // alternate fields) or taken as identity (each pin its own pad).
+        //
+        // Annotation (references left unannotated or used twice for one unit)
+        // and duplicate sheet names among siblings are reported as warnings,
+        // and the export goes on.  A sheet that cannot be read fails it.
+        //
+        // Our conventions, where the documents leave a choice open, are
+        // listed in detail::netlistDesign() and the writers.
+
+        /// The version-E netlist tree: native (board transfer) for
+        /// netlist::Format::KiCad, generic for netlist::Format::Xml.  Fails
+        /// with ErrorCode::InvalidArgument for any other format.
+        [[nodiscard]] Result<netlist::Netlist> netlist(const Environment& environment, const netlist::Options& options = {}) const;
+
+        /// The netlist written in `options.format`: its text and, for Allegro,
+        /// its device files.  SPICE formats need a simulation model resolver,
+        /// which this library does not have, so they fail with
+        /// ErrorCode::InvalidArgument rather than give an ordinary netlist.
+        [[nodiscard]] Result<netlist::Files> netlistFiles(const Environment& environment, const netlist::Options& options = {}) const;
+
+        /// Writes netlistFiles() atomically to `outPath` and, for Allegro, its
+        /// device files into a `devices` directory beside it (made if need
+        /// be), returning the preflight's warnings.  Fails as netlistFiles(),
+        /// and with ErrorCode::IoError when a file cannot be written.
+        [[nodiscard]] Result<std::vector<Error>> exportNetlist(const std::filesystem::path& outPath, const Environment& environment,
+                                                               const netlist::Options& options = {}) const;
 
         friend bool operator==(const Schematic&, const Schematic&) = default;
 

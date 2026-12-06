@@ -195,4 +195,10 @@ namespace kicad::detail {
     /// before its variables are resolved.
     std::string decodedBraceEscapes(const std::string& text);
 
+    /// `text` as the project alone shows it: `environment`'s own scopes, the
+    /// built-in names that need no document (`PROJECTNAME`, the date and time,
+    /// the version-control hash) and the project's text variables, but no
+    /// sheet, title block or schematic values.
+    [[nodiscard]] std::string projectShownText(std::string_view text, const Environment& environment);
+
 }  // namespace kicad::detail

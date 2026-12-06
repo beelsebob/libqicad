@@ -35,6 +35,7 @@ namespace kicad::detail {
     static Json encode(WriteContext& ctx, const std::string& path, const project::LibrarySettings& v);
     static Json encode(WriteContext& ctx, const std::string& path, const project::CvpcbSettings& v);
     static Json encode(WriteContext& ctx, const std::string& path, const project::TopLevelSheet& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::SchematicVariant& v);
     static Json encode(WriteContext& ctx, const std::string& path, const project::FieldNameTemplate& v);
     static Json encode(WriteContext& ctx, const std::string& path, const project::FieldNames& v);
     static Json encode(WriteContext& ctx, const std::string& path, const project::SchematicDrawing& v);
@@ -108,6 +109,13 @@ namespace kicad::detail {
         return w.take();
     }
 
+    static Json encode(WriteContext& ctx, const std::string& path, const project::SchematicVariant& v) {
+        ObjectWriter w(ctx, path, v.extra);
+        w.required("name", v.name);
+        w.optional("description", v.description);
+        return w.take();
+    }
+
     static Json encode(WriteContext& ctx, const std::string& path, const project::FieldNameTemplate& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("name", v.name);
@@ -173,6 +181,7 @@ namespace kicad::detail {
     static Json encode(WriteContext& ctx, const std::string& path, const project::SchematicSettings& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("top_level_sheets", v.topLevelSheets);
+        w.optional("variants", v.variants);
         w.optional("drawing", v.drawing);
         w.optional("bus_aliases", v.busAliases);
         w.optional("legacy_lib_dir", v._legacy.libraryDirectory);
