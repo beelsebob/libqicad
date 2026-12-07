@@ -113,6 +113,13 @@ default to `false`. These affect symbol library parity (`lib_symbol_mismatch`),
 which otherwise compares the definition's content while ignoring identity,
 UUIDs and unit identifiers and excluding the simulation-exclusion flag.
 
+`schematic.variants` is an array of objects containing a string `name`
+and optional string `description`. The description defaults to empty.
+These names, together with the variant names in stored sheet and
+symbol instance records, make up the schematic's variant set. A project
+variant remains declared even if its instances have no overrides. The
+last entry for a repeated name supplies its description.
+
 The full drawing names summarized above are
 `drawing.dashed_lines_dash_length_ratio`, `drawing.dashed_lines_gap_length_ratio`,
 `drawing.default_line_thickness`, `drawing.default_text_size`,

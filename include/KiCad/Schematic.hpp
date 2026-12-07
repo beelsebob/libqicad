@@ -608,15 +608,22 @@ namespace kicad {
         [[nodiscard]] Result<netlist::Netlist> netlist(const Environment& environment, const netlist::Options& options = {}) const;
 
         /// The netlist written in `options.format`: its text and, for Allegro,
-        /// its device files.  SPICE formats need a simulation model resolver,
-        /// which this library does not have, so they fail with
-        /// ErrorCode::InvalidArgument rather than give an ordinary netlist.
+        /// its device files.  The SPICE formats (`docs/SPICE Netlist
+        /// Export.md`) read the model libraries symbols' simulation fields
+        /// name, as the environment's project and `SPICE_LIB_DIR` find them,
+        /// and decompress embedded ones into
+        /// `options.spice.embeddedFileDirectory`.  They fail with
+        /// ErrorCode::InvalidValue, naming each, when components' models
+        /// cannot be made, and with ErrorCode::InvalidArgument when
+        /// `options.spice.currentSheet` is not in the hierarchy.
         [[nodiscard]] Result<netlist::Files> netlistFiles(const Environment& environment, const netlist::Options& options = {}) const;
 
         /// Writes netlistFiles() atomically to `outPath` and, for Allegro, its
         /// device files into a `devices` directory beside it (made if need
         /// be), returning the preflight's warnings.  Fails as netlistFiles(),
-        /// and with ErrorCode::IoError when a file cannot be written.
+        /// and with ErrorCode::IoError when a file cannot be written; a SPICE
+        /// netlist missing components whose models cannot be made is still
+        /// written, and the export then fails as netlistFiles() does.
         [[nodiscard]] Result<std::vector<Error>> exportNetlist(const std::filesystem::path& outPath, const Environment& environment,
                                                                const netlist::Options& options = {}) const;
 

@@ -492,8 +492,9 @@ the first symbol's position.
   when unspecified and permits raw-model fallback. It reports model
   construction and external-library resolution diagnostics, not a
   simulation run. For example, missing `Sim.Name` and missing named
-  library models can be errors. The complete simulator model grammar
-  and validation catalogue are outside this ERC specification.
+  library models can be errors. See [SPICE Netlist Export](SPICE%20Netlist%20Export.md) for the
+  model field grammar, inference and library resolution. The complete
+  simulator validation catalogue remains model-specific.
 - **variant_symbol_invalid / variant_symbol_incompatible:** test
   every declared symbol override of every instance, including
   inactive variants. Ignore a self-reference to the base library

@@ -1,0 +1,4 @@
+[submodule "ThirdParty/ngspice"]
+	path = ThirdParty/ngspice
+	url = https://git.code.sf.net/p/ngspice/ngspice
+	shallow = true

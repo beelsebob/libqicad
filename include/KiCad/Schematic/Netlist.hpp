@@ -24,8 +24,8 @@ namespace kicad::netlist {
         Cadstar,     ///< `cadstar`: CADSTAR full netlist.
         Pads,        ///< `pads`: PADS-PCB ASCII netlist.
         Allegro,     ///< `allegro`: Allegro/Telesis netlist and its device files.
-        Spice,       ///< `spice`: simulator circuit (not available: see Schematic::netlistFiles()).
-        SpiceModel,  ///< `spicemodel`: simulator subcircuit model (not available).
+        Spice,       ///< `spice`: ngspice circuit (see SpiceOptions).
+        SpiceModel,  ///< `spicemodel`: ngspice subcircuit of the design, its ports its hierarchical labels.
     };
 
     /// The job's name for `format` (`kicad`, `xml`, `orcadpcb2`, ...).
@@ -47,6 +47,39 @@ namespace kicad::netlist {
     /// `all`, which keeps `current`.
     [[nodiscard]] std::optional<std::string> jobVariant(const StringList& variantNames, std::optional<std::string> current);
 
+    /// What a SPICE export (Format::Spice and Format::SpiceModel) is made with.
+    struct SpiceOptions {
+        /// Whether directive blocks starting with an analysis command (`.ac`,
+        /// `.dc`, `.tran`, `.op`, ...) are written, as the job's command-line
+        /// export writes them.
+        bool simulationCommands = true;
+        /// `.save all` (the job's `spice.save_all_voltages`).
+        bool saveAllVoltages = false;
+        /// `.probe alli` (`spice.save_all_currents`).
+        bool saveAllCurrents = false;
+        /// `spice.save_all_events`: it adds nothing to the file.
+        bool saveAllEvents = false;
+        /// `.probe p(NAME)` for each element of two terminals or more that is
+        /// not a code model (`spice.save_all_dissipations`).
+        bool saveAllDissipations = false;
+        /// Whether each `.include` names the file its library was found as
+        /// (else the path as its field gives it, variables expanded); one that
+        /// cannot be found is written as given, with a warning.
+        bool adjustIncludePaths = true;
+        /// The instance path (SchematicSheet::path) of the sheet whose subtree
+        /// is exported; none exports the whole hierarchy.
+        std::optional<std::string> currentSheet;
+        /// Where libraries embedded in the schematic (`kicad_embed://NAME`)
+        /// are extracted to be included, each as `kicad_embedded_CHECKSUM.EXT`
+        /// once verified.  None is KiCad's own cache,
+        /// libraryPaths::userCacheDirectory() / `embed`, when the
+        /// environment uses the process environment; the system's temporary
+        /// directory otherwise, or when the directory cannot be made.
+        std::optional<std::filesystem::path> embeddedFileDirectory;
+
+        friend bool operator==(const SpiceOptions&, const SpiceOptions&) = default;
+    };
+
     /// What a netlist is made with, beyond the Environment.
     struct Options {
         Format format = Format::KiCad;
@@ -66,6 +99,8 @@ namespace kicad::netlist {
         /// The tool named in the design and the CADSTAR header; none names
         /// this library (`kicad_rw VERSION`).
         std::optional<std::string> tool;
+        /// For the SPICE formats.
+        SpiceOptions spice;
 
         friend bool operator==(const Options&, const Options&) = default;
     };

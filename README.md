@@ -231,9 +231,9 @@ KiCad writes its own in, with KiCad's English messages and item descriptions
 ### Exporting netlists
 
 A schematic hierarchy exports its netlist in the formats `docs/Netlist Export.md`
-describes: the native version-E file a board is updated from, its generic XML form, and
-the OrCAD PCB II, CADSTAR, PADS-PCB and Allegro/Telesis text formats. The SPICE formats
-need a simulation model resolver, so they are refused. Connectivity is derived afresh
+describes: the native version-E file a board is updated from, its generic XML form,
+the OrCAD PCB II, CADSTAR, PADS-PCB and Allegro/Telesis text formats, and the ngspice
+circuit and subcircuit of `docs/SPICE Netlist Export.md`. Connectivity is derived afresh
 under the chosen variant and the job's text-variable overrides (`netlist::Options`).
 Annotation and duplicate sheet names are checked first, but their warnings do not stop
 the export. `Schematic::netlist()` gives the version-E tree itself (`KiCad/Schematic/Netlist.hpp`).
@@ -247,6 +247,127 @@ Library URIs and variants' alternate symbols come from `environment.symbolLibrar
 Footprints' pads come from `environment.footprintLibraries`, and pins map onto them as
 pin maps say. An Allegro export also writes its device files into a `devices` directory
 beside the main file.
+
+A SPICE export writes each component as its simulation fields (`Sim.Device`, `Sim.Type`,
+`Sim.Library`, `Sim.Name`, `Sim.Params`, `Sim.Pins` and the older `Spice_*` names) or its
+reference and Value describe it. Built-in models are declared in the file. Library models
+are included from where the project directory or `SPICE_LIB_DIR` finds them, or are
+decompressed from the files the schematic embeds, and are derived when their parameters
+are overridden. A library model whose type, level or version has no built-in element is
+called as the library defines it and takes no overrides. So is a switch or transmission-line
+card, and a semiconductor card that assigns what its type does not know, though these keep
+their type's element letter and terminals. The schematic's directive text is written as it is. A component whose
+model cannot be made fails the export, and the error names each one; `exportNetlist`
+still writes the rest of the netlist. So does a library whose own `.include` cannot be found
+or read, though its other models are still used, and a library that does not parse: a
+`.subckt` with no name, no `.ends` or a bare word after its parameters, or a `.model` with
+no name, no type, a value with no name, a parameter's name that is no identifier, or a
+bare word ending its statement, even inside a subcircuit. Libraries are read with KiCad's
+grammar, quirks included. A model's parameter takes the next word as its value with no look
+ahead, so a flag must come last or before a `)`: `D(off is=1n)` makes `is` the value of
+`off` and fails, and a word ending a line takes the first word of a `+` line after it. Only
+a VDMOS's `nchan` or `pchan`, its first word, belongs to its type. Parameters' names, in a
+model or a subcircuit header, are identifiers (a letter or `_`, then letters, digits or `_`),
+so `D(off is 1n)` fails at `1n`, and a `$` where a model's parameter would start begins a
+comment. A `;` inside a word is part of a model's or subcircuit's name or a terminal's
+(`.subckt S a;b` has the terminal `a;b`, as does `.subckt S = 5 a;b`, whose `=` only
+separates), but ends a parameter's name or value, outside braces: `r=1;c` is `r=1` and a
+comment. A value starting with a brace keeps everything to the first `}` after it anywhere in
+the file, comment markers and the lines it spans included, as written: `is={a;b}` keeps its
+expression, and `is={a` then `+ ;b}` is `{a`, a newline and `+ ;b}`. With no `}` after it,
+`{a` is an ordinary value. Elsewhere braces are ordinary characters, so `.subckt S {a b}` has
+two terminals, and element and `.param` lines read none. Quotes are ordinary characters in a
+library, in values and names alike, so `is='a;b'` is `'a` and a comment, and
+`.subckt S "a b"` has two terminals. A header word whose `=` has no identifier before it is a
+terminal (`{x}=1`). A `.subckt` header with no parameters whose last line ends in white space
+takes a `.param` starting the very next line, unindented, as its parameters, with that
+`.param`'s `+` lines (which may hold the first assignment). Its keyword is a prefix, so
+`.paramx=2` gives `x=2` while `.params x=2` belongs to the body, as does one whose first word
+is no assignment. Once its first assignment is taken, the rest must parse, or the library
+fails. A blank line, even one of white space alone, ends a statement, so a `+` line after it
+is passed over; so does a line holding only a `;`, `$` or `//` comment, but not a `*` line,
+indented or not. A header's dangling `=` reads on further: past blank lines, and through
+`*` lines to a `+` line, else whatever comes next is its value, so `$note`, `//note` or
+`*note` on the next line is the value as spelled, `;` leaves it empty, and `.ends` is the
+value (so the subcircuit has no end). A blank line before a `+` stops it continuing, so the
+`+` is then the value. The white space before a header's `=` runs on past blank lines only,
+never a comment line nor a `+`: `rload` then `+ = 5` has the terminals `rload` and `5`,
+in a header or a `.param` it takes alike, and neither a comment ending the header's line, a
+header of the subcircuit's name alone, nor an assignment already complete (`r=1`) takes an
+`=` line. A dangling `=`'s value is never an `=`: `r=` then a line `=` leaves `r` empty, and
+`r=` then `= 5` fails on `5`. A header of its name alone still takes a `.param`. A nameless
+`=` marks no value, so `.subckt S = a` then `= 5` is `a=5`, and `.subckt S = $x b` has a
+comment where its terminals would be. Only a space, tab or line feed separates a library's
+words, and a line ends at LF, CR LF or CR CR LF, never a lone CR. A form feed, vertical tab or
+lone CR is kept in a model's value but fails among a header's terminals. A byte-order mark is
+kept too, so it hides the first keyword. Keywords are matched in any case and may be
+indented; `.model` and `.subckt` are matched by prefix and need a separator after them (white
+space, `(`, `)`, `,` or `=`), so `.model(D1 D)` is read but `.modelx` fails. A model's name,
+type and VDMOS polarity may come on `+` lines; its name and type end at a separator, and any
+separator may come between them (`D1(D)`, so `.model A (is=1)` has the type `is` and fails),
+its type keeping `$`, `//` and `;` (`D;c`). A subcircuit's name also ends at a separator,
+separators and spaces before it passed over (`.subckt (S a)`), and `.subckt S(a b)` has the
+terminals `a` and `b)`, its terminals running to white space, but a `,`, `(` or `)` ends an
+unbraced header parameter's value, in a `.param` it takes too (`.subckt S(r=1,g=2)` is `r=1`
+and `g=2`; `r=f(1)` fails, `r={f(1)}` is kept). A form feed, vertical tab or lone CR beside a
+header's `=` is white space; a model's parameters have no such rule. A library type selects
+the first built-in type, in table order, whose `.model` type begins it, apart from case:
+`Diode` and `D-1` a diode, `npnx` an NPN by its level and version; any type beginning
+`VDMOS` is one, P-channel when it holds `PCHAN`. The potentiometer's `potentiometer` is a
+written spelling only: a library card of that type is a fallback.
+`.end` stops nothing. The line such an `=` starts is
+the header's, a braced value (`={a;b}`) and its `+` lines included. A model's parameter
+and its `=` need a `+` line between them: `is` then `= 5` on the next line fails. A
+model's `=` reads its value from the next line only through a `+`. A `*` inside a word is the word's (`is=1*x`,
+terminal `*b`), but no parameter's name starts with one. `.ends` with
+anything after it (`.ends}`, `.ENDSXYZ`) ends a subcircuit. A brace in the middle of a value is ordinary (`is=1{a;b}` is
+`1{a` and a comment), and a value's brace closes at any `}` after it, one in a comment too. A `$` or `//`
+starting a value is the value's, so `is= $x` and `is $x` both give `is` the value `$x`.
+An unquoted include
+path runs to the end of its line, trailing spaces and continuation lines included, and
+stops at a `;`, `$` or `//` anywhere. So `${KIPRJMOD}/x.lib` must be quoted, and
+`.include a.lib ; note` looks for `a.lib ` with its space, as KiCad does. A library that does not parse adds
+none of its models, and one included that does not parse adds none of its own. A legacy
+component whose library lookup fails or finds such a problem becomes raw SPICE, and its
+problem is not reported. A raw element's library is included once
+for each way it is written, apart from the library models' includes, so one file can be
+included more than once, as KiCad does. `netlist::SpiceOptions` chooses the analysis
+commands, the save directives, the include paths, the sheet subtree exported and where
+embedded libraries are decompressed.
+
+Older schematics' `Spice_*` fields are migrated as the document describes, with deliberate
+differences where KiCad changes a value's meaning:
+
+- KiCad first respells the old `Meg` suffix as `M` across the whole legacy model text. That
+  makes a source's `sin(0 1 2Meg)` 2 millihertz, and makes raw `x 2Meg` read as milli by
+  SPICE. Here only a library model's name is respelt, so `OPA1Meg` is still looked up as
+  `OPA1M`. A source's arguments are read in SPICE notation as written, and raw text is kept
+  as written, so mega stays mega.
+- When the library lacks the model, the raw element KiCad makes calls it by the respelt name,
+  which that library does not define. Here the name is the one written.
+- KiCad writes a lone `dc` argument into Value as it is, so `dc 1M` becomes 1 mega. Here it
+  is read in SPICE notation first, as the other source arguments are, so it stays 1 milli.
+- KiCad copies a library model's trailing parameters unconverted, so `1N4148 rs=1M` sets 1
+  mega. Here they are read in SPICE notation as written, so `rs=1M` is 1 milli and `rs=1Meg`
+  is 1 mega.
+
+The semiconductor models' parameters are taken from ngspice 47, since the document leaves
+each family's vocabulary to the implementation: every settable instance parameter that is
+not an alias, then every model parameter in the order its table declares them. A family
+has `level` and `version` wherever ngspice's table has them. Aliases and the flags that
+select a polarity (the diode's `d` among them) are left out of that list. They resolve
+library cards, through the identifier ngspice gives each parameter, and a polarity flag set
+explicitly is written `name=value`. Where KiCad's own vocabulary differs, the
+parameters a component may set and the order a derived model writes them in differ too:
+this is a known limitation. `Tools/GenerateSpiceDevices.py` reads the device tables and
+header identifiers of the ngspice release in `ThirdParty/ngspice` (a submodule) into
+`src/Detail/SpiceDevices.inc`. The build needs only the generated file, not the submodule.
+
+```cpp
+netlist::Options spice{.format = netlist::Format::Spice};
+spice.spice.saveAllVoltages = true;
+auto files = schematic->netlistFiles(environment.forSchematic(*schematic, "root.kicad_sch"), spice);
+```
 
 ### Finding and installing libraries
 

@@ -36,6 +36,9 @@ namespace kicad::detail {
         /// The human-readable sheet path: `/`, then each sheet name from the
         /// root down followed by `/` (so `/A/B/`), names inserted literally.
         std::string sheetPath;
+        /// Its place in the depth-first walk of the hierarchy, the root
+        /// first and each sheet's children in the order of its items.
+        std::size_t walk = 0;
     };
 
     /// The pages of the hierarchy with `root` as its root. A parent is before

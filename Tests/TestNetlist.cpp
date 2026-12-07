@@ -428,17 +428,30 @@ TEST_CASE("netlist: Allegro and its device files") {
     fs::remove_all(directory);
 }
 
-TEST_CASE("netlist: SPICE is refused, and the tree only for version-E formats") {
+TEST_CASE("netlist: SPICE is written as text, and the tree only for version-E formats") {
     const auto root = schematic(basic());
     const kicad::Environment environment = kicad::Environment{}.forSchematic(root, "/work/root.kicad_sch");
-    const auto spice = root.netlistFiles(environment, options(Format::Spice));
-    REQUIRE(!spice.has_value());
-    CHECK(spice.error().code == kicad::ErrorCode::InvalidArgument);
+    CHECK(text(root, Format::Spice) ==
+          ".title KiCad schematic\n"
+          "R1 GND /MID 1k\n"
+          "R2 /MID unconnected-_R2-Pad2_ 10k\n"
+          ".end\n");
     const auto pads = root.netlist(environment, options(Format::Pads));
     REQUIRE(!pads.has_value());
     CHECK(pads.error().code == kicad::ErrorCode::InvalidArgument);
-    CHECK(!root.exportNetlist(scratch("spice") / "out.cir", environment, options(Format::SpiceModel)).has_value());
-    fs::remove_all(fs::temp_directory_path() / "kicad_rw_netlist_test_spice");
+    const auto spice = root.netlist(environment, options(Format::Spice));
+    REQUIRE(!spice.has_value());
+    CHECK(spice.error().code == kicad::ErrorCode::InvalidArgument);
+    const fs::path directory = scratch("spice");
+    REQUIRE_OK(root.exportNetlist(directory / "out.cir", environment, options(Format::SpiceModel)));
+    CHECK(slurp(directory / "out.cir").starts_with("*\n\n.subckt root\n"));
+    // A current sheet not in the hierarchy.
+    auto chosen = options(Format::Spice);
+    chosen.spice.currentSheet = "/nowhere";
+    const auto nowhere = root.netlistFiles(environment, chosen);
+    REQUIRE(!nowhere.has_value());
+    CHECK(nowhere.error().code == kicad::ErrorCode::InvalidArgument);
+    fs::remove_all(directory);
 }
 
 TEST_CASE("netlist: text variables, as the job overrides them") {

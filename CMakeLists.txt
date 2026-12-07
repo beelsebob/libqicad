@@ -180,6 +180,7 @@ add_library(kicad_rw
     src/SymbolLibraries.cpp
     src/SymbolParity.cpp
     src/Detail/Colours.cpp
+    src/Detail/EmbeddedData.cpp
     src/Detail/Files.cpp
     src/Detail/ImageResolution.cpp
     src/Detail/Layout.cpp
@@ -200,6 +201,8 @@ add_library(kicad_rw
     src/SchematicJobs.cpp
     src/SchematicNetlist.cpp
     src/NetlistWriters.cpp
+    src/SpiceModels.cpp
+    src/SpiceNetlist.cpp
     src/SchematicQueries.cpp
     src/SchematicReader.cpp
     src/SchematicText.cpp

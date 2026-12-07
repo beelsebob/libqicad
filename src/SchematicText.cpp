@@ -410,7 +410,7 @@ namespace kicad::detail {
         root.forEachSheet(
             environment,
             [&](const Schematic& document, const SchematicSheet& sheet) {
-                SchematicPage page{sheet, &document, nullptr, std::nullopt, "/"};
+                SchematicPage page{sheet, &document, nullptr, std::nullopt, "/", pages.size()};
                 if (sheet.parentPath) {
                     if (const auto found = byPath.find(*sheet.parentPath); found != byPath.end()) {
                         page.parent = found->second;

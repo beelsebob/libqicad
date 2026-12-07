@@ -7,6 +7,9 @@ for the project settings. Connectivity is derived separately for each
 sheet instance; it is not serialized as a graph. Older releases and the
 legacy connectivity engine can differ on malformed or ambiguous drawings.
 
+See [Netlist Export](Netlist%20Export.md) for component selection, pad
+number mapping, metadata and the exported netlist formats.
+
 ## Geometric connectivity
 
 Round each coordinate independently to the nearest 0.0001 mm (100 nm)
@@ -141,6 +144,15 @@ a stored local label `A{slash}B` reads A/B when plotted and names
 slashes. A variable substitution is inserted after the original
 text has been decoded, so an escape introduced by a variable is not
 automatically decoded again.
+
+For a hierarchy with several real top-level sheets, omit the synthetic
+virtual root from a path and include each real top-level sheet name as
+its first component. For example, the root of a conventional single
+sheet design has path `/`, but a top-level sheet called Logic in a
+multi-root design has `/Logic/`; its child Timing has `/Logic/Timing/`.
+Evaluate each sheet name in the parent instance context. The
+connectivity-qualified name escapes literal slashes inside sheet names.
+The human-readable path for netlist metadata normally leaves them literal.
 
 Native KiCad-format board-transfer netlists retain the full encoded
 connectivity name, including `{slash}` tokens and real hierarchy

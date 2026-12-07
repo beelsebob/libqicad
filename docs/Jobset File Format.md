@@ -82,7 +82,7 @@ The following type strings are registered by the documented KiCad build:
 | Family | Type strings |
 | --- | --- |
 | PCB checking and export | pcb_drc, pcb_export_3d, pcb_export_dxf, pcb_export_drill, pcb_export_gencad, pcb_export_gerbers, pcb_export_hpgl, pcb_export_ipc2581, pcb_export_ipcd356, pcb_export_idf, pcb_export_odb, pcb_export_pdf, pcb_export_png, pcb_export_pos, pcb_export_ps, pcb_export_specctra_dsn, pcb_export_stackup, pcb_export_stats, pcb_export_svg, pcb_render |
-| Schematic checking and export | sch_erc, sch_export_bom, pcb_export_bom, sch_export_netlist, sch_export_plot_dxf, sch_export_plot_hpgl, sch_export_plot_pdf, sch_export_plot_png, sch_export_plot_ps, sch_export_plot_svg |
+| Schematic checking and export | sch_erc, sch_export_bom, pcb_export_bom, [sch_export_netlist](Netlist%20Export.md#scope-and-inputs), sch_export_plot_dxf, sch_export_plot_hpgl, sch_export_plot_pdf, sch_export_plot_png, sch_export_plot_ps, sch_export_plot_svg |
 | Comparison and inspection | fp_diff, gerber_diff, gerber_export_png, gerber_info, pcb_diff, sch_diff, sym_diff |
 | Special operations | special_archive, special_copyfiles, special_execute |
 

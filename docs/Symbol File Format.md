@@ -236,7 +236,7 @@ Native ellipse primitives begin at `20260508`. Line-ending shapes begin at `2026
 
 `(embedded_files (file (name NAME) (type TYPE) [(data | BASE64-CHUNK... |)] (checksum CHECKSUM))...)`
 
-`TYPE` is `datasheet`, `font`, `model`, `worksheet`, or `other`. The literal vertical-bar atoms delimit base64 data. These resources begin at `20240529`; the checksum algorithm changed at `20240819`. The format does not provide a portable compression or checksum specification. An implementation that cannot process the resource must preserve every base64 chunk and checksum verbatim; it must not recompress, recalculate, or silently discard the resource.
+`TYPE` is `datasheet`, `font`, `model`, `worksheet`, or `other`. The literal vertical-bar atoms delimit base64 data. These resources begin at `20240529`; the checksum algorithm changed at `20240819`. The payload uses the Zstandard compression and checksum rules described under embedded resources in [Schematic File Format](Schematic%20File%20Format.md). An implementation that cannot process the resource must preserve every base64 chunk and checksum verbatim.
 
 ## Compatibility and writing rules
 

@@ -23,6 +23,7 @@
 #include "Detail/SchematicDrawing.hpp"
 #include "Detail/SchematicGraph.hpp"
 #include "Detail/SchematicText.hpp"
+#include "Detail/Spice.hpp"
 #include "KiCad/Environment.hpp"
 #include "KiCad/Footprint.hpp"
 #include "KiCad/FootprintLibraries.hpp"
@@ -1609,59 +1610,89 @@ namespace kicad {
         return detail::netlistTree(**design, options.format == netlist::Format::KiCad, options.bom);
     }
 
-    Result<netlist::Files> Schematic::netlistFiles(const Environment& environment, const netlist::Options& options) const {
-        if (options.format == netlist::Format::Spice || options.format == netlist::Format::SpiceModel) {
-            return std::unexpected(Error{ErrorCode::InvalidArgument, "the " + std::string(netlist::to_string(options.format)) +
-                                                                         " netlist format needs a simulation model resolver, which this library has not got"});
-        }
-        auto design = detail::netlistDesign(*this, environment, options);
-        if (!design) {
-            return std::unexpected(design.error());
-        }
-        netlist::Files out;
-        switch (options.format) {
-            case netlist::Format::KiCad: {
-                auto text = netlist::kicadText(detail::netlistTree(**design, true, false));
-                if (!text) {
-                    return std::unexpected(text.error());
-                }
-                out.text = std::move(*text);
-                break;
+    namespace {
+
+        /// A netlist's files, and the problems that leave it incomplete.
+        Result<detail::SpiceFiles> netlistOutput(const Schematic& schematic, const Environment& environment, const netlist::Options& options) {
+            auto design = detail::netlistDesign(schematic, environment, options);
+            if (!design) {
+                return std::unexpected(design.error());
             }
-            case netlist::Format::Xml: out.text = netlist::xmlText(detail::netlistTree(**design, false, options.bom)); break;
-            case netlist::Format::OrcadPcb2: out.text = detail::orcadNetlist(**design); break;
-            case netlist::Format::Cadstar: out.text = detail::cadstarNetlist(**design); break;
-            case netlist::Format::Pads: out.text = detail::padsNetlist(**design); break;
-            case netlist::Format::Allegro: out = detail::allegroNetlist(**design); break;
-            case netlist::Format::Spice:
-            case netlist::Format::SpiceModel: break;
+            if (options.format == netlist::Format::Spice || options.format == netlist::Format::SpiceModel) {
+                return detail::spiceNetlist(**design, options);
+            }
+            netlist::Files out;
+            switch (options.format) {
+                case netlist::Format::KiCad: {
+                    auto text = netlist::kicadText(detail::netlistTree(**design, true, false));
+                    if (!text) {
+                        return std::unexpected(text.error());
+                    }
+                    out.text = std::move(*text);
+                    break;
+                }
+                case netlist::Format::Xml: out.text = netlist::xmlText(detail::netlistTree(**design, false, options.bom)); break;
+                case netlist::Format::OrcadPcb2: out.text = detail::orcadNetlist(**design); break;
+                case netlist::Format::Cadstar: out.text = detail::cadstarNetlist(**design); break;
+                case netlist::Format::Pads: out.text = detail::padsNetlist(**design); break;
+                case netlist::Format::Allegro: out = detail::allegroNetlist(**design); break;
+                case netlist::Format::Spice:
+                case netlist::Format::SpiceModel: break;
+            }
+            out.warnings = (*design)->warnings;
+            return detail::SpiceFiles{std::move(out), {}};
         }
-        out.warnings = (*design)->warnings;
-        return out;
+
+        /// The failure of an export some components were left out of.
+        Error incomplete(const std::vector<Error>& errors) {
+            std::string message = "the netlist is incomplete, as " + std::to_string(errors.size()) + (errors.size() == 1 ? " component" : " components") +
+                                  " cannot be written: ";
+            for (std::size_t i = 0; i < errors.size(); ++i) {
+                message += (i ? "; " : "") + errors[i].message;
+            }
+            return Error{ErrorCode::InvalidValue, std::move(message)};
+        }
+
+    }  // namespace
+
+    Result<netlist::Files> Schematic::netlistFiles(const Environment& environment, const netlist::Options& options) const {
+        auto output = netlistOutput(*this, environment, options);
+        if (!output) {
+            return std::unexpected(output.error());
+        }
+        if (!output->errors.empty()) {
+            return std::unexpected(incomplete(output->errors));
+        }
+        return std::move(output->files);
     }
 
     Result<std::vector<Error>> Schematic::exportNetlist(const std::filesystem::path& outPath, const Environment& environment, const netlist::Options& options) const {
-        auto files = netlistFiles(environment, options);
-        if (!files) {
-            return std::unexpected(files.error());
+        auto output = netlistOutput(*this, environment, options);
+        if (!output) {
+            return std::unexpected(output.error());
         }
-        if (auto written = detail::writeFileAtomically(outPath, files->text); !written) {
+        // An incomplete netlist is still written, and the export fails.
+        netlist::Files& files = output->files;
+        if (auto written = detail::writeFileAtomically(outPath, files.text); !written) {
             return std::unexpected(written.error());
         }
-        if (!files->devices.empty()) {
+        if (!files.devices.empty()) {
             const std::filesystem::path directory = outPath.parent_path() / "devices";
             std::error_code error;
             std::filesystem::create_directories(directory, error);
             if (error) {
                 return std::unexpected(Error{ErrorCode::IoError, "cannot make " + directory.string() + ": " + error.message()});
             }
-            for (const auto& [name, text] : files->devices) {
+            for (const auto& [name, text] : files.devices) {
                 if (auto written = detail::writeFileAtomically(directory / name, text); !written) {
                     return std::unexpected(written.error());
                 }
             }
         }
-        return std::move(files->warnings);
+        if (!output->errors.empty()) {
+            return std::unexpected(incomplete(output->errors));
+        }
+        return std::move(files.warnings);
     }
 
 }  // namespace kicad

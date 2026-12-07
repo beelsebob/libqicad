@@ -37,6 +37,7 @@ add_executable(kicad_rw_tests
     TestSchematicDrawing.cpp
     TestSchematicConnectivity.cpp
     TestNetlist.cpp
+    TestSpiceNetlist.cpp
     TestElectricalRules.cpp
     TestSchematicText.cpp
     TestJobset.cpp

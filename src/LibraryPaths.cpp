@@ -130,6 +130,36 @@ namespace kicad::libraryPaths {
 #endif
     }
 
+    std::optional<std::filesystem::path> userCacheDirectory() {
+#if defined(_WIN32) || defined(__APPLE__)
+        constexpr std::string_view name = "KiCad";
+#else
+        constexpr std::string_view name = "kicad";
+#endif
+        if (const auto home = fromProcess("KICAD_CACHE_HOME")) {
+            return std::filesystem::path(*home) / name / settingsVersion;
+        }
+#if defined(_WIN32)
+        if (const auto local = fromProcess("LOCALAPPDATA")) {
+            return std::filesystem::path(*local) / name / settingsVersion;
+        }
+        return std::nullopt;
+#elif defined(__APPLE__)
+        if (const auto home = fromProcess("HOME")) {
+            return std::filesystem::path(*home) / "Library" / "Caches" / name / settingsVersion;
+        }
+        return std::nullopt;
+#else
+        if (const auto cache = fromProcess("XDG_CACHE_HOME")) {
+            return std::filesystem::path(*cache) / name / settingsVersion;
+        }
+        if (const auto home = fromProcess("HOME")) {
+            return std::filesystem::path(*home) / ".cache" / name / settingsVersion;
+        }
+        return std::nullopt;
+#endif
+    }
+
     std::optional<std::filesystem::path> defaultStockLibraryRoot() {
 #if defined(_WIN32)
         if (const auto stock = fromProcess("KICAD_STOCK_DATA_HOME")) {

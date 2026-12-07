@@ -43,6 +43,15 @@ namespace kicad::libraryPaths {
     /// when the home directory it needs is not known.  It need not exist.
     [[nodiscard]] std::optional<std::filesystem::path> userDocumentsDirectory();
 
+    /// KiCad's versioned user cache directory, which holds (in `embed`) the
+    /// embedded files a SPICE export extracts: `kicad/10.0` (Linux) or
+    /// `KiCad/10.0` (macOS and Windows) under `KICAD_CACHE_HOME` when that
+    /// is set (and not empty), else under the platform's user cache
+    /// directory: `$XDG_CACHE_HOME` (else `~/.cache`) on Linux,
+    /// `~/Library/Caches` on macOS and `%LOCALAPPDATA%` on Windows.  None
+    /// when the directory it needs is not known.  It need not exist.
+    [[nodiscard]] std::optional<std::filesystem::path> userCacheDirectory();
+
     /// Where an installation keeps its stock libraries (the directory holding
     /// `symbols`, `footprints` and `3dmodels`), by default:
     /// `/Applications/KiCad/KiCad.app/Contents/SharedSupport` on macOS,
