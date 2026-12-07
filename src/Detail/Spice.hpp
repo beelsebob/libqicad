@@ -237,59 +237,51 @@ namespace kicad::detail {
     };
 
     /// `text` read as a SPICE library (for tests and for library()): its
-    /// top-level models, the top-level includes it names passed to
-    /// `include` in their places.  A comment runs from a `;`, `$` or `//`
-    /// starting a word or a model's parameter's name (after a `(` or `,`),
-    /// or a `;` inside a word but a name (`.model`'s first two, a `.subckt`
-    /// header's until an `=` with a name), to the line's end; a `$` or
-    /// `//` starting a value is the value's (`is $x`, `r= $x`).  A value
-    /// starting `{` runs to the first `}` after it, the lines between its
-    /// own as written; with none it is ordinary (`{a`).  Other braces, and
-    /// quotes, are ordinary characters.  A `.subckt` header's parameters
-    /// start at an `=` after an identifier (`{x}=1` is a terminal); one
-    /// with none whose last line ends in white space takes a `.param` (any
-    /// suffix: `.paramx=2`) starting the very next line, unindented, as its
-    /// parameters, with its `+` lines, when its first word (perhaps on a `+`
-    /// line) assigns; the rest must then parse.  A blank line, or one of a
-    /// `;`, `$` or `//` comment alone, ends a statement (a `+` after it
-    /// passed over); a `*` line, indented or not, does not.  A header's
-    /// dangling `=` reads on past blank lines (and `*` lines before a `+`)
-    /// to whatever comes next as its value: `*note`, `$note` its spelling,
-    /// `;` none and a comment.  `.ends` and any suffix ends a subcircuit.  An include is `.inc`, any
-    /// suffix, then a separator and its path: quoted, to the closing quote
-    /// (perhaps on a later line, whose lines it then is), then nothing but a
-    /// comment, else it is no include; or else the rest of the line as
-    /// written (spaces, an unclosed quote, a continuation's newline and `+`
-    /// and all) to a `;`, `$` or `//` anywhere, perhaps empty.  Lines it does not know (`.lib` and `.endl`, so a
-    /// section's models are the file's; a `.ends` outside a subcircuit, or
-    /// its name; a `+` with nothing to continue; a bare `.include`) are
-    /// passed over.  A `.model`'s parentheses need not balance, white space
-    /// (or a continuation) alone may separate a name and its value, with no
-    /// look ahead (a word takes the next as its value), and its values may
-    /// be empty; a VDMOS's first word, `nchan` or `pchan`, is its type's.
-    /// A `.subckt` header's dangling `=` runs on to the next line unless a
-    /// comment ends it; a next line starting `=` names the word before it
-    /// across blank lines, but no comment line or comment ending the
-    /// header, and no `+` line's (in a `.param` it takes too), that line and
-    /// its `+` lines the header's; nor the subcircuit's name, nor a complete
-    /// assignment.  An `=` where a value would be, or with no name, only
-    /// separates, marking no value (`= $x` a comment).  Words are separated
-    /// by spaces, tabs and line feeds alone; lines end at LF, CR LF or CR CR
-    /// LF.  A form feed, vertical tab or lone CR among a header's terminals
-    /// fails.  `.model` and `.subckt` are matched by prefix (any case,
-    /// indented), a separator (white space, `(`, `)`, `,`, `=`) after them,
-    /// else the line fails; a model's or subcircuit's name, and a model's
-    /// type, run to a separator, any separators between a model's name and
-    /// type, separators before a subcircuit's name passed over.  A form
-    /// feed, vertical tab or lone CR beside a header's `=` is white space,
-    /// and a `,`, `(` or `)` ends a header's unbraced value.  A subcircuit's body is
-    /// checked as the file is, its declarations its own.  The whole is
-    /// parsed before an include is followed.  Fails with
-    /// ErrorCode::InvalidSyntax, naming the line, for a `.subckt` with no
-    /// name, no `.ends` or a bare word after its parameters, or a `.model`
-    /// with no name, no type, a value with no name, a parameter's name (in
-    /// a model or a header) not `[A-Za-z_][A-Za-z0-9_]*`, or a bare
-    /// last word with nothing after it in the statement.
+    /// top-level models, then (once the whole has been read) the top-level
+    /// includes it names passed to `include` in their places.  It is read
+    /// by KiCad's declaration grammar, straight from the text:
+    ///
+    /// - Lines end at LF, CR LF or CR CR LF (a lone CR is a character).  A
+    ///   statement starts a line, perhaps after spaces and tabs; a `*` line
+    ///   is a comment.  A continuation is a line ending, perhaps after a
+    ///   comment, any `*` lines, then a line starting `+`.
+    /// - Spaces, tabs and continuations separate words, as do `(`, `)`, `,`
+    ///   and `=` between a model's words, around a subcircuit's name and
+    ///   between a header's parameters.  A statement ends at blanks, perhaps
+    ///   a `;`, `$` or `//` comment, then a line ending: comments are found
+    ///   nowhere else (`X$1` is a name, `1$c` a value).
+    /// - `.model` and `.subckt` match by prefix in any case, a separator or
+    ///   line ending after them, else the line fails.  A name or type runs
+    ///   to a separator, starting with anything (`$x`, `;x`); a VDMOS's
+    ///   `nchan` or `pchan` after it is its type's.  A model's parameter is
+    ///   an identifier, a separator and a value, with no look ahead.
+    /// - A value starting `{` with a `}` anywhere after it runs to that `}`,
+    ///   as written; any other runs to a separator or `;`.  Elsewhere braces
+    ///   and quotes are ordinary characters.
+    /// - A `.subckt` header's terminals run to white space, a nameless `=`
+    ///   separating; its parameters start at its first assignment (perhaps
+    ///   after `params:`), and all after must assign.  Before an `=`: white
+    ///   space, blank lines too, then a continuation if that crossed no line
+    ///   ending, the `=` straight after its `+`; after it a continuation (a
+    ///   `$` or `//` there the value's, no comment), then white space.  A form feed, vertical tab or lone
+    ///   CR among its terminals fails.  A header with no parameters whose
+    ///   line ends in a blank takes a `.param` (any suffix) starting the
+    ///   very next line as its parameters, if its first assignment reads.
+    ///   Its body, to a `.ends` (any suffix), is read as the file is, its
+    ///   declarations its own.
+    /// - An include is `.inc` (any suffix), blanks or a continuation, then
+    ///   its path: quoted, to the closing quote wherever it is; else as
+    ///   written, to a comment or a line ending, either with no `+` line
+    ///   straight after (so a continuation's comment is the path's); then
+    ///   the statement's end, else it is no include.
+    /// - Other lines (`.lib`, `.endl`, `.end`, an outer `.ends`, a lone `+`)
+    ///   are passed over, their continuations too.
+    ///
+    /// Fails with ErrorCode::InvalidSyntax, naming the line, for a `.subckt`
+    /// with no name, no `.ends` or a bare word after its parameters, or a
+    /// `.model` with no name, no type, a parameter's name (in a model or a
+    /// header) not `[A-Za-z_][A-Za-z0-9_]*`, or a name with no separator
+    /// after it ending its statement.
     [[nodiscard]] Result<std::vector<SpiceLibraryModel>> parseSpiceLibrary(
         std::string_view text, const std::function<void(const std::string& path, std::vector<SpiceLibraryModel>& into)>& include = {});
 

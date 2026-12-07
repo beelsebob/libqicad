@@ -491,7 +491,7 @@ TEST_CASE("spice: a model library's models, subcircuits and includes") {
     CHECK(inner.error().message == "line 2: .model names no model");
     CHECK(kicad::detail::parseSpiceLibrary(".subckt S a b\n.model C\n.ends\n").error().message == "line 2: the .model C has no type");
     // (A separator, `(` too, before a type: `A (is=1)` has the type `is`.)
-    CHECK(kicad::detail::parseSpiceLibrary(".model A (is=1)\n").error().message == "line 1: the .model A has a value with no name");
+    CHECK(kicad::detail::parseSpiceLibrary(".model A (is=1)\n").error().message == "line 1: the .model A has 1 where a parameter's name should be");
     CHECK(kicad::detail::parseSpiceLibrary(".subckt S a b\n.subckt\n.ends\n.ends\n").error().message == "line 2: .subckt names no subcircuit");
     CHECK(kicad::detail::parseSpiceLibrary(".subckt S a b\n.subckt T a\n.ends\n").error().message == "line 1: the .subckt S has no .ends");
     CHECK(included.empty());
@@ -499,8 +499,9 @@ TEST_CASE("spice: a model library's models, subcircuits and includes") {
     // Headers, as the native grammar tokenizes them: no terminals; empty
     // values; a header's dangling `=` running on to the next line (so
     // taking `.ends`) unless a comment ends it, or the next line starting
-    // `=`; `=` with no name a separator in a header, an error in a model;
-    // `params:` only before an assignment; a bare word an empty value.
+    // `=`; `=` with no name a separator, in a header and a model alike
+    // (but a value is no model parameter's name); `params:` only before an
+    // assignment; a bare word an empty value.
     const auto header = [](std::string_view text) {
         auto parsed = kicad::detail::parseSpiceLibrary(text);
         REQUIRE_OK(parsed);
@@ -512,15 +513,19 @@ TEST_CASE("spice: a model library's models, subcircuits and includes") {
     CHECK(kicad::detail::parseSpiceLibrary(".subckt S rload=\n.ends\n").error().message == "line 1: the .subckt S has no .ends");
     CHECK((header(".subckt S rload= ; comment\n.ends\n").parameters == std::vector<SimParameter>{{"rload", ""}}));
     CHECK((header(".subckt S a\n+ rload\n= 5\n.ends\n").parameters == std::vector<SimParameter>{{"rload", "5"}}));
-    CHECK(kicad::detail::parseSpiceLibrary(".model D1 D(= 5)\n").error().message == "line 1: the .model D1 has a value with no name");
-    CHECK(kicad::detail::parseSpiceLibrary(".model D1 D(is=1 =5)\n").error().message == "line 1: the .model D1 has a value with no name");
+    CHECK(kicad::detail::parseSpiceLibrary(".model D1 D(= 5)\n").error().message == "line 1: the .model D1 has 5 where a parameter's name should be");
+    CHECK(kicad::detail::parseSpiceLibrary(".model D1 D(is=1 =5)\n").error().message == "line 1: the .model D1 has 5 where a parameter's name should be");
+    CHECK((header(".model D1 D(= is 5)\n").parameters == std::vector<SimParameter>{{"is", "5"}}));
+    CHECK((header(".model D1 D(is=a=b)\n").parameters == std::vector<SimParameter>{{"is", "a"}, {"b", ""}}));
+    CHECK((header(".model D1 D =is 1\n").parameters == std::vector<SimParameter>{{"is", "1"}}));
+    CHECK((header(".model D1 D(is=1 =rs 2)\n").parameters == std::vector<SimParameter>{{"is", "1"}, {"rs", "2"}}));
     CHECK((header(".subckt S = 5\n.ends\n").pins == std::vector<std::string>{"5"}));
     const auto sectionless = header(".subckt S params:\n.ends\n");
     CHECK((sectionless.pins == std::vector<std::string>{"params:"}));
     CHECK(sectionless.parameters.empty());
     CHECK((header(".subckt S a PARAMS: g=1\n.ends\n").parameters == std::vector<SimParameter>{{"g", "1"}}));
     CHECK((header(".model D1 D(is=1 junk)\n").parameters == std::vector<SimParameter>{{"is", "1"}, {"junk", ""}}));
-    CHECK(kicad::detail::parseSpiceLibrary(".model D1 D(rs= is=2)\n").error().message == "line 1: the .model D1 has a value with no name");
+    CHECK(kicad::detail::parseSpiceLibrary(".model D1 D(rs= is=2)\n").error().message == "line 1: the .model D1 has 2 where a parameter's name should be");
     CHECK(header(".subckt A\n.ends B\n").name == "A");
     // White space alone separates a model's name and value; a bare last
     // word fails only with nothing after it on the line.  A `$` in a word
@@ -539,11 +544,18 @@ TEST_CASE("spice: a model library's models, subcircuits and includes") {
     CHECK((vdmos.parameters == std::vector<SimParameter>{{"rd", "0.1"}}));
     CHECK(header(".model V1 VDMOS (nchan)\n").type == "VDMOS nchan");
     CHECK(header(".model V1 VDMOS(pchanx=1)\n").type == "VDMOS");
-    CHECK(kicad::detail::parseSpiceLibrary(".model D1 D(off is=1n)\n").error().message == "line 1: the .model D1 has a value with no name");
+    for (const char* text : {".model V VDMOS,pchan $c\n", ".model V VDMOS=pchan $c\n"}) {
+        const auto polarised = header(text);
+        CHECK(polarised.type == "VDMOS pchan");
+        CHECK(polarised.parameters.empty());
+    }
+    // (An `=` after it separates too, leaving the value no name.)
+    CHECK(kicad::detail::parseSpiceLibrary(".model V VDMOS pchan=1\n").error().message == "line 1: the .model V has 1 where a parameter's name should be");
+    CHECK(kicad::detail::parseSpiceLibrary(".model D1 D(off is=1n)\n").error().message == "line 1: the .model D1 has 1n where a parameter's name should be");
     CHECK(kicad::detail::parseSpiceLibrary(".model D1 D(off is 1n)\n").error().message ==
           "line 1: the .model D1 has 1n where a parameter's name should be");
     CHECK((header(".model D1 D(off)\n").parameters == std::vector<SimParameter>{{"off", ""}}));
-    CHECK(kicad::detail::parseSpiceLibrary(".model D1 D is=1 junk\n+ rs=2\n").error().message == "line 1: the .model D1 has a value with no name");
+    CHECK(kicad::detail::parseSpiceLibrary(".model D1 D is=1 junk\n+ rs=2\n").error().message == "line 1: the .model D1 has 2 where a parameter's name should be");
     CHECK((header(".model D1 D is=1 junk\n+ 2\n").parameters == std::vector<SimParameter>{{"is", "1"}, {"junk", "2"}}));
     // A `;` in a word is a name's (a model's, a terminal's), but ends a
     // value; `//` in a word is the word's.
@@ -674,6 +686,11 @@ TEST_CASE("spice: a model library's models, subcircuits and includes") {
     // Before an `=`, blank lines are passed over but no comment line, and
     // no `+`: a `+` line starting `=` names nothing before it.
     CHECK((header(".subckt S a rload\n\n\n= 5\n.ends\n").parameters == std::vector<SimParameter>{{"rload", "5"}}));
+    for (const char* text : {".subckt S a rload\n\f\n= 5\n.ends\n", ".subckt S a rload\n\v\n= 5\n.ends\n"}) {
+        const auto spaced = header(text);
+        CHECK((spaced.pins == std::vector<std::string>{"a"}));
+        CHECK((spaced.parameters == std::vector<SimParameter>{{"rload", "5"}}));
+    }
     const auto commentedBefore = header(".subckt S a rload\n* note\n= 5\n.ends\n");
     CHECK((commentedBefore.pins == std::vector<std::string>{"a", "rload"}));
     CHECK(commentedBefore.parameters.empty());
@@ -682,6 +699,22 @@ TEST_CASE("spice: a model library's models, subcircuits and includes") {
     CHECK((plusBefore.pins == std::vector<std::string>{"a", "rload", "5"}));
     CHECK(plusBefore.parameters.empty());
     CHECK((header(".subckt S a rload\n+ =5 r=1\n.ends\n").pins == std::vector<std::string>{"a", "rload", "5"}));
+    // (A comment ending the line keeps the line ending from the white space,
+    // so a `+` after it continues before the `=`, the `=` straight after the
+    // `+`; a comment line does not.)
+    for (const char* text : {".subckt S a rload ; note\n+ = 5\n.ends\n", ".subckt S a rload ; note\n+\t= 5\n.ends\n"}) {
+        const auto spaced = header(text);
+        CHECK((spaced.pins == std::vector<std::string>{"a", "rload", "5"}));
+        CHECK(spaced.parameters.empty());
+    }
+    for (const char* text : {".subckt S a rload ; note\n+= 5\n.ends\n", ".subckt S a rload $ note\r\n  += 5\r\n.ends\r\n"}) {
+        const auto joined = header(text);
+        CHECK((joined.pins == std::vector<std::string>{"a"}));
+        CHECK((joined.parameters == std::vector<SimParameter>{{"rload", "5"}}));
+    }
+    const auto commentLineBefore = header(".subckt S a rload\n; note\n+ = 5\n.ends\n");
+    CHECK((commentLineBefore.pins == std::vector<std::string>{"a", "rload"}));
+    CHECK(commentLineBefore.parameters.empty());
     CHECK(kicad::detail::parseSpiceLibrary(".subckt S a r=1 g\n+ = 5\n.ends\n").error().message ==
           "line 1: the .subckt S has a bare g among its parameters");
     CHECK((header(".subckt S a rload =\n+ 5\n.ends\n").parameters == std::vector<SimParameter>{{"rload", "5"}}));
@@ -776,15 +809,24 @@ TEST_CASE("spice: a model library's models, subcircuits and includes") {
     CHECK(header(".model D1 D$x\n").type == "D$x");
     CHECK(header(".model D1 D//x\n").type == "D//x");
     CHECK(header(".model D1 D;c\n").type == "D;c");
+    // (A name or type is no place for a comment: `$`, `//` or `;` may start one.)
+    CHECK(header(".model $x D\n").name == "$x");
+    CHECK(header(".model //x D\n").name == "//x");
+    CHECK(header(".model D1 $x\n").type == "$x");
+    const auto commentNamed = header(".subckt ;x a\n.ends\n");
+    CHECK(commentNamed.name == ";x");
+    CHECK((commentNamed.pins == std::vector<std::string>{"a"}));
     CHECK(header(".model D\f1 D\fx\n").name == "D\f1");
     CHECK(header(".model D\f1 D\fx\n").type == "D\fx");
     CHECK(!kicad::detail::parseSpiceLibrary(".model D1 D(is=1 \f rs=2)\n").has_value());
     const auto parenthesisedHeader = header(".subckt(S a)\n.ends\n");
     CHECK(parenthesisedHeader.name == "S");
     CHECK((parenthesisedHeader.pins == std::vector<std::string>{"a)"}));
-    const auto openedHeader = header(".subckt S(a b)\n.ends\n");
-    CHECK(openedHeader.name == "S");
-    CHECK((openedHeader.pins == std::vector<std::string>{"a", "b)"}));
+    for (const char* text : {".subckt S(a b)\n.ends\n", ".subckt S (a b)\n.ends\n"}) {
+        const auto openedHeader = header(text);
+        CHECK(openedHeader.name == "S");
+        CHECK((openedHeader.pins == std::vector<std::string>{"a", "b)"}));
+    }
     CHECK(header(".subckt S\f1 a\n.ends\n").name == "S\f1");
     // Separators and spaces before a subcircuit's name are passed over; an
     // `=` after it separates; a `)` ends a parameter's value.
@@ -875,6 +917,20 @@ TEST_CASE("spice: a model library's models, subcircuits and includes") {
     // An unquoted path ends at a `$` anywhere, and keeps a continuation's
     // newline and `+`.
     CHECK((included == std::vector<std::string>{"b.lib", "c.lib", "d.lib", "e.lib", "f;g.lib", "h\n.model X D\n.lib", "j.lib", "", "k\n  + l.lib "}));
+    // Only a `+` line straight after continues an unquoted path, past a
+    // comment too, which is then the path's; one after a `*` line continues
+    // the statement, so the include has more than its path and is none.  A
+    // form feed is no separator: it and the quotes after it are the path's.
+    included.clear();
+    REQUIRE_OK(kicad::detail::parseSpiceLibrary(".include a\n* c\n+ b\n.include e.lib ; c\n+ f\n.include g.lib $c\r\n  + h//i\r\n"
+                                                ".include \f\"a.lib\"\n",
+                                                collect));
+    CHECK((included == std::vector<std::string>{"e.lib ; c\n+ f", "g.lib $c\r\n  + h", "\f\"a.lib\""}));
+    // A continuation separates `.include` from its path, and a quoted path
+    // takes one with nothing on it.
+    included.clear();
+    REQUIRE_OK(kicad::detail::parseSpiceLibrary(".include\n+ a.lib\n.include \"b.lib\"\n+\n", collect));
+    CHECK((included == std::vector<std::string>{"a.lib", "b.lib"}));
 }
 
 TEST_CASE("spice: libraries found beside the project, in SPICE_LIB_DIR and beside the including library") {

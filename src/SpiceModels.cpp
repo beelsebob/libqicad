@@ -42,10 +42,6 @@ namespace kicad::detail {
 
         bool isSpace(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\v' || c == '\f'; }
 
-        /// Whether `c` separates a SPICE library's words: a space, tab or
-        /// line feed (a form feed, vertical tab or lone `\r` is a word's).
-        bool separates(char c) { return c == ' ' || c == '\t' || c == '\n'; }
-
         std::string uppered(std::string_view text) {
             std::string out(text);
             for (char& c : out) {
@@ -281,10 +277,8 @@ namespace kicad::detail {
 
         /// `text` split at white space, a `{...}` group (nested) or a quoted
         /// string kept whole; the characters of `separators` outside them
-        /// separate too.  In a `library`, quotes are ordinary characters
-        /// and only a `{` at an index `braced` gives runs to the first `}`.
-        std::vector<std::string> tokens(std::string_view text, std::string_view separators = {}, bool library = false,
-                                        const std::function<bool(std::size_t)>& braced = {}, std::vector<std::size_t>* starts = nullptr) {
+        /// separate too.
+        std::vector<std::string> tokens(std::string_view text, std::string_view separators = {}) {
             std::vector<std::string> out;
             std::string current;
             int braces = 0;
@@ -295,12 +289,7 @@ namespace kicad::detail {
                     current.clear();
                 }
             };
-            for (std::size_t i = 0; i < text.size(); ++i) {
-                const char c = text[i];
-                const bool space = library ? separates(c) : isSpace(c);
-                if (starts && current.empty() && !space && separators.find(c) == std::string_view::npos) {
-                    starts->push_back(i);
-                }
+            for (const char c : text) {
                 if (quote) {
                     current += c;
                     if (c == quote) {
@@ -308,14 +297,14 @@ namespace kicad::detail {
                     }
                 } else if (braces > 0) {
                     current += c;
-                    braces += c == '{' && !library ? 1 : c == '}' ? -1 : 0;
-                } else if (c == '{' && (!library || (braced && braced(i)))) {
+                    braces += c == '{' ? 1 : c == '}' ? -1 : 0;
+                } else if (c == '{') {
                     current += c;
                     braces = 1;
-                } else if (!library && (c == '"' || c == '\'')) {
+                } else if (c == '"' || c == '\'') {
                     current += c;
                     quote = c;
-                } else if (space || separators.find(c) != std::string_view::npos) {
+                } else if (isSpace(c) || separators.find(c) != std::string_view::npos) {
                     flush();
                 } else {
                     current += c;
@@ -332,178 +321,6 @@ namespace kicad::detail {
         }
 
         Error misnamed(const std::string& word) { return invalid(word + " where a parameter's name should be"); }
-
-        /// Assignments among `words` from `first`: `NAME=VALUE`, with any
-        /// spaces about the `=` and the value perhaps empty (the next word
-        /// is no value when it assigns too), and an `=` with no name before
-        /// it is passed over.  Fails at a bare word (a `.subckt` header's
-        /// parameters all assign), or a name no identifier().  A word
-        /// `crossed` (the first of a `+` line) starting `=` names nothing
-        /// before it: the white space before an `=` crosses no `+`.
-        Result<std::vector<SimParameter>> assignments(const std::vector<std::string>& written, std::size_t first = 0,
-                                                      const std::vector<bool>& crossedWritten = {}) {
-            // A `,`, `(` or `)` ends an unbraced value, a separator
-            // (`S(r=1,g=2)` is `r=1` and `g=2`, `r=f(1)` `r=f` and then `1)`):
-            // what follows it a word of its own, read again.
-            std::vector<std::string> words;
-            std::vector<bool> crossed;
-            for (std::size_t i = 0; i < written.size(); ++i) {
-                std::string word = written[i];
-                bool across = i < crossedWritten.size() && crossedWritten[i];
-                while (true) {
-                    // (Its value all of it after a word ending `=`, else
-                    // what follows its own `=`.)
-                    const bool afterEquals = !words.empty() && words.back().back() == '=';
-                    const std::size_t equals = word.find('=');
-                    const bool valued = afterEquals || equals != std::string::npos;
-                    const std::size_t valueAt = afterEquals ? 0 : equals + 1;
-                    const std::size_t close = valued ? word.find_first_of(",()", valueAt) : std::string::npos;
-                    if (i < first || !valued || std::string_view(word).substr(valueAt).starts_with('{') || close == std::string::npos) {
-                        words.push_back(std::move(word));
-                        crossed.push_back(across);
-                        break;
-                    }
-                    std::string after = word.substr(close + 1);
-                    word.erase(close);
-                    words.push_back(std::move(word));
-                    crossed.push_back(across);
-                    if (after.empty()) {
-                        break;
-                    }
-                    word = std::move(after);
-                    across = false;
-                }
-            }
-            std::vector<SimParameter> out;
-            const auto valueAt = [&](std::size_t i) { return i < words.size() && words[i].find('=') == std::string::npos; };
-            for (std::size_t i = first; i < words.size(); ++i) {
-                const std::string& word = words[i];
-                const std::size_t equals = word.find('=');
-                if (equals == 0) {
-                    continue;
-                }
-                if (equals != std::string::npos) {
-                    if (!identifier(word.substr(0, equals))) {
-                        return std::unexpected(misnamed(word.substr(0, equals)));
-                    }
-                    std::string value = word.substr(equals + 1);
-                    if (value.empty() && valueAt(i + 1)) {
-                        value = words[++i];
-                    }
-                    out.push_back({word.substr(0, equals), std::move(value)});
-                } else if (i + 1 < words.size() && words[i + 1].front() == '=' && !(i + 1 < crossed.size() && crossed[i + 1])) {
-                    if (!identifier(word)) {
-                        return std::unexpected(misnamed(word));
-                    }
-                    std::string value = words[++i].substr(1);
-                    if (value.empty() && valueAt(i + 1)) {
-                        value = words[++i];
-                    }
-                    out.push_back({word, std::move(value)});
-                } else {
-                    return std::unexpected(invalid("a bare " + word + " among its parameters"));
-                }
-            }
-            return out;
-        }
-
-        /// Whether an assignment starts at `words[i]`: `NAME=...`, or a name
-        /// before a word starting `=`, the name an identifier() (else the
-        /// word is a terminal's, `{x}=1` and all).
-        bool assignmentAt(const std::vector<std::string>& words, std::size_t i, const std::vector<bool>& crossed = {}) {
-            const std::size_t equals = words[i].find('=');
-            return (equals != std::string::npos && equals > 0 && identifier(std::string_view(words[i]).substr(0, equals))) ||
-                   (equals == std::string::npos && i + 1 < words.size() && words[i + 1].front() == '=' && identifier(words[i]) &&
-                    !(i + 1 < crossed.size() && crossed[i + 1]));
-        }
-
-        /// A `.subckt` header's terminals (into `pins`) and parameters, its
-        /// words from the name's on.  The parameters start at the first
-        /// assignment, or at `params:` when an assignment follows it (else
-        /// that is a terminal's name); an `=` with no name before it only
-        /// separates (`= 5` is a terminal 5), as does one `crossed`
-        /// (assignments()).
-        Result<std::vector<SimParameter>> subcircuitHeader(const std::vector<std::string>& words, std::vector<std::string>& pins,
-                                                           const std::vector<bool>& crossed = {}) {
-            for (std::size_t i = 2; i < words.size(); ++i) {
-                const std::string& word = words[i];
-                if (word.front() == '=') {
-                    if (word.size() > 1) {
-                        pins.push_back(word.substr(1));
-                    }
-                    continue;
-                }
-                if (asciiLowered(word).starts_with("params:")) {
-                    std::vector<std::string> after;
-                    std::vector<bool> crossedAfter;
-                    if (word.size() > 7) {
-                        after.push_back(word.substr(7));
-                        crossedAfter.push_back(false);
-                    }
-                    after.insert(after.end(), words.begin() + static_cast<std::ptrdiff_t>(i) + 1, words.end());
-                    for (std::size_t j = i + 1; j < words.size(); ++j) {
-                        crossedAfter.push_back(j < crossed.size() && crossed[j]);
-                    }
-                    if (!after.empty() && assignmentAt(after, 0, crossedAfter)) {
-                        return assignments(after, 0, crossedAfter);
-                    }
-                    pins.push_back(word);
-                    continue;
-                }
-                if (assignmentAt(words, i, crossed)) {
-                    return assignments(words, i, crossed);
-                }
-                pins.push_back(word);
-            }
-            return {};
-        }
-
-        /// A `.model`'s parameters: `NAME=VALUE` (spaces about the `=`
-        /// allowed, the value perhaps empty, as before a `)`), or `NAME
-        /// VALUE` (white space separating enough, with no look ahead: a
-        /// word takes the next as its value, `off is=1` `is` and then the
-        /// value `=1` with no name), or a word with no value before a
-        /// separator.  Fails (its message what is wrong) at a value with no
-        /// name, a name no identifier() (`1n`, `foo$bar`), or a word with
-        /// no value that ends the statement (`ended`: nothing separating
-        /// it after).
-        Result<std::vector<SimParameter>> modelParameters(const std::vector<std::string>& written, bool ended) {
-            // `NAME=VALUE` as the words `NAME` and `=VALUE`.
-            std::vector<std::string> words;
-            for (const auto& word : written) {
-                if (const std::size_t equals = word.find('='); equals != std::string::npos && equals > 0) {
-                    words.push_back(word.substr(0, equals));
-                    words.push_back(word.substr(equals));
-                } else {
-                    words.push_back(word);
-                }
-            }
-            std::vector<SimParameter> out;
-            const auto valueAt = [&](std::size_t i) { return i < words.size() && words[i].front() != '='; };
-            for (std::size_t i = 0; i < words.size(); ++i) {
-                const std::string& word = words[i];
-                if (word.front() == '=') {
-                    return std::unexpected(invalid("a value with no name"));
-                }
-                if (!identifier(word)) {
-                    return std::unexpected(misnamed(word));
-                }
-                if (i + 1 < words.size() && words[i + 1].front() == '=') {
-                    std::string value = words[++i].substr(1);
-                    if (value.empty() && valueAt(i + 1)) {
-                        value = words[++i];
-                    }
-                    out.push_back({word, std::move(value)});
-                } else if (valueAt(i + 1)) {
-                    out.push_back({word, words[++i]});
-                } else if (i + 1 == words.size() && ended) {
-                    return std::unexpected(invalid("a parameter " + word + " with no value at the statement's end"));
-                } else {
-                    out.push_back({word, std::string()});
-                }
-            }
-            return out;
-        }
 
         // --- the model types ---------------------------------------------------------
 
@@ -2120,652 +1937,483 @@ namespace kicad::detail {
         return nullptr;
     }
 
-    Result<std::vector<SpiceLibraryModel>> parseSpiceLibrary(
-        std::string_view text, const std::function<void(const std::string& path, std::vector<SpiceLibraryModel>& into)>& include) {
-        // Logical lines, each with the number of its first physical line,
-        // where it begins in `text` and where its last physical line ends,
-        // whether that line ended at a comment, and where in it a value's
-        // braces open: comments dropped, `+` continuations joined, and a
-        // value's `{` run to its `}`, the lines between (newlines, `+` and
-        // all) its own.
-        //
-        // A comment starts where a statement may end, so as each reads:
-        // - Elsewhere, at a `;` anywhere, or a `$` or `//` starting a word.
-        // - In a `.subckt` header, at a `;`, `$` or `//` starting a word but
-        //   a value (straight after an `=`: `r= $x`), and at a `;` inside a
-        //   word once an `=` with a name (an identifier(), not the keyword
-        //   nor the subcircuit's name) has started the parameters (`a;b` is
-        //   a terminal, `r=1;c` a value then a comment; `.subckt S = 5 a;b`
-        //   and `.subckt S {x}=1 a;b` have the terminal `a;b`).
-        // - In a `.model`, its keyword and name words as a header's
-        //   terminals; then its type; then its parameters, split by white
-        //   space, `(`, `)`, `,` and `=`, a name then a value (a VDMOS's
-        //   first, its polarity, the type's).  A `;` in or starting either
-        //   comments, as does a `$` or `//` starting a name; one starting a
-        //   value is the value's (`is $x`, `off //x`).
-        // A value starting `{` with a `}` anywhere after runs to it, nothing
-        // inside commenting (`is={a;b}`); with none it is an ordinary value
-        // (`{a`).  A brace elsewhere (`{a b}` among terminals), and a quote
-        // anywhere, is an ordinary character: `is='a;b'` is `'a`.
-        //
-        // A blank line ends a statement: a `+` after it is passed over.  So
-        // does a line of a `;`, `$` or `//` comment; a `*` line does not.
-        //
-        // A line starting `=` after a `.subckt` header (or a `.param` it
-        // takes), blank lines alone between and no comment ending it, is
-        // the header's: the `=` naming its last word.  (Not after the
-        // subcircuit's name alone, nor an assignment or its value, no
-        // parameter's: `.subckt S` or `r=1` then `= 5` is the body's.)
-        //
-        // A `.subckt` header with no parameters whose last line ends in
-        // white space may take a `.param` (any suffix) starting the very
-        // next line, unindented, as its parameters, its `+` lines with it:
-        // a `header` line, read as a header's parameters.  Only one whose
-        // text after `.param` is empty or starts with an assignment is a
-        // candidate (`.paramx=2` gives `x=2`, `.params x=2` is the body's),
-        // nor one after a blank or comment line, nor any other line (`b c`
-        // is the body's).  One with no assignment at its start (`+` lines
-        // too) is the body's after all; one with fails if the rest does not
-        // parse.
-        enum class Statement { Other, Model, Subcircuit };
-        enum class Part { Header, Type, Name, Value };
-        struct Scan {
-            Statement statement = Statement::Other;
-            /// How many white-space-separated words have started.
-            std::size_t words = 0;
-            bool braced = false;
-            /// The word being read (if any), and a `.subckt`'s last one.
-            std::optional<std::string> word;
-            std::string previous;
-            /// A `.subckt`'s: whether its parameters have started, and
-            /// whether the last character read was an `=`.
-            bool parameters = false;
-            bool assigning = false;
-            /// What fails in it, found as it is read.
-            std::optional<std::string> fault;
-            /// Whether the last word assigned or was a value: no name.
-            bool valued = false;
-            /// A `.model`'s: what is being read, and its type.
-            Part part = Part::Header;
-            std::string type;
-            bool polarity = false;
-        };
-        struct Line {
-            std::size_t number;
-            std::string text;
-            std::size_t begin;
-            std::size_t end;
-            bool commented;
-            Scan scan;
-            std::vector<std::size_t> braces;
-            bool header = false;
-            /// Where in `text` each `+` line's own text starts.
-            std::vector<std::size_t> joins;
-        };
-        // (An include's unquoted path ends at any of them, anywhere.)
-        const auto commentAt = [](std::string_view line, std::size_t i) {
-            return line[i] == ';' || line[i] == '$' || (line[i] == '/' && i + 1 < line.size() && line[i + 1] == '/');
-        };
-        const auto marker = [](std::string_view line, std::size_t i) {
-            return line[i] == '$' || (line[i] == '/' && i + 1 < line.size() && line[i + 1] == '/');
-        };
-        // A `.model`'s word (its type, a name or a value) ended.
-        const auto wordEnded = [](Scan& scan) {
-            if (scan.part == Part::Type) {
-                scan.type = scan.word.value_or(std::string());
-                scan.part = Part::Name;
-                scan.polarity = sameText(scan.type, "vdmos");
-            } else if (scan.word) {
-                if (scan.part == Part::Name) {
-                    const bool polarity = scan.polarity && (sameText(*scan.word, "nchan") || sameText(*scan.word, "pchan"));
-                    scan.part = polarity ? Part::Name : Part::Value;
-                } else {
-                    scan.part = Part::Name;
-                }
-                scan.polarity = false;
-            }
-            scan.word.reset();
-        };
-        // Where a comment starts in `line`, a physical line's text at `base`
-        // in `text`, read on from `scan`; where values' braces open into
-        // `braces`.
-        const auto scanned = [&](std::string_view line, std::size_t base, Scan& scan, std::vector<std::size_t>& braces) {
-            const auto opens = [&](std::size_t i) {
-                if (line[i] == '{' && text.find('}', base + i + 1) != std::string_view::npos) {
-                    scan.braced = true;
-                    braces.push_back(i);
-                }
-            };
-            for (std::size_t i = 0; i < line.size(); ++i) {
-                const char c = line[i];
-                if (scan.braced) {
-                    scan.braced = c != '}';
-                    if (scan.word) {
-                        *scan.word += c;
-                    }
-                    continue;
-                }
-                if (scan.statement == Statement::Other) {
-                    if (c == ';' || ((i == 0 || separates(line[i - 1])) && marker(line, i))) {
-                        return i;
-                    }
-                    continue;
-                }
-                if (scan.statement == Statement::Subcircuit) {
-                    // (A form feed, vertical tab or lone CR is neither a
-                    // name's nor a separator among its terminals.)
-                    if ((c == '\f' || c == '\v' || c == '\r') && !scan.parameters && !scan.fault && (scan.word ? scan.words > 2 : scan.words >= 2)) {
-                        scan.fault = "a .subckt header has a form feed, vertical tab or carriage return among its terminals";
-                    }
-                    if (separates(c)) {
-                        if (scan.word) {
-                            scan.previous = *std::exchange(scan.word, std::nullopt);
-                        }
-                        continue;
-                    }
-                    const bool value = std::exchange(scan.assigning, false);
-                    const bool starts = !scan.word;
-                    if (starts && (c == ';' || (!value && marker(line, i)))) {
-                        return i;
-                    }
-                    if (!starts && c == ';' && scan.parameters) {
-                        return i;
-                    }
-                    if (starts) {
-                        ++scan.words;
-                        scan.word = std::string();
-                        scan.valued = value;
-                    }
-                    if (c == '=') {
-                        // (Its name this word so far, or the last, not the
-                        // keyword nor the subcircuit's name.  One with none
-                        // only separates, `= a` a terminal and `= $x` a
-                        // comment; as does one where a value would be, `r=`
-                        // then `=` leaving `r` empty.)
-                        const bool own = !scan.word->empty();
-                        const std::size_t index = own ? scan.words : scan.words - 1;
-                        const bool named = !value && index > 2 && identifier(own ? *scan.word : scan.previous);
-                        scan.assigning = named;
-                        // (A word with an `=` in it names nothing after:
-                        // `{x}=1` then `= 5` is no assignment.)
-                        scan.valued = scan.valued || named || value || own;
-                        scan.parameters = scan.parameters || named;
-                    }
-                    *scan.word += c;
-                    if (value) {
-                        opens(i);
-                    }
-                    continue;
-                }
-                // A `.model`: its header's words separated by `(`, `)`, `,`
-                // and `=` too (`.model(D1 D)`).
-                const auto heading = [](char h) { return separates(h) || h == '(' || h == ')' || h == ',' || h == '='; };
-                const bool starts = i == 0 || heading(line[i - 1]);
-                if (scan.part == Part::Header) {
-                    if (heading(c)) {
-                        continue;
-                    }
-                    if (starts && (c == ';' || marker(line, i))) {
-                        return i;
-                    }
-                    if (starts && ++scan.words == 3) {
-                        scan.part = Part::Type;
-                        scan.word = std::string();
-                    } else {
-                        continue;
-                    }
-                }
-                if (scan.part == Part::Type) {
-                    // (To a separator: `D-1` and `D;c` all type.)
-                    if (!heading(c)) {
-                        *scan.word += c;
-                        continue;
-                    }
-                    wordEnded(scan);
-                }
-                if (separates(c) || c == '(' || c == ')' || c == ',' || c == '=') {
-                    wordEnded(scan);
-                    if (c == '=') {
-                        scan.part = Part::Value;
-                    }
-                    continue;
-                }
-                if (c == ';' || (!scan.word && scan.part == Part::Name && marker(line, i))) {
-                    return i;
-                }
-                if (!scan.word && scan.part == Part::Value) {
-                    opens(i);
-                }
-                scan.word = scan.word.value_or(std::string()) + c;
-            }
-            return std::string_view::npos;
-        };
-        std::vector<Line> lines;
-        // A failure found as the lines are read, its line's number.
-        std::optional<std::pair<std::size_t, std::string>> early;
-        // `line` (at `base` in `text`) read on into the last logical line,
-        // after `separator`; whether it ended at a comment.
-        // (`plus`: a `+` line's, after which a header's `=` names nothing
-        // before the line.)
-        const auto append = [&](std::string line, std::size_t base, std::string_view separator, std::size_t lineEnd, bool plus = false) {
-            Line& last = lines.back();
-            if (plus) {
-                last.joins.push_back(last.text.size() + separator.size());
-                last.scan.previous.clear();
-            }
-            if (last.scan.statement == Statement::Subcircuit) {
-                // (A form feed, vertical tab or lone CR beside a header's
-                // `=` is white space there: `r\f=\f1` is `r=1`.)
-                const auto loose = [](char c) { return c == '\f' || c == '\v' || c == '\r'; };
-                for (std::size_t i = 0; i < line.size(); ++i) {
-                    if (line[i] != '=') {
-                        continue;
-                    }
-                    for (std::size_t j = i; j > 0 && loose(line[j - 1]); --j) {
-                        line[j - 1] = ' ';
-                    }
-                    for (std::size_t j = i + 1; j < line.size() && loose(line[j]); ++j) {
-                        line[j] = ' ';
-                    }
-                }
-            }
-            std::vector<std::size_t> braces;
-            const std::size_t comment = scanned(line, base, last.scan, braces);
-            if (last.scan.fault && !early) {
-                early = {last.number, *last.scan.fault};
-            }
-            if (last.scan.statement == Statement::Model && !last.scan.braced) {
-                wordEnded(last.scan);
-            }
-            if (last.scan.statement == Statement::Subcircuit && !last.scan.braced && last.scan.word) {
-                last.scan.previous = *std::exchange(last.scan.word, std::nullopt);
-            }
-            if (comment != std::string_view::npos) {
-                line.erase(comment);
-            }
-            for (const std::size_t at : braces) {
-                last.braces.push_back(last.text.size() + separator.size() + at);
-            }
-            last.text += std::string(separator) + line;
-            last.end = lineEnd;
-            last.commented = comment != std::string_view::npos;
-        };
-        std::size_t start = 0;
-        std::size_t number = 0;
-        bool blank = false;
-        // A header's `=` ending its line, with no comment after: its value
-        // is read on (`blanks` passed over since).
-        const auto dangling = [&] {
-            return !lines.empty() && lines.back().scan.statement == Statement::Subcircuit && lines.back().scan.assigning && !lines.back().commented &&
-                   !lines.back().scan.braced;
-        };
-        bool blanks = false;
-        // Whether the first line from `at` not of a `*` comment is a `+`.
-        const auto continuedFrom = [&](std::size_t at) {
-            while (at < text.size()) {
-                while (at < text.size() && separates(text[at]) && text[at] != '\n') {
-                    ++at;
-                }
-                if (at < text.size() && text[at] == '*') {
-                    at = text.find('\n', at);
-                    at = at == std::string_view::npos ? text.size() : at + 1;
-                    continue;
-                }
-                return at < text.size() && text[at] == '+';
-            }
-            return false;
-        };
-        while (start <= text.size()) {
-            const std::size_t lineStart = start;
-            std::size_t end = text.find('\n', start);
-            std::string_view physical = text.substr(start, end == std::string_view::npos ? std::string_view::npos : end - start);
-            const std::size_t lineEnd = end == std::string_view::npos ? text.size() : end;
-            start = lineEnd + 1;
-            ++number;
-            // (CR LF ends a line, as does CR CR LF; a lone CR does not.)
-            for (int cr = 0; cr < 2 && end != std::string_view::npos && !physical.empty() && physical.back() == '\r'; ++cr) {
-                physical.remove_suffix(1);
-            }
-            if (!lines.empty() && lines.back().scan.braced) {
-                // (In braces: the line as it is, whatever it starts with.)
-                append(std::string(physical), lineStart, "\n", lineEnd);
-                continue;
-            }
-            std::size_t first = 0;
-            while (first < physical.size() && separates(physical[first])) {
-                ++first;
-            }
-            std::string line(physical.substr(first));
-            if (dangling()) {
-                // After a header's dangling `=`: a `+` line continuing it
-                // (perhaps after `*` lines), else past blank lines whatever
-                // comes next, `*`, `$`, `//` (a value's start), `;` (no
-                // value, then a comment) or `.ends` (the value) alike.
-                if (line.empty()) {
-                    blanks = true;
-                    continue;
-                }
-                if (!blanks && line.front() == '+') {
-                    append(line.substr(1), lineStart + first + 1, " ", lineEnd, true);
-                } else if (!blanks && line.front() == '*' && continuedFrom(start)) {
-                    continue;
-                } else {
-                    append(line, lineStart + first, " ", lineEnd);
-                }
-                blanks = false;
-                continue;
-            }
-            if (line.empty()) {
-                blank = true;
-                continue;
-            }
-            if (line.front() == '*') {
-                continue;
-            }
-            if (line.front() == '+') {
-                // (One with nothing to continue passed over.)
-                if (!lines.empty() && !blank) {
-                    append(line.substr(1), lineStart + first + 1, " ", lineEnd, true);
-                }
-                continue;
-            }
-            std::size_t keywordEnd = 0;
-            while (keywordEnd < line.size() && !separates(line[keywordEnd])) {
-                ++keywordEnd;
-            }
-            const std::string keyword = asciiLowered(std::string_view(line).substr(0, keywordEnd));
-            if (line.front() == '=' && !lines.empty() && lines.back().scan.statement == Statement::Subcircuit && !lines.back().commented &&
-                (lines.back().header || lines.back().scan.words > 2) && !lines.back().scan.valued &&
-                std::all_of(text.begin() + static_cast<std::ptrdiff_t>(lines.back().end), text.begin() + static_cast<std::ptrdiff_t>(lineStart), isSpace)) {
-                // The white space before a header's `=` runs on past blank
-                // lines (no comment line), its `+` lines with it.
-                append(line, lineStart + first, " ", lineEnd);
-                blank = false;
-                continue;
-            }
-            blank = false;
-            if (keyword.starts_with(".param") && first == 0 && !lines.empty() && lines.back().scan.statement == Statement::Subcircuit &&
-                !lines.back().header && !lines.back().scan.parameters && !lines.back().commented && lines.back().end + 1 == lineStart) {
-                // A header's trailing white space runs on to this line.
-                std::size_t last = lines.back().end;
-                for (int cr = 0; cr < 2 && last > 0 && text[last - 1] == '\r'; ++cr) {
-                    --last;
-                }
-                const auto words = tokens(std::string_view(line).substr(6), {}, true);
-                if (last > 0 && (text[last - 1] == ' ' || text[last - 1] == '\t') && (words.empty() || assignmentAt(words, 0))) {
-                    Scan scan;
-                    scan.statement = Statement::Subcircuit;
-                    scan.words = 3;
-                    scan.parameters = true;
-                    lines.push_back({number, std::string(), lineStart, lineEnd, false, std::move(scan), {}, true, {}});
-                    append(line.substr(6), lineStart + 6, "", lineEnd);
-                    continue;
-                }
-            }
-            Scan scan;
-            scan.statement = keyword.starts_with(".model") ? Statement::Model : keyword.starts_with(".subckt") ? Statement::Subcircuit : Statement::Other;
-            lines.push_back({number, std::string(), lineStart + first, lineEnd, false, std::move(scan), {}, false, {}});
-            append(std::move(line), lineStart + first, "", lineEnd);
-            if (std::ranges::all_of(lines.back().text, separates)) {
-                // (A comment alone.)
-                lines.pop_back();
-                blank = true;
-            }
-        }
-        // Whether the physical line after the one ending at `at` continues it.
-        const auto continuedAfter = [&](std::size_t at) {
-            std::size_t i = at + 1;
-            while (i < text.size() && (text[i] == ' ' || text[i] == '\t')) {
-                ++i;
-            }
-            return at < text.size() && i < text.size() && text[i] == '+';
-        };
+    namespace {
 
-        // The whole file parsed first: its models, and its includes in
-        // their places, collected only when it parses.
-        struct Entry {
-            std::optional<SpiceLibraryModel> model;
-            std::string include;
-        };
-        std::vector<Entry> entries;
-        int depth = 0;
-        std::optional<std::pair<std::size_t, std::string>> open;
-        std::size_t consumed = 0;
-        const auto failure = [](std::size_t at, const std::string& message) {
-            return std::unexpected(Error{ErrorCode::InvalidSyntax, "line " + std::to_string(at) + ": " + message});
-        };
-        // A header's (or a `.param` it takes) words, values' braces kept,
-        // and which start a `+` line (`crossed`: no `=` there names the
-        // word before).
-        const auto headerWords = [](const Line& line, std::vector<bool>& crossed) {
-            std::vector<std::size_t> starts;
-            auto words = tokens(line.text, {}, true, [&](std::size_t i) { return std::ranges::find(line.braces, i) != line.braces.end(); }, &starts);
-            crossed.assign(words.size(), false);
-            for (std::size_t k = 0; k < words.size(); ++k) {
-                const std::size_t from = k == 0 ? 0 : starts[k - 1] + 1;
-                crossed[k] = std::ranges::any_of(line.joins, [&](std::size_t join) { return join >= from && join <= starts[k]; });
-            }
-            return words;
-        };
-        if (early) {
-            return failure(early->first, early->second);
-        }
-        for (std::size_t index = 0; index < lines.size(); ++index) {
-            if (lines[index].begin < consumed) {
-                continue;  // (In an include's quoted path.)
-            }
-            const std::size_t at = lines[index].number;
-            std::string line = lines[index].text;
-            std::vector<std::size_t> braces = lines[index].braces;
-            const auto bracedAt = [&](std::size_t offset) {
-                return [&braces, offset](std::size_t i) { return std::ranges::find(braces, offset + i) != braces.end(); };
+        /// A model library read by its declaration grammar (parseSpiceLibrary()),
+        /// straight from its text: each rule reads on from a position, one
+        /// that does not match reading nothing, and a declaration that
+        /// cannot be read throws a Failure.
+        class LibraryReader {
+        public:
+            /// What the file cannot have: where its statement (or a header's
+            /// `.param`) starts, and what is wrong.
+            struct Failure {
+                std::size_t at;
+                std::string message;
             };
-            // (A library's quotes are ordinary characters: `'a b'` two words.)
-            auto words = tokens(line, {}, true, bracedAt(0));
-            if (words.empty()) {
-                continue;
+
+            /// A top-level `.model` or `.subckt`, or an include's path.
+            struct Entry {
+                std::optional<SpiceLibraryModel> model;
+                std::string include;
+            };
+
+            explicit LibraryReader(std::string_view text) : _text(text), _lastBrace(text.rfind('}')) {}
+
+            /// The file's top-level declarations and includes, in order.
+            std::vector<Entry> read() {
+                std::vector<Entry> entries;
+                statements(0, &entries, false);
+                return entries;
             }
-            const std::string keyword = asciiLowered(words.front());
-            // `.model` and `.subckt` by their prefixes, a separator after
-            // (white space, `(`, `)`, `,` or `=`), else no directive at all.
-            const auto directive = [&](std::string_view name) {
-                if (!keyword.starts_with(name)) {
+
+        private:
+            static constexpr std::size_t none = std::string_view::npos;
+            /// What separates a model's words, and a subcircuit's name, as
+            /// white space does; and ends a header's value.
+            static constexpr std::string_view punctuation = "(),=";
+
+            std::string_view _text;
+            /// The last `}`: a value's `{` before it is braced.
+            std::size_t _lastBrace;
+
+            struct Assignment {
+                SimParameter parameter;
+                std::size_t end;
+            };
+
+            static bool blank(char c) { return c == ' ' || c == '\t'; }
+
+            /// The character at `p`, a NUL past the end.
+            char at(std::size_t p) const { return p < _text.size() ? _text[p] : '\0'; }
+
+            std::string text(std::size_t from, std::size_t to) const { return std::string(_text.substr(from, to - from)); }
+
+            bool startsWith(std::size_t p, std::string_view prefix) const { return startsWithText(_text.substr(p), prefix); }
+
+            /// The length of a line ending at `p`: LF, CR LF or CR CR LF (a
+            /// lone CR is none).
+            std::size_t newline(std::size_t p) const {
+                if (at(p) == '\n') {
+                    return 1;
+                }
+                if (at(p) == '\r' && at(p + 1) == '\n') {
+                    return 2;
+                }
+                return at(p) == '\r' && at(p + 1) == '\r' && at(p + 2) == '\n' ? 3 : 0;
+            }
+
+            /// Where the physical line holding `p` ends: at its line ending,
+            /// or the text's end.
+            std::size_t lineEnd(std::size_t p) const {
+                std::size_t end = _text.find('\n', p);
+                if (end == none) {
+                    return _text.size();
+                }
+                for (int cr = 0; cr < 2 && end > p && _text[end - 1] == '\r'; ++cr) {
+                    --end;
+                }
+                return end;
+            }
+
+            std::size_t blanks(std::size_t p) const {
+                while (blank(at(p))) {
+                    ++p;
+                }
+                return p;
+            }
+
+            /// Past white space of any kind, line endings included.
+            std::size_t spaces(std::size_t p) const {
+                while (p < _text.size() && isSpace(_text[p])) {
+                    ++p;
+                }
+                return p;
+            }
+
+            /// Whether a comment starts at `p`: a `;`, `$` or `//`, or (where
+            /// a `value` would start, and takes a `$` or `//`) a `;` alone.
+            bool comment(std::size_t p, bool value = false) const {
+                return at(p) == ';' || (!value && (at(p) == '$' || (at(p) == '/' && at(p + 1) == '/')));
+            }
+
+            /// Past a statement's end at `p`: blanks, perhaps a comment, then
+            /// a line ending or the text's end.
+            std::optional<std::size_t> ending(std::size_t p) const {
+                p = blanks(p);
+                if (comment(p)) {
+                    p = lineEnd(p);
+                }
+                if (p == _text.size()) {
+                    return p;
+                }
+                if (const std::size_t n = newline(p)) {
+                    return p + n;
+                }
+                return std::nullopt;
+            }
+
+            /// Past the `+` of a continuation at `p`: blanks and perhaps a
+            /// comment ending the line (only a `;` before a `value`), its
+            /// line ending, any `*` comment lines, then blanks and the `+`.
+            std::optional<std::size_t> continuation(std::size_t p, bool value = false) const {
+                p = blanks(p);
+                if (comment(p, value)) {
+                    p = lineEnd(p);
+                }
+                for (std::size_t n = newline(p); n != 0; n = newline(p)) {
+                    p = blanks(p + n);
+                    if (at(p) == '+') {
+                        return p + 1;
+                    }
+                    if (at(p) != '*') {
+                        return std::nullopt;
+                    }
+                    p = lineEnd(p);
+                }
+                return std::nullopt;
+            }
+
+            /// Past separators at `p`: blanks, continuations and the
+            /// characters of `also` (`value`: before a value).
+            std::size_t separators(std::size_t p, std::string_view also, bool value = false) const {
+                while (true) {
+                    if (p < _text.size() && (blank(_text[p]) || also.find(_text[p]) != none)) {
+                        ++p;
+                    } else if (const auto next = continuation(p, value)) {
+                        p = *next;
+                    } else {
+                        return p;
+                    }
+                }
+            }
+
+            /// Past the logical line holding `p`: its physical line and those
+            /// continuing it.
+            std::size_t pastStatement(std::size_t p) const {
+                std::size_t end = lineEnd(p);
+                while (const auto next = continuation(end)) {
+                    end = lineEnd(*next);
+                }
+                return end + newline(end);
+            }
+
+            /// Where a name or type from `p` ends: at a blank, a line ending
+            /// or punctuation.
+            std::size_t token(std::size_t p) const {
+                while (p < _text.size() && !blank(_text[p]) && !newline(p) && punctuation.find(_text[p]) == none) {
+                    ++p;
+                }
+                return p;
+            }
+
+            /// Where a value from `p` ends: a `{` with a `}` anywhere after it
+            /// runs to the first; then on to a blank, a line ending,
+            /// punctuation or a `;`.
+            std::size_t value(std::size_t p) const {
+                if (at(p) == '{' && _lastBrace != none && _lastBrace > p) {
+                    p = _text.find('}', p + 1) + 1;
+                }
+                while (p < _text.size() && !blank(_text[p]) && !newline(p) && _text[p] != ';' && punctuation.find(_text[p]) == none) {
+                    ++p;
+                }
+                return p;
+            }
+
+            /// A header's `NAME=VALUE` at `p`: before the `=`, white space
+            /// (blank lines too), then a continuation if that crossed no line
+            /// ending, with the `=` straight after its `+`; after the `=`, a
+            /// continuation, then white space.
+            std::optional<Assignment> assignment(std::size_t p) const {
+                std::size_t q = p;
+                if (!isLetter(at(q)) && at(q) != '_') {
+                    return std::nullopt;
+                }
+                while (isLetter(at(q)) || isDigit(at(q)) || at(q) == '_') {
+                    ++q;
+                }
+                const std::size_t nameEnd = q;
+                q = spaces(q);
+                if (_text.substr(nameEnd, q - nameEnd).find('\n') == none) {
+                    if (const auto next = continuation(q)) {
+                        q = *next;
+                    }
+                }
+                if (at(q) != '=') {
+                    return std::nullopt;
+                }
+                ++q;
+                if (const auto next = continuation(q, true)) {
+                    q = *next;
+                }
+                q = spaces(q);
+                const std::size_t end = value(q);
+                return Assignment{{text(p, nameEnd), text(q, end)}, end};
+            }
+
+            /// Whether `keyword` (by prefix, in any case) starts the statement
+            /// at `p`.  A separator or line ending must follow it.
+            bool directive(std::size_t p, std::string_view keyword) const {
+                if (!startsWith(p, keyword)) {
                     return false;
                 }
-                const char next = line.size() > name.size() ? line[name.size()] : ' ';
-                return separates(next) || next == '(' || next == ')' || next == ',' || next == '=';
-            };
-            if ((keyword.starts_with(".model") && !directive(".model")) || (keyword.starts_with(".subckt") && !directive(".subckt"))) {
-                return failure(at, "no directive " + words.front());
+                const std::size_t after = p + keyword.size();
+                if (after == _text.size() || blank(_text[after]) || punctuation.find(_text[after]) != none || newline(after)) {
+                    return true;
+                }
+                std::size_t end = after;
+                while (end < _text.size() && !blank(_text[end]) && !newline(end)) {
+                    ++end;
+                }
+                throw Failure{p, "no directive " + text(p, end)};
             }
-            // Declarations in a subcircuit's body are checked as those
-            // outside are, but are its own: neither collected nor followed.
-            if (directive(".subckt")) {
-                // (The white space about a header's `=` runs on to the next
-                // line as the lines are read: `rload=` then `.ends` has
-                // `.ends` its value, `rload` then `= 5` is an assignment.
-                // A separator after the keyword is a space.)
-                std::vector<bool> crossed;
-                Line header = lines[index];
-                if (header.text.size() > 7) {
-                    header.text[7] = separates(header.text[7]) ? header.text[7] : ' ';
-                }
-                words = headerWords(header, crossed);
-                // The name ends at a separator, as a model's does: `S(a b)`
-                // has the terminals `a` and `b)`.  (Its terminals run to
-                // white space.)
-                if (words.size() >= 2) {
-                    // (Separators before it are passed over: `.subckt (S a)`.)
-                    const auto heading = [](char c) { return c == '(' || c == ')' || c == ',' || c == '='; };
-                    while (words.size() > 2 && std::ranges::all_of(words[1], heading)) {
-                        words.erase(words.begin() + 1);
-                        crossed.erase(crossed.begin() + 1);
-                    }
-                    while (words[1].size() > 1 && heading(words[1].front())) {
-                        words[1].erase(0, 1);
-                    }
-                    std::string& name = words[1];
-                    if (const auto end = std::ranges::find_if(name, heading); end != name.end() && end != name.begin()) {
-                        std::string after(end + 1, name.end());
-                        name.erase(end, name.end());
-                        if (!after.empty()) {
-                            words.insert(words.begin() + 2, std::move(after));
-                            crossed.insert(crossed.begin() + 2, false);
-                        }
-                    }
-                }
-                if (words.size() < 2) {
-                    return failure(at, ".subckt names no subcircuit");
-                }
-                SpiceLibraryModel model;
-                model.name = words[1];
-                model.subcircuit = true;
-                auto parameters = subcircuitHeader(words, model.pins, crossed);
-                if (!parameters) {
-                    return failure(at, "the .subckt " + model.name + " has " + parameters.error().message);
-                }
-                model.parameters = std::move(*parameters);
-                // A `.param` its trailing white space ran on to, if its
-                // parameters parse.
-                if (index + 1 < lines.size() && lines[index + 1].header) {
-                    std::vector<bool> nextCrossed;
-                    const auto written = headerWords(lines[index + 1], nextCrossed);
-                    // (No assignment first: the body's after all.)
-                    if (!written.empty() && assignmentAt(written, 0, nextCrossed)) {
-                        auto taken = assignments(written, 0, nextCrossed);
-                        if (!taken) {
-                            return failure(lines[index + 1].number, "the .subckt " + model.name + " has " + taken.error().message);
-                        }
-                        model.parameters.insert(model.parameters.end(), taken->begin(), taken->end());
-                        ++index;
-                    }
-                }
-                if (++depth == 1) {
-                    open = {at, words[1]};
-                    entries.push_back({std::move(model), {}});
-                }
-            } else if (keyword.starts_with(".ends")) {
-                // (One outside a subcircuit passed over, and any name, or
-                // suffix: `.ends}` ends one.)
-                depth = std::max(depth - 1, 0);
-            } else if (directive(".model")) {
-                // Its name after any separators (`.model(D1 D)`), then its
-                // type after any (`D1(D)`, so `A (is=1)` has the type `is`)
-                // to a separator (`D-1`, `D;c`), then its parameters,
-                // parenthesised or not.
-                const auto heading = [](char c) { return separates(c) || c == '(' || c == ')' || c == ',' || c == '='; };
-                std::string_view rest = std::string_view(line).substr(6);
-                while (!rest.empty() && heading(rest.front())) {
-                    rest.remove_prefix(1);
-                }
-                std::size_t nameEnd = 0;
-                while (nameEnd < rest.size() && !heading(rest[nameEnd])) {
-                    ++nameEnd;
-                }
-                if (nameEnd == 0) {
-                    return failure(at, ".model names no model");
-                }
-                SpiceLibraryModel model;
-                model.name = std::string(rest.substr(0, nameEnd));
-                rest.remove_prefix(nameEnd);
-                while (!rest.empty() && heading(rest.front())) {
-                    rest.remove_prefix(1);
-                }
-                std::size_t typeEnd = 0;
-                while (typeEnd < rest.size() && !heading(rest[typeEnd])) {
-                    ++typeEnd;
-                }
-                model.type = std::string(rest.substr(0, typeEnd));
-                if (model.type.empty()) {
-                    return failure(at, "the .model " + model.name + " has no type");
-                }
-                // A VDMOS's polarity, the first word after its type (white
-                // space or a `(` between), is part of its type.
-                std::string_view list = rest.substr(typeEnd);
-                if (sameText(model.type, "vdmos")) {
-                    std::size_t i = 0;
-                    while (i < list.size() && (separates(list[i]) || list[i] == '(')) {
-                        ++i;
-                    }
-                    const std::string_view word = list.substr(i, 5);
-                    const bool separated = i + 5 == list.size() || separates(list[i + 5]) || list[i + 5] == '(' || list[i + 5] == ')' || list[i + 5] == ',';
-                    if (i > 0 && (sameText(word, "nchan") || sameText(word, "pchan")) && separated) {
-                        model.type += " " + std::string(word);
-                        // (A `(` before it still opens the list.)
-                        list = list.substr(i + 5);
-                    }
-                }
-                // (Parentheses only separate: unbalanced, they still do.)
-                const bool ended = !list.empty() && !separates(list.back()) && list.back() != '(' && list.back() != ')' && list.back() != ',';
-                auto parameters = modelParameters(tokens(list, "(),", true, bracedAt(static_cast<std::size_t>(list.data() - line.data()))), ended);
-                if (!parameters) {
-                    return failure(at, "the .model " + model.name + " has " + parameters.error().message);
-                }
-                model.parameters = std::move(*parameters);
-                if (depth == 0) {
-                    entries.push_back({std::move(model), {}});
-                }
-            } else if (keyword.starts_with(".inc") && depth == 0) {
-                // `.inc` and any suffix (`.include`).  A path after a
-                // separator, though empty, is looked for; none at all is
-                // passed over.  (`.lib` and `.endl` are passed over: a
-                // section's models are the file's, and `.lib FILE NAME` is
-                // not followed.)
-                std::string_view rest = std::string_view(line).substr(words.front().size());
-                if (rest.empty()) {
-                    continue;
-                }
-                while (!rest.empty() && isSpace(rest.front())) {
-                    rest.remove_prefix(1);
-                }
-                if (!rest.empty() && (rest.front() == '"' || rest.front() == '\'')) {
-                    // Quoted: to the next such quote, on this line or a
-                    // later one (which lines it then is), then nothing but
-                    // a comment to the line's end, or no include at all.
-                    const std::size_t opening = text.find(rest.front(), lines[index].begin + words.front().size());
-                    if (const std::size_t closing = text.find(rest.front(), opening + 1); closing != std::string_view::npos) {
-                        std::size_t lineEnd = text.find('\n', closing);
-                        lineEnd = lineEnd == std::string_view::npos ? text.size() : lineEnd;
-                        std::string_view tail = text.substr(closing + 1, lineEnd - closing - 1);
-                        while (!tail.empty() && isSpace(tail.front())) {
-                            tail.remove_prefix(1);
-                        }
-                        if ((tail.empty() || commentAt(tail, 0)) && !continuedAfter(lineEnd)) {
-                            entries.push_back({std::nullopt, std::string(text.substr(opening + 1, closing - opening - 1))});
-                            consumed = lineEnd;
-                        }
-                        continue;
-                    }
-                    // (Never closed: unquoted, the quote its own.)
-                }
-                // Unquoted: the rest of the line as written, its spaces and
-                // all, a continuation's newline and `+` too, to a `;`, `$`
-                // or `//` anywhere (so `${KIPRJMOD}/x.lib` is empty).
-                std::size_t from = lines[index].begin + words.front().size();
-                while (from < lines[index].end && (text[from] == ' ' || text[from] == '\t')) {
-                    ++from;
-                }
-                std::size_t to = from;
-                while (to < lines[index].end && !commentAt(text, to)) {
-                    if (text[to] == '\n' && !continuedAfter(to)) {
+
+            /// Statements from the line starting at `p`, to the text's end;
+            /// in a `body`, past the `.ends` ending it (`none` with none).
+            /// Top-level declarations go into `entries`.
+            std::size_t statements(std::size_t p, std::vector<Entry>* entries, bool body) {
+                while (p < _text.size()) {
+                    const std::size_t q = blanks(p);
+                    if (q == _text.size()) {
                         break;
                     }
-                    ++to;
+                    if (const std::size_t n = newline(q)) {
+                        p = q + n;
+                    } else if (_text[q] == '*') {
+                        const std::size_t end = lineEnd(q);
+                        p = end + newline(end);
+                    } else if (directive(q, ".model")) {
+                        p = model(q, entries);
+                    } else if (directive(q, ".subckt")) {
+                        p = subcircuit(q, entries);
+                    } else if (startsWith(q, ".ends")) {
+                        p = pastStatement(q);
+                        if (body) {
+                            return p;
+                        }
+                    } else if (const auto end = startsWith(q, ".inc") ? include(q, entries) : std::nullopt) {
+                        p = *end;
+                    } else {
+                        p = pastStatement(q);
+                    }
                 }
-                std::string path(text.substr(from, to - from));
-                if (!path.empty() && path.back() == '\r') {
-                    path.pop_back();
-                }
-                if (!path.empty() && path.back() == '\r') {
-                    path.pop_back();
-                }
-                entries.push_back({std::nullopt, std::move(path)});
+                return body ? none : p;
             }
-        }
-        if (depth > 0) {
-            return failure(open->first, "the .subckt " + open->second + " has no .ends");
-        }
 
+            /// The `.model` at `start`, past it.
+            std::size_t model(std::size_t start, std::vector<Entry>* entries) {
+                std::size_t p = separators(start + 6, punctuation);
+                const std::size_t nameEnd = token(p);
+                if (nameEnd == p) {
+                    throw Failure{start, ".model names no model"};
+                }
+                SpiceLibraryModel model;
+                model.name = text(p, nameEnd);
+                const std::string owner = "the .model " + model.name + " has ";
+                p = separators(nameEnd, punctuation);
+                const std::size_t typeEnd = token(p);
+                if (typeEnd == p) {
+                    throw Failure{start, owner + "no type"};
+                }
+                model.type = text(p, typeEnd);
+                p = typeEnd;
+                // A VDMOS's polarity, after a separator, is its type's.
+                if (sameText(model.type, "vdmos")) {
+                    const std::size_t q = separators(p, punctuation);
+                    for (const std::string_view polarity : {"nchan", "pchan"}) {
+                        const std::size_t after = q + polarity.size();
+                        if (startsWith(q, polarity) && (blank(at(after)) || punctuation.find(at(after)) != none || ending(after))) {
+                            model.type += " " + text(q, after);
+                            p = after;
+                        }
+                    }
+                }
+                // Its parameters: a name, a separator, a value (perhaps
+                // empty), and again, to the statement's end.
+                while (true) {
+                    p = separators(p, punctuation);
+                    if (const auto end = ending(p)) {
+                        p = *end;
+                        break;
+                    }
+                    std::size_t end = p;
+                    while (end < _text.size() && !blank(_text[end]) && !newline(end) && _text[end] != ';' && punctuation.find(_text[end]) == none) {
+                        ++end;
+                    }
+                    const std::string name = text(p, end);
+                    if (!identifier(name)) {
+                        throw Failure{start, owner + misnamed(name).message};
+                    }
+                    const std::size_t from = separators(end, punctuation, true);
+                    if (from == end) {
+                        throw Failure{start, owner + "a parameter " + name + " with no value at the statement's end"};
+                    }
+                    p = value(from);
+                    model.parameters.push_back({name, text(from, p)});
+                }
+                if (entries) {
+                    entries->push_back({std::move(model), {}});
+                }
+                return p;
+            }
+
+            /// The `.subckt` at `start` and its body, past its `.ends`.
+            std::size_t subcircuit(std::size_t start, std::vector<Entry>* entries) {
+                std::size_t p = separators(start + 7, punctuation);
+                const std::size_t nameEnd = token(p);
+                if (nameEnd == p) {
+                    throw Failure{start, ".subckt names no subcircuit"};
+                }
+                SpiceLibraryModel model;
+                model.name = text(p, nameEnd);
+                model.subcircuit = true;
+                // Its terminals, each to white space, to the statement's end
+                // or the first assignment; a nameless `=` between them
+                // separates.
+                p = separators(nameEnd, punctuation);
+                while (true) {
+                    if (const auto end = parameterLine(model, p)) {
+                        p = *end;
+                        break;
+                    }
+                    if (const auto end = ending(p)) {
+                        p = *end;
+                        break;
+                    }
+                    if (at(p) == '\f' || at(p) == '\v' || at(p) == '\r') {
+                        throw Failure{start, "a .subckt header has a form feed, vertical tab or carriage return among its terminals"};
+                    }
+                    auto first = assignment(p);
+                    if (!first && startsWith(p, "params:")) {
+                        first = assignment(separators(p + 7, punctuation));
+                    }
+                    if (first) {
+                        p = parameters(model, std::move(*first), start);
+                        break;
+                    }
+                    std::size_t end = p;
+                    while (end < _text.size() && !isSpace(_text[end])) {
+                        ++end;
+                    }
+                    model.pins.push_back(text(p, end));
+                    p = separators(end, "=");
+                }
+                p = statements(p, nullptr, true);
+                if (p == none) {
+                    throw Failure{start, "the .subckt " + model.name + " has no .ends"};
+                }
+                if (entries) {
+                    entries->push_back({std::move(model), {}});
+                }
+                return p;
+            }
+
+            /// A `.param` starting the very next line after a header's
+            /// trailing blank at `p` (its line's end), as the header's
+            /// parameters when its first assignment reads: past them.
+            std::optional<std::size_t> parameterLine(SpiceLibraryModel& model, std::size_t p) {
+                const std::size_t n = newline(p);
+                if (n == 0 || !blank(at(p - 1)) || !startsWith(p + n, ".param")) {
+                    return std::nullopt;
+                }
+                auto first = assignment(separators(p + n + 6, punctuation));
+                if (!first) {
+                    return std::nullopt;
+                }
+                return parameters(model, std::move(*first), p + n);
+            }
+
+            /// A header's parameters from `first`, separated as a model's
+            /// words are, to the statement's end; past them.  `line`: where
+            /// they started.
+            std::size_t parameters(SpiceLibraryModel& model, Assignment first, std::size_t line) {
+                std::size_t p = first.end;
+                model.parameters.push_back(std::move(first.parameter));
+                while (true) {
+                    p = separators(p, punctuation);
+                    if (const auto end = ending(p)) {
+                        return *end;
+                    }
+                    auto next = assignment(p);
+                    if (!next) {
+                        std::size_t end = p;
+                        while (end < _text.size() && !blank(_text[end]) && !newline(end)) {
+                            ++end;
+                        }
+                        const std::string word = text(p, end);
+                        const std::size_t equals = word.find('=');
+                        throw Failure{line, "the .subckt " + model.name + " has " +
+                                                (equals != std::string::npos && equals > 0 ? misnamed(word.substr(0, equals)).message
+                                                                                           : "a bare " + word + " among its parameters")};
+                    }
+                    p = next->end;
+                    model.parameters.push_back(std::move(next->parameter));
+                }
+            }
+
+            /// Whether the line ending at `p` has a `+` line straight after it.
+            bool joined(std::size_t p) const {
+                const std::size_t n = newline(p);
+                return n != 0 && at(blanks(p + n)) == '+';
+            }
+
+            /// The include at `start` (`.inc` and any suffix), past it; none
+            /// when it is no include.  Its path, after blanks or a
+            /// continuation: quoted, to the closing quote, wherever that is;
+            /// or else as written, to a comment or a line ending, either with
+            /// no `+` line straight after it; then the statement's end.
+            std::optional<std::size_t> include(std::size_t start, std::vector<Entry>* entries) const {
+                std::size_t p = start;
+                while (p < _text.size() && !blank(_text[p]) && !newline(p)) {
+                    ++p;
+                }
+                const std::size_t from = separators(p, "");
+                if (from == p) {
+                    return std::nullopt;
+                }
+                const char quote = at(from);
+                std::size_t to = quote == '"' || quote == '\'' ? _text.find(quote, from + 1) : none;
+                std::string path;
+                if (to != none) {
+                    path = text(from + 1, to);
+                    ++to;
+                } else {
+                    to = from;
+                    while (to < _text.size()) {
+                        if (comment(to)) {
+                            const std::size_t end = lineEnd(to);
+                            if (!joined(end)) {
+                                break;
+                            }
+                            to = end;
+                        } else if (newline(to) && !joined(to)) {
+                            break;
+                        } else {
+                            ++to;
+                        }
+                    }
+                    path = text(from, to);
+                }
+                const auto end = ending(separators(to, ""));
+                if (end && entries) {
+                    entries->push_back({std::nullopt, std::move(path)});
+                }
+                return end;
+            }
+        };
+
+    }  // namespace
+
+    Result<std::vector<SpiceLibraryModel>> parseSpiceLibrary(
+        std::string_view text, const std::function<void(const std::string& path, std::vector<SpiceLibraryModel>& into)>& include) {
+        // The whole file is read before its includes are followed.
+        std::vector<LibraryReader::Entry> entries;
+        try {
+            entries = LibraryReader(text).read();
+        } catch (const LibraryReader::Failure& failure) {
+            const auto line = std::count(text.begin(), text.begin() + static_cast<std::ptrdiff_t>(failure.at), '\n') + 1;
+            return std::unexpected(Error{ErrorCode::InvalidSyntax, "line " + std::to_string(line) + ": " + failure.message});
+        }
         std::vector<SpiceLibraryModel> out;
         for (auto& entry : entries) {
             if (entry.model) {

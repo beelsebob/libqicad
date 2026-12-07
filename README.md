@@ -261,79 +261,68 @@ model cannot be made fails the export, and the error names each one; `exportNetl
 still writes the rest of the netlist. So does a library whose own `.include` cannot be found
 or read, though its other models are still used, and a library that does not parse: a
 `.subckt` with no name, no `.ends` or a bare word after its parameters, or a `.model` with
-no name, no type, a value with no name, a parameter's name that is no identifier, or a
-bare word ending its statement, even inside a subcircuit. Libraries are read with KiCad's
-grammar, quirks included. A model's parameter takes the next word as its value with no look
-ahead, so a flag must come last or before a `)`: `D(off is=1n)` makes `is` the value of
-`off` and fails, and a word ending a line takes the first word of a `+` line after it. Only
-a VDMOS's `nchan` or `pchan`, its first word, belongs to its type. Parameters' names, in a
-model or a subcircuit header, are identifiers (a letter or `_`, then letters, digits or `_`),
-so `D(off is 1n)` fails at `1n`, and a `$` where a model's parameter would start begins a
-comment. A `;` inside a word is part of a model's or subcircuit's name or a terminal's
-(`.subckt S a;b` has the terminal `a;b`, as does `.subckt S = 5 a;b`, whose `=` only
-separates), but ends a parameter's name or value, outside braces: `r=1;c` is `r=1` and a
-comment. A value starting with a brace keeps everything to the first `}` after it anywhere in
-the file, comment markers and the lines it spans included, as written: `is={a;b}` keeps its
-expression, and `is={a` then `+ ;b}` is `{a`, a newline and `+ ;b}`. With no `}` after it,
-`{a` is an ordinary value. Elsewhere braces are ordinary characters, so `.subckt S {a b}` has
-two terminals, and element and `.param` lines read none. Quotes are ordinary characters in a
-library, in values and names alike, so `is='a;b'` is `'a` and a comment, and
-`.subckt S "a b"` has two terminals. A header word whose `=` has no identifier before it is a
-terminal (`{x}=1`). A `.subckt` header with no parameters whose last line ends in white space
-takes a `.param` starting the very next line, unindented, as its parameters, with that
-`.param`'s `+` lines (which may hold the first assignment). Its keyword is a prefix, so
-`.paramx=2` gives `x=2` while `.params x=2` belongs to the body, as does one whose first word
-is no assignment. Once its first assignment is taken, the rest must parse, or the library
-fails. A blank line, even one of white space alone, ends a statement, so a `+` line after it
-is passed over; so does a line holding only a `;`, `$` or `//` comment, but not a `*` line,
-indented or not. A header's dangling `=` reads on further: past blank lines, and through
-`*` lines to a `+` line, else whatever comes next is its value, so `$note`, `//note` or
-`*note` on the next line is the value as spelled, `;` leaves it empty, and `.ends` is the
-value (so the subcircuit has no end). A blank line before a `+` stops it continuing, so the
-`+` is then the value. The white space before a header's `=` runs on past blank lines only,
-never a comment line nor a `+`: `rload` then `+ = 5` has the terminals `rload` and `5`,
-in a header or a `.param` it takes alike, and neither a comment ending the header's line, a
-header of the subcircuit's name alone, nor an assignment already complete (`r=1`) takes an
-`=` line. A dangling `=`'s value is never an `=`: `r=` then a line `=` leaves `r` empty, and
-`r=` then `= 5` fails on `5`. A header of its name alone still takes a `.param`. A nameless
-`=` marks no value, so `.subckt S = a` then `= 5` is `a=5`, and `.subckt S = $x b` has a
-comment where its terminals would be. Only a space, tab or line feed separates a library's
-words, and a line ends at LF, CR LF or CR CR LF, never a lone CR. A form feed, vertical tab or
-lone CR is kept in a model's value but fails among a header's terminals. A byte-order mark is
-kept too, so it hides the first keyword. Keywords are matched in any case and may be
-indented; `.model` and `.subckt` are matched by prefix and need a separator after them (white
-space, `(`, `)`, `,` or `=`), so `.model(D1 D)` is read but `.modelx` fails. A model's name,
-type and VDMOS polarity may come on `+` lines; its name and type end at a separator, and any
-separator may come between them (`D1(D)`, so `.model A (is=1)` has the type `is` and fails),
-its type keeping `$`, `//` and `;` (`D;c`). A subcircuit's name also ends at a separator,
-separators and spaces before it passed over (`.subckt (S a)`), and `.subckt S(a b)` has the
-terminals `a` and `b)`, its terminals running to white space, but a `,`, `(` or `)` ends an
-unbraced header parameter's value, in a `.param` it takes too (`.subckt S(r=1,g=2)` is `r=1`
-and `g=2`; `r=f(1)` fails, `r={f(1)}` is kept). A form feed, vertical tab or lone CR beside a
-header's `=` is white space; a model's parameters have no such rule. A library type selects
-the first built-in type, in table order, whose `.model` type begins it, apart from case:
-`Diode` and `D-1` a diode, `npnx` an NPN by its level and version; any type beginning
-`VDMOS` is one, P-channel when it holds `PCHAN`. The potentiometer's `potentiometer` is a
-written spelling only: a library card of that type is a fallback.
-`.end` stops nothing. The line such an `=` starts is
-the header's, a braced value (`={a;b}`) and its `+` lines included. A model's parameter
-and its `=` need a `+` line between them: `is` then `= 5` on the next line fails. A
-model's `=` reads its value from the next line only through a `+`. A `*` inside a word is the word's (`is=1*x`,
-terminal `*b`), but no parameter's name starts with one. `.ends` with
-anything after it (`.ends}`, `.ENDSXYZ`) ends a subcircuit. A brace in the middle of a value is ordinary (`is=1{a;b}` is
-`1{a` and a comment), and a value's brace closes at any `}` after it, one in a comment too. A `$` or `//`
-starting a value is the value's, so `is= $x` and `is $x` both give `is` the value `$x`.
-An unquoted include
-path runs to the end of its line, trailing spaces and continuation lines included, and
-stops at a `;`, `$` or `//` anywhere. So `${KIPRJMOD}/x.lib` must be quoted, and
-`.include a.lib ; note` looks for `a.lib ` with its space, as KiCad does. A library that does not parse adds
-none of its models, and one included that does not parse adds none of its own. A legacy
-component whose library lookup fails or finds such a problem becomes raw SPICE, and its
-problem is not reported. A raw element's library is included once
-for each way it is written, apart from the library models' includes, so one file can be
-included more than once, as KiCad does. `netlist::SpiceOptions` chooses the analysis
-commands, the save directives, the include paths, the sheet subtree exported and where
-embedded libraries are decompressed.
+no name, no type, a parameter's name that is no identifier, or a name with nothing after it
+ending its statement, even inside a subcircuit.
+
+Libraries are read as KiCad's declaration grammar, quirks included, straight from the text
+rather than line by line:
+
+- A line ends at LF, CR LF or CR CR LF, never a lone CR, which is kept as a character, as
+  are a form feed, a vertical tab and a byte-order mark (so a leading one hides the first
+  keyword). A statement starts a line, perhaps after spaces and tabs, and a `*` line is a
+  comment.
+- A continuation is a line ending, perhaps after a comment, then any `*` lines, then a line
+  starting `+`. A blank line, or a line of a `;`, `$` or `//` comment, is no `*` line, so it
+  ends the statement and a `+` line after it is passed over.
+- Spaces, tabs and continuations separate words, and so do `(`, `)`, `,` and `=` between a
+  model's words, around a subcircuit's name and between a header's parameters; parentheses
+  need not balance. A comment (`;`, `$` or `//`) is found only where a statement could end,
+  so `X$1` is a name, `1$c` a value and `${KIPRJMOD}/x.lib` an empty unquoted path.
+- `.model` and `.subckt` are matched in any case by prefix and need a separator or line
+  ending after them, so `.model(D1 D)` is read and `.modelx` fails. A name or type runs to a
+  separator and may start with anything: `.model $x D` names `$x`, and `D;c` and `D-1` are
+  types. A VDMOS's `nchan` or `pchan` after any separator is its type's. A model's parameter
+  is a name, a separator, then a value, perhaps empty, with no look ahead: `D(off is=1n)`
+  makes `is` the value of `off` and fails at `1n`, and `D(= is 5)` is `is=5`. Parameters'
+  names, in a model or a header, are identifiers (a letter or `_`, then letters, digits or
+  `_`).
+- A value starting `{` with a `}` anywhere after it runs to that `}`, comment markers and
+  the lines between kept as written, and a comment's `}` closes it too; any other value runs
+  to a separator or `;`, so `r=f(1)` fails while `r={f(1)}` is kept. Elsewhere braces, and
+  quotes everywhere, are ordinary characters: `.subckt S {a b}` and `.subckt S "a b"` have
+  two terminals, and `is='a;b'` is `'a` and a comment.
+- A `.subckt` header's terminals run to white space (`S(a b)` has `a` and `b)`), a nameless
+  `=` between them only separating. Its parameters start at its first assignment, perhaps
+  after `params:`, and every word after must assign. Before an assignment's `=` any white
+  space is passed over, blank lines too, then a continuation if that crossed no line ending,
+  the `=` straight after its `+`: `rload` then `= 5` on a later line assigns, but not across
+  a comment line, nor after a `+`; `rload ; note` then `+= 5` assigns, but then `+ = 5` has
+  `5` a terminal. After the `=` come a continuation and then any white space, so `rload=`
+  then `.ends` takes `.ends` as its value. A form feed, vertical tab or lone CR among its
+  terminals fails. A header with no parameters whose line ends in a space or tab takes a
+  `.param` (any suffix, so `.paramx=2` is `x=2`) starting the very next line as its
+  parameters when its first assignment reads, and then fails if the rest does not. Its body
+  is read as the file is, to a `.ends` with any suffix, its declarations its own.
+- An include is `.inc` with any suffix, a separator, then its path: quoted, to the closing
+  quote wherever it is (the lines between its own); else as written, to a comment or a line
+  ending, either with no `+` line straight after it: spaces, and a continuation's comment,
+  newline and `+`, are kept. The statement must end there, else it is no include. So
+  `.include a.lib ; note` looks for `a.lib ` with its space, as KiCad does, and
+  `.include a.lib ; c` then `+ b` for all of that, comment and newline too.
+- Anything else (`.lib`, `.endl`, `.end`, an outer `.ends`, a lone `+` line) is passed over,
+  so a section's models are the file's.
+
+A library type selects the first built-in type, in table order, whose `.model` type begins
+it, apart from case: `Diode` and `D-1` a diode, `npnx` an NPN by its level and version; any
+type beginning `VDMOS` is one, P-channel when it holds `PCHAN`. The potentiometer's
+`potentiometer` is a written spelling only: a library card of that type is a fallback. A
+library that does not parse adds none of its models, and one included that does not parse
+adds none of its own. A legacy component whose library lookup fails or finds such a
+problem becomes raw SPICE, and its problem is not reported. A raw element's library is
+included once for each way it is written, apart from the library models' includes, so one
+file can be included more than once, as KiCad does. `netlist::SpiceOptions` chooses the
+analysis commands, the save directives, the include paths, the sheet subtree exported and
+where embedded libraries are decompressed.
 
 Older schematics' `Spice_*` fields are migrated as the document describes, with deliberate
 differences where KiCad changes a value's meaning:
