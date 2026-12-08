@@ -1,15 +1,15 @@
 // Uniting a STEP part's prisms (see StepFusion.hpp).  The slabs' regions and
 // the flat faces between them come from plane booleans, whose results meet
-// only to within their tolerance: here points that close are made one, and
-// each edge is cut where another's end lies on it, so that every face meets
-// its neighbours along the same edges, each used once each way.
+// only to within their tolerance: here points within the file's uncertainty
+// of one another are made one, so that no edge is shorter than that, and each
+// edge is cut where another's end lies on it, so that every face meets its
+// neighbours along the same edges, each used once each way.
 #include "Detail/StepFusion.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include <limits>
 #include <map>
 #include <numbers>
 #include <numeric>
@@ -29,13 +29,25 @@ namespace kicad::detail::step {
         using geo::BRep2d;
         using Curve = BRep2d::Edge;
 
-        /// Heights this close are the same.
-        constexpr double sameHeight = 1e-9;
+        /// The file's uncertainty (Step.cpp), a nanometre, the board file's
+        /// resolution.  Points within it of one another are one vertex, and
+        /// heights closer than it one height, so that no edge is shorter than
+        /// it.  A curve then ends within it of its vertex, as the file's
+        /// readers take the two, but where a point on it cuts it (onCurve).
+        constexpr double uncertainty = 1e-6;
 
-        /// The most by which points the booleans part are taken as one: half
-        /// the file's uncertainty (Step.cpp), so that its readers take them
-        /// as one too.
-        constexpr double widestMerge = 5e-7;
+        /// How near a point must lie to a curve to cut it: the point's vertex
+        /// is within the uncertainty of it, and it within the plane booleans'
+        /// own tolerance of the curve, which is less (BRep::defaultTolerance(),
+        /// under the uncertainty anywhere within a metre of the origin).
+        constexpr double onCurve = 2.0 * uncertainty;
+
+        /// How near the middles of two curves between the same two vertices
+        /// must be for the two to be one: as different booleans found it, it
+        /// may end anywhere within the uncertainty of each vertex.  A curve
+        /// from a vertex back to it reaching no further than this from its
+        /// start is a speck, not a closed curve.
+        constexpr double sameCurve = 4.0 * uncertainty;
 
         geo::Box2d boxOf(const Curve& curve) {
             return std::visit([](const auto& e) { return geo::Box2d{e.boundingBox()}; }, curve);
@@ -89,10 +101,10 @@ namespace kicad::detail::step {
         }
 
         /// Whether `region` is no more than a sliver the booleans left,
-        /// nowhere wider than a few times `tolerance`.
-        bool negligible(const BRep2d& region, double tolerance) {
+        /// nowhere wider than a few times the uncertainty.
+        bool negligible(const BRep2d& region) {
             const geo::Box2d box = region.boundingBox();
-            return std::abs(region.signedArea()) <= 4.0 * tolerance * (box.size().x() + box.size().y());
+            return std::abs(region.signedArea()) <= 4.0 * uncertainty * (box.size().x() + box.size().y());
         }
 
         /// A point well inside `region` (one of BRep2d::components()): in
@@ -121,7 +133,7 @@ namespace kicad::detail::step {
         }
 
         /// Points within `tolerance` of one another made one, the first of
-        /// them standing for the rest.
+        /// them standing for the rest: any two that stand are further apart.
         class Points {
         public:
             explicit Points(double tolerance) : _tolerance(tolerance) {}
@@ -185,8 +197,7 @@ namespace kicad::detail::step {
         /// `levels[i + 1]`, each piece of one sharing area with the next.
         class Builder {
         public:
-            Builder(std::span<const double> levels, std::span<const BRep2d> regions, double tolerance)
-                : _levels(levels), _regions(regions), _tolerance(tolerance), _points(tolerance) {}
+            Builder(std::span<const double> levels, std::span<const BRep2d> regions) : _levels(levels), _regions(regions), _points(uncertainty) {}
 
             /// None where the faces fail to meet edge for edge.
             std::optional<Shell> build() {
@@ -281,7 +292,7 @@ namespace kicad::detail::step {
                     return true;
                 }
                 for (const BRep2d& component : region.components()) {
-                    if (negligible(component, _tolerance)) {
+                    if (negligible(component)) {
                         continue;
                     }
                     Area area;
@@ -321,7 +332,7 @@ namespace kicad::detail::step {
                     const std::size_t to = _points.of(BRep2d::endPoint(curve));
                     if (from != to) {
                         out.push_back({curve, from, to});
-                    } else if (extentOf(curve) > 4.0 * _tolerance) {
+                    } else if (extentOf(curve) > sameCurve) {
                         // A closed curve among others: in two at its middle.
                         const std::size_t middle = _points.of(middleOf(curve));
                         out.push_back({BRep2d::part(curve, 0.0, 0.5), from, middle});
@@ -336,7 +347,7 @@ namespace kicad::detail::step {
                         return std::nullopt;
                     }
                 }
-                if (out.size() == 2 && out[0].from == out[1].to && (middleOf(out[0].curve) - middleOf(out[1].curve)).magnitude() <= 4.0 * _tolerance) {
+                if (out.size() == 2 && out[0].from == out[1].to && (middleOf(out[0].curve) - middleOf(out[1].curve)).magnitude() <= sameCurve) {
                     return Loop{};  // there and back along one curve
                 }
                 return out;
@@ -379,13 +390,13 @@ namespace kicad::detail::step {
             std::vector<Run> split(const Run& run, std::size_t level) const {
                 const Level& at = _at[level];
                 std::vector<std::pair<double, std::size_t>> cuts;
-                for (const std::size_t k : at.tree.overlapping(grown(boxOf(run.curve), 2.0 * _tolerance))) {
+                for (const std::size_t k : at.tree.overlapping(grown(boxOf(run.curve), onCurve))) {
                     const std::size_t p = at.points[k];
                     if (p == run.from || p == run.to) {
                         continue;
                     }
                     const double s = BRep2d::placeNearest(run.curve, _points[p]);
-                    if (s > 0.0 && s < 1.0 && (BRep2d::pointAlong(run.curve, s) - _points[p]).magnitude() <= 2.0 * _tolerance) {
+                    if (s > 0.0 && s < 1.0 && (BRep2d::pointAlong(run.curve, s) - _points[p]).magnitude() <= onCurve) {
                         cuts.emplace_back(s, p);
                     }
                 }
@@ -418,7 +429,7 @@ namespace kicad::detail::step {
                 std::vector<std::size_t>& same = _flatKeys[key];
                 const Point2d middle = middleOf(piece.curve);
                 for (const std::size_t f : same) {
-                    if ((middleOf(_flats[f].run.curve) - middle).magnitude() <= 4.0 * _tolerance) {
+                    if ((middleOf(_flats[f].run.curve) - middle).magnitude() <= sameCurve) {
                         return f;
                     }
                 }
@@ -466,7 +477,7 @@ namespace kicad::detail::step {
                             const auto [begin, end] = previous.equal_range({run.from, run.to});
                             for (auto it = begin; it != end; ++it) {
                                 const Column& below = columns[it->second];
-                                if (below.last + 1 == i && (middleOf(below.run.curve) - middleOf(run.curve)).magnitude() <= 4.0 * _tolerance) {
+                                if (below.last + 1 == i && (middleOf(below.run.curve) - middleOf(run.curve)).magnitude() <= sameCurve) {
                                     onward = it->second;
                                     break;
                                 }
@@ -680,7 +691,6 @@ namespace kicad::detail::step {
 
             std::span<const double> _levels;
             std::span<const BRep2d> _regions;
-            double _tolerance;
             Points _points;
             std::vector<std::vector<Area>> _ups;
             std::vector<std::vector<Area>> _downs;
@@ -711,7 +721,6 @@ namespace kicad::detail::step {
         // The heights where any prism begins or ends.
         std::vector<const Prism*> solid;
         std::vector<double> levels;
-        double extent = 1.0;
         for (const Prism& prism : prisms) {
             if (!(prism.top > prism.bottom) || prism.region.loops.empty()) {
                 continue;
@@ -719,17 +728,14 @@ namespace kicad::detail::step {
             solid.push_back(&prism);
             levels.push_back(prism.bottom);
             levels.push_back(prism.top);
-            const geo::Box2d box = prism.region.boundingBox();
-            extent = std::max({extent, std::abs(box.min().x()), std::abs(box.min().y()), std::abs(box.max().x()), std::abs(box.max().y())});
         }
         if (solid.empty()) {
             return out;
         }
-        // Sixteen times the booleans' own (BRep::defaultTolerance()).
-        const double tolerance = std::min(widestMerge, extent * std::sqrt(std::numeric_limits<double>::epsilon()));
+        // Each height that stands at least the uncertainty above the last.
         std::ranges::sort(levels);
-        levels.erase(std::unique(levels.begin(), levels.end(), [](double a, double b) { return b - a < sameHeight; }), levels.end());
-        const auto levelOf = [&](double z) { return static_cast<std::size_t>(std::ranges::lower_bound(levels, z - sameHeight) - levels.begin()); };
+        levels.erase(std::unique(levels.begin(), levels.end(), [](double a, double b) { return b - a < uncertainty; }), levels.end());
+        const auto levelOf = [&](double z) { return static_cast<std::size_t>(std::ranges::lower_bound(levels, z - uncertainty) - levels.begin()); };
         const std::size_t m = levels.size() - 1;
 
         // Each slab's region and its pieces.
@@ -748,7 +754,7 @@ namespace kicad::detail::step {
             }
             slabs[i] = over[i].size() == 1 ? over[i].front() : BRep2d::united(over[i]);
             for (BRep2d& piece : slabs[i].components()) {
-                if (!negligible(piece, tolerance)) {
+                if (!negligible(piece)) {
                     boxes[i].push_back(piece.boundingBox());
                     pieces[i].push_back(std::move(piece));
                 }
@@ -773,7 +779,7 @@ namespace kicad::detail::step {
                 continue;
             }
             for (const BRep2d& shared : slabs[i - 1].intersected(slabs[i]).components()) {
-                if (negligible(shared, tolerance)) {
+                if (negligible(shared)) {
                     continue;
                 }
                 const auto p = inside(shared);
@@ -806,7 +812,7 @@ namespace kicad::detail::step {
                 auto& loops = regions[i - first].loops;
                 loops.insert(loops.end(), pieces[i][k].loops.begin(), pieces[i][k].loops.end());
             }
-            Builder builder(std::span<const double>(levels).subspan(first, last - first + 2), regions, tolerance);
+            Builder builder(std::span<const double>(levels).subspan(first, last - first + 2), regions);
             if (auto shell = builder.build()) {
                 out.shells.push_back(std::move(*shell));
                 continue;

@@ -84,6 +84,41 @@ namespace {
 
     bool near(double a, double b) { return std::abs(a - b) < 1e-9; }
 
+    /// The file's uncertainty, as Step.cpp declares it.
+    constexpr double uncertainty = 1e-6;
+
+    /// Each VERTEX_POINT of the file, by its number, where it is.
+    std::map<std::string, std::array<double, 3>> verticesOf(const std::string& file) {
+        static const std::regex point(R"(#(\d+)=CARTESIAN_POINT\('',\(([^,]+),([^,]+),([^)]+)\)\))");
+        static const std::regex vertex(R"(#(\d+)=VERTEX_POINT\('',#(\d+)\))");
+        std::map<std::string, std::array<double, 3>> points;
+        for (auto it = std::sregex_iterator(file.begin(), file.end(), point); it != std::sregex_iterator(); ++it) {
+            points[(*it)[1].str()] = {std::stod((*it)[2].str()), std::stod((*it)[3].str()), std::stod((*it)[4].str())};
+        }
+        std::map<std::string, std::array<double, 3>> out;
+        for (auto it = std::sregex_iterator(file.begin(), file.end(), vertex); it != std::sregex_iterator(); ++it) {
+            out[(*it)[1].str()] = points[(*it)[2].str()];
+        }
+        return out;
+    }
+
+    /// The least distance between the two vertices of an EDGE_CURVE that has
+    /// two, or the greatest double when none has.
+    double shortestEdge(const std::string& file) {
+        static const std::regex edge(R"(=EDGE_CURVE\('',#(\d+),#(\d+),)");
+        auto vertices = verticesOf(file);
+        double out = std::numeric_limits<double>::max();
+        for (auto it = std::sregex_iterator(file.begin(), file.end(), edge); it != std::sregex_iterator(); ++it) {
+            if ((*it)[1].str() == (*it)[2].str()) {
+                continue;
+            }
+            const auto& a = vertices[(*it)[1].str()];
+            const auto& b = vertices[(*it)[2].str()];
+            out = std::min(out, std::hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]));
+        }
+        return out;
+    }
+
     /// A CIRCLE of the file: its centre and radius.
     struct CircleAt {
         std::array<double, 3> centre{};
@@ -361,6 +396,26 @@ TEST_CASE("step writer: fused, circles, ellipses and Béziers stay exact") {
     CHECK_EQ(count(file, "=ELLIPSE("), std::size_t{3});
     CHECK_EQ(count(file, "=B_SPLINE_CURVE_WITH_KNOTS('',3,"), std::size_t{3});
     CHECK_EQ(count(file, "=SURFACE_OF_LINEAR_EXTRUSION("), std::size_t{2});
+    CHECK(closedShells(file));
+}
+
+TEST_CASE("step writer: fused, no edge is shorter than the file's uncertainty") {
+    // Two boxes overlapping, the one's far side 0.7 nm past the other's:
+    // where it turns back to meet the other's side, the union has an edge
+    // that short, whose ends are made one vertex, leaving seven corners, not
+    // eight.
+    std::string file = fusedFile({{rectangle(0, 0, 10, 10), 0.0, 1.0}, {rectangle(5, 5, 15, 10 + 7e-7), 0.0, 1.0}});
+    CHECK_EQ(count(file, "=MANIFOLD_SOLID_BREP("), std::size_t{1});
+    CHECK_EQ(count(file, "=VERTEX_POINT("), std::size_t{14});
+    CHECK_EQ(count(file, "=ADVANCED_FACE("), std::size_t{9});
+    CHECK(shortestEdge(file) >= uncertainty);
+    CHECK(closedShells(file));
+
+    // Tops 0.5 nm apart are one height: one box, with no slab that thin.
+    file = fusedFile({{rectangle(0, 0, 1, 1), 0.0, 1.0}, {rectangle(1, 0, 2, 1), 0.0, 1.0 + 5e-7}});
+    CHECK_EQ(count(file, "=MANIFOLD_SOLID_BREP("), std::size_t{1});
+    CHECK_EQ(count(file, "=ADVANCED_FACE("), std::size_t{6});
+    CHECK(shortestEdge(file) >= uncertainty);
     CHECK(closedShells(file));
 }
 
@@ -738,6 +793,36 @@ TEST_CASE("board step: a backdrill knocks out track copper only on its host's la
     file = text(*data);
     CHECK(closedShells(file));
     CHECK(levelsAre(levelsOf(circlesOf(file), 10, -10, 0.25), {0.165, 0.2, 1.2, 1.235, 1.4, 1.435}));
+}
+
+TEST_CASE("board step: fused, a Bézier pad's mask and finish have no edge shorter than the uncertainty") {
+    // A custom pad of a disc and a Bézier stroke.  The outline of the stroke
+    // is many Bézier pieces, and in the mask over it and the finish on it
+    // the plane booleans leave their ends and crossings, here and there,
+    // under a nanometre apart.
+    auto parsed = kicad::Board::parse(
+        "(kicad_pcb (version 20260206)\n"
+        "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (1 \"F.Mask\" user) (3 \"B.Mask\" user) (25 \"Edge.Cuts\" user))\n"
+        "  (net 0 \"\") (net 1 \"B\")\n"
+        "  (gr_rect (start 0 0) (end 40 30) (stroke (width 0.05) (type solid)) (fill no) (layer \"Edge.Cuts\"))\n"
+        "  (footprint \"L:Q\" (layer \"F.Cu\") (at 20 16)\n"
+        "    (pad \"3\" smd custom (at -6 6) (size 1 1) (layers \"F.Cu\" \"F.Mask\") (net \"B\")\n"
+        "      (primitives (gr_circle (center 0 0) (end 1.2 0) (width 0.2) (fill yes))\n"
+        "        (gr_curve (pts (xy 0 0) (xy 2 2) (xy 3 -2) (xy 4 0)) (width 0.3))))))\n");
+    REQUIRE_OK(parsed);
+    kicad::Environment environment;
+    auto options = everything();
+    options.boardBody = false;
+    options.extraPadThickness = false;
+    const auto data = parsed->stepData(environment, options);
+    REQUIRE_OK(data);
+    const std::string file = text(*data);
+    CHECK(closedShells(file));
+    CHECK(shortestEdge(file) >= uncertainty);
+    // Each one solid, built whole.
+    CHECK_EQ(solidsIn(file, "Copper"), std::size_t{1});
+    CHECK_EQ(solidsIn(file, "F.Mask"), std::size_t{1});
+    CHECK_EQ(solidsIn(file, "F.Finish"), std::size_t{1});
 }
 
 TEST_CASE("board step: the net filter and origins") {
