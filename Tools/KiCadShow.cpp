@@ -261,6 +261,8 @@ namespace {
                     return "arc " + fmt(v.startPoint()) + " " + fmt(v.midPoint()) + " " + fmt(v.endPoint());
                 } else if constexpr (std::is_same_v<T, kicad::geo::EllipseArc2d>) {
                     return "ellipse arc " + fmt(v.startPoint()) + " " + fmt(v.endPoint());
+                } else if constexpr (std::is_same_v<T, kicad::geo::OffsetCurve2d>) {
+                    return "offset " + std::to_string(v.distance) + " " + fmt(v.startPoint()) + " " + fmt(v.endPoint());
                 } else {
                     return "bezier " + fmt(v.start) + " " + fmt(v.control1) + " " + fmt(v.control2) + " " + fmt(v.end);
                 }

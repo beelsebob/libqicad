@@ -129,8 +129,9 @@ namespace kicad::geo {
             return BRep<T>{{std::move(loop)}};
         }
 
-        /// The ring within `thickness / 2` of the ellipse, its sides Béziers
-        /// close to the true offsets (see BRep::stroke()).
+        /// The ring within `thickness / 2` of the ellipse, its sides its
+        /// exact offsets (see BRep::stroke()); toBeziers() on the result fits
+        /// Béziers to those.
         ///
         /// BRep includes this header, so include KiCad/Geometry/BRep.hpp to
         /// call this.
@@ -140,7 +141,8 @@ namespace kicad::geo {
 
         /// The region within `amount` of the ellipse, or with the points
         /// within `-amount` of its outline taken away when that's negative,
-        /// its sides Béziers close to the true offset (see BRep::expanded()).
+        /// its sides its exact offsets (see BRep::expanded()); toBeziers() on
+        /// the result fits Béziers to those.
         ///
         /// BRep includes this header, so include KiCad/Geometry/BRep.hpp to
         /// call this.

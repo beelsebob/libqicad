@@ -936,11 +936,12 @@ TEST_CASE("board step: a backdrill knocks out track copper only on its host's la
 }
 
 TEST_CASE("board step: a Bézier pad's mask and finish keep the edges of its outline") {
-    // A custom pad of a disc and a Bézier stroke, the outline of the stroke
-    // many Bézier pieces.  The finish is the copper where the mask opens,
-    // and the mask opening is the pad's own outline, so the two share every
-    // edge.  Their polylines meet at every corner, where the plane booleans
-    // once cut both: the finish's outline was some 1,400 pieces, and raised
+    // A custom pad of a disc and a Bézier stroke, the sides of the stroke
+    // exact offsets of the curve.  The finish is the copper where the mask
+    // opens, and the mask opening is the pad's own outline, so the two share
+    // every edge, which the plane booleans must not cut where they run
+    // together: once, with the sides fitted with Béziers whose polylines met
+    // at every corner, the finish's outline was some 1,400 pieces, and raised
     // pads, cut from it again, made it 22,000.
     auto parsed = kicad::Board::parse(
         "(kicad_pcb (version 20260206)\n"
@@ -955,14 +956,16 @@ TEST_CASE("board step: a Bézier pad's mask and finish keep the edges of its out
     kicad::Environment environment;
     // The edges of the pad's outline.
     std::size_t outline = 0;
+    std::size_t offsets = 0;
     for (const auto& item : parsed->items()) {
         const auto copper = parsed->copperShape(item, "F.Cu", environment);
         REQUIRE_OK(copper);
         for (const auto& loop : copper->loops) {
             outline = std::max(outline, loop.edges.size());
+            offsets += static_cast<std::size_t>(std::ranges::count_if(loop.edges, [](const auto& e) { return std::holds_alternative<kicad::geo::OffsetCurve2d>(e); }));
         }
     }
-    REQUIRE(outline > 20);
+    REQUIRE(offsets >= 2);
     for (const bool raised : {true, false}) {
         for (const bool fused : {true, false}) {
             auto options = everything();
@@ -979,6 +982,7 @@ TEST_CASE("board step: a Bézier pad's mask and finish keep the edges of its out
                 }
             };
             expect(closedShells(file), "the shells are not closed", __LINE__);
+            expect(has(file, "OFFSET_CURVE_3D("), "the stroke's sides are not offset curves", __LINE__);
             const std::size_t longest = longestLoop(file);
             expect(longest == outline, "the longest loop has " + std::to_string(longest) + " edges, the outline " + std::to_string(outline), __LINE__);
             expect(shortestEdge(file) >= uncertainty, "an edge is shorter than the uncertainty", __LINE__);
@@ -989,6 +993,154 @@ TEST_CASE("board step: a Bézier pad's mask and finish keep the edges of its out
                 CHECK_EQ(solidsIn(file, "F.Finish"), std::size_t{1});
             }
         }
+    }
+}
+
+TEST_CASE("board step: offset sides are written over the stretch of their curve they run along") {
+    using kicad::Vector2d;
+    // Strokes whose sides cross themselves: along a Bézier looping round
+    // across itself, and along arcs round the tight ends of ellipses, where
+    // the inner sides fold and are trimmed where they cross back.  Over the
+    // whole curve, a side ending there would end where its offset passes
+    // twice, and a reader finding the end's place on the curve could take
+    // the other pass, as FreeCAD did, leaving the solid's side a wire that
+    // crosses itself.  So each is offset from the stretch it runs along: a
+    // Bézier cut there exactly, an ellipse trimmed there by its parameter,
+    // its first semi-axis its longer, as readers may take it, even when
+    // the board gives the longer as its minor radius.
+    auto parsed = kicad::Board::parse(
+        "(kicad_pcb (version 20260508)\n"
+        "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (1 \"F.Mask\" user) (3 \"B.Mask\" user) (25 \"Edge.Cuts\" user))\n"
+        "  (gr_rect (start 0 0) (end 60 40) (stroke (width 0.05) (type solid)) (fill no) (layer \"Edge.Cuts\"))\n"
+        "  (gr_curve (pts (xy 5 12) (xy 25 20) (xy 5 20) (xy 20 12)) (stroke (width 0.6) (type solid)) (layer \"F.Cu\"))\n"
+        "  (gr_ellipse_arc (center 35 10) (major_radius 6) (minor_radius 1.5) (rotation_angle -10) (start_angle 300) (end_angle 60)\n"
+        "    (stroke (width 1.2) (type solid)) (layer \"F.Cu\"))\n"
+        "  (gr_ellipse_arc (center 45 28) (major_radius 1.5) (minor_radius 6) (rotation_angle 20) (start_angle 30) (end_angle 150)\n"
+        "    (stroke (width 1.2) (type solid)) (layer \"F.Cu\")))\n");
+    REQUIRE_OK(parsed);
+    kicad::Environment environment;
+    for (const bool fused : {false, true}) {
+        auto options = everything();
+        options.boardBody = false;
+        options.fuseShapes = fused;
+        const auto data = parsed->stepData(environment, options);
+        REQUIRE_OK(data);
+        const std::string file = text(*data);
+        CHECK(closedShells(file));
+        CHECK(shortestEdge(file) >= uncertainty);
+        std::map<std::string, std::string> kinds;
+        const std::regex entity(R"(#(\d+)=([A-Z_0-9]+)\()");
+        for (auto it = std::sregex_iterator(file.begin(), file.end(), entity); it != std::sregex_iterator(); ++it) {
+            kinds[(*it)[1].str()] = (*it)[2].str();
+        }
+        // Each offset from a Bézier's stretch or a trimmed ellipse, never a whole one.
+        std::set<std::string> bases;
+        const std::regex offset(R"(OFFSET_CURVE_3D\('',#(\d+),)");
+        for (auto it = std::sregex_iterator(file.begin(), file.end(), offset); it != std::sregex_iterator(); ++it) {
+            bases.insert(kinds[(*it)[1].str()]);
+        }
+        CHECK((bases == std::set<std::string>{"B_SPLINE_CURVE_WITH_KNOTS", "TRIMMED_CURVE"}));
+        // Trimmed by parameter, less than a turn and the first before the last.
+        const std::regex trimmed(R"(TRIMMED_CURVE\('',#\d+,\(PARAMETER_VALUE\(([^)]+)\)\),\(PARAMETER_VALUE\(([^)]+)\)\),\.T\.,\.PARAMETER\.\))");
+        std::size_t trims = 0;
+        for (auto it = std::sregex_iterator(file.begin(), file.end(), trimmed); it != std::sregex_iterator(); ++it, ++trims) {
+            const double first = std::stod((*it)[1].str());
+            const double last = std::stod((*it)[2].str());
+            CHECK(first < last);
+            CHECK(last - first <= 2 * std::numbers::pi);
+        }
+        CHECK(trims > 0);
+        CHECK_EQ(trims, count(file, "TRIMMED_CURVE("));
+        // Every ellipse's first semi-axis its longer.
+        const std::regex ellipse(R"(ELLIPSE\('',#\d+,([^,]+),([^)]+)\))");
+        std::size_t ellipses = 0;
+        for (auto it = std::sregex_iterator(file.begin(), file.end(), ellipse); it != std::sregex_iterator(); ++it, ++ellipses) {
+            CHECK(std::stod((*it)[1].str()) >= std::stod((*it)[2].str()));
+        }
+        CHECK(ellipses > 0);
+        // Each offset's ends are its edge's vertices: the offset at the ends
+        // of its basis, its distance toward the axis up turned to the way
+        // the basis runs (left of it, seen from above), as FreeCAD reads it.
+        std::map<std::size_t, std::string> instances;
+        {
+            const std::regex instance(R"(#(\d+)=([^;]*);)");
+            for (auto it = std::sregex_iterator(file.begin(), file.end(), instance); it != std::sregex_iterator(); ++it) {
+                instances[std::stoul((*it)[1].str())] = (*it)[2].str();
+            }
+        }
+        const auto references = [](const std::string& text) {
+            std::vector<std::size_t> out;
+            const std::regex reference(R"(#(\d+))");
+            for (auto it = std::sregex_iterator(text.begin(), text.end(), reference); it != std::sregex_iterator(); ++it) {
+                out.push_back(std::stoul((*it)[1].str()));
+            }
+            return out;
+        };
+        // A CARTESIAN_POINT's or a DIRECTION's x and y.
+        const auto planar = [&](std::size_t id) {
+            std::smatch m;
+            const std::string& text = instances[id];
+            if (!std::regex_search(text, m, std::regex(R"(\('',\(([^,]+),([^,]+),([^)]+)\)\))"))) {
+                test::fail(__FILE__, __LINE__, "#" + std::to_string(id) + " is not a point or a direction");
+                return Vector2d{};
+            }
+            return Vector2d{std::stod(m[1].str()), std::stod(m[2].str())};
+        };
+        std::size_t offsets = 0;
+        for (const auto& [id, text] : instances) {
+            if (!text.starts_with("EDGE_CURVE(")) {
+                continue;
+            }
+            const std::vector<std::size_t> ends = references(text);
+            const std::string& curve = instances[ends[2]];
+            std::smatch m;
+            if (!std::regex_search(curve, m, std::regex(R"(^OFFSET_CURVE_3D\('',#(\d+),([^,]+),)"))) {
+                continue;
+            }
+            ++offsets;
+            const double distance = std::stod(m[2].str());
+            const std::string& basis = instances[std::stoul(m[1].str())];
+            // The basis's point and way at its first and last parameters.
+            std::array<std::pair<Vector2d, Vector2d>, 2> at;
+            if (basis.starts_with("B_SPLINE_CURVE_WITH_KNOTS(")) {
+                const std::vector<std::size_t> points = references(basis);
+                REQUIRE(points.size() == 4);
+                const Vector2d p[] = {planar(points[0]), planar(points[1]), planar(points[2]), planar(points[3])};
+                at = {std::pair{p[0], p[1] - p[0]}, std::pair{p[3], p[3] - p[2]}};
+            } else {
+                REQUIRE(std::regex_search(basis, m, std::regex(R"(^TRIMMED_CURVE\('',#(\d+),\(PARAMETER_VALUE\(([^)]+)\)\),\(PARAMETER_VALUE\(([^)]+)\)\))")));
+                const double first = std::stod(m[2].str());
+                const double last = std::stod(m[3].str());
+                const std::string& conic = instances[std::stoul(m[1].str())];
+                double a = 0.0;
+                double b = 0.0;
+                if (std::regex_search(conic, m, std::regex(R"(^ELLIPSE\('',#\d+,([^,]+),([^)]+)\))"))) {
+                    a = std::stod(m[1].str());
+                    b = std::stod(m[2].str());
+                } else {
+                    REQUIRE(std::regex_search(conic, m, std::regex(R"(^CIRCLE\('',#\d+,([^)]+)\))")));
+                    a = b = std::stod(m[1].str());
+                }
+                const std::vector<std::size_t> placement = references(instances[references(conic)[0]]);
+                const Vector2d centre = planar(placement[0]);
+                const Vector2d x = planar(placement[2]);
+                const Vector2d y{-x.y(), x.x()};
+                const auto onConic = [&](double angle) {
+                    return std::pair{centre + x * (a * std::cos(angle)) + y * (b * std::sin(angle)), x * (-a * std::sin(angle)) + y * (b * std::cos(angle))};
+                };
+                at = {onConic(first), onConic(last)};
+            }
+            const auto offsetAt = [&](const std::pair<Vector2d, Vector2d>& place) {
+                const Vector2d way = place.second * (1.0 / place.second.magnitude());
+                return place.first + Vector2d{-way.y(), way.x()} * distance;
+            };
+            const bool forward = text.ends_with(".T.)");
+            const Vector2d start = planar(references(instances[ends[0]])[0]);
+            const Vector2d end = planar(references(instances[ends[1]])[0]);
+            CHECK((offsetAt(at[forward ? 0 : 1]) - start).magnitude() < 1e-9);
+            CHECK((offsetAt(at[forward ? 1 : 0]) - end).magnitude() < 1e-9);
+        }
+        CHECK(offsets > 0);
     }
 }
 

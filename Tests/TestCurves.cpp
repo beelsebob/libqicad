@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <limits>
 #include <numbers>
@@ -32,6 +33,7 @@ using kicad::geo::Circle2d;
 using kicad::geo::Ellipse2d;
 using kicad::geo::EllipseArc2d;
 using kicad::geo::Matrix3x3d;
+using kicad::geo::OffsetCurve2d;
 using kicad::geo::rotationMatrix;
 using kicad::geo::RoundBox2d;
 using kicad::geo::scaleMatrix;
@@ -956,7 +958,7 @@ namespace {
                     using E = std::decay_t<decltype(e)>;
                     if constexpr (std::is_same_v<E, kicad::geo::Line2d>) {
                         return e.start + (e.end - e.start) * s;
-                    } else if constexpr (std::is_same_v<E, Bezier2d>) {
+                    } else if constexpr (std::is_same_v<E, Bezier2d> || std::is_same_v<E, kicad::geo::OffsetCurve2d>) {
                         return e.pointAt(s);
                     } else {
                         return e.pointAt(e.start + e.sweep * s);
@@ -1482,25 +1484,31 @@ TEST_CASE("geometry: curves lying along each other are not cut where they run to
 
     // A Bézier stroke and a copy of it, as a pad's copper and its mask
     // opening share a boundary: combined, the outline keeps its own edges.
-    // Their polylines meet at every corner, and each was once cut there, the
-    // forty Béziers of the stroke into some sixteen hundred pieces.
-    const BRep2d stroke = BRep2d::stroke(Edge{Bezier2d{{14, 22}, {16, 24}, {17, 20}, {18, 22}}}, 0.3);
-    const BRep2d copy = stroke;
-    REQUIRE(edges(stroke) > 20);
-    for (const BRep2d& combined : {stroke.intersected(copy), stroke.united(copy)}) {
-        CHECK_EQ(edges(combined), edges(stroke));
-        CHECK(near(combined.signedArea(), stroke.signedArea()));
-        CHECK(combined.closed(1e-9));
-    }
-    CHECK(stroke.subtracted(copy).loops.empty());
-    // Taken from a larger shape, the stroke leaves a hole of its own edges,
-    // which it fills again, running the other way along them.
+    // Exact, its sides are two offsets of the curve; fitted with Béziers,
+    // some forty of them, whose polylines meet at every corner, and each was
+    // once cut there, into some sixteen hundred pieces.
+    const BRep2d exact = BRep2d::stroke(Edge{Bezier2d{{14, 22}, {16, 24}, {17, 20}, {18, 22}}}, 0.3);
+    const BRep2d fitted = exact.toBeziers();
+    REQUIRE(std::ranges::any_of(exact.loops.front().edges, [](const Edge& e) { return std::holds_alternative<OffsetCurve2d>(e); }));
+    REQUIRE(edges(fitted) > 20);
     const BRep2d square{{{{Edge{Line2d{{10, 18}, {22, 18}}}, Edge{Line2d{{22, 18}, {22, 26}}}, Edge{Line2d{{22, 26}, {10, 26}}},
                            Edge{Line2d{{10, 26}, {10, 18}}}}}}};
-    const BRep2d holed = square.subtracted(stroke);
-    CHECK_EQ(edges(holed), 4 + edges(stroke));
-    CHECK_EQ(edges(holed.united(stroke)), std::size_t{4});
-    CHECK(near(holed.united(stroke).signedArea(), square.signedArea()));
+    for (const BRep2d* shape : {&exact, &fitted}) {
+        const BRep2d& stroke = *shape;
+        const BRep2d copy = stroke;
+        for (const BRep2d& combined : {stroke.intersected(copy), stroke.united(copy)}) {
+            CHECK_EQ(edges(combined), edges(stroke));
+            CHECK(near(combined.signedArea(), stroke.signedArea()));
+            CHECK(combined.closed(1e-9));
+        }
+        CHECK(stroke.subtracted(copy).loops.empty());
+        // Taken from a larger shape, the stroke leaves a hole of its own
+        // edges, which it fills again, running the other way along them.
+        const BRep2d holed = square.subtracted(stroke);
+        CHECK_EQ(edges(holed), 4 + edges(stroke));
+        CHECK_EQ(edges(holed.united(stroke)), std::size_t{4});
+        CHECK(near(holed.united(stroke).signedArea(), square.signedArea()));
+    }
 
     // An arch, and the region between it and its chord (turning from the y
     // axis toward the x axis, which the results turn the other way).
@@ -1685,4 +1693,456 @@ TEST_CASE("geometry: combining shapes that meet at tangents, shallow crossings a
         expect(judged > 100, "only " + std::to_string(judged) + " points are clear of the edges", __LINE__);
         expect(wrong == 0, std::to_string(wrong) + " of " + std::to_string(judged) + " points are on the wrong side", __LINE__);
     }
+}
+
+TEST_CASE("geometry: offsets fitted with Béziers") {
+    const Bezier2d base{{0, 0}, {3, 4}, {7, -4}, {10, 0}};
+    const BRep2d::Edge baseEdge = base;
+    for (const double distance : {0.5, -0.5}) {
+        const OffsetCurve2d offset{base, distance, 0.0, 1.0};
+        for (const double maxError : {1e-3, 1e-6}) {
+            const auto pieces = offset.toBezier(maxError);
+            REQUIRE(!pieces.empty());
+            // End to end, from the offset's start to its end.
+            CHECK(near(pieces.front().start, offset.startPoint()));
+            CHECK(near(pieces.back().end, offset.endPoint()));
+            for (std::size_t i = 1; i < pieces.size(); ++i) {
+                CHECK(pieces[i].start == pieces[i - 1].end);
+            }
+            // Every point of every piece is the distance from the base, within the error:
+            // the base bends gently enough that its offset doesn't fold.
+            double worst = 0.0;
+            for (const auto& piece : pieces) {
+                for (int k = 0; k <= 16; ++k) {
+                    const Vector2d point = piece.pointAt(k / 16.0);
+                    const Vector2d foot = BRep2d::pointAlong(baseEdge, BRep2d::placeNearest(baseEdge, point));
+                    worst = std::max(worst, std::abs((point - foot).magnitude() - std::abs(distance)));
+                }
+            }
+            CHECK(worst <= maxError * 1.01);
+        }
+        // Finer asks for more pieces; the default, a 16384th of the distance, is finer still
+        // than a millimetre's thousandth here.
+        CHECK(offset.toBezier(1e-6).size() > offset.toBezier(1e-2).size());
+        CHECK(!offset.toBezier().empty());
+    }
+
+    // An offset by nothing of a Bézier is that Bézier, one piece.
+    const auto same = OffsetCurve2d{base, 0.0, 0.0, 1.0}.toBezier(1e-9);
+    REQUIRE(same.size() == 1);
+    CHECK(near(same.front().control1, base.control1));
+    CHECK(near(same.front().control2, base.control2));
+
+    // A stroke's offset sides become Béziers, its lines and arcs left as they are, the area
+    // much the same.
+    const BRep2d stroke = base.strokeBrep(1.0);
+    const auto count = [](const BRep2d& shape, auto kind) {
+        std::size_t out = 0;
+        for (const auto& loop : shape.loops) {
+            out += static_cast<std::size_t>(std::ranges::count_if(loop.edges, [&](const BRep2d::Edge& e) { return e.index() == kind; }));
+        }
+        return out;
+    };
+    constexpr std::size_t offsetKind = 4;
+    constexpr std::size_t arcKind = 1;
+    REQUIRE(count(stroke, offsetKind) == 2);
+    const BRep2d fitted = stroke.toBeziers(1e-6);
+    CHECK(count(fitted, offsetKind) == 0);
+    CHECK(count(fitted, arcKind) == count(stroke, arcKind));
+    CHECK(fitted.loops.size() == stroke.loops.size());
+    CHECK(fitted.closed(1e-9));
+    CHECK(std::abs(fitted.signedArea() - stroke.signedArea()) < 1e-4);
+
+    // A transform that doesn't keep shapes takes offsets to Béziers.
+    BRep2d squashed = stroke;
+    squashed.transform(scaleMatrix(Vector2d{1.0, 0.5}));
+    CHECK(count(squashed, offsetKind) == 0);
+    CHECK(std::abs(squashed.signedArea() - stroke.signedArea() / 2) < 1e-4);
+}
+
+TEST_CASE("geometry: shapes whose offset sides bulge past their ends are combined from outside them") {
+    // Strokes of two curves of a glyph, meeting end to end.  Each side of a
+    // stroke is an offset of its curve, which near the shared end runs
+    // all but upright and, a little way back, lies further left than where
+    // it ends: further than the point just left of the leftmost point, from
+    // which the booleans count how the shapes wind outside, if that is found
+    // among points sampled along the side and not where it turns.
+    const Bezier2d first{{0.30038671875, -0.31986132812500001}, {0.18038671875000001, -0.32002734375000003}, {0.100470703125, -0.38013769531250002}, {0.1006357421875, -0.50013769531249996}};
+    const Bezier2d second{{0.1006357421875, -0.50013769531249996}, {0.1007744140625, -0.60013769531250005}, {0.16085742187499999, -0.66005468749999996}, {0.28085742187500001, -0.659888671875}};
+    const BRep2d a = BRep2d::stroke(first, 0.15);
+    const BRep2d b = BRep2d::stroke(second, 0.15);
+    const double both = a.intersected(b).signedArea();
+    CHECK(both > 0.0);
+    for (const BRep2d& united : {a.united(b), b.united(a)}) {
+        CHECK_EQ(united.loops.size(), std::size_t{1});
+        CHECK(united.closed(1e-9));
+        CHECK(std::abs(united.signedArea() - (a.signedArea() + b.signedArea() - both)) < 1e-9);
+    }
+    CHECK(std::abs(a.subtracted(b).signedArea() - (a.signedArea() - both)) < 1e-9);
+}
+
+TEST_CASE("geometry: strokes of curves cover just what lies within half their width of them") {
+    // Each stroke against the region within half its width of a polyline
+    // finely through its curve, measured row by row: on each row, the
+    // stretches across the polyline's segments' swept discs, each a
+    // rectangle and a disc at each end, merged where they overlap.  So the
+    // folds trimmed from the sides of curves bending tighter than that, the
+    // sides of curves that loop round across themselves, and whole ellipses
+    // whose inner sides fold are all measured against what they should
+    // cover, as nothing in the stroke's own making is.  Rows so far apart
+    // count a little too much where the region rounds off across them, up
+    // to two ten-thousandths of a square millimetre here and less the closer
+    // they are; a fold left in or trimmed wrongly is far more.
+    using Edge = BRep2d::Edge;
+    const auto within = [](const std::vector<Vector2d>& points, double h) {
+        double low = std::numeric_limits<double>::max();
+        double high = std::numeric_limits<double>::lowest();
+        for (const Vector2d& p : points) {
+            low = std::min(low, p.y() - h);
+            high = std::max(high, p.y() + h);
+        }
+        constexpr int rows = 3000;
+        const double step = (high - low) / rows;
+        // The segments reaching each row.
+        std::vector<std::vector<std::size_t>> reaching(rows);
+        for (std::size_t i = 0; i + 1 < points.size(); ++i) {
+            const double bottom = std::min(points[i].y(), points[i + 1].y()) - h;
+            const double top = std::max(points[i].y(), points[i + 1].y()) + h;
+            const int first = std::max(0, static_cast<int>(std::floor((bottom - low) / step - 0.5)));
+            const int last = std::min(rows - 1, static_cast<int>(std::ceil((top - low) / step - 0.5)));
+            for (int row = first; row <= last; ++row) {
+                reaching[static_cast<std::size_t>(row)].push_back(i);
+            }
+        }
+        double area = 0;
+        std::vector<std::pair<double, double>> spans;
+        for (int row = 0; row < rows; ++row) {
+            const double y = low + step * (row + 0.5);
+            spans.clear();
+            for (const std::size_t i : reaching[static_cast<std::size_t>(row)]) {
+                const Vector2d a = points[i];
+                const Vector2d b = points[i + 1];
+                if (std::min(a.y(), b.y()) - h > y || std::max(a.y(), b.y()) + h < y) {
+                    continue;
+                }
+                double from = std::numeric_limits<double>::max();
+                double to = std::numeric_limits<double>::lowest();
+                for (const Vector2d& end : {a, b}) {
+                    if (const double dy = y - end.y(); std::abs(dy) <= h) {
+                        const double dx = std::sqrt(h * h - dy * dy);
+                        from = std::min(from, end.x() - dx);
+                        to = std::max(to, end.x() + dx);
+                    }
+                }
+                const Vector2d d = b - a;
+                if (const double length = d.magnitude(); length > 0) {
+                    const Vector2d across = Vector2d{-d.y(), d.x()} * (h / length);
+                    const Vector2d corners[] = {a + across, b + across, b - across, a - across};
+                    for (int k = 0; k < 4; ++k) {
+                        const Vector2d p = corners[k];
+                        const Vector2d q = corners[(k + 1) % 4];
+                        if ((p.y() - y) * (q.y() - y) <= 0 && p.y() != q.y()) {
+                            const double x = p.x() + (q.x() - p.x()) * (y - p.y()) / (q.y() - p.y());
+                            from = std::min(from, x);
+                            to = std::max(to, x);
+                        }
+                    }
+                }
+                if (to > from) {
+                    spans.emplace_back(from, to);
+                }
+            }
+            std::ranges::sort(spans);
+            double start = std::numeric_limits<double>::lowest();
+            double end = start;
+            for (const auto& [from, to] : spans) {
+                if (from > end) {
+                    area += (end - start) * step;
+                    start = from;
+                    end = to;
+                } else {
+                    end = std::max(end, to);
+                }
+            }
+            area += (end - start) * step;
+        }
+        return area;
+    };
+    const auto check = [&](const Edge& edge, double width, std::size_t loops, int line) {
+        std::vector<Vector2d> points;
+        constexpr int pieces = 2000;
+        for (int i = 0; i <= pieces; ++i) {
+            const double t = static_cast<double>(i) / pieces;
+            if (const auto* curve = std::get_if<Bezier2d>(&edge)) {
+                points.push_back(curve->pointAt(t));
+            } else {
+                const auto& arc = std::get<EllipseArc2d>(edge);
+                points.push_back(arc.pointAt(arc.start + arc.sweep * t));
+            }
+        }
+        const BRep2d stroke = BRep2d::stroke(edge, width);
+        const double expected = within(points, width / 2);
+        if (stroke.loops.size() != loops || !stroke.closed(1e-9) || !(std::abs(stroke.signedArea() - expected) < 5e-4)) {
+            test::fail(__FILE__, line,
+                       std::format("the stroke has {} loops (not {}) and an area of {:.7f}, not {:.7f}", stroke.loops.size(), loops, stroke.signedArea(), expected));
+        }
+    };
+    // Elliptical arcs round the tight ends of an ellipse, the inner side
+    // folding between them, or up to an end, or both.
+    check(Edge{EllipseArc2d{{0, 0}, {6, 1.5}, Angled::degrees(0), Angled::degrees(-60), Angled::degrees(120)}}, 1.2, 1, __LINE__);
+    check(Edge{EllipseArc2d{{0, 0}, {5, 1}, Angled::degrees(90), Angled::degrees(150), Angled::degrees(60)}}, 1.5, 1, __LINE__);
+    check(Edge{EllipseArc2d{{0, 0}, {1.5, 6}, Angled::degrees(0), Angled::degrees(60), Angled::degrees(60)}}, 1.2, 1, __LINE__);
+    // Whole ellipses, their holes the inner sides with both folds trimmed.
+    check(Edge{EllipseArc2d{{0, 0}, {6, 1.5}, Angled::degrees(15), Angled::degrees(0), Angled::degrees(360)}}, 1.0, 2, __LINE__);
+    check(Edge{EllipseArc2d{{0, 0}, {6, 1.5}, Angled::degrees(15), Angled::degrees(0), Angled::degrees(360)}}, 2.5, 2, __LINE__);
+    // Béziers folding, turning back on themselves and wiggling.
+    check(Edge{Bezier2d{{5, 30}, {15, 22}, {15, 38}, {6, 30.5}}}, 1.2, 2, __LINE__);
+    check(Edge{Bezier2d{{25, 25}, {35, 35}, {25, 35}, {35, 25}}}, 0.8, 1, __LINE__);
+    check(Edge{Bezier2d{{40, 30}, {50, 30}, {40, 30.3}, {50, 30.3}}}, 0.5, 1, __LINE__);
+    check(Edge{Bezier2d{{0, 0}, {10, 10}, {0, 10}, {10, 0}}}, 0.5, 1, __LINE__);
+    // A Bézier looping round across itself: thin, the stroke has a hole
+    // inside the loop; thicker, the loop fills in, and its inner side, all
+    // within the stroke, folds where the curve bends tightest.
+    check(Edge{Bezier2d{{5, 12}, {25, 20}, {5, 20}, {20, 12}}}, 0.3, 2, __LINE__);
+    check(Edge{Bezier2d{{5, 12}, {25, 20}, {5, 20}, {20, 12}}}, 0.6, 1, __LINE__);
+}
+
+TEST_CASE("geometry: an edge that crosses itself is split where it does") {
+    // A loop of a Bézier looping round across itself and the line back
+    // from its end: simplified, it's the region inside the loop and the
+    // region the line closes, as it is with the Bézier in pieces, each
+    // turning too little to cross itself, which cross each other there.
+    using Edge = BRep2d::Edge;
+    const Bezier2d curve{{5, 12}, {25, 20}, {5, 20}, {20, 12}};
+    const BRep2d whole{{{{Edge{curve}, Edge{kicad::geo::Line2d{curve.end, curve.start}}}}}};
+    BRep2d pieces;
+    auto& loop = pieces.loops.emplace_back();
+    for (int k = 0; k < 8; ++k) {
+        loop.edges.emplace_back(curve.piece(k / 8.0, (k + 1) / 8.0));
+    }
+    loop.edges.emplace_back(kicad::geo::Line2d{curve.end, curve.start});
+    const BRep2d simple = whole.simplified();
+    const BRep2d expected = pieces.simplified();
+    REQUIRE(expected.loops.size() == 2);
+    CHECK_EQ(simple.loops.size(), expected.loops.size());
+    CHECK(std::abs(simple.signedArea() - expected.signedArea()) < 1e-9);
+    CHECK(simple.closed(1e-9));
+    CHECK(simple.subtracted(expected).loops.empty());
+    CHECK(expected.subtracted(simple).loops.empty());
+    // Each loop ends and begins where the curve crosses itself.
+    for (const auto& part : simple.loops) {
+        CHECK(std::ranges::any_of(part.edges, [](const Edge& e) { return std::holds_alternative<Bezier2d>(e); }));
+    }
+}
+
+TEST_CASE("geometry: shapes touching tangentially where an edge ends are not cut beside it") {
+    // The strokes of the two halves of a curve, each with a round end where
+    // they meet, tangent there to the other's sides: finding where the round
+    // end and the side meet settles slowly where they touch, and stopped
+    // once a millionth of a millimetre off, cutting the side and the end
+    // there into slivers.  United, they're the stroke of the whole curve,
+    // edge for edge but for each side in two, offsets of two curves.
+    using Edge = BRep2d::Edge;
+    const auto edges = [](const BRep2d& shape) {
+        std::size_t out = 0;
+        for (const auto& loop : shape.loops) {
+            out += loop.edges.size();
+        }
+        return out;
+    };
+    const auto shortest = [](const BRep2d& shape) {
+        double out = std::numeric_limits<double>::max();
+        for (const auto& loop : shape.loops) {
+            for (const Edge& e : loop.edges) {
+                out = std::min(out, (BRep2d::endPoint(e) - BRep2d::startPoint(e)).magnitude());
+            }
+        }
+        return out;
+    };
+    for (const Bezier2d& curve : {Bezier2d{{0, 0}, {2, 2}, {3, -2}, {4, 0}}, Bezier2d{{0, 0}, {1, 3}, {3, 3}, {4, 0}}}) {
+        const double width = 0.6;
+        const BRep2d whole = BRep2d::stroke(curve, width);
+        const BRep2d halves = BRep2d::stroke(curve.piece(0, 0.5), width).united(BRep2d::stroke(curve.piece(0.5, 1), width));
+        CHECK_EQ(edges(halves), edges(whole) + 2);
+        CHECK(std::abs(halves.signedArea() - whole.signedArea()) < 1e-9);
+        CHECK(shortest(halves) > 1e-3);
+    }
+    // A curve looping round so tightly that its stroke is made so, in
+    // halves.
+    const BRep2d loop = BRep2d::stroke(Bezier2d{{5, 12}, {25, 20}, {5, 20}, {20, 12}}, 0.6);
+    CHECK(shortest(loop) > 1e-3);
+    CHECK_EQ(edges(loop), std::size_t{7});
+}
+
+TEST_CASE("geometry: an offset curve lies its distance to the left of its curve") {
+    // Each against its curve as worked out here: a Bézier's points and
+    // derivatives from its control points, an elliptical arc's from its
+    // radii and rotation.
+    using kicad::geo::transformPoint;
+    const Bezier2d bezier{{0, 0}, {2, 3}, {5, -1}, {7, 2}};
+    const EllipseArc2d arc{{1, 2}, {6, 1.5}, Angled::degrees(20), Angled::degrees(-30), Angled::degrees(300)};
+    // The curve's point and first and second derivatives at `u`.
+    struct Jet {
+        Vector2d point;
+        Vector2d first;
+        Vector2d second;
+    };
+    const auto bezierAt = [&](double u) {
+        const double v = 1 - u;
+        const Vector2d d1 = (bezier.control1 - bezier.start) * (3 * v * v) + (bezier.control2 - bezier.control1) * (6 * v * u) + (bezier.end - bezier.control2) * (3 * u * u);
+        const Vector2d d2 = (bezier.control2 - bezier.control1 * 2.0 + bezier.start) * (6 * v) + (bezier.end - bezier.control2 * 2.0 + bezier.control1) * (6 * u);
+        return Jet{bezier.pointAt(u), d1, d2};
+    };
+    const auto arcAt = [&](double u) {
+        const double angle = arc.start.radians() + arc.sweep.radians() * u;
+        const double w = arc.sweep.radians();
+        const auto turned = [&](const Vector2d& v) {
+            return Vector2d{v.x() * arc.rotation.cos() - v.y() * arc.rotation.sin(), v.x() * arc.rotation.sin() + v.y() * arc.rotation.cos()};
+        };
+        const Vector2d d1 = turned({-arc.radii.x() * std::sin(angle), arc.radii.y() * std::cos(angle)}) * w;
+        const Vector2d d2 = turned({-arc.radii.x() * std::cos(angle), -arc.radii.y() * std::sin(angle)}) * (w * w);
+        return Jet{arc.pointAt(Angled::radians(angle)), d1, d2};
+    };
+    for (const double distance : {0.4, -0.4, 1.0}) {
+        for (const bool ellipse : {false, true}) {
+            const OffsetCurve2d offset{ellipse ? OffsetCurve2d::Base{arc} : OffsetCurve2d::Base{bezier}, distance, 0.1, 0.9};
+            const auto curveAt = [&](double s) { return ellipse ? arcAt(0.1 + 0.8 * s) : bezierAt(0.1 + 0.8 * s); };
+            // Where it folds: where the distance passes the curve's radius on its inside.
+            const auto fold = [&](double s) {
+                const Jet jet = curveAt(s);
+                const double speed = jet.first.magnitude();
+                return 1 - distance * (jet.first.x() * jet.second.y() - jet.first.y() * jet.second.x()) / (speed * speed * speed);
+            };
+            const std::vector<double> cusps = offset.cusps();
+            std::vector<Vector2d> samples;
+            for (int k = 0; k <= 64; ++k) {
+                const double s = k / 64.0;
+                const Jet jet = curveAt(s);
+                const Vector2d left = Vector2d{-jet.first.y(), jet.first.x()} * (1.0 / jet.first.magnitude());
+                CHECK(near(offset.pointAt(s), jet.point + left * distance));
+                samples.push_back(offset.pointAt(s));
+                // The derivatives as the points and the first derivative change, away from cusps.
+                const double h = 1e-5;
+                if (s > h && s < 1 - h && std::ranges::none_of(cusps, [&](double c) { return std::abs(c - s) < 0.02; })) {
+                    const Vector2d first = (offset.pointAt(s + h) - offset.pointAt(s - h)) * (1 / (2 * h));
+                    const Vector2d second = (offset.derivativeAt(s + h) - offset.derivativeAt(s - h)) * (1 / (2 * h));
+                    CHECK((first - offset.derivativeAt(s)).magnitude() < 1e-6 * std::max(1.0, first.magnitude()));
+                    CHECK((second - offset.secondAt(s)).magnitude() < 1e-4 * std::max(1.0, second.magnitude()));
+                }
+            }
+            // Where it stops and turns back, as where it folds: its way flips
+            // at each cusp, one wherever the fold measure changes sign.
+            std::size_t folds = 0;
+            for (int k = 0; k < 4096; ++k) {
+                folds += (fold(k / 4096.0) > 0) != (fold((k + 1) / 4096.0) > 0) ? 1 : 0;
+            }
+            CHECK_EQ(cusps.size(), folds);
+            CHECK((ellipse && distance > 0) == (folds > 0));
+            for (std::size_t i = 0; i < cusps.size(); ++i) {
+                CHECK(std::abs(fold(cusps[i])) < 1e-9);
+                CHECK(offset.derivativeAt(cusps[i]).magnitude() < 1e-6 * curveAt(cusps[i]).first.magnitude());
+                const double before = i == 0 ? cusps[i] / 2 : (cusps[i - 1] + cusps[i]) / 2;
+                const double after = i + 1 == cusps.size() ? (cusps[i] + 1) / 2 : (cusps[i] + cusps[i + 1]) / 2;
+                CHECK(offset.derivativeAt(before).dot(curveAt(before).first) * offset.derivativeAt(after).dot(curveAt(after).first) < 0);
+            }
+            // It turns in each axis only where it runs across it, or stops.
+            for (std::size_t axis = 0; axis < 2; ++axis) {
+                for (const double s : offset.turns(axis)) {
+                    CHECK(std::abs(offset.derivativeAt(s)[axis]) < 1e-9 * offset.derivativeAt(0.5).magnitude() ||
+                          std::ranges::any_of(cusps, [&](double c) { return std::abs(c - s) < 1e-9; }));
+                }
+            }
+            // The box holds it all, its sides reached.
+            const Box2d box = offset.boundingBox();
+            for (int k = 0; k <= 4096; ++k) {
+                const Vector2d p = offset.pointAt(k / 4096.0);
+                CHECK((p.x() >= box.start.x() - 1e-12 && p.x() <= box.end.x() + 1e-12 && p.y() >= box.start.y() - 1e-12 && p.y() <= box.end.y() + 1e-12));
+            }
+            Box2d sampled{samples.front(), samples.front()};
+            for (int k = 0; k <= 65536; ++k) {
+                const Vector2d p = offset.pointAt(k / 65536.0);
+                sampled = {Vector2d{std::min(sampled.start.x(), p.x()), std::min(sampled.start.y(), p.y())},
+                           Vector2d{std::max(sampled.end.x(), p.x()), std::max(sampled.end.y(), p.y())}};
+            }
+            CHECK((sampled.start - box.start).magnitude() < 1e-6);
+            CHECK((sampled.end - box.end).magnitude() < 1e-6);
+            // Reversed and in pieces, the same curve.
+            CHECK(near(offset.reversed().pointAt(0.3), offset.pointAt(0.7)));
+            CHECK(near(offset.piece(0.2, 0.7).pointAt(0.4), offset.pointAt(0.4)));
+            // Moved, turned and scaled, or mirrored, still the offset of its
+            // curve, the distance scaled with it and, mirrored, turned to the
+            // other side.
+            for (const Matrix3x3d& matrix : {translationMatrix(Vector2d{3, -1}) * rotationMatrix(Angled::degrees(35)) * scaleMatrix(Vector2d{2, 2}),
+                                             scaleMatrix(Vector2d{1, -1}) * rotationMatrix(Angled::degrees(10))}) {
+                REQUIRE(OffsetCurve2d::similarity(matrix));
+                const OffsetCurve2d moved = offset.transformed(matrix);
+                for (const double s : {0.0, 0.35, 1.0}) {
+                    CHECK(near(moved.pointAt(s), transformPoint(matrix, offset.pointAt(s))));
+                }
+            }
+        }
+    }
+    // A whole ellipse's offset inside it, short of folding, encloses what
+    // the ellipse does, less its perimeter times the distance, and a circle
+    // of that radius more.
+    const EllipseArc2d whole{{1, 2}, {6, 1.5}, Angled::degrees(20), Angled::degrees(0), Angled::degrees(360)};
+    double perimeter = 0;
+    for (int k = 0; k < 100000; ++k) {
+        perimeter += (whole.pointAt(Angled::degrees((k + 1) * 360.0 / 100000)) - whole.pointAt(Angled::degrees(k * 360.0 / 100000))).magnitude();
+    }
+    const double d = 0.3;
+    const BRep2d inside{{{{BRep2d::Edge{OffsetCurve2d{whole, d, 0.0, 1.0}}}}}};
+    CHECK(std::abs(inside.signedArea() - (std::numbers::pi * 6 * 1.5 - perimeter * d + std::numbers::pi * d * d)) < 1e-6);
+}
+
+TEST_CASE("geometry: combining shapes with exact offsets and their cusps") {
+    // Strokes of elliptical arcs round tight ends, their inner sides folded
+    // and trimmed, crossing each other: their union, intersection and
+    // difference agree with each other, and with those of the same strokes
+    // with Béziers fitted to their sides.
+    using Edge = BRep2d::Edge;
+    const BRep2d a = BRep2d::stroke(Edge{EllipseArc2d{{0, 0}, {6, 1.5}, Angled::degrees(0), Angled::degrees(-60), Angled::degrees(120)}}, 1.2);
+    const BRep2d b = BRep2d::stroke(Edge{EllipseArc2d{{4, 1}, {5, 1}, Angled::degrees(70), Angled::degrees(150), Angled::degrees(80)}}, 1.5);
+    const BRep2d fa = a.toBeziers(1e-9);
+    const BRep2d fb = b.toBeziers(1e-9);
+    const BRep2d both = a.intersected(b);
+    REQUIRE(both.signedArea() > 0.1);
+    const BRep2d either = a.united(b);
+    const BRep2d less = a.subtracted(b);
+    for (const BRep2d* shape : {&both, &either, &less}) {
+        CHECK(shape->closed(1e-9));
+    }
+    CHECK(std::abs(either.signedArea() - (a.signedArea() + b.signedArea() - both.signedArea())) < 1e-9);
+    CHECK(std::abs(less.signedArea() - (a.signedArea() - both.signedArea())) < 1e-9);
+    CHECK(std::abs(both.signedArea() - fa.intersected(fb).signedArea()) < 1e-7);
+    CHECK(std::abs(either.signedArea() - fa.united(fb).signedArea()) < 1e-7);
+    CHECK(std::abs(less.signedArea() - fa.subtracted(fb).signedArea()) < 1e-7);
+    CHECK_EQ(either.loops.size(), fa.united(fb).loops.size());
+
+    // The region between an arch and its offset inside it, further than
+    // the arch's tightest bend: the offset left whole, folds and all, so
+    // that it crosses itself below the fold, which is trimmed off at the
+    // crossing, as with Béziers fitted to the offset between its cusps.
+    const Bezier2d curve{{0, 0}, {6, 10}, {4, 10}, {10, 0}};
+    const OffsetCurve2d side{curve, -1.0, 0.0, 1.0};
+    REQUIRE(side.cusps().size() == 2);
+    BRep2d whole;
+    {
+        auto& loop = whole.loops.emplace_back();
+        loop.edges.emplace_back(curve);
+        loop.edges.emplace_back(kicad::geo::Line2d{curve.end, side.endPoint()});
+        loop.edges.emplace_back(side.reversed());
+        loop.edges.emplace_back(kicad::geo::Line2d{side.startPoint(), curve.start});
+    }
+    const BRep2d fitted = whole.toBeziers(1e-9);
+    const BRep2d simple = whole.simplified();
+    const BRep2d expected = fitted.simplified();
+    REQUIRE(simple.loops.size() == 1);
+    CHECK_EQ(simple.loops.size(), expected.loops.size());
+    CHECK(std::abs(simple.signedArea() - expected.signedArea()) < 1e-7);
+    CHECK(std::abs(simple.signedArea()) < std::abs(whole.signedArea()) - 1e-3);
+    CHECK(simple.closed(1e-9));
+    // Its outline: the arch, the two lines and the offset in two pieces,
+    // from each end to where it crosses itself.
+    CHECK_EQ(simple.loops[0].edges.size(), 5u);
 }

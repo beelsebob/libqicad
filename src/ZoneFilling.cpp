@@ -220,50 +220,11 @@ namespace kicad {
 
         /// The point at `s`, from 0 at its start to 1 at its end, along a
         /// curved edge.
-        Point2d pointAlong(const BRep2d::Edge& edge, double s) {
-            return std::visit(
-                [&](const auto& e) -> Point2d {
-                    using E = std::decay_t<decltype(e)>;
-                    if constexpr (std::is_same_v<E, geo::Line2d>) {
-                        return e.start + (e.end - e.start) * s;
-                    } else if constexpr (std::is_same_v<E, geo::Bezier2d>) {
-                        return e.pointAt(s);
-                    } else {
-                        return e.pointAt(e.start + e.sweep * s);
-                    }
-                },
-                edge);
-        }
+        Point2d pointAlong(const BRep2d::Edge& edge, double s) { return BRep2d::pointAlong(edge, s); }
 
         /// The part of a curved edge from `s0` to `s1` along it, as the same
         /// kind of edge.
-        BRep2d::Edge pieceOf(const BRep2d::Edge& edge, double s0, double s1) {
-            return std::visit(
-                [&](const auto& e) -> BRep2d::Edge {
-                    using E = std::decay_t<decltype(e)>;
-                    if constexpr (std::is_same_v<E, geo::Line2d>) {
-                        return geo::Line2d{pointAlong(edge, s0), pointAlong(edge, s1)};
-                    } else if constexpr (std::is_same_v<E, geo::Bezier2d>) {
-                        // De Casteljau: the curve after s0, then the part of
-                        // that before s1.
-                        const auto split = [](const geo::Bezier2d& c, double t, bool after) {
-                            const auto lerp = [&](const Point2d& a, const Point2d& b) { return a + (b - a) * t; };
-                            const Point2d a = lerp(c.start, c.control1), b = lerp(c.control1, c.control2), d = lerp(c.control2, c.end);
-                            const Point2d ab = lerp(a, b), bd = lerp(b, d);
-                            const Point2d at = lerp(ab, bd);
-                            return after ? geo::Bezier2d{at, bd, d, c.end} : geo::Bezier2d{c.start, a, ab, at};
-                        };
-                        const geo::Bezier2d tail = s0 > 0.0 ? split(e, s0, true) : e;
-                        return s1 < 1.0 ? split(tail, (s1 - s0) / (1.0 - s0), false) : tail;
-                    } else {
-                        E out = e;
-                        out.start = e.start + e.sweep * s0;
-                        out.sweep = e.sweep * (s1 - s0);
-                        return out;
-                    }
-                },
-                edge);
-        }
+        BRep2d::Edge pieceOf(const BRep2d::Edge& edge, double s0, double s1) { return BRep2d::part(edge, s0, s1); }
 
         /// The pieces a curved edge is flattened into within `maxError`, as
         /// geo::BRep::flattened() divides it; 0 for a line.
@@ -277,6 +238,8 @@ namespace kicad {
                         return arcPieces(e.radius, e.sweep.radians(), maxError);
                     } else if constexpr (std::is_same_v<E, geo::EllipseArc2d>) {
                         return arcPieces(std::max(std::abs(e.radii.x()), std::abs(e.radii.y())), e.sweep.radians(), maxError);
+                    } else if constexpr (std::is_same_v<E, geo::OffsetCurve2d>) {
+                        return BRep2d::flatteningSteps(e, maxError);
                     } else {
                         const double bend =
                             std::max((e.start - e.control1 * 2.0 + e.control2).magnitude(), (e.control1 - e.control2 * 2.0 + e.end).magnitude());

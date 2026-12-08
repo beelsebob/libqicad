@@ -127,7 +127,8 @@ namespace kicad::geo {
         }
 
         /// The region within `thickness / 2` of the arc, its ends rounded and
-        /// its sides Béziers close to the true offsets (see BRep::stroke()).
+        /// its sides its exact offsets (see BRep::stroke()); toBeziers() on
+        /// the result fits Béziers to those.
         ///
         /// BRep includes this header, so include KiCad/Geometry/BRep.hpp to
         /// call this.

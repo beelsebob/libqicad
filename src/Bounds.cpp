@@ -569,6 +569,8 @@ namespace kicad {
                                 return nearCircularArc(point, e, reach);
                             } else if constexpr (std::is_same_v<T, geo::EllipseArc2d>) {
                                 return nearEllipseArc(point, e, reach);
+                            } else if constexpr (std::is_same_v<T, geo::OffsetCurve2d>) {
+                                return (geo::BRep2d::pointAlong(edge, geo::BRep2d::placeNearest(edge, point)) - point).magnitude() <= reach;
                             } else {
                                 return nearBezier(point, e, reach);
                             }
@@ -600,7 +602,7 @@ namespace kicad {
                             using T = std::decay_t<decltype(e)>;
                             if constexpr (std::is_same_v<T, geo::Line2d>) {
                                 corners.push_back(e.start);
-                            } else if constexpr (std::is_same_v<T, geo::Bezier2d>) {
+                            } else if constexpr (std::is_same_v<T, geo::Bezier2d> || std::is_same_v<T, geo::OffsetCurve2d>) {
                                 for (int i = 0; i < samples; ++i) {
                                     corners.push_back(e.pointAt(static_cast<double>(i) / samples));
                                 }

@@ -19,6 +19,9 @@ namespace kicad::geo {
     struct EllipseArc;
 
     template <std::floating_point T>
+    struct OffsetCurve;
+
+    template <std::floating_point T>
     struct BRep;
 
     template <std::size_t N, std::floating_point T>

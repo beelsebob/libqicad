@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <format>
 #include <map>
+#include <numbers>
 #include <set>
 #include <string>
 #include <string_view>
@@ -244,11 +245,39 @@ namespace kicad::detail::step {
                         } else if constexpr (std::is_same_v<E, geo::Arc2d>) {
                             return {circle(e.center, e.radius, z), e.sweep.radians() > 0.0};
                         } else if constexpr (std::is_same_v<E, geo::EllipseArc2d>) {
-                            if (round(e)) {
-                                return {circle(e.center, e.radii.x(), z, e.rotation.cos(), e.rotation.sin()), e.sweep.radians() > 0.0};
+                            return {conic(e, z).first, e.sweep.radians() > 0.0};
+                        } else if constexpr (std::is_same_v<E, geo::OffsetCurve2d>) {
+                            // The offset of the stretch of the base the edge
+                            // runs along, so that nothing reading the file,
+                            // finding an end's place on the curve, finds it
+                            // where the whole offset passes again: where a
+                            // stroke's side crosses itself, as it does where
+                            // its curve loops round or where a fold of it is
+                            // trimmed.  A Bézier is cut there exactly; an
+                            // ellipse is trimmed there by its parameter.  An
+                            // ellipse runs one way in the file, so a base
+                            // turning the other way is offset to the file's
+                            // ellipse's other side.
+                            const double low = std::min(e.from, e.to);
+                            const double high = std::max(e.from, e.to);
+                            Id written{};
+                            bool along = true;
+                            if (const auto* bezier = std::get_if<geo::Bezier2d>(&e.base)) {
+                                written = curve(Edge{bezier->piece(low, high)}, z).first;
+                            } else {
+                                const auto& arc = std::get<geo::EllipseArc2d>(e.base);
+                                const auto [whole, shift] = conic(arc, z);
+                                const double start = arc.start.radians() + shift;
+                                const double sweep = arc.sweep.radians();
+                                along = sweep > 0.0;
+                                const double first = start + sweep * (along ? low : high);
+                                const double last = start + sweep * (along ? high : low);
+                                written = add(std::format("TRIMMED_CURVE('',{},(PARAMETER_VALUE({})),(PARAMETER_VALUE({})),.T.,.PARAMETER.)", ref(whole), real(first),
+                                                          real(last)));
                             }
-                            const Id axes = placement(e.center, z, up(), direction(e.rotation.cos(), e.rotation.sin(), 0.0));
-                            return {add(std::format("ELLIPSE('',{},{},{})", ref(axes), real(e.radii.x()), real(e.radii.y()))), e.sweep.radians() > 0.0};
+                            const bool forward = (e.to >= e.from) == along;
+                            const double distance = along ? e.distance : -e.distance;
+                            return {add(std::format("OFFSET_CURVE_3D('',{},{},.F.,{})", ref(written), real(distance), ref(up()))), forward};
                         } else {
                             const Id points[] = {point(e.start, z), point(e.control1, z), point(e.control2, z), point(e.end, z)};
                             return {add(std::format("B_SPLINE_CURVE_WITH_KNOTS('',3,{},.UNSPECIFIED.,.F.,.F.,(4,4),(0.,1.),.UNSPECIFIED.)",
@@ -280,6 +309,11 @@ namespace kicad::detail::step {
                                 return {cylinder(e.center, e.radii.x(), z), e.sweep.radians() > 0.0};
                             }
                             return {extrusion(bottom, height), e.sweep.radians() > 0.0};
+                        } else if constexpr (std::is_same_v<E, geo::OffsetCurve2d>) {
+                            // As curve() takes its sense: the base's way, against
+                            // it when it runs backward.
+                            const auto* arc = std::get_if<geo::EllipseArc2d>(&e.base);
+                            return {extrusion(bottom, height), (e.to >= e.from) == (arc == nullptr || arc->sweep.radians() > 0.0)};
                         } else {
                             return {extrusion(bottom, height), true};
                         }
@@ -396,7 +430,7 @@ namespace kicad::detail::step {
                     }
                     if (face.side) {
                         // The curve along the bottom, which only an extrusion needs.
-                        const bool swept = std::holds_alternative<geo::Bezier2d>(*face.side) ||
+                        const bool swept = std::holds_alternative<geo::Bezier2d>(*face.side) || std::holds_alternative<geo::OffsetCurve2d>(*face.side) ||
                                            (std::holds_alternative<geo::EllipseArc2d>(*face.side) && !round(std::get<geo::EllipseArc2d>(*face.side)));
                         const Id bottom = swept ? curve(*face.side, face.bottom).first : 0;
                         const auto [surface, sense] = side(*face.side, face.bottom, face.top - face.bottom, bottom);
@@ -412,6 +446,27 @@ namespace kicad::detail::step {
 
         private:
             std::string oriented(Id edge, bool forward) { return ref(add(std::format("ORIENTED_EDGE('',*,*,{},{})", ref(edge), boolean(forward)))); }
+
+            /// The whole circle or ellipse `arc` is part of, at height `z`,
+            /// running the way its parameter grows, and what to add to the
+            /// arc's parameter for the file's.  An ellipse's first semi-axis
+            /// is its longer, as readers may take it to be, so one longer
+            /// across than along has its axes turned a quarter turn, and its
+            /// parameter with them.
+            std::pair<Id, double> conic(const geo::EllipseArc2d& arc, double z) {
+                const double c = arc.rotation.cos();
+                const double s = arc.rotation.sin();
+                if (round(arc)) {
+                    return {circle(arc.center, arc.radii.x(), z, c, s), 0.0};
+                }
+                if (arc.radii.x() >= arc.radii.y()) {
+                    const Id axes = placement(arc.center, z, up(), direction(c, s, 0.0));
+                    return {add(std::format("ELLIPSE('',{},{},{})", ref(axes), real(arc.radii.x()), real(arc.radii.y()))), 0.0};
+                }
+                // Along the arc's second axis, the point at θ is the file's at θ - π/2.
+                const Id axes = placement(arc.center, z, up(), direction(-s, c, 0.0));
+                return {add(std::format("ELLIPSE('',{},{},{})", ref(axes), real(arc.radii.y()), real(arc.radii.x()))), -std::numbers::pi / 2};
+            }
 
             Id circle(const Point2d& centre, double radius, double z, double cosine = 1.0, double sine = 0.0) {
                 const Id axes = placement(centre, z, up(), direction(cosine, sine, 0.0));

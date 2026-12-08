@@ -19,6 +19,10 @@ namespace kicad {
 
     namespace {
 
+        /// How near Béziers standing in for an offset edge, which the format
+        /// can't hold, keep to it: 10 nm, in millimetres.
+        constexpr double offsetError = 1e-5;
+
         using detail::DrawnPage;
         using detail::StrokeStyle;
         using detail::PageMapping;
@@ -100,6 +104,14 @@ namespace kicad {
                                 arc(e.center, e.radius, e.start.radians(), e.sweep.radians());
                             } else if constexpr (std::is_same_v<E, geo::EllipseArc<double>>) {
                                 ellipse(e.center, e.radii, e.rotation.radians(), e.start.radians(), e.sweep.radians());
+                            } else if constexpr (std::is_same_v<E, geo::OffsetCurve<double>>) {
+                                // No offsets here: Béziers within 10 nm of it.
+                                for (const auto& piece : e.toBezier(offsetError)) {
+                                    point(piece.control1);
+                                    point(piece.control2);
+                                    point(piece.end);
+                                    out += "curveto\n";
+                                }
                             } else if constexpr (requires { e.control1; }) {
                                 point(e.control1);
                                 point(e.control2);

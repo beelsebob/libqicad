@@ -845,12 +845,12 @@ namespace kicad {
         // solder.  Each part is a set of manifold solids, each an exact
         // boundary representation of regions of the plane extruded between
         // heights: their outlines and holes as they are in memory (lines,
-        // circular and elliptical arcs and Béziers, as LINE, CIRCLE, ELLIPSE
-        // and cubic B_SPLINE_CURVE_WITH_KNOTS), their sides PLANE,
-        // CYLINDRICAL_SURFACE and SURFACE_OF_LINEAR_EXTRUSION faces.  Nothing
-        // is made polygons that is not so already (zone fills as the file
-        // stores them; offsets of elliptical arcs and Béziers, which only
-        // Béziers close to them can follow).
+        // circular and elliptical arcs, Béziers and offsets of the last two,
+        // as LINE, CIRCLE, ELLIPSE, cubic B_SPLINE_CURVE_WITH_KNOTS and
+        // OFFSET_CURVE_3D over the stretch of its curve each runs along),
+        // their sides PLANE, CYLINDRICAL_SURFACE and
+        // SURFACE_OF_LINEAR_EXTRUSION faces.  Nothing is made polygons that
+        // is not so already (zone fills as the file stores them).
         //
         // With `fuseShapes`, as by default, each connected piece of a part is
         // one solid: its bodies are united where they share area one above

@@ -36,6 +36,22 @@ namespace kicad::geo {
             return start * (u * u * u) + control1 * (3 * u * u * t) + control2 * (3 * u * t * t) + end * (t * t * t);
         }
 
+        /// The stretch of the curve from `t0` to `t1` along it, as a curve of
+        /// its own, exactly: its points the curve's blossoms there, so that it
+        /// runs from the point at `t0` to the point at `t1`, backward if `t1`
+        /// is less, and its own parameter is the curve's mapped from 0 to 1.
+        [[nodiscard]] constexpr Bezier piece(T t0, T t1) const noexcept {
+            // The blossom of the curve at (a, b, c).
+            const auto blossom = [&](T a, T b, T c) {
+                const auto lerp = [](const Vector<N, T>& p, const Vector<N, T>& q, T t) { return p + (q - p) * t; };
+                const Vector<N, T> p01 = lerp(start, control1, a);
+                const Vector<N, T> p12 = lerp(control1, control2, a);
+                const Vector<N, T> p23 = lerp(control2, end, a);
+                return lerp(lerp(p01, p12, b), lerp(p12, p23, b), c);
+            };
+            return Bezier{blossom(t0, t0, t0), blossom(t0, t0, t1), blossom(t0, t1, t1), blossom(t1, t1, t1)};
+        }
+
         /// The smallest box containing the curve, with start the smaller
         /// corner and end the larger.  This is usually smaller than the box
         /// around the four points, which the curve need not reach.
@@ -99,8 +115,8 @@ namespace kicad::geo {
         }
 
         /// The region within `thickness / 2` of the curve, its ends rounded
-        /// and its sides Béziers close to the true offsets (see
-        /// BRep::stroke()).
+        /// and its sides its exact offsets (see BRep::stroke()); toBeziers()
+        /// on the result fits Béziers to those.
         ///
         /// BRep includes this header, so include KiCad/Geometry/BRep.hpp to
         /// call this.

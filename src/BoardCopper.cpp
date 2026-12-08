@@ -436,7 +436,7 @@ namespace kicad {
         class MeasuredEdge {
         public:
             explicit MeasuredEdge(const BRep2d::Edge& edge) : _edge(edge) {
-                if (kicad::holdsAlternative<geo::Bezier2d>(edge) || kicad::holdsAlternative<geo::EllipseArc2d>(edge)) {
+                if (kicad::holdsAlternative<geo::Bezier2d>(edge) || kicad::holdsAlternative<geo::EllipseArc2d>(edge) || kicad::holdsAlternative<geo::OffsetCurve2d>(edge)) {
                     constexpr std::size_t stretches = 16;
                     _parameters.push_back(0.0);
                     _lengths.push_back(0.0);
@@ -467,6 +467,8 @@ namespace kicad {
                             return geo::Line2d{e.start + e.direction() * s0, e.start + e.direction() * s1};
                         } else if constexpr (std::is_same_v<E, geo::Bezier2d>) {
                             return bezierPiece(e, s0, s1);
+                        } else if constexpr (std::is_same_v<E, geo::OffsetCurve2d>) {
+                            return e.piece(s0, s1);
                         } else {
                             E piece = e;
                             piece.start = e.start + e.sweep * s0;
@@ -604,7 +606,7 @@ namespace kicad {
                         if ((from <= 0.0 && to > 0.0) || (from >= 0.0 && to < 0.0)) {
                             add(e.start + e.direction() * (from / (from - to)), to - from);
                         }
-                    } else if constexpr (std::is_same_v<E, geo::Bezier2d>) {
+                    } else if constexpr (std::is_same_v<E, geo::Bezier2d> || std::is_same_v<E, geo::OffsetCurve2d>) {
                         // Sign changes over even steps, each narrowed by halving.
                         constexpr int steps = 64;
                         const auto f = [&](double t) { return dot(e.pointAt(t), normal) - value; };
@@ -749,6 +751,14 @@ namespace kicad {
                             }
                         }
                         return {};
+                    } else if constexpr (std::is_same_v<E, geo::OffsetCurve2d>) {
+                        // Its tangent there, or where it stops, its chord to
+                        // just beside.
+                        const Vector2d d = e.derivativeAt(atEnd ? 1.0 : 0.0);
+                        if (d.magnitude() > 0.0) {
+                            return unit(d);
+                        }
+                        return atEnd ? unit(e.endPoint() - e.pointAt(1.0 - 1e-6)) : unit(e.pointAt(1e-6) - e.startPoint());
                     } else {
                         const geo::EllipseArc2d arc = [&] {
                             if constexpr (std::is_same_v<E, geo::Arc2d>) {
