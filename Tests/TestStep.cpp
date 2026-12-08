@@ -84,6 +84,48 @@ namespace {
 
     bool near(double a, double b) { return std::abs(a - b) < 1e-9; }
 
+    /// A CIRCLE of the file: its centre and radius.
+    struct CircleAt {
+        std::array<double, 3> centre{};
+        double radius = 0.0;
+    };
+
+    std::vector<CircleAt> circlesOf(const std::string& file) {
+        static const std::regex point(R"(#(\d+)=CARTESIAN_POINT\('',\(([^,]+),([^,]+),([^)]+)\)\))");
+        static const std::regex axes(R"(#(\d+)=AXIS2_PLACEMENT_3D\('',#(\d+),)");
+        static const std::regex circle(R"(=CIRCLE\('',#(\d+),([^)]+)\))");
+        std::map<std::string, std::array<double, 3>> points;
+        for (auto it = std::sregex_iterator(file.begin(), file.end(), point); it != std::sregex_iterator(); ++it) {
+            points[(*it)[1].str()] = {std::stod((*it)[2].str()), std::stod((*it)[3].str()), std::stod((*it)[4].str())};
+        }
+        std::map<std::string, std::string> placements;
+        for (auto it = std::sregex_iterator(file.begin(), file.end(), axes); it != std::sregex_iterator(); ++it) {
+            placements[(*it)[1].str()] = (*it)[2].str();
+        }
+        std::vector<CircleAt> out;
+        for (auto it = std::sregex_iterator(file.begin(), file.end(), circle); it != std::sregex_iterator(); ++it) {
+            out.push_back({points[placements[(*it)[1].str()]], std::stod((*it)[2].str())});
+        }
+        return out;
+    }
+
+    /// The heights, in order, of the circles of `radius` on the axis through (`x`, `y`).
+    std::vector<double> levelsOf(const std::vector<CircleAt>& circles, double x, double y, double radius) {
+        std::vector<double> out;
+        for (const CircleAt& c : circles) {
+            if (near(c.centre[0], x) && near(c.centre[1], y) && near(c.radius, radius)) {
+                out.push_back(c.centre[2]);
+            }
+        }
+        std::ranges::sort(out);
+        out.erase(std::unique(out.begin(), out.end(), near), out.end());
+        return out;
+    }
+
+    bool levelsAre(const std::vector<double>& levels, const std::vector<double>& expected) {
+        return levels.size() == expected.size() && std::ranges::equal(levels, expected, near);
+    }
+
     /// A two-layer board 40 × 20 mm, 1.5 mm of core between 0.05 mm foils, a
     /// red front mask: a track, a via, and a footprint with an SMD pad and a
     /// plated through-hole pad.
@@ -319,6 +361,186 @@ TEST_CASE("board step: the stylesheet sets the mask's thickness") {
     CHECK(closedShells(text(*data)));
     environment.stylesheet.materials.maskFront.thickness = 0.0;
     CHECK(board.stepData(environment, options).error().code == kicad::ErrorCode::InvalidArgument);
+}
+
+namespace {
+
+    /// A four-layer board 30 × 20 mm: B.Cu from -0.035 to 0, prepreg to 0.2
+    /// with In2.Cu sunk into its top (0.165 to 0.2), core to 1.2, prepreg to
+    /// 1.4 with In1.Cu sunk into its bottom (1.2 to 1.235), F.Cu to 1.435.
+    /// `via` at (10, 10), by default a filled, tented through via backdrilled
+    /// 0.5 mm from F.Cu to In2.Cu; a plated pad at (20, 10), drill 0.8,
+    /// backdrilled 1 mm from B.Cu to In1.Cu with a 1.2 mm tertiary drill of
+    /// F.Cu alone; and `extra`.
+    kicad::Board backdrilledBoard(const std::string& via = "(via (at 10 10) (size 0.6) (drill 0.3) (backdrill (size 0.5) (layers \"F.Cu\" \"In2.Cu\")) "
+                                                           "(layers \"F.Cu\" \"B.Cu\") (tenting (front yes) (back yes)) (filling yes) (net \"GND\"))",
+                                  const std::string& extra = "") {
+        auto parsed = kicad::Board::parse(
+            "(kicad_pcb (version 20260206)\n"
+            "  (layers (0 \"F.Cu\" signal) (4 \"In1.Cu\" signal) (6 \"In2.Cu\" signal) (2 \"B.Cu\" signal) (1 \"F.Mask\" user) (3 \"B.Mask\" user)\n"
+            "    (25 \"Edge.Cuts\" user))\n"
+            "  (setup (stackup (layer \"F.Cu\" (type \"copper\") (thickness 0.035))\n"
+            "      (layer \"dielectric 1\" (type \"prepreg\") (thickness 0.2))\n"
+            "      (layer \"In1.Cu\" (type \"copper\") (thickness 0.035))\n"
+            "      (layer \"dielectric 2\" (type \"core\") (thickness 1))\n"
+            "      (layer \"In2.Cu\" (type \"copper\") (thickness 0.035))\n"
+            "      (layer \"dielectric 3\" (type \"prepreg\") (thickness 0.2))\n"
+            "      (layer \"B.Cu\" (type \"copper\") (thickness 0.035))))\n"
+            "  (net 0 \"\") (net 1 \"GND\")\n"
+            "  (gr_rect (start 0 0) (end 30 20) (stroke (width 0.05) (type solid)) (fill no) (layer \"Edge.Cuts\"))\n  " +
+            via +
+            "\n"
+            "  (footprint \"L:J\" (layer \"F.Cu\") (at 20 10)\n"
+            "    (pad \"1\" thru_hole circle (at 0 0) (size 1.6 1.6) (drill 0.8) (backdrill (size 1) (layers \"B.Cu\" \"In1.Cu\"))\n"
+            "      (tertiary_drill (size 1.2) (layers \"F.Cu\" \"F.Cu\")) (layers \"*.Cu\" \"*.Mask\") (net \"GND\")))\n  " +
+            extra + ")\n");
+        if (!parsed) {
+            test::fail(__FILE__, __LINE__, "the board does not parse: " + parsed.error().message);
+            return kicad::Board{};
+        }
+        return std::move(*parsed);
+    }
+
+    bool includes(const std::vector<double>& levels, std::initializer_list<double> wanted) {
+        return std::ranges::all_of(wanted, [&](double level) { return std::ranges::any_of(levels, [&](double z) { return near(z, level); }); });
+    }
+
+}  // namespace
+
+TEST_CASE("board step: backdrills cut the body through their named foils") {
+    const kicad::Board board = backdrilledBoard();
+    kicad::Environment environment;
+    auto options = stepOptions();
+    options.cutViasInBody = true;
+    auto data = board.stepData(environment, options);
+    REQUIRE_OK(data);
+    std::string file = text(*data);
+    CHECK(closedShells(file));
+    std::vector<CircleAt> circles = circlesOf(file);
+    // The via's hole, widened by the plating, up to 0.001 short of In2.Cu's
+    // back face; the backdrill from there out through the front.  Each
+    // dielectric is split where any backdrill's cylinder ends in it.
+    CHECK(levelsAre(levelsOf(circles, 10, -10, 0.175), {0.0, 0.164}));
+    CHECK(levelsAre(levelsOf(circles, 10, -10, 0.25), {0.164, 0.2, 1.2, 1.236, 1.399, 1.4}));
+    // The pad's backdrill from the back to 0.001 past In1.Cu's front face, its
+    // plated hole above; its tertiary drill through F.Cu and 0.001 beyond.
+    CHECK(levelsAre(levelsOf(circles, 20, -10, 0.5), {0.0, 0.164, 0.2, 1.2, 1.236}));
+    CHECK(levelsAre(levelsOf(circles, 20, -10, 0.425), {1.236, 1.399}));
+    CHECK(levelsAre(levelsOf(circles, 20, -10, 0.6), {1.399, 1.4}));
+
+    // Without cutViasInBody a via's hole leaves the body whole, its backdrill not.
+    options.cutViasInBody = false;
+    data = board.stepData(environment, options);
+    REQUIRE_OK(data);
+    file = text(*data);
+    CHECK(closedShells(file));
+    circles = circlesOf(file);
+    CHECK(levelsOf(circles, 10, -10, 0.175).empty());
+    CHECK(levelsAre(levelsOf(circles, 10, -10, 0.25), {0.164, 0.2, 1.2, 1.236, 1.399, 1.4}));
+    CHECK(levelsAre(levelsOf(circles, 20, -10, 0.5), {0.0, 0.164, 0.2, 1.2, 1.236}));
+
+    // Between two inner layers, named in either order, the cut is inside the board.
+    options.cutViasInBody = true;
+    const std::string inner = "(via (at 10 10) (size 0.6) (drill 0.3) (backdrill (size 0.5) (layers \"In2.Cu\" \"In1.Cu\")) (layers \"F.Cu\" \"B.Cu\") (net \"GND\"))";
+    data = backdrilledBoard(inner).stepData(environment, options);
+    REQUIRE_OK(data);
+    circles = circlesOf(text(*data));
+    CHECK(levelsAre(levelsOf(circles, 10, -10, 0.175), {0.0, 0.164, 1.236, 1.399, 1.4}));
+    CHECK(levelsAre(levelsOf(circles, 10, -10, 0.25), {0.164, 0.2, 1.2, 1.236}));
+
+    // A footprint's scale moves the pad, not the size of its backdrill.
+    const std::string scaled = "(footprint \"L:S\" (layer \"F.Cu\") (transform (translate 5 5) (rotate 0) (scale 2 2))\n"
+                               "    (pad \"1\" thru_hole circle (at 1 0) (size 1 1) (drill 0.4) (backdrill (size 1.2) (layers \"F.Cu\" \"In1.Cu\")) "
+                               "(layers \"*.Cu\") (net \"GND\")))";
+    data = backdrilledBoard(inner, scaled).stepData(environment, options);
+    REQUIRE_OK(data);
+    circles = circlesOf(text(*data));
+    CHECK(includes(levelsOf(circles, 7, -5, 0.6), {1.199, 1.4}));
+    CHECK(levelsOf(circles, 7, -5, 1.2).empty());
+}
+
+TEST_CASE("board step: backdrills take away copper, plating and fill") {
+    const kicad::Board board = backdrilledBoard();
+    kicad::Environment environment;
+    auto options = everything();
+    auto data = board.stepData(environment, options);
+    REQUIRE_OK(data);
+    std::string file = text(*data);
+    for (const char* name : {"F.Cu", "In1.Cu", "In2.Cu", "B.Cu", "Plating", "Via fill", "F.Mask", "B.Mask"}) {
+        CHECK(has(file, std::format("PRODUCT('{}',", name)));
+    }
+    CHECK(closedShells(file));
+    std::vector<CircleAt> circles = circlesOf(file);
+    // The via: its bore's fill and its barrel's inside from B.Cu's back face
+    // to 0.001 short of In2.Cu's, nothing of them above; its plated hole as high.
+    CHECK(levelsAre(levelsOf(circles, 10, -10, 0.15), {-0.035, 0.164}));
+    CHECK(near(levelsOf(circles, 10, -10, 0.175).back(), 0.164));
+    // The backdrill from there up, through the copper of In2.Cu, In1.Cu and
+    // F.Cu, the front mask tenting the via opened over it.
+    std::vector<double> backdrill = levelsOf(circles, 10, -10, 0.25);
+    REQUIRE(!backdrill.empty());
+    CHECK(near(backdrill.front(), 0.164));
+    CHECK(near(backdrill.back(), 1.435 + 0.02));
+    CHECK(includes(backdrill, {0.165, 0.2, 1.2, 1.235, 1.4, 1.435}));
+    // The via's lands are rings round it on every layer.
+    CHECK(includes(levelsOf(circles, 10, -10, 0.3), {-0.035, 0.0, 0.165, 0.2, 1.2, 1.235, 1.4, 1.435}));
+
+    // The pad: its barrel between its backdrill and its tertiary drill alone.
+    CHECK(levelsAre(levelsOf(circles, 20, -10, 0.4), {1.236, 1.399}));
+    CHECK(levelsAre(levelsOf(circles, 20, -10, 0.425), {1.236, 1.399}));
+    const std::vector<double> back = levelsOf(circles, 20, -10, 0.5);
+    REQUIRE(!back.empty());
+    CHECK(near(back.back(), 1.236));
+    CHECK(back.front() < -0.035);
+    const std::vector<double> front = levelsOf(circles, 20, -10, 0.6);
+    REQUIRE(!front.empty());
+    CHECK(near(front.front(), 1.399));
+    CHECK(front.back() > 1.435);
+
+    // fillAllVias fills the via's bore and keeps its copper whole, but its
+    // backdrill still cuts the copper, barrel and fill.
+    options.fillAllVias = true;
+    data = board.stepData(environment, options);
+    REQUIRE_OK(data);
+    file = text(*data);
+    CHECK(closedShells(file));
+    circles = circlesOf(file);
+    CHECK(levelsAre(levelsOf(circles, 10, -10, 0.15), {-0.035, 0.164}));
+    backdrill = levelsOf(circles, 10, -10, 0.25);
+    CHECK(includes(backdrill, {0.164, 0.165, 0.2, 1.2, 1.235, 1.4, 1.435, 1.455}));
+
+    // Between two inner layers, neither face is opened.
+    data = backdrilledBoard("(via (at 10 10) (size 0.6) (drill 0.3) (backdrill (size 0.5) (layers \"In1.Cu\" \"In2.Cu\")) (layers \"F.Cu\" \"B.Cu\") "
+                            "(tenting (front yes) (back yes)) (net \"GND\"))")
+               .stepData(environment, everything());
+    REQUIRE_OK(data);
+    circles = circlesOf(text(*data));
+    CHECK(near(levelsOf(circles, 10, -10, 0.25).back(), 1.236));
+}
+
+TEST_CASE("board step: a backdrill knocks out track copper only on its host's layers") {
+    // A blind via from F.Cu to In1.Cu, backdrilled to In2.Cu: its cylinder
+    // reaches In2.Cu, but a track there is no layer of the via's.
+    const std::string blind = "(via blind (at 10 10) (size 0.6) (drill 0.3) (backdrill (size 0.5) (layers \"F.Cu\" \"In2.Cu\")) "
+                              "(layers \"F.Cu\" \"In1.Cu\") (net \"GND\"))";
+    auto options = stepOptions();
+    options.boardBody = false;
+    options.tracks = options.pads = options.innerCopper = true;
+    kicad::Environment environment;
+    auto data = backdrilledBoard(blind, "(segment (start 8 10) (end 12 10) (width 1) (layer \"In2.Cu\") (net \"GND\"))").stepData(environment, options);
+    REQUIRE_OK(data);
+    std::string file = text(*data);
+    CHECK(closedShells(file));
+    // The via's lands are cut on F.Cu and In1.Cu, the track on In2.Cu not.
+    CHECK(levelsAre(levelsOf(circlesOf(file), 10, -10, 0.25), {1.2, 1.235, 1.4, 1.435}));
+
+    // A pad there is cut, whatever its net.
+    data = backdrilledBoard(blind, "(footprint \"L:P\" (layer \"F.Cu\") (at 10 10) (pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"In2.Cu\")))")
+               .stepData(environment, options);
+    REQUIRE_OK(data);
+    file = text(*data);
+    CHECK(closedShells(file));
+    CHECK(levelsAre(levelsOf(circlesOf(file), 10, -10, 0.25), {0.165, 0.2, 1.2, 1.235, 1.4, 1.435}));
 }
 
 TEST_CASE("board step: the net filter and origins") {

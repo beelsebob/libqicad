@@ -938,9 +938,20 @@ namespace kicad {
         // them), or scaled unevenly or not positively.  Each says why in
         // `warnings` when given, once for each model path and reason.
         //
+        // A pad's or via's `backdrill` and `tertiary_drill` are cylinders, as
+        // docs/STEP Export.md says: their stored `size` across (a footprint's
+        // scale moves a pad, not its size), on the placed pad or via, through
+        // both of their `layers`' foils and all between, in either order, and
+        // 0.001 mm beyond, 0.5 mm more past an outer foil.  Whatever the
+        // options, each takes away the dielectric, barrels, fill and pad
+        // copper it meets; and other copper on the layers of its span that its
+        // pad or via has; and, on a side whose outer layer its span takes in,
+        // the mask and silkscreen (and the finish and solder), tented, capped,
+        // filled or not.
+        //
         // Not supported yet: generated (extruded) bodies, a model's
-        // `opacity`, backdrills, counterbores and countersinks, and fusing
-        // copper by net.
+        // `opacity`, counterbores and countersinks, and fusing copper by
+        // net.
         //
         // Fails with ErrorCode::InvalidArgument when `platingThickness` is
         // negative, or a material's thickness is not positive; with the

@@ -33,6 +33,7 @@
 #include "KiCad/Board/Items.hpp"
 #include "KiCad/Environment.hpp"
 #include "KiCad/Geometry/BRep.hpp"
+#include "KiCad/Geometry/Circle.hpp"
 #include "KiCad/Geometry/Transform.hpp"
 #include "KiCad/Indirect.hpp"
 #include "KiCad/Stylesheet.hpp"
@@ -268,6 +269,33 @@ namespace kicad {
         /// What a part of an item's copper is, for the export's choices.
         enum class CopperKind { Pad, Track, Zone };
 
+        /// How far a backdrill's cylinder runs past its named foils, and how much
+        /// further past an outer one (docs/STEP Export.md, "Backdrills").
+        constexpr double backdrillOvershoot = 0.001;
+        constexpr double backdrillClearance = 0.5;
+
+        /// A backdrill or tertiary drill, as docs/STEP Export.md ("Backdrills")
+        /// models it: a flat-ended cylinder of the record's size across, on the
+        /// placed pad or via, through both named foils and what lies between,
+        /// whichever order they are named in.
+        struct Backdrill {
+            /// A disc on the primary hole's centre, in board coordinates.
+            BRep2d cutter;
+            /// The stack positions of the named span.
+            std::size_t first = 0;
+            std::size_t last = 0;
+            /// By stack position, the host's copper layers: of the span, where
+            /// it also knocks out track and zone copper.
+            std::vector<bool> host;
+            /// Where along z the cylinder runs.
+            double bottom = 0.0;
+            double top = 0.0;
+
+            [[nodiscard]] bool spans(std::size_t k) const { return k >= first && k <= last; }
+
+            [[nodiscard]] bool knocksOut(std::size_t k) const { return spans(k) && k < host.size() && host[k]; }
+        };
+
         /// A drilled hole.
         struct Hole {
             BRep2d shape;
@@ -281,6 +309,8 @@ namespace kicad {
             bool filled = false;
             bool openFront = false;
             bool openBack = false;
+            /// Its backdrill and tertiary drill.
+            std::vector<Backdrill> backdrills;
         };
 
         class Builder {
@@ -318,6 +348,7 @@ namespace kicad {
                         if (!_exportedPads[k].loops.empty()) {
                             _finalPads[k] = _exportedPads[k].subtracted(cuts).intersected(_outline);
                         }
+                        cutPads(k);
                     }
                 }
                 const BoardMaterials& materials = _environment.stylesheet.materials;
@@ -455,6 +486,7 @@ namespace kicad {
                         hole.filled = _options.fillAllVias || via->filling.value_or(setup && setup->filling.value_or(false));
                         hole.openFront = !hole.filled && !capped && !detail::tented(*via, setup, true);
                         hole.openBack = !hole.filled && !capped && !detail::tented(*via, setup, false);
+                        hole.backdrills = backdrillsOf(via->backdrill, via->tertiaryDrill, hole.shape, layersBetween(first, last));
                         _holes.push_back(std::move(hole));
                         continue;
                     }
@@ -473,6 +505,9 @@ namespace kicad {
                         hole.first = 0;
                         hole.last = _stack.size() - 1;
                         hole.net = pad ? pad->net : std::nullopt;
+                        if (pad) {
+                            hole.backdrills = backdrillsOf(pad->backdrill, pad->tertiaryDrill, hole.shape, padLayers(*pad));
+                        }
                         _holes.push_back(std::move(hole));
                     }
                 }
@@ -557,6 +592,9 @@ namespace kicad {
                         cuts.push_back(hole.shape);
                     }
                 }
+                for (BRep2d& cutter : backdrillCutters(k)) {
+                    cuts.push_back(std::move(cutter));
+                }
                 return BRep2d::united(cuts);
             }
 
@@ -570,6 +608,171 @@ namespace kicad {
                     }
                 }
                 return BRep2d::united(out);
+            }
+
+            // --- backdrills ---------------------------------------------------------
+
+            /// What `backdrill` and `tertiary` make of the primary hole `hole`, whose host
+            /// has the copper layers `host`.  The cutter is centred on the hole (on the
+            /// placed pad or via, which a drill offset does not move), its size as stored:
+            /// a footprint's scale does not scale it (docs/STEP Export.md).
+            std::vector<Backdrill> backdrillsOf(const std::optional<board::LayerSpanDrill>& backdrill, const std::optional<board::LayerSpanDrill>& tertiary,
+                                                const BRep2d& hole, const std::vector<bool>& host) const {
+                std::vector<Backdrill> out;
+                const geo::Box2d box = hole.boundingBox();
+                const Point2d centre((box.min().x() + box.max().x()) / 2.0, (box.min().y() + box.max().y()) / 2.0);
+                for (const auto* drill : {&backdrill, &tertiary}) {
+                    if (!*drill || !((*drill)->size.value_or(0.0) > 0.0) || !(*drill)->startLayer || !(*drill)->endLayer) {
+                        continue;
+                    }
+                    const std::size_t start = positionOf(*(*drill)->startLayer, _stack.size());
+                    const std::size_t end = positionOf(*(*drill)->endLayer, _stack.size());
+                    if (start == _stack.size() || end == _stack.size()) {
+                        continue;
+                    }
+                    Backdrill cut;
+                    cut.first = std::min(start, end);
+                    cut.last = std::max(start, end);
+                    cut.host = host;
+                    // From the lowest face of the two foils to the highest, a little
+                    // past each, and past an outer one to clear what lies on it.
+                    const auto& upper = _heights.foils[cut.first];
+                    const auto& lower = _heights.foils[cut.last];
+                    cut.bottom = std::min(upper.first, lower.first) - backdrillOvershoot - (cut.last + 1 == _stack.size() ? backdrillClearance : 0.0);
+                    cut.top = std::max(upper.second, lower.second) + backdrillOvershoot + (cut.first == 0 ? backdrillClearance : 0.0);
+                    cut.cutter = geo::Circle2d{centre, *(*drill)->size / 2.0}.brep();
+                    out.push_back(std::move(cut));
+                }
+                return out;
+            }
+
+            /// By stack position, whether `pad`'s `layers` name the copper layer there.
+            std::vector<bool> padLayers(const board::PadItem& pad) const {
+                std::vector<bool> out(_stack.size(), false);
+                for (std::size_t k = 0; k < _stack.size(); ++k) {
+                    const bool outer = k == 0 || k + 1 == _stack.size();
+                    out[k] = std::ranges::any_of(pad.layers, [&](const std::string& name) { return name == _stack[k] || name == "*.Cu" || (outer && name == "F&B.Cu"); });
+                }
+                return out;
+            }
+
+            /// By stack position, the layers from `first` to `last`.
+            std::vector<bool> layersBetween(std::size_t first, std::size_t last) const {
+                std::vector<bool> out(_stack.size(), false);
+                for (std::size_t k = first; k <= last && k < _stack.size(); ++k) {
+                    out[k] = true;
+                }
+                return out;
+            }
+
+            /// The cutters of the backdrills knocking the copper of stack position `k`
+            /// out (all of it, whatever its net, the options aside), or with `padsOnly`
+            /// those reaching it that cut only the pads' solids there.
+            std::vector<BRep2d> backdrillCutters(std::size_t k, bool padsOnly = false) const {
+                std::vector<BRep2d> out;
+                for (const Hole& hole : _holes) {
+                    for (const Backdrill& cut : hole.backdrills) {
+                        if (padsOnly ? cut.spans(k) && !cut.knocksOut(k) : cut.knocksOut(k)) {
+                            out.push_back(cut.cutter);
+                        }
+                    }
+                }
+                return out;
+            }
+
+            /// Takes the backdrills that reach stack position `k` but not its track and
+            /// zone copper out of the pads' copper there.
+            void cutPads(std::size_t k) {
+                const std::vector<BRep2d> cutters = backdrillCutters(k, true);
+                if (cutters.empty() || _finalPads[k].loops.empty()) {
+                    return;
+                }
+                const BRep2d cut = BRep2d::united(cutters);
+                _final[k] = _final[k].subtracted(_finalPads[k].intersected(cut));
+                _finalPads[k] = _finalPads[k].subtracted(cut);
+            }
+
+            /// `holes` and the backdrills whose span takes in the outer copper at stack
+            /// position `k`: what is open at that face, whether the host is tented,
+            /// capped or filled.
+            BRep2d withBackdrills(BRep2d holes, std::size_t k) const {
+                std::vector<BRep2d> open;
+                for (const Hole& hole : _holes) {
+                    for (const Backdrill& cut : hole.backdrills) {
+                        if (cut.spans(k)) {
+                            open.push_back(cut.cutter);
+                        }
+                    }
+                }
+                if (open.empty()) {
+                    return holes;
+                }
+                open.push_back(std::move(holes));
+                return BRep2d::united(open);
+            }
+
+            /// Every backdrill, whatever the options, but for one in a hole through every
+            /// dielectric already that takes nothing more of the body than the hole does.
+            std::vector<const Backdrill*> allBackdrills(bool body) const {
+                std::vector<const Backdrill*> out;
+                for (const Hole& hole : _holes) {
+                    const bool through = !hole.via || (_options.cutViasInBody && hole.first == 0 && hole.last + 1 == _stack.size());
+                    for (const Backdrill& cut : hole.backdrills) {
+                        if (!(body && through && cut.cutter.subtracted(drilled(hole)).loops.empty())) {
+                            out.push_back(&cut);
+                        }
+                    }
+                }
+                return out;
+            }
+
+            /// `levels` in order, those within a nanometre of each other made one.
+            static void ordered(std::vector<double>& levels) {
+                std::ranges::sort(levels);
+                levels.erase(std::unique(levels.begin(), levels.end(), [](double a, double b) { return std::abs(a - b) < 1e-9; }), levels.end());
+            }
+
+            /// `levels` and the heights within (`bottom`, `top`) where `cuts` stop.
+            static void addStops(std::vector<double>& levels, const std::vector<const Backdrill*>& cuts, double bottom, double top) {
+                for (const Backdrill* cut : cuts) {
+                    for (const double level : {cut->bottom, cut->top}) {
+                        if (level > bottom + 1e-9 && level < top - 1e-9) {
+                            levels.push_back(level);
+                        }
+                    }
+                }
+            }
+
+            /// The cutters of `cuts` cutting at height `z`.
+            static std::vector<BRep2d> cuttersAt(const std::vector<const Backdrill*>& cuts, double z) {
+                std::vector<BRep2d> out;
+                for (const Backdrill* cut : cuts) {
+                    if (z > cut->bottom && z < cut->top) {
+                        out.push_back(cut->cutter);
+                    }
+                }
+                return out;
+            }
+
+            /// `region` extruded from `bottom` to `top` as extrude() does, less each of
+            /// `cuts` over the heights it cuts: split where those reaching it stop.
+            void extrudeCut(const BRep2d& region, double bottom, double top, const std::vector<const Backdrill*>& cuts, std::vector<Prism>& out) const {
+                std::vector<const Backdrill*> reaching;
+                const geo::Box2d box = region.boundingBox();
+                for (const Backdrill* cut : cuts) {
+                    const geo::Box2d reach = cut->cutter.boundingBox();
+                    const bool near = reach.min().x() <= box.max().x() && reach.max().x() >= box.min().x() && reach.min().y() <= box.max().y() && reach.max().y() >= box.min().y();
+                    if (near && cut->bottom < top && cut->top > bottom && !region.intersected(cut->cutter).loops.empty()) {
+                        reaching.push_back(cut);
+                    }
+                }
+                std::vector<double> levels = {bottom, top};
+                addStops(levels, reaching, bottom, top);
+                ordered(levels);
+                for (std::size_t i = 0; i + 1 < levels.size(); ++i) {
+                    const std::vector<BRep2d> cutters = cuttersAt(reaching, (levels[i] + levels[i + 1]) / 2.0);
+                    extrude(cutters.empty() ? region : region.subtracted(cutters), levels[i], levels[i + 1], out);
+                }
             }
 
             // --- parts --------------------------------------------------------------
@@ -628,8 +831,11 @@ namespace kicad {
                         cuts.push_back(drilled(hole));
                     }
                     const BRep2d base = _outline.subtracted(BRep2d::united(cuts));
-                    // Split where the inner foils sunk into it lie, their copper cut away there.
+                    // Split where the inner foils sunk into it lie, their copper cut away
+                    // there, and where backdrills' cylinders end, each cut away within.
+                    const std::vector<const Backdrill*> drills = allBackdrills(true);
                     std::vector<double> levels = {dielectric.bottom, dielectric.top};
+                    addStops(levels, drills, dielectric.bottom, dielectric.top);
                     std::vector<std::size_t> foils;
                     for (std::size_t k = 1; k + 1 < _stack.size(); ++k) {
                         if (_heights.hosts[k] == d && !_final[k].loops.empty()) {
@@ -639,11 +845,10 @@ namespace kicad {
                             }
                         }
                     }
-                    std::ranges::sort(levels);
-                    levels.erase(std::unique(levels.begin(), levels.end(), [](double a, double b) { return std::abs(a - b) < 1e-9; }), levels.end());
+                    ordered(levels);
                     for (std::size_t i = 0; i + 1 < levels.size(); ++i) {
                         const double middle = (levels[i] + levels[i + 1]) / 2.0;
-                        std::vector<BRep2d> pockets;
+                        std::vector<BRep2d> pockets = cuttersAt(drills, middle);
                         for (const std::size_t k : foils) {
                             if (middle > _heights.foils[k].first && middle < _heights.foils[k].second) {
                                 pockets.push_back(_final[k]);
@@ -686,14 +891,17 @@ namespace kicad {
                 if (!plating || !fill) {
                     return std::unexpected(!plating ? plating.error() : fill.error());
                 }
+                const std::vector<const Backdrill*> drills = allBackdrills(false);
                 for (const Hole& hole : _holes) {
                     if (!barrelled(hole)) {
                         continue;
                     }
                     const auto [bottom, top] = spanOf(hole);
-                    extrude(drilled(hole).subtracted(hole.shape).intersected(_outline), bottom, top, plating->solids);
+                    // Backdrills take away the barrel, and the fill (this library's own
+                    // part, which the docs' export does not have), where they reach.
+                    extrudeCut(drilled(hole).subtracted(hole.shape).intersected(_outline), bottom, top, drills, plating->solids);
                     if (hole.via && hole.filled) {
-                        extrude(hole.shape.intersected(_outline), bottom, top, fill->solids);
+                        extrudeCut(hole.shape.intersected(_outline), bottom, top, drills, fill->solids);
                     }
                 }
                 model.parts.push_back(std::move(*plating));
@@ -725,8 +933,11 @@ namespace kicad {
                 const double raise = _options.pads && _options.extraPadThickness ? extraPad : 0.0;
                 const double finish = thicknessOf(materials.copperSurface, defaults.copperSurface);
                 const BRep2d& copper = _all[k];
-                const BRep2d padHoles = holesAt(front, true, false);
-                const BRep2d allHoles = holesAt(front, true, true);
+                // Backdrills whose span takes in this face's copper open the mask and
+                // silkscreen as a pad's hole does (and the finish and solder, this
+                // library's own parts, which the docs' export does not have).
+                const BRep2d padHoles = withBackdrills(holesAt(front, true, false), k);
+                const BRep2d allHoles = withBackdrills(holesAt(front, true, true), k);
 
                 std::optional<BRep2d> openings;
                 const auto maskImage = [&]() -> Result<BRep2d> {
