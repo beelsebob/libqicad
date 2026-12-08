@@ -1542,7 +1542,8 @@ namespace {
             p.field("priority", z.priority);
             if (z.connectPads) {
                 static constexpr std::array<std::string_view, 4> modes = {"thermal_reliefs", "yes", "no", "thru_hole_only"};
-                p.line(std::format("connect_pads: {} clearance {} mm", nameOf(modes, z.connectPads->mode), fmt(z.connectPads->clearance)));
+                p.line(std::format("connect_pads: {}{}", nameOf(modes, z.connectPads->mode),
+                                   z.connectPads->clearance ? std::format(" clearance {} mm", fmt(*z.connectPads->clearance)) : ""));
                 showVerbatim(p, z.connectPads->extra);
             }
             p.field("min_thickness", z.minThickness, "mm");
