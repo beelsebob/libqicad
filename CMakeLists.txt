@@ -132,6 +132,7 @@ add_library(kicad_rw
     src/BoardDrill.cpp
     src/BoardGerber.cpp
     src/BoardStep.cpp
+    src/BoardStepModels.cpp
     src/Excellon.cpp
     src/Gerber.cpp
     src/Drawing.cpp
@@ -195,6 +196,7 @@ add_library(kicad_rw
     src/Detail/Logger.cpp
     src/Detail/Reader.cpp
     src/Detail/Step.cpp
+    src/Detail/StepSource.cpp
     src/Detail/ThreadPool.cpp
     src/Detail/Unicode.cpp
     src/Detail/Writer.cpp
@@ -361,6 +363,17 @@ if(KICAD_RW_BUILD_TESTS)
         add_test(NAME kicad_rw_tool_export_step_bad_origin COMMAND kicad_rw_tool exportStep --user-origin 10by5 ${board_fixture}
                  ${CMAKE_CURRENT_BINARY_DIR}/board.step)
         set_tests_properties(kicad_rw_tool_export_step_bad_origin PROPERTIES WILL_FAIL TRUE)
+        add_test(NAME kicad_rw_tool_export_step_models COMMAND kicad_rw_tool exportStep --subst-models --var KICAD_3DMODEL_DIR=/nowhere
+                 ${board_fixture} ${CMAKE_CURRENT_BINARY_DIR}/board_models.step)
+        set_tests_properties(kicad_rw_tool_export_step_models PROPERTIES PASS_REGULAR_EXPRESSION
+                             "R1: the 3D model .*R_0603\\.wrl was not found.*-> .*board_models\\.step")
+        add_test(NAME kicad_rw_tool_export_step_board_only COMMAND kicad_rw_tool exportStep --board-only --no-dnp --no-unspecified
+                 --component-filter "R*, U1" ${board_fixture} ${CMAKE_CURRENT_BINARY_DIR}/board_only.step)
+        set_tests_properties(kicad_rw_tool_export_step_board_only PROPERTIES PASS_REGULAR_EXPRESSION "-> .*board_only\\.step"
+                             FAIL_REGULAR_EXPRESSION "3D model")
+        add_test(NAME kicad_rw_tool_export_step_bad_var COMMAND kicad_rw_tool exportStep --var NOEQUALS ${board_fixture}
+                 ${CMAKE_CURRENT_BINARY_DIR}/board_bad_var.step)
+        set_tests_properties(kicad_rw_tool_export_step_bad_var PROPERTIES WILL_FAIL TRUE)
         set_tests_properties(kicad_rw_tool_export_pdf PROPERTIES PASS_REGULAR_EXPRESSION "\\(2 page\\(s\\)\\)")
         add_test(NAME kicad_rw_tool_export_pdf_colours COMMAND kicad_rw_tool exportPdf --net-colours ${board_fixture}
                  ${CMAKE_CURRENT_BINARY_DIR}/copper_colours.pdf)

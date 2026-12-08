@@ -69,9 +69,17 @@ The editor offers all, selected, or filtered components. Selected
 components are passed by reference. A component filter splits on commas
 or whitespace; a net filter splits on commas and trims each entry. Both
 match if any case-sensitive whole-string wildcard pattern matches (`*`
-and `?`). An empty setting leaves that category unrestricted. Component
-selection, DNP and unspecified-type settings affect models and generated
-bodies, while pads, holes and footprint artwork are processed separately.
+and `?`). An empty setting leaves that category unrestricted. A component
+pattern is matched against the stored text of the footprint's Reference
+field. Text variables are left as written and a variant's field override
+does not supply a replacement reference for this comparison.
+
+The export's `board_only` setting and `export_components = false`
+both omit external models and generated component bodies. The footprint's
+own `board_only` and `exclude_from_bom` attributes, including a variant's
+BOM exclusion, do not exclude it from STEP. Component selection, DNP and
+unspecified-type settings affect models and generated bodies. Pads, holes
+and footprint artwork are processed separately.
 The net filter is applied to eligible copper by board net name, without
 excluding substrate holes or component models. Mask processing can depend
 on copper options, as described below.
@@ -164,18 +172,70 @@ based on the destination basename.
 
 ## Component model resolution and placement
 
-A footprint may contribute multiple visible model records. Resolve
-model references against the board/project context, the footprint
-library URI where available, and the normal configured model paths.
-Embedded model references search the footprint's embedded files before
-the board's embedded files. An empty or hidden model record contributes
+A footprint may contribute multiple visible model records. Each model's
+`(hide yes)` hides that record for every variant. Omitting `hide` or
+setting it to `no` leaves the record visible. The footprint variant
+record has no per-model visibility member. A variant can change the
+footprint's DNP state. When `include_dnp` is false, that state determines
+whether STEP skips the footprint's component geometry as a whole. It
+cannot make an individually hidden model visible. An empty path contributes
 nothing. STEP, compressed STEP and IGES can supply mechanical models.
-With substitution enabled a resolved VRML model can be replaced by a
-same-basename mechanical file. KiCad prefers STEP, then compressed
-STEP, then IGES. It searches sibling files or same-basename embedded
-alternatives as applicable. The substituted model uses unit scale and
-keeps the footprint's model offset and rotation. If no substitution
-succeeds, a VRML mesh contributes no STEP component geometry.
+
+### Model paths
+
+The embedded URI is `kicad-embed://NAME`. The scheme and the entire name
+after `://` are case-sensitive. Use `NAME` as the exact stored resource
+key, including its extension, without decoding percent escapes or taking
+only its basename. The footprint's embedded files are tried first,
+followed by the board's. If neither provides the resource, the URI fails.
+
+Expand the normal environment and project path variables for filesystem
+references. For an ordinary relative path with no variable or alias,
+use the first existing file in this order:
+
+1. The relative path as written, from the exporter process's working
+   directory.
+2. The same path under the active project's directory, when available.
+3. The same path under the resolved URI of the footprint's library,
+   when that library-table row is available. No individual footprint
+   filename is appended to the library URI.
+4. The same path under the versioned 3D model directory, for example
+   `${KICAD10_3DMODEL_DIR}` in KiCad 10.
+
+The lookup is for that one path at each location. It does not recursively
+search model directories. A leading variable which fails to resolve can
+also be treated as a legacy configured alias; an ordinary relative path
+is not tried against every configured alias directory.
+
+### VRML substitution
+
+First resolve the original VRML reference. A missing original file is
+reported before substitution, even if a matching STEP file exists.
+For an external model, keep the directory and exact basename spelling
+of the resolved VRML file, and try these extensions in order:
+
+```text
+stp step STP STEP Stp Step stpz stpZ STPZ step.gz stp.gz iges IGES igs IGS
+```
+
+There is no separate case-insensitive sibling scan. Spelling variants
+which are not in the list can match only if the filesystem itself
+ignores the case difference. The first candidate imported successfully
+wins.
+
+For an embedded reference, collect alternatives from the footprint and
+then the board. The resource key with its final extension removed must
+match the original basename exactly, including case. For each extension
+in the same preference list, try the first collected resource whose
+extracted file has that exact final extension. This means compound
+`step.gz` and `stp.gz` suffixes are usable for sibling files but do not
+match as embedded alternatives. If no embedded alternatives were
+collected, the normal sibling lookup is applied beside the extracted
+VRML file. The substituted model uses unit scale and the same stored
+model offset and rotation. A VRML mesh itself contributes no STEP
+component geometry.
+
+### Model transforms
 
 Apply the following transforms to a point in an imported model:
 

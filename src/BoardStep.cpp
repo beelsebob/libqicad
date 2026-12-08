@@ -2,7 +2,8 @@
 // docs/STEP Export.md describes it, with this library's differences: every
 // layer a solid of real thickness, curves kept exact, and each part's
 // material from the stylesheet.  The layers' shapes are worked out here in
-// board coordinates as exact plane regions; Detail/Step.cpp writes them.
+// board coordinates as exact plane regions; BoardStepModels.cpp finds the
+// footprints' models; Detail/Step.cpp writes them all.
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -27,6 +28,7 @@
 #include "Detail/Files.hpp"
 #include "Detail/ImageMean.hpp"
 #include "Detail/Step.hpp"
+#include "Detail/StepModels.hpp"
 #include "KiCad/Board.hpp"
 #include "KiCad/Board/Items.hpp"
 #include "KiCad/Environment.hpp"
@@ -51,32 +53,6 @@ namespace kicad {
         constexpr double fallbackThickness = 1.6;
         /// A foil's thickness where the stackup gives none: this library's choice.
         constexpr double defaultFoil = 0.035;
-
-        /// Whether the wildcard `pattern` (`*`, `?`) matches the whole of `text`, case and all.
-        bool wildcard(std::string_view pattern, std::string_view text) {
-            std::size_t p = 0;
-            std::size_t t = 0;
-            std::size_t star = std::string_view::npos;
-            std::size_t mark = 0;
-            while (t < text.size()) {
-                if (p < pattern.size() && (pattern[p] == '?' || pattern[p] == text[t])) {
-                    ++p;
-                    ++t;
-                } else if (p < pattern.size() && pattern[p] == '*') {
-                    star = p++;
-                    mark = t;
-                } else if (star != std::string_view::npos) {
-                    p = star + 1;
-                    t = ++mark;
-                } else {
-                    return false;
-                }
-            }
-            while (p < pattern.size() && pattern[p] == '*') {
-                ++p;
-            }
-            return p == pattern.size();
-        }
 
         // --- heights --------------------------------------------------------------
 
@@ -309,8 +285,9 @@ namespace kicad {
 
         class Builder {
         public:
-            Builder(const Board& board, const Environment& environment, const board::StepOptions& options)
-                : _board(board), _environment(environment), _options(options), _stack(detail::copperStack(board)), _heights(heightsOf(board, _stack)) {
+            Builder(const Board& board, const Environment& environment, const board::StepOptions& options, std::vector<Error>* warnings)
+                : _board(board), _environment(environment), _options(options), _warnings(warnings), _stack(detail::copperStack(board)),
+                  _heights(heightsOf(board, _stack)) {
                 Point2d origin = options.userOrigin;
                 if (const auto& setup = board.setup(); setup && options.origin == board::StepOptions::Origin::Auxiliary) {
                     origin = setup->auxiliaryAxisOrigin.value_or(Point2d(0.0, 0.0));
@@ -364,6 +341,8 @@ namespace kicad {
                         return std::unexpected(added.error());
                     }
                 }
+                const detail::StepFrame frame{_transform, _heights.foils.front().second, _heights.foils.back().first};
+                model.components = detail::stepComponents(_board, _environment, _options, frame, _warnings);
                 return model;
             }
 
@@ -441,7 +420,7 @@ namespace kicad {
                 if (_options.netFilter.empty()) {
                     return true;
                 }
-                return net && std::ranges::any_of(_options.netFilter, [&](const std::string& pattern) { return wildcard(pattern, net->name); });
+                return net && std::ranges::any_of(_options.netFilter, [&](const std::string& pattern) { return detail::wildcard(pattern, net->name); });
             }
 
             std::size_t positionOf(const std::string& layer, std::size_t otherwise) const {
@@ -853,6 +832,7 @@ namespace kicad {
             const Board& _board;
             const Environment& _environment;
             const board::StepOptions& _options;
+            std::vector<Error>* _warnings;
             std::vector<std::string> _stack;
             Heights _heights;
             Matrix3x3d _transform;
@@ -903,7 +883,7 @@ namespace kicad {
 
     }  // namespace
 
-    Result<std::vector<std::uint8_t>> Board::stepData(const Environment& environment, const board::StepOptions& options) const {
+    Result<std::vector<std::uint8_t>> Board::stepData(const Environment& environment, const board::StepOptions& options, std::vector<Error>* warnings) const {
         if (options.platingThickness < 0.0) {
             return std::unexpected(Error{ErrorCode::InvalidArgument, "the plating thickness is negative"});
         }
@@ -911,7 +891,7 @@ namespace kicad {
         if (auto ready = detail::prepareFabrication(*this, environment, false, options.variant, prepared); !ready) {
             return std::unexpected(ready.error());
         }
-        Builder builder(*this, prepared.environment, options);
+        Builder builder(*this, prepared.environment, options, warnings);
         auto model = builder.build();
         if (!model) {
             return std::unexpected(model.error());
@@ -926,12 +906,13 @@ namespace kicad {
         return std::vector<std::uint8_t>(text.begin(), text.end());
     }
 
-    Result<void> Board::exportStep(const std::filesystem::path& outPath, const Environment& environment, const board::StepOptions& options) const {
+    Result<void> Board::exportStep(const std::filesystem::path& outPath, const Environment& environment, const board::StepOptions& options,
+                                   std::vector<Error>* warnings) const {
         board::StepOptions named = options;
         if (!named.name) {
             named.name = outPath.stem().string();
         }
-        auto data = stepData(environment, named);
+        auto data = stepData(environment, named, warnings);
         if (!data) {
             return std::unexpected(data.error());
         }

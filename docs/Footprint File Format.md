@@ -500,7 +500,9 @@ A conventional external 3D model is:
 `(model PATH [(hide BOOL)] [(opacity NUMBER)] [(offset (xyz X Y Z))] [(scale (xyz X Y Z))] [(rotate (xyz X Y Z))])`
 
 `offset`, `scale`, and `rotate` are optional; their omitted defaults are the
-model's normal zero offset, unit scale, and zero rotation. Legacy model files
+model's normal zero offset, unit scale, and zero rotation. `hide` defaults
+to `no` and applies to that model across variants. A `kicad-embed://NAME`
+path refers to the exact case-sensitive embedded resource name. Legacy model files
 may use `(at (xyz X Y Z))` for offset, with its values in inches; current
 `offset` values are in millimetres. A compatibility reader accepts the old
 `at` spelling at every declared version and converts inches to millimetres. If
@@ -520,7 +522,8 @@ export resolves and places footprint models.
 or more fields of the form `(field (name STRING) (value STRING))`. The precise
 form of the simulation override is `(exclude_from_sim yes)` or
 `(exclude_from_sim no)`; omitted means inherit the footprint's base attribute.
-Readers also accept the historical value-less presence form as `yes`. Preserve
+Readers also accept the historical value-less presence form as `yes`.
+There is no variant member for selecting or hiding a 3D model. Preserve
 the override as semantic variant data, not extension material.
 
 ## Reader and writer requirements

@@ -44,7 +44,9 @@
 //              [--include-inner-copper] [--include-silkscreen] [--include-soldermask]
 //              [--include-finish] [--include-solder] [--net-filter LIST] [--cut-vias-in-body]
 //              [--fill-all-vias] [--no-extra-pad-thickness] [--drill-origin | --grid-origin]
-//              [--user-origin XxY[mm|in]] [--variant NAME] BOARD.kicad_pcb OUTPUT.step|OUTPUT.stpz
+//              [--user-origin XxY[mm|in]] [--variant NAME] [--no-components] [--board-only]
+//              [--no-unspecified] [--no-dnp] [--subst-models] [--component-filter LIST]
+//              [--fp-lib-table FILE] [--var NAME=VALUE]... BOARD.kicad_pcb OUTPUT.step|OUTPUT.stpz
 //   installLibrary [--to DIRECTORY] URL
 //
 // Progress, warnings and errors are logged on standard error, a line each
@@ -112,7 +114,16 @@
 // library's additions).  `--net-filter` takes comma-separated wildcard
 // patterns; `--user-origin` a point such as `25x40mm` (millimetres without a
 // unit).  It exports the zone fills stored in the file, or with
-// `--refill-zones` refills them first as `exportPdf` does.
+// `--refill-zones` refills them first as `exportPdf` does.  Footprints'
+// STEP models are copied in unless `--no-components` or `--board-only`;
+// `--component-filter` takes wildcard patterns of references separated by
+// commas or spaces.  As with `kicad-cli`, a VRML model is replaced by the
+// STEP file beside it only with `--subst-models`.  Model paths are expanded
+// with KiCad's configured path variables (as `erc` finds them), the
+// project's directory as `KIPRJMOD`, and each `--var`, which wins; a
+// relative one is also looked for in its footprint's library, found through
+// `--fp-lib-table`, else the settings directory's table, and the project's.
+// Models that cannot be used are left out with a warning.
 // `--stylesheet` draws in the styles of a stylesheet file (see
 // Stylesheet.hpp) instead: its pages, layer groups, colours and drawing
 // settings.  Zones it asks to be refilled are refilled as `--refill-zones`
@@ -377,7 +388,9 @@ namespace {
                      "             [--include-inner-copper] [--include-silkscreen] [--include-soldermask]\n"
                      "             [--include-finish] [--include-solder] [--net-filter LIST] [--cut-vias-in-body]\n"
                      "             [--fill-all-vias] [--no-extra-pad-thickness] [--drill-origin | --grid-origin]\n"
-                     "             [--user-origin XxY[mm|in]] [--variant NAME] BOARD.kicad_pcb OUTPUT.step|OUTPUT.stpz\n"
+                     "             [--user-origin XxY[mm|in]] [--variant NAME] [--no-components] [--board-only]\n"
+                     "             [--no-unspecified] [--no-dnp] [--subst-models] [--component-filter LIST]\n"
+                     "             [--fp-lib-table FILE] [--var NAME=VALUE]... BOARD.kicad_pcb OUTPUT.step|OUTPUT.stpz\n"
                      "  installLibrary [--to DIRECTORY] URL\n";
         return 2;
     }
@@ -939,59 +952,6 @@ namespace {
         return true;
     }
 
-    /// The options of a STEP export, the command's own.
-    struct StepRequest {
-        std::optional<fs::path> project;
-        std::optional<fs::path> stylesheet;
-        bool refill = false;
-        kicad::board::StepOptions step;
-    };
-
-    /// Reads the board at `input`, with its project and custom rules, refills its
-    /// zones if asked, and writes it as a STEP model to `output`.  Returns success.
-    bool exportStepModel(const fs::path& input, const fs::path& output, const kicad::ReadOptions& options, StepRequest request) {
-        auto result = timed("read " + input.string(), [&] { return kicad::Board::read(input, options); });
-        if (!result) {
-            logError(readLogger, input, result.error());
-            return false;
-        }
-        logDiagnostics(input, *result);
-        kicad::Board board = std::move(result->value);
-        auto files = readBoardFiles(input, options, request.project, std::nullopt, false);
-        if (!files) {
-            return false;
-        }
-        kicad::Environment environment;
-        environment.board = &board;
-        environment.boardPath = input;
-        if (files->project) {
-            environment.project = &*files->project;
-            environment.projectPath = files->projectPath;
-        }
-        if (request.stylesheet) {
-            auto read = timed("read " + request.stylesheet->string(), [&] { return kicad::Stylesheet::read(*request.stylesheet, options); });
-            if (!read) {
-                logError(readLogger, *request.stylesheet, read.error());
-                return false;
-            }
-            logDiagnostics(*request.stylesheet, *read);
-            environment.stylesheet = std::move(read->value);
-        }
-        if (request.refill && !refillZones(board, environment, files->rules ? &*files->rules : nullptr, input)) {
-            return false;
-        }
-        std::string extension = output.extension().string();
-        std::ranges::transform(extension, extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        request.step.compressed = extension == ".stpz";
-        auto written = timed("write " + output.string(), [&] { return board.exportStep(output, environment, request.step); });
-        if (!written) {
-            logError(writeLogger, output, written.error());
-            return false;
-        }
-        writeLogger.info("{} -> {}", input.string(), output.string());
-        return true;
-    }
-
     /// A point `XxY` with an optional shared unit suffix (`mm`, `in` or `inch`), in millimetres.
     std::optional<kicad::Point2d> userOrigin(std::string_view text) {
         double scale = 1.0;
@@ -1147,6 +1107,80 @@ namespace {
         }
         logDiagnostics(named, *opened);
         return opened->value;
+    }
+
+    /// The options of a STEP export, the command's own.
+    struct StepRequest {
+        std::optional<fs::path> project;
+        std::optional<fs::path> stylesheet;
+        bool refill = false;
+        std::optional<fs::path> footprintLibraryTable;
+        kicad::StringMap variables;
+        kicad::board::StepOptions step;
+    };
+
+    /// Reads the board at `input`, with its project and custom rules, refills its
+    /// zones if asked, and writes it as a STEP model to `output`.  Returns success.
+    bool exportStepModel(const fs::path& input, const fs::path& output, const kicad::ReadOptions& options, StepRequest request) {
+        auto result = timed("read " + input.string(), [&] { return kicad::Board::read(input, options); });
+        if (!result) {
+            logError(readLogger, input, result.error());
+            return false;
+        }
+        logDiagnostics(input, *result);
+        kicad::Board board = std::move(result->value);
+        auto files = readBoardFiles(input, options, request.project, std::nullopt, false);
+        if (!files) {
+            return false;
+        }
+        kicad::Environment environment;
+        environment.board = &board;
+        environment.boardPath = input;
+        if (files->project) {
+            environment.project = &*files->project;
+            environment.projectPath = files->projectPath;
+        }
+        if (request.stylesheet) {
+            auto read = timed("read " + request.stylesheet->string(), [&] { return kicad::Stylesheet::read(*request.stylesheet, options); });
+            if (!read) {
+                logError(readLogger, *request.stylesheet, read.error());
+                return false;
+            }
+            logDiagnostics(*request.stylesheet, *read);
+            environment.stylesheet = std::move(read->value);
+        }
+        if (request.refill && !refillZones(board, environment, files->rules ? &*files->rules : nullptr, input)) {
+            return false;
+        }
+        if (request.step.components && !request.step.boardOnly) {
+            // Where models are found: KiCad's path variables, then each --var.
+            std::vector<kicad::Error> warnings;
+            environment.environmentVariables = kicad::libraryPaths::pathVariables({}, &warnings);
+            for (const auto& warning : warnings) {
+                readLogger.warning("{}: {}", kicad::to_string(warning.code), warning.message);
+            }
+            for (const auto& [name, value] : request.variables) {
+                environment.environmentVariables[name] = value;
+            }
+            CheckOptions asked;
+            asked.variables = request.variables;
+            environment.footprintLibraries = openLibraries<kicad::FootprintLibraries>(kicad::libraryTable::Kind::Footprint, files->projectPath,
+                                                                                      environment.project, asked, request.footprintLibraryTable);
+        }
+        std::string extension = output.extension().string();
+        std::ranges::transform(extension, extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        request.step.compressed = extension == ".stpz";
+        std::vector<kicad::Error> warnings;
+        auto written = timed("write " + output.string(), [&] { return board.exportStep(output, environment, request.step, &warnings); });
+        for (const auto& warning : warnings) {
+            exportLogger.warning("{}", warning.message);
+        }
+        if (!written) {
+            logError(writeLogger, output, written.error());
+            return false;
+        }
+        writeLogger.info("{} -> {}", input.string(), output.string());
+        return true;
     }
 
     /// `drc`'s exit statuses.
@@ -2363,6 +2397,7 @@ int main(int argc, char* argv[]) {
         using Step = kicad::board::StepOptions;
         StepRequest request;
         Step& step = request.step;
+        step.substituteModels = false;  // kicad-cli's default
         std::vector<std::string_view> files;
         for (std::size_t i = 0; i < args.size(); ++i) {
             const bool more = i + 1 < args.size();
@@ -2415,6 +2450,37 @@ int main(int argc, char* argv[]) {
                 step.userOrigin = point.value_or(kicad::Point2d());
             } else if (args[i] == "--variant" && more) {
                 step.variant = std::string(args[++i]);
+            } else if (args[i] == "--no-components") {
+                step.components = false;
+            } else if (args[i] == "--board-only") {
+                step.boardOnly = true;
+            } else if (args[i] == "--no-unspecified") {
+                step.includeUnspecified = false;
+            } else if (args[i] == "--no-dnp") {
+                step.includeDnp = false;
+            } else if (args[i] == "--subst-models") {
+                step.substituteModels = true;
+            } else if (args[i] == "--component-filter" && more) {
+                const std::string_view list = args[++i];
+                std::size_t at = 0;
+                while (at < list.size()) {
+                    const std::size_t start = list.find_first_not_of(", \t", at);
+                    if (start == std::string_view::npos) {
+                        break;
+                    }
+                    const std::size_t end = std::min(list.find_first_of(", \t", start), list.size());
+                    step.componentFilter.emplace_back(list.substr(start, end - start));
+                    at = end;
+                }
+            } else if (args[i] == "--fp-lib-table" && more) {
+                request.footprintLibraryTable = fs::path(args[++i]);
+            } else if (args[i] == "--var" && more) {
+                const std::string_view assignment = args[++i];
+                const std::size_t equals = assignment.find('=');
+                ok = equals != std::string_view::npos && equals != 0;
+                if (ok) {
+                    request.variables[std::string(assignment.substr(0, equals))] = std::string(assignment.substr(equals + 1));
+                }
             } else if (args[i].starts_with("--")) {
                 ok = false;
             } else {

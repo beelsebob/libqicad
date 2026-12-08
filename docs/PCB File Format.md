@@ -2473,8 +2473,10 @@ local objects.  Descriptive forms include `descr`, `tags`, `path`, `sheetname`,
 
 `attr` carries footprint attributes such as `smd`, `through_hole`, `board_only`,
 `exclude_from_pos_files`, `exclude_from_bom`, `dnp`, and
-`exclude_from_sim`.  Variant forms may override the attributes, selected
-properties, and model visibility.  Preserve unknown attributes.
+`exclude_from_sim`.  Footprint variants can override `dnp`,
+`exclude_from_bom`, `exclude_from_sim`, `exclude_from_pos_files` and
+selected field values.  Model visibility is stored on the individual
+`model` record and applies across variants. Preserve unknown attributes.
 
 Footprint children include `fp_text`, `fp_text_box`, `fp_line`, `fp_rect`,
 `fp_circle`, `fp_arc`, `fp_poly`, `fp_curve`, `fp_ellipse`, `fp_ellipse_arc`,
@@ -2888,8 +2890,9 @@ connected copper merely because they share a layer with copper objects.
 `embedded_fonts` is a boolean board preference.  `embedded_files` contains
 named binary resources, most commonly models and fonts.  The resource encoding
 and compression container must be retained byte-for-byte when unsupported.
-External resource paths remain strings and are resolved relative to the board
-or through the application's configured search paths.
+External resource paths remain strings. For STEP model export, see
+[Model paths](STEP%20Export.md#model-paths) for the ordered filesystem
+lookup and exact-name `kicad-embed://NAME` references.
 
 ### Reference images
 

@@ -900,9 +900,47 @@ namespace kicad {
         // copper unless `fillAllVias`, and the silkscreen unless filled,
         // capped or tented.
         //
-        // Not supported yet: footprint models and generated bodies,
-        // backdrills, counterbores and countersinks, and fusing copper by
-        // net.
+        // Footprints' 3D models join the assembly when `components` is set
+        // and `boardOnly` is not: each visible `model` (not `hide`, its path
+        // not empty) of each footprint the options select (`componentFilter`
+        // on its stored Reference, `includeUnspecified`, and `includeDnp`
+        // with `dnp` as `variant` overrides it).  A model is a STEP file
+        // (gzipped or not, `.stpz` and `.gz`): `kicad-embed://NAME`, the
+        // footprint's embedded file NAME, else the board's; otherwise its
+        // path, text and environment variables expanded (`KIPRJMOD` the
+        // project's directory, and a historical name such as
+        // `KICAD9_3DMODEL_DIR` falling back on `KICAD10_3DMODEL_DIR`), and
+        // when relative found from the working directory, the project's,
+        // the directory of the footprint's library in
+        // `environment.footprintLibraries`, and `KICAD10_3DMODEL_DIR`, in
+        // that order.  With `substituteModels`, a VRML model (`.wrl` or
+        // `.wrz`) found there gives way to the first STEP file beside it
+        // with its basename (as docs/STEP Export.md lists the extensions;
+        // for an embedded one, to the embedded file of its basename).
+        //
+        // Each STEP file is copied into the file once for each scale it is
+        // used at, its entities renumbered, with its own units, styles,
+        // product names and assembly; it is a component of the board's
+        // assembly at each footprint using it, named by the footprint's
+        // Reference (as NEXT_ASSEMBLY_USAGE_OCCURRENCE name and reference
+        // designator), placed by an ITEM_DEFINED_TRANSFORMATION.  The
+        // placement is docs/STEP Export.md's: the model's rotations (x,
+        // then y, then z, each by the negative of its angle), its offset and
+        // 0.05 mm up from the outer face of the copper foil of the
+        // footprint's side (turned over about x on the back), the
+        // footprint's rotation and position.  A uniform scale is written
+        // exactly, as a scaled length unit in the copy's representation
+        // contexts; a substituted model has unit scale.
+        //
+        // A model that cannot be used is left out, and the export goes on:
+        // one not found, unreadable, not an ISO 10303-21 file or without a
+        // product with a shape, of another format (IGES and VRML among
+        // them), or scaled unevenly or not positively.  Each says why in
+        // `warnings` when given, once for each model path and reason.
+        //
+        // Not supported yet: generated (extruded) bodies, a model's
+        // `opacity`, backdrills, counterbores and countersinks, and fusing
+        // copper by net.
         //
         // Fails with ErrorCode::InvalidArgument when `platingThickness` is
         // negative, or a material's thickness is not positive; with the
@@ -910,11 +948,12 @@ namespace kicad {
         // ErrorCode::IoError.
 
         /// The model as the text of a STEP file (gzipped when `compressed`).
-        [[nodiscard]] Result<std::vector<std::uint8_t>> stepData(const Environment& environment, const board::StepOptions& options = {}) const;
+        [[nodiscard]] Result<std::vector<std::uint8_t>> stepData(const Environment& environment, const board::StepOptions& options = {},
+                                                                 std::vector<Error>* warnings = nullptr) const;
         /// Write stepData() atomically to `outPath`, its product named after
         /// the file's basename unless `options.name` gives one.
         [[nodiscard]] Result<void> exportStep(const std::filesystem::path& outPath, const Environment& environment,
-                                              const board::StepOptions& options = {}) const;
+                                              const board::StepOptions& options = {}, std::vector<Error>* warnings = nullptr) const;
 
         // --- zone fills ------------------------------------------------------------
         //

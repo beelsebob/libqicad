@@ -1,13 +1,17 @@
 // Internal: ISO 10303-21 (STEP) files of the AP242 schema (ISO 10303-242):
 // an assembly of parts, each a set of solids extruded from regions of the
-// plane, kept exact, with their appearance (ISO 10303-46) and material.
+// plane, kept exact, with their appearance (ISO 10303-46) and material; and
+// of components, other STEP files' products copied in and placed.
 #pragma once
 
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
+#include "Detail/StepSource.hpp"
 #include "KiCad/Geometry/BRep.hpp"
+#include "KiCad/Geometry/Matrix.hpp"
 
 namespace kicad::detail::step {
 
@@ -52,14 +56,35 @@ namespace kicad::detail::step {
         std::optional<double> density;
     };
 
+    /// A placement of a component in the assembly.
+    struct Instance {
+        /// The occurrence's name (a reference designator).
+        std::string name;
+        /// Where the component goes: a rotation and a translation, in
+        /// millimetres.
+        Matrix4x4d placement = Matrix4x4d::identity();
+    };
+
+    /// Another STEP file's products, copied into the file once, with their
+    /// units and styles, and placed as many times as `instances` says.
+    struct Component {
+        std::shared_ptr<const Source> source;
+        /// A uniform scale, greater than 0: the copy's length units are
+        /// made this many times larger.  Each of the source's length units
+        /// must be one Source::Context knows in millimetres unless it is 1.
+        double scale = 1.0;
+        std::vector<Instance> instances;
+    };
+
     /// A file: an assembly named `name` of `parts` (those with no solids left
-    /// out), in millimetres.
+    /// out) and `components`, in millimetres.
     struct Model {
         std::string name;
         /// The FILE_NAME header's name and time stamp (ISO 8601).
         std::string fileName;
         std::string timeStamp;
         std::vector<Part> parts;
+        std::vector<Component> components;
     };
 
     /// The file's text.

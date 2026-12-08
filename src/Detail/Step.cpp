@@ -86,6 +86,17 @@ namespace kicad::detail::step {
                 return id;
             }
 
+            /// Sets aside `count` numbers for instances define()d later, and
+            /// returns the first.
+            Id reserve(std::size_t count = 1) {
+                const Id first = _next;
+                _next += count;
+                return first;
+            }
+
+            /// Adds `entity` as `#id`, a number reserve() set aside.
+            void define(Id id, std::string_view entity) { _data += std::format("#{}={};\n", id, entity); }
+
             [[nodiscard]] const std::string& data() const noexcept { return _data; }
 
             Id point(double x, double y, double z) { return add(std::format("CARTESIAN_POINT('',({},{},{}))", real(x), real(y), real(z))); }
@@ -378,7 +389,9 @@ namespace kicad::detail::step {
 
         const Defined root = product(model.name);
         const Id rootOrigin = w.placement(Point2d(0.0, 0.0), 0.0, w.up(), w.direction(1.0, 0.0, 0.0));
-        const Id rootRepresentation = w.add(std::format("SHAPE_REPRESENTATION({},({}),{})", string(model.name), ref(rootOrigin), ref(context)));
+        // Defined last, when every placement in it is known.
+        const Id rootRepresentation = w.reserve();
+        std::vector<Id> rootItems = {rootOrigin};
         w.add(std::format("SHAPE_DEFINITION_REPRESENTATION({},{})", ref(root.shape), ref(rootRepresentation)));
 
         // g/cm³, for densities.
@@ -464,6 +477,106 @@ namespace kicad::detail::step {
         if (!styled.empty()) {
             w.add(std::format("MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION('',{},{})", refs(styled), ref(context)));
         }
+
+        // Other files' products, each copied once and placed at each instance.
+        std::optional<Id> lengthDimensions;
+        for (const Component& component : model.components) {
+            if (!component.source || component.instances.empty()) {
+                continue;
+            }
+            const Source& source = *component.source;
+            // Scaled, each context's length unit replaced by one `scale` times
+            // its size, in our millimetres.
+            std::map<std::size_t, std::pair<std::size_t, Id>> scaledUnits;
+            if (component.scale != 1.0) {
+                if (!lengthDimensions) {
+                    lengthDimensions = w.add("DIMENSIONAL_EXPONENTS(1.,0.,0.,0.,0.,0.,0.)");
+                }
+                for (const Source::Context& unitContext : source.contexts()) {
+                    const Id measure = w.add(std::format("LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE({}),{})",
+                                                         real(unitContext.millimetres.value_or(1.0) * component.scale), ref(millimetre)));
+                    const Id unit = w.add(std::format("(CONVERSION_BASED_UNIT({},{})LENGTH_UNIT()NAMED_UNIT({}))", string("scaled length"), ref(measure),
+                                                      ref(*lengthDimensions)));
+                    scaledUnits.emplace(unitContext.context, std::pair{unitContext.lengthUnit, unit});
+                }
+            }
+            // An origin among the items of each top product's representation,
+            // which each placement takes there.
+            struct Origin {
+                Id placement;
+                std::size_t itemsEnd;
+                bool itemsEmpty;
+            };
+            std::map<std::size_t, Origin> origins;
+            for (const Source::Root& top : source.roots()) {
+                if (!origins.contains(top.representation)) {
+                    const Id at = w.add("CARTESIAN_POINT('',(0.,0.,0.))");
+                    const Id axis = w.add("DIRECTION('',(0.,0.,1.))");
+                    const Id reference = w.add("DIRECTION('',(1.,0.,0.))");
+                    const Id placement = w.add(std::format("AXIS2_PLACEMENT_3D('',{},{},{})", ref(at), ref(axis), ref(reference)));
+                    origins.emplace(top.representation, Origin{placement, top.itemsEnd, top.itemsEmpty});
+                }
+            }
+            // The copy, numbered on from here in the source's order.
+            const auto& entities = source.entities();
+            const Id base = w.reserve(entities.size());
+            const auto renumbered = [&](std::size_t id) { return base + *source.indexOf(id); };
+            for (std::size_t i = 0; i < entities.size(); ++i) {
+                const Source::Entity& entity = entities[i];
+                if (!entity.referenced && typeOf(entity.text) == "APPLICATION_PROTOCOL_DEFINITION") {
+                    continue;  // ours names the file's schema
+                }
+                const auto scaled = scaledUnits.find(entity.id);
+                const auto origin = origins.find(entity.id);
+                std::string text;
+                std::size_t from = 0;
+                const auto copy = [&](std::size_t to) {
+                    if (origin != origins.end() && origin->second.itemsEnd >= from && origin->second.itemsEnd < to) {
+                        text.append(entity.text, from, origin->second.itemsEnd - from);
+                        text += (origin->second.itemsEmpty ? "" : ",") + ref(origin->second.placement);
+                        from = origin->second.itemsEnd;
+                    }
+                    text.append(entity.text, from, to - from);
+                    from = to;
+                };
+                for (const std::uint32_t at : entity.references) {
+                    copy(at);
+                    const std::size_t id = Source::referenceAt(entity, at);
+                    text += ref(scaled != scaledUnits.end() && id == scaled->second.first ? scaled->second.second : renumbered(id));
+                    from = at + 1;
+                    while (from < entity.text.size() && entity.text[from] >= '0' && entity.text[from] <= '9') {
+                        ++from;
+                    }
+                }
+                copy(entity.text.size());
+                w.define(base + i, text);
+            }
+            // Its instances.
+            for (const Instance& instance : component.instances) {
+                const auto clean = [](double v) { return std::abs(v) < 1e-12 ? 0.0 : std::abs(v - 1.0) < 1e-15 ? 1.0 : std::abs(v + 1.0) < 1e-15 ? -1.0 : v; };
+                const auto& m = instance.placement;
+                const Id at = w.point(clean(m[3][0]), clean(m[3][1]), clean(m[3][2]));
+                const Id axis = w.direction(clean(m[2][0]), clean(m[2][1]), clean(m[2][2]));
+                const Id reference = w.direction(clean(m[0][0]), clean(m[0][1]), clean(m[0][2]));
+                const Id target = w.add(std::format("AXIS2_PLACEMENT_3D('',{},{},{})", ref(at), ref(axis), ref(reference)));
+                rootItems.push_back(target);
+                for (const Source::Root& top : source.roots()) {
+                    ++usage;
+                    const std::string designator = instance.name.empty() ? "$" : string(instance.name);
+                    const Id occurrence = w.add(std::format("NEXT_ASSEMBLY_USAGE_OCCURRENCE({},{},'',{},{},{})", string(std::format("NAUO{}", usage)),
+                                                            string(instance.name), ref(root.definition), ref(renumbered(top.definition)), designator));
+                    const Id occurrenceShape = w.add(std::format("PRODUCT_DEFINITION_SHAPE('','',{})", ref(occurrence)));
+                    const Id transformation =
+                        w.add(std::format("ITEM_DEFINED_TRANSFORMATION('','',{},{})", ref(origins.at(top.representation).placement), ref(target)));
+                    const Id relationship =
+                        w.add(std::format("(REPRESENTATION_RELATIONSHIP('','',{},{})REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION({})"
+                                          "SHAPE_REPRESENTATION_RELATIONSHIP())",
+                                          ref(renumbered(top.representation)), ref(rootRepresentation), ref(transformation)));
+                    w.add(std::format("CONTEXT_DEPENDENT_SHAPE_REPRESENTATION({},{})", ref(relationship), ref(occurrenceShape)));
+                }
+            }
+        }
+        w.define(rootRepresentation, std::format("SHAPE_REPRESENTATION({},{},{})", string(model.name), refs(rootItems), ref(context)));
         w.add(std::format("PRODUCT_RELATED_PRODUCT_CATEGORY('part',$,{})", refs(products)));
 
         std::string out = "ISO-10303-21;\nHEADER;\n";

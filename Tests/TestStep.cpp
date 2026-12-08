@@ -9,13 +9,17 @@
 #include <map>
 #include <numbers>
 #include <regex>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "Detail/EmbeddedData.hpp"
+#include "Detail/ImageResolution.hpp"
 #include "Detail/Step.hpp"
 #include "KiCad/Board.hpp"
 #include "KiCad/Environment.hpp"
+#include "KiCad/FootprintLibraries.hpp"
 #include "KiCad/Geometry/Arc.hpp"
 #include "KiCad/Geometry/BRep.hpp"
 #include "KiCad/Geometry/Bezier.hpp"
@@ -388,4 +392,530 @@ TEST_CASE("board step: exportStep names the product after the file") {
     const std::string file{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
     CHECK(has(file, "PRODUCT('widget','widget'"));
     fs::remove_all(directory);
+}
+
+// --- footprints' models ---------------------------------------------------------------------
+
+namespace {
+
+    const std::string millimetres = "#12=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));\n";
+    const std::string inches =
+        "#12=(CONVERSION_BASED_UNIT('INCH',#17)LENGTH_UNIT()NAMED_UNIT(#19));\n"
+        "#17=LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4),#18);\n"
+        "#18=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));\n"
+        "#19=DIMENSIONAL_EXPONENTS(1.,0.,0.,0.,0.,0.,0.);\n";
+
+    /// A STEP file written by hand: a tetrahedron with corners at the origin
+    /// and one unit along each axis, red, in `units`.
+    std::string tetrahedron(const std::string& units = millimetres) {
+        return "ISO-10303-21;\n"
+               "HEADER;\n"
+               "/* a tetrahedron, by hand */\n"
+               "FILE_DESCRIPTION(('tetrahedron'),'2;1');\n"
+               "FILE_NAME('tetra.step','2026-01-01T00:00:00',(''),(''),'hand','hand','');\n"
+               "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));\n"
+               "ENDSEC;\n"
+               "DATA;\n"
+               "#1=APPLICATION_CONTEXT('automotive design');\n"
+               "#2=APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2000,#1);\n"
+               "#3=PRODUCT_CONTEXT('',#1,'mechanical');\n"
+               "#4=PRODUCT_DEFINITION_CONTEXT('part definition',#1,'design');\n"
+               "#5 = PRODUCT ( 'TETRA' , 'Tetra''s /* not a comment */ #4' ,\n"
+               "  '' , ( #3 ) ) ;\n"
+               "#6=PRODUCT_DEFINITION_FORMATION('','',#5); /* a comment between instances */\n"
+               "#7=PRODUCT_DEFINITION('design','',#6,#4);\n"
+               "#8=PRODUCT_DEFINITION_SHAPE('','',#7);\n"
+               "#9=SHAPE_DEFINITION_REPRESENTATION(#8,#10);\n"
+               "#10=ADVANCED_BREP_SHAPE_REPRESENTATION('tetra',(#20,#11),#15);\n"
+               "#11=AXIS2_PLACEMENT_3D('',#30,#40,#41);\n" +
+               units +
+               "#13=(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.));\n"
+               "#14=(NAMED_UNIT(*)SI_UNIT($,.STERADIAN.)SOLID_ANGLE_UNIT());\n"
+               "#15=(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#16))\n"
+               "  GLOBAL_UNIT_ASSIGNED_CONTEXT((#12,#13,#14))REPRESENTATION_CONTEXT('',''));\n"
+               "#16=UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-07),#12,'distance_accuracy_value','');\n"
+               "#20=MANIFOLD_SOLID_BREP('',#21);\n"
+               "#21=CLOSED_SHELL('',(#100,#110,#120,#130));\n"
+               "#30=CARTESIAN_POINT('',(0.,0.,0.));\n"
+               "#31=CARTESIAN_POINT('',(1.,0.,0.));\n"
+               "#32=CARTESIAN_POINT('',(0.,1.,0.));\n"
+               "#33=CARTESIAN_POINT('',(0.,0.,1.));\n"
+               "#34=VERTEX_POINT('',#30);\n"
+               "#35=VERTEX_POINT('',#31);\n"
+               "#36=VERTEX_POINT('',#32);\n"
+               "#37=VERTEX_POINT('',#33);\n"
+               "#40=DIRECTION('',(0.,0.,1.));\n"
+               "#41=DIRECTION('',(1.,0.,0.));\n"
+               "#42=DIRECTION('',(0.,1.,0.));\n"
+               "#43=DIRECTION('',(-1.,1.,0.));\n"
+               "#44=DIRECTION('',(-1.,0.,1.));\n"
+               "#45=DIRECTION('',(0.,-1.,1.));\n"
+               "#46=DIRECTION('',(0.,0.,-1.));\n"
+               "#47=DIRECTION('',(0.,-1.,0.));\n"
+               "#48=DIRECTION('',(-1.,0.,0.));\n"
+               "#49=DIRECTION('',(1.,1.,1.));\n"
+               "#50=DIRECTION('',(1.,-1.,0.));\n"
+               // The edges AB, AC, AD, BC, BD and CD.
+               "#60=VECTOR('',#41,1.);\n#61=LINE('',#30,#60);\n#62=EDGE_CURVE('',#34,#35,#61,.T.);\n"
+               "#63=VECTOR('',#42,1.);\n#64=LINE('',#30,#63);\n#65=EDGE_CURVE('',#34,#36,#64,.T.);\n"
+               "#66=VECTOR('',#40,1.);\n#67=LINE('',#30,#66);\n#68=EDGE_CURVE('',#34,#37,#67,.T.);\n"
+               "#69=VECTOR('',#43,1.4142135623730951);\n#70=LINE('',#31,#69);\n#71=EDGE_CURVE('',#35,#36,#70,.T.);\n"
+               "#72=VECTOR('',#44,1.4142135623730951);\n#73=LINE('',#31,#72);\n#74=EDGE_CURVE('',#35,#37,#73,.T.);\n"
+               "#75=VECTOR('',#45,1.4142135623730951);\n#76=LINE('',#32,#75);\n#77=EDGE_CURVE('',#36,#37,#76,.T.);\n"
+               // The faces, each loop anticlockwise seen from outside: ACB, ABD, ADC and BCD.
+               "#100=ADVANCED_FACE('',(#101),#105,.T.);\n#101=FACE_OUTER_BOUND('',#102,.T.);\n#102=EDGE_LOOP('',(#103,#104,#106));\n"
+               "#103=ORIENTED_EDGE('',*,*,#65,.T.);\n#104=ORIENTED_EDGE('',*,*,#71,.F.);\n#106=ORIENTED_EDGE('',*,*,#62,.F.);\n"
+               "#105=PLANE('',#107);\n#107=AXIS2_PLACEMENT_3D('',#30,#46,#41);\n"
+               "#110=ADVANCED_FACE('',(#111),#115,.T.);\n#111=FACE_OUTER_BOUND('',#112,.T.);\n#112=EDGE_LOOP('',(#113,#114,#116));\n"
+               "#113=ORIENTED_EDGE('',*,*,#62,.T.);\n#114=ORIENTED_EDGE('',*,*,#74,.T.);\n#116=ORIENTED_EDGE('',*,*,#68,.F.);\n"
+               "#115=PLANE('',#117);\n#117=AXIS2_PLACEMENT_3D('',#30,#47,#41);\n"
+               "#120=ADVANCED_FACE('',(#121),#125,.T.);\n#121=FACE_OUTER_BOUND('',#122,.T.);\n#122=EDGE_LOOP('',(#123,#124,#126));\n"
+               "#123=ORIENTED_EDGE('',*,*,#68,.T.);\n#124=ORIENTED_EDGE('',*,*,#77,.F.);\n#126=ORIENTED_EDGE('',*,*,#65,.F.);\n"
+               "#125=PLANE('',#127);\n#127=AXIS2_PLACEMENT_3D('',#30,#48,#42);\n"
+               "#130=ADVANCED_FACE('',(#131),#135,.T.);\n#131=FACE_OUTER_BOUND('',#132,.T.);\n#132=EDGE_LOOP('',(#133,#134,#136));\n"
+               "#133=ORIENTED_EDGE('',*,*,#71,.T.);\n#134=ORIENTED_EDGE('',*,*,#77,.T.);\n#136=ORIENTED_EDGE('',*,*,#74,.F.);\n"
+               "#135=PLANE('',#137);\n#137=AXIS2_PLACEMENT_3D('',#31,#49,#50);\n"
+               // Red.
+               "#200=COLOUR_RGB('',0.8,0.1,0.1);\n#201=FILL_AREA_STYLE_COLOUR('',#200);\n#202=FILL_AREA_STYLE('',(#201));\n"
+               "#203=SURFACE_STYLE_FILL_AREA(#202);\n#204=SURFACE_SIDE_STYLE('',(#203));\n#205=SURFACE_STYLE_USAGE(.BOTH.,#204);\n"
+               "#206=PRESENTATION_STYLE_ASSIGNMENT((#205));\n#207=STYLED_ITEM('color',(#206),#20);\n"
+               "#208=MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION('',(#207),#15);\n"
+               "ENDSEC;\n"
+               "END-ISO-10303-21;\n";
+    }
+
+    std::string littleEndian(std::uint32_t v, int bytes) {
+        std::string out;
+        for (int k = 0; k < bytes; ++k) {
+            out += static_cast<char>((v >> (8 * k)) & 0xFF);
+        }
+        return out;
+    }
+
+    /// `bytes` gzipped in stored (uncompressed) deflate blocks.
+    std::string gzipStored(const std::string& bytes) {
+        std::string out("\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\xff", 10);
+        std::size_t at = 0;
+        do {
+            const auto n = static_cast<std::uint32_t>(std::min<std::size_t>(bytes.size() - at, 65535));
+            out += static_cast<char>(at + n == bytes.size() ? 1 : 0);
+            out += littleEndian(n, 2) + littleEndian(~n & 0xFFFF, 2);
+            out.append(bytes, at, n);
+            at += n;
+        } while (at < bytes.size());
+        return out + littleEndian(crc32(bytes), 4) + littleEndian(static_cast<std::uint32_t>(bytes.size()), 4);
+    }
+
+    /// `bytes` as one Zstandard frame of raw (stored) blocks, its size recorded.
+    std::string zstdStored(const std::string& bytes) {
+        std::string out("\x28\xB5\x2F\xFD\xA0", 5);  // single segment, a four-byte content size
+        out += littleEndian(static_cast<std::uint32_t>(bytes.size()), 4);
+        std::size_t at = 0;
+        do {
+            const auto n = static_cast<std::uint32_t>(std::min<std::size_t>(bytes.size() - at, 1 << 17));
+            out += littleEndian((at + n == bytes.size() ? 1u : 0u) | (n << 3), 3);
+            out.append(bytes, at, n);
+            at += n;
+        } while (at < bytes.size());
+        return out;
+    }
+
+    /// `(embedded_files ...)` holding `bytes` as `name`.
+    std::string embeddedFiles(const std::string& name, const std::string& bytes) {
+        const std::string frame = zstdStored(bytes);
+        const std::vector<unsigned char> raw(bytes.begin(), bytes.end());
+        const std::vector<unsigned char> compressed(frame.begin(), frame.end());
+        return std::format("(embedded_files (file (name \"{}\") (type model) (data | {} |) (checksum \"{}\")))", name,
+                           kicad::detail::encodeBase64(compressed), kicad::detail::embeddedChecksum(raw));
+    }
+
+    /// A footprint `reference` at `at` on `layer` with `rest` (attributes, models, ...).
+    std::string modelFootprint(const std::string& reference, const std::string& at, const std::string& rest, const std::string& layer = "F.Cu") {
+        return std::format("  (footprint \"L:F\" (layer \"{}\") (at {})\n    (property \"Reference\" \"{}\" (at 0 0) (layer \"F.SilkS\"))\n    {})\n", layer,
+                           at, reference, rest);
+    }
+
+    /// stepBoard()'s stackup and outline with `footprints`.
+    kicad::Board modelBoard(const std::string& footprints, const std::string& extra = "") {
+        auto parsed = kicad::Board::parse(
+            "(kicad_pcb (version 20260206)\n"
+            "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (5 \"F.SilkS\" user) (25 \"Edge.Cuts\" user))\n"
+            "  (setup (stackup (layer \"F.Cu\" (type \"copper\") (thickness 0.05))\n"
+            "      (layer \"dielectric 1\" (type \"core\") (thickness 1.5))\n"
+            "      (layer \"B.Cu\" (type \"copper\") (thickness 0.05))))\n"
+            "  (gr_rect (start 0 0) (end 40 20) (stroke (width 0.05) (type solid)) (fill no) (layer \"Edge.Cuts\"))\n" +
+            footprints + extra + ")\n");
+        if (!parsed) {
+            test::fail(__FILE__, __LINE__, "the board does not parse: " + parsed.error().message);
+            return kicad::Board{};
+        }
+        return std::move(*parsed);
+    }
+
+    /// A scratch directory, removed afterwards.
+    struct Scratch {
+        fs::path directory;
+        explicit Scratch(const std::string& name) : directory(fs::absolute(fs::temp_directory_path() / ("kicad_rw_step_" + name)).lexically_normal()) {
+            fs::remove_all(directory);
+            fs::create_directories(directory);
+        }
+        ~Scratch() { fs::remove_all(directory); }
+        Scratch(const Scratch&) = delete;
+        Scratch& operator=(const Scratch&) = delete;
+
+        void write(const fs::path& name, const std::string& contents) const {
+            fs::create_directories((directory / name).parent_path());
+            std::ofstream(directory / name, std::ios::binary) << contents;
+        }
+
+        /// An environment whose project lies here, without the process environment.
+        kicad::Environment environment() const {
+            kicad::Environment out;
+            out.projectPath = directory / "p.kicad_pro";
+            out.useProcessEnvironment = false;
+            return out;
+        }
+    };
+
+    std::string unquoted(std::string_view text) {
+        std::string out;
+        for (std::size_t i = 1; i + 1 < text.size(); ++i) {
+            out += text[i];
+            if (text[i] == '\'') {
+                ++i;
+            }
+        }
+        return out;
+    }
+
+    /// Where a component is placed: its origin and its z and x axes.
+    struct Placed {
+        std::array<double, 3> at{};
+        std::array<double, 3> axis{};
+        std::array<double, 3> reference{};
+    };
+
+    /// Where each named component of `file` (not a board part) is placed,
+    /// read back by following its occurrence to the placement in the
+    /// assembly's representation.
+    std::multimap<std::string, Placed> placedComponents(const std::string& file) {
+        std::multimap<std::string, Placed> out;
+        auto source = step::Source::parse(file);
+        if (!source) {
+            test::fail(__FILE__, __LINE__, "the file does not read back: " + source.error().message);
+            return out;
+        }
+        const auto recordsOf = [&](std::size_t id) {
+            auto parts = step::records(source->entities()[*source->indexOf(id)].text);
+            return parts ? std::move(*parts) : std::vector<step::Record>{};
+        };
+        const auto triple = [&](std::size_t id, std::size_t list) {
+            std::array<double, 3> v{};
+            const auto parts = recordsOf(id);
+            for (std::size_t k = 0; k < 3; ++k) {
+                v[k] = std::stod(std::string(parts.front().parameters[list].items[k].text));
+            }
+            return v;
+        };
+        std::map<std::size_t, std::string> occurrences;
+        std::map<std::size_t, std::size_t> shapes;  // occurrence -> its shape
+        std::map<std::size_t, std::size_t> relationships;  // shape -> relationship
+        for (const auto& entity : source->entities()) {
+            const auto type = step::typeOf(entity.text);
+            if (type == "NEXT_ASSEMBLY_USAGE_OCCURRENCE") {
+                occurrences[entity.id] = unquoted(recordsOf(entity.id).front().parameters[1].text);
+            } else if (type == "PRODUCT_DEFINITION_SHAPE") {
+                shapes[recordsOf(entity.id).front().parameters[2].reference] = entity.id;
+            } else if (type == "CONTEXT_DEPENDENT_SHAPE_REPRESENTATION") {
+                const auto parts = recordsOf(entity.id);
+                relationships[parts.front().parameters[1].reference] = parts.front().parameters[0].reference;
+            }
+        }
+        for (const auto& [occurrence, name] : occurrences) {
+            if (name.empty() || name.find('.') != std::string::npos || name.starts_with("dielectric") || name == "Plating" || name == "Via fill") {
+                continue;
+            }
+            std::size_t transformation = 0;
+            for (const auto& record : recordsOf(relationships[shapes[occurrence]])) {
+                if (record.name == "REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION") {
+                    transformation = record.parameters[0].reference;
+                }
+            }
+            const std::size_t target = recordsOf(transformation).front().parameters[3].reference;
+            const auto placement = recordsOf(target).front().parameters;
+            out.emplace(name, Placed{triple(placement[1].reference, 1), triple(placement[2].reference, 1), triple(placement[3].reference, 1)});
+        }
+        return out;
+    }
+
+    bool near(const std::array<double, 3>& a, const std::array<double, 3>& b) {
+        return std::abs(a[0] - b[0]) < 1e-9 && std::abs(a[1] - b[1]) < 1e-9 && std::abs(a[2] - b[2]) < 1e-9;
+    }
+
+    std::set<std::string> namesOf(const std::multimap<std::string, Placed>& placed) {
+        std::set<std::string> out;
+        for (const auto& [name, where] : placed) {
+            out.insert(name);
+        }
+        return out;
+    }
+
+    bool warned(const std::vector<kicad::Error>& warnings, const std::string& text) {
+        return std::ranges::any_of(warnings, [&](const kicad::Error& w) { return has(w.message, text); });
+    }
+
+}  // namespace
+
+TEST_CASE("step source: instances, comments, strings and complex instances") {
+    const auto source = step::Source::parse(tetrahedron());
+    REQUIRE_OK(source);
+    CHECK(source->entities().size() == 96);
+    const auto product = source->indexOf(5);
+    REQUIRE(product.has_value());
+    // Spaces between tokens and comments go; strings stay as written.
+    CHECK(source->entities()[*product].text == "PRODUCT('TETRA','Tetra''s /* not a comment */ #4','',(#3))");
+    CHECK(source->entities()[*product].references.size() == 1);
+    REQUIRE(source->roots().size() == 1);
+    CHECK(source->roots()[0].definition == 7);
+    CHECK(source->roots()[0].representation == 10);
+    REQUIRE(source->contexts().size() == 1);
+    CHECK(source->contexts()[0].context == 15);
+    CHECK(source->contexts()[0].lengthUnit == 12);
+    CHECK(source->contexts()[0].millimetres == 1.0);
+
+    const auto inch = step::Source::parse(tetrahedron(inches));
+    REQUIRE_OK(inch);
+    REQUIRE(inch->contexts().size() == 1);
+    CHECK(inch->contexts()[0].millimetres == 25.4);
+
+    const auto parts = step::records("(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))");
+    REQUIRE_OK(parts);
+    REQUIRE(parts->size() == 3);
+    CHECK(parts->at(2).name == "SI_UNIT");
+    CHECK(parts->at(2).parameters[0].text == ".MILLI.");
+
+    const std::string header = "ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\n";
+    CHECK(step::Source::parse("hello").error().message == "not an ISO 10303-21 file");
+    CHECK(step::Source::parse(header + "#1=FOO(#2);\nENDSEC;\nEND-ISO-10303-21;\n").error().code == kicad::ErrorCode::InvalidSyntax);
+    CHECK(step::Source::parse(header + "#1=FOO('a);\n").error().code == kicad::ErrorCode::InvalidSyntax);
+    CHECK(step::Source::parse(header + "#1=FOO(1);\n#1=FOO(2);\nENDSEC;\n").error().code == kicad::ErrorCode::InvalidSyntax);
+    CHECK(step::Source::parse(header + "#1=FOO(1);\nENDSEC;\nEND-ISO-10303-21;\n").error().code == kicad::ErrorCode::InvalidValue);
+}
+
+TEST_CASE("board step: a model is copied once and placed at each footprint") {
+    const Scratch scratch("models_placed");
+    scratch.write("tetra.step", tetrahedron());
+    const auto board = modelBoard(
+        modelFootprint("R1", "20 10", "(attr smd) (model \"tetra.step\" (offset (xyz 1 2 3)))") +
+        modelFootprint("R2", "30 10 90", "(attr smd) (model \"tetra.step\" (rotate (xyz 0 0 90)))") +
+        modelFootprint("R3", "10 5", "(attr smd) (model \"tetra.step\" (offset (xyz 1 2 3)))", "B.Cu"));
+    std::vector<kicad::Error> warnings;
+    const auto data = board.stepData(scratch.environment(), stepOptions(), &warnings);
+    REQUIRE_OK(data);
+    CHECK(warnings.empty());
+    const std::string file = text(*data);
+    // One copy, its colour and units with it, every reference defined, its
+    // own protocol definition left out.
+    CHECK(count(file, "PRODUCT('TETRA','Tetra''s /* not a comment */ #4'") == 1);
+    CHECK(has(file, "COLOUR_RGB('',0.8,0.1,0.1)"));
+    CHECK(count(file, "APPLICATION_PROTOCOL_DEFINITION(") == 1);
+    CHECK(closedShells(file));
+    const auto readBack = step::Source::parse(file);
+    REQUIRE_OK(readBack);
+    CHECK(readBack->roots().size() == 1);
+    CHECK(count(file, "NEXT_ASSEMBLY_USAGE_OCCURRENCE(") == 4);  // the dielectric, and three models
+    CHECK(has(file, ",'R1','',"));
+
+    const auto placed = placedComponents(file);
+    REQUIRE(placed.size() == 3);
+    // On the front 0.05 mm above the copper's outer face (1.55), the offset on top.
+    const Placed& r1 = placed.find("R1")->second;
+    CHECK(near(r1.at, {21.0, -8.0, 1.6 + 3.0}));
+    CHECK(near(r1.axis, {0.0, 0.0, 1.0}));
+    CHECK(near(r1.reference, {1.0, 0.0, 0.0}));
+    // The model turned back by -90° about z, the footprint by +90°.
+    const Placed& r2 = placed.find("R2")->second;
+    CHECK(near(r2.at, {30.0, -10.0, 1.6}));
+    CHECK(near(r2.reference, {1.0, 0.0, 0.0}));
+    // On the back, turned over about x below the copper (-0.05), the offset turned with it.
+    const Placed& r3 = placed.find("R3")->second;
+    CHECK(near(r3.at, {11.0, -7.0, -0.1 - 3.0}));
+    CHECK(near(r3.axis, {0.0, 0.0, -1.0}));
+    CHECK(near(r3.reference, {1.0, 0.0, 0.0}));
+}
+
+TEST_CASE("board step: a model turns about x, then y, then z, each by the negative of its angle") {
+    const Scratch scratch("models_turned");
+    scratch.write("tetra.step", tetrahedron());
+    const auto board = modelBoard(modelFootprint("R1", "20 10", "(model \"tetra.step\" (rotate (xyz 90 0 90)))") +
+                                  modelFootprint("R2", "20 10", "(model \"tetra.step\" (rotate (xyz 0 90 0)))"));
+    const auto data = board.stepData(scratch.environment(), stepOptions());
+    REQUIRE_OK(data);
+    const auto placed = placedComponents(text(*data));
+    REQUIRE(placed.size() == 2);
+    // z to y about x, then to x about z; x to -y about z.
+    CHECK(near(placed.find("R1")->second.axis, {1.0, 0.0, 0.0}));
+    CHECK(near(placed.find("R1")->second.reference, {0.0, -1.0, 0.0}));
+    // -90° about y: z to -x, x to z.
+    CHECK(near(placed.find("R2")->second.axis, {-1.0, 0.0, 0.0}));
+    CHECK(near(placed.find("R2")->second.reference, {0.0, 0.0, 1.0}));
+}
+
+TEST_CASE("board step: which footprints' models are exported") {
+    const Scratch scratch("models_selected");
+    scratch.write("tetra.step", tetrahedron());
+    const std::string model = "(model \"tetra.step\")";
+    const auto board = modelBoard(modelFootprint("R1", "5 5", "(attr smd) " + model) +
+                                  modelFootprint("R2", "10 5", "(attr through_hole dnp) " + model) +
+                                  modelFootprint("R3", "15 5", model) +
+                                  modelFootprint("R4", "20 5", "(attr smd) " + model + " (variant (name \"Lite\") (dnp yes))") +
+                                  modelFootprint("R5", "25 5", "(attr smd) (model \"tetra.step\" (hide yes)) (model \"\")") +
+                                  modelFootprint("R6", "30 5", "(attr smd board_only exclude_from_bom) " + model));
+    const auto exported = [&](const kicad::board::StepOptions& options) {
+        const auto data = board.stepData(scratch.environment(), options);
+        REQUIRE_OK(data);
+        return namesOf(placedComponents(text(*data)));
+    };
+    using Names = std::set<std::string>;
+    CHECK((exported(stepOptions()) == Names{"R1", "R2", "R3", "R4", "R6"}));
+    auto options = stepOptions();
+    options.includeDnp = false;
+    CHECK((exported(options) == Names{"R1", "R3", "R4", "R6"}));
+    options.variant = "Lite";
+    CHECK((exported(options) == Names{"R1", "R3", "R6"}));
+    options = stepOptions();
+    options.includeUnspecified = false;
+    CHECK((exported(options) == Names{"R1", "R2", "R4", "R6"}));
+    options = stepOptions();
+    options.componentFilter = {"R1", "R?"};
+    CHECK(exported(options).size() == 5);
+    options.componentFilter = {"R1", "*3"};
+    CHECK((exported(options) == Names{"R1", "R3"}));
+    options = stepOptions();
+    options.boardOnly = true;
+    CHECK(exported(options).empty());
+    options = stepOptions();
+    options.components = false;
+    CHECK(exported(options).empty());
+}
+
+TEST_CASE("board step: where models are found") {
+    const Scratch scratch("models_found");
+    scratch.write("sub/tetra.step", tetrahedron());
+    scratch.write("models/kicad/tetra.step", tetrahedron());
+    scratch.write("L.pretty/shapes/tetra.step", tetrahedron());
+    scratch.write("fp-lib-table", "(fp_lib_table (version 7) (lib (name \"L\")(type \"KiCad\")(uri \"${KIPRJMOD}/L.pretty\")(options \"\")(descr \"\")))\n");
+    const auto board = modelBoard(modelFootprint("R1", "5 5", "(model \"${KICAD10_3DMODEL_DIR}/tetra.step\")") +
+                                  modelFootprint("R2", "10 5", "(model \"${KICAD6_3DMODEL_DIR}/tetra.step\")") +
+                                  modelFootprint("R3", "15 5", "(model \"${KIPRJMOD}/sub/tetra.step\")") +
+                                  modelFootprint("R4", "20 5", "(model \"sub/tetra.step\")") +
+                                  modelFootprint("R5", "25 5", "(model \"tetra.step\")") +
+                                  modelFootprint("R6", "30 5", "(model \"shapes/tetra.step\")") +
+                                  modelFootprint("R7", "35 5", "(model \"${NOWHERE}/missing.step\")"));
+    kicad::Environment environment = scratch.environment();
+    environment.environmentVariables["KICAD10_3DMODEL_DIR"] = (scratch.directory / "models/kicad").generic_string();
+    kicad::libraryTable::ResolveOptions resolving;
+    resolving.variables["KIPRJMOD"] = scratch.directory.generic_string();
+    auto libraries = kicad::FootprintLibraries::open(std::nullopt, scratch.directory / "fp-lib-table", resolving);
+    REQUIRE_OK(libraries);
+    environment.footprintLibraries = libraries->value;
+    std::vector<kicad::Error> warnings;
+    const auto data = board.stepData(environment, stepOptions(), &warnings);
+    REQUIRE_OK(data);
+    const std::string file = text(*data);
+    CHECK((namesOf(placedComponents(file)) == std::set<std::string>{"R1", "R2", "R3", "R4", "R5", "R6"}));
+    // R3 and R4 name the same file; the others' are copies of it in other places.
+    CHECK(count(file, "PRODUCT('TETRA'") == 3);
+    REQUIRE(warnings.size() == 1);
+    CHECK(has(warnings[0].message, "R7: the 3D model ${NOWHERE}/missing.step was not found (${NOWHERE} has no value)"));
+
+    // Without its library, R6's model is not found.
+    environment.footprintLibraries.reset();
+    warnings.clear();
+    REQUIRE_OK(board.stepData(environment, stepOptions(), &warnings));
+    CHECK(warned(warnings, "R6: the 3D model shapes/tetra.step was not found"));
+}
+
+TEST_CASE("board step: VRML stand-ins, gzipped, embedded and IGES models") {
+    const Scratch scratch("models_kinds");
+    scratch.write("cube.wrl", "#VRML V2.0 utf8\n");
+    scratch.write("cube.step", tetrahedron());
+    scratch.write("lone.wrl", "#VRML V2.0 utf8\n");
+    scratch.write("zipped.stpz", gzipStored(tetrahedron(inches)));
+    scratch.write("part.igs", "IGES\n");
+    scratch.write("bad.step", "not a STEP file\n");
+    const auto board = modelBoard(
+        modelFootprint("R1", "5 5", "(model \"cube.wrl\" (scale (xyz 0.3937 0.3937 0.3937)))") +
+            modelFootprint("R2", "10 5", "(model \"zipped.stpz\")") + modelFootprint("R3", "15 5", "(model \"part.igs\")") +
+            modelFootprint("R4", "20 5", "(model \"kicad-embed://inside.step\") " + embeddedFiles("inside.step", tetrahedron())) +
+            modelFootprint("R5", "25 5", "(model \"kicad-embed://Board.step\")") + modelFootprint("R6", "30 5", "(model \"kicad-embed://other.step\")") +
+            modelFootprint("R7", "35 5", "(model \"lone.wrl\")") + modelFootprint("R8", "35 15", "(model \"bad.step\")") +
+            modelFootprint("R9", "30 15", "(model \"kicad-embed://mesh.wrl\") " + embeddedFiles("mesh.step", tetrahedron())),
+        embeddedFiles("Board.step", tetrahedron()));
+    auto options = stepOptions();
+    options.substituteModels = false;
+    std::vector<kicad::Error> warnings;
+    auto data = board.stepData(scratch.environment(), options, &warnings);
+    REQUIRE_OK(data);
+    CHECK((namesOf(placedComponents(text(*data))) == std::set<std::string>{"R2", "R4", "R5"}));
+    CHECK(has(text(*data), "CONVERSION_BASED_UNIT('INCH'"));
+    CHECK(warned(warnings, "R1: the 3D model cube.wrl is a VRML file, which has no mechanical geometry"));
+    CHECK(warned(warnings, "R3: the 3D model part.igs is an IGES file"));
+    CHECK(warned(warnings, "R6: the 3D model kicad-embed://other.step is embedded in neither the footprint nor the board"));
+    CHECK(warned(warnings, "R8: the 3D model bad.step cannot be read as a STEP file: not an ISO 10303-21 file"));
+    CHECK(warned(warnings, "R9: the 3D model kicad-embed://mesh.wrl is embedded in neither"));
+
+    // A stand-in takes the VRML model's place, at unit scale.
+    options.substituteModels = true;
+    warnings.clear();
+    data = board.stepData(scratch.environment(), options, &warnings);
+    REQUIRE_OK(data);
+    CHECK((namesOf(placedComponents(text(*data))) == std::set<std::string>{"R1", "R2", "R4", "R5"}));
+    CHECK(!has(text(*data), "'scaled length'"));
+    CHECK(warned(warnings, "R7: the 3D model lone.wrl is a VRML file and no STEP file with its basename was found"));
+}
+
+TEST_CASE("board step: an embedded VRML model's stand-in is the embedded file of its basename") {
+    const Scratch scratch("models_embedded_vrml");
+    // The footprint's VRML file gives way to the board's STEP file, whatever the extension's case.
+    const std::string mesh = "#VRML V2.0 utf8\n";
+    const auto withStandIn = modelBoard(modelFootprint("R1", "5 5", "(model \"kicad-embed://mesh.wrl\") " + embeddedFiles("mesh.wrl", mesh)),
+                                        embeddedFiles("mesh.STEP", tetrahedron()));
+    auto options = stepOptions();
+    options.substituteModels = true;
+    auto data = withStandIn.stepData(scratch.environment(), options);
+    REQUIRE_OK(data);
+    CHECK((namesOf(placedComponents(text(*data))) == std::set<std::string>{"R1"}));
+    // `step.gz` is a compound extension: embedded, it never matches.
+    const auto compound = modelBoard(modelFootprint("R1", "5 5", "(model \"kicad-embed://mesh.wrl\") " + embeddedFiles("mesh.wrl", mesh)),
+                                     embeddedFiles("mesh.step.gz", gzipStored(tetrahedron())));
+    data = compound.stepData(scratch.environment(), options);
+    REQUIRE_OK(data);
+    CHECK(placedComponents(text(*data)).empty());
+}
+
+TEST_CASE("board step: a uniform scale is a scaled length unit; an uneven one is refused") {
+    const Scratch scratch("models_scaled");
+    scratch.write("tetra.step", tetrahedron());
+    scratch.write("inch.step", tetrahedron(inches));
+    const auto board = modelBoard(modelFootprint("R1", "5 5", "(model \"tetra.step\" (scale (xyz 1 1 1)))") +
+                                  modelFootprint("R2", "10 5", "(model \"tetra.step\" (scale (xyz 2 2 2)))") +
+                                  modelFootprint("R3", "15 5", "(model \"tetra.step\" (scale (xyz 2 2 2)))") +
+                                  modelFootprint("R4", "20 5", "(model \"inch.step\" (scale (xyz 2 2 2)))") +
+                                  modelFootprint("R5", "25 5", "(model \"inch.step\" (scale (xyz 1 2 1)))") +
+                                  modelFootprint("R6", "30 5", "(model \"inch.step\" (scale (xyz -1 -1 -1)))"));
+    std::vector<kicad::Error> warnings;
+    const auto data = board.stepData(scratch.environment(), stepOptions(), &warnings);
+    REQUIRE_OK(data);
+    const std::string file = text(*data);
+    CHECK((namesOf(placedComponents(file)) == std::set<std::string>{"R1", "R2", "R3", "R4"}));
+    // The plain copy, the doubled one (for R2 and R3) and the doubled inch one.
+    CHECK(count(file, "PRODUCT('TETRA'") == 3);
+    CHECK(count(file, "'scaled length'") == 2);
+    CHECK(has(file, "LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(2.),"));
+    CHECK(has(file, "LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(50.8),"));
+    CHECK(has(file, "CONVERSION_BASED_UNIT('INCH'"));
+    CHECK(warned(warnings, "R5: the 3D model inch.step is scaled unevenly"));
+    CHECK(warned(warnings, "R6: the 3D model inch.step has a scale of -1, which is not positive"));
+    REQUIRE_OK(step::Source::parse(file));
 }

@@ -164,6 +164,23 @@ namespace kicad::board {
         std::optional<std::string> variant{};
         /// Gzip the file (`stpz`).
         bool compressed = false;
+        /// `export_components`: footprints' 3D models.
+        bool components = true;
+        /// `board_only`: no footprint models, whatever `components` says.
+        bool boardOnly = false;
+        /// `include_unspecified`: the models of footprints with neither the
+        /// `smd` nor the `through_hole` attribute.
+        bool includeUnspecified = true;
+        /// `include_dnp`: the models of footprints not populated (`dnp`, as
+        /// `variant` overrides it).
+        bool includeDnp = true;
+        /// `subst_models`: in place of a VRML model, the STEP model beside it
+        /// with its basename (`kicad-cli` leaves this off unless asked).
+        bool substituteModels = true;
+        /// `component_filter`: the models of footprints whose stored
+        /// Reference any of these wildcard patterns (`*` and `?`,
+        /// case-sensitive, the whole text) matches; none for every footprint.
+        std::vector<std::string> componentFilter{};
 
         // Beyond KiCad's.
         /// Exposed outer copper's surface finish.
