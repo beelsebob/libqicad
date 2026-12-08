@@ -119,6 +119,16 @@ namespace {
         return out;
     }
 
+    /// How many edges the longest EDGE_LOOP of the file has.
+    std::size_t longestLoop(const std::string& file) {
+        static const std::regex loop(R"(=EDGE_LOOP\('',\(([^)]*)\)\))");
+        std::size_t out = 0;
+        for (auto it = std::sregex_iterator(file.begin(), file.end(), loop); it != std::sregex_iterator(); ++it) {
+            out = std::max(out, count((*it)[1].str(), "#"));
+        }
+        return out;
+    }
+
     /// A CIRCLE of the file: its centre and radius.
     struct CircleAt {
         std::array<double, 3> centre{};
@@ -795,11 +805,13 @@ TEST_CASE("board step: a backdrill knocks out track copper only on its host's la
     CHECK(levelsAre(levelsOf(circlesOf(file), 10, -10, 0.25), {0.165, 0.2, 1.2, 1.235, 1.4, 1.435}));
 }
 
-TEST_CASE("board step: fused, a Bézier pad's mask and finish have no edge shorter than the uncertainty") {
-    // A custom pad of a disc and a Bézier stroke.  The outline of the stroke
-    // is many Bézier pieces, and in the mask over it and the finish on it
-    // the plane booleans leave their ends and crossings, here and there,
-    // under a nanometre apart.
+TEST_CASE("board step: a Bézier pad's mask and finish keep the edges of its outline") {
+    // A custom pad of a disc and a Bézier stroke, the outline of the stroke
+    // many Bézier pieces.  The finish is the copper where the mask opens,
+    // and the mask opening is the pad's own outline, so the two share every
+    // edge.  Their polylines meet at every corner, where the plane booleans
+    // once cut both: the finish's outline was some 1,400 pieces, and raised
+    // pads, cut from it again, made it 22,000.
     auto parsed = kicad::Board::parse(
         "(kicad_pcb (version 20260206)\n"
         "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (1 \"F.Mask\" user) (3 \"B.Mask\" user) (25 \"Edge.Cuts\" user))\n"
@@ -811,18 +823,43 @@ TEST_CASE("board step: fused, a Bézier pad's mask and finish have no edge short
         "        (gr_curve (pts (xy 0 0) (xy 2 2) (xy 3 -2) (xy 4 0)) (width 0.3))))))\n");
     REQUIRE_OK(parsed);
     kicad::Environment environment;
-    auto options = everything();
-    options.boardBody = false;
-    options.extraPadThickness = false;
-    const auto data = parsed->stepData(environment, options);
-    REQUIRE_OK(data);
-    const std::string file = text(*data);
-    CHECK(closedShells(file));
-    CHECK(shortestEdge(file) >= uncertainty);
-    // Each one solid, built whole.
-    CHECK_EQ(solidsIn(file, "Copper"), std::size_t{1});
-    CHECK_EQ(solidsIn(file, "F.Mask"), std::size_t{1});
-    CHECK_EQ(solidsIn(file, "F.Finish"), std::size_t{1});
+    // The edges of the pad's outline.
+    std::size_t outline = 0;
+    for (const auto& item : parsed->items()) {
+        const auto copper = parsed->copperShape(item, "F.Cu", environment);
+        REQUIRE_OK(copper);
+        for (const auto& loop : copper->loops) {
+            outline = std::max(outline, loop.edges.size());
+        }
+    }
+    REQUIRE(outline > 20);
+    for (const bool raised : {true, false}) {
+        for (const bool fused : {true, false}) {
+            auto options = everything();
+            options.boardBody = false;
+            options.extraPadThickness = raised;
+            options.fuseShapes = fused;
+            const auto data = parsed->stepData(environment, options);
+            REQUIRE_OK(data);
+            const std::string file = text(*data);
+            const std::string variant = std::string(raised ? "raised" : "flat") + (fused ? ", fused" : ", apart");
+            const auto expect = [&](bool holds, const std::string& what, int line) {
+                if (!holds) {
+                    test::fail(__FILE__, line, variant + ": " + what);
+                }
+            };
+            expect(closedShells(file), "the shells are not closed", __LINE__);
+            const std::size_t longest = longestLoop(file);
+            expect(longest == outline, "the longest loop has " + std::to_string(longest) + " edges, the outline " + std::to_string(outline), __LINE__);
+            expect(shortestEdge(file) >= uncertainty, "an edge is shorter than the uncertainty", __LINE__);
+            if (fused) {
+                // Each one solid, built whole.
+                CHECK_EQ(solidsIn(file, "Copper"), std::size_t{1});
+                CHECK_EQ(solidsIn(file, "F.Mask"), std::size_t{1});
+                CHECK_EQ(solidsIn(file, "F.Finish"), std::size_t{1});
+            }
+        }
+    }
 }
 
 TEST_CASE("board step: the net filter and origins") {

@@ -1462,6 +1462,72 @@ TEST_CASE("geometry: square joins cut corners square to their bisector") {
     CHECK((square.expanded(d, BRep2d::Join::round) == square.expanded(d)));
 }
 
+TEST_CASE("geometry: curves lying along each other are not cut where they run together") {
+    using Edge = BRep2d::Edge;
+    using kicad::geo::Line2d;
+    const auto edges = [](const BRep2d& shape) {
+        std::size_t out = 0;
+        for (const auto& loop : shape.loops) {
+            out += loop.edges.size();
+        }
+        return out;
+    };
+    const auto curves = [](const BRep2d& shape) {
+        std::size_t out = 0;
+        for (const auto& loop : shape.loops) {
+            out += static_cast<std::size_t>(std::ranges::count_if(loop.edges, [](const Edge& e) { return std::holds_alternative<Bezier2d>(e); }));
+        }
+        return out;
+    };
+
+    // A Bézier stroke and a copy of it, as a pad's copper and its mask
+    // opening share a boundary: combined, the outline keeps its own edges.
+    // Their polylines meet at every corner, and each was once cut there, the
+    // forty Béziers of the stroke into some sixteen hundred pieces.
+    const BRep2d stroke = BRep2d::stroke(Edge{Bezier2d{{14, 22}, {16, 24}, {17, 20}, {18, 22}}}, 0.3);
+    const BRep2d copy = stroke;
+    REQUIRE(edges(stroke) > 20);
+    for (const BRep2d& combined : {stroke.intersected(copy), stroke.united(copy)}) {
+        CHECK_EQ(edges(combined), edges(stroke));
+        CHECK(near(combined.signedArea(), stroke.signedArea()));
+        CHECK(combined.closed(1e-9));
+    }
+    CHECK(stroke.subtracted(copy).loops.empty());
+    // Taken from a larger shape, the stroke leaves a hole of its own edges,
+    // which it fills again, running the other way along them.
+    const BRep2d square{{{{Edge{Line2d{{10, 18}, {22, 18}}}, Edge{Line2d{{22, 18}, {22, 26}}}, Edge{Line2d{{22, 26}, {10, 26}}},
+                           Edge{Line2d{{10, 26}, {10, 18}}}}}}};
+    const BRep2d holed = square.subtracted(stroke);
+    CHECK_EQ(edges(holed), 4 + edges(stroke));
+    CHECK_EQ(edges(holed.united(stroke)), std::size_t{4});
+    CHECK(near(holed.united(stroke).signedArea(), square.signedArea()));
+
+    // An arch, and the region between it and its chord (turning from the y
+    // axis toward the x axis, which the results turn the other way).
+    const Bezier2d arch{{0, 0}, {1, 2}, {3, 2}, {4, 0}};
+    const auto under = [&](double from, double to) {
+        const Edge piece = BRep2d::part(Edge{arch}, from, to);
+        return BRep2d{{{{piece, Edge{Line2d{BRep2d::pointAlong(piece, 1), BRep2d::pointAlong(piece, 0)}}}}}};
+    };
+    // The arch whole against it cut in two: the pieces, and one line.
+    BRep2d halves = under(0, 0.5);
+    halves.loops[0].edges.insert(halves.loops[0].edges.begin() + 1, BRep2d::part(Edge{arch}, 0.5, 1));
+    halves.loops[0].edges.back() = Edge{Line2d{arch.end, arch.start}};
+    for (const BRep2d& combined : {under(0, 1).intersected(halves), under(0, 1).united(halves)}) {
+        CHECK_EQ(edges(combined), std::size_t{3});
+        CHECK_EQ(curves(combined), std::size_t{2});
+        CHECK(near(combined.signedArea(), -under(0, 1).signedArea()));
+    }
+    CHECK(under(0, 1).subtracted(halves).loops.empty());
+    // Two pieces of it overlapping from 0.3 to 0.7: they share that stretch
+    // as one curve, bounded by their chords, which cross.
+    const BRep2d shared = under(0, 0.7).intersected(under(0.3, 1));
+    REQUIRE(shared.loops.size() == 1);
+    CHECK_EQ(edges(shared), std::size_t{3});
+    CHECK_EQ(curves(shared), std::size_t{1});
+    CHECK(shared.closed(1e-9));
+}
+
 TEST_CASE("geometry: uniting copper whose curves meet all but tangentially closes every loop") {
     using Edge = BRep2d::Edge;
     // A track's round end and a routed arc's, halves of one circle, inside a fill whose corners

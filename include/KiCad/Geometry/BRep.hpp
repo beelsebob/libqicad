@@ -3141,12 +3141,118 @@ namespace kicad::geo {
             return rayCrossings(prepared, point);
         }
 
+        // Where the edges `a` and `b` cross, as pairs of parameters.  Where
+        // they lie along each other (see alongside()), they meet at the ends
+        // of that stretch and nowhere within it.  The polylines of two such
+        // curves meet at every corner, and how far one lies to the left of
+        // the other changes sign wherever rounding takes it, so the searches
+        // below would find crossings all along it, cutting both into pieces
+        // that a later boolean cuts again where its own polylines meet.
         [[nodiscard]] static std::vector<std::pair<T, T>> crossings(const Prepared& a, const Prepared& b, T tolerance) {
             if (auto exact = exactCrossings(a.edge, b.edge, tolerance)) {
                 return std::move(*exact);
             }
-            std::vector<std::pair<T, T>> out = polylineCrossings(a, b, tolerance);
-            shallowCrossings(a, b, tolerance, out);
+            const std::vector<Alongside> along = alongside(a, b, tolerance);
+            std::vector<std::pair<T, T>> out;
+            // One lying wholly along the other crosses it nowhere else.
+            if (!std::ranges::any_of(along, [](const Alongside& stretch) { return stretch.wholly; })) {
+                out = polylineCrossings(a, b, tolerance);
+                shallowCrossings(a, b, tolerance, out);
+                std::erase_if(out, [&](const std::pair<T, T>& crossing) {
+                    return std::ranges::any_of(along, [&](const Alongside& stretch) {
+                        const auto [s, t] = crossing;
+                        return s > stretch.s0 && s < stretch.s1 && t > std::min(stretch.t0, stretch.t1) && t < std::max(stretch.t0, stretch.t1) &&
+                               lengthBetween(a.edge, stretch.s0, s) > tolerance && lengthBetween(a.edge, s, stretch.s1) > tolerance;
+                    });
+                });
+            }
+            for (const Alongside& stretch : along) {
+                for (const auto& [s, t] : {std::pair{stretch.s0, stretch.t0}, std::pair{stretch.s1, stretch.t1}}) {
+                    const Vector<2, T> point = pointAt(a.edge, s);
+                    if (std::ranges::none_of(out, [&](const std::pair<T, T>& c) { return (pointAt(a.edge, c.first) - point).magnitude() <= tolerance; })) {
+                        out.emplace_back(s, t);
+                    }
+                }
+            }
+            return out;
+        }
+
+        // A stretch of `a`, from `s0` to `s1` along it, that lies along `b`
+        // from `t0` to `t1` (either way round), and whether it is all of
+        // either.
+        struct Alongside {
+            T s0;
+            T s1;
+            T t0;
+            T t1;
+            bool wholly;
+        };
+
+        // The stretches where the curves `a` and `b` lie along each other,
+        // within `tolerance`: the same curve, or pieces of one, as where a
+        // shape is combined with one that shares its boundary.  Two pieces of
+        // one curve part only where one of them ends, so each such stretch
+        // runs between ends of `a` and places where `b`'s ends lie on `a`; it
+        // is taken to lie along `b` where `a` passes within the tolerance of
+        // `b` at evenly spaced places through it.  Stretches no longer than
+        // twice the tolerance (the shortest piece a boolean keeps) are left
+        // out, as are their places: an end of `a` and `b`'s end beside it.
+        [[nodiscard]] static std::vector<Alongside> alongside(const Prepared& a, const Prepared& b, T tolerance) {
+            std::vector<T> places;
+            if (passing(b, a.first, tolerance)) {
+                places.push_back(T{});
+            }
+            if (passing(b, a.last, tolerance)) {
+                places.push_back(T{1});
+            }
+            for (const auto& end : {b.first, b.last}) {
+                if (const auto s = passing(a, end, tolerance)) {
+                    places.push_back(*s);
+                }
+            }
+            if (places.size() < 2) {
+                return {};
+            }
+            const T shortest = 2 * tolerance;
+            std::ranges::sort(places);
+            std::vector<T> kept;
+            for (const T s : places) {
+                if (!kept.empty() && lengthBetween(a.edge, kept.back(), s) <= shortest) {
+                    // An end of `a` stays where it is.
+                    if (s == T{1}) {
+                        kept.back() = s;
+                    }
+                    continue;
+                }
+                kept.push_back(s);
+            }
+            constexpr std::size_t samples = 8;
+            std::vector<Alongside> out;
+            for (std::size_t i = 0; i + 1 < kept.size(); ++i) {
+                const T s0 = kept[i];
+                const T s1 = kept[i + 1];
+                bool lies = true;
+                for (std::size_t k = 1; k < samples && lies; ++k) {
+                    lies = nearest(b, pointAt(a.edge, s0 + (s1 - s0) * static_cast<T>(k) / static_cast<T>(samples))).second <= tolerance;
+                }
+                if (!lies) {
+                    continue;
+                }
+                const T t0 = nearest(b, pointAt(a.edge, s0)).first;
+                const T t1 = nearest(b, pointAt(a.edge, s1)).first;
+                if (!out.empty() && out.back().s1 == s0) {
+                    out.back().s1 = s1;
+                    out.back().t1 = t1;
+                } else {
+                    out.push_back({s0, s1, t0, t1, false});
+                }
+            }
+            for (Alongside& stretch : out) {
+                const T low = std::min(stretch.t0, stretch.t1);
+                const T high = std::max(stretch.t0, stretch.t1);
+                stretch.wholly = (stretch.s0 == T{} && stretch.s1 == T{1}) ||
+                                 (lengthBetween(b.edge, T{}, low) <= shortest && lengthBetween(b.edge, high, T{1}) <= shortest);
+            }
             return out;
         }
 
@@ -3808,7 +3914,9 @@ namespace kicad::geo {
         //
         // The edges of the shapes combined are cut into pieces between shared vertices: each
         // edge's ends, which its loop shares with the edges either side, and each place two edges
-        // cross, which both share.  Pieces joining the same two vertices that lie within the
+        // cross, which both share.  Edges lying along each other, as where two shapes share a
+        // boundary, cross only where the stretch they share ends (see crossings()), so they are
+        // cut into the same pieces there.  Pieces joining the same two vertices that lie within the
         // tolerance of each other are one piece.  With the pieces at each vertex in order round
         // it, the pieces bound faces, and how many times each shape winds round a face is found
         // from its neighbour's across a piece, by how that piece's edges run, starting from each
