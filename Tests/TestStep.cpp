@@ -325,6 +325,59 @@ TEST_CASE("step writer: circles, ellipses and Béziers stay exact") {
     CHECK(closedShells(file));
 }
 
+TEST_CASE("step writer: no edge is shorter than the file's uncertainty") {
+    using namespace kicad::geo;
+    // A circle closed by a line shorter than the uncertainty: a cylinder in
+    // two halves, as a whole circle is, its radius kept.
+    const Arc2d nearlyRound{{0, 0}, 1, Angled::radians(0), Angled::radians(2 * std::numbers::pi - 3e-7)};
+    step::Model model;
+    step::Part part;
+    part.name = "round";
+    part.solids.push_back({BRep2d{{BRep2d::Loop{{nearlyRound, Line2d{nearlyRound.endPoint(), nearlyRound.startPoint()}}}}}, 0.0, 1.0});
+    model.parts.push_back(part);
+    std::string file = step::write(model);
+    CHECK_EQ(count(file, "=VERTEX_POINT("), std::size_t{4});
+    CHECK_EQ(count(file, "=ADVANCED_FACE("), std::size_t{4});
+    CHECK_EQ(count(file, "=CYLINDRICAL_SURFACE("), std::size_t{2});
+    CHECK(levelsAre(levelsOf(circlesOf(file), 0, 0, 1), {0, 1}));
+    CHECK_EQ(circlesOf(file).size(), std::size_t{4});
+    CHECK(shortestEdge(file) >= uncertainty);
+    CHECK(closedShells(file));
+
+    // Two half circles 54 nm apart, joined at each end by a sliver the
+    // plane booleans might leave: two vertices, halfway across each sliver.
+    const Arc2d upper{{0, 0}, 3, Angled::degrees(0), Angled::degrees(180)};
+    const Arc2d lower{{0, -5.4e-8}, 3, Angled::degrees(180), Angled::degrees(180)};
+    model.parts.front().solids = {{BRep2d{{BRep2d::Loop{{upper, Line2d{upper.endPoint(), lower.startPoint()}, lower,
+                                                          Line2d{lower.endPoint(), upper.startPoint()}}}}},
+                                   0.0, 1.0}};
+    file = step::write(model);
+    CHECK_EQ(count(file, "=ADVANCED_FACE("), std::size_t{4});
+    CHECK_EQ(count(file, "=CYLINDRICAL_SURFACE("), std::size_t{2});
+    CHECK(shortestEdge(file) >= uncertainty);
+    CHECK(closedShells(file));
+    auto vertices = verticesOf(file);
+    CHECK_EQ(vertices.size(), std::size_t{4});
+    CHECK(std::ranges::all_of(vertices, [](const auto& v) { return near(std::abs(v.second[0]), 3.0) && std::abs(v.second[1] + 2.7e-8) < 1e-12; }));
+
+    // A line and an arc either side of a sliver: their vertex the arc's end,
+    // the line moved to it.
+    const Arc2d arc{{0, 0}, 1, Angled::degrees(0), Angled::degrees(90)};
+    model.parts.front().solids = {{BRep2d{{BRep2d::Loop{{arc, Line2d{arc.endPoint(), {4e-7, 1}}, Line2d{{4e-7, 1}, {0, 0}}, Line2d{{0, 0}, {1, 0}}}}}},
+                                   0.0, 1.0}};
+    file = step::write(model);
+    CHECK(shortestEdge(file) >= uncertainty);
+    CHECK(closedShells(file));
+    vertices = verticesOf(file);
+    CHECK_EQ(vertices.size(), std::size_t{6});
+    CHECK(std::ranges::any_of(vertices, [&](const auto& v) { return v.second[0] == arc.endPoint().x() && v.second[1] == arc.endPoint().y(); }));
+    CHECK(!has(file, "CARTESIAN_POINT('',(4.E-07,1.,"));
+
+    // A speck of a loop is no solid.
+    model.parts.front().solids = {{BRep2d{{BRep2d::Loop{{Line2d{{0, 0}, {5e-7, 0}}, Line2d{{5e-7, 0}, {0, 5e-7}}, Line2d{{0, 5e-7}, {0, 0}}}}}}, 0.0, 1.0}};
+    CHECK_EQ(count(step::write(model), "=MANIFOLD_SOLID_BREP("), std::size_t{0});
+}
+
 namespace {
 
     /// The rectangle from (`x0`, `y0`) to (`x1`, `y1`), turning anticlockwise.
@@ -590,6 +643,35 @@ TEST_CASE("board step: each connected piece of copper is one solid") {
     CHECK(solidsIn(file, "F.Mask") > 1);
     const Extent apart = extentOf(file);
     CHECK(std::ranges::equal(apart.low, extent.low, near) && std::ranges::equal(apart.high, extent.high, near));
+}
+
+TEST_CASE("board step: unfused, round ends touching a ring leave no edge shorter than the uncertainty") {
+    // Two B.Cu arcs make a ring whose round ends touch its edges, side on,
+    // with a via where they meet on the right, and a track out to x = 30,
+    // which makes the plane booleans' tolerance (in proportion to the
+    // layer's extent) one at which they leave slivers 54 nm long where the
+    // via's land crosses the ring, in the copper and the mask over it.
+    auto parsed = kicad::Board::parse(
+        "(kicad_pcb (version 20260206)\n"
+        "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (1 \"F.Mask\" user) (3 \"B.Mask\" user) (25 \"Edge.Cuts\" user))\n"
+        "  (net 0 \"\") (net 1 \"A\") (net 2 \"B\")\n"
+        "  (gr_rect (start 0 0) (end 30 30) (stroke (width 0.05) (type solid)) (fill no) (layer \"Edge.Cuts\"))\n"
+        "  (arc (start 10 20) (mid 13 23) (end 16 20) (width 0.35) (layer \"B.Cu\") (net \"A\"))\n"
+        "  (arc (start 10 20) (mid 13 17) (end 16 20) (width 0.35) (layer \"B.Cu\") (net \"B\"))\n"
+        "  (segment (start 25 28) (end 30 28) (width 0.3) (layer \"B.Cu\") (net \"B\"))\n"
+        "  (via (at 16 20) (size 0.8) (drill 0.4) (layers \"F.Cu\" \"B.Cu\") (net \"A\")))\n");
+    REQUIRE_OK(parsed);
+    kicad::Environment environment;
+    auto options = everything();
+    options.boardBody = false;
+    options.fuseShapes = false;
+    const auto data = parsed->stepData(environment, options);
+    REQUIRE_OK(data);
+    const std::string file = text(*data);
+    CHECK(closedShells(file));
+    CHECK(shortestEdge(file) >= uncertainty);
+    // The ring with the via's land, and the track.
+    CHECK_EQ(solidsIn(file, "B.Cu"), std::size_t{2});
 }
 
 TEST_CASE("board step: the stylesheet sets the mask's thickness") {

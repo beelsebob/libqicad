@@ -46,34 +46,142 @@ namespace kicad::detail::step {
             return std::max((BRep2d::endPoint(edge) - start).magnitude(), (BRep2d::pointAlong(edge, 0.5) - start).magnitude());
         }
 
-        /// Edges no longer than this are dropped from a loop: a nanometre's
-        /// thousandth, far finer than the file's uncertainty.
-        constexpr double emptyEdge = 1e-9;
-
         /// The file's uncertainty: points this close are the same.  A
         /// nanometre, the board file's resolution, over which the ends of a
         /// region's neighbouring edges may part a little.
         constexpr double uncertainty = 1e-6;
 
-        /// `loop` ready to extrude: empty edges dropped and a loop of one
-        /// edge (a whole circle, say) split in two, so that every face has
-        /// distinct vertices and needs no seam.
-        std::vector<Edge> prepared(const BRep2d::Loop& loop) {
-            std::vector<Edge> edges;
-            if (loop.edges.size() == 1) {
-                edges.push_back(BRep2d::part(loop.edges.front(), 0.0, 0.5));
-                edges.push_back(BRep2d::part(loop.edges.front(), 0.5, 1.0));
-                return edges;
+        /// Whether `edge` can be made to start and end at its loop's vertices
+        /// exactly: a line or a Bézier, whose ends can move, but not an arc,
+        /// whose circle or ellipse is kept as it is.
+        bool movable(const Edge& edge) { return std::holds_alternative<geo::Line2d>(edge) || std::holds_alternative<geo::Bezier2d>(edge); }
+
+        /// The vertex where `before` and `after`, the edge after it in a
+        /// loop, meet: the end of an arc that meets a line or a Bézier, so
+        /// that both run through it exactly, or else halfway from where the
+        /// one ends to where the other starts.
+        Point2d meeting(const Edge& before, const Edge& after) {
+            const Point2d end = BRep2d::endPoint(before);
+            const Point2d start = BRep2d::startPoint(after);
+            if (movable(before) != movable(after)) {
+                return movable(before) ? start : end;
             }
-            for (const Edge& edge : loop.edges) {
-                if (extent(edge) > emptyEdge) {
-                    edges.push_back(edge);
+            return end + (start - end) * 0.5;
+        }
+
+        /// `edge` from vertex `from` to vertex `to`: a line between them, a
+        /// Bézier with its ends moved to them and each control point moved
+        /// with its end, and an arc as it is.
+        Edge moved(const Edge& edge, const Point2d& from, const Point2d& to) {
+            if (std::holds_alternative<geo::Line2d>(edge)) {
+                return geo::Line2d{from, to};
+            }
+            if (const auto* curve = std::get_if<geo::Bezier2d>(&edge)) {
+                return geo::Bezier2d{from, curve->control1 + (from - curve->start), curve->control2 + (to - curve->end), to};
+            }
+            return edge;
+        }
+
+        /// A loop ready to extrude: `edges[k]` from vertex `corners[k]` to the
+        /// next.
+        struct Prepared {
+            std::vector<Edge> edges;
+            std::vector<Point2d> corners;
+        };
+
+        /// `loop` ready to extrude, no edge's vertices closer than the file's
+        /// uncertainty, which its readers take as one point.  An edge that
+        /// short, a sliver the plane booleans leave where strokes cross or
+        /// touch, is dropped, the shortest first, and its neighbours meet in
+        /// its place; an edge whose vertices are as close but which reaches
+        /// twice as far from its start (a whole circle, say) is split in two
+        /// at its middle, so that every face has distinct vertices and needs
+        /// no seam.  Empty when the loop is no more than a speck.
+        Prepared prepared(const BRep2d::Loop& loop) {
+            std::vector<Edge> edges = loop.edges;
+            const std::size_t given = edges.size();
+            if (given == 0) {
+                return {};
+            }
+            // The loop as a ring: each edge's neighbours, and the vertex it
+            // starts at.
+            std::vector<std::size_t> next(given);
+            std::vector<std::size_t> previous(given);
+            for (std::size_t k = 0; k < given; ++k) {
+                next[k] = (k + 1) % given;
+                previous[k] = (k + given - 1) % given;
+            }
+            std::vector<Point2d> corners(given);
+            for (std::size_t k = 0; k < given; ++k) {
+                corners[k] = meeting(edges[previous[k]], edges[k]);
+            }
+            // Halves of a split edge, never split again.
+            std::vector<bool> halved(given, false);
+            std::size_t first = 0;
+            std::size_t count = given;
+
+            // The edges whose vertices are too close, by how close.
+            std::set<std::pair<double, std::size_t>> close;
+            std::vector<double> listed(given, -1.0);
+            const auto review = [&](std::size_t k) {
+                if (listed[k] >= 0.0) {
+                    close.erase({listed[k], k});
+                    listed[k] = -1.0;
+                }
+                if (const double gap = (corners[next[k]] - corners[k]).magnitude(); gap < uncertainty) {
+                    close.emplace(gap, k);
+                    listed[k] = gap;
+                }
+            };
+            for (std::size_t k = 0; k < given; ++k) {
+                review(k);
+            }
+            while (!close.empty()) {
+                const std::size_t k = close.begin()->second;
+                close.erase(close.begin());
+                listed[k] = -1.0;
+                if (!halved[k] && extent(edges[k]) >= 2.0 * uncertainty) {
+                    // In two at its middle, the second half after the first.
+                    const std::size_t half = edges.size();
+                    edges.push_back(BRep2d::part(edges[k], 0.5, 1.0));
+                    edges[k] = BRep2d::part(edges[k], 0.0, 0.5);
+                    next.push_back(next[k]);
+                    previous.push_back(k);
+                    previous[next[k]] = half;
+                    next[k] = half;
+                    corners.push_back(meeting(edges[k], edges[half]));
+                    halved[k] = true;
+                    halved.push_back(true);
+                    listed.push_back(-1.0);
+                    ++count;
+                    review(k);
+                    review(half);
+                    continue;
+                }
+                if (count == 1) {
+                    return {};  // a speck
+                }
+                // Dropped, the edges either side meeting in its place.
+                const std::size_t before = previous[k];
+                const std::size_t after = next[k];
+                next[before] = after;
+                previous[after] = before;
+                --count;
+                if (first == k) {
+                    first = after;
+                }
+                corners[after] = meeting(edges[before], edges[after]);
+                review(before);
+                if (after != before) {
+                    review(after);
                 }
             }
-            if (edges.size() == 1) {
-                return prepared(BRep2d::Loop{edges});
+            Prepared out;
+            for (std::size_t k = first, n = 0; n < count; k = next[k], ++n) {
+                out.edges.push_back(moved(edges[k], corners[k], corners[next[k]]));
+                out.corners.push_back(corners[k]);
             }
-            return edges;
+            return out;
         }
 
         /// Whether an elliptical arc is a circular one.
@@ -194,7 +302,7 @@ namespace kicad::detail::step {
                 std::vector<Id> faces;
                 std::vector<LoopEdges> loops;
                 for (const auto& given : prism.region.loops) {
-                    const std::vector<Edge> edges = prepared(given);
+                    const auto [edges, corners] = prepared(given);
                     if (edges.size() < 2) {
                         // Without its outer loop there is no solid.
                         if (loops.empty()) {
@@ -207,7 +315,7 @@ namespace kicad::detail::step {
                     std::vector<Id> upper(n);
                     std::vector<Id> rising(n);
                     for (std::size_t k = 0; k < n; ++k) {
-                        const Point2d at = BRep2d::startPoint(edges[k]);
+                        const Point2d& at = corners[k];
                         lower[k] = add(std::format("VERTEX_POINT('',{})", ref(point(at, z0))));
                         upper[k] = add(std::format("VERTEX_POINT('',{})", ref(point(at, z1))));
                         const Id vector = add(std::format("VECTOR('',{},{})", ref(up()), real(height)));
