@@ -1176,7 +1176,8 @@ namespace kicad {
             const detail::PadOutline own = detail::padOutline(pad);
             const board::PadstackLayer* record = padstackRecord(pad, layer);
             detail::PadOutline outline = record ? detail::layerOutline(*record, own) : own;
-            if (drillCovers(pad, outline)) {
+            // Only copper: a mask or paste layer still opens over the hole.
+            if (layer.copper() && drillCovers(pad, outline)) {
                 return BRep2d{};
             }
             if (!layer.scaled()) {
@@ -3425,13 +3426,19 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
         return board.shapesOn(item, layer, environment, nullptr, true);
     }
 
+    Result<std::vector<board::CopperShape>> detail::BoardAccess::undrilledShapes(const Board& board, const board::Item& item, const std::string& layer,
+                                                                                 const Environment& environment) {
+        return board.shapesOn(item, layer, environment, board.ownFills(), false, nullptr, true);
+    }
+
     Result<std::vector<board::CopperShape>> detail::BoardAccess::shapesOn(const Board& board, const board::Item& item, const std::string& layer,
                                                                           const Environment& environment, const board::ZoneFills& fills) {
         return board.shapesOn(item, layer, environment, &fills);
     }
 
     Result<std::vector<board::CopperShape>> Board::shapesOn(const board::Item& item, const std::string& layer, const Environment& environment,
-                                                            const board::ZoneFills* fills, bool wholeLandsOnly, std::vector<detail::TextLine>* lines) const {
+                                                            const board::ZoneFills* fills, bool wholeLandsOnly, std::vector<detail::TextLine>* lines,
+                                                            bool undrilled) const {
         const std::vector<std::string> stack = copperLayers(layers());
         if (std::ranges::find(layers(), layer, &board::LayerDefinition::name) == layers().end()) {
             return std::unexpected(Error{ErrorCode::InvalidArgument, "\"" + layer + "\" is not a layer of the board"});
@@ -3487,7 +3494,7 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
                 }
             }
             // The land is tested whole, then drilled.
-            if (BRep2d hole = wholeLandsOnly ? BRep2d{} : drilled(value, within); !hole.loops.empty()) {
+            if (BRep2d hole = wholeLandsOnly || undrilled ? BRep2d{} : drilled(value, within); !hole.loops.empty()) {
                 onBoard = onBoard.subtracted(matrix ? placed(std::move(hole), *matrix) : hole);
                 if (onBoard.loops.empty()) {
                     return {};

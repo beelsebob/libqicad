@@ -1,5 +1,6 @@
 // kicad_rw_tool: validate or round-trip KiCad files, draw a board to PDF,
-// PostScript, SVG or PNG, or check its design rules.
+// PostScript, SVG or PNG, export its Gerber and drill files, or check its
+// design rules.
 //
 //   kicad_rw_tool [--timing] COMMAND ...
 //
@@ -26,6 +27,18 @@
 //       [--colour auto|always|never] [--project FILE.kicad_pro]
 //       [--sym-lib-table FILE] [--fp-lib-table FILE] [--var NAME=VALUE]... [--no-libraries]
 //       SCHEMATIC.kicad_sch
+//   exportGerbers [--lenient] [--refill-zones] [--project FILE.kicad_pro]
+//                 [--layers LIST] [--common-layers LIST] [--precision 5|6] [--no-protel-ext]
+//                 [--no-x2] [--no-netlist] [--no-job-file] [--subtract-soldermask]
+//                 [--use-drill-file-origin] [--exclude-refdes] [--exclude-value]
+//                 [--sketch-pads-on-fab-layers] [--hide-dnp-on-fab] [--no-crossout-dnp-on-fab]
+//                 [--variant NAME] BOARD.kicad_pcb DIRECTORY
+//   exportDrill [--lenient] [--project FILE.kicad_pro] [--format excellon|gerber]
+//               [--drill-origin absolute|plot] [--units mm|in]
+//               [--zeros decimal|suppressleading|suppresstrailing|keep] [--mirror-y]
+//               [--minimal-header] [--separate-th] [--oval-format alternate|route]
+//               [--gerber-precision 5|6] [--report] [--report-path FILE]
+//               BOARD.kicad_pcb DIRECTORY
 //   installLibrary [--to DIRECTORY] URL
 //
 // Progress, warnings and errors are logged on standard error, a line each
@@ -71,6 +84,18 @@
 // `exportPng` draws the same, then renders one page of it with
 // Board::exportPng: page `--page` (from 0, default 0) at `--dpi` dots per
 // inch (default 300).
+// `exportGerbers` writes a Gerber file for each layer, and the Gerber job
+// file, into DIRECTORY with Board::exportGerbers, named after the board file.
+// The settings are a fresh plot job's (see board::GerberOptions); the
+// switches change them, `--layers` and `--common-layers` taking comma-separated
+// layer names or groups (`*.Cu`, `*.Mask`, ...).  It plots the zone fills
+// stored in the file, or with `--refill-zones` refills them first as
+// `exportPdf` does, under the project and custom rules.
+// `exportDrill` writes the drill files into DIRECTORY with Board::exportDrill,
+// named after the board file, its settings a fresh drill job's (see
+// board::DrillOptions) but in millimetres unless `--units in`; `--report`
+// adds the drill report, at `--report-path` when given.  Vias without a drill
+// take their net class's from the project.
 // `--stylesheet` draws in the styles of a stylesheet file (see
 // Stylesheet.hpp) instead: its pages, layer groups, colours and drawing
 // settings.  Zones it asks to be refilled are refilled as `--refill-zones`
@@ -316,6 +341,18 @@ namespace {
                      "      [--colour auto|always|never] [--project FILE.kicad_pro]\n"
                      "      [--sym-lib-table FILE] [--fp-lib-table FILE] [--var NAME=VALUE]... [--no-libraries]\n"
                      "      SCHEMATIC.kicad_sch\n"
+                     "  exportGerbers [--lenient] [--refill-zones] [--project FILE.kicad_pro]\n"
+                     "                [--layers LIST] [--common-layers LIST] [--precision 5|6] [--no-protel-ext]\n"
+                     "                [--no-x2] [--no-netlist] [--no-job-file] [--subtract-soldermask]\n"
+                     "                [--use-drill-file-origin] [--exclude-refdes] [--exclude-value]\n"
+                     "                [--sketch-pads-on-fab-layers] [--hide-dnp-on-fab] [--no-crossout-dnp-on-fab]\n"
+                     "                [--variant NAME] BOARD.kicad_pcb DIRECTORY\n"
+                     "  exportDrill [--lenient] [--project FILE.kicad_pro] [--format excellon|gerber]\n"
+                     "              [--drill-origin absolute|plot] [--units mm|in]\n"
+                     "              [--zeros decimal|suppressleading|suppresstrailing|keep] [--mirror-y]\n"
+                     "              [--minimal-header] [--separate-th] [--oval-format alternate|route]\n"
+                     "              [--gerber-precision 5|6] [--report] [--report-path FILE]\n"
+                     "              BOARD.kicad_pcb DIRECTORY\n"
                      "  installLibrary [--to DIRECTORY] URL\n";
         return 2;
     }
@@ -822,6 +859,70 @@ namespace {
         }
         writeLogger.info("{} -> {} ({} page(s))", input.string(), output.string(), pages);
         return true;
+    }
+
+    /// The options of a manufacturing export, the command's own.
+    struct FabricationRequest {
+        std::optional<fs::path> project;
+        bool refill = false;
+        std::optional<kicad::board::GerberOptions> gerbers;
+        std::optional<kicad::board::DrillOptions> drills;
+    };
+
+    /// Reads the board at `input`, with its project and custom rules, refills its
+    /// zones if asked, and writes its Gerber or drill files into `directory`.
+    /// Returns success.
+    bool exportFabrication(const fs::path& input, const fs::path& directory, const kicad::ReadOptions& options, FabricationRequest request) {
+        auto result = timed("read " + input.string(), [&] { return kicad::Board::read(input, options); });
+        if (!result) {
+            logError(readLogger, input, result.error());
+            return false;
+        }
+        logDiagnostics(input, *result);
+        kicad::Board board = std::move(result->value);
+        auto files = readBoardFiles(input, options, request.project, std::nullopt, false);
+        if (!files) {
+            return false;
+        }
+        kicad::Environment environment;
+        environment.board = &board;
+        environment.boardPath = input;
+        if (files->project) {
+            environment.project = &*files->project;
+            environment.projectPath = files->projectPath;
+        }
+        if (request.refill && !refillZones(board, environment, files->rules ? &*files->rules : nullptr, input)) {
+            return false;
+        }
+        const std::string baseName = input.stem().string();
+        auto written = timed("write " + directory.string(), [&]() -> kicad::Result<std::vector<fs::path>> {
+            if (request.gerbers) {
+                request.gerbers->baseName = baseName;
+                return board.exportGerbers(directory, environment, *request.gerbers);
+            }
+            request.drills->baseName = baseName;
+            return board.exportDrill(directory, environment, *request.drills);
+        });
+        if (!written) {
+            logError(writeLogger, directory, written.error());
+            return false;
+        }
+        for (const auto& path : *written) {
+            writeLogger.info("{} -> {}", input.string(), path.string());
+        }
+        writeLogger.info("{} -> {} ({} file(s))", input.string(), directory.string(), written->size());
+        return true;
+    }
+
+    /// `text` split at its commas.
+    std::vector<std::string> commaList(std::string_view text) {
+        std::vector<std::string> out;
+        for (std::size_t start = 0; start <= text.size();) {
+            const std::size_t comma = std::min(text.find(',', start), text.size());
+            out.emplace_back(text.substr(start, comma - start));
+            start = comma + 1;
+        }
+        return out;
     }
 
     /// Reads the schematic at `input` and writes its hierarchy to `output` as a
@@ -2037,6 +2138,121 @@ int main(int argc, char* argv[]) {
         if (files.size() == 2) {
             return exportBoard(fs::path(files[0]), fs::path(files[1]), options, refill, colours) ? EXIT_SUCCESS : EXIT_FAILURE;
         }
+    }
+    if (command == "exportGerbers") {
+        FabricationRequest request;
+        kicad::board::GerberOptions& gerbers = request.gerbers.emplace();
+        std::vector<std::string_view> files;
+        for (std::size_t i = 0; i < args.size(); ++i) {
+            const bool more = i + 1 < args.size();
+            if (args[i] == "--refill-zones") {
+                request.refill = true;
+            } else if (args[i] == "--project" && more) {
+                request.project = fs::path(args[++i]);
+            } else if (args[i] == "--layers" && more) {
+                gerbers.layers = commaList(args[++i]);
+            } else if (args[i] == "--common-layers" && more) {
+                gerbers.commonLayers = commaList(args[++i]);
+            } else if (args[i] == "--precision" && more) {
+                const std::string_view value = args[++i];
+                if (value != "5" && value != "6") {
+                    return usage();
+                }
+                gerbers.precision = value == "5" ? 5 : 6;
+            } else if (args[i] == "--no-protel-ext") {
+                gerbers.protelExtensions = false;
+            } else if (args[i] == "--no-x2") {
+                gerbers.x2 = false;
+            } else if (args[i] == "--no-netlist") {
+                gerbers.netlistAttributes = false;
+            } else if (args[i] == "--no-job-file") {
+                gerbers.createJobFile = false;
+            } else if (args[i] == "--subtract-soldermask") {
+                gerbers.subtractMaskFromSilk = true;
+            } else if (args[i] == "--use-drill-file-origin") {
+                gerbers.useAuxOrigin = true;
+            } else if (args[i] == "--exclude-refdes") {
+                gerbers.plotReferences = false;
+            } else if (args[i] == "--exclude-value") {
+                gerbers.plotValues = false;
+            } else if (args[i] == "--sketch-pads-on-fab-layers") {
+                gerbers.sketchPadsOnFab = true;
+            } else if (args[i] == "--hide-dnp-on-fab") {
+                gerbers.hideDnpOnFab = true;
+            } else if (args[i] == "--no-crossout-dnp-on-fab") {
+                gerbers.crossoutDnpOnFab = false;
+            } else if (args[i] == "--variant" && more) {
+                gerbers.variant = std::string(args[++i]);
+            } else if (args[i].starts_with("--")) {
+                return usage();
+            } else {
+                files.push_back(args[i]);
+            }
+        }
+        if (files.size() == 2) {
+            return exportFabrication(fs::path(files[0]), fs::path(files[1]), options, std::move(request)) ? EXIT_SUCCESS : EXIT_FAILURE;
+        }
+        return usage();
+    }
+    if (command == "exportDrill") {
+        using Drill = kicad::board::DrillOptions;
+        FabricationRequest request;
+        Drill& drills = request.drills.emplace();
+        drills.units = Drill::Units::Millimetres;
+        std::vector<std::string_view> files;
+        for (std::size_t i = 0; i < args.size(); ++i) {
+            const bool more = i + 1 < args.size();
+            const auto choose = [&]<class E>(E& member, std::initializer_list<std::pair<std::string_view, E>> choices) {
+                const std::string_view value = args[++i];
+                for (const auto& [name, choice] : choices) {
+                    if (value == name) {
+                        member = choice;
+                        return true;
+                    }
+                }
+                return false;
+            };
+            bool ok = true;
+            if (args[i] == "--project" && more) {
+                request.project = fs::path(args[++i]);
+            } else if (args[i] == "--format" && more) {
+                ok = choose(drills.format, {{"excellon", Drill::Format::Excellon}, {"gerber", Drill::Format::Gerber}});
+            } else if (args[i] == "--drill-origin" && more) {
+                ok = choose(drills.origin, {{"absolute", Drill::Origin::Absolute}, {"plot", Drill::Origin::Plot}});
+            } else if (args[i] == "--units" && more) {
+                ok = choose(drills.units, {{"mm", Drill::Units::Millimetres}, {"in", Drill::Units::Inches}});
+            } else if (args[i] == "--zeros" && more) {
+                ok = choose(drills.zeros, {{"decimal", Drill::ZeroFormat::Decimal},
+                                           {"suppressleading", Drill::ZeroFormat::SuppressLeading},
+                                           {"suppresstrailing", Drill::ZeroFormat::SuppressTrailing},
+                                           {"keep", Drill::ZeroFormat::Keep}});
+            } else if (args[i] == "--oval-format" && more) {
+                ok = choose(drills.ovalFormat, {{"alternate", Drill::OvalFormat::Alternate}, {"route", Drill::OvalFormat::Route}});
+            } else if (args[i] == "--gerber-precision" && more) {
+                ok = choose(drills.gerberPrecision, {{"5", 5}, {"6", 6}});
+            } else if (args[i] == "--mirror-y") {
+                drills.mirrorY = true;
+            } else if (args[i] == "--minimal-header") {
+                drills.minimalHeader = true;
+            } else if (args[i] == "--separate-th") {
+                drills.combinePlatedAndNonPlated = false;
+            } else if (args[i] == "--report") {
+                drills.generateReport = true;
+            } else if (args[i] == "--report-path" && more) {
+                drills.reportFilename = std::string(args[++i]);
+            } else if (args[i].starts_with("--")) {
+                ok = false;
+            } else {
+                files.push_back(args[i]);
+            }
+            if (!ok) {
+                return usage();
+            }
+        }
+        if (files.size() == 2) {
+            return exportFabrication(fs::path(files[0]), fs::path(files[1]), options, std::move(request)) ? EXIT_SUCCESS : EXIT_FAILURE;
+        }
+        return usage();
     }
     if (command == "drc") {
         CheckOptions asked;

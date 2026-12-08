@@ -127,6 +127,10 @@ add_library(kicad_rw
     src/BoardPadRules.cpp
     src/BoardPhysicalRules.cpp
     src/BoardDrawing.cpp
+    src/BoardDrill.cpp
+    src/BoardGerber.cpp
+    src/Excellon.cpp
+    src/Gerber.cpp
     src/Drawing.cpp
     src/SchematicConnectivity.cpp
     src/SchematicElectricalRules.cpp
@@ -336,6 +340,15 @@ if(KICAD_RW_BUILD_TESTS)
         add_test(NAME kicad_rw_tool_board COMMAND kicad_rw_tool validate ${board_fixture}
                  ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/legacy.kicad_pcb)
         add_test(NAME kicad_rw_tool_export_pdf COMMAND kicad_rw_tool exportPdf ${board_fixture} ${CMAKE_CURRENT_BINARY_DIR}/copper.pdf)
+        add_test(NAME kicad_rw_tool_export_gerbers COMMAND kicad_rw_tool exportGerbers --layers "*.Cu,Edge.Cuts" ${board_fixture}
+                 ${CMAKE_CURRENT_BINARY_DIR}/gerbers)
+        set_tests_properties(kicad_rw_tool_export_gerbers PROPERTIES PASS_REGULAR_EXPRESSION "-F_Cu\\.gtl.*-job\\.gbrjob.*\\(4 file\\(s\\)\\)")
+        add_test(NAME kicad_rw_tool_export_drill COMMAND kicad_rw_tool exportDrill --separate-th --report ${board_fixture}
+                 ${CMAKE_CURRENT_BINARY_DIR}/drill)
+        set_tests_properties(kicad_rw_tool_export_drill PROPERTIES PASS_REGULAR_EXPRESSION "-PTH\\.drl.*-NPTH\\.drl.*-drill\\.rpt")
+        add_test(NAME kicad_rw_tool_export_drill_bad_units COMMAND kicad_rw_tool exportDrill --units furlongs ${board_fixture}
+                 ${CMAKE_CURRENT_BINARY_DIR}/drill)
+        set_tests_properties(kicad_rw_tool_export_drill_bad_units PROPERTIES WILL_FAIL TRUE)
         set_tests_properties(kicad_rw_tool_export_pdf PROPERTIES PASS_REGULAR_EXPRESSION "\\(2 page\\(s\\)\\)")
         add_test(NAME kicad_rw_tool_export_pdf_colours COMMAND kicad_rw_tool exportPdf --net-colours ${board_fixture}
                  ${CMAKE_CURRENT_BINARY_DIR}/copper_colours.pdf)

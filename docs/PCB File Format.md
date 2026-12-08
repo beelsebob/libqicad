@@ -2103,7 +2103,10 @@ from a board it is zero, not the application default. `solder_mask_to_copper_cle
 is the aperture-to-outer-copper distance used by the solder-mask bridge check.
 `tenting`, `covering`, and `plugging` have `front` and `back` booleans. The
 plot parameter group is output-dialog state; preserve it even if not
-implemented.
+implemented. See [Gerber Export](Gerber%20Export.md) for the Gerber
+plot settings, output choices and their effects on the exported geometry.
+See [Drill Export](Drill%20Export.md) for Excellon and Gerber drill
+options, drill operation selection and companion maps and reports.
 
 `setup` may also contain a board-wide per-copper-layer hatch phase map:
 

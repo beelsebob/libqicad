@@ -32,53 +32,52 @@
 
 namespace kicad {
 
-    namespace {
-
-        /// Refills every zone of `board` (but rule areas) and writes the fills back.
-        Result<void> refillAllZones(Board& board, const Environment& environment) {
-            std::size_t expected = 0;
-            for (const auto& zone : board.zones()) {
-                if (!zone.keepout && !(zone.placement && zone.placement->enabled)) {
-                    ++expected;
-                }
+    Result<void> detail::refillAllZones(Board& board, const Environment& environment) {
+        std::size_t expected = 0;
+        for (const auto& zone : board.zones()) {
+            if (!zone.keepout && !(zone.placement && zone.placement->enabled)) {
+                ++expected;
             }
-            if (expected == 0) {
-                return {};
-            }
-            // The fill runs on another thread; what it reports to is kept alive
-            // by the completion as long as it needs it.
-            struct Collected {
-                std::mutex mutex;
-                std::condition_variable changed;
-                std::vector<board::ZoneFillResult> results;
-                std::optional<Error> failure;
-            };
-            auto collected = std::make_shared<Collected>();
-            board.refillZones(environment, nullptr, [collected](Result<board::ZoneFillResult> result) {
-                const std::lock_guard lock(collected->mutex);
-                if (result) {
-                    collected->results.push_back(std::move(*result));
-                } else {
-                    collected->failure = std::move(result.error());
-                }
-                collected->changed.notify_all();
-            });
-            std::vector<board::ZoneFillResult> results;
-            {
-                std::unique_lock lock(collected->mutex);
-                collected->changed.wait(lock, [&] { return collected->results.size() == expected || collected->failure; });
-                if (collected->failure) {
-                    return std::unexpected(*collected->failure);
-                }
-                results = std::move(collected->results);
-            }
-            for (const auto& result : results) {
-                if (auto applied = board.applyZoneFill(result); !applied) {
-                    return std::unexpected(applied.error());
-                }
-            }
+        }
+        if (expected == 0) {
             return {};
         }
+        // The fill runs on another thread; what it reports to is kept alive
+        // by the completion as long as it needs it.
+        struct Collected {
+            std::mutex mutex;
+            std::condition_variable changed;
+            std::vector<board::ZoneFillResult> results;
+            std::optional<Error> failure;
+        };
+        auto collected = std::make_shared<Collected>();
+        board.refillZones(environment, nullptr, [collected](Result<board::ZoneFillResult> result) {
+            const std::lock_guard lock(collected->mutex);
+            if (result) {
+                collected->results.push_back(std::move(*result));
+            } else {
+                collected->failure = std::move(result.error());
+            }
+            collected->changed.notify_all();
+        });
+        std::vector<board::ZoneFillResult> results;
+        {
+            std::unique_lock lock(collected->mutex);
+            collected->changed.wait(lock, [&] { return collected->results.size() == expected || collected->failure; });
+            if (collected->failure) {
+                return std::unexpected(*collected->failure);
+            }
+            results = std::move(collected->results);
+        }
+        for (const auto& result : results) {
+            if (auto applied = board.applyZoneFill(result); !applied) {
+                return std::unexpected(applied.error());
+            }
+        }
+        return {};
+    }
+
+    namespace {
 
         /// The value of the footprint field `name`, as stored.
         std::optional<std::string> fieldOf(const board::FootprintInstanceItem& footprint, std::string_view name) {

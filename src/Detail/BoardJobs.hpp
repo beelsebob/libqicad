@@ -51,6 +51,10 @@ namespace kicad::detail {
         /// left undrilled and none removed for want of a connection.
         [[nodiscard]] static Result<std::vector<board::CopperShape>> wholeLands(const Board& board, const board::Item& item, const std::string& layer,
                                                                                 const Environment& environment);
+        /// What `item` has on `layer`, as Board::layerShapes() finds it but with
+        /// every land left undrilled, as plots draw them.
+        [[nodiscard]] static Result<std::vector<board::CopperShape>> undrilledShapes(const Board& board, const board::Item& item, const std::string& layer,
+                                                                                     const Environment& environment);
         /// What `item` has on `layer`, as Board::layerShapes() finds it, the
         /// lines of the text it draws added to `lines` (see textLines()), on
         /// the board.

@@ -48,6 +48,7 @@
 #include <vector>
 
 #include "KiCad/Board/BoardMetadata.hpp"
+#include "KiCad/Board/Fabrication.hpp"
 #include "KiCad/Board/Footprint.hpp"
 #include "KiCad/Board/Item.hpp"
 #include "KiCad/Board/Jobs.hpp"
@@ -553,7 +554,8 @@ namespace kicad {
         /// removal and no holes drilled; pads listing the layer by name, or
         /// a mask layer as `*.Mask`, at their land on their side's outer
         /// copper (`F.Cu` for a layer named `F.*`, `B.Cu` otherwise), not
-        /// grown by any mask or paste margin; and no vias.  Fails with
+        /// grown by any mask or paste margin, a non-plated pad's land there
+        /// even where its drill covers it; and no vias.  Fails with
         /// ErrorCode::InvalidArgument when `layer` is no layer of the board,
         /// and with text's errors.
         [[nodiscard]] Result<std::vector<board::CopperShape>> layerShapes(const board::Item& item, const std::string& layer,
@@ -707,6 +709,127 @@ namespace kicad {
         [[nodiscard]] Result<geo::Box2d> drillMapBoundingBox(ItemId id, const Environment& environment) const;
         /// Whether `point` lies on one of the drill map's marks or its outline.
         [[nodiscard]] Result<bool> drillMapHitTest(ItemId id, const Environment& environment, const Point2d& point) const;
+
+        // --- manufacturing exports ----------------------------------------------------
+        //
+        // Gerber plots, as docs/Gerber Export.md describes them, written by
+        // gerber::Writer.  Each file is one base layer's image in board
+        // millimetres, y turned upward, from board (0, 0) or with
+        // `useAuxOrigin` the setup's auxiliary origin, with its common layers'
+        // images after it (those already in it left out), at `precision`.
+        // Its X2 header gives the generation software, the creation date,
+        // `.SameCoordinates`, `.FileFunction` (`Copper,Ln,Top|Inr|Bot`,
+        // `Soldermask,Top|Bot`, `Legend`, `Paste`, `Glue`, `Profile,NP`,
+        // `AssemblyDrawing` for F.Fab and B.Fab, else `Other,User`) and
+        // `.FilePolarity` (negative for solder mask, else positive).
+        //
+        // A layer's image is what layerShapes() gives each item on it, but:
+        //  * on copper, pads and vias keep their lands whole, undrilled (layer
+        //    removal still applies), and tracks and routed arcs are drawn by a
+        //    round aperture of their width;
+        //  * a land that is a circle, or a rectangle or obround square to the
+        //    axes, is flashed with that standard aperture; every other part is
+        //    a region (G36), its curves exact (circular arcs as G02/G03);
+        //  * on a mask layer, each pad's land is grown by its margin: the
+        //    `solder_mask_expansion` rules' `opt` when the custom rules give
+        //    the constraint, else the pad's, its footprint's or the board's
+        //    `pad_to_mask_clearance` (0 for a pad on technical layers alone);
+        //    each via reaching the side's outer copper and not tented there
+        //    adds its land grown by the board's margin; tracks, routed arcs
+        //    and graphics naming the mask (`solder_mask`) add their copper on
+        //    the side's outer copper grown by theirs.  With a nonzero
+        //    `solder_mask_min_width`, the openings are healed: each grown by
+        //    half the web less 1 nm (a zone's fill with chamfered joins) and
+        //    made polygons to within `rules.max_error`, united, shrunk by as
+        //    much with chamfered joins and united with the openings;
+        //  * on a paste layer, each pad's land is grown by its paste margins
+        //    along its own axes, mx = A + W r and my = A + H r (each ratio
+        //    term to the nanometre; A the `solder_paste_abs_margin` rule or
+        //    the pad's, footprint's or board's absolute margin, r the
+        //    `solder_paste_rel_margin` rule or their ratio, W × H the pad's
+        //    size), each at least minus half its side but on a custom pad.
+        //    Equal margins, a trapezoid or a custom pad: the land offset by
+        //    mx.  Else the land resized, a rectangle rounded by a positive mx,
+        //    a rounded rectangle keeping its radius ratio, an oval its round
+        //    ends (a chamfered rectangle loses its chamfers);
+        //  * with `subtractMaskFromSilk`, silkscreen less its side's mask
+        //    image as above;
+        //  * footprint references and values (their fields, and text showing
+        //    `${REFERENCE}` or `${VALUE}`) only as `plotReferences` and
+        //    `plotValues` allow;
+        //  * on F.Fab and B.Fab, a DNP footprint (under the variant) on that
+        //    side has nothing with `hideDnpOnFab`, else with
+        //    `crossoutDnpOnFab` the two diagonals of the box round its
+        //    courtyard (else round its pads and graphics) added, and with
+        //    `sketchPadsOnFab` each footprint's pads on that side's outer
+        //    copper add their outlines, 0.1 mm wide.  The cross is the two
+        //    diagonals of the rectangle, square to the footprint, round its
+        //    courtyard (else its pads and graphics), as wide as the project's
+        //    `fab_line_width` (0.1 mm without one).
+        // With `netlistAttributes`, flashes and regions on copper carry their
+        // `.AperFunction` (ViaPad, ComponentPad, SMDPad,CuDef, ConnectorPad,
+        // HeatsinkPad, CastellatedPad, WasherPad for non-plated, Conductor,
+        // NonConductor) and objects their `.N` net, `.P` pad (reference and
+        // number) and `.C` component.
+        //
+        // Not supported yet: the worksheet (`plot_drawing_sheet`), pad
+        // numbers, sketched DNP artwork and the job's text-variable overrides.
+        //
+        // Both fail with ErrorCode::InvalidArgument when `baseName` is empty
+        // (exportGerbers()), `precision` is not 5 or 6, or the selection
+        // leaves no layer (exportGerber()); with the errors of refilling and
+        // layerShapes(); and, writing, ErrorCode::IoError.
+
+        /// One file of `layer`'s image and its common layers', as exportGerbers()
+        /// writes it.
+        [[nodiscard]] Result<std::string> gerberData(const std::string& layer, const Environment& environment,
+                                                     const board::GerberOptions& options = {}) const;
+        /// A file for each selected layer of the board (`options.layers`, every
+        /// layer when none), in the fixed order F.Cu, inner copper by number,
+        /// B.Cu, F/B.Adhes, F/B.Paste, F/B.SilkS, F/B.Mask, Dwgs.User,
+        /// Cmts.User, Eco1.User, Eco2.User, Edge.Cuts, Margin, F/B.CrtYd,
+        /// F/B.Fab, then User.N by number, in `directory` (made if missing),
+        /// named `BASENAME-LAYER.EXT` (LAYER its display name, characters a
+        /// file name cannot hold, `%` and `.` made `_`; EXT `gbr`, or with
+        /// `protelExtensions` `gtl`, `gbl`, `gN` and the rest), and with
+        /// `createJobFile` the Gerber job file `BASENAME-job.gbrjob`.
+        /// Returns the files written, in that order.
+        [[nodiscard]] Result<std::vector<std::filesystem::path>> exportGerbers(const std::filesystem::path& directory, const Environment& environment,
+                                                                               const board::GerberOptions& options) const;
+        /// One file at `path` of every layer `options.layers` selects
+        /// together, the first the primary layer (`pcb export gerber`).
+        [[nodiscard]] Result<void> exportGerber(const std::filesystem::path& path, const Environment& environment,
+                                                const board::GerberOptions& options) const;
+
+        // Drill files, as docs/Drill Export.md describes them, written by
+        // excellon::Writer (or gerber::Writer with `Format::Gerber`).  Each
+        // via's drill (with none positive, its effective net class's
+        // `via_drill` or `microvia_drill` under `environment.project`, else
+        // the Default class's, else 0.3 or 0.1 mm) and each drilled pad's
+        // (plated unless `np_thru_hole`)
+        // is a hit, and each via's backdrill and tertiary drill one of its
+        // own, non-plated, from its start layer to its end; a pad's are not
+        // exported.  Through holes go to `BASENAME.drl` (or `-PTH.drl` and
+        // `-NPTH.drl` when not combined, both always written), each other
+        // plated span to `BASENAME-TOP-BOTTOM.drl` (front, in1, ..., back)
+        // when it has holes, and each backdrill span to
+        // `BASENAME_Backdrills_Drill_START_END.drl` (one-based positions) and
+        // its compatibility copy `BASENAME-TOP-BOTTOM-backdrill.drl`.  Tools
+        // and hits are ordered by plating, cutter diameter, purpose (through
+        // via, partial via, backdrill, plated pad, castellated, press-fit,
+        // non-plated) and position, round hits before slots; each tool
+        // carries its purpose as a `TA.AperFunction` comment.  In Gerber
+        // format the files are `-drl.gbr`, plated and non-plated always
+        // apart, empty ones left out; slots are drawn by a round aperture.
+        //
+        // Not supported yet: drill maps, and the Gerber via-protection
+        // (IPC-4761) files.
+        //
+        // Fails with ErrorCode::InvalidArgument when `baseName` is empty or
+        // `gerberPrecision` is not 5 or 6; and, writing, ErrorCode::IoError.
+        // Returns the files written.
+        [[nodiscard]] Result<std::vector<std::filesystem::path>> exportDrill(const std::filesystem::path& directory, const Environment& environment,
+                                                                             const board::DrillOptions& options) const;
 
         // --- zone fills ------------------------------------------------------------
         //
@@ -1686,11 +1809,12 @@ namespace kicad {
 
         /// The copper of `item` on `layer`, as layerShapes(); `fills` null means
         /// a job's copy, whose zones' fills must be passed to it.  `wholeLandsOnly`
-        /// gives only pads and vias, their own holes left undrilled.  `lines`,
+        /// gives only pads and vias, their own holes left undrilled; `undrilled`
+        /// leaves every land undrilled, layer removal still applying.  `lines`,
         /// when given, gathers the lines of the text drawn, on the board.
         [[nodiscard]] Result<std::vector<board::CopperShape>> shapesOn(const board::Item& item, const std::string& layer, const Environment& environment,
                                                                        const board::ZoneFills* fills, bool wholeLandsOnly = false,
-                                                                       std::vector<detail::TextLine>* lines = nullptr) const;
+                                                                       std::vector<detail::TextLine>* lines = nullptr, bool undrilled = false) const;
 
         /// The zones' fills to draw with, or null for a job's copy, which has
         /// none of its own.

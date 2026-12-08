@@ -358,6 +358,27 @@ spice.spice.saveAllVoltages = true;
 auto files = schematic->netlistFiles(environment.forSchematic(*schematic, "root.kicad_sch"), spice);
 ```
 
+### Exporting Gerber and drill files
+
+A board exports its layers as Gerber X2 files (`docs/Gerber Export.md`) and its holes
+as Excellon or Gerber drill files (`docs/Drill Export.md`). The options
+(`board::GerberOptions`, `board::DrillOptions`) are the jobset's, with a fresh job's
+defaults. The writers are separate classes too, `gerber::Writer` (`KiCad/Gerber.hpp`)
+and `excellon::Writer` (`KiCad/Excellon.hpp`).
+
+```cpp
+board::GerberOptions gerbers{.baseName = "keyboard"};
+auto files = board->exportGerbers("fab", environment, gerbers);   // one file per layer, and the .gbrjob
+
+board::DrillOptions drills{.baseName = "keyboard"};
+auto holes = board->exportDrill("fab", environment, drills);       // keyboard.drl, ...
+```
+
+Curves stay exact: circular arcs are written as Gerber arcs. Regions with holes are written
+as single contours with cut-ins. Standard pad and via shapes are flashed. These are not
+written yet: the worksheet, pad numbers on fab layers, drill maps and the via-protection
+(IPC-4761) files.
+
 ### Finding and installing libraries
 
 `LibraryManager` finds the symbol libraries (`.kicad_sym`, `.kicad_symdir`) and
