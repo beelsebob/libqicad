@@ -505,14 +505,19 @@ TEST_CASE("step writer: appearance and material") {
 
 // --- the board ----------------------------------------------------------------------------
 
+namespace {
+    std::size_t solidsIn(const std::string& file, const std::string& name);
+}  // namespace
+
 TEST_CASE("board step: by default the dielectric alone, board y turned up") {
     const kicad::Board board = stepBoard();
     kicad::Environment environment;
     const auto data = board.stepData(environment, stepOptions());
     REQUIRE_OK(data);
     const std::string file = text(*data);
-    CHECK(has(file, "PRODUCT('dielectric 1',"));
-    CHECK(!has(file, "PRODUCT('F.Cu',"));
+    CHECK(has(file, "PRODUCT('Dielectric F.Cu \\X2\\2013\\X0\\ B.Cu',"));
+    CHECK(has(file, "PRODUCT('PCB',"));
+    CHECK(!has(file, "PRODUCT('GND',"));
     CHECK(has(file, "MATERIAL_DESIGNATION('FR-4',"));
     CHECK(has(file, "FILE_NAME('board','1970-01-01T00:00:00',"));
     CHECK(closedShells(file));
@@ -535,24 +540,28 @@ TEST_CASE("board step: every part, with thickness") {
     const auto data = board.stepData(environment, options);
     REQUIRE_OK(data);
     const std::string file = text(*data);
-    for (const char* name : {"dielectric 1", "Copper", "F.Mask", "B.Mask", "F.Finish", "F.Paste"}) {
-        CHECK(has(file, std::format("PRODUCT('{}',", name)));
+    CHECK(has(file, "PRODUCT('Dielectric F.Cu \\X2\\2013\\X0\\ B.Cu',"));
+    // Each net's copper, the via's barrel with it; each pad's finish, the
+    // through-hole pad's on both sides; and the SMD pad's paste.
+    const std::string component = "PCB/Components/unreferenced component/";
+    for (const std::string name : {"PCB/Nets/GND/Copper", "PCB/Nets/VCC/Copper", "PCB/F.Mask/F.Mask", "PCB/B.Mask/B.Mask", "PCB/Nets/GND/Finish"}) {
+        CHECK(solidsIn(file, name) > 0);
     }
-    CHECK(!has(file, "PRODUCT('F.Cu',"));
-    CHECK(!has(file, "PRODUCT('Plating',"));
+    CHECK_EQ(solidsIn(file, component + "Finish/Pin 1"), std::size_t{1});
+    CHECK_EQ(solidsIn(file, component + "Finish/Pin 2"), std::size_t{2});
+    CHECK_EQ(solidsIn(file, component + "Paste/Pin 1"), std::size_t{1});
+    CHECK(has(file, "PRODUCT('Copper 1','Copper 1',"));
     CHECK(closedShells(file));
     // Copper 0.05 above the core, the pads 0.005 more, the finish and the solder.
     const Extent extent = extentOf(file);
     CHECK(near(extent.high[2], 1.5 + 0.05 + 0.005 + 0.005 + 0.12));
     CHECK(near(extent.low[2], -0.05 - 0.02));
-    // Unfused, a part for each layer and the barrels, as large.
+    // Unfused, the same nets in more pieces, as large.
     options.fuseShapes = false;
     const auto apart = board.stepData(environment, options);
     REQUIRE_OK(apart);
-    for (const char* name : {"F.Cu", "B.Cu", "Plating"}) {
-        CHECK(has(text(*apart), std::format("PRODUCT('{}',", name)));
-    }
-    CHECK(!has(text(*apart), "PRODUCT('Copper',"));
+    CHECK(solidsIn(text(*apart), "PCB/Nets/GND/Copper") > solidsIn(file, "PCB/Nets/GND/Copper"));
+    CHECK(has(text(*apart), "PRODUCT('VCC',"));
     CHECK(closedShells(text(*apart)));
     const Extent unfused = extentOf(text(*apart));
     CHECK(std::ranges::equal(unfused.low, extent.low, near) && std::ranges::equal(unfused.high, extent.high, near));
@@ -565,13 +574,44 @@ TEST_CASE("board step: every part, with thickness") {
 namespace {
 
     /// How many solids the part `name` has.
-    std::size_t solidsIn(const std::string& file, const std::string& name) {
-        const std::regex representation("ADVANCED_BREP_SHAPE_REPRESENTATION\\('" + name + "',\\(([^)]*)\\)");
-        std::smatch found;
-        if (!std::regex_search(file, found, representation)) {
-            return 0;
+    /// The bodies (each one solid) at `path` in the assembly, the folders'
+    /// names and the body's from below the root (`PCB/Nets/GND/Copper`), the
+    /// body's name with or without a number after it.
+    std::size_t solidsIn(const std::string& file, const std::string& path) {
+        std::map<std::string, std::string> names;  // product -> name
+        std::map<std::string, std::string> formations;  // formation -> product
+        std::map<std::string, std::string> definitions;  // definition -> product
+        std::map<std::string, std::string> parents;  // definition -> its folder's
+        const std::regex product("#(\\d+)=PRODUCT\\('(?:[^']|'')*','((?:[^']|'')*)'");
+        const std::regex formation("#(\\d+)=PRODUCT_DEFINITION_FORMATION\\('','',#(\\d+)\\)");
+        const std::regex definition("#(\\d+)=PRODUCT_DEFINITION\\('design','',#(\\d+),");
+        const std::regex usage("NEXT_ASSEMBLY_USAGE_OCCURRENCE\\('[^']*','(?:[^']|'')*','',#(\\d+),#(\\d+)");
+        const auto each = [&](const std::regex& pattern, const auto& with) {
+            for (auto it = std::sregex_iterator(file.begin(), file.end(), pattern); it != std::sregex_iterator(); ++it) {
+                with((*it)[1].str(), (*it)[2].str());
+            }
+        };
+        each(product, [&](const std::string& id, const std::string& name) { names[id] = name; });
+        each(formation, [&](const std::string& id, const std::string& of) { formations[id] = of; });
+        each(definition, [&](const std::string& id, const std::string& of) { definitions[id] = formations[of]; });
+        each(usage, [&](const std::string& parent, const std::string& child) { parents[child] = parent; });
+        std::size_t out = 0;
+        const std::regex numbered(" [0-9]+$");
+        for (const auto& [id, made] : definitions) {
+            if (!file.contains("ADVANCED_BREP_SHAPE_REPRESENTATION('" + names[made] + "',") || !parents.contains(id)) {
+                continue;
+            }
+            std::string at = names[made];
+            const std::string plain = std::regex_replace(at, numbered, "");
+            std::string folders;
+            for (std::string up = parents[id]; parents.contains(up); up = parents[up]) {
+                folders = names[definitions[up]] + "/" + folders;
+            }
+            if (folders + at == path || folders + plain == path) {
+                ++out;
+            }
         }
-        return count(found[1].str(), "#") - 1;  // less its origin
+        return out;
     }
 
     /// A two-layer board 30 × 20 mm: an F.Cu track through a via to a B.Cu
@@ -609,27 +649,29 @@ TEST_CASE("board step: each connected piece of copper is one solid") {
     REQUIRE_OK(data);
     std::string file = text(*data);
     CHECK(closedShells(file));
-    // The tracks, via lands and barrel; the track alone; the raised SMD pad
-    // and its track; the plated pad's lands and barrel.
-    CHECK_EQ(solidsIn(file, "Copper"), std::size_t{4});
-    CHECK(!has(file, "PRODUCT('Plating',"));
+    // On A, the tracks, via lands and barrel, and the raised SMD pad and its
+    // track; on B, the track alone, and the plated pad's lands and barrel.
+    CHECK_EQ(solidsIn(file, "PCB/Nets/A/Copper"), std::size_t{2});
+    CHECK_EQ(solidsIn(file, "PCB/Nets/B/Copper"), std::size_t{2});
+    CHECK(has(file, "PRODUCT('Copper 1','Copper 1',"));
     // The mask over the copper and down to the board beside it is one solid
     // on each side.
-    CHECK_EQ(solidsIn(file, "F.Mask"), std::size_t{1});
-    CHECK_EQ(solidsIn(file, "B.Mask"), std::size_t{1});
+    CHECK_EQ(solidsIn(file, "PCB/F.Mask/F.Mask"), std::size_t{1});
+    CHECK_EQ(solidsIn(file, "PCB/B.Mask/B.Mask"), std::size_t{1});
     const Extent extent = extentOf(file);
 
-    // Copper that touches is one solid whatever its nets.
+    // Copper of another net is apart from it even where it touches.
     data = joinedBoard("(segment (start 5 8) (end 5 12) (width 0.3) (layer \"F.Cu\") (net \"B\"))").stepData(environment, options);
     REQUIRE_OK(data);
-    CHECK_EQ(solidsIn(text(*data), "Copper"), std::size_t{4});
+    CHECK_EQ(solidsIn(text(*data), "PCB/Nets/A/Copper"), std::size_t{2});
+    CHECK_EQ(solidsIn(text(*data), "PCB/Nets/B/Copper"), std::size_t{3});
     CHECK(closedShells(text(*data)));
 
     // Without the via's barrel, the two sides of it are apart.
     options.cutViasInBody = false;
     data = joinedBoard().stepData(environment, options);
     REQUIRE_OK(data);
-    CHECK_EQ(solidsIn(text(*data), "Copper"), std::size_t{5});
+    CHECK_EQ(solidsIn(text(*data), "PCB/Nets/A/Copper"), std::size_t{3});
     CHECK(closedShells(text(*data)));
 
     // Unfused, the same extent in more pieces.
@@ -639,8 +681,8 @@ TEST_CASE("board step: each connected piece of copper is one solid") {
     REQUIRE_OK(data);
     file = text(*data);
     CHECK(closedShells(file));
-    CHECK(solidsIn(file, "F.Cu") + solidsIn(file, "B.Cu") + solidsIn(file, "Plating") > 4);
-    CHECK(solidsIn(file, "F.Mask") > 1);
+    CHECK(solidsIn(file, "PCB/Nets/A/Copper") + solidsIn(file, "PCB/Nets/B/Copper") > 4);
+    CHECK(solidsIn(file, "PCB/F.Mask/F.Mask") > 1);
     const Extent apart = extentOf(file);
     CHECK(std::ranges::equal(apart.low, extent.low, near) && std::ranges::equal(apart.high, extent.high, near));
 }
@@ -670,8 +712,8 @@ TEST_CASE("board step: unfused, round ends touching a ring leave no edge shorter
     const std::string file = text(*data);
     CHECK(closedShells(file));
     CHECK(shortestEdge(file) >= uncertainty);
-    // The ring with the via's land, and the track.
-    CHECK_EQ(solidsIn(file, "B.Cu"), std::size_t{2});
+    // B's arc and track, each a body.
+    CHECK(solidsIn(file, "PCB/Nets/B/Copper") >= 2);
 }
 
 TEST_CASE("board step: the stylesheet sets the mask's thickness") {
@@ -858,8 +900,8 @@ TEST_CASE("board step: backdrills take away copper, plating and fill") {
     auto data = board.stepData(environment, options);
     REQUIRE_OK(data);
     std::string file = text(*data);
-    for (const char* name : {"Copper", "Via fill", "F.Mask", "B.Mask"}) {
-        CHECK(has(file, std::format("PRODUCT('{}',", name)));
+    for (const char* name : {"PCB/Nets/GND/Copper", "PCB/Nets/GND/Via Fill", "PCB/F.Mask/F.Mask", "PCB/B.Mask/B.Mask"}) {
+        CHECK(solidsIn(file, name) > 0);
     }
     CHECK(closedShells(file));
     std::vector<CircleAt> circles = circlesOf(file);
@@ -988,9 +1030,9 @@ TEST_CASE("board step: a Bézier pad's mask and finish keep the edges of its out
             expect(shortestEdge(file) >= uncertainty, "an edge is shorter than the uncertainty", __LINE__);
             if (fused) {
                 // Each one solid, built whole.
-                CHECK_EQ(solidsIn(file, "Copper"), std::size_t{1});
-                CHECK_EQ(solidsIn(file, "F.Mask"), std::size_t{1});
-                CHECK_EQ(solidsIn(file, "F.Finish"), std::size_t{1});
+                CHECK_EQ(solidsIn(file, "PCB/Nets/B/Copper"), std::size_t{1});
+                CHECK_EQ(solidsIn(file, "PCB/F.Mask/F.Mask"), std::size_t{1});
+                CHECK_EQ(solidsIn(file, "PCB/Components/unreferenced component/Finish/Pin 3"), std::size_t{1});
             }
         }
     }
@@ -1155,12 +1197,12 @@ TEST_CASE("board step: the net filter and origins") {
     REQUIRE_OK(data);
     // The VCC track alone on F.Cu: no via land, so no circles there.
     std::string file = text(*data);
-    CHECK(has(file, "PRODUCT('F.Cu',"));
-    CHECK(!has(file, "PRODUCT('B.Cu',"));
+    CHECK(has(file, "PRODUCT('VCC',"));
+    CHECK(!has(file, "PRODUCT('GND"));
     options.netFilter = {"vcc"};
     data = board.stepData(environment, options);
     REQUIRE_OK(data);
-    CHECK(!has(text(*data), "PRODUCT('F.Cu',"));
+    CHECK(!has(text(*data), "PRODUCT('VCC',"));
 
     options = stepOptions();
     options.userOrigin = kicad::Point2d(10, 5);
@@ -1446,8 +1488,8 @@ namespace {
         std::map<std::size_t, std::size_t> relationships;  // shape -> relationship
         for (const auto& entity : source->entities()) {
             const auto type = step::typeOf(entity.text);
-            if (type == "NEXT_ASSEMBLY_USAGE_OCCURRENCE") {
-                occurrences[entity.id] = unquoted(recordsOf(entity.id).front().parameters[1].text);
+            if (type == "NEXT_ASSEMBLY_USAGE_OCCURRENCE" && recordsOf(entity.id).front().parameters[5].text != "$") {
+                occurrences[entity.id] = unquoted(recordsOf(entity.id).front().parameters[5].text);
             } else if (type == "PRODUCT_DEFINITION_SHAPE") {
                 shapes[recordsOf(entity.id).front().parameters[2].reference] = entity.id;
             } else if (type == "CONTEXT_DEPENDENT_SHAPE_REPRESENTATION") {
@@ -1456,8 +1498,7 @@ namespace {
             }
         }
         for (const auto& [occurrence, name] : occurrences) {
-            if (name.empty() || name.find('.') != std::string::npos || name.starts_with("dielectric") || name == "Copper" || name == "Plating" ||
-                name == "Via fill") {
+            if (name.empty()) {
                 continue;
             }
             std::size_t transformation = 0;
@@ -1548,7 +1589,10 @@ TEST_CASE("board step: a model is copied once and placed at each footprint") {
     const auto readBack = step::Source::parse(file);
     REQUIRE_OK(readBack);
     CHECK(readBack->roots().size() == 1);
-    CHECK(count(file, "NEXT_ASSEMBLY_USAGE_OCCURRENCE(") == 4);  // the dielectric, and three models
+    // The PCB folder, the dielectric in it, Components, a folder for each of
+    // the three footprints, and its model in it.
+    CHECK(count(file, "NEXT_ASSEMBLY_USAGE_OCCURRENCE(") == 9);
+    CHECK(count(file, "','tetra','',") == 3);
     CHECK(has(file, ",'R1','',"));
 
     const auto placed = placedComponents(file);

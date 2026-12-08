@@ -45,7 +45,8 @@ namespace kicad::detail::step {
         Rgb specularColour;
     };
 
-    /// One part of the assembly.
+    /// One part of the assembly: each of its solids a body, a product of its
+    /// own named for the part.
     struct Part {
         std::string name;
         std::vector<Prism> solids;
@@ -57,15 +58,25 @@ namespace kicad::detail::step {
         /// Whether `solids` are united: each connected piece of their union
         /// written as one solid (see StepFusion.hpp), not each on its own.
         bool fused = false;
+        /// The folders (sub-assemblies) it lies in, outermost first; none
+        /// for the file's root.
+        std::vector<std::string> folder;
+        /// Whether its solids, when more than one, are named `name 1`,
+        /// `name 2`… (else each is `name`).
+        bool numbered = false;
     };
 
     /// A placement of a component in the assembly.
     struct Instance {
-        /// The occurrence's name (a reference designator).
+        /// The occurrence's name.
         std::string name;
+        /// Its reference designator.
+        std::string designator;
         /// Where the component goes: a rotation and a translation, in
         /// millimetres.
         Matrix4x4d placement = Matrix4x4d::identity();
+        /// The folders it lies in, as Part::folder.
+        std::vector<std::string> folder;
     };
 
     /// Another STEP file's products, copied into the file once, with their
@@ -80,7 +91,7 @@ namespace kicad::detail::step {
     };
 
     /// A file: an assembly named `name` of `parts` (those with no solids left
-    /// out) and `components`, in millimetres.
+    /// out) and `components`, each in its folder, in millimetres.
     struct Model {
         std::string name;
         /// The FILE_NAME header's name and time stamp (ISO 8601).

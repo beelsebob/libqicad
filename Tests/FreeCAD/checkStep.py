@@ -5,8 +5,8 @@
 # positive volume, and no edge's two vertices are closer than the file's
 # uncertainty (1e-6 mm).
 #
-# Each fused part (the unfused copper layers and Plating together making the
-# fused Copper): as many solids as OpenCASCADE's own fuse of the unfused
+# Bodies are grouped by their folders and name, less any number (each of a
+# net's `Copper 1`, `Copper 2`... is one of its copper).  Each fused group: as many solids as OpenCASCADE's own fuse of the unfused
 # bodies makes, of the same volume, and occupying the same space (both
 # differences empty).  Where OpenCASCADE cannot intersect a solid with an
 # identical copy of itself, as it cannot some with offset or extruded
@@ -29,18 +29,27 @@ UNCERTAINTY = 1e-6
 SAMPLES = 1500
 
 
+def plain(label):
+    """A label less the number FreeCAD adds to keep labels apart (Finish003,
+    Pin 005) and any body number of ours (Copper 2)."""
+    label = re.sub(r' \d+$', '', label)
+    return re.sub(r' \d+$', '', re.sub(r'\d{3}$', '', label))
+
+
 def parts(path):
-    """The solids of each part of the file, by part name."""
+    """The solids of the file by body: its folders' names and its own, each
+    less any number."""
     doc = FreeCAD.newDocument()
     Import.insert(path, doc.Name)
-    out, names = {}, {}
-    root = [o for o in doc.Objects if o.TypeId == 'App::Part' and o.getParentGeoFeatureGroup() is None][0]
+    out = {}
     for o in doc.Objects:
         if hasattr(o, 'Shape') and o.Shape.Solids and o.TypeId == 'Part::Feature':
+            names = [plain(o.Label)]
             p = o.getParentGeoFeatureGroup()
-            key = o.Name if p is None or p == root else p.Name
-            names.setdefault(key, o.Label)
-            out.setdefault(names[key], []).extend(o.Shape.Solids)
+            while p is not None and p.getParentGeoFeatureGroup() is not None:
+                names.insert(0, plain(p.Label))
+                p = p.getParentGeoFeatureGroup()
+            out.setdefault('/'.join(names), []).extend(o.Shape.Solids)
     return out
 
 
@@ -94,6 +103,7 @@ def sampledVolume(solid, rng):
 
 
 def main():
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')
     fusedPath, unfusedPath = os.environ['FUSED'], os.environ['UNFUSED']
     fused, unfused = parts(fusedPath), parts(unfusedPath)
     bad = 0
@@ -101,10 +111,7 @@ def main():
         for problem in fileProblems(path, read):
             print(f'BAD {os.path.basename(path)}: {problem}')
             bad += 1
-    copper = [n for n in unfused if n.endswith('.Cu') or n == 'Plating']
-    groups = {n: [n] for n in unfused if n not in copper}
-    if copper:
-        groups['Copper'] = copper
+    groups = {n: [n] for n in unfused}
     for name in fused:
         if name not in groups:
             print(f'BAD {name}: not in the unfused export')

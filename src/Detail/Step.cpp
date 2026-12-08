@@ -726,7 +726,53 @@ namespace kicad::detail::step {
 
         std::vector<Id> styled;
         std::size_t usage = 0;
-        for (const Part& part : model.parts) {
+        // `child` (its representation and origin) placed where it is in `parent`.
+        const auto place = [&](const Defined& child, Id childRepresentation, Id childOrigin, const std::string& name, const Defined& parent,
+                               Id parentRepresentation, Id parentOrigin) {
+            ++usage;
+            const Id occurrence = w.add(std::format("NEXT_ASSEMBLY_USAGE_OCCURRENCE({},{},'',{},{},$)", string(std::format("NAUO{}", usage)),
+                                                    string(name), ref(parent.definition), ref(child.definition)));
+            const Id occurrenceShape = w.add(std::format("PRODUCT_DEFINITION_SHAPE('','',{})", ref(occurrence)));
+            const Id transformation = w.add(std::format("ITEM_DEFINED_TRANSFORMATION('','',{},{})", ref(childOrigin), ref(parentOrigin)));
+            const Id relationship = w.add(std::format("(REPRESENTATION_RELATIONSHIP('','',{},{})REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION({})"
+                                                      "SHAPE_REPRESENTATION_RELATIONSHIP())",
+                                                      ref(childRepresentation), ref(parentRepresentation), ref(transformation)));
+            w.add(std::format("CONTEXT_DEPENDENT_SHAPE_REPRESENTATION({},{})", ref(relationship), ref(occurrenceShape)));
+        };
+
+        // The folders, the root first: each a product holding the next.
+        struct Folder {
+            Defined defined;
+            Id representation = 0;
+            Id origin = 0;
+            std::vector<Id> items;
+            std::string name;
+        };
+        std::map<std::vector<std::string>, Folder> folders;
+        folders.emplace(std::vector<std::string>{}, Folder{root, rootRepresentation, rootOrigin, {}, model.name});
+        const auto folderAt = [&](this const auto& self, const std::vector<std::string>& path) -> Folder& {
+            if (const auto found = folders.find(path); found != folders.end()) {
+                return found->second;
+            }
+            const std::vector<std::string> above(path.begin(), path.end() - 1);
+            self(above);
+            Folder made{product(path.back()), w.reserve(), w.placement(Point2d(0.0, 0.0), 0.0, w.up(), w.direction(1.0, 0.0, 0.0)), {}, path.back()};
+            made.items.push_back(made.origin);
+            w.add(std::format("SHAPE_DEFINITION_REPRESENTATION({},{})", ref(made.defined.shape), ref(made.representation)));
+            const Folder& parent = folders.at(above);
+            place(made.defined, made.representation, made.origin, made.name, parent.defined, parent.representation, parent.origin);
+            return folders.emplace(path, std::move(made)).first->second;
+        };
+
+        // The parts' solids, each a body.
+        struct Body {
+            std::size_t part = 0;
+            Id solid = 0;
+            std::string name;
+        };
+        std::vector<Body> bodies;
+        for (std::size_t i = 0; i < model.parts.size(); ++i) {
+            const Part& part = model.parts[i];
             std::vector<Id> solids;
             std::vector<Prism> apart;
             const std::vector<Prism>& prisms = part.fused ? apart : part.solids;
@@ -742,44 +788,45 @@ namespace kicad::detail::step {
                     solids.push_back(*solid);
                 }
             }
-            if (solids.empty()) {
-                continue;
+            for (std::size_t n = 0; n < solids.size(); ++n) {
+                bodies.push_back({i, solids[n], part.numbered && solids.size() > 1 ? std::format("{} {}", part.name, n + 1) : part.name});
             }
-            const Defined defined = product(part.name);
+        }
+
+        std::vector<std::optional<Id>> assignments(model.parts.size());
+        for (const Body& body : bodies) {
+            const Part& part = model.parts[body.part];
+            const std::vector<Id> solids = {body.solid};
+            const Folder& holder = folderAt(part.folder);
+            const Defined defined = product(body.name);
             const Id origin = w.placement(Point2d(0.0, 0.0), 0.0, w.up(), w.direction(1.0, 0.0, 0.0));
             std::vector<Id> items = solids;
             items.push_back(origin);
-            const Id representation = w.add(std::format("ADVANCED_BREP_SHAPE_REPRESENTATION({},{},{})", string(part.name), refs(items), ref(context)));
+            const Id representation = w.add(std::format("ADVANCED_BREP_SHAPE_REPRESENTATION({},{},{})", string(body.name), refs(items), ref(context)));
             w.add(std::format("SHAPE_DEFINITION_REPRESENTATION({},{})", ref(defined.shape), ref(representation)));
-
-            // Placed in the assembly where it is.
-            ++usage;
-            const Id occurrence = w.add(std::format("NEXT_ASSEMBLY_USAGE_OCCURRENCE({},{},'',{},{},$)", string(std::format("NAUO{}", usage)),
-                                                    string(part.name), ref(root.definition), ref(defined.definition)));
-            const Id occurrenceShape = w.add(std::format("PRODUCT_DEFINITION_SHAPE('','',{})", ref(occurrence)));
-            const Id transformation = w.add(std::format("ITEM_DEFINED_TRANSFORMATION('','',{},{})", ref(origin), ref(rootOrigin)));
-            const Id relationship = w.add(std::format("(REPRESENTATION_RELATIONSHIP('','',{},{})REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION({})"
-                                                      "SHAPE_REPRESENTATION_RELATIONSHIP())",
-                                                      ref(representation), ref(rootRepresentation), ref(transformation)));
-            w.add(std::format("CONTEXT_DEPENDENT_SHAPE_REPRESENTATION({},{})", ref(relationship), ref(occurrenceShape)));
+            place(defined, representation, origin, body.name, holder.defined, holder.representation, holder.origin);
 
             // Its appearance, on each solid.
-            const Appearance& look = part.appearance;
-            const Id colour = w.add(rgb(look.colour));
-            const Id specularColour = w.add(rgb(look.specularColour));
-            const Id fillColour = w.add(std::format("FILL_AREA_STYLE_COLOUR('',{})", ref(colour)));
-            const Id fillStyle = w.add(std::format("FILL_AREA_STYLE('',({}))", ref(fillColour)));
-            const Id fill = w.add(std::format("SURFACE_STYLE_FILL_AREA({})", ref(fillStyle)));
-            const Id transparent = w.add(std::format("SURFACE_STYLE_TRANSPARENT({})", real(std::clamp(look.transparency, 0.0, 1.0))));
-            const auto unit = [](double v) { return real(std::clamp(v, 0.0, 1.0)); };
-            const Id reflectance = w.add(std::format("SURFACE_STYLE_REFLECTANCE_AMBIENT_DIFFUSE_SPECULAR({},{},{},{},{})", unit(look.ambient),
-                                                     unit(look.diffuse), unit(look.specular), real(std::max(look.specularExponent, 0.0)),
-                                                     ref(specularColour)));
-            const Id rendering = w.add(std::format("SURFACE_STYLE_RENDERING_WITH_PROPERTIES(.NORMAL_SHADING.,{},({},{}))", ref(colour),
-                                                   ref(transparent), ref(reflectance)));
-            const Id sideStyle = w.add(std::format("SURFACE_SIDE_STYLE('',({},{}))", ref(fill), ref(rendering)));
-            const Id surfaceStyle = w.add(std::format("SURFACE_STYLE_USAGE(.BOTH.,{})", ref(sideStyle)));
-            const Id assignment = w.add(std::format("PRESENTATION_STYLE_ASSIGNMENT(({}))", ref(surfaceStyle)));
+            if (!assignments[body.part]) {
+                const Appearance& look = part.appearance;
+                const Id colour = w.add(rgb(look.colour));
+                const Id specularColour = w.add(rgb(look.specularColour));
+                const Id fillColour = w.add(std::format("FILL_AREA_STYLE_COLOUR('',{})", ref(colour)));
+                const Id fillStyle = w.add(std::format("FILL_AREA_STYLE('',({}))", ref(fillColour)));
+                const Id fill = w.add(std::format("SURFACE_STYLE_FILL_AREA({})", ref(fillStyle)));
+                const Id transparent = w.add(std::format("SURFACE_STYLE_TRANSPARENT({})", real(std::clamp(look.transparency, 0.0, 1.0))));
+                const auto unit = [](double v) { return real(std::clamp(v, 0.0, 1.0)); };
+                const Id reflectance = w.add(std::format("SURFACE_STYLE_REFLECTANCE_AMBIENT_DIFFUSE_SPECULAR({},{},{},{},{})", unit(look.ambient),
+                                                         unit(look.diffuse), unit(look.specular), real(std::max(look.specularExponent, 0.0)),
+                                                         ref(specularColour)));
+                const Id rendering = w.add(std::format("SURFACE_STYLE_RENDERING_WITH_PROPERTIES(.NORMAL_SHADING.,{},({},{}))", ref(colour),
+                                                       ref(transparent), ref(reflectance)));
+                const Id sideStyle = w.add(std::format("SURFACE_SIDE_STYLE('',({},{}))", ref(fill), ref(rendering)));
+                const Id surfaceStyle = w.add(std::format("SURFACE_STYLE_USAGE(.BOTH.,{})", ref(sideStyle)));
+                const Id assignment = w.add(std::format("PRESENTATION_STYLE_ASSIGNMENT(({}))", ref(surfaceStyle)));
+                assignments[body.part] = assignment;
+            }
+            const Id assignment = *assignments[body.part];
             for (const Id solid : solids) {
                 styled.push_back(w.add(std::format("STYLED_ITEM('color',({}),{})", ref(assignment), ref(solid))));
             }
@@ -885,22 +932,30 @@ namespace kicad::detail::step {
                 const Id axis = w.direction(clean(m[2][0]), clean(m[2][1]), clean(m[2][2]));
                 const Id reference = w.direction(clean(m[0][0]), clean(m[0][1]), clean(m[0][2]));
                 const Id target = w.add(std::format("AXIS2_PLACEMENT_3D('',{},{},{})", ref(at), ref(axis), ref(reference)));
-                rootItems.push_back(target);
+                Folder& holder = folderAt(instance.folder);
+                holder.items.push_back(target);
                 for (const Source::Root& top : source.roots()) {
                     ++usage;
-                    const std::string designator = instance.name.empty() ? "$" : string(instance.name);
+                    const std::string designator = instance.designator.empty() ? "$" : string(instance.designator);
                     const Id occurrence = w.add(std::format("NEXT_ASSEMBLY_USAGE_OCCURRENCE({},{},'',{},{},{})", string(std::format("NAUO{}", usage)),
-                                                            string(instance.name), ref(root.definition), ref(renumbered(top.definition)), designator));
+                                                            string(instance.name), ref(holder.defined.definition), ref(renumbered(top.definition)), designator));
                     const Id occurrenceShape = w.add(std::format("PRODUCT_DEFINITION_SHAPE('','',{})", ref(occurrence)));
                     const Id transformation =
                         w.add(std::format("ITEM_DEFINED_TRANSFORMATION('','',{},{})", ref(origins.at(top.representation).placement), ref(target)));
                     const Id relationship =
                         w.add(std::format("(REPRESENTATION_RELATIONSHIP('','',{},{})REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION({})"
                                           "SHAPE_REPRESENTATION_RELATIONSHIP())",
-                                          ref(renumbered(top.representation)), ref(rootRepresentation), ref(transformation)));
+                                          ref(renumbered(top.representation)), ref(holder.representation), ref(transformation)));
                     w.add(std::format("CONTEXT_DEPENDENT_SHAPE_REPRESENTATION({},{})", ref(relationship), ref(occurrenceShape)));
                 }
             }
+        }
+        for (auto& [path, folder] : folders) {
+            if (path.empty()) {
+                std::ranges::copy(folder.items, std::back_inserter(rootItems));
+                continue;
+            }
+            w.define(folder.representation, std::format("SHAPE_REPRESENTATION({},{},{})", string(folder.name), refs(folder.items), ref(context)));
         }
         w.define(rootRepresentation, std::format("SHAPE_REPRESENTATION({},{},{})", string(model.name), refs(rootItems), ref(context)));
         w.add(std::format("PRODUCT_RELATED_PRODUCT_CATEGORY('part',$,{})", refs(products)));

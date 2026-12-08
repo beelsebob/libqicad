@@ -489,7 +489,17 @@ namespace kicad::detail {
                 if (added) {
                     out.push_back(step::Component{loaded->source, scale, {}});
                 }
-                out[found->second].instances.push_back(step::Instance{fieldOf(*footprint, "Reference").value_or(""), placementOf(*footprint, *model, frame)});
+                const std::string reference = fieldOf(*footprint, "Reference").value_or("");
+                // Named for its file, in its component's folder.
+                std::string name = model->path;
+                if (const auto slash = name.find_last_of("/\\"); slash != std::string::npos) {
+                    name.erase(0, slash + 1);
+                }
+                if (const auto dot = name.find('.'); dot != std::string::npos && dot > 0) {
+                    name.erase(dot);
+                }
+                out[found->second].instances.push_back(step::Instance{name, reference, placementOf(*footprint, *model, frame),
+                                                                      {"PCB", "Components", reference.empty() ? std::string("unreferenced component") : reference}});
             }
         }
         return out;

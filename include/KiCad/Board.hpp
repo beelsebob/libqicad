@@ -836,13 +836,31 @@ namespace kicad {
         // millimetres: board (x, y) at (x - ox, oy - y) for the chosen origin
         // (ox, oy), the front toward +z, z = 0 the dielectrics' back face.
         //
-        // It is an assembly named `options.name` of one part for each body
-        // there is: each dielectric of the stackup (the stored one, or its
-        // default), named as the stackup names it; `Copper`, the copper of
-        // every layer and the barrels of plated holes; `Via fill`; `F.Mask`
-        // and `B.Mask`; `F.SilkS` and `B.SilkS`; `F.Finish` and `B.Finish`,
-        // exposed copper's surface finish; and `F.Paste` and `B.Paste`,
-        // solder.  Each part is a set of manifold solids, each an exact
+        // It is an assembly named `options.name` holding `PCB`, a folder (a
+        // sub-assembly) of a body (a product of one solid) for each solid
+        // there is, and of folders:
+        //  - each dielectric of the stackup (the stored one, or its default),
+        //    `Dielectric <copper layer above> – <copper layer below>`;
+        //  - `F.Mask` and `B.Mask`, folders of that side's mask bodies, each
+        //    so named;
+        //  - `Nets`, a folder for each net named for it holding its copper,
+        //    its foils on every layer and the barrels of its plated holes,
+        //    `Copper` (`Copper 1`, `Copper 2`... when there is more than one
+        //    solid); its filled vias' bores, `Via Fill` (numbered so too);
+        //    and the surface finish and solder paste on its copper but on no
+        //    pad, `Finish` and `Paste`.  Copper on no net is `Copper` in
+        //    `PCB`, its finish `Finish` and paste `Paste`;
+        //  - `Components`, a folder for each footprint named for its
+        //    reference, holding `Finish` and `Paste`, folders of each pad's
+        //    finish and paste, `Pin <pad number>`; `Silkscreen`, a folder of
+        //    its silkscreen, its graphics' merged, each piece named for the
+        //    graphic it comes from (`Line`, `Arc`, `Circle`, `Rectangle`,
+        //    `Polygon`, `Curve`, `Text - "C1"`...) or `Geometry` where it
+        //    comes from several; and its 3D models, each named for its file;
+        //  - `Silkscreen`, the board's own graphics' silkscreen, so named,
+        //    and `Graphic`, any the plot draws that no graphic does.
+        // A paste piece is a pad's when it touches its land, else a net's
+        // when it touches its copper.  Each body is a manifold solid, an exact
         // boundary representation of regions of the plane extruded between
         // heights: their outlines and holes as they are in memory (lines,
         // circular and elliptical arcs, Béziers and offsets of the last two,
@@ -858,14 +876,15 @@ namespace kicad {
         // touch along an edge or at a point), by plane booleans alone, so the
         // curves stay exact.  So each piece of copper, its foils, raised
         // pads, barrels and what backdrills leave of them, joined across
-        // layers through the barrels, is one solid, whatever its nets; as is
+        // layers through the barrels, is one solid of its net's (copper of
+        // different nets, apart in a sound design, is never united); as is
         // each dielectric with its pockets, and the mask over copper and
         // beside it.  This is our choice: KiCad's `fuse_shapes` is off unless
-        // asked for, and tries to unite copper by net.  Without it, each body
-        // is a solid of its own, touching those beside it, and the copper is
-        // a part for each layer (`F.Cu`, ...) and `Plating`, the barrels.
+        // asked for.  Without it, each body is a solid of its own, touching
+        // those beside it: each foil, raised pad and barrel of a net is a
+        // numbered body of its copper.
         //
-        // Each part takes its material from `environment.stylesheet.materials`:
+        // Each body takes its material from `environment.stylesheet.materials`:
         // a core `substrate`, a prepreg `prepreg`, copper and plating
         // `copper`, and so on.  Its appearance is written as ISO 10303-46
         // presentation, a STYLED_ITEM of each solid: a PBR appearance as
@@ -910,7 +929,7 @@ namespace kicad {
         // drill is the finished hole) is copper when pads are exported;
         // with `cutViasInBody`, each via's through the bodies it spans, its
         // barrel copper and, when filled (its own `filling`, else the
-        // board's, or `fillAllVias`), its bore in `Via fill`, when tracks
+        // board's, or `fillAllVias`), its bore in its net's `Via Fill`, when tracks
         // are exported.  A via's hole opens the
         // copper unless `fillAllVias`, and the silkscreen unless filled,
         // capped or tented.

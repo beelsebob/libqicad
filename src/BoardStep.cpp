@@ -64,6 +64,9 @@ namespace kicad {
         /// One dielectric of the stackup, and where it lies.
         struct Dielectric {
             std::string name;
+            /// The copper layers above and below it.
+            std::string above;
+            std::string below;
             bool prepreg = false;
             std::optional<std::string> colour;
             double bottom = 0.0;
@@ -98,6 +101,8 @@ namespace kicad {
             double z = 0.0;
             std::optional<std::size_t> below;
             std::vector<std::size_t> waiting;  // inner foils sunk into the next dielectric up
+            std::string lastCopper = stack.empty() ? std::string() : stack.back();
+            std::vector<std::size_t> awaiting;  // dielectrics with no copper above yet
             for (auto layer = stackup.layers.rbegin(); layer != stackup.layers.rend(); ++layer) {
                 if (!detail::stackupBody(*layer)) {
                     if (layer->properties.color && !layer->properties.color->empty()) {
@@ -106,6 +111,11 @@ namespace kicad {
                     continue;
                 }
                 if (const auto k = position(layer->name)) {
+                    for (const std::size_t d : awaiting) {
+                        out.dielectrics[d].above = layer->name;
+                    }
+                    awaiting.clear();
+                    lastCopper = layer->name;
                     const double t = detail::stackupThickness(*layer).value_or(defaultFoil);
                     thickness[*k] = t > 0.0 ? t : defaultFoil;
                     placed[*k] = true;
@@ -126,6 +136,8 @@ namespace kicad {
                 }
                 Dielectric dielectric;
                 dielectric.name = layer->name;
+                dielectric.below = lastCopper;
+                awaiting.push_back(out.dielectrics.size());
                 dielectric.prepreg = layer->type && *layer->type == "prepreg";
                 dielectric.colour = layer->properties.color;
                 dielectric.bottom = z;
@@ -138,11 +150,14 @@ namespace kicad {
                 waiting.clear();
                 out.dielectrics.push_back(std::move(dielectric));
             }
+            for (const std::size_t d : awaiting) {
+                out.dielectrics[d].above = stack.empty() ? std::string() : stack.front();
+            }
             if (z < thinnestBoard) {
                 // Too thin to be a board: one core of the fallback thickness,
                 // the inner foils spread through it.
                 z = fallbackThickness;
-                out.dielectrics = {Dielectric{"dielectric 1", false, std::nullopt, 0.0, z}};
+                out.dielectrics = {Dielectric{"dielectric 1", stack.empty() ? "" : stack.front(), stack.empty() ? "" : stack.back(), false, std::nullopt, 0.0, z}};
                 for (std::size_t k = 1; k + 1 < stack.size(); ++k) {
                     const double plane = z * static_cast<double>(stack.size() - 1 - k) / static_cast<double>(stack.size() - 1);
                     out.foils[k] = {plane - thickness[k] / 2.0, plane + thickness[k] / 2.0};
@@ -300,6 +315,96 @@ namespace kicad {
             [[nodiscard]] bool knocksOut(std::size_t k) const { return spans(k) && k < host.size() && host[k]; }
         };
 
+        /// A net's name, empty for copper on none.
+        std::string netLabel(const std::optional<NetName>& net) {
+            return net ? net->name : std::string();
+        }
+
+        /// The folder of a net's bodies: `PCB/Nets/<net>`, or `PCB` for none.
+        std::vector<std::string> netFolder(const std::string& net) {
+            return net.empty() ? std::vector<std::string>{"PCB"} : std::vector<std::string>{"PCB", "Nets", net};
+        }
+
+        /// The folder of a component's bodies: `PCB/Components/<reference>`.
+        std::vector<std::string> componentFolder(const std::string& reference) {
+            return {"PCB", "Components", reference.empty() ? std::string("unreferenced component") : reference};
+        }
+
+        /// What a graphic is called: `Line`, `Arc`, `Text - "C1"`...
+        template <typename T>
+        std::string graphicLabel(const T& value) {
+            if constexpr (std::is_same_v<T, board::ShapeItem>) {
+                return std::visit(
+                    [](const auto& shape) -> std::string {
+                        using S = std::decay_t<decltype(shape)>;
+                        if constexpr (std::is_same_v<S, geo::Line2d>) {
+                            return "Line";
+                        } else if constexpr (std::is_same_v<S, geo::Box2d> || std::is_same_v<S, geo::RoundBox2d>) {
+                            return "Rectangle";
+                        } else if constexpr (std::is_same_v<S, geo::Circle2d>) {
+                            return "Circle";
+                        } else if constexpr (std::is_same_v<S, geo::Arc2d>) {
+                            return "Arc";
+                        } else if constexpr (std::is_same_v<S, BRep2d>) {
+                            return "Polygon";
+                        } else if constexpr (std::is_same_v<S, geo::Bezier2d>) {
+                            return "Curve";
+                        } else if constexpr (std::is_same_v<S, geo::Ellipse2d>) {
+                            return "Ellipse";
+                        } else {
+                            return "Elliptical Arc";
+                        }
+                    },
+                    value.shape);
+            } else if constexpr (std::is_same_v<T, board::FootprintText> || std::is_same_v<T, board::FootprintProperty>) {
+                return std::format("Text - \"{}\"", value.attributes.text.text);
+            } else if constexpr (std::is_same_v<T, board::TextItem>) {
+                return std::format("Text - \"{}\"", value.text.text);
+            } else if constexpr (std::is_same_v<T, board::TextBoxItem>) {
+                return std::format("Text Box - \"{}\"", value.text.text);
+            } else if constexpr (std::is_same_v<T, board::PadItem>) {
+                return "Pad";
+            } else if constexpr (std::is_same_v<T, board::DimensionItem>) {
+                return "Dimension";
+            } else if constexpr (std::is_same_v<T, board::TableItem>) {
+                return "Table";
+            } else if constexpr (std::is_same_v<T, board::BarcodeItem>) {
+                return "Barcode";
+            } else if constexpr (std::is_same_v<T, board::ZoneItem>) {
+                return "Zone";
+            } else {
+                return "Graphic";
+            }
+        }
+
+        /// The value of the footprint field `name`, as stored.
+        std::string fieldOf(const board::FootprintInstanceItem& footprint, std::string_view name) {
+            for (const auto& child : footprint.footprint.items) {
+                if (const auto* field = kicad::getIf<board::FootprintProperty>(&child); field && field->name == name) {
+                    return field->attributes.text.text;
+                }
+            }
+            return {};
+        }
+
+        /// A pad's land on an outer copper layer, its number and its
+        /// footprint's reference.
+        struct Land {
+            BRep2d shape;
+            std::string number;
+            std::string reference;
+
+            /// `Pin <number>`.
+            [[nodiscard]] std::string pin() const { return number.empty() ? std::string("Pin") : std::format("Pin {}", number); }
+        };
+
+        /// Whether `a` and `b`'s bounding boxes overlap.
+        bool boxesMeet(const BRep2d& a, const BRep2d& b) {
+            const auto p = a.boundingBox();
+            const auto q = b.boundingBox();
+            return p.min().x() <= q.max().x() && q.min().x() <= p.max().x() && p.min().y() <= q.max().y() && q.min().y() <= p.max().y();
+        }
+
         /// A drilled hole.
         struct Hole {
             BRep2d shape;
@@ -390,6 +495,9 @@ namespace kicad {
                 _allPads.resize(_stack.size());
                 _exported.resize(_stack.size());
                 _exportedPads.resize(_stack.size());
+                _exportedNets.resize(_stack.size());
+                _allNets.resize(_stack.size());
+                _lands.resize(_stack.size());
                 for (std::size_t k = 0; k < _stack.size(); ++k) {
                     const bool outer = k == 0 || k + 1 == _stack.size();
                     const bool eligible = outer || _options.innerCopper;
@@ -400,6 +508,7 @@ namespace kicad {
                     std::vector<BRep2d> allPads;
                     std::vector<BRep2d> exported;
                     std::vector<BRep2d> exportedPads;
+                    std::map<std::string, std::vector<BRep2d>> allNets;
                     for (const board::Item& item : _board.items()) {
                         auto parts = _board.copperShapes(item, _stack[k], _environment);
                         if (!parts) {
@@ -410,6 +519,7 @@ namespace kicad {
                             const bool selected = (kind == CopperKind::Pad ? _options.pads : kind == CopperKind::Zone ? _options.zones : _options.tracks) &&
                                                   netSelected(part.net);
                             if (selected) {
+                                _exportedNets[k][netLabel(part.net)].push_back(part.shape);
                                 exported.push_back(part.shape);
                                 if (kind == CopperKind::Pad) {
                                     exportedPads.push_back(part.shape);
@@ -418,7 +528,9 @@ namespace kicad {
                             if (outer) {
                                 if (kind == CopperKind::Pad) {
                                     allPads.push_back(part.shape);
+                                    _lands[k].push_back(landOf(item, part.child, part.shape));
                                 }
+                                allNets[netLabel(part.net)].push_back(part.shape);
                                 all.push_back(std::move(part.shape));
                             }
                         }
@@ -427,8 +539,39 @@ namespace kicad {
                     _allPads[k] = BRep2d::united(allPads);
                     _exported[k] = BRep2d::united(exported);
                     _exportedPads[k] = BRep2d::united(exportedPads);
+                    for (auto& [net, shapes] : allNets) {
+                        _allNets[k][net] = BRep2d::united(shapes);
+                    }
                 }
                 return {};
+            }
+
+            /// A footprint's pad's land, with its number and reference.
+            static Land landOf(const board::Item& item, std::optional<std::size_t> child, const BRep2d& shape) {
+                Land out{shape, {}, {}};
+                if (const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item)) {
+                    out.reference = fieldOf(*footprint, "Reference");
+                    if (child && *child < footprint->footprint.items.size()) {
+                        if (const auto* pad = kicad::getIf<board::PadItem>(&footprint->footprint.items[*child])) {
+                            out.number = pad->number;
+                        }
+                    }
+                }
+                return out;
+            }
+
+            /// What the graphic `item` (or its footprint's `child`) is called.
+            static std::string labelOf(const board::Item& item, std::optional<std::size_t> child) {
+                std::string out = "Graphic";
+                const auto name = [&](const auto& value) { out = graphicLabel(value); };
+                if (const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item)) {
+                    if (child && *child < footprint->footprint.items.size()) {
+                        kicad::visit(name, footprint->footprint.items[*child]);
+                    }
+                } else {
+                    kicad::visit(name, item);
+                }
+                return out;
             }
 
             CopperKind kindOf(const board::Item& item, std::optional<std::size_t> child) const {
@@ -797,13 +940,15 @@ namespace kicad {
                 }
             }
 
-            Result<detail::step::Part> part(std::string name, const Material3d& material, const std::optional<std::string>& stackupColour) const {
+            Result<detail::step::Part> part(std::string name, const Material3d& material, const std::optional<std::string>& stackupColour,
+                                            std::vector<std::string> folder = {"PCB"}) const {
                 auto look = appearanceOf(material, stackupColour);
                 if (!look) {
                     return std::unexpected(look.error());
                 }
                 detail::step::Part out;
                 out.name = std::move(name);
+                out.folder = std::move(folder);
                 out.appearance = *look;
                 out.material = material.material;
                 out.density = material.density;
@@ -820,7 +965,7 @@ namespace kicad {
                 const BoardMaterials& materials = _environment.stylesheet.materials;
                 for (std::size_t d = 0; d < _heights.dielectrics.size(); ++d) {
                     const Dielectric& dielectric = _heights.dielectrics[d];
-                    auto made = part(dielectric.name, dielectric.prepreg ? materials.prepreg : materials.substrate, dielectric.colour);
+                    auto made = part(std::format("Dielectric {} \u2013 {}", dielectric.above, dielectric.below), dielectric.prepreg ? materials.prepreg : materials.substrate, dielectric.colour);
                     if (!made) {
                         return std::unexpected(made.error());
                     }
@@ -866,68 +1011,94 @@ namespace kicad {
                 return {};
             }
 
+            /// The parts made so far, by folder and name, in the order made.
+            using Parts = std::vector<detail::step::Part>;
+
+            /// The part named `name` in `folder` among `parts`, made on first use.
+            Result<detail::step::Part*> partNamed(Parts& parts, const std::vector<std::string>& folder, const std::string& name, const Material3d& material,
+                                                  const std::optional<std::string>& colour, bool numbered = false) const {
+                const auto found = std::ranges::find_if(parts, [&](const detail::step::Part& p) { return p.folder == folder && p.name == name; });
+                if (found != parts.end()) {
+                    return &*found;
+                }
+                auto made = part(name, material, colour, folder);
+                if (!made) {
+                    return std::unexpected(made.error());
+                }
+                made->numbered = numbered;
+                parts.push_back(std::move(*made));
+                return &parts.back();
+            }
+
+            /// The copper: a part for each net, its foils, pads and barrels,
+            /// and one for each net's via fill.
             Result<void> copper(detail::step::Model& model) const {
                 const BoardMaterials& materials = _environment.stylesheet.materials;
                 const bool raised = _options.extraPadThickness;
-                // Fused, all of it is one part: the foils, their pads and the
-                // barrels joining them are one solid wherever they touch.
+                // Fused, each net's foils, pads and barrels are one solid
+                // wherever they touch.
                 const bool fused = _options.fuseShapes;
-                auto all = part("Copper", materials.copper, std::nullopt);
-                if (!all) {
-                    return std::unexpected(all.error());
-                }
+                Parts nets;
                 for (std::size_t k = 0; k < _stack.size(); ++k) {
                     if (_final[k].loops.empty()) {
                         continue;
                     }
-                    auto made = part(_stack[k], materials.copper, std::nullopt);
-                    if (!made) {
-                        return std::unexpected(made.error());
-                    }
-                    std::vector<Prism>& solids = fused ? all->solids : made->solids;
-                    const BRep2d& copper = _final[k];
                     const auto [bottom, top] = _heights.foils[k];
                     const bool front = k == 0;
                     const bool back = k + 1 == _stack.size();
-                    if (raised && (front || back) && !_finalPads[k].loops.empty()) {
-                        const BRep2d& pads = _finalPads[k];
-                        if (fused) {
-                            // The foil whole, and the pads' extra beyond it.
-                            extrude(copper, bottom, top, solids);
-                            extrude(pads, front ? top : bottom - extraPad, front ? top + extraPad : bottom, solids);
-                        } else {
-                            extrude(copper.subtracted(pads), bottom, top, solids);
-                            extrude(pads, front ? bottom : bottom - extraPad, front ? top + extraPad : top, solids);
+                    const bool lifted = raised && (front || back) && !_finalPads[k].loops.empty();
+                    const bool alone = _exportedNets[k].size() == 1;
+                    for (const auto& [net, shapes] : _exportedNets[k]) {
+                        const BRep2d copper = alone ? _final[k] : BRep2d::united(shapes).intersected(_final[k]);
+                        if (copper.loops.empty()) {
+                            continue;
                         }
-                    } else {
-                        extrude(copper, bottom, top, solids);
-                    }
-                    if (!fused) {
-                        model.parts.push_back(std::move(*made));
+                        auto made = partNamed(nets, netFolder(net), "Copper", materials.copper, std::nullopt, true);
+                        if (!made) {
+                            return std::unexpected(made.error());
+                        }
+                        std::vector<Prism>& solids = (*made)->solids;
+                        const BRep2d pads = lifted ? (alone ? _finalPads[k] : copper.intersected(_finalPads[k])) : BRep2d{};
+                        if (!pads.loops.empty()) {
+                            if (fused) {
+                                // The foil whole, and the pads' extra beyond it.
+                                extrude(copper, bottom, top, solids);
+                                extrude(pads, front ? top : bottom - extraPad, front ? top + extraPad : bottom, solids);
+                            } else {
+                                extrude(copper.subtracted(pads), bottom, top, solids);
+                                extrude(pads, front ? bottom : bottom - extraPad, front ? top + extraPad : top, solids);
+                            }
+                        } else {
+                            extrude(copper, bottom, top, solids);
+                        }
                     }
                 }
                 // Barrels and fill.
-                auto plating = part("Plating", materials.copper, std::nullopt);
-                auto fill = part("Via fill", materials.viaFill, std::nullopt);
-                if (!plating || !fill) {
-                    return std::unexpected(!plating ? plating.error() : fill.error());
-                }
-                std::vector<Prism>& barrels = fused ? all->solids : plating->solids;
                 const std::vector<const Backdrill*> drills = allBackdrills(false);
                 for (const Hole& hole : _holes) {
                     if (!barrelled(hole)) {
                         continue;
                     }
+                    const std::string net = netLabel(hole.net);
+                    auto barrel = partNamed(nets, netFolder(net), "Copper", materials.copper, std::nullopt, true);
+                    if (!barrel) {
+                        return std::unexpected(barrel.error());
+                    }
                     const auto [bottom, top] = spanOf(hole);
                     // Backdrills take away the barrel, and the fill (this library's own
                     // part, which the docs' export does not have), where they reach.
-                    extrudeCut(drilled(hole).subtracted(hole.shape).intersected(_outline), bottom, top, drills, barrels);
+                    extrudeCut(drilled(hole).subtracted(hole.shape).intersected(_outline), bottom, top, drills, (*barrel)->solids);
                     if (hole.via && hole.filled) {
-                        extrudeCut(hole.shape.intersected(_outline), bottom, top, drills, fill->solids);
+                        auto fill = partNamed(nets, netFolder(net), "Via Fill", materials.viaFill, std::nullopt, true);
+                        if (!fill) {
+                            return std::unexpected(fill.error());
+                        }
+                        extrudeCut(hole.shape.intersected(_outline), bottom, top, drills, (*fill)->solids);
                     }
                 }
-                model.parts.push_back(std::move(*(fused ? all : plating)));
-                model.parts.push_back(std::move(*fill));
+                // Each net's copper, then its fill.
+                std::ranges::stable_sort(nets, {}, [](const detail::step::Part& p) { return std::pair{p.folder, p.name != "Copper"}; });
+                std::ranges::move(nets, std::back_inserter(model.parts));
                 return {};
             }
 
@@ -1001,7 +1172,7 @@ namespace kicad {
                     if (!image) {
                         return std::unexpected(image.error());
                     }
-                    auto made = part(std::format("{}.Mask", side), maskMaterial, colourOf(std::format("{}.Mask", side)));
+                    auto made = part(std::format("{}.Mask", side), maskMaterial, colourOf(std::format("{}.Mask", side)), {"PCB", std::format("{}.Mask", side)});
                     if (!made) {
                         return std::unexpected(made.error());
                     }
@@ -1020,20 +1191,81 @@ namespace kicad {
                     if (!image) {
                         return std::unexpected(image.error());
                     }
-                    auto made = part(std::format("{}.SilkS", side), materials.silkscreen, colourOf(std::format("{}.SilkS", side)));
-                    if (!made) {
-                        return std::unexpected(made.error());
-                    }
                     std::vector<BRep2d> open = {padHoles};
                     for (const Hole& hole : _holes) {
                         if (hole.via && (front ? hole.openFront : hole.openBack) && !_options.fillAllVias && k >= hole.first && k <= hole.last) {
                             open.push_back(drilled(hole));
                         }
                     }
-                    const BRep2d ink = image->intersected(_outline).subtracted(BRep2d::united(open));
+                    BRep2d ink = image->intersected(_outline).subtracted(BRep2d::united(open));
                     const auto [bottom, top] = span(copperFace + outward * mask, thicknessOf(materials.silkscreen, defaults.silkscreen));
-                    extrude(ink, bottom, top, made->solids);
-                    model.parts.push_back(std::move(*made));
+                    // Each graphic's ink apart, a footprint's in its
+                    // component's folder; what is left over, the board's.
+                    const std::string layer = std::format("{}.SilkS", side);
+                    Parts inks;
+                    const auto add = [&](const std::vector<std::string>& folder, const std::string& name, const BRep2d& region) -> Result<void> {
+                        if (region.loops.empty()) {
+                            return {};
+                        }
+                        auto made = partNamed(inks, folder, name, materials.silkscreen, colourOf(layer));
+                        if (!made) {
+                            return std::unexpected(made.error());
+                        }
+                        extrude(region, bottom, top, (*made)->solids);
+                        return {};
+                    };
+                    for (const board::Item& item : _board.items()) {
+                        if (ink.loops.empty()) {
+                            break;
+                        }
+                        auto shapes = _board.layerShapes(item, layer, _environment);
+                        if (!shapes || shapes->empty()) {
+                            if (!shapes) {
+                                return std::unexpected(shapes.error());
+                            }
+                            continue;
+                        }
+                        std::vector<BRep2d> drawn;
+                        for (const auto& shape : *shapes) {
+                            drawn.push_back(shape.shape);
+                        }
+                        const BRep2d own = BRep2d::united(drawn);
+                        if (own.loops.empty() || !boxesMeet(own, ink)) {
+                            continue;
+                        }
+                        const BRep2d mine = ink.intersected(own);
+                        const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item);
+                        std::vector<std::string> folder = {"PCB", "Silkscreen"};
+                        if (footprint) {
+                            folder = componentFolder(fieldOf(*footprint, "Reference"));
+                            folder.push_back("Silkscreen");
+                        }
+                        // The item's ink merged, each piece named for the one
+                        // graphic it comes from, or `Geometry` for several.
+                        for (const BRep2d& piece : mine.components()) {
+                            std::vector<std::size_t> from;
+                            for (std::size_t i = 0; i < shapes->size(); ++i) {
+                                if (boxesMeet(piece, (*shapes)[i].shape)) {
+                                    from.push_back(i);
+                                }
+                            }
+                            if (from.size() > 1) {
+                                std::erase_if(from, [&](std::size_t i) { return piece.intersected((*shapes)[i].shape).loops.empty(); });
+                            }
+                            std::string name = "Geometry";
+                            if (!from.empty() && std::ranges::all_of(from, [&](std::size_t i) { return (*shapes)[i].child == (*shapes)[from.front()].child; })) {
+                                name = labelOf(item, (*shapes)[from.front()].child);
+                            }
+                            if (auto added = add(folder, name, piece); !added) {
+                                return added;
+                            }
+                        }
+                        ink = ink.subtracted(own);
+                    }
+                    if (auto added = add({"PCB", "Silkscreen"}, "Graphic", ink); !added) {
+                        return added;
+                    }
+                    std::ranges::move(inks, std::back_inserter(model.parts));
                 }
 
                 if (_options.copperFinish && !copper.loops.empty()) {
@@ -1048,17 +1280,40 @@ namespace kicad {
                             material.material = setup->stackup->copperFinish;
                         }
                     }
-                    auto made = part(std::format("{}.Finish", side), material, std::nullopt);
-                    if (!made) {
-                        return std::unexpected(made.error());
-                    }
                     const BRep2d exposed = copper.intersected(*image).intersected(_outline).subtracted(allHoles);
-                    const BRep2d pads = raise > 0.0 ? exposed.intersected(_allPads[k]) : BRep2d{};
                     const auto [bottom, top] = span(copperFace, finish);
-                    extrude(raise > 0.0 ? exposed.subtracted(pads) : exposed, bottom, top, made->solids);
                     const auto [padBottom, padTop] = span(copperFace + outward * raise, finish);
-                    extrude(pads, padBottom, padTop, made->solids);
-                    model.parts.push_back(std::move(*made));
+                    // Each pad's finish, then each net's on the rest.
+                    Parts finishes;
+                    for (const Land& land : _lands[k]) {
+                        if (!boxesMeet(exposed, land.shape)) {
+                            continue;
+                        }
+                        const BRep2d on = exposed.intersected(land.shape);
+                        if (on.loops.empty()) {
+                            continue;
+                        }
+                        std::vector<std::string> folder = componentFolder(land.reference);
+                        folder.push_back("Finish");
+                        auto made = partNamed(finishes, folder, land.pin(), material, std::nullopt);
+                        if (!made) {
+                            return std::unexpected(made.error());
+                        }
+                        extrude(on, padBottom, padTop, (*made)->solids);
+                    }
+                    const BRep2d rest = exposed.subtracted(_allPads[k]);
+                    for (const auto& [net, region] : _allNets[k]) {
+                        const BRep2d on = _allNets[k].size() == 1 ? rest : rest.intersected(region);
+                        if (on.loops.empty()) {
+                            continue;
+                        }
+                        auto made = partNamed(finishes, netFolder(net), "Finish", material, std::nullopt);
+                        if (!made) {
+                            return std::unexpected(made.error());
+                        }
+                        extrude(on, bottom, top, (*made)->solids);
+                    }
+                    std::ranges::move(finishes, std::back_inserter(model.parts));
                 }
 
                 if (_options.solder && hasLayer(std::format("{}.Paste", side))) {
@@ -1066,14 +1321,40 @@ namespace kicad {
                     if (!image) {
                         return std::unexpected(image.error());
                     }
-                    auto made = part(std::format("{}.Paste", side), materials.solder, std::nullopt);
-                    if (!made) {
-                        return std::unexpected(made.error());
-                    }
                     const double from = copperFace + outward * (raise + (_options.copperFinish ? finish : 0.0));
                     const auto [bottom, top] = span(from, thicknessOf(materials.solder, defaults.solder));
-                    extrude(image->intersected(_outline).subtracted(allHoles), bottom, top, made->solids);
-                    model.parts.push_back(std::move(*made));
+                    // Each piece named for the pad it lies on, else the net's
+                    // copper it lies on, else the board.
+                    Parts pastes;
+                    for (const BRep2d& piece : image->intersected(_outline).subtracted(allHoles).components()) {
+                        std::vector<std::string> folder;
+                        std::string name = "Paste";
+                        for (const Land& land : _lands[k]) {
+                            if (boxesMeet(piece, land.shape) && !piece.intersected(land.shape).loops.empty()) {
+                                folder = componentFolder(land.reference);
+                                folder.push_back("Paste");
+                                name = land.pin();
+                                break;
+                            }
+                        }
+                        for (const auto& [net, region] : _allNets[k]) {
+                            if (!folder.empty()) {
+                                break;
+                            }
+                            if (!net.empty() && boxesMeet(piece, region) && !piece.intersected(region).loops.empty()) {
+                                folder = netFolder(net);
+                            }
+                        }
+                        if (folder.empty()) {
+                            folder = {"PCB"};
+                        }
+                        auto made = partNamed(pastes, folder, name, materials.solder, std::nullopt);
+                        if (!made) {
+                            return std::unexpected(made.error());
+                        }
+                        extrude(piece, bottom, top, (*made)->solids);
+                    }
+                    std::ranges::move(pastes, std::back_inserter(model.parts));
                 }
                 return {};
             }
@@ -1098,6 +1379,11 @@ namespace kicad {
             std::vector<BRep2d> _exportedPads;
             /// What is exported, holes cut and clipped to the outline, and the pads' of that.
             std::vector<BRep2d> _final;
+            /// Each layer's exported copper by net, and on the outer layers
+            /// all of it by net, and the pads' lands.
+            std::vector<std::map<std::string, std::vector<BRep2d>>> _exportedNets;
+            std::vector<std::map<std::string, BRep2d>> _allNets;
+            std::vector<std::vector<Land>> _lands;
             std::vector<BRep2d> _finalPads;
             std::vector<Hole> _holes;
         };
