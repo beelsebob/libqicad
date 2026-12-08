@@ -55,6 +55,9 @@ namespace kicad {
         constexpr double fallbackThickness = 1.6;
         /// A foil's thickness where the stackup gives none: this library's choice.
         constexpr double defaultFoil = 0.035;
+        /// The solder mask's thickness where neither the stylesheet nor the stackup gives
+        /// one: the user's choice, thicker than KiCad's surfaces.
+        constexpr double defaultMaskThickness = 0.02;
 
         // --- heights --------------------------------------------------------------
 
@@ -933,6 +936,26 @@ namespace kicad {
                 return material.thickness.value_or(fallback.thickness.value_or(0.0));
             }
 
+            /// A side's mask thickness: the stylesheet's, else the board's own stored
+            /// stackup's (not the default effectiveStackup() makes up), else 0.02 mm.
+            double maskThickness(bool front) const {
+                const Material3d& material = front ? _environment.stylesheet.materials.maskFront : _environment.stylesheet.materials.maskBack;
+                if (material.thickness) {
+                    return *material.thickness;
+                }
+                if (const auto& setup = _board.setup(); setup && setup->stackup) {
+                    const std::string_view name = front ? "F.Mask" : "B.Mask";
+                    for (const board::StackupLayer& layer : setup->stackup->layers) {
+                        if (layer.name == name) {
+                            if (const auto thickness = detail::stackupThickness(layer); thickness && *thickness > 0.0) {
+                                return *thickness;
+                            }
+                        }
+                    }
+                }
+                return defaultMaskThickness;
+            }
+
             /// A side's mask, silkscreen, finish and solder.
             Result<void> surfaces(detail::step::Model& model, bool front) const {
                 const BoardMaterials& materials = _environment.stylesheet.materials;
@@ -948,7 +971,7 @@ namespace kicad {
                     return std::pair{std::min(from, to), std::max(from, to)};
                 };
                 const Material3d& maskMaterial = front ? materials.maskFront : materials.maskBack;
-                const double mask = thicknessOf(maskMaterial, front ? defaults.maskFront : defaults.maskBack);
+                const double mask = maskThickness(front);
                 const double raise = _options.pads && _options.extraPadThickness ? extraPad : 0.0;
                 const double finish = thicknessOf(materials.copperSurface, defaults.copperSurface);
                 const BRep2d& copper = _all[k];

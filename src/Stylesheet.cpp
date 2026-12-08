@@ -294,7 +294,7 @@ namespace kicad {
         prepreg = material(pbr(Color4f(200, 185, 138, 1.0f), 0.7, 0.0), true, "FR-4 prepreg", 1.85, std::nullopt);
         copper = material(pbr(Color4f(184, 115, 51, 1.0f), 0.25, 1.0), false, "Copper", 8.96, std::nullopt);
         viaFill = material(pbr(Color4f(64, 64, 64, 1.0f), 0.6, 0.0), false, "Epoxy", 1.5, std::nullopt);
-        maskFront = material(pbr(Color4f(20, 100, 40, 0.9f), 0.35, 0.0), true, "Solder mask", 1.5, 0.02);
+        maskFront = material(pbr(Color4f(20, 100, 40, 0.9f), 0.35, 0.0), true, "Solder mask", 1.5, std::nullopt);
         maskBack = maskFront;
         copperSurface = material(pbr(Color4f(230, 195, 92, 1.0f), 0.2, 1.0), false, std::nullopt, std::nullopt, 0.005);
         solder = material(pbr(Color4f(192, 192, 192, 1.0f), 0.4, 1.0), false, "SAC305", 7.38, 0.12);

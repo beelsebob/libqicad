@@ -327,7 +327,8 @@ namespace kicad {
     /// The materials of a board's 3D model (Board::exportStep()), by part.
     /// The defaults are this library's own choice, PBR appearances all: an
     /// FR-4 core (`substrate`) and prepreg, 1.85 g/cm³; copper, 8.96 g/cm³;
-    /// epoxy via fill, 1.5 g/cm³; green solder mask 0.02 mm thick, 1.5 g/cm³;
+    /// epoxy via fill, 1.5 g/cm³; green solder mask, 1.5 g/cm³, as thick as
+    /// the stackup says, else 0.02 mm (no `thickness` of its own by default);
     /// gold (ENIG) surface finish 0.005 mm thick, named by the stackup's
     /// `copper_finish`; SAC305 solder 0.12 mm thick, 7.38 g/cm³; and white
     /// silkscreen 0.015 mm thick, 1.5 g/cm³.  The dielectrics, masks and

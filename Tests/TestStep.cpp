@@ -691,6 +691,54 @@ TEST_CASE("board step: the stylesheet sets the mask's thickness") {
     CHECK(board.stepData(environment, options).error().code == kicad::ErrorCode::InvalidArgument);
 }
 
+TEST_CASE("board step: the stackup sets the mask's thickness, unless the stylesheet does") {
+    const auto boardWith = [](const std::string& setup) {
+        auto parsed = kicad::Board::parse(
+            "(kicad_pcb (version 20260206)\n"
+            "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (1 \"F.Mask\" user) (3 \"B.Mask\" user) (25 \"Edge.Cuts\" user))\n" +
+            setup +
+            "  (net 0 \"\")\n"
+            "  (gr_rect (start 0 0) (end 40 20) (stroke (width 0.05) (type solid)) (fill no) (layer \"Edge.Cuts\")))\n");
+        if (!parsed) {
+            test::fail(__FILE__, __LINE__, "the board does not parse: " + parsed.error().message);
+            return kicad::Board{};
+        }
+        return std::move(*parsed);
+    };
+    auto options = stepOptions();
+    options.solderMask = true;
+    kicad::Environment environment;
+
+    // The stackup's own thicknesses, a zero one passed over.
+    const kicad::Board stacked = boardWith(
+        "  (setup (stackup (layer \"F.Mask\" (type \"Top Solder Mask\") (thickness 0.03))\n"
+        "      (layer \"F.Cu\" (type \"copper\") (thickness 0.05))\n"
+        "      (layer \"dielectric 1\" (type \"core\") (thickness 1.5))\n"
+        "      (layer \"B.Cu\" (type \"copper\") (thickness 0.05))\n"
+        "      (layer \"B.Mask\" (type \"Bottom Solder Mask\") (thickness 0))))\n");
+    auto data = stacked.stepData(environment, options);
+    REQUIRE_OK(data);
+    CHECK(near(extentOf(text(*data)).high[2], 1.55 + 0.03));
+    CHECK(near(extentOf(text(*data)).low[2], -0.05 - 0.02));
+    CHECK(closedShells(text(*data)));
+
+    // The stylesheet's, on the side it gives.
+    environment.stylesheet.materials.maskFront.thickness = 0.05;
+    data = stacked.stepData(environment, options);
+    REQUIRE_OK(data);
+    CHECK(near(extentOf(text(*data)).high[2], 1.55 + 0.05));
+    CHECK(near(extentOf(text(*data)).low[2], -0.05 - 0.02));
+
+    // With no stackup stored, 0.02 mm, not the 0.01 mm the stand-in stackup's masks are
+    // (which still come out of the 1.6 mm board's dielectric).  z = 0 is the dielectric's
+    // back face, so the front copper's face is 1.6 less both masks and the back foil.
+    environment.stylesheet.materials.maskFront.thickness.reset();
+    data = boardWith("").stepData(environment, options);
+    REQUIRE_OK(data);
+    CHECK(near(extentOf(text(*data)).high[2], 1.6 - 2 * 0.01 - 0.035 + 0.02));
+    CHECK(near(extentOf(text(*data)).low[2], -0.035 - 0.02));
+}
+
 namespace {
 
     /// A four-layer board 30 × 20 mm: B.Cu from -0.035 to 0, prepreg to 0.2

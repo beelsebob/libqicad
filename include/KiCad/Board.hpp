@@ -885,10 +885,12 @@ namespace kicad {
         // the front copper above the dielectrics' total; each inner foil
         // sunk into the prepreg below it when that is prepreg, else into the
         // dielectric above, which is cut away where the foil's copper is.
-        // Solder mask, thicker than KiCad's surfaces, is `thickness` (0.02
-        // mm by default) over outer copper, filling down to the dielectric
-        // between it; silkscreen, `thickness` thick, lies on the mask; the
-        // finish, `thickness` thick, on exposed outer copper; solder,
+        // Solder mask, thicker than KiCad's surfaces, lies over outer copper
+        // and fills down to the dielectric between it.  Its thickness is its
+        // material's `thickness` when the stylesheet gives one, else that of
+        // the board's own stored stackup's F.Mask or B.Mask layer when given
+        // and positive, else 0.02 mm.  Silkscreen, `thickness` thick, lies on
+        // the mask; the finish, `thickness` thick, on exposed outer copper; solder,
         // `thickness` thick, on the finish (or copper).  These follow the
         // outer copper whether or not it is exported.
         //

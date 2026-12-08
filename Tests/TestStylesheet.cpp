@@ -459,7 +459,7 @@ TEST_CASE("stylesheet: 3d materials, PBR and Blinn-Phong") {
 
     CHECK(materials.maskFront.thickness == std::optional<double>(0.03));
     CHECK(materials.maskFront.stackupColour);
-    CHECK(materials.maskBack.thickness == std::optional<double>(0.02));
+    CHECK(!materials.maskBack.thickness);
     CHECK(materials.silkscreen.stackupColour);
 
     // Written and read back, the same.
