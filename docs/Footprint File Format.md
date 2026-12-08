@@ -512,7 +512,8 @@ not use a floating-point tolerance that could merge distinct positions. Its
 coordinates are otherwise decimal model-space values. Typed extrusion bodies are
 newer and may include layer, material, color, dimensions, placement vectors,
 visibility, and UUID.  A reader without a 3D implementation must preserve
-them losslessly.
+them losslessly. See [STEP Export](STEP%20Export.md) for how the mechanical
+export resolves and places footprint models.
 
 `variant` has `(name STRING)` followed by optional boolean overrides `dnp`,
 `exclude_from_bom`, `exclude_from_sim`, and `exclude_from_pos_files`, plus zero

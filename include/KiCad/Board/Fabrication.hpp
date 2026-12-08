@@ -1,11 +1,14 @@
 // kicad_rw: the options of a board's manufacturing exports, Gerber plots
-// (Board::exportGerbers, exportGerber) and drill files (Board::exportDrill).
+// (Board::exportGerbers, exportGerber), drill files (Board::exportDrill) and
+// STEP models (Board::exportStep).
 #pragma once
 
 #include <chrono>
 #include <optional>
 #include <string>
 #include <vector>
+
+#include "KiCad/Geometry/Vector.hpp"
 
 namespace kicad::board {
 
@@ -113,6 +116,66 @@ namespace kicad::board {
         /// output directory.
         std::optional<std::string> reportFilename{};
         /// The time written as each file's creation date; none for now.
+        std::optional<std::chrono::system_clock::time_point> creationDate{};
+    };
+
+    /// What a STEP export does: the settings of a `pcb_export_3d` job with
+    /// `format` `step` (see docs/STEP Export.md), their defaults a fresh
+    /// job's, and this library's own beyond them.
+    struct StepOptions {
+        /// Where the model's origin is: the setup's auxiliary (drill/place)
+        /// origin, else its grid origin, else `userOrigin`.
+        enum class Origin {
+            User,
+            Auxiliary,
+            Grid,
+        };
+
+        /// `export_board_body`: the dielectrics.
+        bool boardBody = true;
+        /// `export_tracks`: tracks, routed arcs, via lands and barrels, and
+        /// copper graphics and text.
+        bool tracks = false;
+        /// `export_pads`: pad lands and plated pad barrels.
+        bool pads = false;
+        /// `export_zones`: zones' stored fills.
+        bool zones = false;
+        /// `export_inner_copper`: make inner copper layers eligible.
+        bool innerCopper = false;
+        /// `export_silkscreen`: both sides' silkscreen.
+        bool silkscreen = false;
+        /// `export_soldermask`: both sides' solder mask.
+        bool solderMask = false;
+        /// `net_filter`: copper on a net any of these wildcard patterns
+        /// (`*` and `?`, case-sensitive, the whole name) matches; none for
+        /// all copper.
+        std::vector<std::string> netFilter{};
+        /// `cut_vias_in_body`: drill vias through the dielectrics, and model
+        /// their plating and fill.
+        bool cutViasInBody = false;
+        /// `fill_all_vias`: treat every via as filled.
+        bool fillAllVias = false;
+        /// `extra_pad_thickness`: outer pad copper 0.005 mm thicker outward.
+        bool extraPadThickness = true;
+        Origin origin = Origin::User;
+        /// `user_origin`, in board millimetres.
+        Point2d userOrigin{};
+        /// `variant`.
+        std::optional<std::string> variant{};
+        /// Gzip the file (`stpz`).
+        bool compressed = false;
+
+        // Beyond KiCad's.
+        /// Exposed outer copper's surface finish.
+        bool copperFinish = false;
+        /// Solder on the paste layers' openings.
+        bool solder = false;
+        /// The radial thickness of plating in a hole.
+        double platingThickness = 0.025;
+        /// The product name, the destination's basename in exportStep();
+        /// none for `board`.
+        std::optional<std::string> name{};
+        /// The time written as the file's time stamp; none for now.
         std::optional<std::chrono::system_clock::time_point> creationDate{};
     };
 

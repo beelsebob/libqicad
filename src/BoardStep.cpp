@@ -1,0 +1,941 @@
+// A board as a STEP model (Board::stepData, Board::exportStep), as
+// docs/STEP Export.md describes it, with this library's differences: every
+// layer a solid of real thickness, curves kept exact, and each part's
+// material from the stylesheet.  The layers' shapes are worked out here in
+// board coordinates as exact plane regions; Detail/Step.cpp writes them.
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <ctime>
+#include <format>
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include <zlib.h>
+
+#include "Detail/Copper.hpp"
+#include "Detail/DesignRules.hpp"
+#include "Detail/Fabrication.hpp"
+#include "Detail/Files.hpp"
+#include "Detail/ImageMean.hpp"
+#include "Detail/Step.hpp"
+#include "KiCad/Board.hpp"
+#include "KiCad/Board/Items.hpp"
+#include "KiCad/Environment.hpp"
+#include "KiCad/Geometry/BRep.hpp"
+#include "KiCad/Geometry/Transform.hpp"
+#include "KiCad/Indirect.hpp"
+#include "KiCad/Stylesheet.hpp"
+
+namespace kicad {
+
+    namespace {
+
+        using geo::BRep2d;
+        using detail::step::Prism;
+        using detail::step::Rgb;
+
+        /// The extra outward thickness of outer pad copper (docs/STEP Export.md).
+        constexpr double extraPad = 0.005;
+        /// The least total dielectric thickness taken as given (docs/STEP Export.md).
+        constexpr double thinnestBoard = 0.01;
+        /// What a too-thin board is taken to be (docs/STEP Export.md).
+        constexpr double fallbackThickness = 1.6;
+        /// A foil's thickness where the stackup gives none: this library's choice.
+        constexpr double defaultFoil = 0.035;
+
+        /// Whether the wildcard `pattern` (`*`, `?`) matches the whole of `text`, case and all.
+        bool wildcard(std::string_view pattern, std::string_view text) {
+            std::size_t p = 0;
+            std::size_t t = 0;
+            std::size_t star = std::string_view::npos;
+            std::size_t mark = 0;
+            while (t < text.size()) {
+                if (p < pattern.size() && (pattern[p] == '?' || pattern[p] == text[t])) {
+                    ++p;
+                    ++t;
+                } else if (p < pattern.size() && pattern[p] == '*') {
+                    star = p++;
+                    mark = t;
+                } else if (star != std::string_view::npos) {
+                    p = star + 1;
+                    t = ++mark;
+                } else {
+                    return false;
+                }
+            }
+            while (p < pattern.size() && pattern[p] == '*') {
+                ++p;
+            }
+            return p == pattern.size();
+        }
+
+        // --- heights --------------------------------------------------------------
+
+        /// One dielectric of the stackup, and where it lies.
+        struct Dielectric {
+            std::string name;
+            bool prepreg = false;
+            std::optional<std::string> colour;
+            double bottom = 0.0;
+            double top = 0.0;
+        };
+
+        /// Where each body lies along z: z = 0 the dielectrics' back face.
+        struct Heights {
+            /// Each copper layer's foil, by position in the stack: its bottom and top.
+            std::vector<std::pair<double, double>> foils;
+            /// The dielectric an inner foil is sunk into, by position in the stack.
+            std::vector<std::optional<std::size_t>> hosts;
+            std::vector<Dielectric> dielectrics;
+            /// The dielectrics' total thickness: the front face.
+            double board = 0.0;
+            /// Stackup colours of the masks and silkscreens, by layer name.
+            std::map<std::string, std::string> colours;
+        };
+
+        Heights heightsOf(const Board& board, const std::vector<std::string>& stack) {
+            Heights out;
+            out.foils.assign(stack.size(), {0.0, 0.0});
+            out.hosts.assign(stack.size(), std::nullopt);
+            const board::Stackup stackup = detail::effectiveStackup(board, stack);
+            const auto position = [&](const std::string& name) -> std::optional<std::size_t> {
+                const auto found = std::ranges::find(stack, name);
+                return found == stack.end() ? std::nullopt : std::optional<std::size_t>(static_cast<std::size_t>(found - stack.begin()));
+            };
+            std::vector<double> thickness(stack.size(), defaultFoil);
+            std::vector<bool> placed(stack.size(), false);
+            // Up from the back: foils at the planes between dielectrics.
+            double z = 0.0;
+            std::optional<std::size_t> below;
+            std::vector<std::size_t> waiting;  // inner foils sunk into the next dielectric up
+            for (auto layer = stackup.layers.rbegin(); layer != stackup.layers.rend(); ++layer) {
+                if (!detail::stackupBody(*layer)) {
+                    if (layer->properties.color && !layer->properties.color->empty()) {
+                        out.colours[layer->name] = *layer->properties.color;
+                    }
+                    continue;
+                }
+                if (const auto k = position(layer->name)) {
+                    const double t = detail::stackupThickness(*layer).value_or(defaultFoil);
+                    thickness[*k] = t > 0.0 ? t : defaultFoil;
+                    placed[*k] = true;
+                    if (*k == 0 || *k + 1 == stack.size()) {
+                        continue;  // the outer foils, placed once the total is known
+                    }
+                    if (below && out.dielectrics[*below].prepreg) {
+                        out.foils[*k] = {z - thickness[*k], z};
+                        out.hosts[*k] = below;
+                    } else {
+                        out.foils[*k] = {z, z + thickness[*k]};
+                        waiting.push_back(*k);
+                    }
+                    continue;
+                }
+                if (layer->type && *layer->type == "copper") {
+                    continue;  // a copper layer the board does not have
+                }
+                Dielectric dielectric;
+                dielectric.name = layer->name;
+                dielectric.prepreg = layer->type && *layer->type == "prepreg";
+                dielectric.colour = layer->properties.color;
+                dielectric.bottom = z;
+                z += std::max(detail::stackupThickness(*layer).value_or(0.0), 0.0);
+                dielectric.top = z;
+                below = out.dielectrics.size();
+                for (const std::size_t k : waiting) {
+                    out.hosts[k] = below;
+                }
+                waiting.clear();
+                out.dielectrics.push_back(std::move(dielectric));
+            }
+            if (z < thinnestBoard) {
+                // Too thin to be a board: one core of the fallback thickness,
+                // the inner foils spread through it.
+                z = fallbackThickness;
+                out.dielectrics = {Dielectric{"dielectric 1", false, std::nullopt, 0.0, z}};
+                for (std::size_t k = 1; k + 1 < stack.size(); ++k) {
+                    const double plane = z * static_cast<double>(stack.size() - 1 - k) / static_cast<double>(stack.size() - 1);
+                    out.foils[k] = {plane - thickness[k] / 2.0, plane + thickness[k] / 2.0};
+                    out.hosts[k] = 0;
+                }
+            } else {
+                for (std::size_t k = 1; k + 1 < stack.size(); ++k) {
+                    if (!placed[k] || std::ranges::find(waiting, k) != waiting.end()) {
+                        // Not in the stackup, or above every dielectric: in the middle.
+                        out.foils[k] = {z / 2.0 - thickness[k] / 2.0, z / 2.0 + thickness[k] / 2.0};
+                        out.hosts[k] = out.dielectrics.empty() ? std::nullopt : std::optional<std::size_t>(out.dielectrics.size() / 2);
+                    }
+                }
+            }
+            out.board = z;
+            if (!stack.empty()) {
+                out.foils.front() = {z, z + thickness.front()};
+                out.foils.back() = {-thickness.back(), 0.0};
+            }
+            return out;
+        }
+
+        // --- appearance -------------------------------------------------------------
+
+        /// A stackup colour: `#RRGGBB[AA]`, or a common name with this library's own values.
+        std::optional<Color4f> stackupColour(const std::string& text) {
+            if (text.size() >= 7 && text.front() == '#') {
+                try {
+                    const auto byte = [&](std::size_t at) { return static_cast<float>(std::stoi(text.substr(at, 2), nullptr, 16)); };
+                    return Color4f(byte(1), byte(3), byte(5), text.size() >= 9 ? byte(7) / 255.0f : 1.0f);
+                } catch (const std::exception&) {
+                    return std::nullopt;
+                }
+            }
+            std::string lower;
+            for (const char c : text) {
+                lower += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            }
+            // Our own values: the formats give none.
+            static const std::pair<std::string_view, Color4f> names[] = {
+                {"green", Color4f(20, 100, 40, 0.9f)},   {"red", Color4f(170, 30, 30, 0.9f)},
+                {"blue", Color4f(25, 55, 150, 0.9f)},    {"purple", Color4f(90, 35, 120, 0.9f)},
+                {"black", Color4f(20, 20, 20, 0.95f)},   {"white", Color4f(240, 240, 240, 0.95f)},
+                {"yellow", Color4f(220, 190, 40, 0.9f)}, {"fr4", Color4f(194, 178, 128, 1.0f)},
+                {"polyimide", Color4f(200, 120, 30, 0.9f)},
+            };
+            for (const auto& [name, colour] : names) {
+                if (lower.find(name) != std::string::npos) {
+                    return colour;
+                }
+            }
+            return std::nullopt;
+        }
+
+        /// A colour source's sRGB colour and alpha, an image's mean.
+        Result<std::array<double, 4>> colourOf(const ColourSource& source) {
+            if (const auto* colour = std::get_if<Color4f>(&source)) {
+                return std::array<double, 4>{(*colour)[0] / 255.0, (*colour)[1] / 255.0, (*colour)[2] / 255.0, (*colour)[3]};
+            }
+            auto mean = detail::imageMean(std::get<TextureMap>(source).file, detail::ImageChannels::Colour);
+            if (!mean) {
+                return std::unexpected(mean.error());
+            }
+            return std::array<double, 4>{detail::linearToSrgb((*mean)[0]), detail::linearToSrgb((*mean)[1]), detail::linearToSrgb((*mean)[2]), (*mean)[3]};
+        }
+
+        /// A value source's value, an image's mean.
+        Result<double> valueOf(const ValueSource& source) {
+            if (const auto* value = std::get_if<double>(&source)) {
+                return *value;
+            }
+            auto mean = detail::imageMean(std::get<TextureMap>(source).file, detail::ImageChannels::Linear);
+            if (!mean) {
+                return std::unexpected(mean.error());
+            }
+            return (*mean)[0];
+        }
+
+        double luminance(const std::array<double, 4>& c) { return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; }
+
+        /// `material`'s appearance in ISO 10303-46 terms, `stackup` the
+        /// stackup's colour for the part if it gives one.
+        Result<detail::step::Appearance> appearanceOf(const Material3d& material, const std::optional<std::string>& stackup) {
+            detail::step::Appearance out;
+            std::optional<Color4f> board;
+            if (material.stackupColour && stackup) {
+                board = stackupColour(*stackup);
+            }
+            if (const auto* pbr = std::get_if<PbrAppearance>(&material.appearance)) {
+                auto albedo = board ? colourOf(ColourSource(*board)) : colourOf(pbr->albedo);
+                auto roughness = valueOf(pbr->roughness);
+                auto metallic = valueOf(pbr->metallic);
+                if (!albedo || !roughness || !metallic) {
+                    return std::unexpected(!albedo ? albedo.error() : !roughness ? roughness.error() : metallic.error());
+                }
+                const auto& c = *albedo;
+                const double m = std::clamp(*metallic, 0.0, 1.0);
+                const double r = std::clamp(*roughness, 0.01, 1.0);
+                out.colour = {c[0], c[1], c[2]};
+                out.transparency = 1.0 - c[3];
+                out.diffuse = 1.0 - m;
+                out.ambient = out.diffuse;
+                out.specular = 1.0;
+                out.specularColour = {0.04 + (c[0] - 0.04) * m, 0.04 + (c[1] - 0.04) * m, 0.04 + (c[2] - 0.04) * m};
+                out.specularExponent = std::min(2.0 / std::pow(r, 4.0) - 2.0, 1e4);
+                return out;
+            }
+            const auto& phong = std::get<PhongAppearance>(material.appearance);
+            auto diffuse = board ? colourOf(ColourSource(*board)) : colourOf(phong.diffuse);
+            auto ambient = colourOf(phong.ambient);
+            auto specular = colourOf(phong.specular);
+            if (!diffuse || !ambient || !specular) {
+                return std::unexpected(!diffuse ? diffuse.error() : !ambient ? ambient.error() : specular.error());
+            }
+            const auto& d = *diffuse;
+            out.colour = {d[0], d[1], d[2]};
+            out.transparency = 1.0 - d[3];
+            out.diffuse = 1.0;
+            out.ambient = luminance(d) > 0.0 ? std::clamp(luminance(*ambient) / luminance(d), 0.0, 1.0) : 0.0;
+            out.specular = luminance(*specular) > 0.0 ? 1.0 : 0.0;
+            out.specularColour = {(*specular)[0], (*specular)[1], (*specular)[2]};
+            out.specularExponent = phong.specularPower;
+            return out;
+        }
+
+        // --- the model --------------------------------------------------------------
+
+        /// What a part of an item's copper is, for the export's choices.
+        enum class CopperKind { Pad, Track, Zone };
+
+        /// A drilled hole.
+        struct Hole {
+            BRep2d shape;
+            bool plated = true;
+            bool via = false;
+            /// The stack positions it spans, front first.
+            std::size_t first = 0;
+            std::size_t last = 0;
+            std::optional<NetName> net;
+            /// A via's: filled, and open (neither filled, capped nor tented) on each side.
+            bool filled = false;
+            bool openFront = false;
+            bool openBack = false;
+        };
+
+        class Builder {
+        public:
+            Builder(const Board& board, const Environment& environment, const board::StepOptions& options)
+                : _board(board), _environment(environment), _options(options), _stack(detail::copperStack(board)), _heights(heightsOf(board, _stack)) {
+                Point2d origin = options.userOrigin;
+                if (const auto& setup = board.setup(); setup && options.origin == board::StepOptions::Origin::Auxiliary) {
+                    origin = setup->auxiliaryAxisOrigin.value_or(Point2d(0.0, 0.0));
+                } else if (setup && options.origin == board::StepOptions::Origin::Grid) {
+                    origin = setup->gridOrigin.value_or(Point2d(0.0, 0.0));
+                } else if (options.origin != board::StepOptions::Origin::User) {
+                    origin = Point2d(0.0, 0.0);
+                }
+                // (x, y) to (x - ox, oy - y).
+                _transform = geo::translationMatrix(Vector2d(-origin.x(), origin.y())) * geo::scaleMatrix(Vector2d(1.0, -1.0));
+            }
+
+            Result<detail::step::Model> build() {
+                if (_stack.empty()) {
+                    return std::unexpected(Error{ErrorCode::InvalidArgument, "the board has no copper layers"});
+                }
+                if (auto read = readCopper(); !read) {
+                    return std::unexpected(read.error());
+                }
+                readHoles();
+                _outline = outline();
+                _final.resize(_stack.size());
+                _finalPads.resize(_stack.size());
+                for (std::size_t k = 0; k < _stack.size(); ++k) {
+                    if (!_exported[k].loops.empty()) {
+                        const BRep2d cuts = copperCuts(k);
+                        _final[k] = _exported[k].subtracted(cuts).intersected(_outline);
+                        if (!_exportedPads[k].loops.empty()) {
+                            _finalPads[k] = _exportedPads[k].subtracted(cuts).intersected(_outline);
+                        }
+                    }
+                }
+                const BoardMaterials& materials = _environment.stylesheet.materials;
+                for (const auto* material : {&materials.maskFront, &materials.maskBack, &materials.copperSurface, &materials.solder, &materials.silkscreen}) {
+                    if (material->thickness && !(*material->thickness > 0.0)) {
+                        return std::unexpected(Error{ErrorCode::InvalidArgument, "a material's thickness is not positive"});
+                    }
+                }
+
+                detail::step::Model model;
+                if (_options.boardBody) {
+                    if (auto added = dielectrics(model); !added) {
+                        return std::unexpected(added.error());
+                    }
+                }
+                if (auto added = copper(model); !added) {
+                    return std::unexpected(added.error());
+                }
+                for (const bool front : {true, false}) {
+                    if (auto added = surfaces(model, front); !added) {
+                        return std::unexpected(added.error());
+                    }
+                }
+                return model;
+            }
+
+        private:
+            // --- reading the board ---------------------------------------------------
+
+            /// Each copper layer's copper, all of it and what is exported.
+            Result<void> readCopper() {
+                _all.resize(_stack.size());
+                _allPads.resize(_stack.size());
+                _exported.resize(_stack.size());
+                _exportedPads.resize(_stack.size());
+                for (std::size_t k = 0; k < _stack.size(); ++k) {
+                    const bool outer = k == 0 || k + 1 == _stack.size();
+                    const bool eligible = outer || _options.innerCopper;
+                    if (!eligible) {
+                        continue;
+                    }
+                    std::vector<BRep2d> all;
+                    std::vector<BRep2d> allPads;
+                    std::vector<BRep2d> exported;
+                    std::vector<BRep2d> exportedPads;
+                    for (const board::Item& item : _board.items()) {
+                        auto parts = _board.copperShapes(item, _stack[k], _environment);
+                        if (!parts) {
+                            return std::unexpected(parts.error());
+                        }
+                        for (auto& part : *parts) {
+                            const CopperKind kind = kindOf(item, part.child);
+                            const bool selected = (kind == CopperKind::Pad ? _options.pads : kind == CopperKind::Zone ? _options.zones : _options.tracks) &&
+                                                  netSelected(part.net);
+                            if (selected) {
+                                exported.push_back(part.shape);
+                                if (kind == CopperKind::Pad) {
+                                    exportedPads.push_back(part.shape);
+                                }
+                            }
+                            if (outer) {
+                                if (kind == CopperKind::Pad) {
+                                    allPads.push_back(part.shape);
+                                }
+                                all.push_back(std::move(part.shape));
+                            }
+                        }
+                    }
+                    _all[k] = BRep2d::united(all);
+                    _allPads[k] = BRep2d::united(allPads);
+                    _exported[k] = BRep2d::united(exported);
+                    _exportedPads[k] = BRep2d::united(exportedPads);
+                }
+                return {};
+            }
+
+            CopperKind kindOf(const board::Item& item, std::optional<std::size_t> child) const {
+                CopperKind kind = CopperKind::Track;
+                const auto classify = [&](const auto& value) {
+                    using T = std::decay_t<decltype(value)>;
+                    if constexpr (std::is_same_v<T, board::PadItem>) {
+                        kind = CopperKind::Pad;
+                    } else if constexpr (std::is_same_v<T, board::ZoneItem>) {
+                        kind = CopperKind::Zone;
+                    }
+                };
+                if (const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item); footprint && child) {
+                    if (*child < footprint->footprint.items.size()) {
+                        kicad::visit(classify, footprint->footprint.items[*child]);
+                    }
+                } else {
+                    kicad::visit(classify, item);
+                }
+                return kind;
+            }
+
+            bool netSelected(const std::optional<NetName>& net) const {
+                if (_options.netFilter.empty()) {
+                    return true;
+                }
+                return net && std::ranges::any_of(_options.netFilter, [&](const std::string& pattern) { return wildcard(pattern, net->name); });
+            }
+
+            std::size_t positionOf(const std::string& layer, std::size_t otherwise) const {
+                const auto found = std::ranges::find(_stack, layer);
+                return found == _stack.end() ? otherwise : static_cast<std::size_t>(found - _stack.begin());
+            }
+
+            void readHoles() {
+                const auto& setup = _board.setup();
+                for (const board::Item& item : _board.items()) {
+                    if (const auto* via = kicad::getIf<board::ViaItem>(&item)) {
+                        const board::ViaLayers span = via->layers.value_or(board::ViaLayers{"F.Cu", "B.Cu"});
+                        std::size_t first = positionOf(span.start, 0);
+                        std::size_t last = positionOf(span.end, _stack.size() - 1);
+                        if (first > last) {
+                            std::swap(first, last);
+                        }
+                        std::vector<BRep2d> shapes;
+                        for (auto& [child, shape] : detail::drilledHoles(item, _stack[first], _stack)) {
+                            shapes.push_back(std::move(shape));
+                        }
+                        Hole hole;
+                        hole.shape = BRep2d::united(shapes);
+                        if (hole.shape.loops.empty()) {
+                            continue;
+                        }
+                        hole.via = true;
+                        hole.first = first;
+                        hole.last = last;
+                        hole.net = via->net;
+                        const bool capped = via->capping.value_or(setup && setup->capping.value_or(false));
+                        hole.filled = _options.fillAllVias || via->filling.value_or(setup && setup->filling.value_or(false));
+                        hole.openFront = !hole.filled && !capped && !detail::tented(*via, setup, true);
+                        hole.openBack = !hole.filled && !capped && !detail::tented(*via, setup, false);
+                        _holes.push_back(std::move(hole));
+                        continue;
+                    }
+                    const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item);
+                    if (!footprint) {
+                        continue;
+                    }
+                    for (auto& [child, shape] : detail::drilledHoles(item, _stack.front(), _stack)) {
+                        if (!child || *child >= footprint->footprint.items.size() || shape.loops.empty()) {
+                            continue;
+                        }
+                        const auto* pad = kicad::getIf<board::PadItem>(&footprint->footprint.items[*child]);
+                        Hole hole;
+                        hole.shape = std::move(shape);
+                        hole.plated = !pad || pad->type != board::PadType::NonPlatedThroughHole;
+                        hole.first = 0;
+                        hole.last = _stack.size() - 1;
+                        hole.net = pad ? pad->net : std::nullopt;
+                        _holes.push_back(std::move(hole));
+                    }
+                }
+            }
+
+            /// The board's region, or the documented fallbacks.
+            BRep2d outline() const {
+                BRep2d region = detail::boardRegion(_board);
+                if (!region.loops.empty()) {
+                    return region;
+                }
+                std::optional<geo::Box2d> box;
+                const auto include = [&](const geo::Box2d& more) {
+                    if (!box) {
+                        box = geo::Box2d{more.min(), more.max()};
+                        return;
+                    }
+                    box = geo::Box2d{Point2d(std::min(box->start.x(), more.min().x()), std::min(box->start.y(), more.min().y())),
+                                     Point2d(std::max(box->end.x(), more.max().x()), std::max(box->end.y(), more.max().y()))};
+                };
+                for (const auto& cut : detail::edgeCuts(_board)) {
+                    if (!cut.edges.loops.empty()) {
+                        include(cut.edges.boundingBox());
+                    }
+                }
+                if (!box || box->size().x() <= 0.0 || box->size().y() <= 0.0) {
+                    box.reset();
+                    for (const BRep2d& copper : _all) {
+                        if (!copper.loops.empty()) {
+                            include(copper.boundingBox());
+                        }
+                    }
+                }
+                if (!box) {
+                    box = geo::Box2d{Point2d(0.0, 0.0), Point2d(0.0, 0.0)};
+                }
+                if (box->size().x() <= 0.0 || box->size().y() <= 0.0) {
+                    box = geo::Box2d{box->start - Point2d(1.0, 1.0), box->end + Point2d(1.0, 1.0)};
+                }
+                const Point2d corners[] = {box->start, Point2d(box->end.x(), box->start.y()), box->end, Point2d(box->start.x(), box->end.y())};
+                BRep2d::Loop loop;
+                for (std::size_t i = 0; i < 4; ++i) {
+                    loop.edges.emplace_back(geo::Line2d{corners[i], corners[(i + 1) % 4]});
+                }
+                return BRep2d{{std::move(loop)}};
+            }
+
+            // --- holes --------------------------------------------------------------
+
+            /// Whether a hole's barrel (and fill) is modelled.
+            bool barrelled(const Hole& hole) const {
+                if (!hole.plated) {
+                    return false;
+                }
+                return (hole.via ? _options.tracks && _options.cutViasInBody : _options.pads) && netSelected(hole.net);
+            }
+
+            /// What a hole takes out of the board: its drill, widened by the plating when plated.
+            BRep2d drilled(const Hole& hole) const { return hole.plated ? hole.shape.expanded(_options.platingThickness) : hole.shape; }
+
+            /// The bottom and top of the copper a hole spans.
+            std::pair<double, double> spanOf(const Hole& hole) const {
+                double bottom = _heights.foils[hole.first].first;
+                double top = _heights.foils[hole.first].second;
+                for (std::size_t k = hole.first; k <= hole.last; ++k) {
+                    bottom = std::min(bottom, _heights.foils[k].first);
+                    top = std::max(top, _heights.foils[k].second);
+                }
+                return {bottom, top};
+            }
+
+            /// What the holes take out of the copper of stack position `k`.
+            BRep2d copperCuts(std::size_t k) const {
+                std::vector<BRep2d> cuts;
+                for (const Hole& hole : _holes) {
+                    if (k < hole.first || k > hole.last) {
+                        continue;
+                    }
+                    if (barrelled(hole)) {
+                        cuts.push_back(drilled(hole));
+                    } else if (!(hole.via && _options.fillAllVias)) {
+                        cuts.push_back(hole.shape);
+                    }
+                }
+                return BRep2d::united(cuts);
+            }
+
+            /// Every hole reaching the outer copper of a side, as it takes out of the board.
+            BRep2d holesAt(bool front, bool pads, bool vias) const {
+                const std::size_t k = front ? 0 : _stack.size() - 1;
+                std::vector<BRep2d> out;
+                for (const Hole& hole : _holes) {
+                    if (k >= hole.first && k <= hole.last && (hole.via ? vias : pads)) {
+                        out.push_back(drilled(hole));
+                    }
+                }
+                return BRep2d::united(out);
+            }
+
+            // --- parts --------------------------------------------------------------
+
+            /// `region` in the model's frame, each component extruded from `bottom` to `top`.
+            void extrude(const BRep2d& region, double bottom, double top, std::vector<Prism>& out) const {
+                if (region.loops.empty() || !(top > bottom)) {
+                    return;
+                }
+                BRep2d moved = detail::placedShape(region, _transform);
+                if (moved.signedArea() < 0.0) {
+                    for (auto& loop : moved.loops) {
+                        loop = loop.reversed();
+                    }
+                }
+                for (auto& component : moved.components()) {
+                    out.push_back(Prism{std::move(component), bottom, top});
+                }
+            }
+
+            Result<detail::step::Part> part(std::string name, const Material3d& material, const std::optional<std::string>& stackupColour) const {
+                auto look = appearanceOf(material, stackupColour);
+                if (!look) {
+                    return std::unexpected(look.error());
+                }
+                detail::step::Part out;
+                out.name = std::move(name);
+                out.appearance = *look;
+                out.material = material.material;
+                out.density = material.density;
+                return out;
+            }
+
+            std::optional<std::string> colourOf(const std::string& layer) const {
+                const auto found = _heights.colours.find(layer);
+                return found == _heights.colours.end() ? std::nullopt : std::optional<std::string>(found->second);
+            }
+
+            Result<void> dielectrics(detail::step::Model& model) const {
+                const BoardMaterials& materials = _environment.stylesheet.materials;
+                for (std::size_t d = 0; d < _heights.dielectrics.size(); ++d) {
+                    const Dielectric& dielectric = _heights.dielectrics[d];
+                    auto made = part(dielectric.name, dielectric.prepreg ? materials.prepreg : materials.substrate, dielectric.colour);
+                    if (!made) {
+                        return std::unexpected(made.error());
+                    }
+                    // The holes through it: every pad's, and with the option the vias' it lies within.
+                    std::vector<BRep2d> cuts;
+                    for (const Hole& hole : _holes) {
+                        if (hole.via) {
+                            const auto [bottom, top] = spanOf(hole);
+                            if (!_options.cutViasInBody || dielectric.bottom < bottom - 1e-9 || dielectric.top > top + 1e-9) {
+                                continue;
+                            }
+                        }
+                        cuts.push_back(drilled(hole));
+                    }
+                    const BRep2d base = _outline.subtracted(BRep2d::united(cuts));
+                    // Split where the inner foils sunk into it lie, their copper cut away there.
+                    std::vector<double> levels = {dielectric.bottom, dielectric.top};
+                    std::vector<std::size_t> foils;
+                    for (std::size_t k = 1; k + 1 < _stack.size(); ++k) {
+                        if (_heights.hosts[k] == d && !_final[k].loops.empty()) {
+                            foils.push_back(k);
+                            for (const double level : {_heights.foils[k].first, _heights.foils[k].second}) {
+                                levels.push_back(std::clamp(level, dielectric.bottom, dielectric.top));
+                            }
+                        }
+                    }
+                    std::ranges::sort(levels);
+                    levels.erase(std::unique(levels.begin(), levels.end(), [](double a, double b) { return std::abs(a - b) < 1e-9; }), levels.end());
+                    for (std::size_t i = 0; i + 1 < levels.size(); ++i) {
+                        const double middle = (levels[i] + levels[i + 1]) / 2.0;
+                        std::vector<BRep2d> pockets;
+                        for (const std::size_t k : foils) {
+                            if (middle > _heights.foils[k].first && middle < _heights.foils[k].second) {
+                                pockets.push_back(_final[k]);
+                            }
+                        }
+                        extrude(pockets.empty() ? base : base.subtracted(BRep2d::united(pockets)), levels[i], levels[i + 1], made->solids);
+                    }
+                    model.parts.push_back(std::move(*made));
+                }
+                return {};
+            }
+
+            Result<void> copper(detail::step::Model& model) const {
+                const BoardMaterials& materials = _environment.stylesheet.materials;
+                const bool raised = _options.extraPadThickness;
+                for (std::size_t k = 0; k < _stack.size(); ++k) {
+                    if (_final[k].loops.empty()) {
+                        continue;
+                    }
+                    auto made = part(_stack[k], materials.copper, std::nullopt);
+                    if (!made) {
+                        return std::unexpected(made.error());
+                    }
+                    const BRep2d& copper = _final[k];
+                    const auto [bottom, top] = _heights.foils[k];
+                    const bool front = k == 0;
+                    const bool back = k + 1 == _stack.size();
+                    if (raised && (front || back) && !_finalPads[k].loops.empty()) {
+                        const BRep2d& pads = _finalPads[k];
+                        extrude(copper.subtracted(pads), bottom, top, made->solids);
+                        extrude(pads, front ? bottom : bottom - extraPad, front ? top + extraPad : top, made->solids);
+                    } else {
+                        extrude(copper, bottom, top, made->solids);
+                    }
+                    model.parts.push_back(std::move(*made));
+                }
+                // Barrels and fill.
+                auto plating = part("Plating", materials.copper, std::nullopt);
+                auto fill = part("Via fill", materials.viaFill, std::nullopt);
+                if (!plating || !fill) {
+                    return std::unexpected(!plating ? plating.error() : fill.error());
+                }
+                for (const Hole& hole : _holes) {
+                    if (!barrelled(hole)) {
+                        continue;
+                    }
+                    const auto [bottom, top] = spanOf(hole);
+                    extrude(drilled(hole).subtracted(hole.shape).intersected(_outline), bottom, top, plating->solids);
+                    if (hole.via && hole.filled) {
+                        extrude(hole.shape.intersected(_outline), bottom, top, fill->solids);
+                    }
+                }
+                model.parts.push_back(std::move(*plating));
+                model.parts.push_back(std::move(*fill));
+                return {};
+            }
+
+            /// The thickness a material gives, else its default's.
+            static double thicknessOf(const Material3d& material, const Material3d& fallback) {
+                return material.thickness.value_or(fallback.thickness.value_or(0.0));
+            }
+
+            /// A side's mask, silkscreen, finish and solder.
+            Result<void> surfaces(detail::step::Model& model, bool front) const {
+                const BoardMaterials& materials = _environment.stylesheet.materials;
+                const BoardMaterials defaults;
+                const std::size_t k = front ? 0 : _stack.size() - 1;
+                const char side = front ? 'F' : 'B';
+                // Up and away from the board on this side.
+                const double outward = front ? 1.0 : -1.0;
+                const double board = front ? _heights.board : 0.0;
+                const double copperFace = front ? _heights.foils[k].second : _heights.foils[k].first;
+                const auto span = [&](double from, double thickness) {
+                    const double to = from + outward * thickness;
+                    return std::pair{std::min(from, to), std::max(from, to)};
+                };
+                const Material3d& maskMaterial = front ? materials.maskFront : materials.maskBack;
+                const double mask = thicknessOf(maskMaterial, front ? defaults.maskFront : defaults.maskBack);
+                const double raise = _options.pads && _options.extraPadThickness ? extraPad : 0.0;
+                const double finish = thicknessOf(materials.copperSurface, defaults.copperSurface);
+                const BRep2d& copper = _all[k];
+                const BRep2d padHoles = holesAt(front, true, false);
+                const BRep2d allHoles = holesAt(front, true, true);
+
+                std::optional<BRep2d> openings;
+                const auto maskImage = [&]() -> Result<BRep2d> {
+                    if (!openings && !hasLayer(std::format("{}.Mask", side))) {
+                        openings = _outline;  // no mask: all of it exposed
+                    }
+                    if (!openings) {
+                        auto image = detail::plotImage(_board, _environment, std::format("{}.Mask", side));
+                        if (!image) {
+                            return std::unexpected(image.error());
+                        }
+                        openings = std::move(*image);
+                    }
+                    return *openings;
+                };
+
+                if (_options.solderMask && hasLayer(std::format("{}.Mask", side))) {
+                    auto image = maskImage();
+                    if (!image) {
+                        return std::unexpected(image.error());
+                    }
+                    auto made = part(std::format("{}.Mask", side), maskMaterial, colourOf(std::format("{}.Mask", side)));
+                    if (!made) {
+                        return std::unexpected(made.error());
+                    }
+                    const BRep2d material = _outline.subtracted(*image).subtracted(padHoles);
+                    // Over copper and holes, the mask's thickness; elsewhere down to the dielectric.
+                    const BRep2d raisedArea = copper.united(allHoles);
+                    const auto [overBottom, overTop] = span(copperFace, mask);
+                    extrude(material.intersected(raisedArea), overBottom, overTop, made->solids);
+                    const auto [fillBottom, fillTop] = span(board, std::abs(copperFace - board) + mask);
+                    extrude(material.subtracted(raisedArea), fillBottom, fillTop, made->solids);
+                    model.parts.push_back(std::move(*made));
+                }
+
+                if (_options.silkscreen && hasLayer(std::format("{}.SilkS", side))) {
+                    auto image = detail::plotImage(_board, _environment, std::format("{}.SilkS", side));
+                    if (!image) {
+                        return std::unexpected(image.error());
+                    }
+                    auto made = part(std::format("{}.SilkS", side), materials.silkscreen, colourOf(std::format("{}.SilkS", side)));
+                    if (!made) {
+                        return std::unexpected(made.error());
+                    }
+                    std::vector<BRep2d> open = {padHoles};
+                    for (const Hole& hole : _holes) {
+                        if (hole.via && (front ? hole.openFront : hole.openBack) && !_options.fillAllVias && k >= hole.first && k <= hole.last) {
+                            open.push_back(drilled(hole));
+                        }
+                    }
+                    const BRep2d ink = image->intersected(_outline).subtracted(BRep2d::united(open));
+                    const auto [bottom, top] = span(copperFace + outward * mask, thicknessOf(materials.silkscreen, defaults.silkscreen));
+                    extrude(ink, bottom, top, made->solids);
+                    model.parts.push_back(std::move(*made));
+                }
+
+                if (_options.copperFinish && !copper.loops.empty()) {
+                    auto image = maskImage();
+                    if (!image) {
+                        return std::unexpected(image.error());
+                    }
+                    Material3d material = materials.copperSurface;
+                    if (!material.material) {
+                        if (const auto& setup = _board.setup(); setup && setup->stackup && setup->stackup->copperFinish &&
+                                                                !setup->stackup->copperFinish->empty() && *setup->stackup->copperFinish != "None") {
+                            material.material = setup->stackup->copperFinish;
+                        }
+                    }
+                    auto made = part(std::format("{}.Finish", side), material, std::nullopt);
+                    if (!made) {
+                        return std::unexpected(made.error());
+                    }
+                    const BRep2d exposed = copper.intersected(*image).intersected(_outline).subtracted(allHoles);
+                    const BRep2d pads = raise > 0.0 ? exposed.intersected(_allPads[k]) : BRep2d{};
+                    const auto [bottom, top] = span(copperFace, finish);
+                    extrude(raise > 0.0 ? exposed.subtracted(pads) : exposed, bottom, top, made->solids);
+                    const auto [padBottom, padTop] = span(copperFace + outward * raise, finish);
+                    extrude(pads, padBottom, padTop, made->solids);
+                    model.parts.push_back(std::move(*made));
+                }
+
+                if (_options.solder && hasLayer(std::format("{}.Paste", side))) {
+                    auto image = detail::plotImage(_board, _environment, std::format("{}.Paste", side));
+                    if (!image) {
+                        return std::unexpected(image.error());
+                    }
+                    auto made = part(std::format("{}.Paste", side), materials.solder, std::nullopt);
+                    if (!made) {
+                        return std::unexpected(made.error());
+                    }
+                    const double from = copperFace + outward * (raise + (_options.copperFinish ? finish : 0.0));
+                    const auto [bottom, top] = span(from, thicknessOf(materials.solder, defaults.solder));
+                    extrude(image->intersected(_outline).subtracted(allHoles), bottom, top, made->solids);
+                    model.parts.push_back(std::move(*made));
+                }
+                return {};
+            }
+
+            bool hasLayer(const std::string& name) const {
+                return std::ranges::any_of(_board.layers(), [&](const board::LayerDefinition& layer) { return layer.name == name; });
+            }
+
+            const Board& _board;
+            const Environment& _environment;
+            const board::StepOptions& _options;
+            std::vector<std::string> _stack;
+            Heights _heights;
+            Matrix3x3d _transform;
+            BRep2d _outline;
+            /// By stack position: all of the copper (outer layers only), all of the pads'
+            /// (outer layers only), what is exported, and the pads' of that.
+            std::vector<BRep2d> _all;
+            std::vector<BRep2d> _allPads;
+            std::vector<BRep2d> _exported;
+            std::vector<BRep2d> _exportedPads;
+            /// What is exported, holes cut and clipped to the outline, and the pads' of that.
+            std::vector<BRep2d> _final;
+            std::vector<BRep2d> _finalPads;
+            std::vector<Hole> _holes;
+        };
+
+        std::string isoTime(std::chrono::system_clock::time_point when) {
+            const std::time_t seconds = std::chrono::system_clock::to_time_t(when);
+            std::tm utc{};
+#ifdef _WIN32
+            gmtime_s(&utc, &seconds);
+#else
+            gmtime_r(&seconds, &utc);
+#endif
+            return std::format("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}", utc.tm_year + 1900, utc.tm_mon + 1, utc.tm_mday, utc.tm_hour, utc.tm_min, utc.tm_sec);
+        }
+
+        /// `text` gzipped.
+        Result<std::vector<std::uint8_t>> gzipped(const std::string& text) {
+            z_stream stream{};
+            if (deflateInit2(&stream, Z_BEST_COMPRESSION, Z_DEFLATED, 15 + 16, 9, Z_DEFAULT_STRATEGY) != Z_OK) {
+                return std::unexpected(Error{ErrorCode::IoError, "cannot start compressing the STEP file"});
+            }
+            std::vector<std::uint8_t> out(deflateBound(&stream, static_cast<uLong>(text.size())) + 64);
+            stream.next_in = reinterpret_cast<Bytef*>(const_cast<char*>(text.data()));
+            stream.avail_in = static_cast<uInt>(text.size());
+            stream.next_out = out.data();
+            stream.avail_out = static_cast<uInt>(out.size());
+            const int done = deflate(&stream, Z_FINISH);
+            const std::size_t written = stream.total_out;
+            deflateEnd(&stream);
+            if (done != Z_STREAM_END) {
+                return std::unexpected(Error{ErrorCode::IoError, "cannot compress the STEP file"});
+            }
+            out.resize(written);
+            return out;
+        }
+
+    }  // namespace
+
+    Result<std::vector<std::uint8_t>> Board::stepData(const Environment& environment, const board::StepOptions& options) const {
+        if (options.platingThickness < 0.0) {
+            return std::unexpected(Error{ErrorCode::InvalidArgument, "the plating thickness is negative"});
+        }
+        detail::Prepared prepared;
+        if (auto ready = detail::prepareFabrication(*this, environment, false, options.variant, prepared); !ready) {
+            return std::unexpected(ready.error());
+        }
+        Builder builder(*this, prepared.environment, options);
+        auto model = builder.build();
+        if (!model) {
+            return std::unexpected(model.error());
+        }
+        model->name = options.name.value_or("board");
+        model->fileName = model->name;
+        model->timeStamp = isoTime(options.creationDate.value_or(std::chrono::system_clock::now()));
+        const std::string text = detail::step::write(*model);
+        if (options.compressed) {
+            return gzipped(text);
+        }
+        return std::vector<std::uint8_t>(text.begin(), text.end());
+    }
+
+    Result<void> Board::exportStep(const std::filesystem::path& outPath, const Environment& environment, const board::StepOptions& options) const {
+        board::StepOptions named = options;
+        if (!named.name) {
+            named.name = outPath.stem().string();
+        }
+        auto data = stepData(environment, named);
+        if (!data) {
+            return std::unexpected(data.error());
+        }
+        return detail::writeFileAtomically(outPath, std::string(data->begin(), data->end()));
+    }
+
+}  // namespace kicad

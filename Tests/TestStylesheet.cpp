@@ -396,3 +396,100 @@ TEST_CASE("stylesheet file: schematic hop-overs") {
     CHECK(!sheet.schematic.drawing.hopOvers);
     CHECK((parsed(*sheet.serialize()) == sheet));
 }
+
+// --- 3D materials -------------------------------------------------------------------
+
+TEST_CASE("stylesheet: 3d materials, PBR and Blinn-Phong") {
+    const std::filesystem::path directory = std::filesystem::temp_directory_path() / "kicad_rw_stylesheet_3d";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+    {
+        std::ofstream out(directory / "board.json");
+        out << R"json({
+          "version": 2,
+          "3d": {
+            "substrate": { // A PBR material, also giving the physical material
+              "albedo": "#aabbccdd",
+              "normal": "normal_map.png",
+              "height": "height_map.png",
+              "roughness": "roughness_map.png",
+              "metalic": "metalic_map.png",
+              "material": "Nan Ya NP-140F",
+              "density": 1.85
+            },
+            "copper": { "albedo": "texture_map.jpg", "height": 0.0, "roughness": 0.1, "metalic": 1.0 },
+            "prepreg": {
+              "ambient": "#111111", "diffuse": "texture.jpg", "specular": "texture.jpg",
+              "normal": "normal.jpg", "specularPower": 1.3
+            },
+            "mask_front": { "thickness": 0.03 },
+            "silkscreen": { "albedo": "rgba(250, 250, 250, 0.5)", "stackup_colour": true }
+          }
+        })json";
+    }
+    auto read = Stylesheet::read(directory / "board.json");
+    REQUIRE_OK(read);
+    const kicad::BoardMaterials& materials = read->materials;
+
+    const auto* substrate = std::get_if<kicad::PbrAppearance>(&materials.substrate.appearance);
+    REQUIRE(substrate != nullptr);
+    CHECK(substrate->albedo == kicad::ColourSource(Color4f(0xaa, 0xbb, 0xcc, 0xdd / 255.0f)));
+    CHECK(substrate->normal == kicad::TextureMap{directory / "normal_map.png"});
+    CHECK(substrate->height == kicad::ValueSource(kicad::TextureMap{directory / "height_map.png"}));
+    CHECK(substrate->roughness == kicad::ValueSource(kicad::TextureMap{directory / "roughness_map.png"}));
+    CHECK(substrate->metallic == kicad::ValueSource(kicad::TextureMap{directory / "metalic_map.png"}));
+    CHECK(materials.substrate.material == std::optional<std::string>("Nan Ya NP-140F"));
+    CHECK(materials.substrate.density == std::optional<double>(1.85));
+    CHECK(!materials.substrate.stackupColour);
+
+    const auto* copper = std::get_if<kicad::PbrAppearance>(&materials.copper.appearance);
+    REQUIRE(copper != nullptr);
+    CHECK(copper->albedo == kicad::ColourSource(kicad::TextureMap{directory / "texture_map.jpg"}));
+    CHECK(copper->roughness == kicad::ValueSource(0.1));
+    CHECK(copper->metallic == kicad::ValueSource(1.0));
+    CHECK(materials.copper.material == std::optional<std::string>("Copper"));
+
+    const auto* prepreg = std::get_if<kicad::PhongAppearance>(&materials.prepreg.appearance);
+    REQUIRE(prepreg != nullptr);
+    CHECK(prepreg->ambient == kicad::ColourSource(Color4f(0x11, 0x11, 0x11, 1.0f)));
+    CHECK(prepreg->diffuse == kicad::ColourSource(kicad::TextureMap{directory / "texture.jpg"}));
+    CHECK(prepreg->normal == kicad::TextureMap{directory / "normal.jpg"});
+    CHECK(prepreg->specularPower == 1.3);
+    CHECK(!materials.prepreg.stackupColour);
+
+    CHECK(materials.maskFront.thickness == std::optional<double>(0.03));
+    CHECK(materials.maskFront.stackupColour);
+    CHECK(materials.maskBack.thickness == std::optional<double>(0.02));
+    CHECK(materials.silkscreen.stackupColour);
+
+    // Written and read back, the same.
+    auto text = read->serialize();
+    REQUIRE_OK(text);
+    CHECK(text->find("\"3d\"") != std::string::npos);
+    auto again = Stylesheet::parse(*text);
+    REQUIRE_OK(again);
+    CHECK(again->materials == materials);
+    std::filesystem::remove_all(directory);
+}
+
+TEST_CASE("stylesheet: 3d materials refuse what they cannot be") {
+    // Both kinds at once.
+    CHECK(!Stylesheet::parse(R"json({ "3d": { "copper": { "albedo": "#ffffff", "diffuse": "#ffffff" } } })json").has_value());
+    // A thickness the stackup gives.
+    CHECK(!Stylesheet::parse(R"json({ "3d": { "substrate": { "thickness": 1.6 } } })json").has_value());
+    CHECK(!Stylesheet::parse(R"json({ "3d": { "copper": { "thickness": 0.035 } } })json").has_value());
+    CHECK(!Stylesheet::parse(R"json({ "3d": { "mask_front": { "thickness": -1 } } })json").has_value());
+    CHECK(!Stylesheet::parse(R"json({ "3d": { "core": {} } })json").has_value());
+    CHECK(!Stylesheet::parse(R"json({ "3d": { "copper": { "shininess": 3 } } })json").has_value());
+    // Leniently, the rest is read.
+    kicad::ReadOptions lenient;
+    lenient.validation = kicad::Validation::Lenient;
+    auto read = Stylesheet::parse(R"json({ "3d": { "substrate": { "thickness": 1.6, "density": 2.0 } } })json", lenient);
+    REQUIRE_OK(read);
+    CHECK(read->value.materials.substrate.density == std::optional<double>(2.0));
+    CHECK(!read->diagnostics.empty());
+    // The defaults write nothing.
+    auto text = Stylesheet{}.serialize();
+    REQUIRE_OK(text);
+    CHECK(text->find("\"3d\"") == std::string::npos);
+}

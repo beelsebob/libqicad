@@ -39,6 +39,12 @@
 //               [--minimal-header] [--separate-th] [--oval-format alternate|route]
 //               [--gerber-precision 5|6] [--report] [--report-path FILE]
 //               BOARD.kicad_pcb DIRECTORY
+//   exportStep [--lenient] [--refill-zones] [--project FILE.kicad_pro] [--stylesheet FILE.json]
+//              [--no-board-body] [--include-tracks] [--include-pads] [--include-zones]
+//              [--include-inner-copper] [--include-silkscreen] [--include-soldermask]
+//              [--include-finish] [--include-solder] [--net-filter LIST] [--cut-vias-in-body]
+//              [--fill-all-vias] [--no-extra-pad-thickness] [--drill-origin | --grid-origin]
+//              [--user-origin XxY[mm|in]] [--variant NAME] BOARD.kicad_pcb OUTPUT.step|OUTPUT.stpz
 //   installLibrary [--to DIRECTORY] URL
 //
 // Progress, warnings and errors are logged on standard error, a line each
@@ -96,6 +102,17 @@
 // board::DrillOptions) but in millimetres unless `--units in`; `--report`
 // adds the drill report, at `--report-path` when given.  Vias without a drill
 // take their net class's from the project.
+// `exportStep` writes the board as a STEP model with Board::exportStep, its
+// settings a fresh 3D export job's (see board::StepOptions) as `kicad-cli pcb
+// export step` names them, gzipped when OUTPUT ends in .stpz.  Its parts take
+// their materials from the stylesheet's `3d` section (`--stylesheet`, else the
+// library's defaults), where the mask, silkscreen, finish and solder
+// thicknesses can also be set.  `--include-finish` adds exposed copper's
+// surface finish and `--include-solder` solder on the paste openings (this
+// library's additions).  `--net-filter` takes comma-separated wildcard
+// patterns; `--user-origin` a point such as `25x40mm` (millimetres without a
+// unit).  It exports the zone fills stored in the file, or with
+// `--refill-zones` refills them first as `exportPdf` does.
 // `--stylesheet` draws in the styles of a stylesheet file (see
 // Stylesheet.hpp) instead: its pages, layer groups, colours and drawing
 // settings.  Zones it asks to be refilled are refilled as `--refill-zones`
@@ -188,6 +205,8 @@
 // `Resolving deltas` and, when it takes a while, `Updating files`), and a
 // download a progress bar.  The libraries installed are printed, a line each.
 #include <algorithm>
+#include <cctype>
+#include <charconv>
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -353,6 +372,12 @@ namespace {
                      "              [--minimal-header] [--separate-th] [--oval-format alternate|route]\n"
                      "              [--gerber-precision 5|6] [--report] [--report-path FILE]\n"
                      "              BOARD.kicad_pcb DIRECTORY\n"
+                     "  exportStep [--lenient] [--refill-zones] [--project FILE.kicad_pro] [--stylesheet FILE.json]\n"
+                     "             [--no-board-body] [--include-tracks] [--include-pads] [--include-zones]\n"
+                     "             [--include-inner-copper] [--include-silkscreen] [--include-soldermask]\n"
+                     "             [--include-finish] [--include-solder] [--net-filter LIST] [--cut-vias-in-body]\n"
+                     "             [--fill-all-vias] [--no-extra-pad-thickness] [--drill-origin | --grid-origin]\n"
+                     "             [--user-origin XxY[mm|in]] [--variant NAME] BOARD.kicad_pcb OUTPUT.step|OUTPUT.stpz\n"
                      "  installLibrary [--to DIRECTORY] URL\n";
         return 2;
     }
@@ -912,6 +937,86 @@ namespace {
         }
         writeLogger.info("{} -> {} ({} file(s))", input.string(), directory.string(), written->size());
         return true;
+    }
+
+    /// The options of a STEP export, the command's own.
+    struct StepRequest {
+        std::optional<fs::path> project;
+        std::optional<fs::path> stylesheet;
+        bool refill = false;
+        kicad::board::StepOptions step;
+    };
+
+    /// Reads the board at `input`, with its project and custom rules, refills its
+    /// zones if asked, and writes it as a STEP model to `output`.  Returns success.
+    bool exportStepModel(const fs::path& input, const fs::path& output, const kicad::ReadOptions& options, StepRequest request) {
+        auto result = timed("read " + input.string(), [&] { return kicad::Board::read(input, options); });
+        if (!result) {
+            logError(readLogger, input, result.error());
+            return false;
+        }
+        logDiagnostics(input, *result);
+        kicad::Board board = std::move(result->value);
+        auto files = readBoardFiles(input, options, request.project, std::nullopt, false);
+        if (!files) {
+            return false;
+        }
+        kicad::Environment environment;
+        environment.board = &board;
+        environment.boardPath = input;
+        if (files->project) {
+            environment.project = &*files->project;
+            environment.projectPath = files->projectPath;
+        }
+        if (request.stylesheet) {
+            auto read = timed("read " + request.stylesheet->string(), [&] { return kicad::Stylesheet::read(*request.stylesheet, options); });
+            if (!read) {
+                logError(readLogger, *request.stylesheet, read.error());
+                return false;
+            }
+            logDiagnostics(*request.stylesheet, *read);
+            environment.stylesheet = std::move(read->value);
+        }
+        if (request.refill && !refillZones(board, environment, files->rules ? &*files->rules : nullptr, input)) {
+            return false;
+        }
+        std::string extension = output.extension().string();
+        std::ranges::transform(extension, extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        request.step.compressed = extension == ".stpz";
+        auto written = timed("write " + output.string(), [&] { return board.exportStep(output, environment, request.step); });
+        if (!written) {
+            logError(writeLogger, output, written.error());
+            return false;
+        }
+        writeLogger.info("{} -> {}", input.string(), output.string());
+        return true;
+    }
+
+    /// A point `XxY` with an optional shared unit suffix (`mm`, `in` or `inch`), in millimetres.
+    std::optional<kicad::Point2d> userOrigin(std::string_view text) {
+        double scale = 1.0;
+        for (const auto& [suffix, factor] : {std::pair<std::string_view, double>{"inch", 25.4}, {"in", 25.4}, {"mm", 1.0}}) {
+            if (text.ends_with(suffix)) {
+                text.remove_suffix(suffix.size());
+                scale = factor;
+                break;
+            }
+        }
+        const std::size_t x = text.find('x');
+        if (x == std::string_view::npos) {
+            return std::nullopt;
+        }
+        const auto number = [](std::string_view part) -> std::optional<double> {
+            double value = 0.0;
+            const auto [end, error] = std::from_chars(part.data(), part.data() + part.size(), value);
+            return error == std::errc{} && end == part.data() + part.size() && !part.empty() ? std::optional<double>(value) : std::nullopt;
+        };
+        const auto px = number(text.substr(0, x));
+        const auto py = number(text.substr(x + 1));
+        if (!px || !py) {
+            return std::nullopt;
+        }
+        return kicad::Point2d(*px * scale, *py * scale);
     }
 
     /// `text` split at its commas.
@@ -2251,6 +2356,76 @@ int main(int argc, char* argv[]) {
         }
         if (files.size() == 2) {
             return exportFabrication(fs::path(files[0]), fs::path(files[1]), options, std::move(request)) ? EXIT_SUCCESS : EXIT_FAILURE;
+        }
+        return usage();
+    }
+    if (command == "exportStep") {
+        using Step = kicad::board::StepOptions;
+        StepRequest request;
+        Step& step = request.step;
+        std::vector<std::string_view> files;
+        for (std::size_t i = 0; i < args.size(); ++i) {
+            const bool more = i + 1 < args.size();
+            bool ok = true;
+            if (args[i] == "--project" && more) {
+                request.project = fs::path(args[++i]);
+            } else if (args[i] == "--stylesheet" && more) {
+                request.stylesheet = fs::path(args[++i]);
+            } else if (args[i] == "--refill-zones") {
+                request.refill = true;
+            } else if (args[i] == "--no-board-body") {
+                step.boardBody = false;
+            } else if (args[i] == "--include-tracks") {
+                step.tracks = true;
+            } else if (args[i] == "--include-pads") {
+                step.pads = true;
+            } else if (args[i] == "--include-zones") {
+                step.zones = true;
+            } else if (args[i] == "--include-inner-copper") {
+                step.innerCopper = true;
+            } else if (args[i] == "--include-silkscreen") {
+                step.silkscreen = true;
+            } else if (args[i] == "--include-soldermask") {
+                step.solderMask = true;
+            } else if (args[i] == "--include-finish") {
+                step.copperFinish = true;
+            } else if (args[i] == "--include-solder") {
+                step.solder = true;
+            } else if (args[i] == "--net-filter" && more) {
+                for (std::string pattern : commaList(args[++i])) {
+                    const auto first = pattern.find_first_not_of(" \t");
+                    const auto last = pattern.find_last_not_of(" \t");
+                    if (first != std::string::npos) {
+                        step.netFilter.push_back(pattern.substr(first, last - first + 1));
+                    }
+                }
+            } else if (args[i] == "--cut-vias-in-body") {
+                step.cutViasInBody = true;
+            } else if (args[i] == "--fill-all-vias") {
+                step.fillAllVias = true;
+            } else if (args[i] == "--no-extra-pad-thickness") {
+                step.extraPadThickness = false;
+            } else if (args[i] == "--drill-origin") {
+                step.origin = Step::Origin::Auxiliary;
+            } else if (args[i] == "--grid-origin") {
+                step.origin = Step::Origin::Grid;
+            } else if (args[i] == "--user-origin" && more) {
+                const auto point = userOrigin(args[++i]);
+                ok = point.has_value();
+                step.userOrigin = point.value_or(kicad::Point2d());
+            } else if (args[i] == "--variant" && more) {
+                step.variant = std::string(args[++i]);
+            } else if (args[i].starts_with("--")) {
+                ok = false;
+            } else {
+                files.push_back(args[i]);
+            }
+            if (!ok) {
+                return usage();
+            }
+        }
+        if (files.size() == 2) {
+            return exportStepModel(fs::path(files[0]), fs::path(files[1]), options, std::move(request)) ? EXIT_SUCCESS : EXIT_FAILURE;
         }
         return usage();
     }

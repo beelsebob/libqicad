@@ -1294,6 +1294,29 @@ namespace kicad {
         return {};
     }
 
+    Result<geo::BRep2d> detail::plotImage(const Board& board, const Environment& environment, const std::string& layer) {
+        const board::GerberOptions options;
+        Plotter plotter(board, environment, options);
+        auto parts = plotter.image(layer);
+        if (!parts) {
+            return std::unexpected(parts.error());
+        }
+        std::vector<BRep2d> shapes;
+        for (auto& part : *parts) {
+            if (part.kind != Part::Kind::Stroke) {
+                shapes.push_back(std::move(part.shape));
+                continue;
+            }
+            // A round aperture drawn along each edge.
+            for (const Edge& edge : part.path) {
+                if (auto stroke = BRep2d::stroke(edge, part.aperture.size.x()); !stroke.loops.empty()) {
+                    shapes.push_back(std::move(stroke));
+                }
+            }
+        }
+        return BRep2d::united(shapes);
+    }
+
     Result<std::string> Board::gerberData(const std::string& layer, const Environment& environment, const board::GerberOptions& options) const {
         detail::Prepared prepared;
         if (auto ready = detail::prepareFabrication(*this, environment, options.checkZones, options.variant, prepared); !ready) {

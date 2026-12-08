@@ -2107,6 +2107,8 @@ implemented. See [Gerber Export](Gerber%20Export.md) for the Gerber
 plot settings, output choices and their effects on the exported geometry.
 See [Drill Export](Drill%20Export.md) for Excellon and Gerber drill
 options, drill operation selection and companion maps and reports.
+See [STEP Export](STEP%20Export.md) for mechanical assembly export,
+including origins, stackup and model selection.
 
 `setup` may also contain a board-wide per-copper-layer hatch phase map:
 

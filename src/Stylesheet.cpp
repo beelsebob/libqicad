@@ -271,6 +271,36 @@ namespace kicad {
         sch.ercExclusion = ink(Color4f(60, 170, 60, 0.85f), 0.2);
     }
 
+    BoardMaterials::BoardMaterials() {
+        // Our own choices: the formats describe no materials.
+        const auto pbr = [](Color4f albedo, double roughness, double metallic) {
+            PbrAppearance out;
+            out.albedo = albedo;
+            out.roughness = roughness;
+            out.metallic = metallic;
+            return out;
+        };
+        const auto material = [](PbrAppearance appearance, bool stackupColour, std::optional<std::string> name, std::optional<double> density,
+                                 std::optional<double> thickness) {
+            Material3d out;
+            out.appearance = std::move(appearance);
+            out.stackupColour = stackupColour;
+            out.material = std::move(name);
+            out.density = density;
+            out.thickness = thickness;
+            return out;
+        };
+        substrate = material(pbr(Color4f(194, 178, 128, 1.0f), 0.7, 0.0), true, "FR-4", 1.85, std::nullopt);
+        prepreg = material(pbr(Color4f(200, 185, 138, 1.0f), 0.7, 0.0), true, "FR-4 prepreg", 1.85, std::nullopt);
+        copper = material(pbr(Color4f(184, 115, 51, 1.0f), 0.25, 1.0), false, "Copper", 8.96, std::nullopt);
+        viaFill = material(pbr(Color4f(64, 64, 64, 1.0f), 0.6, 0.0), false, "Epoxy", 1.5, std::nullopt);
+        maskFront = material(pbr(Color4f(20, 100, 40, 0.9f), 0.35, 0.0), true, "Solder mask", 1.5, 0.02);
+        maskBack = maskFront;
+        copperSurface = material(pbr(Color4f(230, 195, 92, 1.0f), 0.2, 1.0), false, std::nullopt, std::nullopt, 0.005);
+        solder = material(pbr(Color4f(192, 192, 192, 1.0f), 0.4, 1.0), false, "SAC305", 7.38, 0.12);
+        silkscreen = material(pbr(Color4f(240, 240, 240, 1.0f), 0.8, 0.0), true, "Epoxy ink", 1.5, 0.015);
+    }
+
     const ItemStyle& BoardStyles::layerStyle(const std::string& layer) const {
         const auto found = layers.find(layer);
         return found == layers.end() ? otherLayer : found->second;

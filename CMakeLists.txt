@@ -58,6 +58,8 @@ find_package(Threads REQUIRED)
 
 # Image resolution for upgrading old schematic image scales.
 find_package(PNG REQUIRED)
+# Compressed STEP (stpz).
+find_package(ZLIB REQUIRED)
 if(KICAD_RW_WITH_JPEG)
     find_package(JPEG REQUIRED)
 endif()
@@ -129,6 +131,7 @@ add_library(kicad_rw
     src/BoardDrawing.cpp
     src/BoardDrill.cpp
     src/BoardGerber.cpp
+    src/BoardStep.cpp
     src/Excellon.cpp
     src/Gerber.cpp
     src/Drawing.cpp
@@ -186,10 +189,12 @@ add_library(kicad_rw
     src/Detail/Colours.cpp
     src/Detail/EmbeddedData.cpp
     src/Detail/Files.cpp
+    src/Detail/ImageMean.cpp
     src/Detail/ImageResolution.cpp
     src/Detail/Layout.cpp
     src/Detail/Logger.cpp
     src/Detail/Reader.cpp
+    src/Detail/Step.cpp
     src/Detail/ThreadPool.cpp
     src/Detail/Unicode.cpp
     src/Detail/Writer.cpp
@@ -246,7 +251,7 @@ target_include_directories(kicad_rw
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
-target_link_libraries(kicad_rw PUBLIC nlohmann_json::nlohmann_json PRIVATE PNG::PNG ICU::uc PkgConfig::libgit2 CURL::libcurl LibArchive::LibArchive Threads::Threads)
+target_link_libraries(kicad_rw PUBLIC nlohmann_json::nlohmann_json PRIVATE PNG::PNG ZLIB::ZLIB ICU::uc PkgConfig::libgit2 CURL::libcurl LibArchive::LibArchive Threads::Threads)
 if(APPLE)
     # The application's bundle identifier (LibraryManager::processIdentifier).
     target_link_libraries(kicad_rw PRIVATE "-framework CoreFoundation")
@@ -349,6 +354,13 @@ if(KICAD_RW_BUILD_TESTS)
         add_test(NAME kicad_rw_tool_export_drill_bad_units COMMAND kicad_rw_tool exportDrill --units furlongs ${board_fixture}
                  ${CMAKE_CURRENT_BINARY_DIR}/drill)
         set_tests_properties(kicad_rw_tool_export_drill_bad_units PROPERTIES WILL_FAIL TRUE)
+        add_test(NAME kicad_rw_tool_export_step COMMAND kicad_rw_tool exportStep --include-tracks --include-pads
+                 --include-soldermask --include-silkscreen --user-origin 10x5mm ${board_fixture}
+                 ${CMAKE_CURRENT_BINARY_DIR}/board.stpz)
+        set_tests_properties(kicad_rw_tool_export_step PROPERTIES PASS_REGULAR_EXPRESSION "-> .*board\\.stpz")
+        add_test(NAME kicad_rw_tool_export_step_bad_origin COMMAND kicad_rw_tool exportStep --user-origin 10by5 ${board_fixture}
+                 ${CMAKE_CURRENT_BINARY_DIR}/board.step)
+        set_tests_properties(kicad_rw_tool_export_step_bad_origin PROPERTIES WILL_FAIL TRUE)
         set_tests_properties(kicad_rw_tool_export_pdf PROPERTIES PASS_REGULAR_EXPRESSION "\\(2 page\\(s\\)\\)")
         add_test(NAME kicad_rw_tool_export_pdf_colours COMMAND kicad_rw_tool exportPdf --net-colours ${board_fixture}
                  ${CMAKE_CURRENT_BINARY_DIR}/copper_colours.pdf)

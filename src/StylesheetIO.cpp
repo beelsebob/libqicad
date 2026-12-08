@@ -701,6 +701,186 @@ namespace kicad {
             members->finish();
         }
 
+        // --- 3D materials ----------------------------------------------------------
+
+        /// The parts of a board's 3D model, by their names in the file, and
+        /// whether the stackup gives their thickness.
+        struct MaterialMember {
+            std::string_view name;
+            Material3d BoardMaterials::* member;
+            bool stackupThickness;
+        };
+
+        constexpr MaterialMember materialMembers[] = {
+            {"substrate", &BoardMaterials::substrate, true},
+            {"copper", &BoardMaterials::copper, true},
+            {"prepreg", &BoardMaterials::prepreg, true},
+            {"via_fill", &BoardMaterials::viaFill, true},
+            {"mask_front", &BoardMaterials::maskFront, false},
+            {"mask_back", &BoardMaterials::maskBack, false},
+            {"copper_surface", &BoardMaterials::copperSurface, false},
+            {"solder", &BoardMaterials::solder, false},
+            {"silkscreen", &BoardMaterials::silkscreen, false},
+        };
+
+        /// An image file's name, taken from `base` when relative.
+        std::optional<TextureMap> textureAt(ParseContext& ctx, const Json& value, const std::string& path, const fs::path& base) {
+            const auto name = stringAt(ctx, value, path);
+            if (!name) {
+                return std::nullopt;
+            }
+            if (name->empty()) {
+                ctx.report(ErrorCode::InvalidValue, path, "an image file's name is empty");
+                return std::nullopt;
+            }
+            const fs::path file(*name);
+            return TextureMap{file.is_absolute() || base.empty() ? file : base / file};
+        }
+
+        /// Whether `text` is written as a colour rather than a file's name.
+        bool looksLikeColour(std::string_view text) {
+            while (!text.empty() && text.front() == ' ') {
+                text.remove_prefix(1);
+            }
+            return text.starts_with('#') || text.starts_with("rgb(") || text.starts_with("rgba(");
+        }
+
+        /// A colour, or an image file's name.
+        std::optional<ColourSource> colourSourceAt(ParseContext& ctx, const Json& value, const std::string& path, const fs::path& base) {
+            if (value.is_string() && !looksLikeColour(value.get<std::string>())) {
+                if (auto texture = textureAt(ctx, value, path, base)) {
+                    return ColourSource(std::move(*texture));
+                }
+                return std::nullopt;
+            }
+            if (const auto colour = colourAt(ctx, value, path)) {
+                return ColourSource(*colour);
+            }
+            return std::nullopt;
+        }
+
+        /// A number, or an image file's name.
+        std::optional<ValueSource> valueSourceAt(ParseContext& ctx, const Json& value, const std::string& path, const fs::path& base) {
+            if (value.is_string()) {
+                if (auto texture = textureAt(ctx, value, path, base)) {
+                    return ValueSource(std::move(*texture));
+                }
+                return std::nullopt;
+            }
+            if (const auto number = numberAt(ctx, value, path)) {
+                return ValueSource(*number);
+            }
+            return std::nullopt;
+        }
+
+        void readMaterial(ParseContext& ctx, const Json& value, const std::string& path, const fs::path& base, bool stackupThickness,
+                          Material3d& material) {
+            auto members = objectAt(ctx, value, path);
+            if (!members) {
+                return;
+            }
+            static constexpr std::string_view pbrKeys[] = {"albedo", "height", "roughness", "metallic", "metalic"};
+            static constexpr std::string_view phongKeys[] = {"ambient", "diffuse", "specular", "specularPower"};
+            const auto has = [&](std::string_view key) { return value.contains(std::string(key)); };
+            const bool pbr = std::ranges::any_of(pbrKeys, has);
+            const bool phong = std::ranges::any_of(phongKeys, has);
+            if (pbr && phong) {
+                ctx.report(ErrorCode::InvalidValue, path,
+                           "a material is either PBR (albedo, height, roughness, metallic) or Blinn-Phong (ambient, diffuse, specular, specularPower)");
+            } else if (pbr && !std::holds_alternative<PbrAppearance>(material.appearance)) {
+                material.appearance = PbrAppearance{};
+            } else if (phong && !std::holds_alternative<PhongAppearance>(material.appearance)) {
+                material.appearance = PhongAppearance{};
+            }
+            const auto colourMember = [&](std::string_view key, ColourSource& out) {
+                if (const Json* v = members->get(key)) {
+                    if (auto read = colourSourceAt(ctx, *v, members->pathOf(key), base)) {
+                        out = std::move(*read);
+                    }
+                }
+            };
+            const auto valueMember = [&](std::string_view key, ValueSource& out) {
+                if (const Json* v = members->get(key)) {
+                    if (auto read = valueSourceAt(ctx, *v, members->pathOf(key), base)) {
+                        out = std::move(*read);
+                    }
+                }
+            };
+            const auto normalMember = [&](std::optional<TextureMap>& out) {
+                if (const Json* v = members->get("normal")) {
+                    if (v->is_null()) {
+                        out.reset();
+                    } else if (auto read = textureAt(ctx, *v, members->pathOf("normal"), base)) {
+                        out = std::move(*read);
+                    }
+                }
+            };
+            bool colourGiven = false;
+            if (auto* appearance = std::get_if<PbrAppearance>(&material.appearance); appearance && !phong) {
+                colourGiven = has("albedo");
+                colourMember("albedo", appearance->albedo);
+                normalMember(appearance->normal);
+                valueMember("height", appearance->height);
+                valueMember("roughness", appearance->roughness);
+                valueMember("metallic", appearance->metallic);
+                valueMember("metalic", appearance->metallic);
+            } else if (auto* blinnPhong = std::get_if<PhongAppearance>(&material.appearance); blinnPhong && !pbr) {
+                colourGiven = has("diffuse");
+                colourMember("ambient", blinnPhong->ambient);
+                colourMember("diffuse", blinnPhong->diffuse);
+                colourMember("specular", blinnPhong->specular);
+                normalMember(blinnPhong->normal);
+                if (const Json* v = members->get("specularPower")) {
+                    if (const auto power = detail::RealParser{.min = 0.0}(ctx, *v, members->pathOf("specularPower"))) {
+                        blinnPhong->specularPower = *power;
+                    }
+                }
+            }
+            if (colourGiven) {
+                material.stackupColour = false;
+            }
+            if (const Json* v = members->get("stackup_colour")) {
+                if (const auto flag = boolAt(ctx, *v, members->pathOf("stackup_colour"))) {
+                    material.stackupColour = *flag;
+                }
+            }
+            if (const Json* v = members->get("material")) {
+                if (v->is_null()) {
+                    material.material.reset();
+                } else if (auto name = stringAt(ctx, *v, members->pathOf("material"))) {
+                    material.material = std::move(*name);
+                }
+            }
+            if (const Json* v = members->get("density")) {
+                if (v->is_null()) {
+                    material.density.reset();
+                } else if (const auto density = detail::RealParser{.min = 0.0}(ctx, *v, members->pathOf("density"))) {
+                    material.density = *density;
+                }
+            }
+            if (const Json* v = members->get("thickness")) {
+                if (stackupThickness) {
+                    ctx.report(ErrorCode::InvalidValue, members->pathOf("thickness"), "the board's stackup gives this part's thickness");
+                } else if (const auto thickness = detail::RealParser{.min = 0.0}(ctx, *v, members->pathOf("thickness"))) {
+                    material.thickness = *thickness;
+                }
+            }
+            members->finish();
+        }
+
+        void readMaterials(ParseContext& ctx, const Json& value, const std::string& path, const fs::path& base, BoardMaterials& materials) {
+            auto members = objectAt(ctx, value, path);
+            if (!members) {
+                return;
+            }
+            for (const auto& [name, member, stackupThickness] : materialMembers) {
+                if (const Json* v = members->get(name)) {
+                    readMaterial(ctx, *v, members->pathOf(name), base, stackupThickness, materials.*member);
+                }
+            }
+            members->finish();
+        }
+
         void readSchematic(ParseContext& ctx, const Json& value, const std::string& path, SchematicStyles& schematic) {
             auto members = objectAt(ctx, value, path);
             if (!members) {
@@ -783,6 +963,9 @@ namespace kicad {
                 }
                 if (const Json* v = members->get("schematic")) {
                     readSchematic(ctx, *v, members->pathOf("schematic"), sheet.schematic);
+                }
+                if (const Json* v = members->get("3d")) {
+                    readMaterials(ctx, *v, members->pathOf("3d"), base, sheet.materials);
                 }
                 members->finish();
             }
@@ -1024,6 +1207,90 @@ namespace kicad {
             return out;
         }
 
+        OrderedJson colourSourceJson(const ColourSource& source) {
+            if (const auto* texture = std::get_if<TextureMap>(&source)) {
+                return texture->file.generic_string();
+            }
+            return colourText(std::get<Color4f>(source));
+        }
+
+        OrderedJson valueSourceJson(const ValueSource& source) {
+            if (const auto* texture = std::get_if<TextureMap>(&source)) {
+                return texture->file.generic_string();
+            }
+            return number(std::get<double>(source));
+        }
+
+        /// `material` as it differs from `base`.
+        OrderedJson materialJson(const Material3d& material, const Material3d& base) {
+            OrderedJson out = OrderedJson::object();
+            bool colourWritten = false;
+            if (const auto* pbr = std::get_if<PbrAppearance>(&material.appearance)) {
+                const auto* own = std::get_if<PbrAppearance>(&base.appearance);
+                const PbrAppearance defaults = own ? *own : PbrAppearance{};
+                // A change of kind is told by a member of the kind's own.
+                if (!(pbr->albedo == defaults.albedo) || !own) {
+                    out["albedo"] = colourSourceJson(pbr->albedo);
+                    colourWritten = true;
+                }
+                if (pbr->normal != defaults.normal) {
+                    out["normal"] = pbr->normal ? OrderedJson(pbr->normal->file.generic_string()) : OrderedJson(nullptr);
+                }
+                if (!(pbr->height == defaults.height)) {
+                    out["height"] = valueSourceJson(pbr->height);
+                }
+                if (!(pbr->roughness == defaults.roughness)) {
+                    out["roughness"] = valueSourceJson(pbr->roughness);
+                }
+                if (!(pbr->metallic == defaults.metallic)) {
+                    out["metallic"] = valueSourceJson(pbr->metallic);
+                }
+            } else {
+                const auto& phong = std::get<PhongAppearance>(material.appearance);
+                const auto* own = std::get_if<PhongAppearance>(&base.appearance);
+                const PhongAppearance defaults = own ? *own : PhongAppearance{};
+                if (!(phong.ambient == defaults.ambient)) {
+                    out["ambient"] = colourSourceJson(phong.ambient);
+                }
+                if (!(phong.diffuse == defaults.diffuse)) {
+                    out["diffuse"] = colourSourceJson(phong.diffuse);
+                    colourWritten = true;
+                }
+                if (!(phong.specular == defaults.specular)) {
+                    out["specular"] = colourSourceJson(phong.specular);
+                }
+                if (phong.normal != defaults.normal) {
+                    out["normal"] = phong.normal ? OrderedJson(phong.normal->file.generic_string()) : OrderedJson(nullptr);
+                }
+                if (phong.specularPower != defaults.specularPower || !own) {
+                    out["specularPower"] = number(phong.specularPower);
+                }
+            }
+            if (material.stackupColour != (colourWritten ? false : base.stackupColour)) {
+                out["stackup_colour"] = material.stackupColour;
+            }
+            if (material.material != base.material) {
+                out["material"] = material.material ? OrderedJson(*material.material) : OrderedJson(nullptr);
+            }
+            if (material.density != base.density) {
+                out["density"] = material.density ? number(*material.density) : OrderedJson(nullptr);
+            }
+            if (material.thickness != base.thickness && material.thickness) {
+                out["thickness"] = number(*material.thickness);
+            }
+            return out;
+        }
+
+        OrderedJson materialsJson(const BoardMaterials& materials, const BoardMaterials& defaults) {
+            OrderedJson out = OrderedJson::object();
+            for (const auto& [name, member, stackupThickness] : materialMembers) {
+                if (!(materials.*member == defaults.*member)) {
+                    out[std::string(name)] = materialJson(materials.*member, defaults.*member);
+                }
+            }
+            return out;
+        }
+
         Result<OrderedJson> schematicJson(const SchematicStyles& schematic, const SchematicStyles& defaults) {
             OrderedJson out = OrderedJson::object();
             for (const auto& [name, member] : schematicStyleMembers) {
@@ -1108,6 +1375,9 @@ namespace kicad {
             }
             if (!schematic->empty()) {
                 out["schematic"] = std::move(*schematic);
+            }
+            if (auto materials = materialsJson(sheet.materials, defaults.materials); !materials.empty()) {
+                out["3d"] = std::move(materials);
             }
             return out;
         }

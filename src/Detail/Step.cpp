@@ -1,0 +1,479 @@
+// Writing ISO 10303-21 files of the AP242 schema.  The entities and their
+// attributes follow ISO 10303-42 (geometry and topology), -41 and -44
+// (products and their structure), -43 (representations), -45 (materials)
+// and -46 (presentation), as AP242's long-form schema gathers them.
+#include "Detail/Step.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <format>
+#include <map>
+#include <set>
+#include <string>
+#include <string_view>
+#include <tuple>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace kicad::detail::step {
+
+    namespace {
+
+        using geo::BRep2d;
+        using Edge = BRep2d::Edge;
+        using Id = std::size_t;
+
+        std::string ref(Id id) { return std::format("#{}", id); }
+
+        std::string refs(const std::vector<Id>& ids) {
+            std::string out = "(";
+            for (std::size_t i = 0; i < ids.size(); ++i) {
+                out += (i == 0 ? "" : ",") + ref(ids[i]);
+            }
+            return out + ")";
+        }
+
+        std::string boolean(bool value) { return value ? ".T." : ".F."; }
+
+        /// An edge's length, near enough to tell an empty one.
+        double extent(const Edge& edge) {
+            const auto start = BRep2d::startPoint(edge);
+            return std::max((BRep2d::endPoint(edge) - start).magnitude(), (BRep2d::pointAlong(edge, 0.5) - start).magnitude());
+        }
+
+        /// Edges no longer than this are dropped from a loop: a nanometre's
+        /// thousandth, far finer than the file's uncertainty.
+        constexpr double emptyEdge = 1e-9;
+
+        /// The file's uncertainty: points this close are the same.  A
+        /// nanometre, the board file's resolution, over which the ends of a
+        /// region's neighbouring edges may part a little.
+        constexpr double uncertainty = 1e-6;
+
+        /// `loop` ready to extrude: empty edges dropped and a loop of one
+        /// edge (a whole circle, say) split in two, so that every face has
+        /// distinct vertices and needs no seam.
+        std::vector<Edge> prepared(const BRep2d::Loop& loop) {
+            std::vector<Edge> edges;
+            if (loop.edges.size() == 1) {
+                edges.push_back(BRep2d::part(loop.edges.front(), 0.0, 0.5));
+                edges.push_back(BRep2d::part(loop.edges.front(), 0.5, 1.0));
+                return edges;
+            }
+            for (const Edge& edge : loop.edges) {
+                if (extent(edge) > emptyEdge) {
+                    edges.push_back(edge);
+                }
+            }
+            if (edges.size() == 1) {
+                return prepared(BRep2d::Loop{edges});
+            }
+            return edges;
+        }
+
+        /// Whether an elliptical arc is a circular one.
+        bool round(const geo::EllipseArc2d& arc) { return std::abs(arc.radii.x() - arc.radii.y()) <= uncertainty * 1e-3; }
+
+        class Writer {
+        public:
+            /// Adds `entity` (its text after `#N=`) and returns its N.
+            Id add(std::string_view entity) {
+                const Id id = _next++;
+                _data += std::format("#{}={};\n", id, entity);
+                return id;
+            }
+
+            [[nodiscard]] const std::string& data() const noexcept { return _data; }
+
+            Id point(double x, double y, double z) { return add(std::format("CARTESIAN_POINT('',({},{},{}))", real(x), real(y), real(z))); }
+
+            Id point(const Point2d& p, double z) { return point(p.x(), p.y(), z); }
+
+            /// A direction, shared by every use of it.
+            Id direction(double x, double y, double z) {
+                const auto key = std::tuple{x == 0.0 ? 0.0 : x, y == 0.0 ? 0.0 : y, z == 0.0 ? 0.0 : z};
+                if (const auto found = _directions.find(key); found != _directions.end()) {
+                    return found->second;
+                }
+                const Id id = add(std::format("DIRECTION('',({},{},{}))", real(std::get<0>(key)), real(std::get<1>(key)), real(std::get<2>(key))));
+                _directions.emplace(key, id);
+                return id;
+            }
+
+            Id up() { return direction(0.0, 0.0, 1.0); }
+
+            Id placement(const Point2d& at, double z, Id axis, Id reference) {
+                return add(std::format("AXIS2_PLACEMENT_3D('',{},{},{})", ref(point(at, z)), ref(axis), ref(reference)));
+            }
+
+            /// The curve of `edge` at height `z`, and whether the edge runs
+            /// the way the curve is parametrized.
+            std::pair<Id, bool> curve(const Edge& edge, double z) {
+                return std::visit(
+                    [&](const auto& e) -> std::pair<Id, bool> {
+                        using E = std::decay_t<decltype(e)>;
+                        if constexpr (std::is_same_v<E, geo::Line2d>) {
+                            const Vector2d along = e.end - e.start;
+                            const double length = along.magnitude();
+                            const Id vector = add(std::format("VECTOR('',{},{})", ref(direction(along.x() / length, along.y() / length, 0.0)), real(length)));
+                            return {add(std::format("LINE('',{},{})", ref(point(e.start, z)), ref(vector))), true};
+                        } else if constexpr (std::is_same_v<E, geo::Arc2d>) {
+                            return {circle(e.center, e.radius, z), e.sweep.radians() > 0.0};
+                        } else if constexpr (std::is_same_v<E, geo::EllipseArc2d>) {
+                            if (round(e)) {
+                                return {circle(e.center, e.radii.x(), z, e.rotation.cos(), e.rotation.sin()), e.sweep.radians() > 0.0};
+                            }
+                            const Id axes = placement(e.center, z, up(), direction(e.rotation.cos(), e.rotation.sin(), 0.0));
+                            return {add(std::format("ELLIPSE('',{},{},{})", ref(axes), real(e.radii.x()), real(e.radii.y()))), e.sweep.radians() > 0.0};
+                        } else {
+                            const Id points[] = {point(e.start, z), point(e.control1, z), point(e.control2, z), point(e.end, z)};
+                            return {add(std::format("B_SPLINE_CURVE_WITH_KNOTS('',3,{},.UNSPECIFIED.,.F.,.F.,(4,4),(0.,1.),.UNSPECIFIED.)",
+                                                    refs({points[0], points[1], points[2], points[3]}))),
+                                    true};
+                        }
+                    },
+                    edge);
+            }
+
+            /// The surface swept by `edge` from `z` up by `height`, `bottom`
+            /// its curve at `z`, and whether the surface's normal points out
+            /// of the solid, whose inside is left of the edge.
+            std::pair<Id, bool> side(const Edge& edge, double z, double height, Id bottom) {
+                return std::visit(
+                    [&](const auto& e) -> std::pair<Id, bool> {
+                        using E = std::decay_t<decltype(e)>;
+                        if constexpr (std::is_same_v<E, geo::Line2d>) {
+                            const Vector2d along = e.end - e.start;
+                            const double length = along.magnitude();
+                            const Vector2d d(along.x() / length, along.y() / length);
+                            // Out of the solid: right of the edge.
+                            const Id axes = placement(e.start, z, direction(d.y(), -d.x(), 0.0), direction(d.x(), d.y(), 0.0));
+                            return {add(std::format("PLANE('',{})", ref(axes))), true};
+                        } else if constexpr (std::is_same_v<E, geo::Arc2d>) {
+                            return {cylinder(e.center, e.radius, z), e.sweep.radians() > 0.0};
+                        } else if constexpr (std::is_same_v<E, geo::EllipseArc2d>) {
+                            if (round(e)) {
+                                return {cylinder(e.center, e.radii.x(), z), e.sweep.radians() > 0.0};
+                            }
+                            return {extrusion(bottom, height), e.sweep.radians() > 0.0};
+                        } else {
+                            return {extrusion(bottom, height), true};
+                        }
+                    },
+                    edge);
+            }
+
+            /// A manifold solid: `prism` with its faces.
+            std::optional<Id> solid(const Prism& prism) {
+                const double z0 = prism.bottom;
+                const double z1 = prism.top;
+                const double height = z1 - z0;
+                if (!(height > 0.0)) {
+                    return std::nullopt;
+                }
+                struct LoopEdges {
+                    std::vector<Id> bottom;
+                    std::vector<Id> top;
+                };
+                std::vector<Id> faces;
+                std::vector<LoopEdges> loops;
+                for (const auto& given : prism.region.loops) {
+                    const std::vector<Edge> edges = prepared(given);
+                    if (edges.size() < 2) {
+                        // Without its outer loop there is no solid.
+                        if (loops.empty()) {
+                            return std::nullopt;
+                        }
+                        continue;
+                    }
+                    const std::size_t n = edges.size();
+                    std::vector<Id> lower(n);
+                    std::vector<Id> upper(n);
+                    std::vector<Id> rising(n);
+                    for (std::size_t k = 0; k < n; ++k) {
+                        const Point2d at = BRep2d::startPoint(edges[k]);
+                        lower[k] = add(std::format("VERTEX_POINT('',{})", ref(point(at, z0))));
+                        upper[k] = add(std::format("VERTEX_POINT('',{})", ref(point(at, z1))));
+                        const Id vector = add(std::format("VECTOR('',{},{})", ref(up()), real(height)));
+                        const Id line = add(std::format("LINE('',{},{})", ref(point(at, z0)), ref(vector)));
+                        rising[k] = add(std::format("EDGE_CURVE('',{},{},{},.T.)", ref(lower[k]), ref(upper[k]), ref(line)));
+                    }
+                    LoopEdges loop;
+                    for (std::size_t k = 0; k < n; ++k) {
+                        const std::size_t next = (k + 1) % n;
+                        const auto [low, lowSense] = curve(edges[k], z0);
+                        const auto [high, highSense] = curve(edges[k], z1);
+                        const Id bottom = add(std::format("EDGE_CURVE('',{},{},{},{})", ref(lower[k]), ref(lower[next]), ref(low), boolean(lowSense)));
+                        const Id top = add(std::format("EDGE_CURVE('',{},{},{},{})", ref(upper[k]), ref(upper[next]), ref(high), boolean(highSense)));
+                        loop.bottom.push_back(bottom);
+                        loop.top.push_back(top);
+                        // Along the bottom, up, back along the top and down:
+                        // anticlockwise seen from outside.
+                        const Id bound = add(std::format("EDGE_LOOP('',({},{},{},{}))", oriented(bottom, true), oriented(rising[next], true),
+                                                         oriented(top, false), oriented(rising[k], false)));
+                        const auto [surface, sense] = side(edges[k], z0, height, low);
+                        const Id outer = add(std::format("FACE_OUTER_BOUND('',{},.T.)", ref(bound)));
+                        faces.push_back(add(std::format("ADVANCED_FACE('',({}),{},{})", ref(outer), ref(surface), boolean(sense))));
+                    }
+                    loops.push_back(std::move(loop));
+                }
+                if (loops.empty()) {
+                    return std::nullopt;
+                }
+                // The caps: the top as the loops run, the bottom against them.
+                for (const bool top : {true, false}) {
+                    std::vector<Id> bounds;
+                    for (std::size_t i = 0; i < loops.size(); ++i) {
+                        std::string edges = "(";
+                        const std::vector<Id>& ids = top ? loops[i].top : loops[i].bottom;
+                        for (std::size_t k = 0; k < ids.size(); ++k) {
+                            const Id edge = top ? ids[k] : ids[ids.size() - 1 - k];
+                            edges += (k == 0 ? "" : ",") + oriented(edge, top);
+                        }
+                        const Id loop = add(std::format("EDGE_LOOP('',{})", edges + ")"));
+                        bounds.push_back(add(std::format("{}('',{},.T.)", i == 0 ? "FACE_OUTER_BOUND" : "FACE_BOUND", ref(loop))));
+                    }
+                    const Id plane = add(std::format("PLANE('',{})", ref(placement(Point2d(0.0, 0.0), top ? z1 : z0, up(), direction(1.0, 0.0, 0.0)))));
+                    faces.push_back(add(std::format("ADVANCED_FACE('',{},{},{})", refs(bounds), ref(plane), boolean(top))));
+                }
+                const Id shell = add(std::format("CLOSED_SHELL('',{})", refs(faces)));
+                return add(std::format("MANIFOLD_SOLID_BREP('',{})", ref(shell)));
+            }
+
+        private:
+            std::string oriented(Id edge, bool forward) { return ref(add(std::format("ORIENTED_EDGE('',*,*,{},{})", ref(edge), boolean(forward)))); }
+
+            Id circle(const Point2d& centre, double radius, double z, double cosine = 1.0, double sine = 0.0) {
+                const Id axes = placement(centre, z, up(), direction(cosine, sine, 0.0));
+                return add(std::format("CIRCLE('',{},{})", ref(axes), real(radius)));
+            }
+
+            Id cylinder(const Point2d& centre, double radius, double z) {
+                const Id axes = placement(centre, z, up(), direction(1.0, 0.0, 0.0));
+                return add(std::format("CYLINDRICAL_SURFACE('',{},{})", ref(axes), real(radius)));
+            }
+
+            Id extrusion(Id curve, double height) {
+                const Id vector = add(std::format("VECTOR('',{},{})", ref(up()), real(height)));
+                return add(std::format("SURFACE_OF_LINEAR_EXTRUSION('',{},{})", ref(curve), ref(vector)));
+            }
+
+            std::string _data;
+            Id _next = 1;
+            std::map<std::tuple<double, double, double>, Id> _directions;
+        };
+
+        std::string rgb(const Rgb& colour) {
+            const auto unit = [](double v) { return real(std::clamp(v, 0.0, 1.0)); };
+            return std::format("COLOUR_RGB('',{},{},{})", unit(colour.red), unit(colour.green), unit(colour.blue));
+        }
+
+    }  // namespace
+
+    std::string real(double value) {
+        if (value == 0.0 || !std::isfinite(value)) {
+            return "0.";
+        }
+        std::string text = std::format("{}", value);
+        std::string exponent;
+        if (const auto e = text.find_first_of("eE"); e != std::string::npos) {
+            exponent = "E" + text.substr(e + 1);
+            text.resize(e);
+        }
+        if (text.find('.') == std::string::npos) {
+            text += '.';
+        }
+        return text + exponent;
+    }
+
+    std::string string(std::string_view text) {
+        std::string out = "'";
+        std::vector<std::uint32_t> wide;
+        const auto flush = [&] {
+            if (wide.empty()) {
+                return;
+            }
+            out += "\\X2\\";
+            for (const std::uint32_t c : wide) {
+                if (c >= 0x10000) {
+                    const std::uint32_t v = c - 0x10000;
+                    out += std::format("{:04X}{:04X}", 0xD800 + (v >> 10), 0xDC00 + (v & 0x3FF));
+                } else {
+                    out += std::format("{:04X}", c);
+                }
+            }
+            out += "\\X0\\";
+            wide.clear();
+        };
+        for (std::size_t i = 0; i < text.size();) {
+            const auto byte = static_cast<unsigned char>(text[i]);
+            std::uint32_t c = byte;
+            std::size_t length = 1;
+            if (byte >= 0x80) {
+                length = byte >= 0xF0 ? 4 : byte >= 0xE0 ? 3 : byte >= 0xC0 ? 2 : 1;
+                c = length == 1 ? 0xFFFD : byte & (0x3F >> (length - 1));
+                for (std::size_t k = 1; k < length; ++k) {
+                    if (i + k >= text.size() || (static_cast<unsigned char>(text[i + k]) & 0xC0) != 0x80) {
+                        c = 0xFFFD;
+                        length = k;
+                        break;
+                    }
+                    c = (c << 6) | (static_cast<unsigned char>(text[i + k]) & 0x3F);
+                }
+            }
+            i += length;
+            if (c >= 0x20 && c <= 0x7E) {
+                flush();
+                out += static_cast<char>(c);
+                if (c == '\'' || c == '\\') {
+                    out += static_cast<char>(c);
+                }
+            } else {
+                wide.push_back(c);
+            }
+        }
+        flush();
+        return out + "'";
+    }
+
+    std::string write(const Model& model) {
+        Writer w;
+
+        // The units and the context every representation is in.
+        const Id millimetre = w.add("(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))");
+        const Id radian = w.add("(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.))");
+        const Id steradian = w.add("(NAMED_UNIT(*)SI_UNIT($,.STERADIAN.)SOLID_ANGLE_UNIT())");
+        const Id accuracy = w.add(std::format("UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE({}),{},'distance_accuracy_value','confusion accuracy')",
+                                              real(uncertainty), ref(millimetre)));
+        const Id context = w.add(std::format("(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT(({}))"
+                                             "GLOBAL_UNIT_ASSIGNED_CONTEXT(({},{},{}))REPRESENTATION_CONTEXT('','3D'))",
+                                             ref(accuracy), ref(millimetre), ref(radian), ref(steradian)));
+
+        // The application and the products.
+        const Id application = w.add("APPLICATION_CONTEXT('managed model based 3d engineering')");
+        w.add(std::format("APPLICATION_PROTOCOL_DEFINITION('international standard','ap242_managed_model_based_3d_engineering',2014,{})", ref(application)));
+        const Id productContext = w.add(std::format("PRODUCT_CONTEXT('',{},'mechanical')", ref(application)));
+        const Id definitionContext = w.add(std::format("PRODUCT_DEFINITION_CONTEXT('part definition',{},'design')", ref(application)));
+        std::vector<Id> products;
+        std::set<std::string> ids;
+        struct Defined {
+            Id definition;
+            Id shape;
+        };
+        const auto product = [&](const std::string& name) {
+            std::string id = name.empty() ? "part" : name;
+            for (int n = 2; ids.contains(id); ++n) {
+                id = std::format("{} {}", name, n);
+            }
+            ids.insert(id);
+            const Id p = w.add(std::format("PRODUCT({},{},'',({}))", string(id), string(name), ref(productContext)));
+            products.push_back(p);
+            const Id formation = w.add(std::format("PRODUCT_DEFINITION_FORMATION('','',{})", ref(p)));
+            const Id definition = w.add(std::format("PRODUCT_DEFINITION('design','',{},{})", ref(formation), ref(definitionContext)));
+            return Defined{definition, w.add(std::format("PRODUCT_DEFINITION_SHAPE('','',{})", ref(definition)))};
+        };
+
+        const Defined root = product(model.name);
+        const Id rootOrigin = w.placement(Point2d(0.0, 0.0), 0.0, w.up(), w.direction(1.0, 0.0, 0.0));
+        const Id rootRepresentation = w.add(std::format("SHAPE_REPRESENTATION({},({}),{})", string(model.name), ref(rootOrigin), ref(context)));
+        w.add(std::format("SHAPE_DEFINITION_REPRESENTATION({},{})", ref(root.shape), ref(rootRepresentation)));
+
+        // g/cm³, for densities.
+        std::optional<Id> densityUnit;
+        const auto perCubicCentimetre = [&] {
+            if (!densityUnit) {
+                const Id gram = w.add("(MASS_UNIT()NAMED_UNIT(*)SI_UNIT($,.GRAM.))");
+                const Id centimetre = w.add("(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.CENTI.,.METRE.))");
+                const Id mass = w.add(std::format("DERIVED_UNIT_ELEMENT({},1.)", ref(gram)));
+                const Id volume = w.add(std::format("DERIVED_UNIT_ELEMENT({},-3.)", ref(centimetre)));
+                densityUnit = w.add(std::format("DERIVED_UNIT(({},{}))", ref(mass), ref(volume)));
+            }
+            return *densityUnit;
+        };
+
+        std::vector<Id> styled;
+        std::size_t usage = 0;
+        for (const Part& part : model.parts) {
+            std::vector<Id> solids;
+            for (const Prism& prism : part.solids) {
+                if (const auto solid = w.solid(prism)) {
+                    solids.push_back(*solid);
+                }
+            }
+            if (solids.empty()) {
+                continue;
+            }
+            const Defined defined = product(part.name);
+            const Id origin = w.placement(Point2d(0.0, 0.0), 0.0, w.up(), w.direction(1.0, 0.0, 0.0));
+            std::vector<Id> items = solids;
+            items.push_back(origin);
+            const Id representation = w.add(std::format("ADVANCED_BREP_SHAPE_REPRESENTATION({},{},{})", string(part.name), refs(items), ref(context)));
+            w.add(std::format("SHAPE_DEFINITION_REPRESENTATION({},{})", ref(defined.shape), ref(representation)));
+
+            // Placed in the assembly where it is.
+            ++usage;
+            const Id occurrence = w.add(std::format("NEXT_ASSEMBLY_USAGE_OCCURRENCE({},{},'',{},{},$)", string(std::format("NAUO{}", usage)),
+                                                    string(part.name), ref(root.definition), ref(defined.definition)));
+            const Id occurrenceShape = w.add(std::format("PRODUCT_DEFINITION_SHAPE('','',{})", ref(occurrence)));
+            const Id transformation = w.add(std::format("ITEM_DEFINED_TRANSFORMATION('','',{},{})", ref(origin), ref(rootOrigin)));
+            const Id relationship = w.add(std::format("(REPRESENTATION_RELATIONSHIP('','',{},{})REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION({})"
+                                                      "SHAPE_REPRESENTATION_RELATIONSHIP())",
+                                                      ref(representation), ref(rootRepresentation), ref(transformation)));
+            w.add(std::format("CONTEXT_DEPENDENT_SHAPE_REPRESENTATION({},{})", ref(relationship), ref(occurrenceShape)));
+
+            // Its appearance, on each solid.
+            const Appearance& look = part.appearance;
+            const Id colour = w.add(rgb(look.colour));
+            const Id specularColour = w.add(rgb(look.specularColour));
+            const Id fillColour = w.add(std::format("FILL_AREA_STYLE_COLOUR('',{})", ref(colour)));
+            const Id fillStyle = w.add(std::format("FILL_AREA_STYLE('',({}))", ref(fillColour)));
+            const Id fill = w.add(std::format("SURFACE_STYLE_FILL_AREA({})", ref(fillStyle)));
+            const Id transparent = w.add(std::format("SURFACE_STYLE_TRANSPARENT({})", real(std::clamp(look.transparency, 0.0, 1.0))));
+            const auto unit = [](double v) { return real(std::clamp(v, 0.0, 1.0)); };
+            const Id reflectance = w.add(std::format("SURFACE_STYLE_REFLECTANCE_AMBIENT_DIFFUSE_SPECULAR({},{},{},{},{})", unit(look.ambient),
+                                                     unit(look.diffuse), unit(look.specular), real(std::max(look.specularExponent, 0.0)),
+                                                     ref(specularColour)));
+            const Id rendering = w.add(std::format("SURFACE_STYLE_RENDERING_WITH_PROPERTIES(.NORMAL_SHADING.,{},({},{}))", ref(colour),
+                                                   ref(transparent), ref(reflectance)));
+            const Id sideStyle = w.add(std::format("SURFACE_SIDE_STYLE('',({},{}))", ref(fill), ref(rendering)));
+            const Id surfaceStyle = w.add(std::format("SURFACE_STYLE_USAGE(.BOTH.,{})", ref(sideStyle)));
+            const Id assignment = w.add(std::format("PRESENTATION_STYLE_ASSIGNMENT(({}))", ref(surfaceStyle)));
+            for (const Id solid : solids) {
+                styled.push_back(w.add(std::format("STYLED_ITEM('color',({}),{})", ref(assignment), ref(solid))));
+            }
+
+            // Its material.
+            if (part.material) {
+                w.add(std::format("MATERIAL_DESIGNATION({},({}))", string(*part.material), ref(defined.definition)));
+                const Id property = w.add(std::format("PROPERTY_DEFINITION('material property','material name',{})", ref(defined.definition)));
+                const Id item = w.add(std::format("DESCRIPTIVE_REPRESENTATION_ITEM({},{})", string(*part.material), string(*part.material)));
+                const Id named = w.add(std::format("REPRESENTATION('material name',({}),{})", ref(item), ref(context)));
+                w.add(std::format("PROPERTY_DEFINITION_REPRESENTATION({},{})", ref(property), ref(named)));
+            }
+            if (part.density) {
+                const Id property = w.add(std::format("PROPERTY_DEFINITION('material property','density',{})", ref(defined.definition)));
+                const Id measure = w.add(std::format("MEASURE_REPRESENTATION_ITEM('density measure',POSITIVE_RATIO_MEASURE({}),{})", real(*part.density),
+                                                     ref(perCubicCentimetre())));
+                const Id density = w.add(std::format("REPRESENTATION('density',({}),{})", ref(measure), ref(context)));
+                w.add(std::format("PROPERTY_DEFINITION_REPRESENTATION({},{})", ref(property), ref(density)));
+            }
+        }
+        if (!styled.empty()) {
+            w.add(std::format("MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION('',{},{})", refs(styled), ref(context)));
+        }
+        w.add(std::format("PRODUCT_RELATED_PRODUCT_CATEGORY('part',$,{})", refs(products)));
+
+        std::string out = "ISO-10303-21;\nHEADER;\n";
+        out += std::format("FILE_DESCRIPTION(({}),'2;1');\n", string("Printed circuit board"));
+        out += std::format("FILE_NAME({},{},(''),(''),{},{},'');\n", string(model.fileName), string(model.timeStamp), string("libkicad_rw"),
+                           string("libkicad_rw"));
+        out += "FILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF { 1 0 10303 442 1 1 4 }'));\nENDSEC;\nDATA;\n";
+        out += w.data();
+        out += "ENDSEC;\nEND-ISO-10303-21;\n";
+        return out;
+    }
+
+}  // namespace kicad::detail::step

@@ -263,6 +263,93 @@ namespace kicad {
         friend bool operator==(const SchematicStyles&, const SchematicStyles&) = default;
     };
 
+    /// An image a 3D material takes a colour or a value from.  Read from a
+    /// stylesheet file, a relative path is taken from the file's directory
+    /// (from the working directory when the stylesheet is parsed from text).
+    struct TextureMap {
+        std::filesystem::path file;
+
+        friend bool operator==(const TextureMap&, const TextureMap&) = default;
+    };
+
+    /// A colour, or an image of colours.  An image's colour space is the one
+    /// its file declares, sRGB when it declares none.
+    using ColourSource = std::variant<Color4f, TextureMap>;
+    /// A number, or an image of numbers: its first channel, taken as linear.
+    using ValueSource = std::variant<double, TextureMap>;
+
+    /// A physically based appearance, metallic and rough.
+    struct PbrAppearance {
+        ColourSource albedo = Color4f(255, 255, 255, 1.0f);
+        /// Three linear channels.
+        std::optional<TextureMap> normal;
+        /// In millimetres.
+        ValueSource height = 0.0;
+        /// From 0 (a mirror) to 1.
+        ValueSource roughness = 0.5;
+        /// From 0 (a dielectric) to 1 (a metal).
+        ValueSource metallic = 0.0;
+
+        friend bool operator==(const PbrAppearance&, const PbrAppearance&) = default;
+    };
+
+    /// A Blinn-Phong appearance.
+    struct PhongAppearance {
+        ColourSource ambient = Color4f(0, 0, 0, 1.0f);
+        ColourSource diffuse = Color4f(255, 255, 255, 1.0f);
+        ColourSource specular = Color4f(0, 0, 0, 1.0f);
+        /// Three linear channels.
+        std::optional<TextureMap> normal;
+        double specularPower = 1.0;
+
+        friend bool operator==(const PhongAppearance&, const PhongAppearance&) = default;
+    };
+
+    /// What one part of a board's 3D model is made of, and how it looks.
+    struct Material3d {
+        std::variant<PbrAppearance, PhongAppearance> appearance;
+        /// Whether the board's stackup colour for the part, where its stackup
+        /// gives one, replaces the appearance's colour (PBR albedo, Phong
+        /// diffuse).
+        bool stackupColour = false;
+        /// The physical material, by name ("Nan Ya NP-140F").
+        std::optional<std::string> material;
+        /// In g/cm³.
+        std::optional<double> density;
+        /// In millimetres, for the parts whose thickness the board does not
+        /// give (mask, silkscreen, surface finish and solder); the stackup
+        /// gives the others'.
+        std::optional<double> thickness;
+
+        friend bool operator==(const Material3d&, const Material3d&) = default;
+    };
+
+    /// The materials of a board's 3D model (Board::exportStep()), by part.
+    /// The defaults are this library's own choice, PBR appearances all: an
+    /// FR-4 core (`substrate`) and prepreg, 1.85 g/cm³; copper, 8.96 g/cm³;
+    /// epoxy via fill, 1.5 g/cm³; green solder mask 0.02 mm thick, 1.5 g/cm³;
+    /// gold (ENIG) surface finish 0.005 mm thick, named by the stackup's
+    /// `copper_finish`; SAC305 solder 0.12 mm thick, 7.38 g/cm³; and white
+    /// silkscreen 0.015 mm thick, 1.5 g/cm³.  The dielectrics, masks and
+    /// silkscreen take the stackup's colours where it gives them.
+    struct BoardMaterials {
+        Material3d substrate;
+        Material3d copper;
+        Material3d prepreg;
+        Material3d viaFill;
+        Material3d maskFront;
+        Material3d maskBack;
+        /// Exposed copper's finish: HASL, ENIG and the like.
+        Material3d copperSurface;
+        Material3d solder;
+        Material3d silkscreen;
+
+        /// The defaults described above.
+        BoardMaterials();
+
+        friend bool operator==(const BoardMaterials&, const BoardMaterials&) = default;
+    };
+
     /// Prototype graphics for items whose shape the file leaves to the
     /// program drawing it, and the styles to draw boards and schematics in.
     /// Each prototype is drawn in the item's own frame, as the item's member
@@ -281,6 +368,8 @@ namespace kicad {
 
         BoardStyles pcb;
         SchematicStyles schematic;
+        /// The materials of a board's 3D model.
+        BoardMaterials materials;
 
         /// The defaults described above.
         Stylesheet();
@@ -375,6 +464,33 @@ namespace kicad {
         //    `bidirectional`, `tri_state`, `passive`, `dot`, `round`,
         //    `diamond` and `rectangle`, null removing a shape's.  Writing
         //    refuses a prototype with any other kind of shape or edge.
+        //  * `3d`: the materials of a board's 3D model, by part:
+        //    `substrate`, `copper`, `prepreg`, `via_fill`, `mask_front`,
+        //    `mask_back`, `copper_surface`, `solder` and `silkscreen`, e.g.
+        //
+        //      "3d": {
+        //        "substrate": { "albedo": "#aabbccdd", "normal": "normal.png", "roughness": "rough.png",
+        //                       "material": "Nan Ya NP-140F", "density": 1.85 },
+        //        "copper": { "albedo": "copper.jpg", "height": 0.0, "roughness": 0.1, "metallic": 1.0 },
+        //        "prepreg": { "ambient": "#111111", "diffuse": "texture.jpg", "specular": "texture.jpg",
+        //                     "normal": "normal.jpg", "specularPower": 1.3 },
+        //        "mask_front": { "thickness": 0.03 }
+        //      }
+        //
+        //    A material is PBR (`albedo`, `normal`, `height`, `roughness`
+        //    and `metallic`, also read as `metalic`) or Blinn-Phong
+        //    (`ambient`, `diffuse`, `specular`, `normal` and
+        //    `specularPower`), never both; either with `material` (a name),
+        //    `density` (g/cm³), `stackup_colour` and, but for `substrate`,
+        //    `prepreg`, `copper` and `via_fill`, `thickness` (mm).  Members
+        //    of the material's own kind apply on top of its default; one of
+        //    the other kind starts from that kind's defaults (white albedo,
+        //    0 height and metallic, 0.5 roughness; black ambient and
+        //    specular, white diffuse, power 1).  A colour member is a colour
+        //    or an image file's name, a number member a number or an image
+        //    file's name, `normal` an image file's name.  Giving `albedo` or
+        //    `diffuse` without `stackup_colour` turns the stackup's colour
+        //    off.
 
         [[nodiscard]] static Result<Stylesheet> parse(std::string_view text);
         [[nodiscard]] static Result<ReadResult<Stylesheet>> parse(std::string_view text, const ReadOptions& options);

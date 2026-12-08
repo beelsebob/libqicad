@@ -831,6 +831,91 @@ namespace kicad {
         [[nodiscard]] Result<std::vector<std::filesystem::path>> exportDrill(const std::filesystem::path& directory, const Environment& environment,
                                                                              const board::DrillOptions& options) const;
 
+        // A mechanical model of the board, as docs/STEP Export.md describes
+        // it, as an ISO 10303-21 file of the AP242 schema (ISO 10303-242), in
+        // millimetres: board (x, y) at (x - ox, oy - y) for the chosen origin
+        // (ox, oy), the front toward +z, z = 0 the dielectrics' back face.
+        //
+        // It is an assembly named `options.name` of one part for each body
+        // there is: each dielectric of the stackup (the stored one, or its
+        // default), named as the stackup names it; each copper layer
+        // (`F.Cu`, ...); `Plating`, the barrels of plated holes; `Via fill`;
+        // `F.Mask` and `B.Mask`; `F.SilkS` and `B.SilkS`; `F.Finish` and
+        // `B.Finish`, exposed copper's surface finish; and `F.Paste` and
+        // `B.Paste`, solder.  Each part is a set of manifold solids, each an
+        // exact boundary representation: a region of the plane, its outline
+        // and holes as they are in memory (lines, circular and elliptical
+        // arcs and Béziers, as LINE, CIRCLE, ELLIPSE and cubic
+        // B_SPLINE_CURVE_WITH_KNOTS), extruded between two heights, its sides
+        // PLANE, CYLINDRICAL_SURFACE and SURFACE_OF_LINEAR_EXTRUSION faces.
+        // Nothing is made polygons that is not so already (zone fills as the
+        // file stores them; offsets of elliptical arcs and Béziers, which
+        // only Béziers close to them can follow).
+        //
+        // Each part takes its material from `environment.stylesheet.materials`:
+        // a core `substrate`, a prepreg `prepreg`, copper and plating
+        // `copper`, and so on.  Its appearance is written as ISO 10303-46
+        // presentation, a STYLED_ITEM of each solid: a PBR appearance as
+        // the Blinn-Phong one nearest it (diffuse colour albedo × (1 −
+        // metallic), specular colour 0.04 mixed toward albedo by metallic,
+        // exponent 2 / roughness⁴ − 2), each image taken as its mean colour
+        // or value; the colour's alpha as transparency; the stackup's colour
+        // in place of the appearance's where the material says so and the
+        // stackup gives one (`#RRGGBB[AA]`, or a name, with this library's
+        // own values for the common ones).  Normal and height maps have no
+        // counterpart in STEP and are left out.  The material's name and
+        // density (g/cm³) are written as a MATERIAL_DESIGNATION and
+        // `material property` PROPERTY_DEFINITIONs of the part's
+        // PRODUCT_DEFINITION, where Open CASCADE looks for them.
+        //
+        // The heights: the back copper below z = 0 by its foil's thickness,
+        // the front copper above the dielectrics' total; each inner foil
+        // sunk into the prepreg below it when that is prepreg, else into the
+        // dielectric above, which is cut away where the foil's copper is.
+        // Solder mask, thicker than KiCad's surfaces, is `thickness` (0.02
+        // mm by default) over outer copper, filling down to the dielectric
+        // between it; silkscreen, `thickness` thick, lies on the mask; the
+        // finish, `thickness` thick, on exposed outer copper; solder,
+        // `thickness` thick, on the finish (or copper).  These follow the
+        // outer copper whether or not it is exported.
+        //
+        // The shapes: each region is clipped to the board's outline (its
+        // Edge.Cuts region, or with none valid the box round its Edge.Cuts
+        // shapes, else round its copper, grown 1 mm each way if that box has
+        // no area).
+        // Copper is each selected item's copperShapes() on its layer, by
+        // `options`, united; pads on outer layers `extraPadThickness` higher.
+        // Mask, silkscreen and solder are the layers' Gerber images
+        // (gerberData()) under a fresh plot job: the mask where its image
+        // leaves it, healed as the Gerber mask is (KiCad's STEP mask is not,
+        // nor opened for pads not exported: we model the board as made);
+        // silkscreen where it lies on the board.  Holes go through: each
+        // drilled pad's hole through every body, a plated one widened by
+        // the plating, whose barrel (plating outward of the drill, so the
+        // drill is the finished hole) is in `Plating` when pads are
+        // exported; with `cutViasInBody`, each via's through the bodies it
+        // spans, its barrel in `Plating` and, when filled (its own
+        // `filling`, else the board's, or `fillAllVias`), its bore in
+        // `Via fill`, when tracks are exported.  A via's hole opens the
+        // copper unless `fillAllVias`, and the silkscreen unless filled,
+        // capped or tented.
+        //
+        // Not supported yet: footprint models and generated bodies,
+        // backdrills, counterbores and countersinks, and fusing copper by
+        // net.
+        //
+        // Fails with ErrorCode::InvalidArgument when `platingThickness` is
+        // negative, or a material's thickness is not positive; with the
+        // errors of copperShapes() and gerberData(); and, writing,
+        // ErrorCode::IoError.
+
+        /// The model as the text of a STEP file (gzipped when `compressed`).
+        [[nodiscard]] Result<std::vector<std::uint8_t>> stepData(const Environment& environment, const board::StepOptions& options = {}) const;
+        /// Write stepData() atomically to `outPath`, its product named after
+        /// the file's basename unless `options.name` gives one.
+        [[nodiscard]] Result<void> exportStep(const std::filesystem::path& outPath, const Environment& environment,
+                                              const board::StepOptions& options = {}) const;
+
         // --- zone fills ------------------------------------------------------------
         //
         // A zone's fill is derived from the board, so it is no part of the zone:

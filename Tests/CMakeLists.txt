@@ -52,6 +52,7 @@ add_executable(kicad_rw_tests
     TestBoardPostScript.cpp
     TestBoardSvg.cpp
     TestFabrication.cpp
+    TestStep.cpp
     TestMatrix.cpp
     TestTransform.cpp
     TestGeometry.cpp
