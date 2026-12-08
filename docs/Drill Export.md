@@ -168,8 +168,38 @@ records remain meaningful and may be used by other fabrication outputs
 and board drill charts. Via counterbores and countersinks attached to
 the primary drill are descriptive post-machining information, including
 side, diameter, depth and, for a countersink, the specified angle.
-They are not additional NC cutter paths in this export. Backdrill
-information can include the depth derived from the board stackup.
+They are not additional NC cutter paths in this export.
+
+#### Backdrill depth annotation
+
+The Excellon tool commentary can include a stackup-derived length, called
+`stub` in the commentary. It is descriptive and is not the depth of the
+[STEP cutter](STEP%20Export.md#backdrills). For a tool used by several
+backdrills, KiCad annotates the minimum and maximum of their values, or
+one value if they are equal. The minimal-header option suppresses this
+commentary.
+
+Compute the length from the stored stackup list using the canonical
+numeric layer IDs (`F.Cu` = 0, `B.Cu` = 2, `In1.Cu` = 4, and so on).
+If END's ID is greater than START's, walk the list as stored, normally
+front to back. Otherwise walk it in reverse. Start counting at the first
+copper or dielectric record visited, even when START names an inner
+layer. Skip named non-copper layers such as mask and silkscreen. Sum the
+full thickness of every visited record through END's copper foil,
+including END. Then include half the thickness of the very next counted
+record, if present, and stop. If END is absent, the walk sums the entire
+list. For each record with sublayers, do the calculation per sublayer
+using integer nanometres and truncate each halving toward zero. A copper
+record with no thickness sublayer contributes the default copper foil
+thickness (0.035 mm) even in the half-thickness step. The exporter uses
+the stored stackup descriptor, without synthesizing a default stackup
+for this annotation. An empty list totals zero.
+
+For example, for F.Cu to In1.Cu on a conventional stack, add the front
+foil, the intervening dielectric, all of In1.Cu, and half of the next
+dielectric. Where two inner layers are named, the walk can start at an
+outer face unrelated to START. Preserve the ordered START and END in
+machining file grouping even when their STEP cylinders coincide.
 
 ## File selection and names
 

@@ -134,10 +134,9 @@ below 0.01 mm, it uses 1.6 mm. It warns when using this fallback.
   orientation, including oval slots and NPTH. The via barrel spans the
   via's actual layer pair. Where modeled, primary plating uses a nominal
   0.025 mm radial thickness. The via-body-cut and fill-all-vias switches
-  control the primary substrate and copper cuts independently. Pad and
-  via secondary and tertiary drills can cut back to their named layers;
-  STEP uses a circular cutter from the X drill dimension for these.
-  Counterbore and countersink records also supply modeled machining.
+  control the primary substrate and copper cuts independently.
+  [Backdrills](#backdrills) use the named machining span. Counterbore
+  and countersink records also supply modeled machining.
 - **Copper.** Use effective pad and via shapes, track widths and arcs,
   and stored zone polygons for enabled source categories. Use the
   layer-specific flash state for pad lands. Copper artwork may be
@@ -169,6 +168,64 @@ supply mask and silkscreen colour, and the board body can take the
 front mask colour when separate mask surfaces are omitted. Native
 STEP output preserves imported model colours. Its product name is
 based on the destination basename.
+
+### Backdrills
+
+The same construction applies to `backdrill` and `tertiary_drill` on a
+via, or on a pad with a primary hole. The cutter is circular, with the
+positive X dimension of that machining record as its diameter. For board
+files this is the record's own `(size DIAMETER)`. Centre it at the placed
+pad or via position, which is also the midpoint of an oval primary hole.
+The footprint's scale affects the placement of the pad centre. The
+backdrill diameter stays at its stored board-space size. A pad land or
+legacy drill `offset` does not move the cutter.
+
+Use the same copper-foil Z intervals as for the assembly. Let `zlow` be
+the lowest face and `zhigh` the highest face of the two named endpoint
+foils taken together. The flat-ended cylinder spans
+`[zlow − 0.001 mm − B, zhigh + 0.001 mm + F]`, where `B` is 0.5 mm
+if either endpoint is B.Cu and zero otherwise, and `F` is 0.5 mm if
+either endpoint is F.Cu and zero otherwise. The 0.001 mm allowance is
+applied at both ends. The 0.5 mm allowance is outward past an outer foil
+and clears any extra pad thickness. For the usual outer-to-inner case,
+the cut therefore passes through the entire terminating foil and extends
+0.001 mm beyond its far face. This is independent of the
+[drill file's depth annotation](Drill%20Export.md#backdrill-depth-annotation).
+
+STEP uses the geometric interval between the endpoints, regardless of
+their order. `In1.Cu`–`B.Cu` opens the back surface just like
+`B.Cu`–`In1.Cu`. Two inner endpoints produce an internal cut and open
+neither outer mask or silk surface. The three-dimensional cylinder runs
+the full named depth even when the host blind via spans fewer layers.
+
+Subtract the cylinder from the substrate and from the exported pad and
+barrel solids it intersects, including copper from other nets. Existing
+material outside the cylinder is retained. For example, a smaller
+cutter can leave an annulus of plating outside the bore. There is no
+separate STEP via-fill solid in this path. `fill_all_vias` omits the
+ordinary primary copper bore and leaves the primary barrel solid when
+exported. The backdrill still subtracts from that solid. Neither
+`cut_vias_in_body` nor `fill_all_vias` disables a backdrill.
+
+There is also a two-dimensional subtraction before extruding track,
+zone and other polygon copper. Subtract the cutter circle on copper
+layers that are both in the named span, including its endpoints, and
+in the host's copper layer set. The track or zone's net is immaterial.
+For a blind via this planar subtraction does not extend past the host
+via's layer set, even where the three-dimensional cutter reaches farther.
+The cutter and these polygon knockouts are collected before applying
+pad or via copper selection and the net filter. A filtered pad can
+therefore still cut the substrate and the exported track or zone copper
+on those layers.
+
+On each outer side whose copper layer lies in the named span, subtract
+an opening from exported mask and silkscreen. The opening has the cutter
+diameter, polygonized to the board geometric tolerance. It receives no
+mask expansion of its own. Independently generated apertures can make
+the combined opening larger. The backdrill opening applies even if the
+via is tented, capped or filled, and with `fill_all_vias` enabled. STEP
+has no separate surface-finish coating or solder-paste geometry to open.
+An outer copper land is cut as copper, as described above.
 
 ## Component model resolution and placement
 
