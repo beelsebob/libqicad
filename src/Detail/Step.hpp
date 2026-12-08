@@ -54,6 +54,9 @@ namespace kicad::detail::step {
         std::optional<std::string> material;
         /// In g/cm³.
         std::optional<double> density;
+        /// Whether `solids` are united: each connected piece of their union
+        /// written as one solid (see StepFusion.hpp), not each on its own.
+        bool fused = false;
     };
 
     /// A placement of a component in the assembly.

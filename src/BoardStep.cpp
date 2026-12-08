@@ -1,9 +1,10 @@
 // A board as a STEP model (Board::stepData, Board::exportStep), as
 // docs/STEP Export.md describes it, with this library's differences: every
-// layer a solid of real thickness, curves kept exact, and each part's
-// material from the stylesheet.  The layers' shapes are worked out here in
-// board coordinates as exact plane regions; BoardStepModels.cpp finds the
-// footprints' models; Detail/Step.cpp writes them all.
+// layer a solid of real thickness, curves kept exact, each part's touching
+// bodies united (Detail/StepFusion.cpp), and each part's material from the
+// stylesheet.  The layers' shapes are worked out here in board coordinates
+// as exact plane regions; BoardStepModels.cpp finds the footprints' models;
+// Detail/Step.cpp writes them all.
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -803,6 +804,7 @@ namespace kicad {
                 out.appearance = *look;
                 out.material = material.material;
                 out.density = material.density;
+                out.fused = _options.fuseShapes;
                 return out;
             }
 
@@ -864,6 +866,13 @@ namespace kicad {
             Result<void> copper(detail::step::Model& model) const {
                 const BoardMaterials& materials = _environment.stylesheet.materials;
                 const bool raised = _options.extraPadThickness;
+                // Fused, all of it is one part: the foils, their pads and the
+                // barrels joining them are one solid wherever they touch.
+                const bool fused = _options.fuseShapes;
+                auto all = part("Copper", materials.copper, std::nullopt);
+                if (!all) {
+                    return std::unexpected(all.error());
+                }
                 for (std::size_t k = 0; k < _stack.size(); ++k) {
                     if (_final[k].loops.empty()) {
                         continue;
@@ -872,18 +881,27 @@ namespace kicad {
                     if (!made) {
                         return std::unexpected(made.error());
                     }
+                    std::vector<Prism>& solids = fused ? all->solids : made->solids;
                     const BRep2d& copper = _final[k];
                     const auto [bottom, top] = _heights.foils[k];
                     const bool front = k == 0;
                     const bool back = k + 1 == _stack.size();
                     if (raised && (front || back) && !_finalPads[k].loops.empty()) {
                         const BRep2d& pads = _finalPads[k];
-                        extrude(copper.subtracted(pads), bottom, top, made->solids);
-                        extrude(pads, front ? bottom : bottom - extraPad, front ? top + extraPad : top, made->solids);
+                        if (fused) {
+                            // The foil whole, and the pads' extra beyond it.
+                            extrude(copper, bottom, top, solids);
+                            extrude(pads, front ? top : bottom - extraPad, front ? top + extraPad : bottom, solids);
+                        } else {
+                            extrude(copper.subtracted(pads), bottom, top, solids);
+                            extrude(pads, front ? bottom : bottom - extraPad, front ? top + extraPad : top, solids);
+                        }
                     } else {
-                        extrude(copper, bottom, top, made->solids);
+                        extrude(copper, bottom, top, solids);
                     }
-                    model.parts.push_back(std::move(*made));
+                    if (!fused) {
+                        model.parts.push_back(std::move(*made));
+                    }
                 }
                 // Barrels and fill.
                 auto plating = part("Plating", materials.copper, std::nullopt);
@@ -891,6 +909,7 @@ namespace kicad {
                 if (!plating || !fill) {
                     return std::unexpected(!plating ? plating.error() : fill.error());
                 }
+                std::vector<Prism>& barrels = fused ? all->solids : plating->solids;
                 const std::vector<const Backdrill*> drills = allBackdrills(false);
                 for (const Hole& hole : _holes) {
                     if (!barrelled(hole)) {
@@ -899,12 +918,12 @@ namespace kicad {
                     const auto [bottom, top] = spanOf(hole);
                     // Backdrills take away the barrel, and the fill (this library's own
                     // part, which the docs' export does not have), where they reach.
-                    extrudeCut(drilled(hole).subtracted(hole.shape).intersected(_outline), bottom, top, drills, plating->solids);
+                    extrudeCut(drilled(hole).subtracted(hole.shape).intersected(_outline), bottom, top, drills, barrels);
                     if (hole.via && hole.filled) {
                         extrudeCut(hole.shape.intersected(_outline), bottom, top, drills, fill->solids);
                     }
                 }
-                model.parts.push_back(std::move(*plating));
+                model.parts.push_back(std::move(*(fused ? all : plating)));
                 model.parts.push_back(std::move(*fill));
                 return {};
             }

@@ -280,6 +280,90 @@ TEST_CASE("step writer: circles, ellipses and Béziers stay exact") {
     CHECK(closedShells(file));
 }
 
+namespace {
+
+    /// The rectangle from (`x0`, `y0`) to (`x1`, `y1`), turning anticlockwise.
+    BRep2d rectangle(double x0, double y0, double x1, double y1) {
+        using kicad::geo::Line2d;
+        return BRep2d{{BRep2d::Loop{{Line2d{{x0, y0}, {x1, y0}}, Line2d{{x1, y0}, {x1, y1}}, Line2d{{x1, y1}, {x0, y1}}, Line2d{{x0, y1}, {x0, y0}}}}}};
+    }
+
+    /// A model of one part, `prisms` fused.
+    std::string fusedFile(const std::vector<step::Prism>& prisms) {
+        step::Model model;
+        step::Part part;
+        part.name = "fused";
+        part.fused = true;
+        part.solids = prisms;
+        model.parts.push_back(part);
+        return step::write(model);
+    }
+
+}  // namespace
+
+TEST_CASE("step writer: fused, prisms sharing area are one solid") {
+    // One on another the same shape: one box.
+    std::string file = fusedFile({{rectangle(0, 0, 2, 1), 0.0, 1.0}, {rectangle(0, 0, 2, 1), 1.0, 3.0}});
+    CHECK_EQ(count(file, "=MANIFOLD_SOLID_BREP("), std::size_t{1});
+    CHECK_EQ(count(file, "=ADVANCED_FACE("), std::size_t{6});
+    CHECK_EQ(count(file, "=VERTEX_POINT("), std::size_t{8});
+    CHECK_EQ(count(file, "=EDGE_CURVE("), std::size_t{12});
+    CHECK(closedShells(file));
+    CHECK(near(extentOf(file).low[2], 0.0));
+    CHECK(near(extentOf(file).high[2], 3.0));
+
+    // Side by side over the same heights: one box.
+    file = fusedFile({{rectangle(0, 0, 1, 1), 0.0, 1.0}, {rectangle(1, 0, 2, 1), 0.0, 1.0}});
+    CHECK_EQ(count(file, "=MANIFOLD_SOLID_BREP("), std::size_t{1});
+    CHECK_EQ(count(file, "=ADVANCED_FACE("), std::size_t{6});
+    CHECK(closedShells(file));
+
+    // Overlapping one above the other: the uncovered parts of the top of the
+    // one and the bottom of the other faces of their own.
+    file = fusedFile({{rectangle(0, 0, 2, 1), 0.0, 1.0}, {rectangle(1, 0, 3, 1), 1.0, 2.0}});
+    CHECK_EQ(count(file, "=MANIFOLD_SOLID_BREP("), std::size_t{1});
+    CHECK_EQ(count(file, "=ADVANCED_FACE("), std::size_t{12});
+    CHECK(closedShells(file));
+
+    // Side by side at overlapping heights.
+    file = fusedFile({{rectangle(0, 0, 1, 1), 0.0, 2.0}, {rectangle(1, 0, 2, 1), 1.0, 3.0}});
+    CHECK_EQ(count(file, "=MANIFOLD_SOLID_BREP("), std::size_t{1});
+    CHECK(closedShells(file));
+}
+
+TEST_CASE("step writer: fused, prisms meeting only along an edge stay apart") {
+    std::string file = fusedFile({{rectangle(0, 0, 1, 1), 0.0, 1.0}, {rectangle(1, 0, 2, 1), 1.0, 2.0}});
+    CHECK_EQ(count(file, "=MANIFOLD_SOLID_BREP("), std::size_t{2});
+    CHECK(closedShells(file));
+    // Joined elsewhere they are one solid, the edge two, one for each side.
+    file = fusedFile({{rectangle(0, 0, 1, 1), 0.0, 1.0}, {rectangle(0, 1, 3, 2), 0.0, 2.0}, {rectangle(1, 0, 3, 1), 1.0, 2.0}});
+    CHECK_EQ(count(file, "=MANIFOLD_SOLID_BREP("), std::size_t{1});
+    CHECK(closedShells(file));
+}
+
+TEST_CASE("step writer: fused, circles, ellipses and Béziers stay exact") {
+    using namespace kicad::geo;
+    // A disc on a wider one: the cylinders' halves, and a ring between them.
+    std::string file = fusedFile({{Circle2d{{0, 0}, 2}.brep(), 0.0, 1.0}, {Circle2d{{0, 0}, 1}.brep(), 1.0, 2.0}});
+    CHECK_EQ(count(file, "=MANIFOLD_SOLID_BREP("), std::size_t{1});
+    CHECK_EQ(count(file, "=ADVANCED_FACE("), std::size_t{7});
+    CHECK_EQ(count(file, "=CIRCLE("), std::size_t{8});
+    CHECK_EQ(count(file, "=CYLINDRICAL_SURFACE("), std::size_t{4});
+    CHECK(closedShells(file));
+    // Half an ellipse and a Bézier, each on itself: one side face each,
+    // the curves only top and bottom and where the side sweeps from.
+    const EllipseArc2d half{{20, 0}, {4, 2}, Angled::degrees(0), Angled::degrees(0), Angled::degrees(180)};
+    const BRep2d ellipse{{BRep2d::Loop{{half, Line2d{half.endPoint(), half.startPoint()}}}}};
+    const Bezier<2, double> curve{{30, 0}, {30, 5}, {35, 5}, {35, 0}};
+    const BRep2d bezier{{BRep2d::Loop{{curve, Line2d{{35, 0}, {30, 0}}}}}};
+    file = fusedFile({{ellipse, 0.0, 1.0}, {ellipse, 1.0, 2.0}, {bezier, 0.0, 0.5}, {bezier, 0.5, 2.0}});
+    CHECK_EQ(count(file, "=MANIFOLD_SOLID_BREP("), std::size_t{2});
+    CHECK_EQ(count(file, "=ELLIPSE("), std::size_t{3});
+    CHECK_EQ(count(file, "=B_SPLINE_CURVE_WITH_KNOTS('',3,"), std::size_t{3});
+    CHECK_EQ(count(file, "=SURFACE_OF_LINEAR_EXTRUSION("), std::size_t{2});
+    CHECK(closedShells(file));
+}
+
 TEST_CASE("step writer: appearance and material") {
     step::Model model;
     step::Part part;
@@ -329,21 +413,118 @@ TEST_CASE("board step: by default the dielectric alone, board y turned up") {
 TEST_CASE("board step: every part, with thickness") {
     const kicad::Board board = stepBoard();
     kicad::Environment environment;
-    const auto data = board.stepData(environment, everything());
+    auto options = everything();
+    const auto data = board.stepData(environment, options);
     REQUIRE_OK(data);
     const std::string file = text(*data);
-    for (const char* name : {"dielectric 1", "F.Cu", "B.Cu", "Plating", "F.Mask", "B.Mask", "F.Finish", "F.Paste"}) {
+    for (const char* name : {"dielectric 1", "Copper", "F.Mask", "B.Mask", "F.Finish", "F.Paste"}) {
         CHECK(has(file, std::format("PRODUCT('{}',", name)));
     }
+    CHECK(!has(file, "PRODUCT('F.Cu',"));
+    CHECK(!has(file, "PRODUCT('Plating',"));
     CHECK(closedShells(file));
     // Copper 0.05 above the core, the pads 0.005 more, the finish and the solder.
     const Extent extent = extentOf(file);
     CHECK(near(extent.high[2], 1.5 + 0.05 + 0.005 + 0.005 + 0.12));
     CHECK(near(extent.low[2], -0.05 - 0.02));
+    // Unfused, a part for each layer and the barrels, as large.
+    options.fuseShapes = false;
+    const auto apart = board.stepData(environment, options);
+    REQUIRE_OK(apart);
+    for (const char* name : {"F.Cu", "B.Cu", "Plating"}) {
+        CHECK(has(text(*apart), std::format("PRODUCT('{}',", name)));
+    }
+    CHECK(!has(text(*apart), "PRODUCT('Copper',"));
+    CHECK(closedShells(text(*apart)));
+    const Extent unfused = extentOf(text(*apart));
+    CHECK(std::ranges::equal(unfused.low, extent.low, near) && std::ranges::equal(unfused.high, extent.high, near));
     // The red stackup mask, in this library's red.
     CHECK(has(file, std::format("COLOUR_RGB('',{},{},{})", step::real(170.0 / 255.0), step::real(30.0 / 255.0), step::real(30.0 / 255.0))));
     CHECK(has(file, "MATERIAL_DESIGNATION('Copper',"));
     CHECK(has(file, "MATERIAL_DESIGNATION('Solder mask',"));
+}
+
+namespace {
+
+    /// How many solids the part `name` has.
+    std::size_t solidsIn(const std::string& file, const std::string& name) {
+        const std::regex representation("ADVANCED_BREP_SHAPE_REPRESENTATION\\('" + name + "',\\(([^)]*)\\)");
+        std::smatch found;
+        if (!std::regex_search(file, found, representation)) {
+            return 0;
+        }
+        return count(found[1].str(), "#") - 1;  // less its origin
+    }
+
+    /// A two-layer board 30 × 20 mm: an F.Cu track through a via to a B.Cu
+    /// track; a track on its own; an SMD pad with a track from it; and a
+    /// plated pad; and `extra`.
+    kicad::Board joinedBoard(const std::string& extra = "") {
+        auto parsed = kicad::Board::parse(
+            "(kicad_pcb (version 20260206)\n"
+            "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (1 \"F.Mask\" user) (3 \"B.Mask\" user) (25 \"Edge.Cuts\" user))\n"
+            "  (net 0 \"\") (net 1 \"A\") (net 2 \"B\")\n"
+            "  (gr_rect (start 0 0) (end 30 20) (stroke (width 0.05) (type solid)) (fill no) (layer \"Edge.Cuts\"))\n"
+            "  (segment (start 5 10) (end 10 10) (width 0.3) (layer \"F.Cu\") (net \"A\"))\n"
+            "  (via (at 10 10) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net \"A\"))\n"
+            "  (segment (start 10 10) (end 10 15) (width 0.3) (layer \"B.Cu\") (net \"A\"))\n"
+            "  (segment (start 12 3) (end 18 3) (width 0.3) (layer \"F.Cu\") (net \"B\"))\n"
+            "  (segment (start 20 10) (end 20 15) (width 0.3) (layer \"F.Cu\") (net \"A\"))\n"
+            "  (footprint \"L:F\" (layer \"F.Cu\") (at 20 10)\n"
+            "    (pad \"1\" smd rect (at 0 0) (size 1 2) (layers \"F.Cu\" \"F.Mask\") (net \"A\"))\n"
+            "    (pad \"2\" thru_hole circle (at 3 0) (size 1.5 1.5) (drill 0.8) (layers \"*.Cu\" \"*.Mask\") (net \"B\")))\n  " +
+            extra + ")\n");
+        if (!parsed) {
+            test::fail(__FILE__, __LINE__, "the board does not parse: " + parsed.error().message);
+            return kicad::Board{};
+        }
+        return std::move(*parsed);
+    }
+
+}  // namespace
+
+TEST_CASE("board step: each connected piece of copper is one solid") {
+    kicad::Environment environment;
+    auto options = everything();
+    options.boardBody = false;
+    auto data = joinedBoard().stepData(environment, options);
+    REQUIRE_OK(data);
+    std::string file = text(*data);
+    CHECK(closedShells(file));
+    // The tracks, via lands and barrel; the track alone; the raised SMD pad
+    // and its track; the plated pad's lands and barrel.
+    CHECK_EQ(solidsIn(file, "Copper"), std::size_t{4});
+    CHECK(!has(file, "PRODUCT('Plating',"));
+    // The mask over the copper and down to the board beside it is one solid
+    // on each side.
+    CHECK_EQ(solidsIn(file, "F.Mask"), std::size_t{1});
+    CHECK_EQ(solidsIn(file, "B.Mask"), std::size_t{1});
+    const Extent extent = extentOf(file);
+
+    // Copper that touches is one solid whatever its nets.
+    data = joinedBoard("(segment (start 5 8) (end 5 12) (width 0.3) (layer \"F.Cu\") (net \"B\"))").stepData(environment, options);
+    REQUIRE_OK(data);
+    CHECK_EQ(solidsIn(text(*data), "Copper"), std::size_t{4});
+    CHECK(closedShells(text(*data)));
+
+    // Without the via's barrel, the two sides of it are apart.
+    options.cutViasInBody = false;
+    data = joinedBoard().stepData(environment, options);
+    REQUIRE_OK(data);
+    CHECK_EQ(solidsIn(text(*data), "Copper"), std::size_t{5});
+    CHECK(closedShells(text(*data)));
+
+    // Unfused, the same extent in more pieces.
+    options.cutViasInBody = true;
+    options.fuseShapes = false;
+    data = joinedBoard().stepData(environment, options);
+    REQUIRE_OK(data);
+    file = text(*data);
+    CHECK(closedShells(file));
+    CHECK(solidsIn(file, "F.Cu") + solidsIn(file, "B.Cu") + solidsIn(file, "Plating") > 4);
+    CHECK(solidsIn(file, "F.Mask") > 1);
+    const Extent apart = extentOf(file);
+    CHECK(std::ranges::equal(apart.low, extent.low, near) && std::ranges::equal(apart.high, extent.high, near));
 }
 
 TEST_CASE("board step: the stylesheet sets the mask's thickness") {
@@ -412,6 +593,8 @@ TEST_CASE("board step: backdrills cut the body through their named foils") {
     kicad::Environment environment;
     auto options = stepOptions();
     options.cutViasInBody = true;
+    // Unfused, each slab of the body a solid of its own, edged where it ends.
+    options.fuseShapes = false;
     auto data = board.stepData(environment, options);
     REQUIRE_OK(data);
     std::string file = text(*data);
@@ -457,6 +640,20 @@ TEST_CASE("board step: backdrills cut the body through their named foils") {
     circles = circlesOf(text(*data));
     CHECK(includes(levelsOf(circles, 7, -5, 0.6), {1.199, 1.4}));
     CHECK(levelsOf(circles, 7, -5, 1.2).empty());
+
+    // Fused, each dielectric is one solid, a hole's side one face from where
+    // it starts to where it changes, whatever other holes do between.
+    options.fuseShapes = true;
+    data = board.stepData(environment, options);
+    REQUIRE_OK(data);
+    file = text(*data);
+    CHECK(closedShells(file));
+    CHECK_EQ(count(file, "=MANIFOLD_SOLID_BREP("), std::size_t{3});
+    circles = circlesOf(file);
+    CHECK(levelsAre(levelsOf(circles, 10, -10, 0.175), {0.0, 0.164}));
+    CHECK(levelsAre(levelsOf(circles, 10, -10, 0.25), {0.164, 0.2, 1.2, 1.4}));
+    CHECK(levelsAre(levelsOf(circles, 20, -10, 0.5), {0.0, 0.2, 1.2, 1.236}));
+    CHECK(levelsAre(levelsOf(circles, 20, -10, 0.425), {1.236, 1.399}));
 }
 
 TEST_CASE("board step: backdrills take away copper, plating and fill") {
@@ -466,7 +663,7 @@ TEST_CASE("board step: backdrills take away copper, plating and fill") {
     auto data = board.stepData(environment, options);
     REQUIRE_OK(data);
     std::string file = text(*data);
-    for (const char* name : {"F.Cu", "In1.Cu", "In2.Cu", "B.Cu", "Plating", "Via fill", "F.Mask", "B.Mask"}) {
+    for (const char* name : {"Copper", "Via fill", "F.Mask", "B.Mask"}) {
         CHECK(has(file, std::format("PRODUCT('{}',", name)));
     }
     CHECK(closedShells(file));
@@ -548,6 +745,7 @@ TEST_CASE("board step: the net filter and origins") {
     kicad::Environment environment;
     auto options = stepOptions();
     options.tracks = true;
+    options.fuseShapes = false;
     options.netFilter = {"V?C"};
     auto data = board.stepData(environment, options);
     REQUIRE_OK(data);
@@ -854,7 +1052,8 @@ namespace {
             }
         }
         for (const auto& [occurrence, name] : occurrences) {
-            if (name.empty() || name.find('.') != std::string::npos || name.starts_with("dielectric") || name == "Plating" || name == "Via fill") {
+            if (name.empty() || name.find('.') != std::string::npos || name.starts_with("dielectric") || name == "Copper" || name == "Plating" ||
+                name == "Via fill") {
                 continue;
             }
             std::size_t transformation = 0;

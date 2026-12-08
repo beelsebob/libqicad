@@ -18,6 +18,8 @@
 #include <variant>
 #include <vector>
 
+#include "Detail/StepFusion.hpp"
+
 namespace kicad::detail::step {
 
     namespace {
@@ -254,6 +256,52 @@ namespace kicad::detail::step {
                 return add(std::format("MANIFOLD_SOLID_BREP('',{})", ref(shell)));
             }
 
+            /// A manifold solid bounded by `shell`.
+            Id solid(const Shell& shell) {
+                std::vector<Id> vertices;
+                for (const Shell::Vertex& v : shell.vertices) {
+                    vertices.push_back(add(std::format("VERTEX_POINT('',{})", ref(point(v.at, v.z)))));
+                }
+                std::vector<Id> edges;
+                for (const Shell::Edge& edge : shell.edges) {
+                    const Shell::Vertex& start = shell.vertices[edge.start];
+                    if (edge.curve) {
+                        const auto [along, sense] = curve(*edge.curve, start.z);
+                        edges.push_back(add(std::format("EDGE_CURVE('',{},{},{},{})", ref(vertices[edge.start]), ref(vertices[edge.end]), ref(along),
+                                                        boolean(sense))));
+                        continue;
+                    }
+                    const Id vector = add(std::format("VECTOR('',{},{})", ref(up()), real(shell.vertices[edge.end].z - start.z)));
+                    const Id line = add(std::format("LINE('',{},{})", ref(point(start.at, start.z)), ref(vector)));
+                    edges.push_back(add(std::format("EDGE_CURVE('',{},{},{},.T.)", ref(vertices[edge.start]), ref(vertices[edge.end]), ref(line))));
+                }
+                std::vector<Id> faces;
+                for (const Shell::Face& face : shell.faces) {
+                    std::vector<Id> bounds;
+                    for (std::size_t i = 0; i < face.loops.size(); ++i) {
+                        std::string uses = "(";
+                        for (std::size_t k = 0; k < face.loops[i].size(); ++k) {
+                            uses += (k == 0 ? "" : ",") + oriented(edges[face.loops[i][k].edge], face.loops[i][k].forward);
+                        }
+                        const Id loop = add(std::format("EDGE_LOOP('',{})", uses + ")"));
+                        bounds.push_back(add(std::format("{}('',{},.T.)", i == 0 ? "FACE_OUTER_BOUND" : "FACE_BOUND", ref(loop))));
+                    }
+                    if (face.side) {
+                        // The curve along the bottom, which only an extrusion needs.
+                        const bool swept = std::holds_alternative<geo::Bezier2d>(*face.side) ||
+                                           (std::holds_alternative<geo::EllipseArc2d>(*face.side) && !round(std::get<geo::EllipseArc2d>(*face.side)));
+                        const Id bottom = swept ? curve(*face.side, face.bottom).first : 0;
+                        const auto [surface, sense] = side(*face.side, face.bottom, face.top - face.bottom, bottom);
+                        faces.push_back(add(std::format("ADVANCED_FACE('',{},{},{})", refs(bounds), ref(surface), boolean(sense))));
+                    } else {
+                        const Id plane = add(std::format("PLANE('',{})", ref(placement(Point2d(0.0, 0.0), face.bottom, up(), direction(1.0, 0.0, 0.0)))));
+                        faces.push_back(add(std::format("ADVANCED_FACE('',{},{},{})", refs(bounds), ref(plane), boolean(face.up))));
+                    }
+                }
+                const Id closed = add(std::format("CLOSED_SHELL('',{})", refs(faces)));
+                return add(std::format("MANIFOLD_SOLID_BREP('',{})", ref(closed)));
+            }
+
         private:
             std::string oriented(Id edge, bool forward) { return ref(add(std::format("ORIENTED_EDGE('',*,*,{},{})", ref(edge), boolean(forward)))); }
 
@@ -411,7 +459,16 @@ namespace kicad::detail::step {
         std::size_t usage = 0;
         for (const Part& part : model.parts) {
             std::vector<Id> solids;
-            for (const Prism& prism : part.solids) {
+            std::vector<Prism> apart;
+            const std::vector<Prism>& prisms = part.fused ? apart : part.solids;
+            if (part.fused) {
+                Fused united = fused(part.solids);
+                for (const Shell& shell : united.shells) {
+                    solids.push_back(w.solid(shell));
+                }
+                apart = std::move(united.prisms);
+            }
+            for (const Prism& prism : prisms) {
                 if (const auto solid = w.solid(prism)) {
                     solids.push_back(*solid);
                 }

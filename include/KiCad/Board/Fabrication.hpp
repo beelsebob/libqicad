@@ -157,6 +157,11 @@ namespace kicad::board {
         bool fillAllVias = false;
         /// `extra_pad_thickness`: outer pad copper 0.005 mm thicker outward.
         bool extraPadThickness = true;
+        /// `fuse_shapes`: each part's touching bodies united, every connected
+        /// piece of copper (foils, pads and barrels, across layers) one solid
+        /// in one `Copper` part.  On by default, unlike KiCad's, which unites
+        /// copper by net and leaves it off.
+        bool fuseShapes = true;
         Origin origin = Origin::User;
         /// `user_origin`, in board millimetres.
         Point2d userOrigin{};

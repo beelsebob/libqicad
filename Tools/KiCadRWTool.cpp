@@ -43,7 +43,8 @@
 //              [--no-board-body] [--include-tracks] [--include-pads] [--include-zones]
 //              [--include-inner-copper] [--include-silkscreen] [--include-soldermask]
 //              [--include-finish] [--include-solder] [--net-filter LIST] [--cut-vias-in-body]
-//              [--fill-all-vias] [--no-extra-pad-thickness] [--drill-origin | --grid-origin]
+//              [--fill-all-vias] [--no-extra-pad-thickness] [--fuse-shapes | --no-fuse-shapes]
+//              [--drill-origin | --grid-origin]
 //              [--user-origin XxY[mm|in]] [--variant NAME] [--no-components] [--board-only]
 //              [--no-unspecified] [--no-dnp] [--subst-models] [--component-filter LIST]
 //              [--fp-lib-table FILE] [--var NAME=VALUE]... BOARD.kicad_pcb OUTPUT.step|OUTPUT.stpz
@@ -111,7 +112,10 @@
 // library's defaults), where the mask, silkscreen, finish and solder
 // thicknesses can also be set.  `--include-finish` adds exposed copper's
 // surface finish and `--include-solder` solder on the paste openings (this
-// library's additions).  `--net-filter` takes comma-separated wildcard
+// library's additions).  Each part's touching bodies are united, the copper
+// one `Copper` part with a solid for each connected piece, unless
+// `--no-fuse-shapes`; `--fuse-shapes`, KiCad's switch, asks for what is
+// already the default here.  `--net-filter` takes comma-separated wildcard
 // patterns; `--user-origin` a point such as `25x40mm` (millimetres without a
 // unit).  It exports the zone fills stored in the file, or with
 // `--refill-zones` refills them first as `exportPdf` does.  Footprints'
@@ -387,7 +391,8 @@ namespace {
                      "             [--no-board-body] [--include-tracks] [--include-pads] [--include-zones]\n"
                      "             [--include-inner-copper] [--include-silkscreen] [--include-soldermask]\n"
                      "             [--include-finish] [--include-solder] [--net-filter LIST] [--cut-vias-in-body]\n"
-                     "             [--fill-all-vias] [--no-extra-pad-thickness] [--drill-origin | --grid-origin]\n"
+                     "             [--fill-all-vias] [--no-extra-pad-thickness] [--fuse-shapes | --no-fuse-shapes]\n"
+                     "             [--drill-origin | --grid-origin]\n"
                      "             [--user-origin XxY[mm|in]] [--variant NAME] [--no-components] [--board-only]\n"
                      "             [--no-unspecified] [--no-dnp] [--subst-models] [--component-filter LIST]\n"
                      "             [--fp-lib-table FILE] [--var NAME=VALUE]... BOARD.kicad_pcb OUTPUT.step|OUTPUT.stpz\n"
@@ -2440,6 +2445,10 @@ int main(int argc, char* argv[]) {
                 step.fillAllVias = true;
             } else if (args[i] == "--no-extra-pad-thickness") {
                 step.extraPadThickness = false;
+            } else if (args[i] == "--fuse-shapes") {
+                step.fuseShapes = true;
+            } else if (args[i] == "--no-fuse-shapes") {
+                step.fuseShapes = false;
             } else if (args[i] == "--drill-origin") {
                 step.origin = Step::Origin::Auxiliary;
             } else if (args[i] == "--grid-origin") {

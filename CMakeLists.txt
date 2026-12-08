@@ -196,6 +196,7 @@ add_library(kicad_rw
     src/Detail/Logger.cpp
     src/Detail/Reader.cpp
     src/Detail/Step.cpp
+    src/Detail/StepFusion.cpp
     src/Detail/StepSource.cpp
     src/Detail/ThreadPool.cpp
     src/Detail/Unicode.cpp
@@ -356,7 +357,7 @@ if(KICAD_RW_BUILD_TESTS)
         add_test(NAME kicad_rw_tool_export_drill_bad_units COMMAND kicad_rw_tool exportDrill --units furlongs ${board_fixture}
                  ${CMAKE_CURRENT_BINARY_DIR}/drill)
         set_tests_properties(kicad_rw_tool_export_drill_bad_units PROPERTIES WILL_FAIL TRUE)
-        add_test(NAME kicad_rw_tool_export_step COMMAND kicad_rw_tool exportStep --include-tracks --include-pads
+        add_test(NAME kicad_rw_tool_export_step COMMAND kicad_rw_tool exportStep --include-tracks --include-pads --fuse-shapes
                  --include-soldermask --include-silkscreen --user-origin 10x5mm ${board_fixture}
                  ${CMAKE_CURRENT_BINARY_DIR}/board.stpz)
         set_tests_properties(kicad_rw_tool_export_step PROPERTIES PASS_REGULAR_EXPRESSION "-> .*board\\.stpz")
@@ -367,7 +368,7 @@ if(KICAD_RW_BUILD_TESTS)
                  ${board_fixture} ${CMAKE_CURRENT_BINARY_DIR}/board_models.step)
         set_tests_properties(kicad_rw_tool_export_step_models PROPERTIES PASS_REGULAR_EXPRESSION
                              "R1: the 3D model .*R_0603\\.wrl was not found.*-> .*board_models\\.step")
-        add_test(NAME kicad_rw_tool_export_step_board_only COMMAND kicad_rw_tool exportStep --board-only --no-dnp --no-unspecified
+        add_test(NAME kicad_rw_tool_export_step_board_only COMMAND kicad_rw_tool exportStep --board-only --no-dnp --no-unspecified --no-fuse-shapes
                  --component-filter "R*, U1" ${board_fixture} ${CMAKE_CURRENT_BINARY_DIR}/board_only.step)
         set_tests_properties(kicad_rw_tool_export_step_board_only PROPERTIES PASS_REGULAR_EXPRESSION "-> .*board_only\\.step"
                              FAIL_REGULAR_EXPRESSION "3D model")

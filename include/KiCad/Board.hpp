@@ -838,19 +838,32 @@ namespace kicad {
         //
         // It is an assembly named `options.name` of one part for each body
         // there is: each dielectric of the stackup (the stored one, or its
-        // default), named as the stackup names it; each copper layer
-        // (`F.Cu`, ...); `Plating`, the barrels of plated holes; `Via fill`;
-        // `F.Mask` and `B.Mask`; `F.SilkS` and `B.SilkS`; `F.Finish` and
-        // `B.Finish`, exposed copper's surface finish; and `F.Paste` and
-        // `B.Paste`, solder.  Each part is a set of manifold solids, each an
-        // exact boundary representation: a region of the plane, its outline
-        // and holes as they are in memory (lines, circular and elliptical
-        // arcs and Béziers, as LINE, CIRCLE, ELLIPSE and cubic
-        // B_SPLINE_CURVE_WITH_KNOTS), extruded between two heights, its sides
-        // PLANE, CYLINDRICAL_SURFACE and SURFACE_OF_LINEAR_EXTRUSION faces.
-        // Nothing is made polygons that is not so already (zone fills as the
-        // file stores them; offsets of elliptical arcs and Béziers, which
-        // only Béziers close to them can follow).
+        // default), named as the stackup names it; `Copper`, the copper of
+        // every layer and the barrels of plated holes; `Via fill`; `F.Mask`
+        // and `B.Mask`; `F.SilkS` and `B.SilkS`; `F.Finish` and `B.Finish`,
+        // exposed copper's surface finish; and `F.Paste` and `B.Paste`,
+        // solder.  Each part is a set of manifold solids, each an exact
+        // boundary representation of regions of the plane extruded between
+        // heights: their outlines and holes as they are in memory (lines,
+        // circular and elliptical arcs and Béziers, as LINE, CIRCLE, ELLIPSE
+        // and cubic B_SPLINE_CURVE_WITH_KNOTS), their sides PLANE,
+        // CYLINDRICAL_SURFACE and SURFACE_OF_LINEAR_EXTRUSION faces.  Nothing
+        // is made polygons that is not so already (zone fills as the file
+        // stores them; offsets of elliptical arcs and Béziers, which only
+        // Béziers close to them can follow).
+        //
+        // With `fuseShapes`, as by default, each connected piece of a part is
+        // one solid: its bodies are united where they share area one above
+        // another or overlap in height side by side (not where they only
+        // touch along an edge or at a point), by plane booleans alone, so the
+        // curves stay exact.  So each piece of copper, its foils, raised
+        // pads, barrels and what backdrills leave of them, joined across
+        // layers through the barrels, is one solid, whatever its nets; as is
+        // each dielectric with its pockets, and the mask over copper and
+        // beside it.  This is our choice: KiCad's `fuse_shapes` is off unless
+        // asked for, and tries to unite copper by net.  Without it, each body
+        // is a solid of its own, touching those beside it, and the copper is
+        // a part for each layer (`F.Cu`, ...) and `Plating`, the barrels.
         //
         // Each part takes its material from `environment.stylesheet.materials`:
         // a core `substrate`, a prepreg `prepreg`, copper and plating
@@ -892,11 +905,11 @@ namespace kicad {
         // silkscreen where it lies on the board.  Holes go through: each
         // drilled pad's hole through every body, a plated one widened by
         // the plating, whose barrel (plating outward of the drill, so the
-        // drill is the finished hole) is in `Plating` when pads are
-        // exported; with `cutViasInBody`, each via's through the bodies it
-        // spans, its barrel in `Plating` and, when filled (its own
-        // `filling`, else the board's, or `fillAllVias`), its bore in
-        // `Via fill`, when tracks are exported.  A via's hole opens the
+        // drill is the finished hole) is copper when pads are exported;
+        // with `cutViasInBody`, each via's through the bodies it spans, its
+        // barrel copper and, when filled (its own `filling`, else the
+        // board's, or `fillAllVias`), its bore in `Via fill`, when tracks
+        // are exported.  A via's hole opens the
         // copper unless `fillAllVias`, and the silkscreen unless filled,
         // capped or tented.
         //
@@ -950,8 +963,7 @@ namespace kicad {
         // filled or not.
         //
         // Not supported yet: generated (extruded) bodies, a model's
-        // `opacity`, counterbores and countersinks, and fusing copper by
-        // net.
+        // `opacity`, and counterbores and countersinks.
         //
         // Fails with ErrorCode::InvalidArgument when `platingThickness` is
         // negative, or a material's thickness is not positive; with the
