@@ -1974,6 +1974,29 @@ TEST_CASE("geometry: shapes touching tangentially where an edge ends are not cut
     CHECK_EQ(edges(loop), std::size_t{7});
 }
 
+TEST_CASE("geometry: an offset's swept area is exact far from the origin") {
+    // A silkscreen glyph's curve 72 mm out, where the points' own rounding once
+    // kept the area's quadrature halving to its limit on every piece.
+    const Bezier2d base{{7.56043, 72.1652}, {7.60043, 72.2252}, {7.64043, 72.2452}, {7.70043, 72.2452}};
+    for (const double distance : {0.075, -0.075}) {
+        const OffsetCurve2d offset{base, distance, 0.0, 1.0};
+        // Against the polygon through a million points, measured from the start.
+        const int count = 1 << 20;
+        const Vector2d origin = offset.startPoint();
+        double polygon = 0.0;
+        Vector2d last = origin;
+        for (int i = 1; i <= count; ++i) {
+            const Vector2d point = offset.pointAt(static_cast<double>(i) / count);
+            polygon += (last - origin).x() * (point - origin).y() - (last - origin).y() * (point - origin).x();
+            last = point;
+        }
+        polygon += origin.x() * offset.endPoint().y() - origin.y() * offset.endPoint().x();
+        const BRep2d::Edge edge = offset;
+        const BRep2d shape{{BRep2d::Loop{{edge, kicad::geo::Line2d{offset.endPoint(), offset.startPoint()}}}}};
+        CHECK(std::abs(shape.signedArea() * 2.0 - (polygon + offset.endPoint().x() * origin.y() - offset.endPoint().y() * origin.x())) <= 1e-12);
+    }
+}
+
 TEST_CASE("geometry: an offset curve lies its distance to the left of its curve") {
     // Each against its curve as worked out here: a Bézier's points and
     // derivatives from its control points, an elliptical arc's from its

@@ -600,30 +600,45 @@ namespace kicad::geo {
         }
 
         // Twice the area swept from `origin` along the offset from `a` to
-        // `b`, by five-point Gauss-Legendre quadrature.
-        [[nodiscard]] T sweptOver(const Vector<2, T>& origin, T a, T b) const noexcept {
+        // `b`, by five-point Gauss-Legendre quadrature, and the size its terms
+        // are held to, by which rounding in it is measured.
+        struct Swept {
+            T value{};
+            T scale{};
+        };
+
+        [[nodiscard]] Swept sweptOver(const Vector<2, T>& origin, T a, T b) const noexcept {
             static constexpr T nodes[] = {T{0}, T(0.5384693101056831), T(-0.5384693101056831), T(0.9061798459386640), T(-0.9061798459386640)};
             static constexpr T weights[] = {T(0.5688888888888889), T(0.4786286704993665), T(0.4786286704993665), T(0.2369268850561891),
                                             T(0.2369268850561891)};
             const T middle = (a + b) / 2;
             const T half = (b - a) / 2;
-            T out{};
+            Swept out;
             for (std::size_t i = 0; i < 5; ++i) {
                 const T s = middle + nodes[i] * half;
-                out += weights[i] * half * cross(pointAt(s) - origin, derivativeAt(s));
+                const Vector<2, T> point = pointAt(s);
+                const Vector<2, T> along = derivativeAt(s);
+                out.value += weights[i] * half * cross(point - origin, along);
+                // Rounding in the point, which is held as far from zero as it
+                // lies, not as near the origin as the difference is.
+                out.scale += weights[i] * std::abs(half) * (magnitudeOf(point) + magnitudeOf(origin)) * magnitudeOf(along);
             }
             return out;
         }
 
-        // sweptOver() from `a` to `b`, `whole` its value, halved until halving
-        // changes it by no more than `tolerance` for each unit of s, or for
-        // twenty halvings.
-        [[nodiscard]] T sweptBetween(const Vector<2, T>& origin, T a, T b, T whole, T tolerance, int depth) const noexcept {
+        // sweptOver() from `a` to `b`, `whole` its result, halved until
+        // halving changes it by no more than `tolerance` for each unit of s,
+        // or by no more than rounding in its terms (which a tolerance that
+        // shrinks with the piece would otherwise chase down every halving to
+        // the limit), or for twenty halvings.
+        [[nodiscard]] T sweptBetween(const Vector<2, T>& origin, T a, T b, Swept whole, T tolerance, int depth) const noexcept {
             const T middle = (a + b) / 2;
-            const T left = sweptOver(origin, a, middle);
-            const T right = sweptOver(origin, middle, b);
-            if (depth >= 20 || std::abs(left + right - whole) <= tolerance * (b - a)) {
-                return left + right;
+            const Swept left = sweptOver(origin, a, middle);
+            const Swept right = sweptOver(origin, middle, b);
+            const T change = std::abs(left.value + right.value - whole.value);
+            const T rounding = 64 * std::numeric_limits<T>::epsilon() * (left.scale + right.scale + whole.scale);
+            if (depth >= 20 || change <= tolerance * (b - a) || change <= rounding) {
+                return left.value + right.value;
             }
             return sweptBetween(origin, a, middle, left, tolerance, depth + 1) + sweptBetween(origin, middle, b, right, tolerance, depth + 1);
         }

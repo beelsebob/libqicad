@@ -166,6 +166,11 @@ namespace kicad::detail::step {
 
             [[nodiscard]] const Point2d& operator[](std::size_t i) const { return _points[i]; }
 
+            [[nodiscard]] std::size_t size() const { return _points.size(); }
+
+            /// Point `i` moved to `p`, once every point has been found.
+            void move(std::size_t i, const Point2d& p) { _points[i] = p; }
+
         private:
             [[nodiscard]] std::pair<std::int64_t, std::int64_t> cellOf(const Point2d& p) const {
                 return {static_cast<std::int64_t>(std::floor(p.x() / _tolerance)), static_cast<std::int64_t>(std::floor(p.y() / _tolerance))};
@@ -229,6 +234,7 @@ namespace kicad::detail::step {
                     }
                 }
                 index();
+                snapped();
                 columns();
                 flats();
                 if (!paired()) {
@@ -319,7 +325,7 @@ namespace kicad::detail::step {
             /// curves do not join up.
             std::optional<Loop> prepared(const BRep2d::Loop& loop) {
                 std::vector<Curve> curves;
-                for (const Curve& curve : loop.edges) {
+                for (const Curve& curve : offsetsJoined(loop).edges) {
                     curves.push_back(circular(curve));
                 }
                 if (curves.size() == 1) {
@@ -384,6 +390,60 @@ namespace kicad::detail::step {
                     _at[j].tree = geo::BoxTree<2, double>(std::span<const geo::Box2d>(boxes));
                     _at[j].points = std::move(points);
                 }
+            }
+
+            /// Each point an offset curve passes within `onCurve` of moved onto
+            /// it, its ends first: an offset, kept exact, cannot be bent to a
+            /// vertex off it, while the lines and Béziers that share the point
+            /// are moved to it as they are written.  The first offset to claim
+            /// a point keeps it.
+            void snapped() {
+                const std::size_t m = _regions.size();
+                std::vector<bool> claimed(_points.size(), false);
+                const auto snap = [&](std::size_t p, const Point2d& at) {
+                    if (!claimed[p]) {
+                        claimed[p] = true;
+                        _points.move(p, at);
+                    }
+                };
+                for (std::size_t j = 0; j <= m; ++j) {
+                    const auto visit = [&](const Loop& loop) {
+                        for (const Run& run : loop) {
+                            if (!std::holds_alternative<geo::OffsetCurve2d>(run.curve)) {
+                                continue;
+                            }
+                            snap(run.from, BRep2d::startPoint(run.curve));
+                            snap(run.to, BRep2d::endPoint(run.curve));
+                            const Level& at = _at[j];
+                            for (const std::size_t k : at.tree.overlapping(grown(boxOf(run.curve), onCurve))) {
+                                const std::size_t p = at.points[k];
+                                if (p == run.from || p == run.to || claimed[p]) {
+                                    continue;
+                                }
+                                const double s = BRep2d::placeNearest(run.curve, _points[p]);
+                                const Point2d on = BRep2d::pointAlong(run.curve, s);
+                                if (s > 0.0 && s < 1.0 && (on - _points[p]).magnitude() <= onCurve) {
+                                    snap(p, on);
+                                }
+                            }
+                        }
+                    };
+                    for (const std::size_t i : {j - 1, j}) {
+                        if (i < m) {
+                            std::ranges::for_each(_slabs[i], visit);
+                        }
+                    }
+                    for (const auto* faces : {&_ups[j], &_downs[j]}) {
+                        for (const Area& area : *faces) {
+                            std::ranges::for_each(area, visit);
+                        }
+                    }
+                }
+            }
+
+            /// `run`'s curve run exactly through its vertices.
+            [[nodiscard]] Curve exact(const Run& run) const {
+                return throughVertices(run.curve, _points[run.from], _points[run.to]);
             }
 
             /// `run` at height `level`, cut wherever a point there lies on it.
@@ -494,7 +554,7 @@ namespace kicad::detail::step {
                     previous = std::move(current);
                 }
                 for (const Column& column : columns) {
-                    Face face{column.run.curve, _levels[column.first], _levels[column.last + 1], true, {}};
+                    Face face{exact(column.run), _levels[column.first], _levels[column.last + 1], true, {}};
                     std::vector<Use> loop;
                     // Along the bottom, up the end, back along the top and
                     // down the start: anticlockwise seen from outside.
@@ -659,7 +719,7 @@ namespace kicad::detail::step {
                 std::vector<std::size_t> flatEdge(_flats.size());
                 for (std::size_t f = 0; f < _flats.size(); ++f) {
                     flatEdge[f] = shell.edges.size();
-                    shell.edges.push_back({vertex(_flats[f].run.from, _flats[f].level), vertex(_flats[f].run.to, _flats[f].level), _flats[f].run.curve});
+                    shell.edges.push_back({vertex(_flats[f].run.from, _flats[f].level), vertex(_flats[f].run.to, _flats[f].level), exact(_flats[f].run)});
                 }
                 std::vector<std::pair<int, int>> uses(shell.edges.size(), {0, 0});
                 for (const Face& given : _faces) {

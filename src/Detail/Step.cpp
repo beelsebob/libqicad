@@ -57,28 +57,101 @@ namespace kicad::detail::step {
         /// whose circle or ellipse is kept as it is.
         bool movable(const Edge& edge) { return std::holds_alternative<geo::Line2d>(edge) || std::holds_alternative<geo::Bezier2d>(edge); }
 
+        /// Where the curves of `before` and `after`, the edge after it in a
+        /// loop, cross near the one's end and the other's start: Newton's
+        /// method from there, each curve's parameter free to run a little
+        /// past its edge.  The booleans find such a crossing only to their
+        /// tolerance, which an offset curve, kept exact, cannot be bent to
+        /// meet.  None when it does not settle there.
+        std::optional<Point2d> crossing(const Edge& before, const Edge& after) {
+            double s = 1.0;
+            double t = 0.0;
+            for (int i = 0; i < 32; ++i) {
+                const Point2d p = BRep2d::pointAlong(before, s);
+                const Vector2d r = p - BRep2d::pointAlong(after, t);
+                if (r.magnitude() <= 1e-13 * std::max(1.0, p.magnitude())) {
+                    const double moved = std::max((p - BRep2d::endPoint(before)).magnitude(), (p - BRep2d::startPoint(after)).magnitude());
+                    return moved <= 4.0 * uncertainty ? std::optional(p) : std::nullopt;
+                }
+                // Each curve's derivative, by central differences: Newton
+                // needs only its direction near enough.
+                const auto slope = [](const Edge& edge, double at) {
+                    constexpr double h = 1e-6;
+                    return (BRep2d::pointAlong(edge, at + h) - BRep2d::pointAlong(edge, at - h)) * (0.5 / h);
+                };
+                const Vector2d a = slope(before, s);
+                const Vector2d b = slope(after, t);
+                // a ds - b dt = -r.
+                const double det = b.x() * a.y() - a.x() * b.y();
+                if (!(std::abs(det) > 1e-12 * a.magnitude() * b.magnitude())) {
+                    return std::nullopt;
+                }
+                s += (r.x() * b.y() - b.x() * r.y()) / det;
+                t -= (a.x() * r.y() - r.x() * a.y()) / det;
+                if (!(std::abs(s - 1.0) < 1e-2 && std::abs(t) < 1e-2)) {
+                    return std::nullopt;
+                }
+            }
+            return std::nullopt;
+        }
+
         /// The vertex where `before` and `after`, the edge after it in a
-        /// loop, meet: the end of an arc that meets a line or a Bézier, so
-        /// that both run through it exactly, or else halfway from where the
-        /// one ends to where the other starts.
+        /// loop, meet: the end of an arc or offset that meets a line or a
+        /// Bézier, so that both run through it exactly; where two such meet
+        /// and one is an offset, where their curves cross; or else halfway
+        /// from where the one ends to where the other starts.
         Point2d meeting(const Edge& before, const Edge& after) {
             const Point2d end = BRep2d::endPoint(before);
             const Point2d start = BRep2d::startPoint(after);
             if (movable(before) != movable(after)) {
                 return movable(before) ? start : end;
             }
+            if (!movable(before) && end != start &&
+                (std::holds_alternative<geo::OffsetCurve2d>(before) || std::holds_alternative<geo::OffsetCurve2d>(after))) {
+                if (const auto at = crossing(before, after)) {
+                    return *at;
+                }
+            }
             return end + (start - end) * 0.5;
+        }
+
+        /// The parameter of `curve` near `s` at which it passes through
+        /// `point`, by Newton's method, or `s` when it passes no closer.
+        double through(const geo::OffsetCurve2d& curve, double s, const Point2d& point) {
+            double at = s;
+            for (int i = 0; i < 32; ++i) {
+                const Vector2d r = curve.pointAt(at) - point;
+                const Vector2d d = curve.derivativeAt(at);
+                const double step = (r.x() * d.x() + r.y() * d.y()) / (d.x() * d.x() + d.y() * d.y());
+                at -= step;
+                if (!(std::abs(at - s) < 1e-2)) {
+                    return s;
+                }
+                if (std::abs(step) <= 1e-15) {
+                    break;
+                }
+            }
+            return (curve.pointAt(at) - point).magnitude() < (curve.pointAt(s) - point).magnitude() ? at : s;
         }
 
         /// `edge` from vertex `from` to vertex `to`: a line between them, a
         /// Bézier with its ends moved to them and each control point moved
-        /// with its end, and an arc as it is.
+        /// with its end, an offset trimmed (or run on a little) to where it
+        /// passes through them, and an arc as it is.
         Edge moved(const Edge& edge, const Point2d& from, const Point2d& to) {
             if (std::holds_alternative<geo::Line2d>(edge)) {
                 return geo::Line2d{from, to};
             }
             if (const auto* curve = std::get_if<geo::Bezier2d>(&edge)) {
                 return geo::Bezier2d{from, curve->control1 + (from - curve->start), curve->control2 + (to - curve->end), to};
+            }
+            if (const auto* offset = std::get_if<geo::OffsetCurve2d>(&edge)) {
+                const double first = through(*offset, 0.0, from);
+                const double last = through(*offset, 1.0, to);
+                geo::OffsetCurve2d out = *offset;
+                out.from = offset->from + (offset->to - offset->from) * first;
+                out.to = offset->from + (offset->to - offset->from) * last;
+                return out;
             }
             return edge;
         }
@@ -494,6 +567,39 @@ namespace kicad::detail::step {
         }
 
     }  // namespace
+
+    geo::BRep2d::Edge throughVertices(const geo::BRep2d::Edge& edge, const geo::Point2d& from, const geo::Point2d& to) {
+        return moved(edge, from, to);
+    }
+
+    geo::BRep2d::Loop offsetsJoined(const geo::BRep2d::Loop& loop) {
+        const std::size_t n = loop.edges.size();
+        if (n < 2) {
+            return loop;
+        }
+        const auto offset = [](const Edge& edge) { return std::holds_alternative<geo::OffsetCurve2d>(edge); };
+        // The corner before each edge, where one of its neighbours is an offset.
+        std::vector<std::optional<Point2d>> corners(n);
+        bool any = false;
+        for (std::size_t k = 0; k < n; ++k) {
+            const Edge& before = loop.edges[(k + n - 1) % n];
+            if ((offset(before) || offset(loop.edges[k])) && BRep2d::endPoint(before) != BRep2d::startPoint(loop.edges[k])) {
+                corners[k] = meeting(before, loop.edges[k]);
+                any = true;
+            }
+        }
+        if (!any) {
+            return loop;
+        }
+        geo::BRep2d::Loop out;
+        for (std::size_t k = 0; k < n; ++k) {
+            const Edge& edge = loop.edges[k];
+            const std::optional<Point2d>& start = corners[k];
+            const std::optional<Point2d>& end = corners[(k + 1) % n];
+            out.edges.push_back(start || end ? moved(edge, start.value_or(BRep2d::startPoint(edge)), end.value_or(BRep2d::endPoint(edge))) : edge);
+        }
+        return out;
+    }
 
     std::string real(double value) {
         if (value == 0.0 || !std::isfinite(value)) {

@@ -71,4 +71,16 @@ namespace kicad::detail::step {
 
     [[nodiscard]] Fused fused(const std::vector<Prism>& prisms);
 
+    /// `loop` with its edges meeting exactly wherever an offset curve meets
+    /// another (Step.cpp): where it meets a line or a Bézier, that edge's
+    /// end moved to the offset's; where it meets an arc or another offset,
+    /// both run to where their curves cross.  The booleans find such points
+    /// only to their tolerance, and an offset, kept exact, cannot be bent to
+    /// a vertex off it.
+    [[nodiscard]] geo::BRep2d::Loop offsetsJoined(const geo::BRep2d::Loop& loop);
+
+    /// `edge` run from `from` to `to` (Step.cpp): a line or Bézier moved to
+    /// them, an offset retrimmed to where it passes them, an arc as it is.
+    [[nodiscard]] geo::BRep2d::Edge throughVertices(const geo::BRep2d::Edge& edge, const geo::Point2d& from, const geo::Point2d& to);
+
 }  // namespace kicad::detail::step

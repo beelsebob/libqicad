@@ -375,6 +375,36 @@ if(KICAD_RW_BUILD_TESTS)
         add_test(NAME kicad_rw_tool_export_step_bad_var COMMAND kicad_rw_tool exportStep --var NOEQUALS ${board_fixture}
                  ${CMAKE_CURRENT_BINARY_DIR}/board_bad_var.step)
         set_tests_properties(kicad_rw_tool_export_step_bad_var PROPERTIES WILL_FAIL TRUE)
+        # STEP exports checked in FreeCAD (Tests/FreeCAD/checkStep.py), when it is
+        # installed: each board fused and unfused, and the two compared.  Labelled
+        # `freecad`, as they take minutes; `ctest -LE freecad` leaves them out.
+        find_program(KICAD_RW_FREECADCMD NAMES freecadcmd FreeCADCmd PATHS /Applications/FreeCAD.app/Contents/Resources/bin
+                     DOC "FreeCAD's command-line program, for checking STEP exports")
+        if(KICAD_RW_FREECADCMD)
+            set(step_everything --include-tracks --include-pads --include-zones --include-inner-copper --include-silkscreen
+                --include-soldermask --include-finish --include-solder --cut-vias-in-body --no-components)
+            foreach(board twoLayer backdrills stackedVias random)
+                foreach(variant raised flat)
+                    set(name ${board}_${variant})
+                    set(extra)
+                    if(variant STREQUAL "flat")
+                        set(extra --no-extra-pad-thickness --fill-all-vias)
+                    endif()
+                    set(source ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/Step/${board}.kicad_pcb)
+                    set(out ${CMAKE_CURRENT_BINARY_DIR}/freecad/${name})
+                    add_test(NAME freecad_export_${name} COMMAND kicad_rw_tool exportStep ${step_everything} ${extra} ${source} ${out}_fused.step)
+                    add_test(NAME freecad_export_${name}_unfused COMMAND kicad_rw_tool exportStep ${step_everything} ${extra} --no-fuse-shapes
+                             ${source} ${out}_unfused.step)
+                    add_test(NAME freecad_check_${name} COMMAND ${CMAKE_COMMAND} -E env FUSED=${out}_fused.step UNFUSED=${out}_unfused.step
+                             ${KICAD_RW_FREECADCMD} ${CMAKE_CURRENT_SOURCE_DIR}/Tests/FreeCAD/checkStep.py)
+                    set_tests_properties(freecad_export_${name} freecad_export_${name}_unfused PROPERTIES LABELS freecad
+                                         FIXTURES_SETUP freecad_${name})
+                    set_tests_properties(freecad_check_${name} PROPERTIES LABELS freecad FIXTURES_REQUIRED freecad_${name}
+                                         PASS_REGULAR_EXPRESSION "RESULT pass" TIMEOUT 1800)
+                endforeach()
+            endforeach()
+            file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/freecad)
+        endif()
         set_tests_properties(kicad_rw_tool_export_pdf PROPERTIES PASS_REGULAR_EXPRESSION "\\(2 page\\(s\\)\\)")
         add_test(NAME kicad_rw_tool_export_pdf_colours COMMAND kicad_rw_tool exportPdf --net-colours ${board_fixture}
                  ${CMAKE_CURRENT_BINARY_DIR}/copper_colours.pdf)
