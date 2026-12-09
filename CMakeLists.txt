@@ -409,7 +409,7 @@ if(KICAD_RW_BUILD_TESTS)
                      DOC "FreeCAD's command-line program, for checking STEP exports")
         if(KICAD_RW_FREECADCMD)
             set(step_everything --no-components)
-            foreach(board twoLayer backdrills stackedVias random countersinks)
+            foreach(board twoLayer backdrills stackedVias random countersinks edgeLands)
                 foreach(variant raised flat)
                     set(name ${board}_${variant})
                     # Raised pads and open vias; or flat pads and every via filled.

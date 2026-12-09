@@ -1370,3 +1370,31 @@ TEST_CASE("board gltf: the finish covers vias whose lands overlap") {
         }
     }
 }
+
+TEST_CASE("board gltf: copper meeting the board edge is meshed as closed volumes, fused or not") {
+    // Tests/Data/Step/edgeLands.kicad_pcb, as the STEP test has it.
+    auto board = kicad::Board::read(std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "Step" / "edgeLands.kicad_pcb");
+    REQUIRE_OK(board);
+    kicad::Environment environment;
+    auto options = gltfOptions();
+    for (const bool fused : {true, false}) {
+        options.model.fuseShapes = fused;
+        auto data = board->gltfData(environment, options);
+        REQUIRE_OK(data);
+        auto asset = readGlb(*data);
+        REQUIRE(asset.has_value());
+        std::size_t meshes = 0;
+        bool closed = true;
+        bool outward = true;
+        for (const json& node : asset->document["nodes"]) {
+            if (node.contains("mesh")) {
+                ++meshes;
+                closed = closed && closedMesh(*asset, node);
+                outward = outward && meshOf(*asset, node).volume > 0.0;
+            }
+        }
+        CHECK(meshes > 10);
+        CHECK(closed);
+        CHECK(outward);
+    }
+}

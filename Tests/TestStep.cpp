@@ -2497,3 +2497,35 @@ TEST_CASE("board step: the finish covers vias whose lands overlap") {
         }
     }
 }
+
+TEST_CASE("board step: copper meeting the board edge is clipped to closed solids, fused or not") {
+    // Tests/Data/Step/edgeLands.kicad_pcb: pads tangent to the edge, inside
+    // and out, over it, castellated half-holes, a via on it, and round
+    // lands tangent to and crossing an arc of the edge.
+    auto board = kicad::Board::read(fs::path(KICAD_RW_TEST_DATA_DIR) / "Step" / "edgeLands.kicad_pcb");
+    REQUIRE_OK(board);
+    kicad::Environment environment;
+    auto options = everything();
+    for (const bool raised : {true, false}) {
+        options.extraPadThickness = raised;
+        for (const bool fused : {true, false}) {
+            options.fuseShapes = fused;
+            const auto data = board->stepData(environment, options);
+            REQUIRE_OK(data);
+            const std::string file = data ? text(*data) : std::string();
+            CHECK(closedShells(file));
+            CHECK(shortestEdge(file) >= uncertainty);
+            // Nothing beyond the outline: x 0 to 30, y -15 to 0 (y turned up).
+            const Extent extent = extentOf(file);
+            CHECK(extent.low[0] > -1e-9);
+            CHECK(extent.high[0] < 30.0 + 1e-9);
+            CHECK(extent.low[1] > -15.0 - 1e-9);
+            CHECK(extent.high[1] < 1e-9);
+            // Net A: the pad tangent inside and the one over the right edge;
+            // the one tangent outside is gone.
+            CHECK_EQ(solidsIn(file, "PCB/Nets/A/Copper"), std::size_t{2});
+            // Net D: the land tangent to the arc and the one crossing it.
+            CHECK_EQ(solidsIn(file, "PCB/Nets/D/Copper"), std::size_t{2});
+        }
+    }
+}

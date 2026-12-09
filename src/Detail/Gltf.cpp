@@ -160,9 +160,19 @@ namespace kicad::detail::gltf {
         void addPrism(const step::Prism& prism, double maxError, Mesh& mesh) {
             std::vector<std::vector<Point2d>> loops;
             for (const auto& loop : prism.region.loops) {
-                std::vector<Point2d>& points = loops.emplace_back();
+                std::vector<Samples> sides;
+                sides.reserve(loop.edges.size());
                 for (const Edge& edge : loop.edges) {
-                    const Samples samples = sampled(edge, maxError);
+                    sides.push_back(sampled(edge, maxError));
+                }
+                // Each edge ends exactly where the next starts, as an arc's end,
+                // worked out from its angle, may miss a line's start by rounding:
+                // the sides and the faces then share their corners, closed.
+                for (std::size_t i = 0; i < sides.size(); ++i) {
+                    sides[i].points.back() = sides[(i + 1) % sides.size()].points.front();
+                }
+                std::vector<Point2d>& points = loops.emplace_back();
+                for (const Samples& samples : sides) {
                     points.insert(points.end(), samples.points.begin(), samples.points.end() - 1);
                     addSide(samples, prism.bottom, prism.top, mesh);
                 }
@@ -203,6 +213,9 @@ namespace kicad::detail::gltf {
                 for (const Point2d& p : flat.points) {
                     out.push_back({p, start.z});
                 }
+                // Its ends its vertices exactly, as the curve's may miss them by rounding.
+                out.front().at = start.at;
+                out.back().at = end.at;
                 return out;
             }
             const step::Cone& cone = *edge.cone;
@@ -516,6 +529,126 @@ namespace kicad::detail::gltf {
             return false;
         }
 
+        /// A side `face` of `shell` as the band between the points its loop's
+        /// edges along its bottom and its top have (`edgeSamples` gives them, as
+        /// the flat faces beside it have them), zipped together in the order
+        /// they lie along its curve with no point added.  Where an edge along
+        /// one is split where others meet it, as where a barrel meets a land,
+        /// the side then has each point the face beside it has, closed.  False,
+        /// with nothing added, for a side that is not one such band: closed
+        /// round, or with more than one loop.
+        template <typename EdgeSamples>
+        bool addBand(const step::Shell& shell, const step::Shell::Face& face, EdgeSamples& edgeSamples, Mesh& mesh) {
+            const Edge& side = *face.side;
+            if (face.loops.size() != 1 || (BRep2d::startPoint(side) - BRep2d::endPoint(side)).magnitude() <= 1e-9) {
+                return false;
+            }
+            struct Along {
+                double u = 0.0;
+                Point2d at;
+            };
+            std::vector<Along> bottom;
+            std::vector<Along> top;
+            for (const step::Shell::Use& use : face.loops.front()) {
+                const auto* samples = edgeSamples(use.edge);
+                if (!samples) {
+                    continue;  // straight up
+                }
+                const double z = shell.vertices[shell.edges[use.edge].start].z;
+                const bool atBottom = std::abs(z - face.bottom) <= 1e-9;
+                if (!atBottom && std::abs(z - face.top) > 1e-9) {
+                    return false;
+                }
+                for (const Point2d& p : samples->points) {
+                    (atBottom ? bottom : top).push_back({BRep2d::placeNearest(side, p), p});
+                }
+            }
+            for (auto* chain : {&bottom, &top}) {
+                std::ranges::sort(*chain, {}, &Along::u);
+                chain->erase(std::unique(chain->begin(), chain->end(), [](const Along& a, const Along& b) { return a.at == b.at; }), chain->end());
+            }
+            if (bottom.size() < 2 || top.size() < 2) {
+                return false;
+            }
+            // Where an edge straight up at either end is split, as where a raised
+            // pad steps up from its land, the heights it is split at.
+            std::vector<double> left;
+            std::vector<double> right;
+            for (const step::Shell::Use& use : face.loops.front()) {
+                const step::Shell::Edge& edge = shell.edges[use.edge];
+                if (edge.curve) {
+                    continue;
+                }
+                for (const std::size_t v : {edge.start, edge.end}) {
+                    const step::Shell::Vertex& vertex = shell.vertices[v];
+                    if (vertex.z > face.bottom + 1e-9 && vertex.z < face.top - 1e-9) {
+                        ((vertex.at - bottom.front().at).magnitude() <= (vertex.at - bottom.back().at).magnitude() ? left : right).push_back(vertex.z);
+                    }
+                }
+            }
+            for (auto* heights : {&left, &right}) {
+                std::ranges::sort(*heights);
+                heights->erase(std::unique(heights->begin(), heights->end()), heights->end());
+            }
+            struct Corner {
+                Along along;
+                double z = 0.0;
+            };
+            std::vector<std::array<Corner, 3>> triangles;
+            // As addSide() turns its quads: bottom then top, the way the curve runs.
+            std::size_t i = 0;
+            std::size_t j = 0;
+            while (i + 1 < bottom.size() || j + 1 < top.size()) {
+                const bool advanceBottom = j + 1 >= top.size() || (i + 1 < bottom.size() && bottom[i + 1].u <= top[j + 1].u);
+                if (advanceBottom) {
+                    triangles.push_back({Corner{bottom[i], face.bottom}, Corner{bottom[i + 1], face.bottom}, Corner{top[j], face.top}});
+                    ++i;
+                } else {
+                    triangles.push_back({Corner{bottom[i], face.bottom}, Corner{top[j + 1], face.top}, Corner{top[j], face.top}});
+                    ++j;
+                }
+            }
+            // The first triangle runs (bottom, x, top) at the start, the last
+            // (x, bottom, top) at the end: each fanned from x up its end's heights.
+            const auto fanned = [&](const std::array<Corner, 3>& t, std::size_t low, std::size_t high, const std::vector<double>& heights, bool atStart) {
+                std::vector<std::array<Corner, 3>> out;
+                std::vector<Corner> up{t[low]};
+                for (const double z : heights) {
+                    up.push_back({t[low].along, z});
+                }
+                up.push_back(t[high]);
+                const Corner& x = t[3 - low - high];
+                for (std::size_t k = 0; k + 1 < up.size(); ++k) {
+                    out.push_back(atStart ? std::array<Corner, 3>{up[k], x, up[k + 1]} : std::array<Corner, 3>{x, up[k], up[k + 1]});
+                }
+                return out;
+            };
+            if (!right.empty()) {
+                const std::array<Corner, 3> last = triangles.back();
+                triangles.pop_back();
+                // (x, bottom, top) turned round from whichever way the zip ended.
+                const std::size_t low = last[0].along.at == bottom.back().at && last[0].z == face.bottom ? 0 : 1;
+                std::ranges::copy(fanned(last, low, low + 1, right, false), std::back_inserter(triangles));
+            }
+            if (!left.empty()) {
+                const std::array<Corner, 3> first = triangles.front();
+                triangles.erase(triangles.begin());
+                const auto fan = fanned(first, 0, 2, left, true);
+                triangles.insert(triangles.begin(), fan.begin(), fan.end());
+            }
+            for (const auto& t : triangles) {
+                const std::uint32_t base = mesh.vertices();
+                for (const Corner& c : t) {
+                    Vector2d way = BRep2d::runningAt(side, std::clamp(c.along.u, 0.0, 1.0));
+                    const double length = way.magnitude();
+                    way = length > 1e-12 ? way * (1.0 / length) : Vector2d(0.0, 0.0);
+                    mesh.add(c.along.at, c.z, way.y(), -way.x(), 0.0);
+                }
+                mesh.indices.insert(mesh.indices.end(), {base, base + 1, base + 2});
+            }
+            return true;
+        }
+
         /// `shell`'s faces: each flat one from its edges, each side the curve it
         /// sweeps (or what a countersink has left of it), and each of a
         /// countersink's cone faces on its cone.
@@ -526,7 +659,12 @@ namespace kicad::detail::gltf {
                     return nullptr;
                 }
                 if (!edges[e]) {
+                    // From its start vertex to its end exactly, as the curve's
+                    // own ends may miss them by rounding, and the faces either
+                    // side then share its points.
                     edges[e] = sampled(*shell.edges[e].curve, maxError);
+                    edges[e]->points.front() = shell.vertices[shell.edges[e].start].at;
+                    edges[e]->points.back() = shell.vertices[shell.edges[e].end].at;
                 }
                 return &*edges[e];
             };
@@ -541,7 +679,9 @@ namespace kicad::detail::gltf {
                     continue;
                 }
                 if (face.side) {
-                    addSide(sampled(*face.side, maxError), face.bottom, face.top, mesh);
+                    if (!addBand(shell, face, edgeSamples, mesh)) {
+                        addSide(sampled(*face.side, maxError), face.bottom, face.top, mesh);
+                    }
                     continue;
                 }
                 std::vector<std::vector<Point2d>> loops;
