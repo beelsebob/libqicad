@@ -1762,8 +1762,8 @@ namespace {
         return out;
     }
 
-    bool warned(const std::vector<kicad::Error>& warnings, const std::string& text) {
-        return std::ranges::any_of(warnings, [&](const kicad::Error& w) { return has(w.message, text); });
+    bool warned(const std::vector<kicad::board::StepWarning>& warnings, const std::string& text) {
+        return std::ranges::any_of(warnings, [&](const kicad::board::StepWarning& w) { return has(w.message(), text); });
     }
 
 }  // namespace
@@ -1811,7 +1811,7 @@ TEST_CASE("board step: a model is copied once and placed at each footprint") {
         modelFootprint("R1", "20 10", "(attr smd) (model \"tetra.step\" (offset (xyz 1 2 3)))") +
         modelFootprint("R2", "30 10 90", "(attr smd) (model \"tetra.step\" (rotate (xyz 0 0 90)))") +
         modelFootprint("R3", "10 5", "(attr smd) (model \"tetra.step\" (offset (xyz 1 2 3)))", "B.Cu"));
-    std::vector<kicad::Error> warnings;
+    std::vector<kicad::board::StepWarning> warnings;
     const auto data = board.stepData(scratch.environment(), stepOptions(), &warnings);
     REQUIRE_OK(data);
     CHECK(warnings.empty());
@@ -1916,7 +1916,8 @@ TEST_CASE("board step: where models are found") {
                                   modelFootprint("R4", "20 5", "(model \"sub/tetra.step\")") +
                                   modelFootprint("R5", "25 5", "(model \"tetra.step\")") +
                                   modelFootprint("R6", "30 5", "(model \"shapes/tetra.step\")") +
-                                  modelFootprint("R7", "35 5", "(model \"${NOWHERE}/missing.step\")"));
+                                  modelFootprint("R7", "35 5", "(model \"${NOWHERE}/missing.step\")") +
+                                  modelFootprint("R8", "35 15", "(model \"${NOWHERE}/missing.step\")"));
     kicad::Environment environment = scratch.environment();
     environment.environmentVariables["KICAD10_3DMODEL_DIR"] = (scratch.directory / "models/kicad").generic_string();
     kicad::libraryTable::ResolveOptions resolving;
@@ -1924,15 +1925,22 @@ TEST_CASE("board step: where models are found") {
     auto libraries = kicad::FootprintLibraries::open(std::nullopt, scratch.directory / "fp-lib-table", resolving);
     REQUIRE_OK(libraries);
     environment.footprintLibraries = libraries->value;
-    std::vector<kicad::Error> warnings;
+    std::vector<kicad::board::StepWarning> warnings;
     const auto data = board.stepData(environment, stepOptions(), &warnings);
     REQUIRE_OK(data);
     const std::string file = text(*data);
     CHECK((namesOf(placedComponents(file)) == std::set<std::string>{"R1", "R2", "R3", "R4", "R5", "R6"}));
     // R3 and R4 name the same file; the others' are copies of it in other places.
     CHECK(count(file, "PRODUCT('TETRA'") == 3);
-    REQUIRE(warnings.size() == 1);
-    CHECK(has(warnings[0].message, "R7: the 3D model ${NOWHERE}/missing.step was not found (${NOWHERE} has no value)"));
+    // A warning for each footprint whose model fails, with where it is.
+    REQUIRE(warnings.size() == 2);
+    CHECK(has(warnings[0].message(), "R7: the 3D model ${NOWHERE}/missing.step was not found (${NOWHERE} has no value)"));
+    CHECK(warnings[0].reference == "R7");
+    CHECK(near(warnings[0].position.x(), 35.0));
+    CHECK(near(warnings[0].position.y(), 5.0));
+    CHECK(warnings[0].model == "${NOWHERE}/missing.step");
+    CHECK(warnings[1].reference == "R8");
+    CHECK(near(warnings[1].position.y(), 15.0));
 
     // Without its library, R6's model is not found.
     environment.footprintLibraries.reset();
@@ -1959,7 +1967,7 @@ TEST_CASE("board step: VRML stand-ins, gzipped, embedded and IGES models") {
         embeddedFiles("Board.step", tetrahedron()));
     auto options = stepOptions();
     options.substituteModels = false;
-    std::vector<kicad::Error> warnings;
+    std::vector<kicad::board::StepWarning> warnings;
     auto data = board.stepData(scratch.environment(), options, &warnings);
     REQUIRE_OK(data);
     CHECK((namesOf(placedComponents(text(*data))) == std::set<std::string>{"R2", "R4", "R5"}));
@@ -2009,7 +2017,7 @@ TEST_CASE("board step: a uniform scale is a scaled length unit; an uneven one is
                                   modelFootprint("R4", "20 5", "(model \"inch.step\" (scale (xyz 2 2 2)))") +
                                   modelFootprint("R5", "25 5", "(model \"inch.step\" (scale (xyz 1 2 1)))") +
                                   modelFootprint("R6", "30 5", "(model \"inch.step\" (scale (xyz -1 -1 -1)))"));
-    std::vector<kicad::Error> warnings;
+    std::vector<kicad::board::StepWarning> warnings;
     const auto data = board.stepData(scratch.environment(), stepOptions(), &warnings);
     REQUIRE_OK(data);
     const std::string file = text(*data);

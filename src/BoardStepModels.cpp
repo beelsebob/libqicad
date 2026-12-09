@@ -162,7 +162,7 @@ namespace kicad::detail {
 
         class Models {
         public:
-            Models(const Board& board, const Environment& environment, const board::StepOptions& options, std::vector<Error>* warnings)
+            Models(const Board& board, const Environment& environment, const board::StepOptions& options, std::vector<board::StepWarning>* warnings)
                 : _board(board), _environment(environment), _options(options), _warnings(warnings) {
                 _variables = environment.environmentVariables;
                 std::optional<fs::path> project;
@@ -220,12 +220,11 @@ namespace kicad::detail {
                 return Loaded{std::move(*source), false};
             }
 
-            /// Says why a model was left out, once for each model path and reason.
+            /// Says why a footprint's model was left out, once for each footprint,
+            /// model and reason.
             void warn(const board::FootprintInstanceItem& footprint, const board::Model3D& model, const std::string& why) {
-                if (_warnings && _warned.insert(model.path + '\n' + why).second) {
-                    const std::string reference = fieldOf(footprint, "Reference").value_or("");
-                    _warnings->push_back(
-                        Error{ErrorCode::InvalidValue, std::format("{}: the 3D model {} {}", reference.empty() ? "a footprint" : reference, model.path, why)});
+                if (_warnings && _warned.insert(std::format("{}\n{}\n{}", static_cast<const void*>(&footprint), model.path, why)).second) {
+                    _warnings->push_back(board::StepWarning{fieldOf(footprint, "Reference").value_or(""), footprint.position().position, model.path, why});
                 }
             }
 
@@ -385,7 +384,7 @@ namespace kicad::detail {
             const Board& _board;
             const Environment& _environment;
             const board::StepOptions& _options;
-            std::vector<Error>* _warnings;
+            std::vector<board::StepWarning>* _warnings;
             StringMap _variables;
             std::optional<fs::path> _projectDirectory;
             std::optional<fs::path> _modelDirectory;
@@ -446,7 +445,7 @@ namespace kicad::detail {
     }  // namespace
 
     std::vector<step::Component> stepComponents(const Board& board, const Environment& environment, const board::StepOptions& options,
-                                                const StepFrame& frame, std::vector<Error>* warnings) {
+                                                const StepFrame& frame, std::vector<board::StepWarning>* warnings) {
         std::vector<step::Component> out;
         if (!options.components || options.boardOnly) {
             return out;

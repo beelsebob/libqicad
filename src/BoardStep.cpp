@@ -431,7 +431,7 @@ namespace kicad {
 
         class Builder {
         public:
-            Builder(const Board& board, const Environment& environment, const board::StepOptions& options, std::vector<Error>* warnings)
+            Builder(const Board& board, const Environment& environment, const board::StepOptions& options, std::vector<board::StepWarning>* warnings)
                 : _board(board), _environment(environment), _options(options), _warnings(warnings), _stack(detail::copperStack(board)),
                   _heights(heightsOf(board, _stack)) {
                 Point2d origin = options.userOrigin;
@@ -1479,7 +1479,7 @@ namespace kicad {
             const Board& _board;
             const Environment& _environment;
             const board::StepOptions& _options;
-            std::vector<Error>* _warnings;
+            std::vector<board::StepWarning>* _warnings;
             std::vector<std::string> _stack;
             Heights _heights;
             Matrix3x3d _transform;
@@ -1535,7 +1535,7 @@ namespace kicad {
 
     }  // namespace
 
-    Result<std::vector<std::uint8_t>> Board::stepData(const Environment& environment, const board::StepOptions& options, std::vector<Error>* warnings) const {
+    Result<std::vector<std::uint8_t>> Board::stepData(const Environment& environment, const board::StepOptions& options, std::vector<board::StepWarning>* warnings) const {
         if (options.platingThickness < 0.0) {
             return std::unexpected(Error{ErrorCode::InvalidArgument, "the plating thickness is negative"});
         }
@@ -1559,7 +1559,7 @@ namespace kicad {
     }
 
     Result<void> Board::exportStep(const std::filesystem::path& outPath, const Environment& environment, const board::StepOptions& options,
-                                   std::vector<Error>* warnings) const {
+                                   std::vector<board::StepWarning>* warnings) const {
         board::StepOptions named = options;
         if (!named.name) {
             named.name = outPath.stem().string();

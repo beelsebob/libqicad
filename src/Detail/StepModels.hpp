@@ -29,6 +29,6 @@ namespace kicad::detail {
     /// cannot be used are left out, each saying why in `warnings` (when
     /// given) once for each model path and reason.
     [[nodiscard]] std::vector<step::Component> stepComponents(const Board& board, const Environment& environment, const board::StepOptions& options,
-                                                              const StepFrame& frame, std::vector<Error>* warnings);
+                                                              const StepFrame& frame, std::vector<board::StepWarning>* warnings);
 
 }  // namespace kicad::detail

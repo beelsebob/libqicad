@@ -119,6 +119,27 @@ namespace kicad::board {
         std::optional<std::chrono::system_clock::time_point> creationDate{};
     };
 
+    /// A footprint's 3D model that a STEP export (Board::stepData()) left out,
+    /// and why: one for each footprint whose model fails.
+    struct StepWarning {
+        /// The footprint's reference (empty when it has none).
+        std::string reference;
+        /// Where the footprint is, in board coordinates.
+        Point2d position;
+        /// The model's path as the footprint gives it.
+        std::string model;
+        /// Why it was left out: `was not found`, `is an IGES file, ...`.
+        std::string problem;
+
+        /// `<reference>: the 3D model <model> <problem>` (`a footprint` for
+        /// one with no reference).
+        [[nodiscard]] std::string message() const {
+            return (reference.empty() ? std::string("a footprint") : reference) + ": the 3D model " + model + " " + problem;
+        }
+
+        friend bool operator==(const StepWarning&, const StepWarning&) = default;
+    };
+
     /// What a STEP export does: the settings of a `pcb_export_3d` job with
     /// `format` `step` (see docs/STEP Export.md), their defaults a fresh
     /// job's, and this library's own beyond them.

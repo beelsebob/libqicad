@@ -984,8 +984,9 @@ namespace kicad {
         // A model that cannot be used is left out, and the export goes on:
         // one not found, unreadable, not an ISO 10303-21 file or without a
         // product with a shape, of another format (IGES and VRML among
-        // them), or scaled unevenly or not positively.  Each says why in
-        // `warnings` when given, once for each model path and reason.
+        // them), or scaled unevenly or not positively.  Each footprint whose
+        // model is left out says why in `warnings` when given: its reference
+        // and position, the model and the reason (board::StepWarning).
         //
         // A pad's or via's `backdrill` and `tertiary_drill` are cylinders, as
         // docs/STEP Export.md says: their stored `size` across (a footprint's
@@ -1008,11 +1009,11 @@ namespace kicad {
 
         /// The model as the text of a STEP file (gzipped when `compressed`).
         [[nodiscard]] Result<std::vector<std::uint8_t>> stepData(const Environment& environment, const board::StepOptions& options = {},
-                                                                 std::vector<Error>* warnings = nullptr) const;
+                                                                 std::vector<board::StepWarning>* warnings = nullptr) const;
         /// Write stepData() atomically to `outPath`, its product named after
         /// the file's basename unless `options.name` gives one.
         [[nodiscard]] Result<void> exportStep(const std::filesystem::path& outPath, const Environment& environment,
-                                              const board::StepOptions& options = {}, std::vector<Error>* warnings = nullptr) const;
+                                              const board::StepOptions& options = {}, std::vector<board::StepWarning>* warnings = nullptr) const;
 
         // --- zone fills ------------------------------------------------------------
         //

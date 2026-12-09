@@ -127,7 +127,12 @@
 // project's directory as `KIPRJMOD`, and each `--var`, which wins; a
 // relative one is also looked for in its footprint's library, found through
 // `--fp-lib-table`, else the settings directory's table, and the project's.
-// Models that cannot be used are left out with a warning.
+// Models that cannot be used are left out with a warning on standard error,
+// one for each footprint, as `erc` and `drc` list what they find: the board's
+// file name, `warning`, the footprint's position to 0.01 mm, its reference,
+// the model and why (`board.kicad_pcb: warning: (21.00, 8.00) R1: the 3D
+// model X.wrl was not found`), the label yellow on a terminal unless NO_COLOR
+// is set or TERM is "dumb".
 // `--stylesheet` draws in the styles of a stylesheet file (see
 // Stylesheet.hpp) instead: its pages, layer groups, colours and drawing
 // settings.  Zones it asks to be refilled are refilled as `--refill-zones`
@@ -1126,6 +1131,9 @@ namespace {
 
     /// Reads the board at `input`, with its project and custom rules, refills its
     /// zones if asked, and writes it as a STEP model to `output`.  Returns success.
+    bool errorIsTerminal();
+    std::string shownCoordinate(double value);
+
     bool exportStepModel(const fs::path& input, const fs::path& output, const kicad::ReadOptions& options, StepRequest request) {
         auto result = timed("read " + input.string(), [&] { return kicad::Board::read(input, options); });
         if (!result) {
@@ -1175,10 +1183,15 @@ namespace {
         std::string extension = output.extension().string();
         std::ranges::transform(extension, extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
         request.step.compressed = extension == ".stpz";
-        std::vector<kicad::Error> warnings;
+        std::vector<kicad::board::StepWarning> warnings;
         auto written = timed("write " + output.string(), [&] { return board.exportStep(output, environment, request.step, &warnings); });
+        // As `erc` and `drc` list what they find: the file, the label, the
+        // footprint's position and what is wrong, a line each.
+        const bool coloured = errorIsTerminal() && !(std::getenv("NO_COLOR") && *std::getenv("NO_COLOR")) &&
+                              !(std::getenv("TERM") && std::string_view(std::getenv("TERM")) == "dumb");
         for (const auto& warning : warnings) {
-            exportLogger.warning("{}", warning.message);
+            std::cerr << std::format("{}: {}: ({}, {}) {}\n", input.filename().string(), coloured ? "\x1b[1;33mwarning\x1b[0m" : "warning",
+                                     shownCoordinate(warning.position.x()), shownCoordinate(warning.position.y()), warning.message());
         }
         if (!written) {
             logError(writeLogger, output, written.error());
