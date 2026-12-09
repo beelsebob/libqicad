@@ -27,11 +27,13 @@ namespace kicad::detail::step {
 
         /// An edge from vertex `start` to vertex `end`: along `curve`, which
         /// runs from the one's point to the other's at their height, or with
-        /// none, straight up from `start` to `end`.
+        /// a `cone`, the points of the cone over it; or with no curve,
+        /// straight from `start` to `end` (up, but where a cut makes it).
         struct Edge {
             std::size_t start = 0;
             std::size_t end = 0;
             std::optional<geo::BRep2d::Edge> curve;
+            std::optional<Cone> cone;
         };
 
         /// An edge as a loop runs it: from its start to its end, or back.
@@ -41,15 +43,18 @@ namespace kicad::detail::step {
         };
 
         /// A face: with a `side`, the surface that curve sweeps from `bottom`
-        /// up to `top`, the solid on its left; without one, flat at `bottom`,
-        /// the solid below it when `up` and above it when not.  Each loop runs
-        /// anticlockwise seen from outside the solid, the outer one first.
+        /// up to `top`, the solid on its left; with a `cone`, on that cone,
+        /// the solid outside it (a countersink's cut, StepCuts.hpp); with
+        /// neither, flat at `bottom`, the solid below it when `up` and above
+        /// it when not.  Each loop runs anticlockwise seen from outside the
+        /// solid, the outer one first.
         struct Face {
             std::optional<geo::BRep2d::Edge> side;
             double bottom = 0.0;
             double top = 0.0;
             bool up = true;
             std::vector<std::vector<Use>> loops;
+            std::optional<Cone> cone;
         };
 
         std::vector<Vertex> vertices;

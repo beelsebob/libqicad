@@ -120,20 +120,29 @@ namespace kicad::board {
     };
 
     /// A footprint's 3D model that a STEP export (Board::stepData()) left out,
-    /// and why: one for each footprint whose model fails.
+    /// and why: one for each footprint whose model fails.  Or a countersink
+    /// the export left uncut in some solid (Detail/StepCuts.hpp says which it
+    /// cannot cut): then no model, the countersink's centre, and its pad's
+    /// footprint's reference (none for a via's).
     struct StepWarning {
-        /// The footprint's reference (empty when it has none).
+        /// The footprint's reference (empty when it has none, or for a via).
         std::string reference;
-        /// Where the footprint is, in board coordinates.
+        /// Where the footprint (or countersink) is, in board coordinates.
         Point2d position;
-        /// The model's path as the footprint gives it.
+        /// The model's path as the footprint gives it; empty for a countersink.
         std::string model;
-        /// Why it was left out: `was not found`, `is an IGES file, ...`.
+        /// Why it was left out: `was not found`, `is an IGES file, ...`; for a
+        /// countersink, the whole of it: `the front countersink of pad 1 at
+        /// (x, y) is left uncut ...`.
         std::string problem;
 
         /// `<reference>: the 3D model <model> <problem>` (`a footprint` for
-        /// one with no reference).
+        /// one with no reference); for a countersink, `<reference>: <problem>`,
+        /// or the problem alone with no reference.
         [[nodiscard]] std::string message() const {
+            if (model.empty()) {
+                return reference.empty() ? problem : reference + ": " + problem;
+            }
             return (reference.empty() ? std::string("a footprint") : reference) + ": the 3D model " + model + " " + problem;
         }
 

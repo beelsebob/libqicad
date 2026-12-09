@@ -1017,10 +1017,29 @@ namespace kicad {
         // in from its side's outer copper face, and 0.501 mm out past that
         // face.  It takes all the copper of the layers it reaches, those
         // nearer its face than its depth as the DRC measures it, and opens its
-        // side's surfaces.  One with no depth cuts nothing.
+        // side's surfaces.  One with no depth cuts nothing.  So too a
+        // `countersink` with no angle (this library's choice).  One with an
+        // angle (in tenths of a degree, the cone's whole angle) under a half
+        // turn is cut as an exact cone (CONICAL_SURFACE): its stored `size`
+        // across at its side's outer copper face, narrowing by the tangent of
+        // half its angle for each unit in, to its `depth`, flat there, or to
+        // its point with no depth.  It reaches the copper layers nearer its
+        // face than its depth, as a counterbore does, and stops short of the
+        // foil of the next and goes through all of the foil of the last (this
+        // library's choice, so that the copper it takes is that of the layers
+        // the DRC says it reaches); on each, it takes the copper within it, its
+        // opening tapered through the foil.  Past its face it is a cylinder,
+        // as a counterbore is, and opens its side's surfaces.  Where it meets a
+        // straight side it runs along a hyperbola; a side round its axis, a
+        // circle; any other, a cubic B-spline within 1e-7 mm of it, as no STEP
+        // curve holds such a meeting exactly.  A countersink this library
+        // cannot cut from a solid, one meeting where another was cut from it
+        // among them, is left uncut in that solid and said so in `warnings`
+        // when given (board::StepWarning).  One whose angle is a half turn or
+        // more cuts nothing.
         //
-        // Not supported yet: generated (extruded) bodies, a model's
-        // `opacity`, and countersinks.
+        // Not supported yet: generated (extruded) bodies, and a model's
+        // `opacity`.
         //
         // Fails with ErrorCode::InvalidArgument when `platingThickness` is
         // negative, or a material's thickness is not positive; with the

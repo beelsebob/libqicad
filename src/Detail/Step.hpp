@@ -90,6 +90,31 @@ namespace kicad::detail::step {
         std::vector<Instance> instances;
     };
 
+    /// A cone round a vertical axis through `centre`: the points at distance r
+    /// from the axis at height `apex + gradient · r`.  `reference` is a radius
+    /// it has where the file places it.
+    struct Cone {
+        Point2d centre;
+        double apex = 0.0;
+        double gradient = 1.0;
+        double reference = 1.0;
+    };
+
+    /// A countersink's cone, cut from every part's solids after they are
+    /// united (StepCuts.hpp): `radius` round `centre` at height `face`,
+    /// narrowing by `slope` for each unit of height it runs into the board
+    /// (down from the front, up from the back), and stopping at height `deep`,
+    /// flat there unless it has come to a point.  What lies beyond `face`
+    /// is left to the parts' own prisms, as a cylinder.
+    struct Countersink {
+        Point2d centre;
+        double face = 0.0;
+        double radius = 0.0;
+        double slope = 1.0;
+        double deep = 0.0;
+        bool front = true;
+    };
+
     /// A file: an assembly named `name` of `parts` (those with no solids left
     /// out) and `components`, each in its folder, in millimetres.
     struct Model {
@@ -99,10 +124,14 @@ namespace kicad::detail::step {
         std::string timeStamp;
         std::vector<Part> parts;
         std::vector<Component> components;
+        /// Cut from every part's solids.
+        std::vector<Countersink> countersinks;
     };
 
-    /// The file's text.
-    [[nodiscard]] std::string write(const Model& model);
+    /// The file's text.  With `uncut`, the countersinks (by place in
+    /// `model.countersinks`) left uncut in some solid, whose shape this library
+    /// cannot cut (StepCuts.hpp).
+    [[nodiscard]] std::string write(const Model& model, std::vector<std::size_t>* uncut = nullptr);
 
     /// `value` as an ISO 10303-21 real: the shortest decimal that reads back
     /// as it, always with a decimal point (`1.`, `0.5`, `1.E-07`).

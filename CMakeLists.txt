@@ -196,6 +196,7 @@ add_library(kicad_rw
     src/Detail/Logger.cpp
     src/Detail/Reader.cpp
     src/Detail/Step.cpp
+    src/Detail/StepCuts.cpp
     src/Detail/StepFusion.cpp
     src/Detail/StepSource.cpp
     src/Detail/ThreadPool.cpp
@@ -382,7 +383,7 @@ if(KICAD_RW_BUILD_TESTS)
                      DOC "FreeCAD's command-line program, for checking STEP exports")
         if(KICAD_RW_FREECADCMD)
             set(step_everything --no-components)
-            foreach(board twoLayer backdrills stackedVias random)
+            foreach(board twoLayer backdrills stackedVias random countersinks)
                 foreach(variant raised flat)
                     set(name ${board}_${variant})
                     # Raised pads and open vias; or flat pads and every via filled.
@@ -404,6 +405,33 @@ if(KICAD_RW_BUILD_TESTS)
                 endforeach()
             endforeach()
             file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/freecad)
+            # The countersinks against OpenCASCADE's own cones (Tests/FreeCAD/checkCuts.py):
+            # the board exported (above, fused and unfused), and exported with its
+            # countersinks taken out, all three setting up freecad_countersinks_<variant>.  Each
+            # countersink's face, radius, slope, where it stops, side and axis, in the
+            # model: the fixture's stackup puts F.Cu's face at 1.435 and B.Cu's at -0.035,
+            # and In1.Cu's face 0.2 in from the front, In2.Cu's 0.2 from the back.
+            file(READ ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/Step/countersinks.kicad_pcb countersunk)
+            string(REGEX REPLACE "\\((front|back)_post_machining countersink( \\([a-z]+ [0-9.]+\\))*\\)" "" uncountersunk "${countersunk}")
+            file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/freecad/uncountersunk.kicad_pcb "${uncountersunk}")
+            set(cones "1.435,0.4,1,1.235,1,10,-10|1.435,0.4,1,1.035,1,5,-5|-0.035,0.45,1.7320508075688772,0.065,0,5,-5|1.435,0.4,1,1.135,1,0.35,-12")
+            string(APPEND cones "|1.435,0.7,1,1.235,1,12,-15|1.435,0.6,1,1.235,1,20,-10|1.435,0.6,1,1.235,1,23,-10|-0.035,0.8,1,0.765,0,20,-15")
+            foreach(variant raised flat)
+                set(extra --no-fill-all-vias)
+                if(variant STREQUAL "flat")
+                    set(extra --no-extra-pad-thickness)
+                endif()
+                set(out ${CMAKE_CURRENT_BINARY_DIR}/freecad/countersinks_${variant})
+                add_test(NAME freecad_export_countersinks_${variant}_uncut COMMAND kicad_rw_tool exportStep ${step_everything} ${extra} --no-fuse-shapes
+                         ${CMAKE_CURRENT_BINARY_DIR}/freecad/uncountersunk.kicad_pcb ${out}_uncut.step)
+                set_tests_properties(freecad_export_countersinks_${variant}_uncut PROPERTIES LABELS freecad FIXTURES_SETUP freecad_countersinks_${variant})
+                foreach(fusion fused unfused)
+                    add_test(NAME freecad_cuts_countersinks_${variant}_${fusion} COMMAND ${CMAKE_COMMAND} -E env CUT=${out}_${fusion}.step UNCUT=${out}_uncut.step
+                             CONES=${cones} ${KICAD_RW_FREECADCMD} ${CMAKE_CURRENT_SOURCE_DIR}/Tests/FreeCAD/checkCuts.py)
+                    set_tests_properties(freecad_cuts_countersinks_${variant}_${fusion} PROPERTIES LABELS freecad FIXTURES_REQUIRED freecad_countersinks_${variant}
+                                         PASS_REGULAR_EXPRESSION "RESULT pass" TIMEOUT 1800)
+                endforeach()
+            endforeach()
         endif()
         set_tests_properties(kicad_rw_tool_export_pdf PROPERTIES PASS_REGULAR_EXPRESSION "\\(2 page\\(s\\)\\)")
         add_test(NAME kicad_rw_tool_export_pdf_colours COMMAND kicad_rw_tool exportPdf --net-colours ${board_fixture}

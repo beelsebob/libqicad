@@ -13,6 +13,7 @@
 #include <ctime>
 #include <format>
 #include <map>
+#include <numbers>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -389,6 +390,25 @@ namespace kicad {
             [[nodiscard]] bool knocksOut(std::size_t k) const { return spans(k) && k < host.size() && host[k]; }
         };
 
+        /// A countersink with an angle, as the DRC measures it (docs/Design Rule
+        /// Checking.md): a cone its stored `size` across at its side's outer
+        /// copper face, on the hole's centre, narrowing into the board by
+        /// `slope` (the tangent of half its angle) for each unit of depth, to
+        /// where it stops.  Past its face it runs on as a cylinder, as a
+        /// counterbore does, to open what lies on it.
+        struct Sink {
+            Point2d centre;
+            bool front = true;
+            double radius = 0.0;
+            double slope = 1.0;
+            /// The height where it stops: flat there, or at its point.
+            double deep = 0.0;
+            /// Its pad's footprint's reference (empty for a via's), and what it
+            /// is the countersink of: `pad 1 at (x, y)`, `the via at (x, y)`.
+            std::string reference;
+            std::string of;
+        };
+
         /// A net's name, empty for copper on none.
         std::string netLabel(const std::optional<NetName>& net) {
             return net ? net->name : std::string();
@@ -496,8 +516,10 @@ namespace kicad {
             /// another via is stacked on it (Builder::capStacks()).
             bool cappedFirst = false;
             bool cappedLast = false;
-            /// Its backdrill and tertiary drill.
+            /// Its backdrill and tertiary drill, and counterbores.
             std::vector<Backdrill> backdrills;
+            /// Its countersinks.
+            std::vector<Sink> sinks;
 
             /// Whether it is capped at stack position `k`.
             [[nodiscard]] bool cappedAt(std::size_t k) const { return (k == first && cappedFirst) || (k == last && cappedLast); }
@@ -562,9 +584,24 @@ namespace kicad {
                         return std::unexpected(added.error());
                     }
                 }
+                model.countersinks = countersinks();
                 const detail::StepFrame frame{_transform, _heights.foils.front().second, _heights.foils.back().first};
                 model.components = detail::stepComponents(_board, _environment, _options, frame, _warnings);
                 return model;
+            }
+
+            /// What to say of the countersink at `k` in the countersinks of the
+            /// model build() made, left uncut in some solid.
+            board::StepWarning uncut(std::size_t k) const {
+                for (const Hole& hole : _holes) {
+                    for (const Sink& sink : hole.sinks) {
+                        if (k-- == 0) {
+                            return {sink.reference, sink.centre, {},
+                                    std::format("the {} countersink of {} is left uncut in a solid this library cannot cut it from", sink.front ? "front" : "back", sink.of)};
+                        }
+                    }
+                }
+                return {};
             }
 
         private:
@@ -715,7 +752,8 @@ namespace kicad {
                         hole.openFront = !hole.filled && !capped && !detail::tented(*via, setup, true);
                         hole.openBack = !hole.filled && !capped && !detail::tented(*via, setup, false);
                         hole.backdrills = backdrillsOf(via->backdrill, via->tertiaryDrill, hole.shape, layersBetween(first, last));
-                        addCounterbores(hole, via->frontPostMachining, via->backPostMachining);
+                        addPostMachining(hole, via->frontPostMachining, via->backPostMachining, {},
+                                         std::format("the via at ({}, {})", via->position().position.x(), via->position().position.y()));
                         _holes.push_back(std::move(hole));
                         continue;
                     }
@@ -736,7 +774,10 @@ namespace kicad {
                         hole.net = pad ? pad->net : std::nullopt;
                         if (pad) {
                             hole.backdrills = backdrillsOf(pad->backdrill, pad->tertiaryDrill, hole.shape, padLayers(*pad));
-                            addCounterbores(hole, pad->frontPostMachining, pad->backPostMachining);
+                            const geo::Box2d box = hole.shape.boundingBox();
+                            const Point2d at((box.min().x() + box.max().x()) / 2.0, (box.min().y() + box.max().y()) / 2.0);
+                            addPostMachining(hole, pad->frontPostMachining, pad->backPostMachining, fieldOf(*footprint, "Reference"),
+                                             std::format("pad {} at ({}, {})", pad->number, at.x(), at.y()));
                         }
                         _holes.push_back(std::move(hole));
                     }
@@ -794,7 +835,10 @@ namespace kicad {
                     if (!hole.via || !hole.plated || !hole.filled) {
                         continue;
                     }
-                    const auto opened = [&](std::size_t k) { return std::ranges::any_of(hole.backdrills, [&](const Backdrill& b) { return b.spans(k); }); };
+                    const auto opened = [&](std::size_t k) {
+                        return std::ranges::any_of(hole.backdrills, [&](const Backdrill& b) { return b.spans(k); }) ||
+                               std::ranges::any_of(hole.sinks, [&](const Sink& sink) { return sink.front == (k == 0); });
+                    };
                     if (hole.first == 0 && !opened(0)) {
                         hole.cappedFirst = true;
                     }
@@ -982,15 +1026,19 @@ namespace kicad {
                 return out;
             }
 
-            /// Adds `front` and `back`, where they are counterbores, to `hole`'s cuts: a
-            /// flat-bottomed cylinder from its face of the board `depth` in, on the
-            /// hole's centre, its size as stored, as a backdrill's (a footprint's scale
-            /// does not scale it).  It takes out all the copper on the layers it reaches,
-            /// those nearer its face than its depth as the DRC measures it (docs/Design
-            /// Rule Checking.md), and runs past its face as a backdrill does past an outer
-            /// foil, to open what lies on it.  One with no depth cuts nothing.
-            /// Countersinks are not yet cut.
-            void addCounterbores(Hole& hole, const std::optional<board::PostMachining>& front, const std::optional<board::PostMachining>& back) {
+            /// Adds `front` and `back` to `hole`'s cuts.  A counterbore, and a
+            /// countersink with no angle (this library's choice), is a flat-bottomed
+            /// cylinder from its face of the board `depth` in, on the hole's centre,
+            /// its size as stored, as a backdrill's (a footprint's scale does not
+            /// scale it).  It takes out all the copper on the layers it reaches, those
+            /// nearer its face than its depth as the DRC measures it (docs/Design
+            /// Rule Checking.md), and runs past its face as a backdrill does past an
+            /// outer foil, to open what lies on it.  One with no depth cuts nothing.
+            /// A countersink with an angle is a cone (Sink), cut from the solids once
+            /// they are made (Detail/StepCuts.hpp).  One whose angle is a half turn
+            /// or more is flat, and cuts nothing (this library's choice).
+            void addPostMachining(Hole& hole, const std::optional<board::PostMachining>& front, const std::optional<board::PostMachining>& back,
+                                  const std::string& reference, const std::string& of) {
                 const std::size_t n = _stack.size();
                 if (n == 0) {
                     return;
@@ -999,11 +1047,21 @@ namespace kicad {
                 const Point2d centre((box.min().x() + box.max().x()) / 2.0, (box.min().y() + box.max().y()) / 2.0);
                 for (const bool isFront : {true, false}) {
                     const auto& machining = isFront ? front : back;
-                    if (!machining || machining->kind != board::PostMachiningKind::Counterbore || !(machining->size.value_or(0.0) > 0.0) ||
-                        !(machining->depth.value_or(0.0) > 0.0)) {
+                    if (!machining || !(machining->size.value_or(0.0) > 0.0)) {
                         continue;
                     }
-                    const double depth = *machining->depth;
+                    const double size = *machining->size;
+                    const bool countersink = machining->kind == board::PostMachiningKind::Countersink && machining->angle && machining->angle->radians() > 0.0;
+                    if (countersink && !(machining->angle->radians() < std::numbers::pi)) {
+                        continue;
+                    }
+                    // A countersink with no depth reaches its point.
+                    const double slope = countersink ? std::tan(machining->angle->radians() / 2.0) : 0.0;
+                    const double point = countersink ? size / 2.0 / slope : 0.0;
+                    const double depth = machining->depth.value_or(point);
+                    if (!(depth > 0.0)) {
+                        continue;
+                    }
                     if (!_depths) {
                         _depths = detail::layerDepths(_board, _stack);
                     }
@@ -1021,22 +1079,88 @@ namespace kicad {
                     if (reached == 0) {
                         continue;
                     }
-                    Backdrill cut;
-                    cut.first = isFront ? 0 : n - reached;
-                    cut.last = isFront ? reached - 1 : n - 1;
-                    cut.host.assign(n, true);
-                    if (isFront) {
-                        const double face = _heights.foils.front().second;
-                        cut.top = face + backdrillOvershoot + backdrillClearance;
-                        cut.bottom = face - depth;
-                    } else {
-                        const double face = _heights.foils.back().first;
-                        cut.bottom = face - backdrillOvershoot - backdrillClearance;
-                        cut.top = face + depth;
+                    const double face = isFront ? _heights.foils.front().second : _heights.foils.back().first;
+                    if (!countersink) {
+                        Backdrill cut;
+                        cut.first = isFront ? 0 : n - reached;
+                        cut.last = isFront ? reached - 1 : n - 1;
+                        cut.host.assign(n, true);
+                        if (isFront) {
+                            cut.top = face + backdrillOvershoot + backdrillClearance;
+                            cut.bottom = face - depth;
+                        } else {
+                            cut.bottom = face - backdrillOvershoot - backdrillClearance;
+                            cut.top = face + depth;
+                        }
+                        cut.cutter = geo::Circle2d{centre, size / 2.0}.brep();
+                        hole.backdrills.push_back(std::move(cut));
+                        continue;
                     }
-                    cut.cutter = geo::Circle2d{centre, *machining->size / 2.0}.brep();
-                    hole.backdrills.push_back(std::move(cut));
+                    // How deep it goes in the model: no further than its point, but
+                    // through all of the foil of the last layer it reaches, and into
+                    // none of the next (this library's choice, so that the copper it
+                    // takes is the copper the DRC says it opens).
+                    const auto inward = [&](double z) { return isFront ? face - z : z - face; };
+                    const std::size_t last = isFront ? reached - 1 : n - reached;
+                    const auto& [lastBottom, lastTop] = _heights.foils[last];
+                    double reach = std::min(depth, point);
+                    double deep = isFront ? face - reach : face + reach;
+                    const double lastFar = inward(isFront ? lastBottom : lastTop);
+                    if (lastFar > reach && reach < point) {
+                        reach = std::min(lastFar, point);
+                        deep = lastFar <= point ? (isFront ? lastBottom : lastTop) : (isFront ? face - point : face + point);
+                    }
+                    if (reached < n) {
+                        const std::size_t next = isFront ? reached : n - 1 - reached;
+                        const auto& [nextBottom, nextTop] = _heights.foils[next];
+                        if (inward(isFront ? nextTop : nextBottom) < reach) {
+                            deep = isFront ? nextTop : nextBottom;
+                        }
+                    }
+                    hole.sinks.push_back(Sink{centre, isFront, size / 2.0, slope, deep, reference, of});
                 }
+            }
+
+            /// The discs the countersinks from the front (or back) open their side's
+            /// surfaces with.
+            std::vector<BRep2d> sinkDiscs(bool front) const {
+                std::vector<BRep2d> out;
+                for (const Hole& hole : _holes) {
+                    for (const Sink& sink : hole.sinks) {
+                        if (sink.front == front) {
+                            out.push_back(geo::Circle2d{sink.centre, sink.radius}.brep());
+                        }
+                    }
+                }
+                return out;
+            }
+
+            /// The countersinks from the front (or back), past its face, as
+            /// cylinders: what they take from what lies there.
+            std::vector<Backdrill> sinkCylinders(bool front) const {
+                std::vector<Backdrill> out;
+                const double face = front ? _heights.foils.front().second : _heights.foils.back().first;
+                for (BRep2d& disc : sinkDiscs(front)) {
+                    Backdrill cut;
+                    cut.first = cut.last = front ? 0 : _stack.size() - 1;
+                    cut.cutter = std::move(disc);
+                    cut.bottom = front ? face : face - backdrillOvershoot - backdrillClearance;
+                    cut.top = front ? face + backdrillOvershoot + backdrillClearance : face;
+                    out.push_back(std::move(cut));
+                }
+                return out;
+            }
+
+            /// The countersinks, as the model cuts them from its solids.
+            std::vector<detail::step::Countersink> countersinks() const {
+                std::vector<detail::step::Countersink> out;
+                for (const Hole& hole : _holes) {
+                    for (const Sink& sink : hole.sinks) {
+                        const double face = sink.front ? _heights.foils.front().second : _heights.foils.back().first;
+                        out.push_back({geo::transformPoint(_transform, sink.centre), face, sink.radius, sink.slope, sink.deep, sink.front});
+                    }
+                }
+                return out;
             }
 
             /// By stack position, whether `pad`'s `layers` name the copper layer there.
@@ -1086,15 +1210,21 @@ namespace kicad {
             }
 
             /// `holes` and the backdrills whose span takes in the outer copper at stack
-            /// position `k`: what is open at that face, whether the host is tented,
-            /// capped or filled.
-            BRep2d withBackdrills(BRep2d holes, std::size_t k) const {
+            /// position `k`, and the countersinks from the front (or back) when
+            /// `sinksFrom` says which: what is open at that face, whether the host is
+            /// tented, capped or filled.
+            BRep2d withBackdrills(BRep2d holes, std::size_t k, std::optional<bool> sinksFrom) const {
                 std::vector<BRep2d> open;
                 for (const Hole& hole : _holes) {
                     for (const Backdrill& cut : hole.backdrills) {
                         if (cut.spans(k)) {
                             open.push_back(cut.cutter);
                         }
+                    }
+                }
+                if (sinksFrom) {
+                    for (BRep2d& disc : sinkDiscs(*sinksFrom)) {
+                        open.push_back(std::move(disc));
                     }
                 }
                 if (open.empty()) {
@@ -1294,6 +1424,11 @@ namespace kicad {
                     const bool back = k + 1 == _stack.size();
                     const bool lifted = raised && (front || back) && !_finalPads[k].loops.empty();
                     const bool alone = _exportedNets[k].size() == 1;
+                    const std::vector<Backdrill> cylinders = lifted ? sinkCylinders(front) : std::vector<Backdrill>{};
+                    std::vector<const Backdrill*> sinksPast;
+                    for (const Backdrill& cylinder : cylinders) {
+                        sinksPast.push_back(&cylinder);
+                    }
                     for (const auto& [net, shapes] : _exportedNets[k]) {
                         const BRep2d copper = alone ? _final[k] : BRep2d::united(shapes).intersected(_final[k]);
                         if (copper.loops.empty()) {
@@ -1306,13 +1441,14 @@ namespace kicad {
                         std::vector<Prism>& solids = (*made)->solids;
                         const BRep2d pads = lifted ? (alone ? _finalPads[k] : copper.intersected(_finalPads[k])) : BRep2d{};
                         if (!pads.loops.empty()) {
+                            // The pads' extra beyond the foil, less the countersinks there.
                             if (fused) {
                                 // The foil whole, and the pads' extra beyond it.
                                 extrude(copper, bottom, top, solids);
-                                extrude(pads, front ? top : bottom - extraPad, front ? top + extraPad : bottom, solids);
+                                extrudeCut(pads, front ? top : bottom - extraPad, front ? top + extraPad : bottom, sinksPast, solids);
                             } else {
                                 extrude(copper.subtracted(pads), bottom, top, solids);
-                                extrude(pads, front ? bottom : bottom - extraPad, front ? top + extraPad : top, solids);
+                                extrudeCut(pads, front ? bottom : bottom - extraPad, front ? top + extraPad : top, sinksPast, solids);
                             }
                         } else {
                             extrude(copper, bottom, top, solids);
@@ -1423,8 +1559,8 @@ namespace kicad {
                 // Backdrills whose span takes in this face's copper open the mask and
                 // silkscreen as a pad's hole does (and the finish and solder, this
                 // library's own parts, which the docs' export does not have).
-                const BRep2d padHoles = withBackdrills(holesAt(front, true, false), k);
-                const BRep2d allHoles = withBackdrills(holesAt(front, true, true), k);
+                const BRep2d padHoles = withBackdrills(holesAt(front, true, false), k, front);
+                const BRep2d allHoles = withBackdrills(holesAt(front, true, true), k, front);
 
                 std::optional<BRep2d> openings;
                 const auto maskImage = [&]() -> Result<BRep2d> {
@@ -1451,12 +1587,26 @@ namespace kicad {
                         return std::unexpected(made.error());
                     }
                     const BRep2d material = _outline.subtracted(*image).subtracted(padHoles);
-                    // Over copper and holes, the mask's thickness; elsewhere down to the dielectric.
+                    // Over copper and holes, the mask's thickness; elsewhere down to the
+                    // dielectric.  A countersink opens the first, all past the copper's
+                    // face; of the second, its cone takes what is below the face (cut
+                    // from the model's solids) and its cylinder what is past it.
                     const BRep2d raisedArea = copper.united(allHoles);
                     const auto [overBottom, overTop] = span(copperFace, mask);
                     extrude(material.intersected(raisedArea), overBottom, overTop, made->solids);
                     const auto [fillBottom, fillTop] = span(board, std::abs(copperFace - board) + mask);
-                    extrude(material.subtracted(raisedArea), fillBottom, fillTop, made->solids);
+                    const std::vector<Backdrill> cylinders = sinkCylinders(front);
+                    if (cylinders.empty()) {
+                        extrude(material.subtracted(raisedArea), fillBottom, fillTop, made->solids);
+                    } else {
+                        std::vector<const Backdrill*> cuts;
+                        for (const Backdrill& cylinder : cylinders) {
+                            cuts.push_back(&cylinder);
+                        }
+                        const BRep2d filling = _outline.subtracted(*image).subtracted(withBackdrills(holesAt(front, true, false), k, std::nullopt));
+                        const BRep2d under = copper.united(withBackdrills(holesAt(front, true, true), k, std::nullopt));
+                        extrudeCut(filling.subtracted(under), fillBottom, fillTop, cuts, made->solids);
+                    }
                     model.parts.push_back(std::move(*made));
                 }
 
@@ -1717,7 +1867,13 @@ namespace kicad {
         model->name = options.name.value_or("board");
         model->fileName = model->name;
         model->timeStamp = isoTime(options.creationDate.value_or(std::chrono::system_clock::now()));
-        const std::string text = detail::step::write(*model);
+        std::vector<std::size_t> uncut;
+        const std::string text = detail::step::write(*model, warnings ? &uncut : nullptr);
+        std::ranges::sort(uncut);
+        uncut.erase(std::unique(uncut.begin(), uncut.end()), uncut.end());
+        for (const std::size_t k : uncut) {
+            warnings->push_back(builder.uncut(k));
+        }
         if (options.compressed) {
             return gzipped(text);
         }

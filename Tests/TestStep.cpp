@@ -2196,12 +2196,192 @@ TEST_CASE("board step: counterbores cut the body, copper and surfaces from their
     CHECK(includes(levelsOf(circles, 10, -10, 0.3), {0.165, 0.2, 1.4, 1.435}));
     CHECK(!includes(levelsOf(circles, 10, -10, 0.3), {-0.035}));
 
-    // With no depth it cuts nothing; nor, yet, does a countersink.
+    // With no depth it cuts nothing.
     CHECK(levelsOf(exported("(front_post_machining counterbore (size 0.8))"), 10, -10, 0.4).empty());
-    CHECK(levelsOf(exported("(front_post_machining countersink (size 0.8) (depth 0.2) (angle 900))"), 10, -10, 0.4).empty());
 
     // Fused, the same.
     options.fuseShapes = true;
     circles = exported("(front_post_machining counterbore (size 0.8) (depth 0.3))");
     CHECK(near(levelsOf(circles, 10, -10, 0.4).front(), 1.135));
+}
+
+namespace {
+
+    /// Each CONICAL_SURFACE of the file: where its axis passes through its
+    /// placement, its radius there and its half angle in radians.
+    struct ConeAt {
+        std::array<double, 3> at{};
+        double radius = 0.0;
+        double semiAngle = 0.0;
+    };
+
+    std::vector<ConeAt> conesOf(const std::string& file) {
+        static const std::regex point(R"(#(\d+)=CARTESIAN_POINT\('',\(([^,]+),([^,]+),([^)]+)\)\))");
+        static const std::regex axes(R"(#(\d+)=AXIS2_PLACEMENT_3D\('',#(\d+),)");
+        static const std::regex cone(R"(=CONICAL_SURFACE\('',#(\d+),([^,]+),([^)]+)\))");
+        std::map<std::string, std::array<double, 3>> points;
+        for (auto it = std::sregex_iterator(file.begin(), file.end(), point); it != std::sregex_iterator(); ++it) {
+            points[(*it)[1].str()] = {std::stod((*it)[2].str()), std::stod((*it)[3].str()), std::stod((*it)[4].str())};
+        }
+        std::map<std::string, std::string> placements;
+        for (auto it = std::sregex_iterator(file.begin(), file.end(), axes); it != std::sregex_iterator(); ++it) {
+            placements[(*it)[1].str()] = (*it)[2].str();
+        }
+        std::vector<ConeAt> out;
+        for (auto it = std::sregex_iterator(file.begin(), file.end(), cone); it != std::sregex_iterator(); ++it) {
+            out.push_back({points[placements[(*it)[1].str()]], std::stod((*it)[2].str()), std::stod((*it)[3].str())});
+        }
+        return out;
+    }
+
+    /// Whether every cone is on the axis through (`x`, `y`), of half angle
+    /// `semiAngle`, and its apex (where it narrows to nothing) at `apex`.
+    bool conesAre(const std::vector<ConeAt>& cones, double x, double y, double semiAngle, double apex) {
+        return !cones.empty() && std::ranges::all_of(cones, [&](const ConeAt& c) {
+            const double tip = c.at[2] + (c.at[2] > apex ? -1.0 : 1.0) * c.radius / std::tan(c.semiAngle);
+            return near(c.at[0], x) && near(c.at[1], y) && near(c.semiAngle, semiAngle) && near(tip, apex);
+        });
+    }
+
+}  // namespace
+
+TEST_CASE("board step: countersinks cut cones from their face") {
+    kicad::Environment environment;
+    auto options = everything();
+    options.fillAllVias = false;
+    struct Exported {
+        std::string file;
+        std::vector<CircleAt> circles;
+        std::vector<ConeAt> cones;
+        std::vector<kicad::board::StepWarning> warnings;
+    };
+    const auto exported = [&](const std::string& machining, const std::string& extra = "") {
+        const std::string via = "(via (at 10 10) (size 0.6) (drill 0.3) " + machining + " (layers \"F.Cu\" \"B.Cu\") (net \"GND\"))";
+        Exported out;
+        auto data = backdrilledBoard(via, extra).stepData(environment, options, &out.warnings);
+        REQUIRE_OK(data);
+        out.file = data ? text(*data) : std::string();
+        CHECK(closedShells(out.file));
+        CHECK(shortestEdge(out.file) >= uncertainty);
+        out.circles = circlesOf(out.file);
+        out.cones = conesOf(out.file);
+        return out;
+    };
+    const double quarter = std::numbers::pi / 4.0;
+
+    for (const bool fuse : {false, true}) {
+        options.fuseShapes = fuse;
+
+        // 90 degrees, 0.8 across at the front copper's face (1.435), 0.2 deep:
+        // through F.Cu (at 0) but not In1.Cu (0.2525 in, as the DRC measures
+        // it), so flat at 1.235, In1.Cu's face; past the face as a cylinder.
+        Exported sink = exported("(front_post_machining countersink (size 0.8) (depth 0.2) (angle 900))");
+        CHECK(sink.warnings.empty());
+        CHECK(conesAre(sink.cones, 10, -10, quarter, 1.035));
+        // Its section at each face it crosses, and where it stops.
+        CHECK(includes(levelsOf(sink.circles, 10, -10, 0.4), {1.435}));
+        CHECK(levelsOf(sink.circles, 10, -10, 0.4).back() > 1.435);
+        CHECK(includes(levelsOf(sink.circles, 10, -10, 0.365), {1.4}));
+        CHECK(includes(levelsOf(sink.circles, 10, -10, 0.2), {1.235}));
+        // F.Cu's land is gone; In1.Cu's, In2.Cu's and B.Cu's stay.
+        const std::vector<double> lands = levelsOf(sink.circles, 10, -10, 0.3);
+        CHECK(includes(lands, {-0.035, 0.0, 0.165, 0.2, 1.2, 1.235}));
+        CHECK(!includes(lands, {1.4}));
+        CHECK(!includes(lands, {1.435}));
+        // The hole's wall (its plating 0.175 round) under F.Cu is gone, down to In1.Cu.
+        CHECK(!includes(levelsOf(sink.circles, 10, -10, 0.175), {1.4}));
+        CHECK(includes(levelsOf(sink.circles, 10, -10, 0.175), {1.2, 1.235}));
+
+        // 0.25 deep would reach into In1.Cu's foil (0.2 to 0.235 in, in the
+        // model), which the DRC says it does not reach: flat at its face.
+        sink = exported("(front_post_machining countersink (size 0.8) (depth 0.25) (angle 900))");
+        CHECK(conesAre(sink.cones, 10, -10, quarter, 1.035));
+        CHECK(includes(levelsOf(sink.circles, 10, -10, 0.2), {1.235}));
+        CHECK(includes(levelsOf(sink.circles, 10, -10, 0.3), {1.2, 1.235}));
+
+        // With no depth, to its point, 0.4 in: through In1.Cu, its land's
+        // opening tapered from 0.2 at its face to the plating (0.175 round) at
+        // 1.21; the plating, to the hole (0.15 round) at 1.185.
+        sink = exported("(front_post_machining countersink (size 0.8) (angle 900))");
+        CHECK(sink.warnings.empty());
+        CHECK(conesAre(sink.cones, 10, -10, quarter, 1.035));
+        CHECK(includes(levelsOf(sink.circles, 10, -10, 0.2), {1.235}));
+        // (Fused, the land and plating are one, with no wall between.)
+        CHECK(fuse || includes(levelsOf(sink.circles, 10, -10, 0.175), {1.21}));
+        CHECK(!includes(levelsOf(sink.circles, 10, -10, 0.175), {1.235}));
+        CHECK(includes(levelsOf(sink.circles, 10, -10, 0.15), {1.185}));
+        CHECK(includes(levelsOf(sink.circles, 10, -10, 0.3), {0.165, 0.2, 1.2, 1.235}));
+
+        // From the back, 120 degrees, 0.9 across, 0.1 deep: through B.Cu, and
+        // flat in the dielectric above it, at 0.065.
+        const double third = std::numbers::pi / 3.0;
+        const double slope = std::tan(third);
+        sink = exported("(back_post_machining countersink (size 0.9) (depth 0.1) (angle 1200))");
+        CHECK(sink.warnings.empty());
+        CHECK(conesAre(sink.cones, 10, -10, third, -0.035 + 0.45 / slope));
+        CHECK(includes(levelsOf(sink.circles, 10, -10, 0.45), {-0.035}));
+        CHECK(levelsOf(sink.circles, 10, -10, 0.45).front() < -0.035);
+        CHECK(includes(levelsOf(sink.circles, 10, -10, 0.45 - 0.035 * slope), {0.0}));
+        CHECK(includes(levelsOf(sink.circles, 10, -10, 0.45 - 0.1 * slope), {0.065}));
+        CHECK(!includes(levelsOf(sink.circles, 10, -10, 0.3), {-0.035}));
+        CHECK(includes(levelsOf(sink.circles, 10, -10, 0.3), {0.165, 0.2, 1.2, 1.235, 1.4, 1.435}));
+
+        // Both at once, and pointed into a filled via's fill.
+        options.fillAllVias = true;
+        sink = exported("(front_post_machining countersink (size 0.8) (angle 900)) (back_post_machining countersink (size 0.8) (angle 900))");
+        options.fillAllVias = false;
+        CHECK(sink.warnings.empty());
+        std::vector<ConeAt> front;
+        std::vector<ConeAt> back;
+        for (const ConeAt& cone : sink.cones) {
+            (cone.at[2] > 0.7 ? front : back).push_back(cone);
+        }
+        CHECK(conesAre(front, 10, -10, quarter, 1.035));
+        CHECK(conesAre(back, 10, -10, quarter, 0.365));
+
+        // With no angle, a counterbore; with a half turn or more, nothing.
+        sink = exported("(front_post_machining countersink (size 0.8) (depth 0.2))");
+        CHECK(sink.cones.empty());
+        CHECK(near(levelsOf(sink.circles, 10, -10, 0.4).front(), 1.235));
+        sink = exported("(front_post_machining countersink (size 0.8) (depth 0.2) (angle 1800))");
+        CHECK(sink.cones.empty());
+        CHECK(levelsOf(sink.circles, 10, -10, 0.4).empty());
+
+        // On a square pad, across its corners: a hyperbola up each side.
+        sink = exported("", "(footprint \"L:K\" (layer \"F.Cu\") (at 5 5) (pad \"1\" thru_hole rect (at 0 0) (size 0.9 0.9) (drill 0.4) "
+                            "(front_post_machining countersink (size 1.2) (depth 0.2) (angle 900)) (layers \"*.Cu\" \"*.Mask\") (net \"GND\")))");
+        CHECK(sink.warnings.empty());
+        CHECK(conesAre(sink.cones, 5, -5, quarter, 0.835));
+        CHECK(has(sink.file, "HYPERBOLA("));
+
+        // On an oval pad, its flat bottom (0.4 round) touching the pad's straight
+        // sides, and meeting its round ends, about another centre, along B-splines
+        // whose pieces meet smoothly (double knots).
+        sink = exported("", "(footprint \"L:K\" (layer \"F.Cu\") (at 5 5) (pad \"1\" thru_hole oval (at 0 0) (size 1.6 0.8) (drill 0.4) "
+                            "(front_post_machining countersink (size 1.2) (depth 0.2) (angle 900)) (layers \"*.Cu\" \"*.Mask\") (net \"GND\")))");
+        CHECK(sink.warnings.empty());
+        CHECK(conesAre(sink.cones, 5, -5, quarter, 0.835));
+        CHECK(includes(levelsOf(sink.circles, 5, -5, 0.4), {1.235}));
+        CHECK(has(sink.file, "B_SPLINE_CURVE_WITH_KNOTS('',3,"));
+        CHECK(has(sink.file, ".UNSPECIFIED.,.F.,.F.,(4,2,"));
+
+        // Across the board's edge: a hyperbola up the edge.
+        sink = exported("", "(via (at 0.35 12) (size 0.6) (drill 0.3) (front_post_machining countersink (size 0.8) (depth 0.3) (angle 900)) "
+                            "(layers \"F.Cu\" \"B.Cu\") (net \"GND\"))");
+        CHECK(sink.warnings.empty());
+        CHECK(conesAre(sink.cones, 0.35, -12, quarter, 1.035));
+        CHECK(has(sink.file, "HYPERBOLA("));
+
+        // Two that overlap: the second is left uncut where the first was cut, and said so.
+        sink = exported("(front_post_machining countersink (size 0.8) (depth 0.2) (angle 900))",
+                        "(footprint \"L:K\" (layer \"F.Cu\") (at 5 5) (property \"Reference\" \"J7\")"
+                        " (pad \"1\" thru_hole circle (at 0 0) (size 0.6 0.6) (drill 0.3) (front_post_machining countersink (size 0.8) (depth 0.2) (angle 900))"
+                        " (layers \"*.Cu\" \"*.Mask\") (net \"GND\"))"
+                        " (pad \"2\" thru_hole circle (at 0.5 0) (size 0.6 0.6) (drill 0.3) (front_post_machining countersink (size 0.8) (depth 0.2) (angle 900))"
+                        " (layers \"*.Cu\" \"*.Mask\") (net \"GND\")))");
+        REQUIRE(sink.warnings.size() == 1);
+        CHECK_EQ(sink.warnings.front().message(), std::string("J7: the front countersink of pad 2 at (5.5, 5) is left uncut in a solid this library cannot cut it from"));
+        CHECK(near(sink.warnings.front().position.x(), 5.5));
+        CHECK(sink.warnings.front().model.empty());
+    }
 }

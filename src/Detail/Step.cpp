@@ -5,10 +5,12 @@
 #include "Detail/Step.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <functional>
 #include <map>
 #include <numbers>
 #include <set>
@@ -19,6 +21,7 @@
 #include <variant>
 #include <vector>
 
+#include "Detail/StepCuts.hpp"
 #include "Detail/StepFusion.hpp"
 
 namespace kicad::detail::step {
@@ -480,14 +483,14 @@ namespace kicad::detail::step {
                 std::vector<Id> edges;
                 for (const Shell::Edge& edge : shell.edges) {
                     const Shell::Vertex& start = shell.vertices[edge.start];
+                    const Shell::Vertex& end = shell.vertices[edge.end];
                     if (edge.curve) {
-                        const auto [along, sense] = curve(*edge.curve, start.z);
+                        const auto [along, sense] = edge.cone ? lifted(*edge.curve, *edge.cone, start, end) : curve(*edge.curve, start.z);
                         edges.push_back(add(std::format("EDGE_CURVE('',{},{},{},{})", ref(vertices[edge.start]), ref(vertices[edge.end]), ref(along),
                                                         boolean(sense))));
                         continue;
                     }
-                    const Id vector = add(std::format("VECTOR('',{},{})", ref(up()), real(shell.vertices[edge.end].z - start.z)));
-                    const Id line = add(std::format("LINE('',{},{})", ref(point(start.at, start.z)), ref(vector)));
+                    const Id line = straight(start, end);
                     edges.push_back(add(std::format("EDGE_CURVE('',{},{},{},.T.)", ref(vertices[edge.start]), ref(vertices[edge.end]), ref(line))));
                 }
                 std::vector<Id> faces;
@@ -501,7 +504,10 @@ namespace kicad::detail::step {
                         const Id loop = add(std::format("EDGE_LOOP('',{})", uses + ")"));
                         bounds.push_back(add(std::format("{}('',{},.T.)", i == 0 ? "FACE_OUTER_BOUND" : "FACE_BOUND", ref(loop))));
                     }
-                    if (face.side) {
+                    if (face.cone) {
+                        // The solid lies outside a cut's cone, against its normal.
+                        faces.push_back(add(std::format("ADVANCED_FACE('',{},{},.F.)", refs(bounds), ref(conical(*face.cone)))));
+                    } else if (face.side) {
                         // The curve along the bottom, which only an extrusion needs.
                         const bool swept = std::holds_alternative<geo::Bezier2d>(*face.side) || std::holds_alternative<geo::OffsetCurve2d>(*face.side) ||
                                            (std::holds_alternative<geo::EllipseArc2d>(*face.side) && !round(std::get<geo::EllipseArc2d>(*face.side)));
@@ -518,6 +524,126 @@ namespace kicad::detail::step {
             }
 
         private:
+            /// The line from `start` to `end`: up, as a side's edges run, or
+            /// slanting, as a cut's cone runs.
+            Id straight(const Shell::Vertex& start, const Shell::Vertex& end) {
+                if (start.at == end.at && end.z > start.z) {
+                    const Id vector = add(std::format("VECTOR('',{},{})", ref(up()), real(end.z - start.z)));
+                    return add(std::format("LINE('',{},{})", ref(point(start.at, start.z)), ref(vector)));
+                }
+                const double dx = end.at.x() - start.at.x();
+                const double dy = end.at.y() - start.at.y();
+                const double dz = end.z - start.z;
+                const double length = std::hypot(dx, dy, dz);
+                const Id vector = add(std::format("VECTOR('',{},{})", ref(direction(dx / length, dy / length, dz / length)), real(length)));
+                return add(std::format("LINE('',{},{})", ref(point(start.at, start.z)), ref(vector)));
+            }
+
+            /// The surface of `cone`, its axis pointing the way it widens: its
+            /// normal points away from the axis.
+            Id conical(const Cone& cone) {
+                const double way = cone.gradient > 0.0 ? 1.0 : -1.0;
+                const Id axes = placement(cone.centre, cone.apex + cone.gradient * cone.reference, direction(0.0, 0.0, way), direction(1.0, 0.0, 0.0));
+                return add(std::format("CONICAL_SURFACE('',{},{},{})", ref(axes), real(cone.reference), real(std::atan(1.0 / std::abs(cone.gradient)))));
+            }
+
+            /// The points of `cone` over `edge`, from `from` to `to`, and whether
+            /// the edge runs the way the curve is parametrized.  Over a line, a
+            /// hyperbola, or a straight line up the cone where the line passes
+            /// through its axis (a cut splits a line there).  Over anything else,
+            /// where the cone meets the side the curve sweeps in a curve no STEP
+            /// entity holds exactly: a cubic B-spline through it, its pieces
+            /// meeting smoothly, each halved until within a ten-millionth of a
+            /// millimetre of it (this library's choice).
+            std::pair<Id, bool> lifted(const Edge& edge, const Cone& cone, const Shell::Vertex& from, const Shell::Vertex& to) {
+                if (const auto* line = std::get_if<geo::Line2d>(&edge)) {
+                    const Vector2d along = line->end - line->start;
+                    const double length = along.magnitude();
+                    const Vector2d d(along.x() / length, along.y() / length);
+                    const Vector2d toCentre = cone.centre - line->start;
+                    const Point2d foot = line->start + d * (toCentre.x() * d.x() + toCentre.y() * d.y());
+                    const Vector2d out = foot - cone.centre;
+                    const double h = out.magnitude();
+                    if (h <= 1e-9) {
+                        return {straight(from, to), true};
+                    }
+                    const Vector2d n(out.x() / h, out.y() / h);
+                    const double way = cone.gradient > 0.0 ? 1.0 : -1.0;
+                    // Its real axis up (or down) the cone, its other one along the line.
+                    const Id axes = placement(foot, cone.apex, direction(n.x(), n.y(), 0.0), direction(0.0, 0.0, way));
+                    const Id hyperbola = add(std::format("HYPERBOLA('',{},{},{})", ref(axes), real(std::abs(cone.gradient) * h), real(h)));
+                    const Vector2d y(n.y() * way, -n.x() * way);
+                    const auto parameter = [&](const Point2d& p) { return std::asinh(((p - foot).x() * y.x() + (p - foot).y() * y.y()) / h); };
+                    return {hyperbola, parameter(to.at) > parameter(from.at)};
+                }
+                const auto pointAt = [&](double s) {
+                    const Point2d p = BRep2d::pointAlong(edge, s);
+                    return std::array<double, 3>{p.x(), p.y(), cone.apex + cone.gradient * (p - cone.centre).magnitude()};
+                };
+                const auto slopeAt = [&](double s) {
+                    const Point2d p = BRep2d::pointAlong(edge, s);
+                    const Vector2d d = BRep2d::runningAt(edge, s);
+                    const Vector2d r = p - cone.centre;
+                    const double distance = r.magnitude();
+                    return std::array<double, 3>{d.x(), d.y(), distance > 0.0 ? cone.gradient * (r.x() * d.x() + r.y() * d.y()) / distance : 0.0};
+                };
+                // Hermite cubics, each its stretch of the curve's own parameter
+                // long, so that where two meet they share their slope as well
+                // as their point: written as one B-spline with double knots there.
+                std::vector<std::array<double, 3>> controls;
+                std::vector<double> knots = {0.0};
+                const std::function<void(double, double, int)> piece = [&](double s0, double s1, int depth) {
+                    const double h = s1 - s0;
+                    const auto p0 = pointAt(s0);
+                    const auto p3 = pointAt(s1);
+                    const auto d0 = slopeAt(s0);
+                    const auto d1 = slopeAt(s1);
+                    std::array<std::array<double, 3>, 4> c{};
+                    for (std::size_t k = 0; k < 3; ++k) {
+                        c[0][k] = p0[k];
+                        c[1][k] = p0[k] + d0[k] * h / 3.0;
+                        c[2][k] = p3[k] - d1[k] * h / 3.0;
+                        c[3][k] = p3[k];
+                    }
+                    double worst = 0.0;
+                    for (const double t : {0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875}) {
+                        const auto q = pointAt(s0 + h * t);
+                        const double u = 1.0 - t;
+                        double gap = 0.0;
+                        for (std::size_t k = 0; k < 3; ++k) {
+                            const double b = u * u * u * c[0][k] + 3.0 * u * u * t * c[1][k] + 3.0 * u * t * t * c[2][k] + t * t * t * c[3][k];
+                            gap += (b - q[k]) * (b - q[k]);
+                        }
+                        worst = std::max(worst, std::sqrt(gap));
+                    }
+                    if (worst > 1e-7 && depth < 24) {
+                        piece(s0, s0 + h / 2.0, depth + 1);
+                        piece(s0 + h / 2.0, s1, depth + 1);
+                        return;
+                    }
+                    if (controls.empty()) {
+                        controls.push_back(c[0]);
+                    }
+                    controls.push_back(c[1]);
+                    controls.push_back(c[2]);
+                    knots.push_back(s1);
+                };
+                piece(0.0, 1.0, 0);
+                controls.push_back(pointAt(1.0));
+                std::vector<Id> points;
+                for (const auto& c : controls) {
+                    points.push_back(point(c[0], c[1], c[2]));
+                }
+                std::string multiplicities = "(4";
+                std::string values = "(" + real(knots.front());
+                for (std::size_t k = 1; k < knots.size(); ++k) {
+                    multiplicities += k + 1 == knots.size() ? ",4)" : ",2";
+                    values += "," + real(knots[k]);
+                }
+                values += ")";
+                return {add(std::format("B_SPLINE_CURVE_WITH_KNOTS('',3,{},.UNSPECIFIED.,.F.,.F.,{},{},.UNSPECIFIED.)", refs(points), multiplicities, values)), true};
+            }
+
             std::string oriented(Id edge, bool forward) { return ref(add(std::format("ORIENTED_EDGE('',*,*,{},{})", ref(edge), boolean(forward)))); }
 
             /// The whole circle or ellipse `arc` is part of, at height `z`,
@@ -667,7 +793,7 @@ namespace kicad::detail::step {
         return out + "'";
     }
 
-    std::string write(const Model& model) {
+    std::string write(const Model& model, std::vector<std::size_t>* uncut) {
         Writer w;
 
         // The units and the context every representation is in.
@@ -771,6 +897,45 @@ namespace kicad::detail::step {
             std::string name;
         };
         std::vector<Body> bodies;
+        // The shells left of `shell` once every countersink reaching it is
+        // cut from it; each one this library cannot cut is left uncut there.
+        const auto cutShell = [&](Shell shell, std::vector<Id>& solids) {
+            std::vector<std::pair<Shell, Bounds>> pieces;
+            const Bounds bounds = boundsOf(shell);
+            pieces.emplace_back(std::move(shell), bounds);
+            for (std::size_t k = 0; k < model.countersinks.size(); ++k) {
+                const Countersink& sink = model.countersinks[k];
+                std::vector<std::pair<Shell, Bounds>> next;
+                for (auto& [piece, box] : pieces) {
+                    if (!mayReach(sink, box.box, box.bottom, box.top)) {
+                        next.emplace_back(std::move(piece), box);
+                        continue;
+                    }
+                    if (auto left = cut(piece, sink)) {
+                        for (Shell& s : *left) {
+                            const Bounds more = boundsOf(s);
+                            next.emplace_back(std::move(s), more);
+                        }
+                        continue;
+                    }
+                    next.emplace_back(std::move(piece), box);
+                    if (uncut) {
+                        uncut->push_back(k);
+                    }
+                }
+                pieces = std::move(next);
+            }
+            for (const auto& [piece, box] : pieces) {
+                solids.push_back(w.solid(piece));
+            }
+        };
+        const auto reached = [&](const Prism& prism) {
+            if (model.countersinks.empty()) {
+                return false;
+            }
+            const geo::Box2d box = prism.region.boundingBox();
+            return std::ranges::any_of(model.countersinks, [&](const Countersink& sink) { return mayReach(sink, box, prism.bottom, prism.top); });
+        };
         for (std::size_t i = 0; i < model.parts.size(); ++i) {
             const Part& part = model.parts[i];
             std::vector<Id> solids;
@@ -778,12 +943,32 @@ namespace kicad::detail::step {
             const std::vector<Prism>& prisms = part.fused ? apart : part.solids;
             if (part.fused) {
                 Fused united = fused(part.solids);
-                for (const Shell& shell : united.shells) {
-                    solids.push_back(w.solid(shell));
+                for (Shell& shell : united.shells) {
+                    if (model.countersinks.empty()) {
+                        solids.push_back(w.solid(shell));
+                    } else {
+                        cutShell(std::move(shell), solids);
+                    }
                 }
                 apart = std::move(united.prisms);
             }
             for (const Prism& prism : prisms) {
+                // A prism a countersink reaches, as a shell it can be cut from.
+                if (reached(prism)) {
+                    Fused alone = fused({prism});
+                    if (alone.shells.size() == 1 && alone.prisms.empty()) {
+                        cutShell(std::move(alone.shells.front()), solids);
+                        continue;
+                    }
+                    if (uncut) {
+                        const geo::Box2d box = prism.region.boundingBox();
+                        for (std::size_t k = 0; k < model.countersinks.size(); ++k) {
+                            if (mayReach(model.countersinks[k], box, prism.bottom, prism.top)) {
+                                uncut->push_back(k);
+                            }
+                        }
+                    }
+                }
                 if (const auto solid = w.solid(prism)) {
                     solids.push_back(*solid);
                 }
