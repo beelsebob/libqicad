@@ -48,6 +48,8 @@
 //              [--user-origin XxY[mm|in]] [--variant NAME] [--no-components] [--board-only]
 //              [--no-unspecified] [--no-dnp] [--subst-models] [--component-filter LIST]
 //              [--fp-lib-table FILE] [--var NAME=VALUE]... BOARD.kicad_pcb OUTPUT.step|OUTPUT.stpz
+//   exportGltf [the options of exportStep but those for footprint models] [--max-error MM]
+//              BOARD.kicad_pcb OUTPUT.glb|OUTPUT.gltf
 //   installLibrary [--to DIRECTORY] URL
 //
 // Progress, warnings and errors are logged on standard error, a line each
@@ -137,6 +139,11 @@
 // the model and why (`board.kicad_pcb: warning: (21.00, 8.00) R1: the 3D
 // model X.wrl was not found`), the label yellow on a terminal unless NO_COLOR
 // is set or TERM is "dumb".
+// `exportGltf` writes the same model as glTF 2.0 with Board::exportGltf,
+// binary for `.glb` and JSON for `.gltf`: each part a mesh, its curves
+// divided to within `--max-error` millimetres (0.001 unless given), with the
+// stylesheet's materials.  It takes exportStep's options and defaults, but
+// writes no footprint models, so takes none of their options.
 // `--stylesheet` draws in the styles of a stylesheet file (see
 // Stylesheet.hpp) instead: its pages, layer groups, colours and drawing
 // settings.  Zones it asks to be refilled are refilled as `--refill-zones`
@@ -405,6 +412,8 @@ namespace {
                      "             [--user-origin XxY[mm|in]] [--variant NAME] [--no-components] [--board-only]\n"
                      "             [--no-unspecified] [--no-dnp] [--subst-models] [--component-filter LIST]\n"
                      "             [--fp-lib-table FILE] [--var NAME=VALUE]... BOARD.kicad_pcb OUTPUT.step|OUTPUT.stpz\n"
+                     "  exportGltf [the options of exportStep but those for footprint models] [--max-error MM]\n"
+                     "             BOARD.kicad_pcb OUTPUT.glb|OUTPUT.gltf\n"
                      "  installLibrary [--to DIRECTORY] URL\n";
         return 2;
     }
@@ -967,6 +976,16 @@ namespace {
     }
 
     /// A point `XxY` with an optional shared unit suffix (`mm`, `in` or `inch`), in millimetres.
+    /// `text` as a decimal number, all of it, if it is one.
+    std::optional<double> decimal(std::string_view text) {
+        double value = 0.0;
+        const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+        if (error != std::errc() || end != text.data() + text.size()) {
+            return std::nullopt;
+        }
+        return value;
+    }
+
     std::optional<kicad::Point2d> userOrigin(std::string_view text) {
         double scale = 1.0;
         for (const auto& [suffix, factor] : {std::pair<std::string_view, double>{"inch", 25.4}, {"in", 25.4}, {"mm", 1.0}}) {
@@ -1125,6 +1144,9 @@ namespace {
 
     /// The options of a STEP export, the command's own.
     struct StepRequest {
+        /// Written as glTF, not STEP.
+        bool gltf = false;
+        double maxError = 0.001;
         std::optional<fs::path> project;
         std::optional<fs::path> stylesheet;
         bool refill = false;
@@ -1169,7 +1191,7 @@ namespace {
         if (request.refill && !refillZones(board, environment, files->rules ? &*files->rules : nullptr, input)) {
             return false;
         }
-        if (request.step.components && !request.step.boardOnly) {
+        if (!request.gltf && request.step.components && !request.step.boardOnly) {
             // Where models are found: KiCad's path variables, then each --var.
             std::vector<kicad::Error> warnings;
             environment.environmentVariables = kicad::libraryPaths::pathVariables({}, &warnings);
@@ -1188,7 +1210,15 @@ namespace {
         std::ranges::transform(extension, extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
         request.step.compressed = extension == ".stpz";
         std::vector<kicad::board::StepWarning> warnings;
-        auto written = timed("write " + output.string(), [&] { return board.exportStep(output, environment, request.step, &warnings); });
+        auto written = timed("write " + output.string(), [&] {
+            if (request.gltf) {
+                kicad::board::GltfOptions gltf;
+                gltf.model = request.step;
+                gltf.maxError = request.maxError;
+                return board.exportGltf(output, environment, gltf, &warnings);
+            }
+            return board.exportStep(output, environment, request.step, &warnings);
+        });
         // As `erc` and `drc` list what they find: the file, the label, the
         // footprint's position and what is wrong, a line each.
         const bool coloured = errorIsTerminal() && !(std::getenv("NO_COLOR") && *std::getenv("NO_COLOR")) &&
@@ -2415,9 +2445,10 @@ int main(int argc, char* argv[]) {
         }
         return usage();
     }
-    if (command == "exportStep") {
+    if (command == "exportStep" || command == "exportGltf") {
         using Step = kicad::board::StepOptions;
         StepRequest request;
+        request.gltf = command == "exportGltf";
         Step& step = request.step;
         step.substituteModels = false;  // kicad-cli's default
         // This tool's defaults: all the copper, silkscreen, finish and
@@ -2481,6 +2512,14 @@ int main(int argc, char* argv[]) {
                 step.userOrigin = point.value_or(kicad::Point2d());
             } else if (args[i] == "--variant" && more) {
                 step.variant = std::string(args[++i]);
+            } else if (args[i] == "--max-error" && more && request.gltf) {
+                const auto value = decimal(args[++i]);
+                ok = value && *value > 0.0;
+                request.maxError = value.value_or(0.0);
+            } else if (request.gltf && (args[i] == "--no-components" || args[i] == "--board-only" || args[i] == "--no-unspecified" ||
+                                        args[i] == "--no-dnp" || args[i] == "--subst-models" || args[i] == "--component-filter" ||
+                                        args[i] == "--fp-lib-table" || args[i] == "--var")) {
+                ok = false;
             } else if (args[i] == "--no-components") {
                 step.components = false;
             } else if (args[i] == "--board-only") {

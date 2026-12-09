@@ -45,12 +45,24 @@ namespace kicad::detail::step {
         Rgb specularColour;
     };
 
+    /// How a part looks as a physically based, metallic and rough surface,
+    /// for formats that hold one (glTF): its colour, in sRGB from 0 to 1,
+    /// how opaque, how rough and how metallic, each from 0 to 1.
+    struct Pbr {
+        Rgb albedo;
+        double alpha = 1.0;
+        double roughness = 0.5;
+        double metallic = 0.0;
+    };
+
     /// One part of the assembly: each of its solids a body, a product of its
     /// own named for the part.
     struct Part {
         std::string name;
         std::vector<Prism> solids;
         Appearance appearance;
+        /// The same, as the material gives it, where one does.
+        std::optional<Pbr> pbr;
         /// The physical material's name.
         std::optional<std::string> material;
         /// In g/cm³.

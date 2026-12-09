@@ -900,6 +900,45 @@ TEST_CASE("board step: stacked vias meet at a solid land, one solid") {
     CHECK(levelsAre(levelsOf(circlesOf(exported(apart, false, false)), 10, -10, 0.175), {0.065, 0.1, 1.3, 1.335}));
 }
 
+TEST_CASE("board step: a via ending at a foil sunk into a dielectric it does not span is cut through the foil") {
+    // In1.Cu is sunk into the prepreg above it and In2.Cu into the one below;
+    // a buried via between them, its holes through both foils, spans neither.
+    kicad::Environment environment;
+    const auto bodies = [&](const std::string& items, bool fused, bool filled) {
+        auto options = copperOnly();
+        options.boardBody = true;
+        options.fuseShapes = fused;
+        options.fillAllVias = filled;
+        const auto data = layeredBoard(items).stepData(environment, options);
+        REQUIRE_OK(data);
+        const std::string file = data ? text(*data) : std::string();
+        CHECK(closedShells(file));
+        return std::array<std::size_t, 2>{solidsIn(file, "PCB/Dielectric F.Cu \\X2\\2013\\X0\\ In1.Cu"),
+                                          solidsIn(file, "PCB/Dielectric In2.Cu \\X2\\2013\\X0\\ B.Cu")};
+    };
+    const std::string buried = "(via buried (at 10.4 10) (size 0.6) (drill 0.3) (layers \"In1.Cu\" \"In2.Cu\") (net \"A\"))";
+    // Unfused, each prepreg is a slab beside its foil and one above or below
+    // it, with no plug of prepreg left in the via's hole within the foil (a
+    // third solid, overlapping the barrel).
+    CHECK(bodies(buried, false, false) == (std::array<std::size_t, 2>{2, 2}));
+    CHECK(bodies(buried, false, true) == (std::array<std::size_t, 2>{2, 2}));
+    // As it is staggered from a microvia, their holes apart.
+    const std::string staggered = "(via micro (at 10 10) (size 0.3) (drill 0.1) (layers \"F.Cu\" \"In1.Cu\") (net \"A\"))\n  " + buried;
+    CHECK(bodies(staggered, false, false) == (std::array<std::size_t, 2>{2, 2}));
+    // Stacked on it, capped there: the cap's copper is cut out as the foil's is.
+    const std::string stacked = "(via micro (at 10.4 10) (size 0.3) (drill 0.1) (layers \"F.Cu\" \"In1.Cu\") (net \"A\"))\n  " + buried;
+    CHECK(bodies(stacked, false, false) == (std::array<std::size_t, 2>{2, 2}));
+    CHECK(bodies(buried, true, false) == (std::array<std::size_t, 2>{1, 1}));
+    // Without cutting vias in the body, the prepreg is whole round it.
+    auto options = copperOnly();
+    options.boardBody = true;
+    options.fuseShapes = false;
+    options.cutViasInBody = false;
+    const auto data = layeredBoard(buried).stepData(environment, options);
+    REQUIRE_OK(data);
+    CHECK(closedShells(text(*data)));
+}
+
 TEST_CASE("board step: what a backdrill leaves of a barrel is one solid with the copper it reaches") {
     // A through via backdrilled from F.Cu through In1.Cu, with a track from it
     // on each layer: its stub joins the In2.Cu and B.Cu tracks; the F.Cu
