@@ -1283,3 +1283,90 @@ TEST_CASE("board gltf: what a model's file holds that cannot be meshed is left o
     CHECK(meshOf(*asset, *r1).triangles == 10);
     std::filesystem::remove_all(scratch);
 }
+
+TEST_CASE("board gltf: the finish covers vias whose lands overlap") {
+    // No mask: all the copper is exposed.  Net A two vias whose lands overlap;
+    // net B a via whose land overlaps a pad; net C a via on a track's end.
+    auto parsed = kicad::Board::parse(
+        "(kicad_pcb (version 20260206)\n"
+        "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user))\n"
+        "  (setup (stackup (layer \"F.Cu\" (type \"copper\") (thickness 0.035))\n"
+        "      (layer \"dielectric 1\" (type \"core\") (thickness 1.5))\n"
+        "      (layer \"B.Cu\" (type \"copper\") (thickness 0.035))))\n"
+        "  (net 0 \"\") (net 1 \"A\") (net 2 \"B\") (net 3 \"C\")\n"
+        "  (gr_rect (start 0 0) (end 40 20) (stroke (width 0.05) (type solid)) (fill no) (layer \"Edge.Cuts\"))\n"
+        "  (via (at 10 10) (size 0.8) (drill 0.4) (layers \"F.Cu\" \"B.Cu\") (net \"A\"))\n"
+        "  (via (at 10.6 10) (size 0.8) (drill 0.4) (layers \"F.Cu\" \"B.Cu\") (net \"A\"))\n"
+        "  (via (at 21 10) (size 0.8) (drill 0.4) (layers \"F.Cu\" \"B.Cu\") (net \"B\"))\n"
+        "  (segment (start 25 10) (end 30 10) (width 0.3) (layer \"F.Cu\") (net \"C\"))\n"
+        "  (via (at 30 10) (size 0.8) (drill 0.4) (layers \"F.Cu\" \"B.Cu\") (net \"C\"))\n"
+        "  (footprint \"L:F\" (layer \"F.Cu\") (at 20 10)\n"
+        "    (property \"Reference\" \"U1\" (at 0 -3) (layer \"F.Fab\"))\n"
+        "    (pad \"1\" smd rect (at 0 0) (size 2 2) (layers \"F.Cu\") (net \"B\"))))\n");
+    REQUIRE_OK(parsed);
+    kicad::Environment environment;
+    const double t = 0.01;
+    environment.stylesheet.materials.copperSurface.thickness = t;
+    auto options = gltfOptions();
+    const double pi = std::numbers::pi;
+    const double land = pi * 0.16;
+    // The finish opens to the drill less its plating, the drill being the
+    // finished hole.
+    const double radius = 0.2 + options.model.platingThickness;
+    const double hole = pi * radius * radius;
+    // Two circles of radius r, d apart, share a lens.  The holes, 0.6 apart,
+    // do not meet.
+    const auto lens = [](double r, double d) { return 2.0 * r * r * std::acos(d / (2.0 * r)) - d / 2.0 * std::sqrt(4.0 * r * r - d * d); };
+    const double twoVias = 2.0 * land - lens(0.4, 0.6) - 2.0 * hole;
+    // The track to the land's edge, its far end's half-disc, then the land.
+    double track = 0.0;
+    const int steps = 20000;
+    for (int i = 0; i < steps; ++i) {
+        const double y = -0.15 + 0.3 * (i + 0.5) / steps;
+        track += (5.0 - std::sqrt(0.16 - y * y)) * 0.3 / steps;
+    }
+    track += pi * 0.0225 / 2.0;
+    const std::vector<std::pair<std::vector<std::string>, double>> expected{
+        // Each net's finish is a part on each side, F.Cu's then B.Cu's.
+        {{"PCB", "Nets", "A", "Finish"}, twoVias},
+        {{"PCB", "Nets", "A", "Finish"}, twoVias},
+        // The via's land beyond the pad on F.Cu, all of it on B.Cu.
+        {{"PCB", "Nets", "B", "Finish"}, (land - hole) / 2.0},
+        {{"PCB", "Nets", "B", "Finish"}, land - hole},
+        {{"PCB", "Components", "U1", "Finish", "Pin 1"}, 4.0 - hole / 2.0},
+        {{"PCB", "Nets", "C", "Finish"}, track + land - hole},
+        {{"PCB", "Nets", "C", "Finish"}, land - hole},
+    };
+    for (const bool fused : {true, false}) {
+        options.model.fuseShapes = fused;
+        auto data = parsed->gltfData(environment, options);
+        REQUIRE_OK(data);
+        auto asset = readGlb(*data);
+        REQUIRE(asset.has_value());
+        // The parts of each name in order, F.Cu's first.
+        std::map<std::vector<std::string>, std::vector<double>> areas;
+        for (const auto& [path, area] : expected) {
+            if (areas.contains(path)) {
+                continue;
+            }
+            const json* parent = nodeAt(asset->document, std::vector<std::string>(path.begin(), path.end() - 1));
+            REQUIRE(parent != nullptr);
+            for (const auto& child : parent->value("children", json::array())) {
+                const json& node = asset->document["nodes"][child.get<std::size_t>()];
+                if (node["name"] == path.back()) {
+                    areas[path].push_back(meshOf(*asset, node).volume / t);
+                }
+            }
+        }
+        std::map<std::vector<std::string>, std::size_t> seen;
+        for (const auto& [path, area] : expected) {
+            const std::size_t i = seen[path]++;
+            REQUIRE(i < areas[path].size());
+            // Within what tessellating to maxError takes from the circles.
+            CHECK(std::abs(areas[path][i] - area) < 0.01 * area);
+        }
+        for (const auto& [path, found] : areas) {
+            CHECK_EQ(found.size(), seen[path]);
+        }
+    }
+}

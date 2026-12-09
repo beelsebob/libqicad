@@ -2457,3 +2457,43 @@ TEST_CASE("board step: countersinks cut cones from their face") {
         CHECK(sink.warnings.front().model.empty());
     }
 }
+
+TEST_CASE("board step: the finish covers vias whose lands overlap") {
+    // No mask: all the copper is exposed.  Net A two vias whose lands overlap;
+    // net B a via whose land overlaps a pad; net C a via on a track's end.
+    auto parsed = kicad::Board::parse(
+        "(kicad_pcb (version 20260206)\n"
+        "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user))\n"
+        "  (setup (stackup (layer \"F.Cu\" (type \"copper\") (thickness 0.035))\n"
+        "      (layer \"dielectric 1\" (type \"core\") (thickness 1.5))\n"
+        "      (layer \"B.Cu\" (type \"copper\") (thickness 0.035))))\n"
+        "  (net 0 \"\") (net 1 \"A\") (net 2 \"B\") (net 3 \"C\")\n"
+        "  (gr_rect (start 0 0) (end 40 20) (stroke (width 0.05) (type solid)) (fill no) (layer \"Edge.Cuts\"))\n"
+        "  (via (at 10 10) (size 0.8) (drill 0.4) (layers \"F.Cu\" \"B.Cu\") (net \"A\"))\n"
+        "  (via (at 10.6 10) (size 0.8) (drill 0.4) (layers \"F.Cu\" \"B.Cu\") (net \"A\"))\n"
+        "  (via (at 21 10) (size 0.8) (drill 0.4) (layers \"F.Cu\" \"B.Cu\") (net \"B\"))\n"
+        "  (segment (start 25 10) (end 30 10) (width 0.3) (layer \"F.Cu\") (net \"C\"))\n"
+        "  (via (at 30 10) (size 0.8) (drill 0.4) (layers \"F.Cu\" \"B.Cu\") (net \"C\"))\n"
+        "  (footprint \"L:F\" (layer \"F.Cu\") (at 20 10)\n"
+        "    (property \"Reference\" \"U1\" (at 0 -3) (layer \"F.Fab\"))\n"
+        "    (pad \"1\" smd rect (at 0 0) (size 2 2) (layers \"F.Cu\") (net \"B\"))))\n");
+    REQUIRE_OK(parsed);
+    kicad::Environment environment;
+    auto options = everything();
+    options.boardBody = false;
+    for (const bool filled : {false, true}) {
+        options.fillAllVias = filled;
+        for (const bool fused : {true, false}) {
+            options.fuseShapes = fused;
+            const auto data = parsed->stepData(environment, options);
+            REQUIRE_OK(data);
+            const std::string file = data ? text(*data) : std::string();
+            CHECK(closedShells(file));
+            // A body on each side for each net, one on the pad.
+            for (const std::string net : {"A", "B", "C"}) {
+                CHECK_EQ(solidsIn(file, "PCB/Nets/" + net + "/Finish"), std::size_t{2});
+            }
+            CHECK_EQ(solidsIn(file, "PCB/Components/U1/Finish/Pin 1"), std::size_t{1});
+        }
+    }
+}
