@@ -49,6 +49,12 @@ namespace kicad::detail::step {
         /// Adds face `index`'s triangles to `out`, turned over when
         /// `inReversedShell`; false (adding nothing) when it cannot be meshed.
         bool face(std::size_t index, bool inReversedShell, Triangles& out);
+        /// Adds face `index`, on `sphere`, as face() does: the whole of it an
+        /// icosphere fine enough for the allowed distance, part of it the
+        /// icosphere's points inside its loops, joined to them by Delaunay
+        /// triangles of the sphere and more points where those stray.  False
+        /// (adding nothing) when its loops cannot be followed so.
+        bool sphereFace(std::size_t index, const surface::Sphere& sphere, bool inReversedShell, Triangles& out);
         void problem(const std::string& text);
 
         const Geometry& _geometry;

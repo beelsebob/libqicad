@@ -15,6 +15,7 @@
 
 #include "Detail/ImageMean.hpp"
 #include "Detail/ImageResolution.hpp"
+#include "Detail/Icosphere.hpp"
 #include "Detail/StepGeometry.hpp"
 #include "Detail/StepMeshing.hpp"
 #include "Detail/StepSource.hpp"
@@ -751,6 +752,9 @@ TEST_CASE("step meshing: closed solids of known volume, each triangle within the
         {"cylinder.step", pi * 4.0 * 5.0, 2.0 * pi * 2.0 * 5.0 + 2.0 * pi * 4.0, true},
         {"cone.step", pi * 9.0 * 4.0 / 3.0, pi * 3.0 * 5.0 + pi * 9.0, true},
         {"sphere.step", 4.0 / 3.0 * pi * 27.0, 4.0 * pi * 9.0, true},
+        // Radius 2, cut flat at z = -1.2 and z = 1.6.
+        {"ball.step", pi * ((4.0 * 1.6 - 1.6 * 1.6 * 1.6 / 3.0) - (4.0 * -1.2 + 1.2 * 1.2 * 1.2 / 3.0)), 2.0 * pi * 2.0 * 2.8 + pi * (1.6 * 1.6 + 1.2 * 1.2),
+         true},
         {"torus.step", 2.0 * pi * pi * 5.0 * 1.0, 4.0 * pi * pi * 5.0 * 1.0, true},
         // A degree-2 Bézier patch over 10 × 10 mm: its mean height is its
         // control points' (5, 6, 5 / 6, 9, 6 / 5, 6, 5).
@@ -786,6 +790,8 @@ TEST_CASE("step meshing: closed solids of known volume, each triangle within the
             };
             if (fixture.name == "sphere.step") {
                 check([](const Vector3d& p) { return p.magnitude() - 3.0; });
+            } else if (fixture.name == "ball.step") {
+                check([](const Vector3d& p) { return p.z() > -1.2 + 1e-9 && p.z() < 1.6 - 1e-9 ? p.magnitude() - 2.0 : 0.0; });
             } else if (fixture.name == "torus.step") {
                 check([](const Vector3d& p) { return std::hypot(std::hypot(p.x(), p.y()) - 5.0, p.z()) - 1.0; });
             } else if (fixture.name == "cylinder.step") {
@@ -797,6 +803,88 @@ TEST_CASE("step meshing: closed solids of known volume, each triangle within the
             }
         }
     }
+}
+
+TEST_CASE("step meshing: icospheres") {
+    for (const int n : {1, 2, 3, 7}) {
+        const kicad::detail::Icosphere& ball = kicad::detail::icosphere(n);
+        CHECK(ball.frequency == n);
+        CHECK(ball.points.size() == static_cast<std::size_t>(10 * n * n + 2));
+        CHECK(ball.triangles.size() == static_cast<std::size_t>(20 * n * n));
+        std::map<std::pair<std::uint32_t, std::uint32_t>, int> sides;
+        double deviation = 0.0;
+        double longest = 0.0;
+        for (const auto& [a, b, c] : ball.triangles) {
+            const Vector3d& p = ball.points[a];
+            const Vector3d& q = ball.points[b];
+            const Vector3d& r = ball.points[c];
+            const Vector3d normal = (q - p).cross(r - p);
+            // Counter-clockwise seen from outside.
+            CHECK(normal.dot(p + q + r) > 0.0);
+            deviation = std::max(deviation, 1.0 - normal.dot(p) / normal.magnitude());
+            longest = std::max({longest, (q - p).magnitude(), (r - q).magnitude(), (p - r).magnitude()});
+            ++sides[{a, b}];
+            ++sides[{b, c}];
+            ++sides[{c, a}];
+        }
+        // Closed: each side taken once each way.
+        for (const auto& [side, count] : sides) {
+            CHECK(count == 1);
+            CHECK(sides.contains({side.second, side.first}));
+        }
+        for (const Vector3d& point : ball.points) {
+            CHECK(std::abs(point.magnitude() - 1.0) < 1e-12);
+        }
+        CHECK(std::abs(deviation - ball.deviation) < 1e-12);
+        CHECK(std::abs(longest - ball.longestSide) < 1e-12);
+    }
+    // The coarsest within the error, and no coarser.
+    for (const auto& [radius, maxError] : {std::pair{3.0, 0.01}, std::pair{0.25, 0.001}, std::pair{40.0, 0.001}}) {
+        const kicad::detail::Icosphere& ball = kicad::detail::icosphereWithin(radius, maxError);
+        CHECK(ball.deviation * radius <= maxError);
+        CHECK(kicad::detail::icosphere(ball.frequency - 1).deviation * radius > maxError);
+    }
+    // A sphere no bigger than the error: the icosahedron.
+    CHECK(kicad::detail::icosphereWithin(0.001, 0.01).frequency == 1);
+}
+
+TEST_CASE("step meshing: spheres from icospheres") {
+    // A whole sphere is the icosphere for its radius and error.
+    const step::Geometry sphere = fixtureGeometry("sphere.step");
+    const Meshed whole = meshedBody(sphere, 0, 0.01);
+    const kicad::detail::Icosphere& wholeBall = kicad::detail::icosphereWithin(3.0, 0.01);
+    CHECK(whole.triangles.triangles.size() == wholeBall.triangles.size());
+    double smallest = 1e300;
+    double largest = 0.0;
+    for (const auto& [a, b, c] : whole.triangles.triangles) {
+        const Vector3d& p = whole.triangles.positions[a];
+        const double area = (whole.triangles.positions[b] - p).cross(whole.triangles.positions[c] - p).magnitude() / 2.0;
+        smallest = std::min(smallest, area);
+        largest = std::max(largest, area);
+    }
+    // About one size everywhere, poles and all.
+    CHECK(largest < 2.0 * smallest);
+
+    // Part of one: the icosphere's own points away from the cuts, with the
+    // way out of the sphere at every point of it.
+    const step::Geometry cut = fixtureGeometry("ball.step");
+    const Meshed band = meshedBody(cut, 0, 0.01);
+    const kicad::detail::Icosphere& ball = kicad::detail::icosphereWithin(2.0, 0.01);
+    const double clear = 2.0 * ball.longestSide;
+    std::size_t inner = 0;
+    for (std::size_t i = 0; i < band.triangles.positions.size(); ++i) {
+        const Vector3d& p = band.triangles.positions[i];
+        if (p.z() > -1.2 + 1e-9 && p.z() < 1.6 - 1e-9) {
+            CHECK((band.triangles.normals[i] - p / 2.0).magnitude() < 1e-9);
+        }
+        if (p.z() < -1.2 + clear || p.z() > 1.6 - clear) {
+            continue;
+        }
+        ++inner;
+        const bool onBall = std::ranges::any_of(ball.points, [&](const Vector3d& u) { return (u * 2.0 - p).magnitude() < 1e-9; });
+        CHECK(onBall);
+    }
+    CHECK(inner > std::size_t{100});
 }
 
 TEST_CASE("step meshing: an assembly's placements, names and colours") {

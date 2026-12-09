@@ -6,18 +6,26 @@
 // cut open from loop to loop (or to a pole).  The region the loops bound there
 // is triangulated, points added inside it until no edge's middle or
 // triangle's centre strays more than the allowed distance from the surface,
-// and the triangles taken back onto the surface.
+// and the triangles taken back onto the surface.  A face on a sphere is an
+// icosphere instead (sphereFace()), where triangles in the parameters would
+// crowd toward the poles.
 #include "Detail/StepMeshing.hpp"
 
 #include <algorithm>
-#include <string>
+#include <array>
 #include <cmath>
+#include <cstdint>
 #include <format>
 #include <limits>
+#include <map>
 #include <numbers>
+#include <optional>
+#include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 
+#include "Detail/Icosphere.hpp"
 #include "Detail/Triangulation.hpp"
 
 namespace kicad::detail::step {
@@ -409,6 +417,419 @@ namespace kicad::detail::step {
         return out;
     }
 
+    namespace {
+
+        /// The point of triangle (a, b, c) nearest `p`.
+        Vector3d nearestOn(const Vector3d& p, const Vector3d& a, const Vector3d& b, const Vector3d& c) {
+            const Vector3d ab = b - a;
+            const Vector3d ac = c - a;
+            const Vector3d ap = p - a;
+            const double d1 = ab.dot(ap);
+            const double d2 = ac.dot(ap);
+            if (d1 <= 0.0 && d2 <= 0.0) {
+                return a;
+            }
+            const Vector3d bp = p - b;
+            const double d3 = ab.dot(bp);
+            const double d4 = ac.dot(bp);
+            if (d3 >= 0.0 && d4 <= d3) {
+                return b;
+            }
+            const double vc = d1 * d4 - d3 * d2;
+            if (vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0) {
+                return a + ab * (d1 / (d1 - d3));
+            }
+            const Vector3d cp = p - c;
+            const double d5 = ab.dot(cp);
+            const double d6 = ac.dot(cp);
+            if (d6 >= 0.0 && d5 <= d6) {
+                return c;
+            }
+            const double vb = d5 * d2 - d1 * d6;
+            if (vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0) {
+                return a + ac * (d2 / (d2 - d6));
+            }
+            const double va = d3 * d6 - d5 * d4;
+            if (va <= 0.0 && (d4 - d3) >= 0.0 && (d5 - d6) >= 0.0) {
+                return b + (c - b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6)));
+            }
+            const double sum = va + vb + vc;
+            if (!(sum > 0.0)) {
+                return a;
+            }
+            return a + ab * (vb / sum) + ac * (vc / sum);
+        }
+
+        /// The distance from `p` to the segment from `a` to `b`.
+        double distanceToSegment(const Vector3d& p, const Vector3d& a, const Vector3d& b) {
+            const Vector3d ab = b - a;
+            const double length = ab.dot(ab);
+            const double t = length > 0.0 ? std::clamp((p - a).dot(ab) / length, 0.0, 1.0) : 0.0;
+            return (p - (a + ab * t)).magnitude();
+        }
+
+        /// Segments filed by the cubes of a grid they come within `reach` of,
+        /// to find those near a point without looking at them all.
+        class SegmentGrid {
+        public:
+            SegmentGrid(double reach) : _reach(reach), _size(2.0 * reach) {}
+
+            void add(const Vector3d& a, const Vector3d& b) {
+                const auto index = static_cast<std::uint32_t>(_segments.size());
+                _segments.emplace_back(a, b);
+                const auto low = cellOf(Vector3d(std::min(a.x(), b.x()), std::min(a.y(), b.y()), std::min(a.z(), b.z())) - Vector3d(_reach, _reach, _reach));
+                const auto high = cellOf(Vector3d(std::max(a.x(), b.x()), std::max(a.y(), b.y()), std::max(a.z(), b.z())) + Vector3d(_reach, _reach, _reach));
+                for (std::int64_t x = low[0]; x <= high[0]; ++x) {
+                    for (std::int64_t y = low[1]; y <= high[1]; ++y) {
+                        for (std::int64_t z = low[2]; z <= high[2]; ++z) {
+                            _cells[key({x, y, z})].push_back(index);
+                        }
+                    }
+                }
+            }
+
+            /// Whether some segment comes within the reach of `p`.
+            [[nodiscard]] bool near(const Vector3d& p) const {
+                const auto found = _cells.find(key(cellOf(p)));
+                if (found == _cells.end()) {
+                    return false;
+                }
+                return std::ranges::any_of(found->second, [&](std::uint32_t i) { return distanceToSegment(p, _segments[i].first, _segments[i].second) < _reach; });
+            }
+
+        private:
+            [[nodiscard]] std::array<std::int64_t, 3> cellOf(const Vector3d& p) const {
+                return {static_cast<std::int64_t>(std::floor(p.x() / _size)), static_cast<std::int64_t>(std::floor(p.y() / _size)),
+                        static_cast<std::int64_t>(std::floor(p.z() / _size))};
+            }
+            static std::uint64_t key(const std::array<std::int64_t, 3>& cell) {
+                constexpr std::uint64_t mask = (std::uint64_t{1} << 21) - 1;
+                return (static_cast<std::uint64_t>(cell[0]) & mask) | ((static_cast<std::uint64_t>(cell[1]) & mask) << 21) |
+                       ((static_cast<std::uint64_t>(cell[2]) & mask) << 42);
+            }
+
+            double _reach = 0.0;
+            double _size = 0.0;
+            std::vector<std::pair<Vector3d, Vector3d>> _segments;
+            std::unordered_map<std::uint64_t, std::vector<std::uint32_t>> _cells;
+        };
+
+    }  // namespace
+
+    bool Mesher::sphereFace(std::size_t index, const surface::Sphere& sphere, bool inReversedShell, Triangles& out) {
+        const Geometry::Face& face = _geometry.faces[index];
+        const Vector3d& centre = sphere.frame.origin;
+        const double r = sphere.radius;
+        if (!(r > 0.0)) {
+            return false;
+        }
+        const double e = _maxError;
+        const Icosphere& ball = icosphereWithin(r, e);
+        // Turned so that the triangles face out of the body.
+        const bool flip = !face.sameSense != inReversedShell;
+        const auto inFrame = [&](const Vector3d& unit) { return sphere.frame.x * unit.x() + sphere.frame.y * unit.y() + sphere.frame.z * unit.z(); };
+        const auto emit = [&](const std::vector<Vector3d>& places, const std::vector<std::array<std::uint32_t, 3>>& triangles) {
+            const auto base = static_cast<std::uint32_t>(out.positions.size());
+            for (const Vector3d& place : places) {
+                const Vector3d normal = (place - centre).normalised();
+                out.positions.push_back(place);
+                out.normals.push_back(flip ? -normal : normal);
+            }
+            for (auto [a, b, c] : triangles) {
+                if (flip) {
+                    std::swap(b, c);
+                }
+                if (!((places[b] - places[a]).cross(places[c] - places[a]).magnitude() > 1e-18)) {
+                    continue;
+                }
+                out.triangles.push_back({base + a, base + b, base + c});
+                out.faces.push_back(index);
+            }
+        };
+
+        // --- its loops as seen from outside the sphere, without its seams ---------
+        // An edge the face takes twice is a seam within it, not a side of it.
+        std::map<std::size_t, int> uses;
+        for (const auto& loop : face.loops) {
+            for (const Geometry::Use& use : loop) {
+                ++uses[use.edge];
+            }
+        }
+        struct Piece {
+            std::size_t from = 0;
+            std::size_t to = 0;
+            std::vector<Vector3d> points;
+            std::size_t loop = 0;
+        };
+        std::vector<Piece> pieces;
+        for (std::size_t l = 0; l < face.loops.size(); ++l) {
+            std::vector<Geometry::Use> ordered = face.loops[l];
+            if (!face.sameSense) {
+                std::ranges::reverse(ordered);
+                for (Geometry::Use& use : ordered) {
+                    use.forward = !use.forward;
+                }
+            }
+            for (const Geometry::Use& use : ordered) {
+                if (uses[use.edge] > 1) {
+                    continue;
+                }
+                const auto* points = edgePoints(use.edge);
+                if (!points || points->size() < 2) {
+                    return false;
+                }
+                const Geometry::Edge& edge = _geometry.edges[use.edge];
+                Piece& piece = pieces.emplace_back(Piece{use.forward ? edge.start : edge.end, use.forward ? edge.end : edge.start, *points, l});
+                if (!use.forward) {
+                    std::ranges::reverse(piece.points);
+                }
+            }
+        }
+        // The sides left joined end to start into loops again: those a seam
+        // parted, and those (as round a band) a seam joined into one.
+        const auto meets = [&](const Piece& a, const Piece& b) {
+            return a.to == b.from || (_geometry.vertices[a.to] - _geometry.vertices[b.from]).magnitude() <= samePoint;
+        };
+        std::vector<std::vector<Vector3d>> cycles;
+        std::vector<bool> taken(pieces.size(), false);
+        for (std::size_t first = 0; first < pieces.size(); ++first) {
+            if (taken[first]) {
+                continue;
+            }
+            std::vector<Vector3d> cycle;
+            std::size_t at = first;
+            bool closed = false;
+            for (std::size_t step = 0; step < pieces.size(); ++step) {
+                taken[at] = true;
+                cycle.insert(cycle.end(), pieces[at].points.begin(), pieces[at].points.end() - 1);
+                if (meets(pieces[at], pieces[first])) {
+                    closed = true;
+                    break;
+                }
+                // The next side of its loop if it starts where this ends, else any.
+                std::optional<std::size_t> next;
+                if (at + 1 < pieces.size() && !taken[at + 1] && pieces[at + 1].loop == pieces[at].loop && meets(pieces[at], pieces[at + 1])) {
+                    next = at + 1;
+                }
+                for (std::size_t k = 0; k < pieces.size() && !next; ++k) {
+                    if (!taken[k] && meets(pieces[at], pieces[k])) {
+                        next = k;
+                    }
+                }
+                if (!next) {
+                    return false;
+                }
+                at = *next;
+            }
+            if (!closed) {
+                return false;
+            }
+            // Corners repeated by edges with no length (at a pole) dropped.
+            std::vector<Vector3d> kept;
+            for (const Vector3d& p : cycle) {
+                if (kept.empty() || (p - kept.back()).magnitude() > samePoint) {
+                    kept.push_back(p);
+                }
+            }
+            while (kept.size() > 1 && (kept.back() - kept.front()).magnitude() <= samePoint) {
+                kept.pop_back();
+            }
+            if (kept.size() >= 3) {
+                cycles.push_back(std::move(kept));
+            }
+        }
+
+        // --- the whole sphere: the icosphere as it is ------------------------------
+        if (cycles.empty()) {
+            std::vector<Vector3d> places;
+            places.reserve(ball.points.size());
+            for (const Vector3d& unit : ball.points) {
+                places.push_back(centre + inFrame(unit) * r);
+            }
+            emit(places, ball.triangles);
+            return true;
+        }
+
+        // --- part of it: seen from a point of the sphere outside the face ---------
+        // Stereographic projection from that point keeps circles circles, so
+        // that Delaunay triangles in the plane are those of the sphere (the
+        // faces of the points' hull), the icosphere's own where the face has
+        // its points; and it keeps the loops turning as they turn seen from
+        // outside, so that the face lies to their left.
+        const auto unitOf = [&](const Vector3d& p) { return (p - centre) / r; };
+        std::vector<Vector3d> candidates;
+        Vector3d mean;
+        std::size_t count = 0;
+        for (const auto& cycle : cycles) {
+            Vector3d middle;
+            for (const Vector3d& p : cycle) {
+                middle += unitOf(p);
+            }
+            mean += middle;
+            count += cycle.size();
+            if (middle.magnitude() > 1e-3 * static_cast<double>(cycle.size())) {
+                candidates.push_back(middle.normalised());
+                candidates.push_back(-middle.normalised());
+            }
+        }
+        if (mean.magnitude() > 1e-3 * static_cast<double>(count)) {
+            candidates.push_back(mean.normalised());
+            candidates.push_back(-mean.normalised());
+        }
+        for (const Vector3d& corner : icosphere(1).points) {
+            candidates.push_back(inFrame(corner));
+        }
+        // Furthest from the loops first, where the plane stretches least.
+        std::vector<std::pair<double, Vector3d>> ranked;
+        for (const Vector3d& candidate : candidates) {
+            double nearest = 2.0;
+            for (const auto& cycle : cycles) {
+                for (const Vector3d& p : cycle) {
+                    nearest = std::min(nearest, 1.0 - candidate.dot(unitOf(p).normalised()));
+                }
+            }
+            ranked.emplace_back(nearest, candidate);
+        }
+        std::ranges::stable_sort(ranked, std::ranges::greater{}, &std::pair<double, Vector3d>::first);
+        struct View {
+            Vector3d from;
+            Vector3d first;
+            Vector3d second;
+        };
+        const auto viewFrom = [](const Vector3d& from) {
+            const Vector3d across = std::abs(from.x()) < 0.6 ? Vector3d(1.0, 0.0, 0.0) : Vector3d(0.0, 1.0, 0.0);
+            const Vector3d first = (across - from * across.dot(from)).normalised();
+            return View{from, first, from.cross(first)};
+        };
+        // In the plane, the axes taken second then first: seen from the side
+        // away from the point projected from, as the face is seen from outside.
+        const auto project = [&](const View& view, const Vector3d& p) {
+            const Vector3d unit = unitOf(p);
+            const double away = std::max(1.0 - unit.dot(view.from), 1e-300);
+            return Point2d(unit.dot(view.second) * r / away, unit.dot(view.first) * r / away);
+        };
+        std::optional<View> chosen;
+        std::vector<std::vector<Point2d>> loops;
+        for (const auto& [nearest, candidate] : ranked) {
+            if (!(nearest > 1e-6)) {
+                break;
+            }
+            const View view = viewFrom(candidate);
+            std::vector<std::vector<Point2d>> projected;
+            double twiceArea = 0.0;
+            for (const auto& cycle : cycles) {
+                std::vector<Point2d>& loop = projected.emplace_back();
+                for (const Vector3d& p : cycle) {
+                    loop.push_back(project(view, p));
+                }
+                for (std::size_t i = 0; i < loop.size(); ++i) {
+                    const Point2d& a = loop[i];
+                    const Point2d& b = loop[(i + 1) % loop.size()];
+                    twiceArea += a.x() * b.y() - b.x() * a.y();
+                }
+            }
+            // Bounded, so outside the face, when the loops add area.
+            if (twiceArea > 0.0) {
+                chosen = view;
+                loops = std::move(projected);
+                break;
+            }
+        }
+        if (!chosen) {
+            return false;
+        }
+        double extent = 0.0;
+        std::vector<Vector3d> places;
+        for (std::size_t c = 0; c < cycles.size(); ++c) {
+            places.insert(places.end(), cycles[c].begin(), cycles[c].end());
+            for (const Point2d& point : loops[c]) {
+                extent = std::max({extent, std::abs(point.x()), std::abs(point.y())});
+            }
+        }
+        const double near = 1e-9 * std::max(1.0, extent);
+        ConstrainedTriangulation mesh(loops);
+        if (mesh.triangles().empty() || mesh.points().size() != places.size()) {
+            return false;
+        }
+        const auto add = [&](const Vector3d& place, std::optional<std::uint32_t> from) {
+            if (mesh.points().size() >= mostPoints || mesh.points().size() != places.size()) {
+                return false;
+            }
+            if (mesh.insert(project(*chosen, place), near, from)) {
+                places.push_back(place);
+                return true;
+            }
+            return false;
+        };
+
+        // The icosphere's points inside the face, but for those so near its
+        // sides that they would make slivers there.
+        SegmentGrid sides(0.5 * ball.longestSide * r);
+        for (const auto& cycle : cycles) {
+            for (std::size_t i = 0; i < cycle.size(); ++i) {
+                sides.add(cycle[i], cycle[(i + 1) % cycle.size()]);
+            }
+        }
+        for (const Vector3d& unit : ball.points) {
+            const Vector3d direction = inFrame(unit);
+            if (direction.dot(chosen->from) > 1.0 - 1e-9) {
+                continue;
+            }
+            const Vector3d place = centre + direction * r;
+            if (!sides.near(place)) {
+                add(place, std::nullopt);
+            }
+        }
+
+        // Points added between the icosphere's and the sides wherever a
+        // triangle still comes more than the allowed distance inside: on the
+        // sphere straight out from the middle of its longest side that does
+        // (no side along an edge), else from its nearest point to the centre.
+        for (int round = 0; round < mostRounds; ++round) {
+            std::vector<std::pair<Vector3d, std::uint32_t>> wanted;
+            for (const auto& triangle : mesh.triangles()) {
+                const auto [a, b, c] = triangle.corners;
+                if (r - (nearestOn(centre, places[a], places[b], places[c]) - centre).magnitude() <= e) {
+                    continue;
+                }
+                std::optional<Vector3d> towards;
+                double longest = 0.0;
+                for (std::size_t side = 0; side < 3; ++side) {
+                    if (triangle.boundary[side]) {
+                        continue;
+                    }
+                    const Vector3d& p = places[triangle.corners[side]];
+                    const Vector3d& q = places[triangle.corners[(side + 1) % 3]];
+                    const Vector3d middle = (p + q) * 0.5;
+                    if (r - (middle - centre).magnitude() > e && (q - p).magnitude() > longest) {
+                        longest = (q - p).magnitude();
+                        towards = middle - centre;
+                    }
+                }
+                if (!towards) {
+                    towards = nearestOn(centre, places[a], places[b], places[c]) - centre;
+                }
+                if (towards->magnitude() > 1e-12 * r) {
+                    wanted.emplace_back(centre + towards->normalised() * r, a);
+                }
+            }
+            std::size_t added = 0;
+            for (const auto& [place, from] : wanted) {
+                added += add(place, from) ? 1 : 0;
+            }
+            if (!added) {
+                break;
+            }
+        }
+        std::vector<std::array<std::uint32_t, 3>> triangles;
+        triangles.reserve(mesh.triangles().size());
+        for (const auto& triangle : mesh.triangles()) {
+            triangles.push_back(triangle.corners);
+        }
+        emit(places, triangles);
+        return true;
+    }
+
     bool Mesher::face(std::size_t index, bool inReversedShell, Triangles& out) {
         const Geometry::Face& face = _geometry.faces[index];
         if (!face.problem.empty()) {
@@ -423,6 +844,11 @@ namespace kicad::detail::step {
             problem(std::format("has a face {}, which this library cannot mesh, so it is left out", why));
             return false;
         };
+        // A sphere (or part of one) from an icosphere, unless its loops are
+        // more than that can follow.
+        if (const auto* sphere = std::get_if<surface::Sphere>(&_geometry.surfaces[*face.surface]); sphere && sphereFace(index, *sphere, inReversedShell, out)) {
+            return true;
+        }
         if (face.loops.empty()) {
             return fail("with no edges");
         }

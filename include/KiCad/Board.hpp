@@ -1081,7 +1081,9 @@ namespace kicad {
         // surfaces of revolution and extrusion, trimmed by lines, conics,
         // B-spline curves and polylines.  Each face is meshed to
         // `options.maxError` (once scaled), each edge divided once so that the
-        // faces of a closed solid close up, the triangles facing out of it.
+        // faces of a closed solid close up, the triangles facing out of it; a
+        // face on a sphere from an icosphere, so that its triangles are of
+        // about one size everywhere.
         // Every model is meshed once and placed at each of its footprints: a
         // node in Components/<reference>, named for the file, with a node
         // beneath it for each product the file places, so that viewers share

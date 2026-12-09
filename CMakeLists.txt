@@ -196,6 +196,7 @@ add_library(kicad_rw
     src/Detail/Logger.cpp
     src/Detail/Reader.cpp
     src/Detail/Gltf.cpp
+    src/Detail/Icosphere.cpp
     src/Detail/Step.cpp
     src/Detail/StepCuts.cpp
     src/Detail/StepFusion.cpp
