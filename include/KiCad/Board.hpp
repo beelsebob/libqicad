@@ -937,9 +937,12 @@ namespace kicad {
         // with `cutViasInBody`, each via's through the bodies it spans, its
         // barrel copper and, when filled (its own `filling`, else the
         // board's, or `fillAllVias`), its bore in its net's `Via Fill`, when tracks
-        // are exported.  A via's hole opens the
-        // copper unless `fillAllVias`, and the silkscreen unless filled,
-        // capped or tented.  Vias stacked, one ending on a foil where
+        // are exported.  A filled via is plated over where it reaches F.Cu
+        // or B.Cu (as filled vias are capped), unless a backdrill opens that
+        // side: its barrel and fill stop under the foil, and the foil, its
+        // finish and the paste on it run on over the hole.  Otherwise a
+        // via's hole opens the copper unless `fillAllVias`, the finish and
+        // paste, and the silkscreen unless capped or tented.  Vias stacked, one ending on a foil where
         // another of its net starts with drilled holes that meet, both stop
         // their barrels and fill at that foil, whose land there is solid,
         // hole and all: stacked vias are made filled and capped where they

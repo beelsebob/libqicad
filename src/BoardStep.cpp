@@ -710,8 +710,34 @@ namespace kicad {
                         }
                     }
                 }
+                // A filled via is plated over where it reaches the outer copper, as
+                // fabricators cap filled vias: its barrel and fill stop under the
+                // foil, and the foil, and the finish and paste on it, run on over
+                // it.  Not where a backdrill opens that side.
+                for (Hole& hole : _holes) {
+                    if (!hole.via || !hole.plated || !hole.filled) {
+                        continue;
+                    }
+                    const auto opened = [&](std::size_t k) { return std::ranges::any_of(hole.backdrills, [&](const Backdrill& b) { return b.spans(k); }); };
+                    if (hole.first == 0 && !opened(0)) {
+                        hole.cappedFirst = true;
+                    }
+                    if (hole.last + 1 == n && !opened(n - 1)) {
+                        hole.cappedLast = true;
+                    }
+                }
                 // The caps' copper: the vias' lands there are drilled (copperShapes()),
                 // so each capped via's bore is copper of its net's there too.
+                // All the outer copper, as the finish and paste see it, capped too.
+                for (const Hole& hole : _holes) {
+                    for (const std::size_t k : {hole.first, hole.last}) {
+                        if (hole.cappedAt(k) && (k == 0 || k + 1 == n) && !_all[k].loops.empty()) {
+                            _all[k] = _all[k].united(hole.shape);
+                            auto& all = _allNets[k][netLabel(hole.net)];
+                            all = all.united(hole.shape);
+                        }
+                    }
+                }
                 std::vector<std::vector<BRep2d>> caps(n);
                 for (const Hole& hole : _holes) {
                     if (!_options.tracks || !netSelected(hole.net)) {
@@ -837,7 +863,7 @@ namespace kicad {
                 const std::size_t k = front ? 0 : _stack.size() - 1;
                 std::vector<BRep2d> out;
                 for (const Hole& hole : _holes) {
-                    if (k >= hole.first && k <= hole.last && (hole.via ? vias : pads)) {
+                    if (k >= hole.first && k <= hole.last && !hole.cappedAt(k) && (hole.via ? vias : pads)) {
                         out.push_back(drilled(hole));
                     }
                 }

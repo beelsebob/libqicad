@@ -874,12 +874,13 @@ TEST_CASE("board step: stacked vias meet at a solid land, one solid") {
     CHECK(levelsAre(levelsOf(circles, 10, -10, 0.075), {-0.035, 0.0, 0.065, 1.335, 1.4, 1.435}));
     CHECK(levelsAre(levelsOf(circles, 10, -10, 0.3), {0.065, 0.1, 1.3, 1.335}));
 
-    // Filled, each bore's fill ends at the land as its barrel does.
+    // Filled, each bore's fill ends at the land as its barrel does, and the
+    // outer foils are plated over the microvias.
     file = exported(stack, true, true);
     CHECK_EQ(solidsIn(file, "PCB/Nets/A/Copper"), std::size_t{1});
     CHECK_EQ(solidsIn(file, "PCB/Nets/A/Via Fill"), std::size_t{3});
     circles = circlesOf(file);
-    CHECK(levelsAre(levelsOf(circles, 10, -10, 0.05), {-0.035, 0.065, 1.335, 1.435}));
+    CHECK(levelsAre(levelsOf(circles, 10, -10, 0.05), {0.0, 0.065, 1.335, 1.4}));
     CHECK(includes(levelsOf(circles, 10, -10, 0.15), {0.1, 1.3}));
     CHECK(!includes(levelsOf(circles, 10, -10, 0.15), {0.065}));
     CHECK(!includes(levelsOf(circles, 10, -10, 0.15), {1.335}));
@@ -919,8 +920,9 @@ TEST_CASE("board step: what a backdrill leaves of a barrel is one solid with the
         const std::string file = text(*data);
         CHECK(closedShells(file));
         CHECK_EQ(solidsIn(file, "PCB/Nets/A/Copper"), std::size_t{3});
-        // The stub: up from B.Cu's back face to 0.001 short of In1.Cu's.
-        CHECK(includes(levelsOf(circlesOf(file), 10, -10, 0.15), {-0.035, 1.299}));
+        // The stub: up from B.Cu's back face (filled, from under its cap) to
+        // 0.001 short of In1.Cu's.
+        CHECK(includes(levelsOf(circlesOf(file), 10, -10, 0.15), {filled ? 0.0 : -0.035, 1.299}));
     }
 }
 
@@ -1139,9 +1141,9 @@ TEST_CASE("board step: backdrills take away copper, plating and fill") {
     }
     CHECK(closedShells(file));
     std::vector<CircleAt> circles = circlesOf(file);
-    // The via: its bore's fill and its barrel's inside from B.Cu's back face
+    // The via: its bore's fill and its barrel's inside from under B.Cu's cap
     // to 0.001 short of In2.Cu's, nothing of them above; its plated hole as high.
-    CHECK(levelsAre(levelsOf(circles, 10, -10, 0.15), {-0.035, 0.164}));
+    CHECK(levelsAre(levelsOf(circles, 10, -10, 0.15), {0.0, 0.164}));
     CHECK(near(levelsOf(circles, 10, -10, 0.175).back(), 0.164));
     // The backdrill from there up, through the copper of In2.Cu, In1.Cu and
     // F.Cu, the front mask tenting the via opened over it.
@@ -1173,7 +1175,7 @@ TEST_CASE("board step: backdrills take away copper, plating and fill") {
     file = text(*data);
     CHECK(closedShells(file));
     circles = circlesOf(file);
-    CHECK(levelsAre(levelsOf(circles, 10, -10, 0.15), {-0.035, 0.164}));
+    CHECK(levelsAre(levelsOf(circles, 10, -10, 0.15), {0.0, 0.164}));
     backdrill = levelsOf(circles, 10, -10, 0.25);
     CHECK(includes(backdrill, {0.164, 0.165, 0.2, 1.2, 1.235, 1.4, 1.435, 1.455}));
 
@@ -2021,4 +2023,55 @@ TEST_CASE("board step: a uniform scale is a scaled length unit; an uneven one is
     CHECK(warned(warnings, "R5: the 3D model inch.step is scaled unevenly"));
     CHECK(warned(warnings, "R6: the 3D model inch.step has a scale of -1, which is not positive"));
     REQUIRE_OK(step::Source::parse(file));
+}
+
+TEST_CASE("board step: a filled via is capped: the copper, finish and paste run on over it") {
+    // A via in an SMD pad with paste: filled, it is plated over at both outer
+    // foils, its barrel and fill stopping under them, and the finish and paste
+    // on the pad have no hole; open, it cuts them all.
+    const auto board = [](const std::string& filling) {
+        auto parsed = kicad::Board::parse(
+            "(kicad_pcb (version 20260206)\n"
+            "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (1 \"F.Mask\" user) (3 \"B.Mask\" user) (13 \"F.Paste\" user) (25 \"Edge.Cuts\" user))\n"
+            "  (setup (stackup (layer \"F.Cu\" (type \"copper\") (thickness 0.05))\n"
+            "      (layer \"dielectric 1\" (type \"core\") (thickness 1.5))\n"
+            "      (layer \"B.Cu\" (type \"copper\") (thickness 0.05))))\n"
+            "  (net 0 \"\") (net 1 \"A\")\n"
+            "  (gr_rect (start 0 0) (end 40 20) (stroke (width 0.05) (type solid)) (fill no) (layer \"Edge.Cuts\"))\n"
+            "  (via (at 20 10) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") " + filling + "(net \"A\"))\n"
+            "  (footprint \"L:F\" (layer \"F.Cu\") (at 20 10)\n"
+            "    (property \"Reference\" \"U1\" (at 0 -3) (layer \"F.Fab\"))\n"
+            "    (pad \"1\" smd rect (at 0 0) (size 2 2) (layers \"F.Cu\" \"F.Paste\" \"F.Mask\") (net \"A\"))))\n");
+        REQUIRE_OK(parsed);
+        return std::move(*parsed);
+    };
+    kicad::Environment environment;
+    auto options = everything();
+    options.boardBody = false;
+    for (const bool fused : {true, false}) {
+        options.fuseShapes = fused;
+        auto data = board("(filling yes) ").stepData(environment, options);
+        REQUIRE_OK(data);
+        std::string file = text(*data);
+        CHECK(closedShells(file));
+        CHECK_EQ(solidsIn(file, "PCB/Components/U1/Finish/Pin 1"), std::size_t{1});
+        CHECK_EQ(solidsIn(file, "PCB/Components/U1/Paste/Pin 1"), std::size_t{1});
+        CHECK(solidsIn(file, "PCB/Nets/A/Via Fill") > 0);
+        // The bore's circles end under each foil: nothing of the hole above
+        // F.Cu's inner face (1.5) or below B.Cu's (0).
+        std::vector<double> bore = levelsOf(circlesOf(file), 20, -10, 0.15);
+        REQUIRE(!bore.empty());
+        CHECK(near(bore.front(), 0.0));
+        CHECK(near(bore.back(), 1.5));
+
+        // Open, the hole goes through the copper, the finish and the paste.
+        data = board("").stepData(environment, options);
+        REQUIRE_OK(data);
+        file = text(*data);
+        CHECK(closedShells(file));
+        bore = levelsOf(circlesOf(file), 20, -10, 0.15 + 0.025);
+        REQUIRE(!bore.empty());
+        CHECK(bore.back() > 1.55);
+        CHECK(bore.front() < 0.0);
+    }
 }
