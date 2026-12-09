@@ -949,8 +949,9 @@ namespace kicad {
         // drilled pad's hole through every body, a plated one widened by
         // the plating, whose barrel (plating outward of the drill, so the
         // drill is the finished hole) is copper when pads are exported;
-        // with `cutViasInBody`, each via's through the bodies it spans, its
-        // barrel copper and, when filled (its own `filling`, else the
+        // with `cutViasInBody`, each via's through the bodies it spans (and
+        // through the depth of a foil it ends at sunk into a body it does not
+        // span, unless capped there), its barrel copper and, when filled (its own `filling`, else the
         // board's, or `fillAllVias`), its bore in its net's `Via Fill`, when tracks
         // are exported.  A filled via is plated over where it reaches F.Cu
         // or B.Cu (as filled vias are capped), unless a backdrill opens that

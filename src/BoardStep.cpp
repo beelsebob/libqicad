@@ -1257,11 +1257,23 @@ namespace kicad {
                         return std::unexpected(made.error());
                     }
                     // The holes through it: every pad's, and with the option the vias' it lies within.
+                    // A via ending at a foil sunk into it, its hole through that foil, is
+                    // cut through the foil's depth alone (`ending`), unless capped there
+                    // with copper, which the foil's own cut takes away.
                     std::vector<BRep2d> cuts;
+                    std::vector<std::pair<std::size_t, BRep2d>> ending;
                     for (const Hole& hole : _holes) {
                         if (hole.via) {
+                            if (!_options.cutViasInBody) {
+                                continue;
+                            }
                             const auto [bottom, top] = spanOf(hole);
-                            if (!_options.cutViasInBody || dielectric.bottom < bottom - 1e-9 || dielectric.top > top + 1e-9) {
+                            if (dielectric.bottom < bottom - 1e-9 || dielectric.top > top + 1e-9) {
+                                for (const std::size_t k : {hole.first, hole.last}) {
+                                    if (_heights.hosts[k] == d && !(hole.cappedAt(k) && barrelled(hole))) {
+                                        ending.emplace_back(k, drilled(hole));
+                                    }
+                                }
                                 continue;
                             }
                         }
@@ -1275,7 +1287,8 @@ namespace kicad {
                     addStops(levels, drills, dielectric.bottom, dielectric.top);
                     std::vector<std::size_t> foils;
                     for (std::size_t k = 1; k + 1 < _stack.size(); ++k) {
-                        if (_heights.hosts[k] == d && !_final[k].loops.empty()) {
+                        const bool holed = std::ranges::any_of(ending, [&](const auto& e) { return e.first == k; });
+                        if (_heights.hosts[k] == d && (!_final[k].loops.empty() || holed)) {
                             foils.push_back(k);
                             for (const double level : {_heights.foils[k].first, _heights.foils[k].second}) {
                                 levels.push_back(std::clamp(level, dielectric.bottom, dielectric.top));
@@ -1289,6 +1302,11 @@ namespace kicad {
                         for (const std::size_t k : foils) {
                             if (middle > _heights.foils[k].first && middle < _heights.foils[k].second) {
                                 pockets.push_back(_final[k]);
+                                for (const auto& [at, hole] : ending) {
+                                    if (at == k) {
+                                        pockets.push_back(hole);
+                                    }
+                                }
                             }
                         }
                         extrude(pockets.empty() ? base : base.subtracted(BRep2d::united(pockets)), levels[i], levels[i + 1], made->solids);
