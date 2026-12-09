@@ -731,10 +731,120 @@ namespace kicad::detail::gltf {
             return out + "]";
         }
 
+        /// Whether a component's faces of `look` are wettable metal: of a
+        /// colour that suggests a metal.
+        bool metallic(const ComponentLook& look) {
+            return look.colour && estimatedMaterial(look.colour->rgb, look.colour->transparency).metallic >= 0.5;
+        }
+
+        /// For each deposit, the components' wettable metal near it
+        /// (reflow::Neighbourhoods), in the model's frame: each instance's
+        /// bodies placed as the glTF nodes place them.
+        std::vector<std::vector<reflow::Facet>> metalNear(const step::Model& model, const std::vector<ComponentMeshes>& meshed,
+                                                         const std::vector<reflow::Deposit>& deposits) {
+            const reflow::Neighbourhoods neighbourhoods(deposits);
+            std::vector<std::vector<std::pair<std::size_t, reflow::Facet>>> found(model.components.size());
+            threadPool().forEach(model.components.size(), [&](std::size_t i) {
+                const step::Component& component = model.components[i];
+                const ComponentMeshes& file = meshed[i];
+                // All of a file's faces when none look metallic.
+                bool anyMetal = false;
+                for (const BodyMesh& body : file.bodies) {
+                    for (const auto& [look, indices] : body.parts) {
+                        anyMetal = anyMetal || metallic(look);
+                    }
+                }
+                std::vector<std::size_t> near;
+                const auto addBody = [&](const BodyMesh& body, const Matrix4x4d& placement) {
+                    for (const auto& [look, indices] : body.parts) {
+                        if (anyMetal && !metallic(look)) {
+                            continue;
+                        }
+                        for (std::size_t k = 0; k + 2 < indices.size(); k += 3) {
+                            reflow::Facet facet;
+                            for (std::size_t c = 0; c < 3; ++c) {
+                                const std::size_t v = 3 * static_cast<std::size_t>(indices[k + c]);
+                                facet[c] = geo::transformPoint(placement, Vector3d{body.positions[v], body.positions[v + 1], body.positions[v + 2]});
+                            }
+                            near.clear();
+                            neighbourhoods.near(facet, near);
+                            for (const std::size_t d : near) {
+                                found[i].emplace_back(d, facet);
+                            }
+                        }
+                    }
+                };
+                const auto visit = [&](this const auto& self, std::size_t shape, const Matrix4x4d& placement, int depth) -> void {
+                    if (shape >= file.shapes.size() || depth > 64) {
+                        return;
+                    }
+                    for (const std::size_t b : file.shapes[shape].bodies) {
+                        if (b < file.bodies.size()) {
+                            addBody(file.bodies[b], placement);
+                        }
+                    }
+                    for (const step::Geometry::Child& child : file.shapes[shape].children) {
+                        self(child.shape, placement * child.placement, depth + 1);
+                    }
+                };
+                for (const step::Instance& instance : component.instances) {
+                    Matrix4x4d placement = instance.placement;
+                    for (std::size_t x = 0; x < 3; ++x) {
+                        placement[x] *= component.scale;
+                    }
+                    for (const std::size_t root : file.roots) {
+                        visit(root, placement, 0);
+                    }
+                }
+            });
+            std::vector<std::vector<reflow::Facet>> out(deposits.size());
+            for (const auto& list : found) {
+                for (const auto& [d, facet] : list) {
+                    out[d].push_back(facet);
+                }
+            }
+            return out;
+        }
+
     }  // namespace
 
     std::vector<std::uint8_t> write(const step::Model& model, double maxError, bool binary, bool estimateMaterials, std::vector<std::size_t>* uncut,
-                                    std::vector<ComponentProblem>* problems) {
+                                    std::vector<ComponentProblem>* problems, const Melting* melting, std::vector<Unmelted>* unmelted) {
+        // Components: each one's file meshed once, the files side by side.
+        std::vector<ComponentMeshes> meshed(model.components.size());
+        threadPool().forEach(model.components.size(), [&](std::size_t i) { meshed[i] = meshedComponent(model.components[i], maxError); });
+
+        // The paste melted, against the components' metal: for each part,
+        // the solids its melted deposits replace, and what replaces them.
+        struct Replacement {
+            std::vector<std::size_t> solids;
+            std::vector<step::Prism> prisms;
+            std::vector<reflow::Surface> surfaces;
+        };
+        std::map<std::size_t, Replacement> replaced;
+        if (melting && !melting->deposits.empty()) {
+            const std::vector<std::vector<reflow::Facet>> metal = metalNear(model, meshed, melting->deposits);
+            const std::vector<reflow::Melted> melted = reflow::melt(melting->deposits, metal, melting->physics);
+            for (std::size_t d = 0; d < melted.size(); ++d) {
+                const reflow::Deposit& deposit = melting->deposits[d];
+                if (melted[d].problem) {
+                    if (unmelted) {
+                        unmelted->push_back(Unmelted{d, *melted[d].problem});
+                    }
+                    continue;
+                }
+                if (deposit.paste.empty()) {
+                    continue;
+                }
+                for (const auto& [part, solid] : deposit.paste) {
+                    replaced[part].solids.push_back(solid);
+                }
+                Replacement& r = replaced[deposit.paste.front().first];
+                r.prisms.insert(r.prisms.end(), melted[d].prisms.begin(), melted[d].prisms.end());
+                r.surfaces.insert(r.surfaces.end(), melted[d].surfaces.begin(), melted[d].surfaces.end());
+            }
+        }
+
         std::vector<std::uint8_t> buffer;
         std::vector<std::string> nodes;
         std::vector<std::vector<std::size_t>> children;
@@ -803,11 +913,37 @@ namespace kicad::detail::gltf {
             return accessors.size() - 1;
         };
 
-        for (const step::Part& part : model.parts) {
-            if (part.solids.empty()) {
-                continue;
+        for (std::size_t p = 0; p < model.parts.size(); ++p) {
+            const step::Part& part = model.parts[p];
+            Mesh mesh;
+            if (const auto r = replaced.find(p); r != replaced.end()) {
+                // Its melted paste's solids left out, the films beneath
+                // terminations put in, and the molten surfaces added.
+                step::Part kept = part;
+                kept.solids.clear();
+                for (std::size_t k = 0; k < part.solids.size(); ++k) {
+                    if (std::ranges::find(r->second.solids, k) == r->second.solids.end()) {
+                        kept.solids.push_back(part.solids[k]);
+                    }
+                }
+                kept.solids.insert(kept.solids.end(), r->second.prisms.begin(), r->second.prisms.end());
+                if (!kept.solids.empty()) {
+                    mesh = meshOf(kept, model.countersinks, maxError, uncut);
+                }
+                for (const reflow::Surface& surface : r->second.surfaces) {
+                    const std::uint32_t first = mesh.vertices();
+                    for (std::size_t k = 0; k < surface.points.size(); ++k) {
+                        const Vector3d& at = surface.points[k];
+                        const Vector3d n = k < surface.normals.size() ? surface.normals[k] : Vector3d{0.0, 0.0, 1.0};
+                        mesh.add(Point2d{at.x(), at.y()}, at.z(), n.x(), n.y(), n.z());
+                    }
+                    for (const auto& t : surface.triangles) {
+                        mesh.indices.insert(mesh.indices.end(), {first + t[0], first + t[1], first + t[2]});
+                    }
+                }
+            } else if (!part.solids.empty()) {
+                mesh = meshOf(part, model.countersinks, maxError, uncut);
             }
-            const Mesh mesh = meshOf(part, model.countersinks, maxError, uncut);
             if (mesh.indices.empty()) {
                 continue;
             }
@@ -850,9 +986,7 @@ namespace kicad::detail::gltf {
             newNode(std::move(node), folderNode(part.folder));
         }
 
-        // Components: each one's file meshed once, the files side by side.
-        std::vector<ComponentMeshes> meshed(model.components.size());
-        threadPool().forEach(model.components.size(), [&](std::size_t i) { meshed[i] = meshedComponent(model.components[i], maxError); });
+        // Components.
         std::map<std::pair<std::optional<std::tuple<double, double, double, double>>, bool>, std::size_t> componentMaterialOf;
         const auto componentMaterial = [&](const ComponentLook& look) {
             std::optional<std::tuple<double, double, double, double>> key;

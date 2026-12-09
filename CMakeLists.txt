@@ -206,6 +206,7 @@ add_library(kicad_rw
     src/Detail/StepGeometry.cpp
     src/Detail/StepEvaluation.cpp
     src/Detail/StepMeshing.cpp
+    src/Detail/SolderJoints.cpp
     src/Detail/SolderReflow.cpp
     src/Detail/ThreadPool.cpp
     src/Detail/Unicode.cpp

@@ -1,5 +1,7 @@
 #include "Detail/SolderReflow.hpp"
 
+#include "Detail/Triangulation.hpp"
+
 #include <algorithm>
 #include <limits>
 #include <cmath>
@@ -15,12 +17,17 @@ namespace kicad::detail::reflow {
         using Triangle = std::array<Index, 3>;
 
         /// How a vertex may move: anywhere, not at all, along one of the
-        /// problem's curves, or up and down the wall where it stands (the
-        /// contact line on an upright wall being a height along it).
-        enum class Motion { free, fixed, curve, wall };
+        /// problem's curves, up and down the wall where it stands (the
+        /// contact line on an upright wall being a height along it), or up
+        /// and down where it stands above the pad (the surface a height over
+        /// the pad).
+        enum class Motion { free, fixed, curve, wall, column };
 
         /// Bit k of Vertex::members: on curve k.  This bit: on the wall.
         constexpr std::uint32_t onWall = 1u << 31;
+
+        /// The share of edges whose sagitta must be within the allowed error.
+        constexpr double sagittaShare = 0.99;
 
         struct Vertex {
             Motion motion = Motion::free;
@@ -30,26 +37,39 @@ namespace kicad::detail::reflow {
             /// between two corners it is on.
             double low = -std::numeric_limits<double>::infinity();
             double high = std::numeric_limits<double>::infinity();
-            /// On the wall, where it stands.
+            /// On the wall or above the pad, where it stands.
             Point2d foot{0.0, 0.0};
         };
 
-        /// A polyline the solder's edge is held to.  A point split onto a
-        /// pinned one stays where it is put.
+        /// Lines the solder's edge is held to: the segments of one or more
+        /// polylines.  A point split onto a pinned one stays where it is put.
         struct Curve {
-            std::vector<Vector3d> points;
-            bool closed = false;
+            std::vector<std::array<Vector3d, 2>> segments;
             bool pinned = false;
+
+            /// Adds the polyline through `points`, closed or not.
+            void add(const std::vector<Vector3d>& points, bool closed) {
+                const std::size_t n = points.size();
+                for (std::size_t k = 0; k + 1 < n + (closed && n > 2 ? 1 : 0); ++k) {
+                    segments.push_back({points[k], points[(k + 1) % n]});
+                }
+                if (n == 1) {
+                    segments.push_back({points[0], points[0]});
+                }
+            }
+
+            static Curve through(const std::vector<Vector3d>& points, bool closed, bool pinned) {
+                Curve out;
+                out.add(points, closed);
+                out.pinned = pinned;
+                return out;
+            }
         };
 
         Vector3d nearestOn(const Curve& curve, const Vector3d& p, Vector3d* along = nullptr) {
-            Vector3d best = curve.points.front();
+            Vector3d best = curve.segments.front()[0];
             double bestDistance = std::numeric_limits<double>::max();
-            const std::size_t n = curve.points.size();
-            const std::size_t segments = curve.closed ? n : n - 1;
-            for (std::size_t k = 0; k < segments; ++k) {
-                const Vector3d& a = curve.points[k];
-                const Vector3d& b = curve.points[(k + 1) % n];
+            for (const auto& [a, b] : curve.segments) {
                 const Vector3d d = b - a;
                 const double dd = d.dot(d);
                 const double t = dd > 0.0 ? std::clamp((p - a).dot(d) / dd, 0.0, 1.0) : 0.0;
@@ -59,7 +79,7 @@ namespace kicad::detail::reflow {
                     bestDistance = distance;
                     best = c;
                     if (along) {
-                        *along = d.normalised();
+                        *along = dd > 0.0 ? d / std::sqrt(dd) : Vector3d{0.0, 0.0, 0.0};
                     }
                 }
             }
@@ -231,6 +251,8 @@ namespace kicad::detail::reflow {
             double gravity = 0.0;
             double target = 0.0;
             double angle = 0.0;
+            /// Whether points split from free ones move only up and down.
+            bool upright = false;
 
             Index add(const Vector3d& p, Motion motion, std::uint32_t members, int curve = -1) {
                 at.push_back(p);
@@ -294,6 +316,8 @@ namespace kicad::detail::reflow {
                         return nearestOn(curves[static_cast<std::size_t>(v.curve)], p);
                     case Motion::wall:
                         return Vector3d{v.foot.x(), v.foot.y(), std::clamp(p.z(), wall->bottom, wall->top)};
+                    case Motion::column:
+                        return Vector3d{v.foot.x(), v.foot.y(), std::max(p.z(), 0.0)};
                 }
                 return p;
             }
@@ -312,6 +336,7 @@ namespace kicad::detail::reflow {
                         return way * g.dot(way);
                     }
                     case Motion::wall:
+                    case Motion::column:
                         return Vector3d{0.0, 0.0, g.z()};
                 }
                 return g;
@@ -396,19 +421,27 @@ namespace kicad::detail::reflow {
             }
 
             /// Moves the vertices along the volume's gradient until the
-            /// volume is the target.
+            /// volume is the target: those whose hold lets them move that way
+            /// (not those pressed onto the pad, or against a wall's top or
+            /// bottom).
             void correctVolume(std::vector<Vector3d>& p) const {
                 std::vector<Vector3d> e;
                 std::vector<Vector3d> v;
-                for (int pass = 0; pass < 4; ++pass) {
+                for (int pass = 0; pass < 8; ++pass) {
                     const double now = measure(p).volume;
                     if (std::abs(now - target) <= 1e-13 * std::max(1.0, std::abs(target))) {
                         return;
                     }
                     gradients(p, e, v);
+                    const double sign = target > now ? 1.0 : -1.0;
                     double norm = 0.0;
                     for (Index i = 0; i < p.size(); ++i) {
                         v[i] = tangent(i, v[i], p);
+                        const double size = v[i].magnitude();
+                        if (vertices[i].motion != Motion::fixed && vertices[i].motion != Motion::free && size > 0.0) {
+                            const double probe = 1e-9;
+                            v[i] = (project(i, p[i] + v[i] * (sign * probe / size)) - p[i]) * (sign * size / probe);
+                        }
                         norm += v[i].dot(v[i]);
                     }
                     if (!(norm > 0.0)) {
@@ -472,9 +505,12 @@ namespace kicad::detail::reflow {
                 double energy = measure(at).energy;
                 std::vector<Vector3d> f;
                 std::vector<Vector3d> previous;
+                std::vector<Vector3d> previousZ;
+                std::vector<Vector3d> z(at.size());
                 std::vector<Vector3d> direction(at.size(), Vector3d{0.0, 0.0, 0.0});
                 std::vector<Vector3d> trial(at.size());
                 double step = 0.2;
+                std::vector<double> history;
                 double lambda = 0.0;
                 double residual = std::numeric_limits<double>::infinity();
                 int still = 0;
@@ -493,29 +529,40 @@ namespace kicad::detail::reflow {
                     if (residual < 1e-4) {
                         break;
                     }
+                    // Preconditioned by each vertex's share of the area, so
+                    // that small triangles beside large ones do not slow it.
+                    double mean = 0.0;
+                    for (Index i = 0; i < at.size(); ++i) {
+                        mean += share[i];
+                    }
+                    mean /= static_cast<double>(std::max<std::size_t>(at.size(), 1));
+                    for (Index i = 0; i < at.size(); ++i) {
+                        z[i] = share[i] > 0.0 ? f[i] * (mean / share[i]) : f[i];
+                    }
                     double beta = 0.0;
                     if (!previous.empty() && k % 40 != 0) {
                         double top = 0.0;
                         double bottom = 0.0;
                         for (Index i = 0; i < at.size(); ++i) {
-                            top += f[i].dot(f[i] - previous[i]);
-                            bottom += previous[i].dot(previous[i]);
+                            top += z[i].dot(f[i] - previous[i]);
+                            bottom += previousZ[i].dot(previous[i]);
                         }
                         beta = bottom > 0.0 ? std::max(0.0, top / bottom) : 0.0;
                     }
                     double slope = 0.0;
                     for (Index i = 0; i < at.size(); ++i) {
-                        direction[i] = f[i] + direction[i] * beta;
+                        direction[i] = z[i] + direction[i] * beta;
                         slope += direction[i].dot(f[i]);
                     }
                     if (!(slope > 0.0)) {
-                        direction = f;
+                        direction = z;
                         slope = 0.0;
                         for (Index i = 0; i < at.size(); ++i) {
-                            slope += f[i].dot(f[i]);
+                            slope += z[i].dot(f[i]);
                         }
                     }
                     previous = f;
+                    previousZ = z;
                     const bool steepest = beta == 0.0;
                     bool moved = false;
                     for (int tries = 0; tries < 30; ++tries) {
@@ -527,6 +574,7 @@ namespace kicad::detail::reflow {
                         if (now <= energy - 1e-4 * step * slope) {
                             still = energy - now < 1e-15 * std::max(1.0, std::abs(energy)) ? still + 1 : 0;
                             energy = now;
+                            history.push_back(energy);
                             at.swap(trial);
                             moved = true;
                             step *= 1.6;
@@ -543,6 +591,11 @@ namespace kicad::detail::reflow {
                         continue;
                     }
                     if (!moved || still > 20) {
+                        break;
+                    }
+                    // Settled: the energy no longer falls, as where a corner
+                    // of the wall leaves forces that steps cannot take away.
+                    if (history.size() > 50 && history[history.size() - 51] - energy < 1e-9 * std::max(std::abs(energy), 1e-12)) {
                         break;
                     }
                 }
@@ -620,6 +673,9 @@ namespace kicad::detail::reflow {
                         if (curves[static_cast<std::size_t>(curve)].pinned) {
                             vertices[made].motion = Motion::fixed;
                         }
+                    } else if (upright) {
+                        made = add(p, Motion::column, 0);
+                        vertices[made].foot = flat(p);
                     } else {
                         made = add(p, Motion::free, 0);
                     }
@@ -643,7 +699,9 @@ namespace kicad::detail::reflow {
 
             /// The greatest sagitta of an edge: its length times the angle
             /// between its ends' normals, over eight.
-            double sagitta() const {
+            /// With `share` below 1, the sagitta that share of the edges'
+            /// are within.
+            double sagitta(double share = 1.0) const {
                 std::vector<Vector3d> normal(at.size(), Vector3d{0.0, 0.0, 0.0});
                 for (const Triangle& t : triangles) {
                     const Vector3d n = (at[t[1]] - at[t[0]]).cross(at[t[2]] - at[t[0]]);
@@ -651,16 +709,21 @@ namespace kicad::detail::reflow {
                         normal[i] += n;
                     }
                 }
-                double worst = 0.0;
+                std::vector<double> all;
                 for (Index i = 0; i < at.size(); ++i) {
                     for (const Index j : _neighbours[i]) {
                         if (j > i) {
                             const double turn = normal[i].angleTo(normal[j]).radians();
-                            worst = std::max(worst, (at[j] - at[i]).magnitude() * turn / 8.0);
+                            all.push_back((at[j] - at[i]).magnitude() * turn / 8.0);
                         }
                     }
                 }
-                return worst;
+                if (all.empty()) {
+                    return 0.0;
+                }
+                const auto k = static_cast<std::ptrdiff_t>(std::clamp(share, 0.0, 1.0) * static_cast<double>(all.size() - 1));
+                std::ranges::nth_element(all, all.begin() + k);
+                return all[static_cast<std::size_t>(k)];
             }
 
             Report report(double lambda, double residual) const {
@@ -671,7 +734,8 @@ namespace kicad::detail::reflow {
                 r.pressure = lambda;
                 r.wetted = m.wetted;
                 r.residual = residual;
-                r.sagitta = sagitta();
+                r.sagitta = sagitta(sagittaShare);
+                r.sagittaMax = sagitta();
                 for (const Vector3d& p : at) {
                     r.height = std::max(r.height, p.z());
                 }
@@ -718,7 +782,7 @@ namespace kicad::detail::reflow {
                 int taken = 0;
                 auto [lambda, residual] = relax(settings.iterations, taken);
                 int level = 0;
-                while (level < settings.maxLevels && sagitta() > settings.maxError) {
+                while (level < settings.maxLevels && sagitta(sagittaShare) > settings.maxError && triangles.size() * 4 <= settings.maxTriangles) {
                     subdivide();
                     for (std::size_t k = 0; k < 3; ++k) {
                         smooth();
@@ -735,6 +799,127 @@ namespace kicad::detail::reflow {
                 out.report.steps = taken;
                 out.surface.points = at;
                 out.surface.triangles = triangles;
+                return out;
+            }
+
+            /// The solder as a closed surface: the free surface, its normals
+            /// the mean of its triangles' about each point; beneath it the
+            /// pad, flat, facing down; and up the wall from the pad's plane
+            /// to the solder's edge, flat strips facing the wall.  None when
+            /// the pad's face cannot be divided into triangles.
+            std::optional<Surface> closedSurface() const {
+                Surface out;
+                std::vector<Vector3d> normal(at.size(), Vector3d{0.0, 0.0, 0.0});
+                for (const Triangle& t : triangles) {
+                    const Vector3d n = (at[t[1]] - at[t[0]]).cross(at[t[2]] - at[t[0]]);
+                    for (const Index i : t) {
+                        normal[i] += n;
+                    }
+                }
+                for (Index i = 0; i < at.size(); ++i) {
+                    out.points.push_back(at[i]);
+                    out.normals.push_back(normal[i].magnitude() > 0.0 ? normal[i].normalised() : Vector3d{0.0, 0.0, 1.0});
+                }
+                out.triangles = triangles;
+                const auto point = [&](const Vector3d& p, const Vector3d& n) {
+                    out.points.push_back(p);
+                    out.normals.push_back(n);
+                    return static_cast<Index>(out.points.size() - 1);
+                };
+                // The pad: the free surface's edge seen from above, its loops
+                // turning as the surface's (outer ones anticlockwise), a point
+                // where the edge rises straight up taken once.
+                std::vector<bool> done(at.size(), false);
+                std::vector<std::vector<Point2d>> loops;
+                for (const auto& [first, second, t] : _boundary) {
+                    if (done[first]) {
+                        continue;
+                    }
+                    std::vector<Point2d> loop;
+                    Index i = first;
+                    while (!done[i]) {
+                        done[i] = true;
+                        const Point2d p = flat(at[i]);
+                        if (loop.empty() || (p - loop.back()).magnitude() > 1e-12) {
+                            loop.push_back(p);
+                        }
+                        if (_next[i] < 0) {
+                            return std::nullopt;
+                        }
+                        i = static_cast<Index>(_next[i]);
+                    }
+                    if (i != first) {
+                        return std::nullopt;
+                    }
+                    while (loop.size() > 1 && (loop.front() - loop.back()).magnitude() <= 1e-12) {
+                        loop.pop_back();
+                    }
+                    if (loop.size() >= 3) {
+                        loops.push_back(std::move(loop));
+                    }
+                }
+                std::vector<Index> flatPoint;
+                for (const auto& loop : loops) {
+                    for (const Point2d& p : loop) {
+                        flatPoint.push_back(point(Vector3d{p.x(), p.y(), 0.0}, Vector3d{0.0, 0.0, -1.0}));
+                    }
+                }
+                const auto pad = triangulated(loops);
+                if (pad.empty()) {
+                    return std::nullopt;
+                }
+                for (const auto& t : pad) {
+                    out.triangles.push_back({flatPoint[t[0]], flatPoint[t[2]], flatPoint[t[1]]});
+                }
+                // The wall beneath each edge along it: the strip from the
+                // pad's plane up to the edge, and where the edge comes down
+                // straight from it at a crossing of the pad's edge, the points
+                // along that too.
+                const auto above = [&](const Vector3d& p) { return Vector3d{p.x(), p.y(), 0.0}; };
+                const auto sameColumn = [&](Index i, Index j) { return (flat(at[i]) - flat(at[j])).magnitude() <= 1e-12; };
+                for (const auto& [i, j, t] : _contact) {
+                    // Down from i, then up to j.
+                    std::vector<Vector3d> down{at[i]};
+                    for (Index k = i; _previous[k] >= 0 && sameColumn(static_cast<Index>(_previous[k]), i) && down.size() < at.size();) {
+                        k = static_cast<Index>(_previous[k]);
+                        down.push_back(at[k]);
+                    }
+                    if (down.back().z() > 0.0) {
+                        down.push_back(above(at[i]));
+                    }
+                    std::vector<Vector3d> up{at[j]};
+                    for (Index k = j; _next[k] >= 0 && sameColumn(static_cast<Index>(_next[k]), j) && up.size() < at.size();) {
+                        k = static_cast<Index>(_next[k]);
+                        up.push_back(at[k]);
+                    }
+                    if (up.back().z() > 0.0) {
+                        up.push_back(above(at[j]));
+                    }
+                    std::ranges::reverse(up);
+                    // Newell's normal of the strip.
+                    const std::array<Vector3d, 4> corner{at[j], at[i], above(at[i]), above(at[j])};
+                    Vector3d n{0.0, 0.0, 0.0};
+                    for (std::size_t k = 0; k < 4; ++k) {
+                        n += corner[k].cross(corner[(k + 1) % 4]);
+                    }
+                    if (!(n.magnitude() > 0.0)) {
+                        continue;
+                    }
+                    n = n.normalised();
+                    const auto fan = [&](const Vector3d& apex, const std::vector<Vector3d>& chain) {
+                        const Index from = point(apex, n);
+                        Index last = point(chain.front(), n);
+                        for (std::size_t k = 1; k < chain.size(); ++k) {
+                            const Index next = point(chain[k], n);
+                            if ((chain[k] - chain[k - 1]).cross(apex - chain[k - 1]).magnitude() > 0.0) {
+                                out.triangles.push_back({from, last, next});
+                            }
+                            last = next;
+                        }
+                    };
+                    fan(up.back(), down);
+                    fan(down.back(), up);
+                }
                 return out;
             }
 
@@ -823,13 +1008,11 @@ namespace kicad::detail::reflow {
     Joint dome(const std::vector<Point2d>& pad, double volume, const Settings& settings) {
         Problem problem;
         configure(problem, settings, volume);
-        Curve outline;
+        std::vector<Vector3d> outline;
         for (const Point2d& p : pad) {
-            outline.points.push_back(Vector3d{p.x(), p.y(), 0.0});
+            outline.push_back(Vector3d{p.x(), p.y(), 0.0});
         }
-        outline.closed = true;
-        outline.pinned = true;
-        problem.curves.push_back(outline);
+        problem.curves.push_back(Curve::through(outline, true, true));
 
         // A fan from the centroid to the corners and points between them.
         Point2d centre{0.0, 0.0};
@@ -863,27 +1046,25 @@ namespace kicad::detail::reflow {
         problem.wall->closed = wall.closed || wall.radius > 0.0;
         problem.perimeter = wallLength(wall);
         const bool closed = wall.closed || wall.radius > 0.0;
-        Curve edge;
+        std::vector<Vector3d> edge;
         for (const Point2d& p : pad) {
-            edge.points.push_back(Vector3d{p.x(), p.y(), 0.0});
+            edge.push_back(Vector3d{p.x(), p.y(), 0.0});
         }
-        edge.closed = closed;
-        edge.pinned = true;
-        problem.curves.push_back(edge);  // bit 0
+        problem.curves.push_back(Curve::through(edge, closed, true));  // bit 0
         if (!closed) {
             // Bits 1 and 2: from the pad's ends in to the wall's, and up it;
             // bits 3 and 4: up the wall's ends alone.
             for (const bool last : {false, true}) {
                 const Point2d p = last ? pad.back() : pad.front();
                 const Point2d w = last ? wall.profile.back() : wall.profile.front();
-                problem.curves.push_back(Curve{{Vector3d{p.x(), p.y(), 0.0}, Vector3d{w.x(), w.y(), 0.0}, Vector3d{w.x(), w.y(), wall.top}}, false, false});
+                problem.curves.push_back(Curve::through({Vector3d{p.x(), p.y(), 0.0}, Vector3d{w.x(), w.y(), 0.0}, Vector3d{w.x(), w.y(), wall.top}}, false, false));
             }
             for (const bool last : {false, true}) {
                 const Point2d w = last ? wall.profile.back() : wall.profile.front();
-                problem.curves.push_back(Curve{{Vector3d{w.x(), w.y(), wall.bottom}, Vector3d{w.x(), w.y(), wall.top}}, false, false});
+                problem.curves.push_back(Curve::through({Vector3d{w.x(), w.y(), wall.bottom}, Vector3d{w.x(), w.y(), wall.top}}, false, false));
             }
         } else {
-            problem.curves.resize(5, Curve{{Vector3d{0.0, 0.0, 0.0}, Vector3d{0.0, 0.0, 0.0}}, false, false});
+            problem.curves.resize(5, Curve::through({Vector3d{0.0, 0.0, 0.0}}, false, false));
         }
         // From bit 5: up each of the wall's corners, where the contact line
         // turns from one face to the next and a vertex stays.
@@ -893,7 +1074,7 @@ namespace kicad::detail::reflow {
         }
         for (const double s : wallCorners) {
             const Point2d w = wallPoint(wall, s);
-            problem.curves.push_back(Curve{{Vector3d{w.x(), w.y(), wall.bottom}, Vector3d{w.x(), w.y(), wall.top}}, false, false});
+            problem.curves.push_back(Curve::through({Vector3d{w.x(), w.y(), wall.bottom}, Vector3d{w.x(), w.y(), wall.top}}, false, false));
         }
 
         // Stations along the pad's edge: its corners, the wall's corners and
@@ -967,6 +1148,469 @@ namespace kicad::detail::reflow {
             }
         }
         return problem.solve(settings);
+    }
+
+    namespace {
+
+        /// How far `p` is from a wall's foot.
+        double wallDistance(const Wall& wall, const Point2d& p) {
+            if (wall.radius > 0.0) {
+                return std::abs((p - wall.centre).magnitude() - wall.radius);
+            }
+            double best = std::numeric_limits<double>::max();
+            const std::size_t n = wall.profile.size();
+            for (std::size_t k = 0; k + 1 < n + (wall.closed ? 1 : 0); ++k) {
+                const Point2d& a = wall.profile[k];
+                const Point2d& b = wall.profile[(k + 1) % n];
+                const Vector2d d = b - a;
+                const double dd = d.dot(d);
+                const double t = dd > 0.0 ? std::clamp((p - a).dot(d) / dd, 0.0, 1.0) : 0.0;
+                best = std::min(best, (p - (a + d * t)).magnitude());
+            }
+            return best;
+        }
+
+        /// What a point of a region's edge is: on the pad's edge, on the
+        /// wall, or where the edge goes from the one to the other.
+        enum class Kind { pad, wall, intoWall, outOfWall };
+
+    }  // namespace
+
+    std::optional<Joint> joint(const std::vector<std::vector<Point2d>>& loops, const std::optional<Wall>& given, double volume, const Settings& settings) {
+        if (loops.empty() || !(volume > 0.0)) {
+            return std::nullopt;
+        }
+        double area = 0.0;
+        Point2d low{std::numeric_limits<double>::max(), std::numeric_limits<double>::max()};
+        Point2d high{std::numeric_limits<double>::lowest(), std::numeric_limits<double>::lowest()};
+        for (const auto& loop : loops) {
+            if (loop.size() < 3) {
+                return std::nullopt;
+            }
+            area += polygonArea(loop);
+            for (const Point2d& p : loop) {
+                low = Point2d{std::min(low.x(), p.x()), std::min(low.y(), p.y())};
+                high = Point2d{std::max(high.x(), p.x()), std::max(high.y(), p.y())};
+            }
+        }
+        if (!(area > 0.0)) {
+            return std::nullopt;
+        }
+        const double extent = std::max(high.x() - low.x(), high.y() - low.y());
+        const double tolerance = 1e-6 * std::max(1.0, extent);
+        // About 150 triangles' worth of points to start from.
+        const double spacing = std::clamp(std::sqrt(area / 150.0), 0.01, 0.5);
+
+        // The loops with points no further apart than that.
+        std::vector<std::vector<Point2d>> dense;
+        for (const auto& loop : loops) {
+            std::vector<Point2d> out;
+            const std::size_t n = loop.size();
+            for (std::size_t k = 0; k < n; ++k) {
+                const Point2d& a = loop[k];
+                const Point2d& b = loop[(k + 1) % n];
+                if (out.empty() || (a - out.back()).magnitude() > tolerance) {
+                    out.push_back(a);
+                }
+                const int steps = static_cast<int>(std::ceil((b - a).magnitude() / spacing));
+                for (int step = 1; step < steps; ++step) {
+                    out.push_back(a + (b - a) * (static_cast<double>(step) / steps));
+                }
+            }
+            while (out.size() > 1 && (out.front() - out.back()).magnitude() <= tolerance) {
+                out.pop_back();
+            }
+            if (out.size() < 3) {
+                return std::nullopt;
+            }
+            dense.push_back(std::move(out));
+        }
+
+        // Which sides lie along the wall, and so what each point is.
+        std::vector<std::vector<bool>> walled(dense.size());
+        std::vector<std::vector<Kind>> kinds(dense.size());
+        std::vector<std::pair<std::size_t, std::size_t>> into;
+        std::vector<std::pair<std::size_t, std::size_t>> outOf;
+        std::vector<std::size_t> wallLoops;
+        std::size_t touched = 0;
+        for (std::size_t l = 0; l < dense.size(); ++l) {
+            const auto& loop = dense[l];
+            const std::size_t n = loop.size();
+            walled[l].resize(n, false);
+            std::size_t count = 0;
+            for (std::size_t k = 0; k < n && given; ++k) {
+                const Point2d& a = loop[k];
+                const Point2d& b = loop[(k + 1) % n];
+                // (A round pin's side is a chord, off it but at its ends.)
+                walled[l][k] = wallDistance(*given, a) <= tolerance && wallDistance(*given, b) <= tolerance &&
+                               (given->radius > 0.0 || wallDistance(*given, (a + b) / 2.0) <= tolerance);
+                count += walled[l][k] ? 1 : 0;
+            }
+            kinds[l].resize(n, Kind::pad);
+            for (std::size_t k = 0; k < n; ++k) {
+                const bool before = walled[l][(k + n - 1) % n];
+                const bool after = walled[l][k];
+                kinds[l][k] = before ? (after ? Kind::wall : Kind::outOfWall) : (after ? Kind::intoWall : Kind::pad);
+                if (kinds[l][k] == Kind::intoWall) {
+                    into.emplace_back(l, k);
+                } else if (kinds[l][k] == Kind::outOfWall) {
+                    outOf.emplace_back(l, k);
+                }
+            }
+            if (count == n) {
+                wallLoops.push_back(l);
+            }
+            touched += count > 0 ? 1 : 0;
+        }
+
+        // The wall where the solder meets it: a ring round a hole, or a run
+        // from one crossing of the pad's edge to the other, the solder on its
+        // right.
+        std::optional<Wall> wall;
+        std::array<std::optional<std::pair<std::size_t, std::size_t>>, 2> ends;
+        if (touched > 0) {
+            if (touched != 1) {
+                return std::nullopt;
+            }
+            if (into.empty() && outOf.empty()) {
+                if (wallLoops.size() != 1) {
+                    return std::nullopt;
+                }
+                Wall ring = *given;
+                ring.closed = true;
+                if (ring.radius <= 0.0) {
+                    ring.profile.assign(dense[wallLoops.front()].rbegin(), dense[wallLoops.front()].rend());
+                    ring.closed = true;
+                    // Started at a corner, so that no face runs across its start.
+                    const std::vector<double> turns = corners(ring.profile, true);
+                    if (!turns.empty()) {
+                        const double perimeter = length(ring.profile, true);
+                        std::size_t first = 0;
+                        double best = std::numeric_limits<double>::max();
+                        for (std::size_t k = 0; k < ring.profile.size(); ++k) {
+                            const double d = (ring.profile[k] - along(ring.profile, true, turns.front())).magnitude();
+                            if (d < best) {
+                                best = d;
+                                first = k;
+                            }
+                        }
+                        std::ranges::rotate(ring.profile, ring.profile.begin() + static_cast<std::ptrdiff_t>(first));
+                        (void)perimeter;
+                    }
+                }
+                wall = ring;
+            } else {
+                if (into.size() != 1 || outOf.size() != 1 || into.front().first != outOf.front().first) {
+                    return std::nullopt;
+                }
+                const auto& loop = dense[into.front().first];
+                const std::size_t n = loop.size();
+                std::vector<Point2d> run;
+                for (std::size_t k = into.front().second;; k = (k + 1) % n) {
+                    run.push_back(loop[k]);
+                    if (k == outOf.front().second) {
+                        break;
+                    }
+                }
+                std::ranges::reverse(run);
+                Wall piece = *given;
+                piece.profile = std::move(run);
+                piece.closed = false;
+                piece.radius = 0.0;
+                wall = piece;
+                ends = {into.front(), outOf.front()};
+            }
+            if (!(wall->top > wall->bottom) || wall->bottom < 0.0) {
+                return std::nullopt;
+            }
+        }
+
+        Problem problem;
+        configure(problem, settings, volume);
+        problem.upright = true;
+        // Curve 0: the pad's edge, every side not along the wall, pinned.
+        Curve pad;
+        pad.pinned = true;
+        for (std::size_t l = 0; l < dense.size(); ++l) {
+            const std::size_t n = dense[l].size();
+            for (std::size_t k = 0; k < n; ++k) {
+                if (!walled[l][k]) {
+                    const Point2d& a = dense[l][k];
+                    const Point2d& b = dense[l][(k + 1) % n];
+                    pad.segments.push_back({Vector3d{a.x(), a.y(), 0.0}, Vector3d{b.x(), b.y(), 0.0}});
+                }
+            }
+        }
+        if (pad.segments.empty()) {
+            return std::nullopt;
+        }
+        problem.curves.push_back(pad);
+        // Curves 1 and 2: straight up from the crossings, from the pad; 3
+        // and 4: the same from the wall's bottom; from 5, up the wall's
+        // corners.
+        problem.curves.resize(5, Curve::through({Vector3d{0.0, 0.0, 0.0}}, false, false));
+        const double bottom = wall ? wall->bottom : 0.0;
+        const double top = wall ? wall->top : 0.0;
+        std::vector<double> cornerRuns;
+        if (wall) {
+            problem.wall = wall;
+            problem.perimeter = wallLength(*wall);
+            for (std::size_t e = 0; e < 2; ++e) {
+                if (ends[e]) {
+                    const Point2d& p = dense[ends[e]->first][ends[e]->second];
+                    problem.curves[1 + e] = Curve::through({Vector3d{p.x(), p.y(), 0.0}, Vector3d{p.x(), p.y(), top}}, false, false);
+                    problem.curves[3 + e] = Curve::through({Vector3d{p.x(), p.y(), bottom}, Vector3d{p.x(), p.y(), top}}, false, false);
+                }
+            }
+            if (wall->radius <= 0.0) {
+                for (const double s : corners(wall->profile, wall->closed)) {
+                    cornerRuns.push_back(s * problem.perimeter);
+                }
+            }
+            if (cornerRuns.size() > 26) {
+                return std::nullopt;
+            }
+            for (const double run : cornerRuns) {
+                const Point2d w = wallPoint(*wall, run / problem.perimeter);
+                problem.curves.push_back(Curve::through({Vector3d{w.x(), w.y(), bottom}, Vector3d{w.x(), w.y(), top}}, false, false));
+            }
+        }
+        const double climb = wall ? std::clamp(bottom + 2.0 * volume / area, bottom + 0.1 * (top - bottom), top - 0.1 * (top - bottom)) : 0.0;
+
+        // The region triangulated, with points inside it on a triangular
+        // lattice.
+        ConstrainedTriangulation cdt(dense);
+        if (cdt.triangles().empty()) {
+            return std::nullopt;
+        }
+        std::vector<std::pair<std::size_t, std::size_t>> place;
+        for (std::size_t l = 0; l < dense.size(); ++l) {
+            for (std::size_t k = 0; k < dense[l].size(); ++k) {
+                place.emplace_back(l, k);
+            }
+        }
+        const std::size_t onEdge = place.size();
+        std::vector<std::size_t> firstOf(dense.size(), 0);
+        for (std::size_t l = 1; l < dense.size(); ++l) {
+            firstOf[l] = firstOf[l - 1] + dense[l - 1].size();
+        }
+        const auto indexOf = [&](std::size_t l, std::size_t k) { return static_cast<std::uint32_t>(firstOf[l] + k % dense[l].size()); };
+        {
+            const double rowStep = spacing * std::sqrt(3.0) / 2.0;
+            std::optional<std::uint32_t> hint;
+            for (int j = 0; low.y() + (j + 0.5) * rowStep < high.y(); ++j) {
+                const double y = low.y() + (j + 0.5) * rowStep;
+                for (int i = 0;; ++i) {
+                    const double x = low.x() + (i + 0.25 + 0.5 * (j % 2)) * spacing;
+                    if (x >= high.x()) {
+                        break;
+                    }
+                    // Kept clear of the edge, so that no triangle there is a
+                    // sliver.
+                    const Point2d p{x, y};
+                    bool clear = true;
+                    for (std::size_t l = 0; l < dense.size() && clear; ++l) {
+                        const std::size_t n = dense[l].size();
+                        for (std::size_t k = 0; k < n && clear; ++k) {
+                            const Point2d& a = dense[l][k];
+                            const Vector2d d = dense[l][(k + 1) % n] - a;
+                            const double dd = d.dot(d);
+                            const double t = dd > 0.0 ? std::clamp((p - a).dot(d) / dd, 0.0, 1.0) : 0.0;
+                            clear = (p - (a + d * t)).magnitude() > 0.45 * spacing;
+                        }
+                    }
+                    if (!clear) {
+                        continue;
+                    }
+                    if (const auto made = cdt.insert(p, 1e-9 * spacing, hint)) {
+                        hint = made;
+                    }
+                }
+            }
+        }
+
+        // Its points as the problem's vertices, each crossing two: on the pad
+        // and up the wall.
+        const auto& points = cdt.points();
+        std::vector<Index> lower(points.size());
+        std::vector<Index> upper(points.size());
+        for (std::size_t i = 0; i < points.size(); ++i) {
+            const Point2d& p = points[i];
+            if (i >= onEdge) {
+                lower[i] = upper[i] = problem.add(Vector3d{p.x(), p.y(), 0.0}, Motion::column, 0);
+                problem.vertices[lower[i]].foot = p;
+                continue;
+            }
+            const auto [l, k] = place[i];
+            switch (kinds[l][k]) {
+                case Kind::pad:
+                    lower[i] = upper[i] = problem.add(Vector3d{p.x(), p.y(), 0.0}, Motion::fixed, 1u);
+                    break;
+                case Kind::wall: {
+                    const double run = nearestOn(*wall, p).run;
+                    std::optional<std::size_t> corner;
+                    for (std::size_t c = 0; c < cornerRuns.size(); ++c) {
+                        double d = std::abs(cornerRuns[c] - run);
+                        if (wall->closed) {
+                            d = std::min(d, problem.perimeter - d);
+                        }
+                        if (d <= tolerance) {
+                            corner = c;
+                        }
+                    }
+                    if (corner) {
+                        const int curve = 5 + static_cast<int>(*corner);
+                        lower[i] = upper[i] = problem.add(Vector3d{p.x(), p.y(), climb}, Motion::curve, onWall | (1u << curve), curve);
+                    } else {
+                        lower[i] = upper[i] = problem.add(Vector3d{p.x(), p.y(), climb}, Motion::wall, onWall);
+                        Vertex& v = problem.vertices[lower[i]];
+                        v.foot = p;
+                        if (!cornerRuns.empty()) {
+                            const auto next = std::ranges::upper_bound(cornerRuns, run);
+                            v.low = next == cornerRuns.begin() ? (wall->closed ? cornerRuns.back() - problem.perimeter : 0.0) : *(next - 1);
+                            v.high = next == cornerRuns.end() ? (wall->closed ? cornerRuns.front() + problem.perimeter : problem.perimeter) : *next;
+                        }
+                    }
+                    break;
+                }
+                case Kind::intoWall:
+                case Kind::outOfWall: {
+                    const std::size_t e = kinds[l][k] == Kind::intoWall ? 0 : 1;
+                    const std::uint32_t end = 1u << (1 + e);
+                    lower[i] = problem.add(Vector3d{p.x(), p.y(), 0.0}, Motion::fixed, 1u | end);
+                    upper[i] = problem.add(Vector3d{p.x(), p.y(), climb}, Motion::curve, end | onWall, static_cast<int>(3 + e));
+                    break;
+                }
+            }
+        }
+        std::vector<Triangle> corners3;
+        for (const auto& t : cdt.triangles()) {
+            corners3.push_back({t.corners[0], t.corners[1], t.corners[2]});
+        }
+        std::vector<Triangle> lifted;
+        for (const Triangle& t : corners3) {
+            lifted.push_back({lower[t[0]], lower[t[1]], lower[t[2]]});
+        }
+        // At each crossing the triangle along the wall takes the point up the
+        // wall, and a triangle standing straight up joins the two.
+        for (std::size_t e = 0; e < 2; ++e) {
+            if (!ends[e]) {
+                continue;
+            }
+            const auto [l, k] = *ends[e];
+            const std::uint32_t c = indexOf(l, k);
+            const std::uint32_t from = e == 0 ? c : indexOf(l, k + dense[l].size() - 1);
+            const std::uint32_t to = e == 0 ? indexOf(l, k + 1) : c;
+            std::optional<std::size_t> found;
+            std::size_t at = 0;
+            for (std::size_t m = 0; m < corners3.size() && !found; ++m) {
+                for (std::size_t q = 0; q < 3; ++q) {
+                    if (corners3[m][q] == from && corners3[m][(q + 1) % 3] == to) {
+                        found = m;
+                    }
+                }
+                if (found) {
+                    for (std::size_t q = 0; q < 3; ++q) {
+                        if (corners3[m][q] == c) {
+                            at = q;
+                        }
+                    }
+                }
+            }
+            if (!found) {
+                return std::nullopt;
+            }
+            lifted[*found][at] = upper[c];
+            if (e == 0) {
+                problem.triangles.push_back({lower[c], upper[c], lifted[*found][(at + 2) % 3]});
+            } else {
+                problem.triangles.push_back({upper[c], lower[c], lifted[*found][(at + 1) % 3]});
+            }
+        }
+        problem.triangles.insert(problem.triangles.end(), lifted.begin(), lifted.end());
+
+        // A first guess: a harmonic surface from the pad's edge up to the
+        // wall, plus as much of a bump as holds the volume.
+        {
+            const std::size_t n = problem.at.size();
+            std::vector<std::vector<Index>> around(n);
+            for (const Triangle& t : problem.triangles) {
+                for (std::size_t q = 0; q < 3; ++q) {
+                    around[t[q]].push_back(t[(q + 1) % 3]);
+                    around[t[(q + 1) % 3]].push_back(t[q]);
+                }
+            }
+            std::vector<double> u(n);
+            std::vector<double> bump(n, 0.0);
+            for (std::size_t i = 0; i < n; ++i) {
+                u[i] = problem.at[i].z();
+            }
+            const double source = spacing * spacing;
+            for (int pass = 0; pass < 400; ++pass) {
+                for (std::size_t i = 0; i < n; ++i) {
+                    if (problem.vertices[i].motion != Motion::column || around[i].empty()) {
+                        continue;
+                    }
+                    double su = 0.0;
+                    double sb = 0.0;
+                    for (const Index j : around[i]) {
+                        su += u[j];
+                        sb += bump[j];
+                    }
+                    u[i] = su / static_cast<double>(around[i].size());
+                    bump[i] = sb / static_cast<double>(around[i].size()) + source;
+                }
+            }
+            const auto under = [&](const std::vector<double>& z) {
+                double total = 0.0;
+                for (const Triangle& t : problem.triangles) {
+                    const Point2d a = flat(problem.at[t[0]]);
+                    const Point2d b = flat(problem.at[t[1]]);
+                    const Point2d c = flat(problem.at[t[2]]);
+                    const double twice = (b - a).x() * (c - a).y() - (b - a).y() * (c - a).x();
+                    total += twice / 2.0 * (z[t[0]] + z[t[1]] + z[t[2]]) / 3.0;
+                }
+                return total;
+            };
+            const double base = under(u);
+            const double lift = under(bump);
+            const double scale = lift > 0.0 ? std::max(0.0, (volume - base) / lift) : 0.0;
+            for (std::size_t i = 0; i < n; ++i) {
+                if (problem.vertices[i].motion == Motion::column) {
+                    problem.at[i] = Vector3d{problem.at[i].x(), problem.at[i].y(), u[i] + scale * bump[i]};
+                }
+            }
+        }
+
+        Joint out = problem.solve(settings);
+        if (!std::isfinite(out.report.volume) || std::abs(out.report.volume - volume) > 1e-6 * volume) {
+            return std::nullopt;
+        }
+        for (const Vector3d& p : problem.at) {
+            if (!std::isfinite(p.x()) || !std::isfinite(p.y()) || !std::isfinite(p.z())) {
+                return std::nullopt;
+            }
+        }
+        // Folded over: more than a sliver of the surface facing down (a
+        // triangle or two may, in a re-entrant corner of the pad).
+        double folded = 0.0;
+        double whole = 0.0;
+        for (const Triangle& t : problem.triangles) {
+            const Vector3d n = (problem.at[t[1]] - problem.at[t[0]]).cross(problem.at[t[2]] - problem.at[t[0]]);
+            whole += n.magnitude();
+            if (n.z() < -0.3 * n.magnitude()) {
+                folded += n.magnitude();
+            }
+        }
+        if (folded > 1e-4 * whole) {
+            return std::nullopt;
+        }
+        auto closed = problem.closedSurface();
+        if (!closed) {
+            return std::nullopt;
+        }
+        out.surface = std::move(*closed);
+        return out;
     }
 
     double capVolume(double radius, double height) { return std::numbers::pi * height * (3.0 * radius * radius + height * height) / 6.0; }

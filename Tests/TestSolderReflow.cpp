@@ -1,4 +1,7 @@
+#include <algorithm>
 #include <cmath>
+#include <map>
+#include <tuple>
 #include <numbers>
 #include <vector>
 
@@ -173,4 +176,187 @@ TEST_CASE("A Young-Laplace fillet holds the volume asked for") {
     CHECK(std::abs(volume - 0.12) < 1e-4);
     CHECK(std::abs(meridian->points.front().y() - meridian->climb) < 1e-12);
     CHECK(std::abs(meridian->points.back().y()) < 1e-12);
+}
+
+// --- joints on any region ------------------------------------------------------------
+
+namespace {
+
+    std::vector<Point2d> reversed(std::vector<Point2d> loop) {
+        std::ranges::reverse(loop);
+        return loop;
+    }
+
+    std::vector<Point2d> rectangle(double x0, double y0, double x1, double y1) { return {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}}; }
+
+    /// Whether every side of the surface's triangles is met as often one way
+    /// as the other (points the same where their coordinates are), so that
+    /// it closes.
+    bool watertight(const reflow::Surface& surface) {
+        std::map<std::tuple<double, double, double>, std::size_t> ids;
+        std::vector<std::size_t> id;
+        for (const auto& p : surface.points) {
+            id.push_back(ids.try_emplace({p.x(), p.y(), p.z()}, ids.size()).first->second);
+        }
+        std::map<std::pair<std::size_t, std::size_t>, int> sides;
+        for (const auto& t : surface.triangles) {
+            for (std::size_t k = 0; k < 3; ++k) {
+                const std::size_t a = id[t[k]];
+                const std::size_t b = id[t[(k + 1) % 3]];
+                if (a == b) {
+                    return false;
+                }
+                ++sides[{a, b}];
+            }
+        }
+        return std::ranges::all_of(sides, [&](const auto& side) {
+            const auto back = sides.find({side.first.second, side.first.first});
+            return back != sides.end() && back->second == side.second;
+        });
+    }
+
+    /// The volume a closed surface encloses.
+    double enclosed(const reflow::Surface& surface) {
+        double total = 0.0;
+        for (const auto& t : surface.triangles) {
+            total += surface.points[t[0]].dot(surface.points[t[1]].cross(surface.points[t[2]])) / 6.0;
+        }
+        return total;
+    }
+
+}  // namespace
+
+TEST_CASE("A joint on a round pad alone is the spherical cap of its volume, closed beneath") {
+    reflow::Settings settings;
+    settings.maxError = 0.0005;
+    const double radius = 0.5;
+    const auto pad = circle(radius, 400);
+    const double volume = pasteOn(radius);
+    const auto joint = reflow::joint({pad}, std::nullopt, volume, settings);
+    REQUIRE(joint.has_value());
+    const reflow::Report& r = joint->report;
+    const double height = reflow::capHeight(radius, volume);
+    CHECK(std::abs(r.volume - volume) < 1e-12);
+    CHECK(std::abs(r.height - height) < 2.0 * settings.maxError);
+    CHECK(watertight(joint->surface));
+    CHECK(std::abs(enclosed(joint->surface) - volume) < 1e-9);
+}
+
+TEST_CASE("A joint round a pin standing in a ring matches the axisymmetric fillet") {
+    reflow::Settings settings;
+    settings.contactAngle = 30.0 * degrees;
+    settings.maxError = 1e-9;
+    settings.maxLevels = 3;
+    reflow::Wall pin;
+    pin.radius = 0.3;
+    pin.bottom = 0.0;
+    pin.top = 1.5;
+    const double volume = 0.12;
+    const auto joint = reflow::joint({circle(0.85, 400), reversed(circle(0.3, 200))}, pin, volume, settings);
+    REQUIRE(joint.has_value());
+    const auto meridian = reflow::axisymmetricFillet(0.3, 0.85, volume, 30.0 * degrees);
+    REQUIRE(meridian.has_value());
+    const reflow::Report& r = joint->report;
+    CHECK(std::abs(r.volume - volume) < 1e-12);
+    CHECK(watertight(joint->surface));
+    CHECK(std::abs(enclosed(joint->surface) - volume) < 1e-9);
+    // Up the pin as high as the fillet climbs, all round it, at its
+    // pressure; meeting the pin at its contact angle, as near as angles
+    // measured off the mesh come (first order in its size).
+    CHECK(std::abs(r.wallLow - meridian->climb) < 0.002);
+    CHECK(std::abs(r.wallHigh - meridian->climb) < 0.002);
+    CHECK(std::abs(r.pressure - meridian->pressure) < 0.01 * std::abs(meridian->pressure));
+    CHECK(std::abs(r.wallAngleMean - settings.contactAngle) < 4.0 * degrees);
+}
+
+TEST_CASE("A joint climbs a chip's termination standing inside its pad") {
+    reflow::Settings settings;
+    settings.contactAngle = 30.0 * degrees;
+    settings.maxError = 0.005;
+    reflow::Wall termination;
+    termination.profile = rectangle(0.5, -0.4, 0.8, 0.4);
+    termination.closed = true;
+    termination.bottom = 0.05;
+    termination.top = 0.5;
+    const auto pad = rectangle(0.425, -0.475, 1.225, 0.475);
+    const double volume = 0.8 * 0.95 * 0.12 * 0.51 - 0.3 * 0.8 * 0.05;
+    const auto joint = reflow::joint({pad, reversed(termination.profile)}, termination, volume, settings);
+    REQUIRE(joint.has_value());
+    const reflow::Report& r = joint->report;
+    CHECK(std::abs(r.volume - volume) < 1e-12);
+    CHECK(watertight(joint->surface));
+    CHECK(std::abs(enclosed(joint->surface) - volume) < 1e-9);
+    // Up the end face about as high as the prototype's fillet (0.2996 mm),
+    // concave, meeting the termination at about its contact angle (to
+    // first order in the 5 µm mesh's size).
+    CHECK(r.wallHigh > 0.28);
+    CHECK(r.wallHigh < 0.33);
+    CHECK(r.pressure < 0.0);
+    CHECK(std::abs(r.wallAngleMean - settings.contactAngle) < 8.0 * degrees);
+}
+
+TEST_CASE("A joint climbs a chip's termination crossing its pad's edge") {
+    reflow::Settings settings;
+    settings.contactAngle = 30.0 * degrees;
+    settings.maxError = 0.005;
+    reflow::Wall termination;
+    termination.profile = rectangle(0.3, -0.4, 0.8, 0.4);
+    termination.closed = true;
+    termination.bottom = 0.05;
+    termination.top = 0.5;
+    const std::vector<Point2d> region{{0.425, -0.475}, {1.225, -0.475}, {1.225, 0.475}, {0.425, 0.475}, {0.425, 0.4}, {0.8, 0.4}, {0.8, -0.4}, {0.425, -0.4}};
+    const double volume = 0.8 * 0.95 * 0.12 * 0.51 - 0.375 * 0.8 * 0.05;
+    const auto joint = reflow::joint({region}, termination, volume, settings);
+    REQUIRE(joint.has_value());
+    const reflow::Report& r = joint->report;
+    CHECK(std::abs(r.volume - volume) < 1e-12);
+    CHECK(watertight(joint->surface));
+    CHECK(std::abs(enclosed(joint->surface) - volume) < 1e-9);
+    // Pinned at the termination's foot where it leaves the pad, and up its
+    // end face as high as when the pad runs round it.
+    CHECK(std::abs(r.wallLow - termination.bottom) < 1e-9);
+    CHECK(r.wallHigh > 0.28);
+    CHECK(r.wallHigh < 0.33);
+    CHECK(std::abs(r.wallAngleMean - settings.contactAngle) < 8.0 * degrees);
+}
+
+TEST_CASE("A joint on a pad with a hole and a notch holds its volume and closes") {
+    reflow::Settings settings;
+    settings.maxError = 0.002;
+    const std::vector<Point2d> notched{{0.0, 0.0}, {2.0, 0.0}, {2.0, 2.0}, {1.2, 2.0}, {1.2, 0.8}, {0.8, 0.8}, {0.8, 2.0}, {0.0, 2.0}};
+    const auto hole = reversed(circle(0.15, 24));
+    std::vector<Point2d> via;
+    for (const auto& p : hole) {
+        via.push_back(Point2d{p.x() + 0.4, p.y() + 0.4});
+    }
+    const double area = 4.0 - 0.4 * 1.2 - std::numbers::pi * 0.15 * 0.15;
+    const double volume = area * 0.12 * 0.51;
+    const auto joint = reflow::joint({notched, via}, std::nullopt, volume, settings);
+    REQUIRE(joint.has_value());
+    CHECK(std::abs(joint->report.volume - volume) < 1e-12);
+    CHECK(watertight(joint->surface));
+    CHECK(std::abs(enclosed(joint->surface) - volume) < 1e-9);
+}
+
+TEST_CASE("A joint with too little solder to climb far lies pressed onto its pad, holding its volume") {
+    reflow::Settings settings;
+    settings.contactAngle = 30.0 * degrees;
+    settings.maxError = 0.005;
+    reflow::Wall termination;
+    termination.profile = rectangle(0.35, 0.05, 0.75, 0.85);
+    termination.closed = true;
+    termination.bottom = 0.04;
+    termination.top = 0.24;
+    const auto pad = rectangle(0.0, 0.0, 0.8, 0.9);
+    // A quarter of the paste's volume metal, the film beneath the
+    // termination taken from it.
+    const double volume = 0.8 * 0.9 * 0.12 * 0.255 - 0.4 * 0.8 * 0.04;
+    const auto joint = reflow::joint({pad, reversed(termination.profile)}, termination, volume, settings);
+    REQUIRE(joint.has_value());
+    CHECK(std::abs(joint->report.volume - volume) < 1e-12);
+    CHECK(watertight(joint->surface));
+    CHECK(std::abs(enclosed(joint->surface) - volume) < 1e-9);
+    for (const auto& p : joint->surface.points) {
+        CHECK(p.z() >= -1e-12);
+    }
 }

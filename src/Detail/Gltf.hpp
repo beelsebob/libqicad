@@ -9,9 +9,23 @@
 #include <string>
 #include <vector>
 
+#include "Detail/SolderJoints.hpp"
 #include "Detail/Step.hpp"
 
 namespace kicad::detail::gltf {
+
+    /// Solder paste to melt in place of the parts' prisms that are its paste
+    /// (SolderJoints.hpp).
+    struct Melting {
+        std::vector<reflow::Deposit> deposits;
+        reflow::Physics physics;
+    };
+
+    /// A deposit (by place in Melting::deposits) left as printed, and why.
+    struct Unmelted {
+        std::size_t deposit = 0;
+        std::string problem;
+    };
 
     /// Something in one of a model's components (by place in
     /// `Model::components`) that could not be meshed and is left out, as
@@ -47,7 +61,17 @@ namespace kicad::detail::gltf {
     /// is left out, each problem once in `problems`.  With
     /// `estimateMaterials`, a styled face's material is the one its colour
     /// suggests (ModelMaterials.hpp), named for it and the colour.
+    ///
+    /// With `melting`, each deposit's paste (solids of a part) is melted
+    /// (reflow::melt()): in its place in its part's mesh, the molten
+    /// solder's surface, with its normals, and the film beneath a
+    /// termination as a prism.  The metal the solder wets is the
+    /// components' faces whose colours suggest a metal (as
+    /// `estimateMaterials` takes them), or all of a component's faces when
+    /// none do.  A deposit that cannot be melted keeps its paste, and adds
+    /// to `unmelted`.
     [[nodiscard]] std::vector<std::uint8_t> write(const step::Model& model, double maxError, bool binary, bool estimateMaterials = false,
-                                                  std::vector<std::size_t>* uncut = nullptr, std::vector<ComponentProblem>* problems = nullptr);
+                                                  std::vector<std::size_t>* uncut = nullptr, std::vector<ComponentProblem>* problems = nullptr,
+                                                  const Melting* melting = nullptr, std::vector<Unmelted>* unmelted = nullptr);
 
 }  // namespace kicad::detail::gltf

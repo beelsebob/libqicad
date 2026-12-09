@@ -48,7 +48,8 @@
 //              [--user-origin XxY[mm|in]] [--variant NAME] [--no-components] [--board-only]
 //              [--no-unspecified] [--no-dnp] [--subst-models] [--component-filter LIST]
 //              [--fp-lib-table FILE] [--var NAME=VALUE]... BOARD.kicad_pcb OUTPUT.step|OUTPUT.stpz
-//   exportGltf [the options of exportStep] [--max-error MM] [--estimate-materials] BOARD.kicad_pcb OUTPUT.glb|OUTPUT.gltf
+//   exportGltf [the options of exportStep] [--max-error MM] [--estimate-materials]
+//              [--no-melt-solder] [--solder-max-error MM] BOARD.kicad_pcb OUTPUT.glb|OUTPUT.gltf
 //   installLibrary [--to DIRECTORY] URL
 //
 // Progress, warnings and errors are logged on standard error, a line each
@@ -147,7 +148,14 @@
 // and of what in a model's file cannot be meshed.  `--estimate-materials`
 // gives the models' surfaces the materials their colours suggest (tinned
 // leads, gold contacts, moulded bodies: metals metallic, each as rough as it
-// is likely to be), as their files name none (Board::gltfData()).
+// is likely to be), as their files name none (Board::gltfData()).  The
+// solder paste is shown melted (GltfOptions::meltSolder): each deposit the
+// shape its molten solder takes on its pad, climbing the leads standing in it
+// (the models' metal-coloured faces), to within `--solder-max-error`
+// millimetres (0.005 unless given), as the stylesheet's `3d.reflow` says it
+// melts; paste that would bridge two pieces of metal, or that it cannot
+// melt, is left as printed with a warning.  `--no-melt-solder` leaves all of
+// it as printed.
 // `--stylesheet` draws in the styles of a stylesheet file (see
 // Stylesheet.hpp) instead: its pages, layer groups, colours and drawing
 // settings.  Zones it asks to be refilled are refilled as `--refill-zones`
@@ -417,6 +425,7 @@ namespace {
                      "             [--no-unspecified] [--no-dnp] [--subst-models] [--component-filter LIST]\n"
                      "             [--fp-lib-table FILE] [--var NAME=VALUE]... BOARD.kicad_pcb OUTPUT.step|OUTPUT.stpz\n"
                      "  exportGltf [the options of exportStep] [--max-error MM] [--estimate-materials]\n"
+                     "             [--no-melt-solder] [--solder-max-error MM]\n"
                      "             BOARD.kicad_pcb OUTPUT.glb|OUTPUT.gltf\n"
                      "  installLibrary [--to DIRECTORY] URL\n";
         return 2;
@@ -1153,6 +1162,9 @@ namespace {
         double maxError = 0.001;
         /// Footprints' models' materials guessed from their colours.
         bool estimateMaterials = false;
+        /// The solder paste melted, to within `solderMaxError`.
+        bool meltSolder = true;
+        double solderMaxError = 0.005;
         std::optional<fs::path> project;
         std::optional<fs::path> stylesheet;
         bool refill = false;
@@ -1222,6 +1234,8 @@ namespace {
                 gltf.model = request.step;
                 gltf.maxError = request.maxError;
                 gltf.estimateMaterials = request.estimateMaterials;
+                gltf.meltSolder = request.meltSolder;
+                gltf.solderMaxError = request.solderMaxError;
                 return board.exportGltf(output, environment, gltf, &warnings);
             }
             return board.exportStep(output, environment, request.step, &warnings);
@@ -2525,6 +2539,12 @@ int main(int argc, char* argv[]) {
                 request.maxError = value.value_or(0.0);
             } else if (args[i] == "--estimate-materials" && request.gltf) {
                 request.estimateMaterials = true;
+            } else if (args[i] == "--no-melt-solder" && request.gltf) {
+                request.meltSolder = false;
+            } else if (args[i] == "--solder-max-error" && more && request.gltf) {
+                const auto value = decimal(args[++i]);
+                ok = value && *value > 0.0;
+                request.solderMaxError = value.value_or(0.0);
             } else if (args[i] == "--no-components") {
                 step.components = false;
             } else if (args[i] == "--board-only") {

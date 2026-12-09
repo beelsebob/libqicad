@@ -20,6 +20,10 @@ solutions:
 - It gives the contact angle asked for on a component's metal, converging at
   first order (30.3° for 30° at the finest mesh).
 
+**Status (2026-12-09):** built into the glTF export, on by default; STEP
+keeps the printed paste. §10 says what was built and how, and what it leaves
+out.
+
 The hard part of making it a feature is not the solver. It is two other
 things:
 
@@ -522,3 +526,137 @@ bridges.
 - **Viewers.** Solder that thins onto a pad is coplanar with it (§4) and will
   z-fight in some viewers. The faces are kept, per the rules.
 - **STEP file size** if B is chosen without making joints components.
+
+## 10. What was built
+
+### 10.1 Decisions
+
+The user's answers to §7:
+
+1. **STEP** keeps today's paste prisms (A). `--melt-solder` for STEP may
+   come later.
+2. **glTF** melts the paste by default: `GltfOptions::meltSolder`, and
+   `--no-melt-solder` for `exportGltf` to leave it as printed.
+3. **Parameters** live in the stylesheet, `3d.reflow` (`SolderReflow`):
+   `metal_fraction` (0.51), `transfer` (1.0), `surface_tension` (0.45 N/m),
+   `liquid_density` (7.0 g/cm³) and `contact_angle` (30°). The stencil's
+   thickness is still `3d.solder`'s.
+4. **The gap** beneath a termination is the 0.05 mm model stand-off less
+   the finish (and the extra pad thickness, where on). Nothing computes it:
+   it is where the model's metal is found to start.
+5. **Missing models** give domes.
+6. **Underside joints** melt as the top side's do: each is solved in its own
+   frame with its pad below it and gravity pulling it onto the pad. This
+   reads "melt them just like the others" as "sitting, not hanging" (§2.2).
+   It makes no visible difference below about 2 mm pads.
+7. **Bridges** are warned of and keep their prisms. A `--dont-bridge` that
+   has different nets' solder repel is a possible later addition.
+8. **Tolerance:** the solder has its own, `GltfOptions::solderMaxError`
+   (0.005 mm), `--solder-max-error`.
+
+### 10.2 How it works
+
+1. **Deposits** (`Builder::addDeposits`, `BoardStep.cpp`). The exposed metal
+   on each outer face is copper ∩ mask opening ∩ outline − holes, as for the
+   finish. Each paste piece is matched with the pieces of exposed metal it
+   overlaps. Pieces that share metal are merged, so window panes become one
+   deposit. Then:
+   - Paste on one piece of metal makes one deposit. Its volume is the paste's
+     area × stencil × metal fraction × transfer. Its region is the whole
+     piece of metal, so paste printed over the mask pulls back.
+   - Paste joining several pieces of metal stays as printed. The warning
+     names the nets it would bridge, if they differ.
+   - Paste on no metal stays as printed, with a warning.
+2. **Metal** (`metalNear`, `Gltf.cpp`). Each component's file is meshed once
+   (as it already was). Its faces whose colour suggests a metal (metallic ≥
+   0.5, as `--estimate-materials` takes them) are placed as the glTF nodes
+   place them. A file with no metal colours counts all of its faces. A grid
+   (`Neighbourhoods`) keeps the triangles that come within 0.05 mm of a
+   deposit, from 0.2 mm under its face to 1 mm above.
+3. **The lead** (`leadOn`, `SolderJoints.cpp`). In the deposit's frame
+   (its face at z = 0, turned over on the back), vertical rays are cast up
+   through the metal on a grid of up to 120 cells across the pad. Each ray
+   records where it first passes through metal above the pad: bottom and
+   top. Then:
+   - The cells whose metal comes down to within 0.1 mm of the lowest are
+     where the lead stands. They must be one piece. Their convex hull is the
+     wall. The median bottom is the gap, and the median top (at most 1 mm) is
+     the wall's top.
+   - Metal out of the solder's reach (higher than its dome) is ignored: a
+     dome.
+   - Metal in one of the pad's holes is a pin through it, and that paste
+     stays as printed.
+   - A ray leaving metal it never entered (an unclosed lead, as in some
+     library QFPs where the lead runs into the body) is ignored.
+4. **The joint** (`joint()`, `SolderReflow.cpp`), solved on the pad less the
+   wall:
+   - The gap film beneath the wall comes out of the volume first, as a prism.
+   - If the wall covers the pad, or that leaves under 2% of the volume, the
+     joint is the film alone (starved, or a BGA ball's pad).
+   - Otherwise a constrained Delaunay mesh of the region (holes allowed)
+     relaxes as in §3.2. Interior points move only up and down (a height
+     field over the pad), which converges in tens to hundreds of steps. Wall
+     points move up and down the wall between the gap and its top. Pad-edge
+     points are pinned.
+   - The mesh is refined until 99% of its edges are within the tolerance
+     (wall corners, where the contact line truly dips, would never satisfy
+     all of them).
+   - The surface is closed with a flat bottom and strips down the wall, and
+     given smooth normals.
+5. **Caching and threads.** Each deposit is turned (quarter turns) and moved
+   into a frame chosen from its pad's shape alone. It is keyed to 10 nm by
+   pad, volume and lead. Distinct joints are solved once, on the thread pool,
+   and placed back.
+6. **Output.** In its paste part's mesh, each melted deposit's prisms give
+   way to its surface and film. A deposit that fails (the solver does not
+   settle, its lead divides the pad, more than one piece of metal stands on
+   it) keeps its prisms, with a warning.
+
+### 10.3 Checks
+
+- **Solver tests** (`Tests/TestSolderReflow.cpp`):
+  - the spherical cap;
+  - the pin against the axisymmetric fillet: climb within 2 µm, pressure
+    within 1%, angle within 4°;
+  - a chip termination standing inside its pad and crossing its edge;
+  - a notched pad with a via hole;
+  - a starved joint pressed onto its pad.
+
+  Every surface is closed and encloses its volume to 10⁻⁹ mm³.
+- **Board test** (`Tests/TestGltf.cpp`, fixture `Tests/Data/Step/solder.kicad_pcb`):
+  - chips on both sides: volume, closure, and climbing to the termination's
+    top, the back mirrored;
+  - a lone pad's cap;
+  - window panes merged;
+  - the three warnings (bridge, off-metal paste, pin in paste);
+  - leaner paste;
+  - `meltSolder` off;
+  - a bad tolerance.
+- **By hand, with KiCad's installed model library** (renders not in the
+  repository): a scratch board with 0603, 0805, SOIC-8, QFN-32 (window-paned
+  EP), LQFP-48 and an underside 0603, 97 deposits.
+  - All melted, in about 0.3 s for the whole export.
+  - Fillets: chips 0.30–0.32 mm (to the terminations' tops), SOIC 0.24 mm up
+    the feet, LQFP 0.19 mm.
+  - QFN joints bulge to 0.34 mm, pinned at the flank's top edge.
+  - Back-face-culled renders show no holes.
+
+### 10.4 Limits
+
+- **Leads are upright prisms:** the convex hull of where they stand. Chip
+  terminations, QFN flanks and gull-wing feet fit. A gull-wing's heel and a
+  J-lead's bend are not wetted above the foot.
+- **A lead that covers its pad** (a BGA ball, a bottom-only termination on a
+  pad no larger than it) gets the film the gap holds. The rest of the solder
+  is taken to have joined the lead and is not shown.
+- **Nothing stops the surface entering a component's body**, where a body
+  overhangs the pad beyond its lead (a chip's body over the inner end of its
+  pad). Joints may bulge there.
+- **Through-hole pins** keep their printed paste (with a warning). Pin
+  fillets (§4) are not yet wired in.
+- **Components do not self-align or tombstone.**
+- **The off-metal paste warning names no footprint**, as that paste lies on
+  no pad.
+- **Solder thinning onto a pad z-fights** with the finish beneath it in some
+  renderers (§9). The faces are kept.
+

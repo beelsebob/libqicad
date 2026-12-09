@@ -324,6 +324,30 @@ namespace kicad {
         friend bool operator==(const Material3d&, const Material3d&) = default;
     };
 
+    /// How a board's solder paste melts, where an export melts it
+    /// (board::GltfOptions::meltSolder; docs/SolderReflow.md).  The defaults
+    /// are this library's own choice, for SAC305 paste under flux: half its
+    /// volume metal, all of it printed; molten, 0.45 N/m and 7.0 g/cm³; and
+    /// meeting components' metal at 30°.
+    struct SolderReflow {
+        /// The share of the paste's volume that is metal, more than 0 and at
+        /// most 1: what is left when its flux has gone.
+        double metalFraction = 0.51;
+        /// The share of the stencil's aperture the printing leaves on the
+        /// board (0 to 1).
+        double transfer = 1.0;
+        /// The molten solder's surface tension (N/m, more than 0) and
+        /// density (g/cm³; 0 for none, the solder then shaped by its surface
+        /// alone).
+        double surfaceTension = 0.45;
+        double liquidDensity = 7.0;
+        /// The angle the molten solder meets components' metal at (degrees,
+        /// 0 to 89).  It wets the board's exposed metal to its edges.
+        double contactAngle = 30.0;
+
+        friend bool operator==(const SolderReflow&, const SolderReflow&) = default;
+    };
+
     /// The materials of a board's 3D model (Board::exportStep()), by part.
     /// The defaults are this library's own choice, PBR appearances all: an
     /// FR-4 core (`substrate`) and prepreg, 1.85 g/cm³; copper, 8.96 g/cm³;
@@ -346,6 +370,8 @@ namespace kicad {
         Material3d copperSurface;
         Material3d solder;
         Material3d silkscreen;
+        /// How the solder paste melts.
+        SolderReflow reflow;
 
         /// The defaults described above.
         BoardMaterials();
@@ -494,6 +520,13 @@ namespace kicad {
         //    file's name, `normal` an image file's name.  Giving `albedo` or
         //    `diffuse` without `stackup_colour` turns the stackup's colour
         //    off.
+        //
+        //    `3d.reflow` says how the solder paste melts (SolderReflow):
+        //
+        //      "reflow": { "metal_fraction": 0.51, "transfer": 1.0, "surface_tension": 0.45,
+        //                  "liquid_density": 7.0, "contact_angle": 30 }
+        //
+        //    Each member on its own; `contact_angle` in degrees.
 
         [[nodiscard]] static Result<Stylesheet> parse(std::string_view text);
         [[nodiscard]] static Result<ReadResult<Stylesheet>> parse(std::string_view text, const ReadOptions& options);

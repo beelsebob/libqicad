@@ -868,6 +868,44 @@ namespace kicad {
             members->finish();
         }
 
+        /// The settings of SolderReflow, by their names in the file, with
+        /// their ranges (`least` excluded where `open`).
+        struct ReflowMember {
+            std::string_view name;
+            double SolderReflow::* member;
+            double least;
+            bool open;
+            double most;
+        };
+
+        constexpr ReflowMember reflowMembers[] = {
+            {"metal_fraction", &SolderReflow::metalFraction, 0.0, true, 1.0},
+            {"transfer", &SolderReflow::transfer, 0.0, false, 1.0},
+            {"surface_tension", &SolderReflow::surfaceTension, 0.0, true, 100.0},
+            {"liquid_density", &SolderReflow::liquidDensity, 0.0, false, 100.0},
+            {"contact_angle", &SolderReflow::contactAngle, 0.0, false, 89.0},
+        };
+
+        void readReflow(ParseContext& ctx, const Json& value, const std::string& path, SolderReflow& reflow) {
+            auto members = objectAt(ctx, value, path);
+            if (!members) {
+                return;
+            }
+            for (const auto& [name, member, least, open, most] : reflowMembers) {
+                if (const Json* v = members->get(name)) {
+                    const std::string at = members->pathOf(name);
+                    if (const auto read = detail::RealParser{.min = least, .max = most}(ctx, *v, at)) {
+                        if (open && !(*read > least)) {
+                            ctx.report(ErrorCode::OutOfRange, at, std::format("number {} is out of range (must be more than {})", *read, least));
+                        } else {
+                            reflow.*member = *read;
+                        }
+                    }
+                }
+            }
+            members->finish();
+        }
+
         void readMaterials(ParseContext& ctx, const Json& value, const std::string& path, const fs::path& base, BoardMaterials& materials) {
             auto members = objectAt(ctx, value, path);
             if (!members) {
@@ -877,6 +915,9 @@ namespace kicad {
                 if (const Json* v = members->get(name)) {
                     readMaterial(ctx, *v, members->pathOf(name), base, stackupThickness, materials.*member);
                 }
+            }
+            if (const Json* v = members->get("reflow")) {
+                readReflow(ctx, *v, members->pathOf("reflow"), materials.reflow);
             }
             members->finish();
         }
@@ -1287,6 +1328,15 @@ namespace kicad {
                 if (!(materials.*member == defaults.*member)) {
                     out[std::string(name)] = materialJson(materials.*member, defaults.*member);
                 }
+            }
+            OrderedJson reflow = OrderedJson::object();
+            for (const auto& [name, member, least, open, most] : reflowMembers) {
+                if (materials.reflow.*member != defaults.reflow.*member) {
+                    reflow[std::string(name)] = number(materials.reflow.*member);
+                }
+            }
+            if (!reflow.empty()) {
+                out["reflow"] = std::move(reflow);
             }
             return out;
         }

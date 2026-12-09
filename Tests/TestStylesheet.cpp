@@ -472,6 +472,42 @@ TEST_CASE("stylesheet: 3d materials, PBR and Blinn-Phong") {
     std::filesystem::remove_all(directory);
 }
 
+TEST_CASE("stylesheet: how the solder paste melts") {
+    auto read = Stylesheet::parse(R"json({
+      "version": 2,
+      "3d": { "reflow": { "metal_fraction": 0.5, "transfer": 0.8, "surface_tension": 0.5, "liquid_density": 7.2, "contact_angle": 25 } }
+    })json");
+    REQUIRE_OK(read);
+    const kicad::SolderReflow& reflow = read->materials.reflow;
+    CHECK(reflow.metalFraction == 0.5);
+    CHECK(reflow.transfer == 0.8);
+    CHECK(reflow.surfaceTension == 0.5);
+    CHECK(reflow.liquidDensity == 7.2);
+    CHECK(reflow.contactAngle == 25.0);
+    // Each member on its own, the rest the defaults.
+    auto some = Stylesheet::parse(R"json({ "3d": { "reflow": { "transfer": 0.9 } } })json");
+    REQUIRE_OK(some);
+    CHECK(some->materials.reflow.transfer == 0.9);
+    CHECK(some->materials.reflow.metalFraction == kicad::SolderReflow{}.metalFraction);
+    // Written and read back, the same; only what differs is written.
+    auto text = read->serialize();
+    REQUIRE_OK(text);
+    CHECK(text->find("\"reflow\"") != std::string::npos);
+    auto again = Stylesheet::parse(*text);
+    REQUIRE_OK(again);
+    CHECK(again->materials.reflow == reflow);
+    text = some->serialize();
+    REQUIRE_OK(text);
+    CHECK(text->find("\"metal_fraction\"") == std::string::npos);
+    // Out of range: no metal, more than all of it, a negative density, a
+    // non-wetting angle, a member it does not know.
+    CHECK(!Stylesheet::parse(R"json({ "3d": { "reflow": { "metal_fraction": 0 } } })json").has_value());
+    CHECK(!Stylesheet::parse(R"json({ "3d": { "reflow": { "transfer": 1.5 } } })json").has_value());
+    CHECK(!Stylesheet::parse(R"json({ "3d": { "reflow": { "liquid_density": -1 } } })json").has_value());
+    CHECK(!Stylesheet::parse(R"json({ "3d": { "reflow": { "contact_angle": 120 } } })json").has_value());
+    CHECK(!Stylesheet::parse(R"json({ "3d": { "reflow": { "viscosity": 1 } } })json").has_value());
+}
+
 TEST_CASE("stylesheet: 3d materials refuse what they cannot be") {
     // Both kinds at once.
     CHECK(!Stylesheet::parse(R"json({ "3d": { "copper": { "albedo": "#ffffff", "diffuse": "#ffffff" } } })json").has_value());

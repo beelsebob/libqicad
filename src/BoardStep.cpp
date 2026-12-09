@@ -14,6 +14,7 @@
 #include <format>
 #include <map>
 #include <numbers>
+#include <numeric>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -31,6 +32,7 @@
 #include "Detail/Gltf.hpp"
 #include "Detail/ImageMean.hpp"
 #include "Detail/Logger.hpp"
+#include "Detail/SolderJoints.hpp"
 #include "Detail/Step.hpp"
 #include "Detail/StepModels.hpp"
 #include "KiCad/Board.hpp"
@@ -628,6 +630,10 @@ namespace kicad {
                 model.components = detail::stepComponents(_board, _environment, _options, frame, _warnings);
                 return model;
             }
+
+            /// Have build() gather the solder paste into `deposits`, to melt
+            /// (detail::reflow::melt()), telling of paste it cannot melt.
+            void gatherDeposits(std::vector<detail::reflow::Deposit>* deposits) { _deposits = deposits; }
 
             /// What to say of the countersink at `k` in the countersinks of the
             /// model build() made, left uncut in some solid.
@@ -1811,11 +1817,16 @@ namespace kicad {
                         return std::unexpected(image.error());
                     }
                     const double from = copperFace + outward * (raise + (_options.copperFinish ? finish : 0.0));
-                    const auto [bottom, top] = span(from, thicknessOf(materials.solder, defaults.solder));
+                    const double stencil = thicknessOf(materials.solder, defaults.solder);
+                    const auto [bottom, top] = span(from, stencil);
                     // Each piece named for the pad it lies on, else the net's
                     // copper it lies on, else the board.
                     Parts pastes;
-                    for (const BRep2d& piece : image->intersected(_outline).subtracted(allHoles).components()) {
+                    const std::vector<BRep2d> pieces = image->intersected(_outline).subtracted(allHoles).components();
+                    // Where each piece's solids are: its part in `pastes`, and
+                    // the first and end of its solids there.
+                    std::vector<std::array<std::size_t, 3>> placed;
+                    for (const BRep2d& piece : pieces) {
                         std::vector<std::string> folder;
                         std::string name = "Paste";
                         for (const Land& land : _lands[k]) {
@@ -1841,11 +1852,162 @@ namespace kicad {
                         if (!made) {
                             return std::unexpected(made.error());
                         }
+                        const std::size_t first = (*made)->solids.size();
                         extrude(piece, bottom, top, (*made)->solids);
+                        placed.push_back({static_cast<std::size_t>(*made - pastes.data()), first, (*made)->solids.size()});
+                    }
+                    if (_deposits) {
+                        auto opened = maskImage();
+                        if (!opened) {
+                            return std::unexpected(opened.error());
+                        }
+                        const BRep2d exposed = copper.intersected(*opened).intersected(_outline).subtracted(allHoles);
+                        addDeposits(pieces, placed, model.parts.size(), exposed, k, from, front, stencil);
                     }
                     std::ranges::move(pastes, std::back_inserter(model.parts));
                 }
                 return {};
+            }
+
+            /// The deposits of the paste `pieces` on the face of copper layer
+            /// `k` whose metal is `exposed` (in board coordinates), the solder
+            /// standing on it at `face`; each piece's solids at `placed`, by
+            /// part (counted from `firstPart` in Model::parts) and range.
+            /// Paste that joins pieces of metal, or lies on none, is told of
+            /// and left as printed.
+            void addDeposits(const std::vector<BRep2d>& pieces, const std::vector<std::array<std::size_t, 3>>& placed, std::size_t firstPart,
+                             const BRep2d& exposed, std::size_t k, double face, bool front, double stencil) const {
+                const SolderReflow& reflow = _environment.stylesheet.materials.reflow;
+                const std::vector<BRep2d> metal = exposed.components();
+                // The metal each piece lies on, and the pieces of metal that
+                // paste joins, merged.
+                std::vector<std::vector<std::size_t>> on(pieces.size());
+                std::vector<std::size_t> root(metal.size());
+                std::iota(root.begin(), root.end(), std::size_t{0});
+                const auto find = [&](std::size_t i) {
+                    while (root[i] != i) {
+                        i = root[i] = root[root[i]];
+                    }
+                    return i;
+                };
+                for (std::size_t p = 0; p < pieces.size(); ++p) {
+                    for (std::size_t m = 0; m < metal.size(); ++m) {
+                        if (boxesMeet(pieces[p], metal[m]) && !pieces[p].intersected(metal[m]).loops.empty()) {
+                            on[p].push_back(m);
+                            root[find(m)] = find(on[p].front());
+                        }
+                    }
+                }
+                // What a piece of metal is called: its pads, else its net's
+                // copper.
+                const auto describe = [&](const BRep2d& region, std::string& reference) {
+                    std::vector<std::string> names;
+                    for (const Land& land : _lands[k]) {
+                        if (boxesMeet(region, land.shape) && !region.intersected(land.shape).loops.empty()) {
+                            if (reference.empty()) {
+                                reference = land.reference;
+                            }
+                            std::string name = land.number.empty() ? std::string("a pad") : std::format("pad {}", land.number);
+                            if (land.reference != reference && !land.reference.empty()) {
+                                name += " of " + land.reference;
+                            }
+                            if (std::ranges::find(names, name) == names.end()) {
+                                names.push_back(std::move(name));
+                            }
+                        }
+                    }
+                    if (names.empty()) {
+                        names.push_back("copper");
+                    }
+                    std::string out;
+                    for (std::size_t i = 0; i < names.size(); ++i) {
+                        out += (i == 0 ? "" : i + 1 == names.size() ? " and " : ", ") + names[i];
+                    }
+                    return out;
+                };
+                const auto netsOf = [&](const BRep2d& region) {
+                    std::vector<std::string> nets;
+                    for (const auto& [net, copper] : _allNets[k]) {
+                        if (!net.empty() && boxesMeet(region, copper) && !region.intersected(copper).loops.empty()) {
+                            nets.push_back(net);
+                        }
+                    }
+                    return nets;
+                };
+                const auto centreOf = [](const BRep2d& region) {
+                    const auto box = region.boundingBox();
+                    return Point2d{(box.min().x() + box.max().x()) / 2.0, (box.min().y() + box.max().y()) / 2.0};
+                };
+                const auto warn = [&](std::string reference, Point2d at, std::string problem) {
+                    if (_warnings) {
+                        _warnings->push_back(board::StepWarning{std::move(reference), at, {}, std::move(problem)});
+                    }
+                };
+                std::map<std::size_t, std::vector<std::size_t>> groups;
+                for (std::size_t p = 0; p < pieces.size(); ++p) {
+                    if (on[p].empty()) {
+                        std::string reference;
+                        describe(pieces[p], reference);
+                        warn(reference, centreOf(pieces[p]), "solder paste lies on no exposed metal, so is left as printed");
+                        continue;
+                    }
+                    groups[find(on[p].front())].push_back(p);
+                }
+                for (const auto& [group, members] : groups) {
+                    std::vector<std::size_t> joined;
+                    for (std::size_t m = 0; m < metal.size(); ++m) {
+                        if (find(m) == group) {
+                            joined.push_back(m);
+                        }
+                    }
+                    if (joined.size() > 1) {
+                        std::vector<BRep2d> regions;
+                        std::vector<std::string> nets;
+                        for (const std::size_t m : joined) {
+                            regions.push_back(metal[m]);
+                            for (std::string& net : netsOf(metal[m])) {
+                                if (std::ranges::find(nets, net) == nets.end()) {
+                                    nets.push_back(std::move(net));
+                                }
+                            }
+                        }
+                        const BRep2d all = BRep2d::united(regions);
+                        std::string reference;
+                        const std::string names = describe(all, reference);
+                        std::string problem = std::format("solder paste joins the metal of {}", names);
+                        if (nets.size() > 1) {
+                            std::string list;
+                            for (std::size_t i = 0; i < nets.size(); ++i) {
+                                list += (i == 0 ? "" : i + 1 == nets.size() ? " and " : ", ") + nets[i];
+                            }
+                            problem += std::format(": melted, it would bridge {}", list);
+                        }
+                        warn(reference, centreOf(all), problem + "; it is left as printed");
+                        continue;
+                    }
+                    detail::reflow::Deposit deposit;
+                    const BRep2d& region = metal[joined.front()];
+                    BRep2d moved = detail::placedShape(region, _transform);
+                    if (moved.signedArea() < 0.0) {
+                        for (auto& loop : moved.loops) {
+                            loop = loop.reversed();
+                        }
+                    }
+                    deposit.region = std::move(moved);
+                    deposit.face = face;
+                    deposit.front = front;
+                    double area = 0.0;
+                    for (const std::size_t p : members) {
+                        area += std::abs(pieces[p].signedArea());
+                        for (std::size_t solid = placed[p][1]; solid < placed[p][2]; ++solid) {
+                            deposit.paste.emplace_back(firstPart + placed[p][0], solid);
+                        }
+                    }
+                    deposit.volume = area * stencil * reflow.metalFraction * reflow.transfer;
+                    deposit.pads = describe(region, deposit.reference);
+                    deposit.position = centreOf(region);
+                    _deposits->push_back(std::move(deposit));
+                }
             }
 
             bool hasLayer(const std::string& name) const {
@@ -1856,6 +2018,7 @@ namespace kicad {
             const Environment& _environment;
             const board::StepOptions& _options;
             std::vector<board::StepWarning>* _warnings;
+            std::vector<detail::reflow::Deposit>* _deposits = nullptr;
             std::vector<std::string> _stack;
             Heights _heights;
             /// The copper layers' distances from each face, as the DRC measures them, once a
@@ -1956,17 +2119,46 @@ namespace kicad {
         if (auto ready = detail::prepareFabrication(*this, environment, false, step.variant, prepared); !ready) {
             return std::unexpected(ready.error());
         }
+        if (options.meltSolder && !(options.solderMaxError > 0.0)) {
+            return std::unexpected(Error{ErrorCode::InvalidArgument, "the molten solder's maximum error is not positive"});
+        }
         exportLogger.info("Generating CAD model");
         Builder builder(*this, prepared.environment, step, warnings);
+        std::optional<detail::gltf::Melting> melting;
+        if (options.meltSolder && step.solder) {
+            melting.emplace();
+            builder.gatherDeposits(&melting->deposits);
+        }
         auto model = builder.build();
         if (!model) {
             return std::unexpected(model.error());
         }
         model->name = step.name.value_or("board");
+        std::vector<detail::gltf::Unmelted> unmelted;
+        if (melting) {
+            // ℓ = √(γ/ρg), in millimetres: γ in N/m, ρ in g/cm³.
+            const SolderReflow& reflow = prepared.environment.stylesheet.materials.reflow;
+            constexpr double gravity = 9.80665;
+            const double weight = reflow.liquidDensity * 1000.0 * gravity;
+            melting->physics.capillaryLength = weight > 0.0 ? std::sqrt(reflow.surfaceTension / weight) * 1000.0 : 0.0;
+            melting->physics.contactAngle = reflow.contactAngle * std::numbers::pi / 180.0;
+            melting->physics.maxError = options.solderMaxError;
+            if (!melting->deposits.empty()) {
+                exportLogger.info("Melting {} deposits of solder paste", melting->deposits.size());
+            }
+        }
         std::vector<std::size_t> uncut;
         std::vector<detail::gltf::ComponentProblem> problems;
         exportLogger.info("Triangulating model");
-        auto data = detail::gltf::write(*model, options.maxError, options.binary, options.estimateMaterials, warnings ? &uncut : nullptr, warnings ? &problems : nullptr);
+        auto data = detail::gltf::write(*model, options.maxError, options.binary, options.estimateMaterials, warnings ? &uncut : nullptr, warnings ? &problems : nullptr,
+                                        melting ? &*melting : nullptr, &unmelted);
+        if (warnings && melting) {
+            for (const auto& [index, problem] : unmelted) {
+                const detail::reflow::Deposit& deposit = melting->deposits[index];
+                warnings->push_back(board::StepWarning{deposit.reference, deposit.position, {},
+                                                       std::format("the solder on {} is left as printed: {}", deposit.pads, problem)});
+            }
+        }
         std::ranges::sort(uncut);
         uncut.erase(std::unique(uncut.begin(), uncut.end()), uncut.end());
         for (const std::size_t k : uncut) {

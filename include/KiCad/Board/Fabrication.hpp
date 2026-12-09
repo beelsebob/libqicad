@@ -247,6 +247,19 @@ namespace kicad::board {
         /// be), as their files name no materials; else each is its colour,
         /// not metallic and half rough.
         bool estimateMaterials = false;
+        /// Whether the solder paste (`model.solder`) is shown melted: each
+        /// deposit as the shape its molten solder takes on the exposed metal
+        /// it lies on, wetting the components' metal standing there (found by
+        /// their models' colours), or a dome where none does
+        /// (docs/SolderReflow.md).  The stylesheet's `materials.reflow`
+        /// says how it melts.  Paste that joins two pieces of metal, or lies
+        /// on none, or that cannot be melted (a pin through its hole, say),
+        /// is left as printed, with a warning.
+        bool meltSolder = true;
+        /// How far the molten solder's surface may stray from the shape
+        /// found, in millimetres; greater than 0.  Coarser than `maxError`,
+        /// as finding the shape costs more than meshing a known one.
+        double solderMaxError = 0.005;
     };
 
 }  // namespace kicad::board

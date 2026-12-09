@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -18,6 +19,7 @@
 #include "Detail/ImageResolution.hpp"
 #include "Detail/Icosphere.hpp"
 #include "Detail/ModelMaterials.hpp"
+#include "Detail/SolderReflow.hpp"
 #include "Detail/StepGeometry.hpp"
 #include "Detail/StepMeshing.hpp"
 #include "Detail/StepSource.hpp"
@@ -1021,6 +1023,144 @@ TEST_CASE("board gltf: footprints' STEP models meshed once, placed, and coloured
     REQUIRE(bare.has_value());
     CHECK(nodeAt(bare->document, {"PCB", "Components", "R1", "box"}) == nullptr);
     CHECK(materialNamed(bare->document, "unstyled") == nullptr);
+}
+
+namespace {
+
+    /// The lowest and highest z of a node's mesh (in the model's frame).
+    std::pair<double, double> heightsOf(const Asset& asset, const json& node) {
+        const json& primitive = asset.document["meshes"][node["mesh"].get<std::size_t>()]["primitives"][0];
+        const json& accessor = asset.document["accessors"][primitive["attributes"]["POSITION"].get<std::size_t>()];
+        return {accessor["min"][2].get<double>(), accessor["max"][2].get<double>()};
+    }
+
+    /// Whether every side of a node's triangles is matched by one turning
+    /// the other way: the mesh closed, its triangles facing one way.
+    bool closedMesh(const Asset& asset, const json& node) {
+        const json& primitive = asset.document["meshes"][node["mesh"].get<std::size_t>()]["primitives"][0];
+        const auto positions = accessorValues<float>(asset, primitive["attributes"]["POSITION"].get<std::size_t>());
+        const auto indices = accessorValues<std::uint32_t>(asset, primitive["indices"].get<std::size_t>());
+        // Points by place, as the meshes repeat them for their normals.
+        std::map<std::array<float, 3>, std::size_t> ids;
+        const auto id = [&](std::uint32_t i) {
+            return ids.try_emplace({positions[3 * i], positions[3 * i + 1], positions[3 * i + 2]}, ids.size()).first->second;
+        };
+        std::map<std::pair<std::size_t, std::size_t>, int> sides;
+        for (std::size_t t = 0; t + 2 < indices.size(); t += 3) {
+            const std::array<std::size_t, 3> c{id(indices[t]), id(indices[t + 1]), id(indices[t + 2])};
+            for (std::size_t k = 0; k < 3; ++k) {
+                const std::size_t a = c[k];
+                const std::size_t b = c[(k + 1) % 3];
+                sides[{std::min(a, b), std::max(a, b)}] += a < b ? 1 : -1;
+            }
+        }
+        return std::ranges::all_of(sides, [](const auto& side) { return side.second == 0; });
+    }
+
+}  // namespace
+
+TEST_CASE("board gltf: solder paste melted onto its pads and up the terminations standing on them") {
+    auto board = kicad::Board::read(std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "Step" / "solder.kicad_pcb");
+    REQUIRE_OK(board);
+    kicad::board::GltfOptions options = gltfOptions();
+    options.maxError = 0.01;
+    std::vector<kicad::board::StepWarning> warnings;
+    auto data = board->gltfData(stepModelEnvironment(), options, &warnings);
+    REQUIRE_OK(data);
+    // Paste that would bridge two nets, paste on no metal, and paste a pin
+    // stands in: each left as printed, and told of.
+    std::vector<std::string> told;
+    for (const auto& warning : warnings) {
+        told.push_back(warning.message());
+    }
+    std::ranges::sort(told);
+    REQUIRE(told.size() == std::size_t{3});
+    CHECK_EQ(told[0], std::string("J1: the solder on pad 1 is left as printed: a pin stands in its hole"));
+    CHECK_EQ(told[1], std::string("U1: solder paste joins the metal of pad 1 and pad 2: melted, it would bridge A and B; it is left as printed"));
+    CHECK_EQ(told[2], std::string("solder paste lies on no exposed metal, so is left as printed"));
+    auto asset = readGlb(*data);
+    REQUIRE(asset.has_value());
+    const json& document = asset->document;
+
+    // The copper's faces are 1.545 and -0.035 high; the pads 0.005 thicker
+    // than the rest of it, the finish 0.005 on them; the terminations (0.4 ×
+    // 0.8 × 0.2) 0.05 off the copper.
+    const double paste = 0.12 * 0.51;
+    const double front = 1.545 + 0.005 + 0.005;
+    const double back = -0.035 - 0.005 - 0.005;
+    for (const std::string reference : {"R1", "R2"}) {
+        for (const std::string pin : {"Pin 1", "Pin 2"}) {
+            const json* solder = nodeAt(document, {"PCB", "Components", reference, "Paste", pin});
+            REQUIRE(solder != nullptr);
+            // All of the paste's metal: the film beneath the termination and
+            // the fillet round it, closed.
+            const MeshCheck mesh = meshOf(*asset, *solder);
+            CHECK(std::abs(mesh.volume - 0.8 * 0.9 * paste) < 2e-5);
+            CHECK(closedMesh(*asset, *solder));
+            // Up the termination nearly to its top, on the back as on the
+            // front (the fillets sit, each pulled onto its pad).
+            const auto [low, high] = heightsOf(*asset, *solder);
+            if (reference == "R1") {
+                CHECK(std::abs(low - front) < 1e-5);
+                CHECK(high > front + 0.15);
+                CHECK(high < 1.545 + 0.25 + 1e-5);
+            } else {
+                CHECK(std::abs(high - back) < 1e-5);
+                CHECK(low < back - 0.15);
+                CHECK(low > -0.035 - 0.25 - 1e-5);
+            }
+        }
+    }
+
+    // A lone round pad: its spherical cap, as gravity hardly changes it.
+    const json* dome = nodeAt(document, {"PCB", "Components", "TP1", "Paste", "Pin 1"});
+    REQUIRE(dome != nullptr);
+    const double volume = std::numbers::pi * 0.25 * paste;
+    CHECK(std::abs(meshOf(*asset, *dome).volume - volume) < 2e-5);
+    CHECK(closedMesh(*asset, *dome));
+    const double cap = kicad::detail::reflow::capHeight(0.5, volume);
+    CHECK(std::abs(heightsOf(*asset, *dome).second - front - cap) < 0.005);
+
+    // Window-paned paste melts into one deposit on its pad.
+    const json* paned = nodeAt(document, {"PCB", "Components", "Q1", "Paste", "Pin 1"});
+    REQUIRE(paned != nullptr);
+    CHECK(std::abs(meshOf(*asset, *paned).volume - 4.0 * 0.64 * paste) < 5e-5);
+    CHECK(closedMesh(*asset, *paned));
+
+    // What is left as printed is the paste's prism, as thick as the stencil.
+    const json* printed = nodeAt(document, {"PCB", "Components", "J1", "Paste", "Pin 1"});
+    REQUIRE(printed != nullptr);
+    const auto [bottom, top] = heightsOf(*asset, *printed);
+    CHECK(std::abs(bottom - front) < 1e-5);
+    CHECK(std::abs(top - bottom - 0.12) < 1e-5);
+
+    // Half as much metal in the paste, half as much solder.
+    kicad::Environment leaner = stepModelEnvironment();
+    leaner.stylesheet.materials.reflow.metalFraction = 0.255;
+    data = board->gltfData(leaner, options);
+    REQUIRE_OK(data);
+    asset = readGlb(*data);
+    REQUIRE(asset.has_value());
+    const json* lean = nodeAt(asset->document, {"PCB", "Components", "R1", "Paste", "Pin 1"});
+    REQUIRE(lean != nullptr);
+    CHECK(std::abs(meshOf(*asset, *lean).volume - 0.8 * 0.9 * paste / 2.0) < 2e-5);
+
+    // Unmelted, all of it as printed, and nothing to tell.
+    options.meltSolder = false;
+    warnings.clear();
+    data = board->gltfData(stepModelEnvironment(), options, &warnings);
+    REQUIRE_OK(data);
+    CHECK(warnings.empty());
+    asset = readGlb(*data);
+    REQUIRE(asset.has_value());
+    const json* prism = nodeAt(asset->document, {"PCB", "Components", "R1", "Paste", "Pin 1"});
+    REQUIRE(prism != nullptr);
+    CHECK(std::abs(meshOf(*asset, *prism).volume - 0.8 * 0.9 * 0.12) < 1e-5);
+
+    // The solder's tolerance must be positive.
+    options.meltSolder = true;
+    options.solderMaxError = 0.0;
+    CHECK(!board->gltfData(stepModelEnvironment(), options).has_value());
 }
 
 TEST_CASE("model materials: guessed from the library's colours") {
