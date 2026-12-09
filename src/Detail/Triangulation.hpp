@@ -24,7 +24,11 @@ namespace kicad::detail {
     /// The region is cut into pieces monotone in y by a sweep from the top
     /// down, and each piece triangulated along its two chains, in O(n log n)
     /// time but for the sweep's search of the edges it crosses.  A piece that
-    /// does not come out as it should is cut into ears instead.
+    /// does not come out as it should is cut into ears instead.  Where the
+    /// triangles' areas then add up to other than the region's (as where
+    /// loops touch at a corner, which the sweep cannot put one after the
+    /// other), the region is triangulated as ConstrainedTriangulation does
+    /// instead, if that comes out better.
     [[nodiscard]] std::vector<std::array<std::uint32_t, 3>> triangulated(const std::vector<std::vector<Point2d>>& loops);
 
     /// A triangulation of a region of the plane that points can be added

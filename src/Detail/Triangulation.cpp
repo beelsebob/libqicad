@@ -6,7 +6,6 @@
 #include <iterator>
 #include <limits>
 #include <map>
-#include <numbers>
 #include <optional>
 #include <set>
 #include <utility>
@@ -193,9 +192,30 @@ namespace kicad::detail {
                 for (std::size_t c = 0; c < n; ++c) {
                     used[c].assign(out[c].size(), false);
                 }
-                const double tau = 2.0 * std::numbers::pi;
-                const auto angleOf = [&](std::uint32_t from, std::uint32_t to) {
-                    return std::atan2(at(to).y() - at(from).y(), at(to).x() - at(from).x());
+                // Whether, going clockwise round a corner from the way `back`,
+                // the way `a` comes before the way `b`: by the signs of cross
+                // products, not by angles, which lose ways a few rounding errors
+                // apart (as a diagonal beside a level edge may be).
+                const auto cross = [](const Vector2d& u, const Vector2d& v) { return u.x() * v.y() - u.y() * v.x(); };
+                // 0: clockwise of `back` by less than a half turn (or by a
+                // half turn); 1: by more; 2: `back` itself, last.
+                const auto half = [&](const Vector2d& back, const Vector2d& way) {
+                    const double side = cross(back, way);
+                    if (side < 0.0) {
+                        return 0;
+                    }
+                    if (side > 0.0) {
+                        return 1;
+                    }
+                    return back.dot(way) < 0.0 ? 0 : 2;
+                };
+                const auto before = [&](const Vector2d& back, const Vector2d& a, const Vector2d& b) {
+                    const int ha = half(back, a);
+                    const int hb = half(back, b);
+                    if (ha != hb) {
+                        return ha < hb;
+                    }
+                    return ha != 2 && cross(a, b) < 0.0;
                 };
                 std::vector<std::vector<std::uint32_t>> result;
                 for (std::uint32_t start = 0; start < n; ++start) {
@@ -210,21 +230,18 @@ namespace kicad::detail {
                             used[from][slot] = true;
                             piece.push_back(from);
                             const std::uint32_t to = out[from][slot];
-                            const double back = angleOf(to, from);
-                            std::size_t best = 0;
-                            double bestTurn = tau + 1.0;
+                            const Vector2d back = at(from) - at(to);
+                            std::optional<std::size_t> best;
                             for (std::size_t k = 0; k < out[to].size(); ++k) {
-                                double clockwise = std::fmod(back - angleOf(to, out[to][k]) + 2.0 * tau, tau);
-                                if (out[to][k] == from || clockwise <= 0.0) {
-                                    clockwise = tau;
+                                if (out[to][k] == from && out[to].size() > 1) {
+                                    continue;
                                 }
-                                if (clockwise < bestTurn) {
-                                    bestTurn = clockwise;
+                                if (!best || before(back, at(out[to][k]) - at(to), at(out[to][*best]) - at(to))) {
                                     best = k;
                                 }
                             }
                             from = to;
-                            slot = best;
+                            slot = best.value_or(0);
                         }
                         if (piece.size() >= 3) {
                             result.push_back(std::move(piece));
@@ -364,43 +381,98 @@ namespace kicad::detail {
             }
         };
 
+        /// The region `loops` bound, as triangulated() takes them, cut by the
+        /// sweep into pieces monotone in y and each piece into triangles.
+        std::vector<std::array<std::uint32_t, 3>> swept(const std::vector<std::vector<Point2d>>& loops) {
+            std::vector<Corner> corners;
+            std::uint32_t index = 0;
+            for (const auto& loop : loops) {
+                // Without corners repeated one after another, which have no way round.
+                const std::uint32_t first = static_cast<std::uint32_t>(corners.size());
+                for (std::size_t i = 0; i < loop.size(); ++i, ++index) {
+                    if (corners.size() > first && corners.back().at == loop[i]) {
+                        continue;
+                    }
+                    corners.push_back(Corner{loop[i], index, 0, 0});
+                }
+                while (corners.size() > first + 1 && corners.back().at == corners[first].at) {
+                    corners.pop_back();
+                }
+                const std::uint32_t count = static_cast<std::uint32_t>(corners.size()) - first;
+                if (count < 3) {
+                    corners.resize(first);
+                    continue;
+                }
+                for (std::uint32_t k = 0; k < count; ++k) {
+                    corners[first + k].next = first + (k + 1) % count;
+                    corners[first + k].previous = first + (k + count - 1) % count;
+                }
+            }
+            std::vector<std::uint32_t> indices;
+            indices.reserve(corners.size());
+            for (const Corner& corner : corners) {
+                indices.push_back(corner.index);
+            }
+            auto triangles = Triangulator(std::move(corners)).run();
+            for (auto& triangle : triangles) {
+                for (std::uint32_t& corner : triangle) {
+                    corner = indices[corner];
+                }
+            }
+            return triangles;
+        }
+
+        /// How far `triangles` (numbered as triangulated() numbers them) are
+        /// from covering the region `loops` bound once, against the size of
+        /// the loops' areas: by how much their areas add up to other than the
+        /// region's, or their areas' sizes do (as where triangles overlap, or
+        /// one turns over).
+        double miss(const std::vector<std::vector<Point2d>>& loops, const std::vector<std::array<std::uint32_t, 3>>& triangles) {
+            std::vector<Point2d> points;
+            double region = 0.0;
+            double size = 0.0;
+            for (const auto& loop : loops) {
+                points.insert(points.end(), loop.begin(), loop.end());
+                double twice = 0.0;
+                for (std::size_t i = 1; i + 1 < loop.size(); ++i) {
+                    twice += turn(loop[0], loop[i], loop[i + 1]);
+                }
+                region += twice / 2.0;
+                size += std::abs(twice) / 2.0;
+            }
+            double covered = 0.0;
+            double sizes = 0.0;
+            for (const auto& [a, b, c] : triangles) {
+                const double twice = turn(points[a], points[b], points[c]);
+                covered += twice / 2.0;
+                sizes += std::abs(twice) / 2.0;
+            }
+            const double off = std::max(std::abs(covered - region), std::abs(sizes - region));
+            return size > 0.0 ? off / size : off;
+        }
+
     }  // namespace
 
     std::vector<std::array<std::uint32_t, 3>> triangulated(const std::vector<std::vector<Point2d>>& loops) {
-        std::vector<Corner> corners;
-        std::uint32_t index = 0;
-        for (const auto& loop : loops) {
-            // Without corners repeated one after another, which have no way round.
-            const std::uint32_t first = static_cast<std::uint32_t>(corners.size());
-            for (std::size_t i = 0; i < loop.size(); ++i, ++index) {
-                if (corners.size() > first && corners.back().at == loop[i]) {
-                    continue;
-                }
-                corners.push_back(Corner{loop[i], index, 0, 0});
-            }
-            while (corners.size() > first + 1 && corners.back().at == corners[first].at) {
-                corners.pop_back();
-            }
-            const std::uint32_t count = static_cast<std::uint32_t>(corners.size()) - first;
-            if (count < 3) {
-                corners.resize(first);
-                continue;
-            }
-            for (std::uint32_t k = 0; k < count; ++k) {
-                corners[first + k].next = first + (k + 1) % count;
-                corners[first + k].previous = first + (k + count - 1) % count;
-            }
+        // As near exact as rounding lets the areas add up.
+        constexpr double exact = 1e-9;
+        auto triangles = swept(loops);
+        const double sweepMiss = miss(loops, triangles);
+        if (sweepMiss <= exact) {
+            return triangles;
         }
-        std::vector<std::uint32_t> indices;
-        indices.reserve(corners.size());
-        for (const Corner& corner : corners) {
-            indices.push_back(corner.index);
+        // The sweep orders corners one after another, which corners at one
+        // point (where loops touch, or a loop meets itself) are not: there,
+        // the triangulation that merges such corners and splits sides at
+        // corners on them, if it does better.
+        ConstrainedTriangulation constrained(loops);
+        std::vector<std::array<std::uint32_t, 3>> delaunay;
+        delaunay.reserve(constrained.triangles().size());
+        for (const ConstrainedTriangulation::Triangle& triangle : constrained.triangles()) {
+            delaunay.push_back(triangle.corners);
         }
-        auto triangles = Triangulator(std::move(corners)).run();
-        for (auto& triangle : triangles) {
-            for (std::uint32_t& corner : triangle) {
-                corner = indices[corner];
-            }
+        if (miss(loops, delaunay) < sweepMiss) {
+            return delaunay;
         }
         return triangles;
     }
@@ -966,7 +1038,7 @@ namespace kicad::detail {
             first += static_cast<std::uint32_t>(loop.size());
         }
         std::map<std::pair<std::uint32_t, std::uint32_t>, std::pair<std::size_t, int>> open;
-        for (const auto& corners : triangulated(loops)) {
+        for (const auto& corners : swept(loops)) {
             const Point2d& p0 = _points[corners[0]];
             const Point2d& p1 = _points[corners[1]];
             const Point2d& p2 = _points[corners[2]];

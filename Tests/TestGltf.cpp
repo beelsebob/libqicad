@@ -9,6 +9,7 @@
 #include <map>
 #include <numbers>
 #include <optional>
+#include <random>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -69,6 +70,88 @@ namespace {
         }
         CHECK(turning);
         CHECK(std::abs(covered - area) < 1e-9 * std::max(1.0, area));
+    }
+
+    /// The loops round a region of unit cells on a grid (`filled[i][j]` for
+    /// the cell from (i, j) to (i + 1, j + 1)), every grid point along them a
+    /// corner, the region on their left.  Where two cells meet only at a
+    /// corner, the loops there touch: kept `apart` (each turning left there,
+    /// round its own cell) or passing through (turning right, so that one
+    /// loop may meet itself).
+    std::vector<std::vector<std::array<int, 2>>> cellLoops(const std::vector<std::vector<bool>>& filled, bool apart) {
+        const auto inside = [&](int i, int j) {
+            return i >= 0 && j >= 0 && i < static_cast<int>(filled.size()) && j < static_cast<int>(filled[0].size()) && filled[static_cast<std::size_t>(i)][static_cast<std::size_t>(j)];
+        };
+        std::multimap<std::array<int, 2>, std::array<int, 2>> sides;
+        for (int i = 0; i < static_cast<int>(filled.size()); ++i) {
+            for (int j = 0; j < static_cast<int>(filled[0].size()); ++j) {
+                if (!inside(i, j)) {
+                    continue;
+                }
+                if (!inside(i, j - 1)) {
+                    sides.insert({{i, j}, {i + 1, j}});
+                }
+                if (!inside(i + 1, j)) {
+                    sides.insert({{i + 1, j}, {i + 1, j + 1}});
+                }
+                if (!inside(i, j + 1)) {
+                    sides.insert({{i + 1, j + 1}, {i, j + 1}});
+                }
+                if (!inside(i - 1, j)) {
+                    sides.insert({{i, j + 1}, {i, j}});
+                }
+            }
+        }
+        std::vector<std::vector<std::array<int, 2>>> loops;
+        while (!sides.empty()) {
+            auto [start, to] = *sides.begin();
+            sides.erase(sides.begin());
+            std::array<int, 2> from = start;
+            std::vector<std::array<int, 2>>& loop = loops.emplace_back(std::vector{start});
+            while (to != start) {
+                auto [first, last] = sides.equal_range(to);
+                auto pick = first;
+                for (auto side = first; side != last; ++side) {
+                    const int turn = (to[0] - from[0]) * (side->second[1] - to[1]) - (to[1] - from[1]) * (side->second[0] - to[0]);
+                    if (apart ? turn > 0 : turn < 0) {
+                        pick = side;
+                    }
+                }
+                from = to;
+                to = pick->second;
+                sides.erase(pick);
+                loop.push_back(from);
+            }
+        }
+        return loops;
+    }
+
+    /// Whether `loops` triangulate into triangles covering their region
+    /// once: their areas adding up to its area, and their areas' sizes too
+    /// (so that none overlap), with none turned over (but by rounding).
+    bool covers(const std::vector<std::vector<Point2d>>& loops) {
+        std::vector<Point2d> points;
+        double area = 0.0;
+        for (const auto& loop : loops) {
+            points.insert(points.end(), loop.begin(), loop.end());
+            area += loopArea(loop);
+        }
+        double covered = 0.0;
+        double sizes = 0.0;
+        bool turning = true;
+        for (const auto& [a, b, c] : kicad::detail::triangulated(loops)) {
+            REQUIRE(a < points.size() && b < points.size() && c < points.size());
+            const Point2d& p = points[a];
+            const Point2d& q = points[b];
+            const Point2d& r = points[c];
+            const double twice = twiceArea(p, q, r);
+            const double longest = std::max({(q - p).dot(q - p), (r - q).dot(r - q), (p - r).dot(p - r)});
+            turning = turning && twice >= -1e-12 * longest;
+            covered += twice / 2.0;
+            sizes += std::abs(twice) / 2.0;
+        }
+        const double tolerance = 1e-9 * std::max(1.0, area);
+        return turning && std::abs(covered - area) < tolerance && std::abs(sizes - area) < tolerance;
     }
 
     // --- reading a glTF file ----------------------------------------------------------
@@ -274,6 +357,76 @@ TEST_CASE("triangulation: polygons with holes, combs and spirals") {
         std::ranges::reverse(spiral);
     }
     checkTriangulation({spiral}, spiral.size() - 2);
+}
+
+TEST_CASE("triangulation: corners a rounding error off a level") {
+    // A plate with a square hole, every grid point along their sides a
+    // corner, three corners a rounding error above or below their rows.  The
+    // sweep's diagonals then pass a rounding error from corners, and finding
+    // each piece's next side round a corner by angles lost the difference:
+    // the pieces overlapped.
+    const double overOne = std::nextafter(1.0, 2.0);
+    const double overTwo = std::nextafter(2.0, 3.0);
+    const double underTwo = std::nextafter(2.0, 1.0);
+    checkTriangulation({{{0, 0}, {1, 0}, {2, 0}, {3, 0}, {4, 0}, {4, 1}, {4, overTwo}, {4, 3}, {3, 3}, {2, 3}, {1, 3}, {0, 3}, {0, underTwo}, {0, 1}},
+                        {{2, overOne}, {2, 2}, {3, 2}, {3, 1}}},
+                       18);
+}
+
+TEST_CASE("triangulation: random regions with holes, touching loops, shared levels and collinear corners") {
+    // Regions of random cells on a grid: holes, loops touching at a corner
+    // (apart or one loop through it twice), many corners level with one
+    // another and many on straight sides.  Each as it is, with its rows a
+    // rounding error or two apart (the same point always the same), turned
+    // through an angle, and with the corners on straight sides left out (so
+    // that corners of one loop may lie on another's sides).
+    std::mt19937 random(7);
+    std::string missed;
+    for (int trial = 0; trial < 1600; ++trial) {
+        const int width = 3 + static_cast<int>(random() % 10);
+        const int height = 3 + static_cast<int>(random() % 10);
+        const auto fill = 30 + random() % 60;
+        std::vector<std::vector<bool>> filled(static_cast<std::size_t>(width), std::vector<bool>(static_cast<std::size_t>(height)));
+        for (auto& column : filled) {
+            for (auto&& cell : column) {
+                cell = random() % 100 < fill;
+            }
+        }
+        const bool apart = random() % 2 == 0;
+        const int form = trial % 4;
+        const double angle = static_cast<double>(random() % 6283) / 1000.0;
+        const double scale = 1.0 + 0.37 * static_cast<double>(random() % 300);
+        std::vector<std::vector<Point2d>> loops;
+        for (const auto& cells : cellLoops(filled, apart)) {
+            std::vector<Point2d>& loop = loops.emplace_back();
+            for (std::size_t k = 0; k < cells.size(); ++k) {
+                const auto [i, j] = cells[k];
+                const auto& before = cells[(k + cells.size() - 1) % cells.size()];
+                const auto& after = cells[(k + 1) % cells.size()];
+                if (form == 3 && (before[0] == after[0] || before[1] == after[1])) {
+                    continue;
+                }
+                if (form == 2) {
+                    loop.emplace_back(std::cos(angle) * i - std::sin(angle) * j, std::sin(angle) * i + std::cos(angle) * j);
+                    continue;
+                }
+                double y = scale * j - 114.0;
+                if (form == 1) {
+                    const int steps = static_cast<int>(static_cast<unsigned>(i * 7919 + j * 104729 + trial) % 5) - 2;
+                    for (int step = 0; step < std::abs(steps); ++step) {
+                        y = std::nextafter(y, steps > 0 ? 1e9 : -1e9);
+                    }
+                }
+                loop.emplace_back(scale * i + 100.0, y);
+            }
+        }
+        if (!covers(loops)) {
+            missed += std::format(" {}", trial);
+        }
+    }
+    if (!missed.empty()) {
+        test::fail(__FILE__, __LINE__, "the triangles miss the region, or overlap, in trials" + missed);
+    }
 }
 
 TEST_CASE("board gltf: a binary file of meshes as the STEP model has them") {
@@ -1057,7 +1210,61 @@ namespace {
         return std::ranges::all_of(sides, [](const auto& side) { return side.second == 0; });
     }
 
+    /// How far a node's mesh, seen from above, is from covering as much as it
+    /// does seen from below, against all its triangles cover: as a closed mesh
+    /// does (zero but for rounding), whose faces each cover their region once.
+    /// Unlike closedMesh(), this sees triangles that overlap in a face.
+    double unevenCover(const Asset& asset, const json& node) {
+        const json& primitive = asset.document["meshes"][node["mesh"].get<std::size_t>()]["primitives"][0];
+        const auto positions = accessorValues<float>(asset, primitive["attributes"]["POSITION"].get<std::size_t>());
+        const auto indices = accessorValues<std::uint32_t>(asset, primitive["indices"].get<std::size_t>());
+        double covered = 0.0;
+        double sizes = 0.0;
+        for (std::size_t t = 0; t + 2 < indices.size(); t += 3) {
+            const auto at = [&](std::size_t k, std::size_t axis) { return static_cast<double>(positions[3 * indices[t + k] + axis]); };
+            const double twice = (at(1, 0) - at(0, 0)) * (at(2, 1) - at(0, 1)) - (at(1, 1) - at(0, 1)) * (at(2, 0) - at(0, 0));
+            covered += twice;
+            sizes += std::abs(twice);
+        }
+        return sizes > 0.0 ? std::abs(covered) / sizes : 0.0;
+    }
+
 }  // namespace
+
+TEST_CASE("board gltf: each flat face of the board's meshes covers its region once") {
+    // Tests/Data/Step/stackedVias.kicad_pcb, whose front mask's underside
+    // came out with triangles overlapping (corners a rounding error from
+    // level with others).
+    auto board = kicad::Board::read(std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "Step" / "stackedVias.kicad_pcb");
+    REQUIRE_OK(board);
+    kicad::Environment environment;
+    auto data = board->gltfData(environment, gltfOptions());
+    REQUIRE_OK(data);
+    auto asset = readGlb(*data);
+    REQUIRE(asset.has_value());
+    const json* pcb = nodeAt(asset->document, {"PCB"});
+    REQUIRE(pcb != nullptr);
+    std::size_t meshes = 0;
+    std::string uneven;
+    std::vector<const json*> pending{pcb};
+    while (!pending.empty()) {
+        const json& node = *pending.back();
+        pending.pop_back();
+        for (const auto& child : node.value("children", json::array())) {
+            pending.push_back(&asset->document["nodes"][child.get<std::size_t>()]);
+        }
+        if (node.contains("mesh")) {
+            ++meshes;
+            if (unevenCover(*asset, node) > 1e-6) {
+                uneven += " " + node.value("name", std::string("?"));
+            }
+        }
+    }
+    CHECK(meshes > 10);
+    if (!uneven.empty()) {
+        test::fail(__FILE__, __LINE__, "meshes covering more from one side than the other:" + uneven);
+    }
+}
 
 TEST_CASE("board gltf: solder paste melted onto its pads and up the terminations standing on them") {
     auto board = kicad::Board::read(std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "Step" / "solder.kicad_pcb");
