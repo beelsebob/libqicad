@@ -916,9 +916,23 @@ namespace kicad {
         // material's `thickness` when the stylesheet gives one, else that of
         // the board's own stored stackup's F.Mask or B.Mask layer when given
         // and positive, else 0.02 mm.  Silkscreen, `thickness` thick, lies on
-        // the mask; the finish, `thickness` thick, on exposed outer copper; solder,
-        // `thickness` thick, on the finish (or copper).  These follow the
-        // outer copper whether or not it is exported.
+        // the mask; the finish on exposed outer copper; solder, `thickness`
+        // thick, on the finish (or copper).  These follow the outer copper
+        // whether or not it is exported.
+        //
+        // The finish is the layers the stackup's `copper_finish` names, each
+        // a body of its own material, `<name> (<layer>)`, stacked from the
+        // copper out, by this library's own figures (the formats give none):
+        // ENIG (or Immersion gold) 5 µm of nickel under 0.08 µm of gold;
+        // ENEPIG 5 µm of nickel, 0.2 µm of palladium and 0.05 µm of gold;
+        // Hard gold 5 µm of nickel under 1 µm of gold; Immersion nickel 5 µm
+        // of nickel; HAL SnPb 10 µm of tin-lead solder; HAL lead-free (or
+        // HASL) 10 µm of lead-free solder; Immersion silver 0.2 µm of silver;
+        // Immersion tin 1 µm of tin; OSP (or HT_OSP) 0.3 µm of OSP; None, no
+        // finish at all.  Names match ignoring case, spaces and punctuation.
+        // A name it does not know, none, or a stylesheet whose
+        // `copperSurface` is not the default gives the stylesheet's one
+        // layer, `thickness` thick, its material named for the finish.
         //
         // The shapes: each region is clipped to the board's outline (its
         // Edge.Cuts region, or with none valid the box round its Edge.Cuts

@@ -180,6 +180,80 @@ namespace kicad {
             return out;
         }
 
+        // --- surface finish ---------------------------------------------------------
+
+        /// One layer of a copper finish, the lowest first.
+        struct FinishLayer {
+            /// What it is, as body names show it (`Nickel`); empty for a
+            /// finish of one layer named for the finish.
+            std::string name;
+            Material3d material;
+            double thickness = 0.0;
+        };
+
+        /// A metal (or coating) of a finish: `name`, `density` in g/cm³, its
+        /// colour, how rough and how metallic, `thickness` in millimetres.
+        FinishLayer finishMetal(std::string name, double density, Color4f colour, double roughness, double metallic, double thickness) {
+            PbrAppearance look;
+            look.albedo = colour;
+            look.roughness = roughness;
+            look.metallic = metallic;
+            Material3d material;
+            material.appearance = look;
+            material.material = name;
+            material.density = density;
+            material.thickness = thickness;
+            return {std::move(name), std::move(material), thickness};
+        }
+
+        /// The layers a stackup's `copper_finish` names, by this library's own
+        /// figures (typical of the industry; the formats give none): none for
+        /// `None`, and an empty list's absence (std::nullopt) for a name it
+        /// does not know, whose finish is the stylesheet's one layer.
+        std::optional<std::vector<FinishLayer>> finishOf(const std::string& given) {
+            std::string key;
+            for (const unsigned char c : given) {
+                if (std::isalnum(c)) {
+                    key += static_cast<char>(std::tolower(c));
+                }
+            }
+            const auto nickel = [](double t) { return finishMetal("Nickel", 8.9, Color4f(190, 186, 176, 1.0f), 0.3, 1.0, t); };
+            const auto gold = [](double t) { return finishMetal("Gold", 19.3, Color4f(255, 200, 80, 1.0f), 0.15, 1.0, t); };
+            const auto palladium = [](double t) { return finishMetal("Palladium", 12.0, Color4f(206, 204, 198, 1.0f), 0.25, 1.0, t); };
+            const auto solder = [](std::string name, double density) { return finishMetal(std::move(name), density, Color4f(200, 200, 205, 1.0f), 0.3, 1.0, 0.01); };
+            if (key == "none") {
+                return std::vector<FinishLayer>{};
+            }
+            if (key == "enig" || key == "immersiongold") {
+                return std::vector<FinishLayer>{nickel(0.005), gold(0.00008)};
+            }
+            if (key == "enepig") {
+                return std::vector<FinishLayer>{nickel(0.005), palladium(0.0002), gold(0.00005)};
+            }
+            if (key == "hardgold") {
+                return std::vector<FinishLayer>{nickel(0.005), gold(0.001)};
+            }
+            if (key == "immersionnickel") {
+                return std::vector<FinishLayer>{nickel(0.005)};
+            }
+            if (key == "halsnpb" || key == "haslsnpb" || key == "hasltinlead") {
+                return std::vector<FinishLayer>{solder("Tin-lead solder", 8.4)};
+            }
+            if (key == "hal" || key == "hasl" || key == "halleadfree" || key == "haslleadfree") {
+                return std::vector<FinishLayer>{solder("Lead-free solder", 7.3)};
+            }
+            if (key == "immersionsilver") {
+                return std::vector<FinishLayer>{finishMetal("Silver", 10.49, Color4f(220, 220, 225, 1.0f), 0.2, 1.0, 0.0002)};
+            }
+            if (key == "immersiontin") {
+                return std::vector<FinishLayer>{finishMetal("Tin", 7.3, Color4f(210, 210, 210, 1.0f), 0.35, 1.0, 0.001)};
+            }
+            if (key == "osp" || key == "htosp") {
+                return std::vector<FinishLayer>{finishMetal("OSP", 1.2, Color4f(196, 128, 72, 0.6f), 0.3, 0.0, 0.0003)};
+            }
+            return std::nullopt;
+        }
+
         // --- appearance -------------------------------------------------------------
 
         /// A stackup colour: `#RRGGBB[AA]`, or a common name with this library's own values.
@@ -1220,6 +1294,30 @@ namespace kicad {
                 return material.thickness.value_or(fallback.thickness.value_or(0.0));
             }
 
+            /// The finish's layers: none for `None`; the stylesheet's one
+            /// `copperSurface` layer when it is not the default, or when the stackup names no finish
+            /// or one this library does not know (that layer's material named
+            /// for it); else the layers the stackup's `copper_finish` names.
+            std::vector<FinishLayer> finishLayersOf() const {
+                const BoardMaterials& materials = _environment.stylesheet.materials;
+                const BoardMaterials defaults;
+                std::optional<std::string> named;
+                if (const auto& setup = _board.setup(); setup && setup->stackup && setup->stackup->copperFinish && !setup->stackup->copperFinish->empty()) {
+                    named = setup->stackup->copperFinish;
+                }
+                if (named) {
+                    // `None` has none, whatever the stylesheet says.
+                    if (auto layers = finishOf(*named); layers && (layers->empty() || materials.copperSurface == defaults.copperSurface)) {
+                        return std::move(*layers);
+                    }
+                }
+                FinishLayer one{{}, materials.copperSurface, thicknessOf(materials.copperSurface, defaults.copperSurface)};
+                if (!one.material.material && named && *named != "None") {
+                    one.material.material = named;
+                }
+                return {std::move(one)};
+            }
+
             /// A side's mask thickness: the stylesheet's, else the board's own stored
             /// stackup's (not the default effectiveStackup() makes up), else 0.02 mm.
             double maskThickness(bool front) const {
@@ -1257,7 +1355,11 @@ namespace kicad {
                 const Material3d& maskMaterial = front ? materials.maskFront : materials.maskBack;
                 const double mask = maskThickness(front);
                 const double raise = _options.pads && _options.extraPadThickness ? extraPad : 0.0;
-                const double finish = thicknessOf(materials.copperSurface, defaults.copperSurface);
+                const std::vector<FinishLayer> finishLayers = finishLayersOf();
+                double finish = 0.0;
+                for (const FinishLayer& layer : finishLayers) {
+                    finish += layer.thickness;
+                }
                 const BRep2d& copper = _all[k];
                 // Backdrills whose span takes in this face's copper open the mask and
                 // silkscreen as a pad's hole does (and the finish and solder, this
@@ -1381,23 +1483,29 @@ namespace kicad {
                     std::ranges::move(inks, std::back_inserter(model.parts));
                 }
 
-                if (_options.copperFinish && !copper.loops.empty()) {
+                if (_options.copperFinish && !copper.loops.empty() && !finishLayers.empty()) {
                     auto image = maskImage();
                     if (!image) {
                         return std::unexpected(image.error());
                     }
-                    Material3d material = materials.copperSurface;
-                    if (!material.material) {
-                        if (const auto& setup = _board.setup(); setup && setup->stackup && setup->stackup->copperFinish &&
-                                                                !setup->stackup->copperFinish->empty() && *setup->stackup->copperFinish != "None") {
-                            material.material = setup->stackup->copperFinish;
-                        }
-                    }
                     const BRep2d exposed = copper.intersected(*image).intersected(_outline).subtracted(allHoles);
-                    const auto [bottom, top] = span(copperFace, finish);
-                    const auto [padBottom, padTop] = span(copperFace + outward * raise, finish);
-                    // Each pad's finish, then each net's on the rest.
+                    // Each pad's finish, then each net's on the rest: a body for
+                    // each of its layers, stacked from the copper out.
                     Parts finishes;
+                    const auto stack = [&](const std::vector<std::string>& folder, const std::string& name, const BRep2d& on, double from) -> Result<void> {
+                        double at = from;
+                        for (const FinishLayer& layer : finishLayers) {
+                            auto made = partNamed(finishes, folder, layer.name.empty() ? name : std::format("{} ({})", name, layer.name), layer.material,
+                                                  std::nullopt);
+                            if (!made) {
+                                return std::unexpected(made.error());
+                            }
+                            const auto [low, high] = span(at, layer.thickness);
+                            extrude(on, low, high, (*made)->solids);
+                            at += outward * layer.thickness;
+                        }
+                        return {};
+                    };
                     for (const Land& land : _lands[k]) {
                         if (!boxesMeet(exposed, land.shape)) {
                             continue;
@@ -1408,11 +1516,9 @@ namespace kicad {
                         }
                         std::vector<std::string> folder = componentFolder(land.reference);
                         folder.push_back("Finish");
-                        auto made = partNamed(finishes, folder, land.pin(), material, std::nullopt);
-                        if (!made) {
-                            return std::unexpected(made.error());
+                        if (auto added = stack(folder, land.pin(), on, copperFace + outward * raise); !added) {
+                            return std::unexpected(added.error());
                         }
-                        extrude(on, padBottom, padTop, (*made)->solids);
                     }
                     const BRep2d rest = exposed.subtracted(_allPads[k]);
                     for (const auto& [net, region] : _allNets[k]) {
@@ -1420,11 +1526,9 @@ namespace kicad {
                         if (on.loops.empty()) {
                             continue;
                         }
-                        auto made = partNamed(finishes, netFolder(net), "Finish", material, std::nullopt);
-                        if (!made) {
-                            return std::unexpected(made.error());
+                        if (auto added = stack(netFolder(net), "Finish", on, copperFace); !added) {
+                            return std::unexpected(added.error());
                         }
-                        extrude(on, bottom, top, (*made)->solids);
                     }
                     std::ranges::move(finishes, std::back_inserter(model.parts));
                 }

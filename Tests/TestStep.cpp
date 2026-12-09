@@ -2083,3 +2083,77 @@ TEST_CASE("board step: a filled via is capped: the copper, finish and paste run 
         CHECK(bore.front() < 0.0);
     }
 }
+
+TEST_CASE("board step: a copper finish is the layers it is made of") {
+    // An SMD pad with paste, no mask, its finish named by the stackup.
+    const auto board = [](const std::string& finish) {
+        auto parsed = kicad::Board::parse(
+            "(kicad_pcb (version 20260206)\n"
+            "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (13 \"F.Paste\" user) (25 \"Edge.Cuts\" user))\n"
+            "  (setup (stackup (layer \"F.Cu\" (type \"copper\") (thickness 0.05))\n"
+            "      (layer \"dielectric 1\" (type \"core\") (thickness 1.5))\n"
+            "      (layer \"B.Cu\" (type \"copper\") (thickness 0.05))" +
+            (finish.empty() ? std::string() : " (copper_finish \"" + finish + "\")") +
+            "))\n"
+            "  (net 0 \"\") (net 1 \"A\")\n"
+            "  (gr_rect (start 0 0) (end 40 20) (stroke (width 0.05) (type solid)) (fill no) (layer \"Edge.Cuts\"))\n"
+            "  (footprint \"L:F\" (layer \"F.Cu\") (at 20 10)\n"
+            "    (property \"Reference\" \"U1\" (at 0 -3) (layer \"F.Fab\"))\n"
+            "    (pad \"1\" smd rect (at 0 0) (size 2 2) (layers \"F.Cu\" \"F.Paste\") (net \"A\"))))\n");
+        REQUIRE_OK(parsed);
+        return std::move(*parsed);
+    };
+    kicad::Environment environment;
+    auto options = everything();
+    options.boardBody = false;
+    options.extraPadThickness = false;
+    const std::string pin = "PCB/Components/U1/Finish/Pin 1";
+    const auto exported = [&](const std::string& finish) {
+        const auto data = board(finish).stepData(environment, options);
+        REQUIRE_OK(data);
+        const std::string file = data ? text(*data) : std::string();
+        CHECK(closedShells(file));
+        return file;
+    };
+
+    // ENIG: nickel under gold, each a body of its own material; the paste on
+    // top of them both.
+    std::string file = exported("ENIG");
+    CHECK_EQ(solidsIn(file, pin + " (Nickel)"), std::size_t{1});
+    CHECK_EQ(solidsIn(file, pin + " (Gold)"), std::size_t{1});
+    CHECK_EQ(solidsIn(file, pin), std::size_t{0});
+    CHECK(has(file, "MATERIAL_DESIGNATION('Nickel',"));
+    CHECK(has(file, "MATERIAL_DESIGNATION('Gold',"));
+    CHECK(near(extentOf(file).high[2], 1.55 + 0.005 + 0.00008 + 0.12));
+
+    // ENEPIG adds palladium between them.
+    file = exported("ENEPIG");
+    CHECK_EQ(solidsIn(file, pin + " (Palladium)"), std::size_t{1});
+    CHECK(near(extentOf(file).high[2], 1.55 + 0.005 + 0.0002 + 0.00005 + 0.12));
+
+    // HASL is one layer of solder, named for what it is.
+    file = exported("HAL lead-free");
+    CHECK_EQ(solidsIn(file, pin + " (Lead-free solder)"), std::size_t{1});
+    CHECK(near(extentOf(file).high[2], 1.55 + 0.01 + 0.12));
+
+    // None: no finish, the paste on the copper.
+    file = exported("None");
+    CHECK(!has(file, "Pin 1 ("));
+    CHECK_EQ(solidsIn(file, pin), std::size_t{0});
+    CHECK(near(extentOf(file).high[2], 1.55 + 0.12));
+
+    // A finish this library does not know, or none named: the stylesheet's one
+    // layer, named for it.
+    file = exported("Unobtainium");
+    CHECK_EQ(solidsIn(file, pin), std::size_t{1});
+    CHECK(has(file, "MATERIAL_DESIGNATION('Unobtainium',"));
+    CHECK(near(extentOf(file).high[2], 1.55 + 0.005 + 0.12));
+    CHECK_EQ(solidsIn(exported(""), pin), std::size_t{1});
+
+    // A stylesheet that sets the finish has it as its one layer, whatever the
+    // stackup names.
+    environment.stylesheet.materials.copperSurface.thickness = 0.002;
+    file = exported("ENIG");
+    CHECK_EQ(solidsIn(file, pin), std::size_t{1});
+    CHECK(near(extentOf(file).high[2], 1.55 + 0.002 + 0.12));
+}
