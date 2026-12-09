@@ -15,6 +15,8 @@
   (gr_line (start 9 10.1) (end 11 10.1) (stroke (width 0.15) (type solid)) (layer "F.SilkS"))
   (via (at 5 5) (size 0.6) (drill 0.3) (front_post_machining countersink (size 0.8) (angle 900))
     (back_post_machining countersink (size 0.9) (depth 0.1) (angle 1200)) (layers "F.Cu" "B.Cu") (net "GND"))
+  (via (at 8 19.6) (size 0.6) (drill 0.3) (back_post_machining countersink (size 2) (angle 900)) (layers "F.Cu" "B.Cu") (net "GND"))
+  (via (at 12 19.6) (size 0.6) (drill 0.3) (front_post_machining countersink (size 2) (angle 900)) (layers "F.Cu" "B.Cu") (net "GND"))
   (via (at 0.35 12) (size 0.6) (drill 0.3) (front_post_machining countersink (size 0.8) (depth 0.3) (angle 900)) (layers "F.Cu" "B.Cu") (net "GND"))
   (via (at 12 15) (size 0.6) (drill 0.3) (front_post_machining countersink (size 1.4) (depth 0.2) (angle 900)) (layers "F.Cu" "B.Cu") (net "GND"))
   (via (at 12.65 15) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net "GND"))

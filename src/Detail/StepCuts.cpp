@@ -886,6 +886,9 @@ namespace kicad::detail::step {
                                 const Shell::Vertex& q = _vertices[piece.end];
                                 const double zm = (p.z + q.z) / 2.0;
                                 keep = !(zm > _s.reach(_s.from(p.at)) && zm < _s.face + close);
+                            } else if (given.cone && !reachable(given)) {
+                                // An earlier cut's edge across the side, which this cut stays clear of.
+                                keep = true;
                             } else {
                                 _failed = true;
                                 return;
@@ -896,11 +899,35 @@ namespace kicad::detail::step {
                         }
                     }
                 }
+                // How much of the side the face spans: an earlier cut across it
+                // may have left it in pieces, each with the whole side's curve.
+                double spanFrom = 0.0;
+                double spanTo = 1.0;
+                if ((first - last).magnitude() > close) {
+                    spanFrom = 1.0;
+                    spanTo = 0.0;
+                    for (const auto& loop : face.loops) {
+                        for (const Shell::Use& use : loop) {
+                            for (const std::size_t v : {_a.edges[use.edge].start, _a.edges[use.edge].end}) {
+                                const double s = BRep2d::placeNearest(e, _a.vertices[v].at);
+                                spanFrom = std::min(spanFrom, s);
+                                spanTo = std::max(spanTo, s);
+                            }
+                        }
+                    }
+                }
                 // The new edges along the top of what is left, run back.
                 const Cone cone = _s.cone();
                 for (std::size_t k = 0; k < kinds.size(); ++k) {
                     if (kinds[k] != Kind::Cone && kinds[k] != Kind::Deep) {
                         continue;
+                    }
+                    if (stops[k + 1] <= spanFrom + 1e-9 || stops[k] >= spanTo - 1e-9) {
+                        continue;  // on another piece of the side
+                    }
+                    if (stops[k] < spanFrom - 1e-9 || stops[k + 1] > spanTo + 1e-9) {
+                        _failed = true;  // across the end of this piece, where an earlier cut meets this one
+                        return;
                     }
                     const Point2d p0 = pointAt(stops[k]);
                     const Point2d p1 = pointAt(stops[k + 1]);

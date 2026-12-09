@@ -2444,6 +2444,21 @@ TEST_CASE("board step: countersinks cut cones from their face") {
         CHECK(conesAre(sink.cones, 0.35, -12, quarter, 1.035));
         CHECK(has(sink.file, "HYPERBOLA("));
 
+        // Two along the board's edge, apart: the first, from the back, cuts
+        // through the bottom layers' sides there and notches the core's; the
+        // second, from the front, notches the core's side again, beside it.
+        sink = exported("", "(via (at 8 19.6) (size 0.6) (drill 0.3) (back_post_machining countersink (size 2) (angle 900)) (layers \"F.Cu\" \"B.Cu\") (net \"GND\")) "
+                            "(via (at 12 19.6) (size 0.6) (drill 0.3) (front_post_machining countersink (size 2) (angle 900)) (layers \"F.Cu\" \"B.Cu\") (net \"GND\"))");
+        CHECK(sink.warnings.empty());
+        std::vector<ConeAt> fromFront;
+        std::vector<ConeAt> fromBack;
+        for (const ConeAt& cone : sink.cones) {
+            (near(cone.at[0], 12.0) ? fromFront : fromBack).push_back(cone);
+        }
+        CHECK(conesAre(fromFront, 12, -19.6, quarter, 0.435));
+        CHECK(conesAre(fromBack, 8, -19.6, quarter, 0.965));
+        CHECK(has(sink.file, "HYPERBOLA("));
+
         // Two that overlap: the second is left uncut where the first was cut, and said so.
         sink = exported("(front_post_machining countersink (size 0.8) (depth 0.2) (angle 900))",
                         "(footprint \"L:K\" (layer \"F.Cu\") (at 5 5) (property \"Reference\" \"J7\")"

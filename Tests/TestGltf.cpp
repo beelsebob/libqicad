@@ -666,6 +666,44 @@ TEST_CASE("board gltf: countersinks cut as the STEP file cuts them, on their con
     }
 }
 
+TEST_CASE("board gltf: two countersinks cut from the same side of the board") {
+    // Two vias by the board's bottom edge, 4 apart: each cone notches the
+    // core's side there, the one from the back, the other from the front.
+    // Apart, together they take what each takes alone.
+    const std::string back = "(via (at 20 19.65) (size 0.6) (drill 0.3) (back_post_machining countersink (size 0.8) (angle 900)) (layers \"F.Cu\" \"B.Cu\") (net \"A\"))";
+    const std::string front = "(via (at 24 19.65) (size 0.6) (drill 0.3) (front_post_machining countersink (size 0.8) (angle 900)) (layers \"F.Cu\" \"B.Cu\") (net \"A\"))";
+    const std::string plainBack = "(via (at 20 19.65) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net \"A\"))";
+    const std::string plainFront = "(via (at 24 19.65) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net \"A\"))";
+    auto options = gltfOptions();
+    options.maxError = 1e-4;
+    for (const bool fused : {true, false}) {
+        options.model.fuseShapes = fused;
+        const auto volumeOf = [&](const std::string& vias) {
+            const kicad::Board board = gltfBoard(vias);
+            kicad::Environment environment;
+            std::vector<kicad::board::StepWarning> warnings;
+            auto data = board.gltfData(environment, options, &warnings);
+            REQUIRE_OK(data);
+            for (const auto& warning : warnings) {
+                CHECK(warning.message().find("countersink") == std::string::npos);
+            }
+            const Asset asset = gltfAsset(board, options);
+            const json* body = nodeAt(asset.document, {"PCB", "Dielectric F.Cu – B.Cu"});
+            REQUIRE(body != nullptr);
+            return meshOf(asset, *body).volume;
+        };
+        const double none = volumeOf(plainBack + " " + plainFront);
+        const double both = volumeOf(back + " " + front);
+        const double backOnly = volumeOf(back + " " + plainFront);
+        const double frontOnly = volumeOf(plainBack + " " + front);
+        CHECK(none - backOnly > 1e-3);
+        CHECK(none - frontOnly > 1e-3);
+        // (Unfused, the board with no countersink has its holes divided apart
+        // from the body, some 1e-5 mm³ from the cut boards' within 1e-4.)
+        CHECK(std::abs((none - both) - (none - backOnly) - (none - frontOnly)) < (fused ? 1e-7 : 3e-5));
+    }
+}
+
 TEST_CASE("board gltf: a countersink it cannot cut is listed") {
     // Two vias whose cones overlap: the second is left uncut in the body.
     const kicad::Board board = gltfBoard("(via (at 20 10) (size 0.6) (drill 0.3) (front_post_machining countersink (size 1.2) (depth 0.3) (angle 900)) "
