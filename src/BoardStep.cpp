@@ -27,6 +27,7 @@
 #include "Detail/DesignRules.hpp"
 #include "Detail/Fabrication.hpp"
 #include "Detail/Files.hpp"
+#include "Detail/Gltf.hpp"
 #include "Detail/ImageMean.hpp"
 #include "Detail/Step.hpp"
 #include "Detail/StepModels.hpp"
@@ -212,8 +213,8 @@ namespace kicad {
         /// does not know, whose finish is the stylesheet's one layer.
         std::optional<std::vector<FinishLayer>> finishOf(const std::string& given) {
             std::string key;
-            for (const unsigned char c : given) {
-                if (std::isalnum(c)) {
+            for (const char letter : given) {
+                if (const auto c = static_cast<unsigned char>(letter); std::isalnum(c)) {
                     key += static_cast<char>(std::tolower(c));
                 }
             }
@@ -354,6 +355,41 @@ namespace kicad {
             out.specular = luminance(*specular) > 0.0 ? 1.0 : 0.0;
             out.specularColour = {(*specular)[0], (*specular)[1], (*specular)[2]};
             out.specularExponent = phong.specularPower;
+            return out;
+        }
+
+        /// `material`'s appearance as a metallic, rough surface, `stackup` the
+        /// stackup's colour for the part if it gives one.  A Phong appearance
+        /// is its diffuse colour, not metallic, as rough as a Blinn-Phong
+        /// highlight of its power is broad (the inverse of appearanceOf()'s).
+        Result<detail::step::Pbr> pbrOf(const Material3d& material, const std::optional<std::string>& stackup) {
+            detail::step::Pbr out;
+            std::optional<Color4f> board;
+            if (material.stackupColour && stackup) {
+                board = stackupColour(*stackup);
+            }
+            if (const auto* pbr = std::get_if<PbrAppearance>(&material.appearance)) {
+                auto albedo = board ? colourOf(ColourSource(*board)) : colourOf(pbr->albedo);
+                auto roughness = valueOf(pbr->roughness);
+                auto metallic = valueOf(pbr->metallic);
+                if (!albedo || !roughness || !metallic) {
+                    return std::unexpected(!albedo ? albedo.error() : !roughness ? roughness.error() : metallic.error());
+                }
+                out.albedo = {(*albedo)[0], (*albedo)[1], (*albedo)[2]};
+                out.alpha = std::clamp((*albedo)[3], 0.0, 1.0);
+                out.roughness = std::clamp(*roughness, 0.0, 1.0);
+                out.metallic = std::clamp(*metallic, 0.0, 1.0);
+                return out;
+            }
+            const auto& phong = std::get<PhongAppearance>(material.appearance);
+            auto diffuse = board ? colourOf(ColourSource(*board)) : colourOf(phong.diffuse);
+            if (!diffuse) {
+                return std::unexpected(diffuse.error());
+            }
+            out.albedo = {(*diffuse)[0], (*diffuse)[1], (*diffuse)[2]};
+            out.alpha = std::clamp((*diffuse)[3], 0.0, 1.0);
+            out.metallic = 0.0;
+            out.roughness = std::clamp(std::pow(2.0 / (std::max(phong.specularPower, 0.0) + 2.0), 0.25), 0.0, 1.0);
             return out;
         }
 
@@ -1192,10 +1228,15 @@ namespace kicad {
                 if (!look) {
                     return std::unexpected(look.error());
                 }
+                auto pbr = pbrOf(material, stackupColour);
+                if (!pbr) {
+                    return std::unexpected(pbr.error());
+                }
                 detail::step::Part out;
                 out.name = std::move(name);
                 out.folder = std::move(folder);
                 out.appearance = *look;
+                out.pbr = *pbr;
                 out.material = material.material;
                 out.density = material.density;
                 out.fused = _options.fuseShapes;
@@ -1354,9 +1395,10 @@ namespace kicad {
             }
 
             /// The finish's layers: none for `None`; the stylesheet's one
-            /// `copperSurface` layer when it is not the default, or when the stackup names no finish
-            /// or one this library does not know (that layer's material named
-            /// for it); else the layers the stackup's `copper_finish` names.
+            /// `copperSurface` layer when it is not the default, or when the
+            /// stackup names no finish or one this library does not know (that
+            /// layer's material named for the finish, else `Surface finish`);
+            /// else the layers the stackup's `copper_finish` names.
             std::vector<FinishLayer> finishLayersOf() const {
                 const BoardMaterials& materials = _environment.stylesheet.materials;
                 const BoardMaterials defaults;
@@ -1371,8 +1413,8 @@ namespace kicad {
                     }
                 }
                 FinishLayer one{{}, materials.copperSurface, thicknessOf(materials.copperSurface, defaults.copperSurface)};
-                if (!one.material.material && named && *named != "None") {
-                    one.material.material = named;
+                if (!one.material.material) {
+                    one.material.material = named && *named != "None" ? *named : std::string("Surface finish");
                 }
                 return {std::move(one)};
             }
@@ -1722,6 +1764,50 @@ namespace kicad {
             return gzipped(text);
         }
         return std::vector<std::uint8_t>(text.begin(), text.end());
+    }
+
+    Result<std::vector<std::uint8_t>> Board::gltfData(const Environment& environment, const board::GltfOptions& options, std::vector<board::StepWarning>* warnings) const {
+        if (!(options.maxError > 0.0)) {
+            return std::unexpected(Error{ErrorCode::InvalidArgument, "the maximum error is not positive"});
+        }
+        if (options.model.platingThickness < 0.0) {
+            return std::unexpected(Error{ErrorCode::InvalidArgument, "the plating thickness is negative"});
+        }
+        board::StepOptions step = options.model;
+        // Footprints' models are not tessellated yet.
+        step.components = false;
+        step.boardOnly = true;
+        detail::Prepared prepared;
+        if (auto ready = detail::prepareFabrication(*this, environment, false, step.variant, prepared); !ready) {
+            return std::unexpected(ready.error());
+        }
+        Builder builder(*this, prepared.environment, step, warnings);
+        auto model = builder.build();
+        if (!model) {
+            return std::unexpected(model.error());
+        }
+        model->name = step.name.value_or("board");
+        return detail::gltf::write(*model, options.maxError, options.binary);
+    }
+
+    Result<void> Board::exportGltf(const std::filesystem::path& outPath, const Environment& environment, const board::GltfOptions& options,
+                                   std::vector<board::StepWarning>* warnings) const {
+        board::GltfOptions named = options;
+        if (!named.model.name) {
+            named.model.name = outPath.stem().string();
+        }
+        std::string extension = outPath.extension().string();
+        std::ranges::transform(extension, extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (extension == ".gltf") {
+            named.binary = false;
+        } else if (extension == ".glb") {
+            named.binary = true;
+        }
+        auto data = gltfData(environment, named, warnings);
+        if (!data) {
+            return std::unexpected(data.error());
+        }
+        return detail::writeFileAtomically(outPath, std::string(data->begin(), data->end()));
     }
 
     Result<void> Board::exportStep(const std::filesystem::path& outPath, const Environment& environment, const board::StepOptions& options,

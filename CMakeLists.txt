@@ -195,8 +195,10 @@ add_library(kicad_rw
     src/Detail/Layout.cpp
     src/Detail/Logger.cpp
     src/Detail/Reader.cpp
+    src/Detail/Gltf.cpp
     src/Detail/Step.cpp
     src/Detail/StepFusion.cpp
+    src/Detail/Triangulation.cpp
     src/Detail/StepSource.cpp
     src/Detail/ThreadPool.cpp
     src/Detail/Unicode.cpp
@@ -364,6 +366,18 @@ if(KICAD_RW_BUILD_TESTS)
         add_test(NAME kicad_rw_tool_export_step_bad_origin COMMAND kicad_rw_tool exportStep --user-origin 10by5 ${board_fixture}
                  ${CMAKE_CURRENT_BINARY_DIR}/board.step)
         set_tests_properties(kicad_rw_tool_export_step_bad_origin PROPERTIES WILL_FAIL TRUE)
+        add_test(NAME kicad_rw_tool_export_gltf COMMAND kicad_rw_tool exportGltf --max-error 0.005 --no-fuse-shapes ${board_fixture}
+                 ${CMAKE_CURRENT_BINARY_DIR}/board.glb)
+        set_tests_properties(kicad_rw_tool_export_gltf PROPERTIES PASS_REGULAR_EXPRESSION "-> .*board\\.glb")
+        add_test(NAME kicad_rw_tool_export_gltf_json COMMAND kicad_rw_tool exportGltf ${board_fixture} ${CMAKE_CURRENT_BINARY_DIR}/board.gltf)
+        set_tests_properties(kicad_rw_tool_export_gltf_json PROPERTIES PASS_REGULAR_EXPRESSION "-> .*board\\.gltf")
+        # glTF writes no footprint models, so takes no options for them.
+        add_test(NAME kicad_rw_tool_export_gltf_no_models COMMAND kicad_rw_tool exportGltf --subst-models ${board_fixture}
+                 ${CMAKE_CURRENT_BINARY_DIR}/board_models.glb)
+        set_tests_properties(kicad_rw_tool_export_gltf_no_models PROPERTIES WILL_FAIL TRUE)
+        add_test(NAME kicad_rw_tool_export_gltf_bad_error COMMAND kicad_rw_tool exportGltf --max-error 0 ${board_fixture}
+                 ${CMAKE_CURRENT_BINARY_DIR}/board_bad.glb)
+        set_tests_properties(kicad_rw_tool_export_gltf_bad_error PROPERTIES WILL_FAIL TRUE)
         add_test(NAME kicad_rw_tool_export_step_models COMMAND kicad_rw_tool exportStep --subst-models --var KICAD_3DMODEL_DIR=/nowhere
                  ${board_fixture} ${CMAKE_CURRENT_BINARY_DIR}/board_models.step)
         set_tests_properties(kicad_rw_tool_export_step_models PROPERTIES PASS_REGULAR_EXPRESSION

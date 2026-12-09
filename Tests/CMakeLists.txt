@@ -53,6 +53,7 @@ add_executable(kicad_rw_tests
     TestBoardSvg.cpp
     TestFabrication.cpp
     TestStep.cpp
+    TestGltf.cpp
     TestMatrix.cpp
     TestTransform.cpp
     TestGeometry.cpp

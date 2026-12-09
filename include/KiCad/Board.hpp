@@ -932,7 +932,8 @@ namespace kicad {
         // finish at all.  Names match ignoring case, spaces and punctuation.
         // A name it does not know, none, or a stylesheet whose
         // `copperSurface` is not the default gives the stylesheet's one
-        // layer, `thickness` thick, its material named for the finish.
+        // layer, `thickness` thick, its material named for the finish (else
+        // `Surface finish`) unless the stylesheet names it.
         //
         // The shapes: each region is clipped to the board's outline (its
         // Edge.Cuts region, or with none valid the box round its Edge.Cuts
@@ -1034,6 +1035,44 @@ namespace kicad {
         /// the file's basename unless `options.name` gives one.
         [[nodiscard]] Result<void> exportStep(const std::filesystem::path& outPath, const Environment& environment,
                                               const board::StepOptions& options = {}, std::vector<board::StepWarning>* warnings = nullptr) const;
+
+        // --- glTF ------------------------------------------------------------------
+        //
+        // The board as a glTF 2.0 model: the parts of the STEP model
+        // `options.model` describes (see stepData()), as triangle meshes for
+        // viewers and renderers that take nothing else, but without
+        // footprints' models.  Each part is a node named as its STEP body is,
+        // in a tree of nodes for its folders (PCB, Nets/<net>,
+        // Components/<reference>…), under a node for the board that turns its
+        // millimetres, z up, into glTF's metres, y up.  Its mesh is one set of
+        // triangles, the part's solids united where `fuseShapes` unites them,
+        // each curve divided so that no triangle strays more than
+        // `options.maxError` from the surface it stands for, curved sides
+        // shaded with the surface's own normals.
+        //
+        // Materials are the stylesheet's (Stylesheet::materials), as metallic,
+        // rough glTF materials: the albedo (the stackup's colour in its place
+        // where the material takes that), its alpha (blended when less than
+        // 1), roughness and metallic.  A texture's image gives its mean, as for
+        // STEP; a normal map and height are not used.  A Phong appearance is
+        // its diffuse colour, not metallic, as rough as its highlight is broad.
+        // Parts that look the same share a material, named for the physical
+        // material (else the part); each node's `extras` give its physical
+        // `material` and `density` (g/cm³) where the stylesheet does.
+        //
+        // Fails as stepData() does, and with ErrorCode::InvalidArgument when
+        // `options.maxError` is not positive.
+
+        /// The model as a glTF file: binary (`.glb`) unless `options.binary`
+        /// is off, then JSON (`.gltf`) with its buffer in it as base64.
+        [[nodiscard]] Result<std::vector<std::uint8_t>> gltfData(const Environment& environment, const board::GltfOptions& options = {},
+                                                                 std::vector<board::StepWarning>* warnings = nullptr) const;
+        /// Write gltfData() atomically to `outPath`, its root node named after
+        /// the file's basename unless `options.model.name` gives one, binary
+        /// unless the file name ends in `.gltf` (and JSON for that whatever
+        /// `options.binary` says, binary for `.glb`).
+        [[nodiscard]] Result<void> exportGltf(const std::filesystem::path& outPath, const Environment& environment, const board::GltfOptions& options = {},
+                                              std::vector<board::StepWarning>* warnings = nullptr) const;
 
         // --- zone fills ------------------------------------------------------------
         //
