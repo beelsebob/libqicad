@@ -30,6 +30,7 @@
 #include "Detail/Files.hpp"
 #include "Detail/Gltf.hpp"
 #include "Detail/ImageMean.hpp"
+#include "Detail/Logger.hpp"
 #include "Detail/Step.hpp"
 #include "Detail/StepModels.hpp"
 #include "KiCad/Board.hpp"
@@ -44,6 +45,8 @@
 namespace kicad {
 
     namespace {
+
+        const detail::Logger exportLogger("export");
 
         using geo::BRep2d;
         using detail::step::Prism;
@@ -1919,6 +1922,7 @@ namespace kicad {
         if (auto ready = detail::prepareFabrication(*this, environment, false, options.variant, prepared); !ready) {
             return std::unexpected(ready.error());
         }
+        exportLogger.info("Generating CAD model");
         Builder builder(*this, prepared.environment, options, warnings);
         auto model = builder.build();
         if (!model) {
@@ -1955,6 +1959,7 @@ namespace kicad {
         if (auto ready = detail::prepareFabrication(*this, environment, false, step.variant, prepared); !ready) {
             return std::unexpected(ready.error());
         }
+        exportLogger.info("Generating CAD model");
         Builder builder(*this, prepared.environment, step, warnings);
         auto model = builder.build();
         if (!model) {
@@ -1962,6 +1967,7 @@ namespace kicad {
         }
         model->name = step.name.value_or("board");
         std::vector<std::size_t> uncut;
+        exportLogger.info("Triangulating model");
         auto data = detail::gltf::write(*model, options.maxError, options.binary, warnings ? &uncut : nullptr);
         std::ranges::sort(uncut);
         uncut.erase(std::unique(uncut.begin(), uncut.end()), uncut.end());
