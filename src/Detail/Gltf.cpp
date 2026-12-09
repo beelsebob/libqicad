@@ -20,6 +20,7 @@
 
 #include "Detail/ImageMean.hpp"
 #include "Detail/ImageResolution.hpp"
+#include "Detail/ModelMaterials.hpp"
 #include "Detail/StepCuts.hpp"
 #include "Detail/StepFusion.hpp"
 #include "Detail/StepGeometry.hpp"
@@ -732,7 +733,8 @@ namespace kicad::detail::gltf {
 
     }  // namespace
 
-    std::vector<std::uint8_t> write(const step::Model& model, double maxError, bool binary, std::vector<std::size_t>* uncut, std::vector<ComponentProblem>* problems) {
+    std::vector<std::uint8_t> write(const step::Model& model, double maxError, bool binary, bool estimateMaterials, std::vector<std::size_t>* uncut,
+                                    std::vector<ComponentProblem>* problems) {
         std::vector<std::uint8_t> buffer;
         std::vector<std::string> nodes;
         std::vector<std::vector<std::size_t>> children;
@@ -869,11 +871,19 @@ namespace kicad::detail::gltf {
             if (alpha < 1.0) {
                 name += std::format(" ({}% transparent)", std::lround((1.0 - alpha) * 100.0));
             }
-            materials.push_back(std::format("{{\"name\":{},\"pbrMetallicRoughness\":{{\"baseColorFactor\":[{},{},{},{}],\"metallicFactor\":0,"
-                                            "\"roughnessFactor\":0.5}}{}{}}}",
+            // Not metallic and half rough, unless estimated from the colour
+            // (an unstyled face is not).
+            EstimatedMaterial surface{"", 0.0, 0.5};
+            if (estimateMaterials && look.colour) {
+                surface = estimatedMaterial(colour, 1.0 - alpha);
+                name = std::format("{} ({})", surface.name, name);
+            }
+            materials.push_back(std::format("{{\"name\":{},\"pbrMetallicRoughness\":{{\"baseColorFactor\":[{},{},{},{}],\"metallicFactor\":{},"
+                                            "\"roughnessFactor\":{}}}{}{}}}",
                                             jsonString(name), number(srgbToLinear(std::clamp(colour.red, 0.0, 1.0))),
                                             number(srgbToLinear(std::clamp(colour.green, 0.0, 1.0))), number(srgbToLinear(std::clamp(colour.blue, 0.0, 1.0))),
-                                            number(alpha), alpha < 1.0 ? ",\"alphaMode\":\"BLEND\"" : "", look.doubleSided ? ",\"doubleSided\":true" : ""));
+                                            number(alpha), number(surface.metallic), number(surface.roughness), alpha < 1.0 ? ",\"alphaMode\":\"BLEND\"" : "",
+                                            look.doubleSided ? ",\"doubleSided\":true" : ""));
             return found->second;
         };
         for (std::size_t i = 0; i < model.components.size(); ++i) {

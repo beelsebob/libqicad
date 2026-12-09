@@ -242,6 +242,11 @@ namespace kicad::board {
         double maxError = 0.001;
         /// A binary file (`.glb`), else JSON (`.gltf`) with its data in it.
         bool binary = true;
+        /// Whether footprints' models' materials are guessed from their
+        /// colours (metals metallic, and each as rough as it is likely to
+        /// be), as their files name no materials; else each is its colour,
+        /// not metallic and half rough.
+        bool estimateMaterials = false;
     };
 
 }  // namespace kicad::board

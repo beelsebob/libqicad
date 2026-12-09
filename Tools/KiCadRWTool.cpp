@@ -48,7 +48,7 @@
 //              [--user-origin XxY[mm|in]] [--variant NAME] [--no-components] [--board-only]
 //              [--no-unspecified] [--no-dnp] [--subst-models] [--component-filter LIST]
 //              [--fp-lib-table FILE] [--var NAME=VALUE]... BOARD.kicad_pcb OUTPUT.step|OUTPUT.stpz
-//   exportGltf [the options of exportStep] [--max-error MM] BOARD.kicad_pcb OUTPUT.glb|OUTPUT.gltf
+//   exportGltf [the options of exportStep] [--max-error MM] [--estimate-materials] BOARD.kicad_pcb OUTPUT.glb|OUTPUT.gltf
 //   installLibrary [--to DIRECTORY] URL
 //
 // Progress, warnings and errors are logged on standard error, a line each
@@ -144,7 +144,10 @@
 // stylesheet's materials, and each footprint's STEP models meshed alike, with
 // their files' colours.  It takes exportStep's options and defaults, footprint
 // models' included, and warns of the models it leaves out as exportStep does,
-// and of what in a model's file cannot be meshed.
+// and of what in a model's file cannot be meshed.  `--estimate-materials`
+// gives the models' surfaces the materials their colours suggest (tinned
+// leads, gold contacts, moulded bodies: metals metallic, each as rough as it
+// is likely to be), as their files name none (Board::gltfData()).
 // `--stylesheet` draws in the styles of a stylesheet file (see
 // Stylesheet.hpp) instead: its pages, layer groups, colours and drawing
 // settings.  Zones it asks to be refilled are refilled as `--refill-zones`
@@ -413,7 +416,8 @@ namespace {
                      "             [--user-origin XxY[mm|in]] [--variant NAME] [--no-components] [--board-only]\n"
                      "             [--no-unspecified] [--no-dnp] [--subst-models] [--component-filter LIST]\n"
                      "             [--fp-lib-table FILE] [--var NAME=VALUE]... BOARD.kicad_pcb OUTPUT.step|OUTPUT.stpz\n"
-                     "  exportGltf [the options of exportStep] [--max-error MM] BOARD.kicad_pcb OUTPUT.glb|OUTPUT.gltf\n"
+                     "  exportGltf [the options of exportStep] [--max-error MM] [--estimate-materials]\n"
+                     "             BOARD.kicad_pcb OUTPUT.glb|OUTPUT.gltf\n"
                      "  installLibrary [--to DIRECTORY] URL\n";
         return 2;
     }
@@ -1147,6 +1151,8 @@ namespace {
         /// Written as glTF, not STEP.
         bool gltf = false;
         double maxError = 0.001;
+        /// Footprints' models' materials guessed from their colours.
+        bool estimateMaterials = false;
         std::optional<fs::path> project;
         std::optional<fs::path> stylesheet;
         bool refill = false;
@@ -1215,6 +1221,7 @@ namespace {
                 kicad::board::GltfOptions gltf;
                 gltf.model = request.step;
                 gltf.maxError = request.maxError;
+                gltf.estimateMaterials = request.estimateMaterials;
                 return board.exportGltf(output, environment, gltf, &warnings);
             }
             return board.exportStep(output, environment, request.step, &warnings);
@@ -2516,6 +2523,8 @@ int main(int argc, char* argv[]) {
                 const auto value = decimal(args[++i]);
                 ok = value && *value > 0.0;
                 request.maxError = value.value_or(0.0);
+            } else if (args[i] == "--estimate-materials" && request.gltf) {
+                request.estimateMaterials = true;
             } else if (args[i] == "--no-components") {
                 step.components = false;
             } else if (args[i] == "--board-only") {

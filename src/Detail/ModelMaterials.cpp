@@ -1,0 +1,76 @@
+#include "Detail/ModelMaterials.hpp"
+
+#include <array>
+#include <cmath>
+
+namespace kicad::detail {
+
+    namespace {
+
+        /// A colour of the library's (0 to 255 a channel) and what it marks.
+        struct Known {
+            int red;
+            int green;
+            int blue;
+            EstimatedMaterial material;
+        };
+
+        constexpr EstimatedMaterial tin{"tin", 1.0, 0.3};
+        constexpr EstimatedMaterial gold{"gold", 1.0, 0.2};
+        constexpr EstimatedMaterial copper{"copper", 1.0, 0.3};
+        constexpr EstimatedMaterial brass{"brass", 1.0, 0.35};
+        constexpr EstimatedMaterial nickel{"nickel", 1.0, 0.3};
+        constexpr EstimatedMaterial steel{"steel", 1.0, 0.4};
+        constexpr EstimatedMaterial epoxy{"epoxy", 0.0, 0.6};
+        constexpr EstimatedMaterial ceramic{"ceramic", 0.0, 0.75};
+        constexpr EstimatedMaterial ink{"ink", 0.0, 0.8};
+        constexpr EstimatedMaterial plastic{"plastic", 0.0, 0.5};
+        constexpr EstimatedMaterial clearPlastic{"clear plastic", 0.0, 0.05};
+
+        // Where each lies in the library's models, by the models' names.
+        constexpr std::array known{
+            // Leads, terminations, lids and aluminium cans.
+            Known{210, 209, 199, tin},
+            // Pin headers' pins, crystals' pads, connectors' contacts.
+            Known{219, 188, 126, gold},
+            // Windings of inductors and relays, modules' castellations.
+            Known{179, 69, 21, copper},
+            // Leads of crystals in cans.
+            Known{102, 70, 0, copper},
+            // Trimmers' adjusting screws.
+            Known{182, 109, 46, brass},
+            // Lids of ceramic packages, switches' leads, connectors' pins.
+            Known{204, 204, 204, nickel},
+            // Cans of crystals, shells of BNC connectors, battery holders,
+            // modules' shields, coin cells.
+            Known{129, 129, 129, steel},
+            Known{109, 109, 109, steel},
+            Known{95, 95, 95, steel},
+            Known{76, 76, 76, steel},
+            // Moulded bodies of packages, resistors' coats.
+            Known{38, 37, 37, epoxy},
+            Known{37, 36, 36, epoxy},
+            Known{41, 41, 41, epoxy},
+            Known{21, 22, 24, epoxy},
+            // Multilayer ceramic capacitors' bodies.
+            Known{97, 69, 55, ceramic},
+            // Pin 1 dots and polarity stripes.
+            Known{176, 169, 152, ink},
+        };
+
+    }  // namespace
+
+    EstimatedMaterial estimatedMaterial(const step::Rgb& colour, double transparency) {
+        if (transparency > 0.0) {
+            return clearPlastic;
+        }
+        const auto near = [](double value, int known) { return std::abs(value * 255.0 - known) <= 2.0; };
+        for (const Known& k : known) {
+            if (near(colour.red, k.red) && near(colour.green, k.green) && near(colour.blue, k.blue)) {
+                return k.material;
+            }
+        }
+        return plastic;
+    }
+
+}  // namespace kicad::detail

@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <map>
 #include <numbers>
@@ -16,6 +17,7 @@
 #include "Detail/ImageMean.hpp"
 #include "Detail/ImageResolution.hpp"
 #include "Detail/Icosphere.hpp"
+#include "Detail/ModelMaterials.hpp"
 #include "Detail/StepGeometry.hpp"
 #include "Detail/StepMeshing.hpp"
 #include "Detail/StepSource.hpp"
@@ -1019,6 +1021,94 @@ TEST_CASE("board gltf: footprints' STEP models meshed once, placed, and coloured
     REQUIRE(bare.has_value());
     CHECK(nodeAt(bare->document, {"PCB", "Components", "R1", "box"}) == nullptr);
     CHECK(materialNamed(bare->document, "unstyled") == nullptr);
+}
+
+TEST_CASE("model materials: guessed from the library's colours") {
+    using kicad::detail::estimatedMaterial;
+    const auto rgb = [](int red, int green, int blue) { return kicad::detail::step::Rgb{red / 255.0, green / 255.0, blue / 255.0}; };
+    // Tinned leads, as the library's files write the colour.
+    auto material = estimatedMaterial(kicad::detail::step::Rgb{0.824000000954, 0.819999992847, 0.78100001812}, 0.0);
+    CHECK_EQ(material.name, "tin");
+    CHECK_EQ(material.metallic, 1.0);
+    material = estimatedMaterial(rgb(219, 188, 126), 0.0);
+    CHECK_EQ(material.name, "gold");
+    CHECK_EQ(material.metallic, 1.0);
+    CHECK(material.roughness < 0.5);
+    CHECK_EQ(estimatedMaterial(rgb(179, 69, 21), 0.0).name, "copper");
+    CHECK_EQ(estimatedMaterial(rgb(109, 109, 109), 0.0).name, "steel");
+    material = estimatedMaterial(rgb(38, 37, 37), 0.0);
+    CHECK_EQ(material.name, "epoxy");
+    CHECK_EQ(material.metallic, 0.0);
+    CHECK_EQ(estimatedMaterial(rgb(97, 69, 55), 0.0).name, "ceramic");
+    // Within 2/255 a channel, and no further.
+    CHECK_EQ(estimatedMaterial(rgb(212, 211, 197), 0.0).name, "tin");
+    CHECK_EQ(estimatedMaterial(rgb(213, 209, 199), 0.0).name, "plastic");
+    // Any other colour plastic, clear when light comes through, even in a
+    // metal's colour.
+    material = estimatedMaterial(rgb(255, 0, 0), 0.0);
+    CHECK_EQ(material.name, "plastic");
+    CHECK_EQ(material.metallic, 0.0);
+    material = estimatedMaterial(rgb(210, 209, 199), 0.6);
+    CHECK_EQ(material.name, "clear plastic");
+    CHECK_EQ(material.metallic, 0.0);
+}
+
+TEST_CASE("board gltf: footprints' models' materials estimated from their colours") {
+    // The assembly with its blue blocks in the library's tin.
+    std::ifstream in(stepModels / "assembly.step", std::ios::binary);
+    std::stringstream text;
+    text << in.rdbuf();
+    std::string step = text.str();
+    const std::string blue = "COLOUR_RGB('',0.1,0.2,0.8)";
+    REQUIRE(step.find(blue) != std::string::npos);
+    step.replace(step.find(blue), blue.size(), "COLOUR_RGB('',0.824,0.82,0.781)");
+    const std::filesystem::path tinned = std::filesystem::temp_directory_path() / "kicad_rw_gltf_tinned_assembly.step";
+    {
+        std::ofstream out(tinned, std::ios::binary);
+        out << step;
+    }
+    const auto board = stepModelBoard(stepModelFootprint("R1", "20 10", "(attr smd) (model \"${FIXTURES}/box.step\")") +
+                                      stepModelFootprint("U1", "10 30", std::format("(attr smd) (model \"{}\")", tinned.generic_string())));
+    kicad::board::GltfOptions options = gltfOptions();
+    options.maxError = 0.01;
+    options.estimateMaterials = true;
+    std::vector<kicad::board::StepWarning> warnings;
+    auto data = board.gltfData(stepModelEnvironment(), options, &warnings);
+    REQUIRE_OK(data);
+    CHECK(warnings.empty());
+    auto asset = readGlb(*data);
+    REQUIRE(asset.has_value());
+
+    // Metallic tin, named for it and the colour; the red top and clear lens
+    // plastic; the unstyled box as it was.
+    const json* tin = materialNamed(asset->document, "tin (#D2D1C7)");
+    const json* red = materialNamed(asset->document, "plastic (#FF0000)");
+    const json* lens = materialNamed(asset->document, "clear plastic (#E6E6E6 (60% transparent))");
+    const json* grey = materialNamed(asset->document, "unstyled");
+    REQUIRE(tin != nullptr);
+    REQUIRE(red != nullptr);
+    REQUIRE(lens != nullptr);
+    REQUIRE(grey != nullptr);
+    CHECK_EQ((*tin)["pbrMetallicRoughness"]["metallicFactor"].get<double>(), 1.0);
+    CHECK_EQ((*tin)["pbrMetallicRoughness"]["roughnessFactor"].get<double>(), 0.3);
+    CHECK(std::abs((*tin)["pbrMetallicRoughness"]["baseColorFactor"][0].get<double>() - kicad::detail::srgbToLinear(0.824)) < 1e-9);
+    CHECK_EQ((*red)["pbrMetallicRoughness"]["metallicFactor"].get<double>(), 0.0);
+    CHECK_EQ((*lens)["alphaMode"], "BLEND");
+    CHECK((*lens)["pbrMetallicRoughness"]["roughnessFactor"].get<double>() < 0.5);
+    CHECK_EQ((*grey)["pbrMetallicRoughness"]["metallicFactor"].get<double>(), 0.0);
+    CHECK_EQ((*grey)["pbrMetallicRoughness"]["roughnessFactor"].get<double>(), 0.5);
+
+    // Unasked, the colour alone.
+    options.estimateMaterials = false;
+    data = board.gltfData(stepModelEnvironment(), options);
+    REQUIRE_OK(data);
+    asset = readGlb(*data);
+    REQUIRE(asset.has_value());
+    CHECK(materialNamed(asset->document, "tin (#D2D1C7)") == nullptr);
+    const json* plain = materialNamed(asset->document, "#D2D1C7");
+    REQUIRE(plain != nullptr);
+    CHECK_EQ((*plain)["pbrMetallicRoughness"]["metallicFactor"].get<double>(), 0.0);
+    std::filesystem::remove(tinned);
 }
 
 TEST_CASE("board gltf: what a model's file holds that cannot be meshed is left out, and listed once") {

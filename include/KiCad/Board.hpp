@@ -1090,7 +1090,13 @@ namespace kicad {
         // the meshes.  A face takes the colour the file styles it with (else
         // its solid's, else a neutral grey), as a material named for the colour
         // (`#RRGGBB`), not metallic and half rough, blended when it lets light
-        // through, seen from both sides when its body is not closed.  What a
+        // through, seen from both sides when its body is not closed.  With
+        // `options.estimateMaterials`, a styled face's material is instead the
+        // one its colour suggests, as the library's scripted models use their
+        // colours (tinned leads' light grey, plated contacts' gold, moulded
+        // bodies' near black): metals metallic, each as rough as it is likely
+        // to be, named for it and the colour (`tin (#D2D1C7)`); a colour that
+        // suggests nothing is plastic, clear when it lets light through.  What a
         // file holds that cannot be meshed (a face whose surface or loops this
         // library cannot follow) is left out, listed in `warnings` once for the
         // first footprint using the file.

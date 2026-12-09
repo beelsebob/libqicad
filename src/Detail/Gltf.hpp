@@ -44,8 +44,10 @@ namespace kicad::detail::gltf {
     /// shared.  Faces of the same colour share a material, named for it; one
     /// that lets light through is blended; a body with open shells is seen
     /// from both sides.  What a component's file holds that cannot be meshed
-    /// is left out, each problem once in `problems`.
-    [[nodiscard]] std::vector<std::uint8_t> write(const step::Model& model, double maxError, bool binary, std::vector<std::size_t>* uncut = nullptr,
-                                                  std::vector<ComponentProblem>* problems = nullptr);
+    /// is left out, each problem once in `problems`.  With
+    /// `estimateMaterials`, a styled face's material is the one its colour
+    /// suggests (ModelMaterials.hpp), named for it and the colour.
+    [[nodiscard]] std::vector<std::uint8_t> write(const step::Model& model, double maxError, bool binary, bool estimateMaterials = false,
+                                                  std::vector<std::size_t>* uncut = nullptr, std::vector<ComponentProblem>* problems = nullptr);
 
 }  // namespace kicad::detail::gltf

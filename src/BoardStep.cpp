@@ -1966,7 +1966,7 @@ namespace kicad {
         std::vector<std::size_t> uncut;
         std::vector<detail::gltf::ComponentProblem> problems;
         exportLogger.info("Triangulating model");
-        auto data = detail::gltf::write(*model, options.maxError, options.binary, warnings ? &uncut : nullptr, warnings ? &problems : nullptr);
+        auto data = detail::gltf::write(*model, options.maxError, options.binary, options.estimateMaterials, warnings ? &uncut : nullptr, warnings ? &problems : nullptr);
         std::ranges::sort(uncut);
         uncut.erase(std::unique(uncut.begin(), uncut.end()), uncut.end());
         for (const std::size_t k : uncut) {
