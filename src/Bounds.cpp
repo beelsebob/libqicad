@@ -259,6 +259,23 @@ namespace kicad {
                 return text.measure(fontPaths, useSystemFonts).transform([&](const OrientedBox2d& box) { return box.transformed(placement.matrix()); });
             }
 
+            /// The box the text fills and its glyphs reach, placed: a glyph's
+            /// stroke can run past its advance, out of the box measure() gives.
+            [[nodiscard]] Result<Box2d> drawnBox(const std::vector<fs::path>& fontPaths, bool useSystemFonts) const {
+                Bounds bounds;
+                if (auto added = bounds.add(measure(fontPaths, useSystemFonts)); !added) {
+                    return std::unexpected(added.error());
+                }
+                const auto shape = brep(fontPaths, useSystemFonts);
+                if (!shape) {
+                    return std::unexpected(shape.error());
+                }
+                if (!shape->loops.empty()) {
+                    bounds.add(shape->boundingBox());
+                }
+                return bounds.box();
+            }
+
             /// The outlines of the text's glyphs as one shape, placed (see
             /// kicad::Text::brep).
             [[nodiscard]] Result<geo::BRep2d> brep(const std::vector<fs::path>& fontPaths, bool useSystemFonts) const {
@@ -833,7 +850,7 @@ namespace kicad {
     }  // namespace
 
     Result<Box2d> board::TextItem::_localBoundingBox(const Environment& environment) const {
-        return aligned(shownOn(text, layer(), environment).measure(environment.fontPaths, environment.useSystemFonts));
+        return PlacedText{shownOn(text, layer(), environment), {}}.drawnBox(environment.fontPaths, environment.useSystemFonts);
     }
 
     Result<std::vector<geo::Polygon2d>> board::TextItem::polygons(const Environment& environment) const {
@@ -1032,7 +1049,7 @@ namespace kicad {
             if (text.hidden.value_or(false)) {
                 return {};
             }
-            return local.add(PlacedText{text, drawnPlacement(attributes, position, transform().angle)}.measure(environment.fontPaths, environment.useSystemFonts));
+            return local.add(PlacedText{text, drawnPlacement(attributes, position, transform().angle)}.drawnBox(environment.fontPaths, environment.useSystemFonts));
         };
         for (const auto& item : footprint.items) {
             Result<void> added;
@@ -1065,7 +1082,7 @@ namespace kicad {
             return std::nullopt;
         }
         Bounds local;
-        if (auto added = local.add(PlacedText{text, board::drawnPlacement(attributes, position, footprint.transform().angle)}.measure(environment.fontPaths, environment.useSystemFonts)); !added) {
+        if (auto added = local.add(PlacedText{text, board::drawnPlacement(attributes, position, footprint.transform().angle)}.drawnBox(environment.fontPaths, environment.useSystemFonts)); !added) {
             return std::optional<Box2d>{};
         }
         return std::optional<Box2d>(local.empty() ? Box2d{} : local.box());
