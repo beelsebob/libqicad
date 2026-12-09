@@ -872,17 +872,24 @@ namespace kicad {
         //
         // With `fuseShapes`, as by default, each connected piece of a part is
         // one solid: its bodies are united where they share area one above
-        // another or overlap in height side by side (not where they only
-        // touch along an edge or at a point), by plane booleans alone, so the
-        // curves stay exact.  So each piece of copper, its foils, raised
-        // pads, barrels and what backdrills leave of them, joined across
+        // another or overlap in height side by side, by plane booleans alone,
+        // so the curves stay exact.  So each piece of copper, its foils on
+        // every layer, raised pads, barrels (a slot's too), stacked vias'
+        // solid lands and what backdrills leave of barrels, joined across
         // layers through the barrels, is one solid of its net's (copper of
         // different nets, apart in a sound design, is never united); as is
         // each dielectric with its pockets, and the mask over copper and
-        // beside it.  This is our choice: KiCad's `fuse_shapes` is off unless
-        // asked for.  Without it, each body is a solid of its own, touching
-        // those beside it: each foil, raised pad and barrel of a net is a
-        // numbered body of its copper.
+        // beside it.  Bodies that only touch, along an edge or at a point,
+        // are one solid only where they are joined elsewhere too, the
+        // solid's shell then meeting itself there; otherwise they stay
+        // apart, as a manifold solid cannot hang together by an edge alone.
+        // Copper within a nanometre or so of copper (points within 1.5 nm
+        // are one vertex) touches it: the slits, spikes and knots narrower
+        // than that, which the booleans leave where outlines nearly meet,
+        // are left out of the solid.  Fusing is our choice: KiCad's
+        // `fuse_shapes` is off unless asked for.  Without it, each body is a
+        // solid of its own, touching those beside it: each foil, raised pad
+        // and barrel of a net is a numbered body of its copper.
         //
         // Each body takes its material from `environment.stylesheet.materials`:
         // a core `substrate`, a prepreg `prepreg`, copper and plating
@@ -932,7 +939,12 @@ namespace kicad {
         // board's, or `fillAllVias`), its bore in its net's `Via Fill`, when tracks
         // are exported.  A via's hole opens the
         // copper unless `fillAllVias`, and the silkscreen unless filled,
-        // capped or tented.
+        // capped or tented.  Vias stacked, one ending on a foil where
+        // another of its net starts with drilled holes that meet, both stop
+        // their barrels and fill at that foil, whose land there is solid,
+        // hole and all: stacked vias are made filled and capped where they
+        // meet, as they must be to be stacked (this library's convention),
+        // so the stack is copper through its lands.
         //
         // Footprints' 3D models join the assembly when `components` is set
         // and `boardOnly` is not: each visible `model` (not `hide`, its path

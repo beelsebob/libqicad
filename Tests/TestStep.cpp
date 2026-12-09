@@ -171,6 +171,10 @@ namespace {
         return levels.size() == expected.size() && std::ranges::equal(levels, expected, near);
     }
 
+    bool includes(const std::vector<double>& levels, std::initializer_list<double> wanted) {
+        return std::ranges::all_of(wanted, [&](double level) { return std::ranges::any_of(levels, [&](double z) { return near(z, level); }); });
+    }
+
     /// A two-layer board 40 × 20 mm, 1.5 mm of core between 0.05 mm foils, a
     /// red front mask: a track, a via, and a footprint with an SMD pad and a
     /// plated through-hole pad.
@@ -427,6 +431,14 @@ TEST_CASE("step writer: fused, prisms sharing area are one solid") {
     file = fusedFile({{rectangle(0, 0, 1, 1), 0.0, 2.0}, {rectangle(1, 0, 2, 1), 1.0, 3.0}});
     CHECK_EQ(count(file, "=MANIFOLD_SOLID_BREP("), std::size_t{1});
     CHECK(closedShells(file));
+
+    // A ring under a plate, as a barrel meets the cap of a stacked via: they
+    // share the ring's area.
+    using kicad::geo::Circle2d;
+    const BRep2d ring{{Circle2d{{0, 0}, 0.5}.brep().loops.front(), Circle2d{{0, 0}, 0.4}.brep().loops.front().reversed()}};
+    file = fusedFile({{ring, 0.0, 1.0}, {rectangle(-1, -1, 1, 1), 1.0, 1.1}});
+    CHECK_EQ(count(file, "=MANIFOLD_SOLID_BREP("), std::size_t{1});
+    CHECK(closedShells(file));
 }
 
 TEST_CASE("step writer: fused, prisms meeting only along an edge stay apart") {
@@ -437,6 +449,77 @@ TEST_CASE("step writer: fused, prisms meeting only along an edge stay apart") {
     file = fusedFile({{rectangle(0, 0, 1, 1), 0.0, 1.0}, {rectangle(0, 1, 3, 2), 0.0, 2.0}, {rectangle(1, 0, 3, 1), 1.0, 2.0}});
     CHECK_EQ(count(file, "=MANIFOLD_SOLID_BREP("), std::size_t{1});
     CHECK(closedShells(file));
+}
+
+TEST_CASE("step writer: fused, prisms touching at a point or a line are one solid only where joined elsewhere") {
+    using namespace kicad::geo;
+    // A manifold solid cannot hold two pieces that meet only where they have
+    // no area in common: each edge of its shell bounds two faces, and its
+    // faces hang together.  So these are two solids each; joined elsewhere,
+    // one, the edges and vertices where they touch each one for each side.
+    const step::Prism left{Circle2d{{0, 0}, 1}.brep(), 0.0, 1.0};
+    const step::Prism right{Circle2d{{2, 0}, 1}.brep(), 0.0, 1.0};
+    const step::Prism bridge{rectangle(0, -0.5, 2, 2), 1.0, 2.0};
+    const std::vector<std::pair<std::vector<step::Prism>, std::vector<step::Prism>>> cases = {
+        // Round track ends side by side, tangent: they touch along a line.
+        {{left, right}, {left, right, bridge}},
+        // Two boxes corner to corner at the same heights: along a line.
+        {{{rectangle(0, 0, 1, 1), 0.0, 1.0}, {rectangle(1, 1, 2, 2), 0.0, 1.0}},
+         {{rectangle(0, 0, 1, 1), 0.0, 1.0}, {rectangle(1, 1, 2, 2), 0.0, 1.0}, {rectangle(0, 0, 2, 2), 1.0, 2.0}}},
+        // One box on another at a corner alone: at a point.
+        {{{rectangle(0, 0, 1, 1), 0.0, 1.0}, {rectangle(1, 1, 2, 2), 1.0, 2.0}},
+         {{rectangle(0, 0, 1, 1), 0.0, 1.0}, {rectangle(1, 1, 2, 2), 1.0, 2.0}, {rectangle(0, 1, 1, 3), 0.0, 3.0}}},
+        // A disc in a plate's hole, touching its edge: along a line.
+        {{{BRep2d{{rectangle(-3, -3, 3, 3).loops.front(), Circle2d{{0, 0}, 2}.brep().loops.front().reversed()}}, 0.0, 1.0},
+          {Circle2d{{1, 0}, 1}.brep(), 0.0, 1.0}},
+         {{BRep2d{{rectangle(-3, -3, 3, 3).loops.front(), Circle2d{{0, 0}, 2}.brep().loops.front().reversed()}}, 0.0, 1.0},
+          {Circle2d{{1, 0}, 1}.brep(), 0.0, 1.0},
+          {rectangle(-3, -3, 3, 3), 1.0, 1.5}}},
+    };
+    for (const auto& [alone, joined] : cases) {
+        std::string file = fusedFile(alone);
+        CHECK_EQ(count(file, "=MANIFOLD_SOLID_BREP("), std::size_t{2});
+        CHECK(closedShells(file));
+        file = fusedFile(joined);
+        CHECK_EQ(count(file, "=MANIFOLD_SOLID_BREP("), std::size_t{1});
+        CHECK(closedShells(file));
+    }
+}
+
+TEST_CASE("step writer: fused, what is narrower than the uncertainty is no part of the shell") {
+    using namespace kicad::geo;
+    // Copper a nanometre from copper, as a pad over a zone's clearance
+    // leaves it: the booleans keep slits, spikes and knots that thin, whose
+    // two sides become one where their points are made one vertex.  Each is
+    // taken out of the faces and sides alike, so each piece is one solid.
+    const auto polygon = [](std::vector<Point2d> points) {
+        BRep2d::Loop loop;
+        for (std::size_t k = 0; k < points.size(); ++k) {
+            loop.edges.push_back(Line2d{points[k], points[(k + 1) % points.size()]});
+        }
+        return BRep2d{{loop}};
+    };
+    const step::Prism plate{rectangle(0, 0, 10, 10), 0.0, 1.0};
+    const std::vector<std::vector<step::Prism>> cases = {
+        // Boxes half a nanometre apart on a plate: the face up round them
+        // has a wall that thin between them.
+        {plate, {rectangle(2, 2, 5, 5), 1.0, 2.0}, {rectangle(5 + 5e-7, 2, 8, 5), 1.0, 2.0}},
+        // Three boxes, two half a nanometre apart: a slit into their union.
+        {plate, {rectangle(2, 2, 5, 5), 1.0, 2.0}, {rectangle(5 + 5e-7, 2, 8, 5), 1.0, 2.0}, {rectangle(2, 5, 8, 7), 1.0, 2.0}},
+        // A plate's outline out 10 nm from its edge and back.
+        {{polygon({{0, 0}, {5, 0}, {5, -1e-5}, {5 + 1e-7, 0}, {10, 0}, {10, 10}, {0, 10}}), 0.0, 1.0}, {rectangle(2, 2, 8, 8), 1.0, 2.0}},
+        // A plate's outline back on itself by 3 nm and across, on the
+        // nanometre grid, its corners a nanometre or so from each other's
+        // edges, with a box on it.
+        {{polygon({{0, 12}, {5.000003, 13.000002}, {5, 13.000002}, {5.000003, 13.000001}, {10, 12}, {10, 20}, {0, 20}}), 0.0, 1.0},
+         {rectangle(2, 14, 8, 18), 1.0, 2.0}},
+    };
+    for (const auto& prisms : cases) {
+        const std::string file = fusedFile(prisms);
+        CHECK_EQ(count(file, "=MANIFOLD_SOLID_BREP("), std::size_t{1});
+        CHECK(closedShells(file));
+        CHECK(shortestEdge(file) >= uncertainty);
+    }
 }
 
 TEST_CASE("step writer: fused, circles, ellipses and Béziers stay exact") {
@@ -687,6 +770,160 @@ TEST_CASE("board step: each connected piece of copper is one solid") {
     CHECK(std::ranges::equal(apart.low, extent.low, near) && std::ranges::equal(apart.high, extent.high, near));
 }
 
+namespace {
+
+    /// A four-layer board 30 × 20 mm, each inner foil sunk into 0.1 mm of
+    /// prepreg on a 1.2 mm core: B.Cu from z = -0.035 to 0, In2.Cu 0.065 to
+    /// 0.1, In1.Cu 1.3 to 1.335, F.Cu 1.4 to 1.435; and `items`.
+    kicad::Board layeredBoard(const std::string& items) {
+        auto parsed = kicad::Board::parse(
+            "(kicad_pcb (version 20260206)\n"
+            "  (layers (0 \"F.Cu\" signal) (4 \"In1.Cu\" signal) (6 \"In2.Cu\" signal) (2 \"B.Cu\" signal) (1 \"F.Mask\" user) (3 \"B.Mask\" user)\n"
+            "    (25 \"Edge.Cuts\" user))\n"
+            "  (setup (stackup (layer \"F.Cu\" (type \"copper\") (thickness 0.035))\n"
+            "      (layer \"dielectric 1\" (type \"prepreg\") (thickness 0.1))\n"
+            "      (layer \"In1.Cu\" (type \"copper\") (thickness 0.035))\n"
+            "      (layer \"dielectric 2\" (type \"core\") (thickness 1.2))\n"
+            "      (layer \"In2.Cu\" (type \"copper\") (thickness 0.035))\n"
+            "      (layer \"dielectric 3\" (type \"prepreg\") (thickness 0.1))\n"
+            "      (layer \"B.Cu\" (type \"copper\") (thickness 0.035))))\n"
+            "  (net 0 \"\") (net 1 \"A\") (net 2 \"B\")\n"
+            "  (gr_rect (start 0 0) (end 30 20) (stroke (width 0.05) (type solid)) (fill no) (layer \"Edge.Cuts\"))\n  " +
+            items + ")\n");
+        if (!parsed) {
+            test::fail(__FILE__, __LINE__, "the board does not parse: " + parsed.error().message);
+            return kicad::Board{};
+        }
+        return std::move(*parsed);
+    }
+
+    /// The copper of every layer, pads and barrels, without the body.
+    kicad::board::StepOptions copperOnly() {
+        auto options = stepOptions();
+        options.boardBody = false;
+        options.tracks = options.pads = options.zones = options.innerCopper = true;
+        options.cutViasInBody = true;
+        return options;
+    }
+
+}  // namespace
+
+TEST_CASE("board step: copper on every layer is one solid through its barrels, a slot's too") {
+    // A track on each layer from a through via, and a plated slot.
+    const kicad::Board board = layeredBoard(
+        "(segment (start 2 2) (end 6 2) (width 0.3) (layer \"F.Cu\") (net \"A\"))\n"
+        "  (via (at 6 2) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net \"A\"))\n"
+        "  (segment (start 6 2) (end 6 6) (width 0.3) (layer \"In1.Cu\") (net \"A\"))\n"
+        "  (segment (start 6 2) (end 10 2) (width 0.3) (layer \"In2.Cu\") (net \"A\"))\n"
+        "  (segment (start 6 2) (end 6 1) (width 0.3) (layer \"B.Cu\") (net \"A\"))\n"
+        "  (footprint \"L:S\" (layer \"F.Cu\") (at 15 10)\n"
+        "    (pad \"1\" thru_hole oval (at 0 0) (size 1.2 2) (drill oval 0.6 1.2) (layers \"*.Cu\" \"*.Mask\") (net \"A\")))");
+    kicad::Environment environment;
+    auto options = copperOnly();
+    for (const bool raised : {true, false}) {
+        options.extraPadThickness = raised;
+        auto data = board.stepData(environment, options);
+        REQUIRE_OK(data);
+        std::string file = text(*data);
+        CHECK(closedShells(file));
+        // The four layers' tracks and lands and the barrel; the slot's lands
+        // and barrel.
+        CHECK_EQ(solidsIn(file, "PCB/Nets/A/Copper"), std::size_t{2});
+        // The slot's barrel: the bore at each end, through the foils from
+        // B.Cu's back face to F.Cu's front.
+        CHECK(includes(levelsOf(circlesOf(file), 15, -9.7, 0.3), {-0.035, 1.435}));
+
+        // Without the via's barrel, each layer's copper is apart.
+        options.cutViasInBody = false;
+        data = board.stepData(environment, options);
+        REQUIRE_OK(data);
+        file = text(*data);
+        CHECK(closedShells(file));
+        CHECK_EQ(solidsIn(file, "PCB/Nets/A/Copper"), std::size_t{5});
+        options.cutViasInBody = true;
+    }
+}
+
+TEST_CASE("board step: stacked vias meet at a solid land, one solid") {
+    // A microvia from F.Cu to In1.Cu on a buried via to In2.Cu, on a
+    // microvia to B.Cu: each drilled narrower than the one it meets, its
+    // barrel inside the other's hole.
+    const std::string stack =
+        "(via micro (at 10 10) (size 0.3) (drill 0.1) (layers \"F.Cu\" \"In1.Cu\") (net \"A\"))\n"
+        "  (via buried (at 10 10) (size 0.6) (drill 0.3) (layers \"In1.Cu\" \"In2.Cu\") (net \"A\"))\n"
+        "  (via micro (at 10 10) (size 0.3) (drill 0.1) (layers \"In2.Cu\" \"B.Cu\") (net \"A\"))\n";
+    kicad::Environment environment;
+    const auto exported = [&](const std::string& items, bool fused, bool filled) {
+        auto options = copperOnly();
+        options.fuseShapes = fused;
+        options.fillAllVias = filled;
+        const auto data = layeredBoard(items).stepData(environment, options);
+        REQUIRE_OK(data);
+        const std::string file = data ? text(*data) : std::string();
+        CHECK(closedShells(file));
+        return file;
+    };
+    std::string file = exported(stack, true, false);
+    CHECK_EQ(solidsIn(file, "PCB/Nets/A/Copper"), std::size_t{1});
+
+    // Where they meet, the land is not cut: each barrel ends at its face.
+    file = exported(stack, false, false);
+    std::vector<CircleAt> circles = circlesOf(file);
+    CHECK(levelsAre(levelsOf(circles, 10, -10, 0.175), {0.1, 1.3}));
+    // The microvias' barrels, and their holes in the outer lands.
+    CHECK(levelsAre(levelsOf(circles, 10, -10, 0.075), {-0.035, 0.0, 0.065, 1.335, 1.4, 1.435}));
+    CHECK(levelsAre(levelsOf(circles, 10, -10, 0.3), {0.065, 0.1, 1.3, 1.335}));
+
+    // Filled, each bore's fill ends at the land as its barrel does.
+    file = exported(stack, true, true);
+    CHECK_EQ(solidsIn(file, "PCB/Nets/A/Copper"), std::size_t{1});
+    CHECK_EQ(solidsIn(file, "PCB/Nets/A/Via Fill"), std::size_t{3});
+    circles = circlesOf(file);
+    CHECK(levelsAre(levelsOf(circles, 10, -10, 0.05), {-0.035, 0.065, 1.335, 1.435}));
+    CHECK(includes(levelsOf(circles, 10, -10, 0.15), {0.1, 1.3}));
+    CHECK(!includes(levelsOf(circles, 10, -10, 0.15), {0.065}));
+    CHECK(!includes(levelsOf(circles, 10, -10, 0.15), {1.335}));
+
+    // Staggered, their holes apart, they meet through the land, holes and all.
+    const std::string staggered = "(via micro (at 10 10) (size 0.3) (drill 0.1) (layers \"F.Cu\" \"In1.Cu\") (net \"A\"))\n"
+                                  "  (via buried (at 10.4 10) (size 0.6) (drill 0.3) (layers \"In1.Cu\" \"In2.Cu\") (net \"A\"))";
+    CHECK_EQ(solidsIn(exported(staggered, true, false), "PCB/Nets/A/Copper"), std::size_t{1});
+    CHECK(levelsAre(levelsOf(circlesOf(exported(staggered, false, false)), 10.4, -10, 0.175), {0.065, 0.1, 1.3, 1.335}));
+
+    // Vias of different nets are not capped: the one stands in the other's hole.
+    const std::string apart = "(via micro (at 10 10) (size 0.3) (drill 0.1) (layers \"F.Cu\" \"In1.Cu\") (net \"B\"))\n"
+                              "  (via buried (at 10 10) (size 0.6) (drill 0.3) (layers \"In1.Cu\" \"In2.Cu\") (net \"A\"))";
+    file = exported(apart, true, false);
+    CHECK_EQ(solidsIn(file, "PCB/Nets/A/Copper"), std::size_t{1});
+    CHECK_EQ(solidsIn(file, "PCB/Nets/B/Copper"), std::size_t{1});
+    CHECK(levelsAre(levelsOf(circlesOf(exported(apart, false, false)), 10, -10, 0.175), {0.065, 0.1, 1.3, 1.335}));
+}
+
+TEST_CASE("board step: what a backdrill leaves of a barrel is one solid with the copper it reaches") {
+    // A through via backdrilled from F.Cu through In1.Cu, with a track from it
+    // on each layer: its stub joins the In2.Cu and B.Cu tracks; the F.Cu
+    // track and land and the In1.Cu track and land, the barrel gone between,
+    // are each a solid of their own.
+    const kicad::Board board = layeredBoard(
+        "(via (at 10 10) (size 0.6) (drill 0.3) (backdrill (size 0.5) (layers \"F.Cu\" \"In1.Cu\")) (layers \"F.Cu\" \"B.Cu\") (net \"A\"))\n"
+        "  (segment (start 10 10) (end 14 10) (width 0.3) (layer \"F.Cu\") (net \"A\"))\n"
+        "  (segment (start 10 10) (end 10 14) (width 0.3) (layer \"In1.Cu\") (net \"A\"))\n"
+        "  (segment (start 10 10) (end 6 10) (width 0.3) (layer \"In2.Cu\") (net \"A\"))\n"
+        "  (segment (start 10 10) (end 10 6) (width 0.3) (layer \"B.Cu\") (net \"A\"))");
+    kicad::Environment environment;
+    auto options = copperOnly();
+    for (const bool filled : {false, true}) {
+        options.fillAllVias = filled;
+        const auto data = board.stepData(environment, options);
+        REQUIRE_OK(data);
+        const std::string file = text(*data);
+        CHECK(closedShells(file));
+        CHECK_EQ(solidsIn(file, "PCB/Nets/A/Copper"), std::size_t{3});
+        // The stub: up from B.Cu's back face to 0.001 short of In1.Cu's.
+        CHECK(includes(levelsOf(circlesOf(file), 10, -10, 0.15), {-0.035, 1.299}));
+    }
+}
+
 TEST_CASE("board step: unfused, round ends touching a ring leave no edge shorter than the uncertainty") {
     // Two B.Cu arcs make a ring whose round ends touch its edges, side on,
     // with a via where they meet on the right, and a track out to x = 30,
@@ -819,9 +1056,6 @@ namespace {
         return std::move(*parsed);
     }
 
-    bool includes(const std::vector<double>& levels, std::initializer_list<double> wanted) {
-        return std::ranges::all_of(wanted, [&](double level) { return std::ranges::any_of(levels, [&](double z) { return near(z, level); }); });
-    }
 
 }  // namespace
 

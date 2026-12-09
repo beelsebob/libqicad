@@ -10,6 +10,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <iterator>
 #include <map>
 #include <numbers>
 #include <numeric>
@@ -30,21 +31,30 @@ namespace kicad::detail::step {
         using Curve = BRep2d::Edge;
 
         /// The file's uncertainty (Step.cpp), a nanometre, the board file's
-        /// resolution.  Points within it of one another are one vertex, and
-        /// heights closer than it one height, so that no edge is shorter than
-        /// it.  A curve then ends within it of its vertex, as the file's
-        /// readers take the two, but where a point on it cuts it (onCurve).
+        /// resolution.  Heights closer than it are one height, and points
+        /// about as close one vertex (sameVertex), so that no edge is shorter
+        /// than it.  A curve then ends about within it of its vertex, as the
+        /// file's readers take the two, but where a point on it cuts it
+        /// (onCurve).
         constexpr double uncertainty = 1e-6;
 
+        /// How near points must be to be one vertex: within the uncertainty,
+        /// with room for rounding, so that neighbours on a board's nanometre
+        /// grid, side by side or corner to corner, are always one rather than
+        /// one or two as the last bits fall.  The booleans leave knots of
+        /// such points where outlines cross within the grid, and a crack
+        /// between neighbours has no width to speak of.
+        constexpr double sameVertex = 1.5 * uncertainty;
+
         /// How near a point must lie to a curve to cut it: the point's vertex
-        /// is within the uncertainty of it, and it within the plane booleans'
+        /// is within sameVertex of it, and it within the plane booleans'
         /// own tolerance of the curve, which is less (BRep::defaultTolerance(),
         /// under the uncertainty anywhere within a metre of the origin).
         constexpr double onCurve = 2.0 * uncertainty;
 
         /// How near the middles of two curves between the same two vertices
         /// must be for the two to be one: as different booleans found it, it
-        /// may end anywhere within the uncertainty of each vertex.  A curve
+        /// may end anywhere within sameVertex of each vertex.  A curve
         /// from a vertex back to it reaching no further than this from its
         /// start is a speck, not a closed curve.
         constexpr double sameCurve = 4.0 * uncertainty;
@@ -132,36 +142,80 @@ namespace kicad::detail::step {
             return std::nullopt;
         }
 
-        /// Points within `tolerance` of one another made one, the first of
-        /// them standing for the rest: any two that stand are further apart.
+        /// Points within `tolerance` of one another made one.  Every point is
+        /// gathered first, and those within it of one another, and of those
+        /// within it of them, are grouped, so that where a point is found
+        /// first makes no difference: a point a booleans' rounding away from
+        /// another is one with whatever that one is one with.  The first of a
+        /// group gathered stands for the rest.
         class Points {
         public:
             explicit Points(double tolerance) : _tolerance(tolerance) {}
 
-            std::size_t of(const Point2d& p) {
+            /// `p`, before settle().
+            void gather(const Point2d& p) {
                 const auto [x, y] = cellOf(p);
-                std::optional<std::size_t> best;
-                double nearest = _tolerance;
-                for (std::int64_t dx = -1; dx <= 1; ++dx) {
-                    for (std::int64_t dy = -1; dy <= 1; ++dy) {
-                        const auto found = _cells.find(key(x + dx, y + dy));
-                        if (found == _cells.end()) {
-                            continue;
-                        }
-                        for (const std::size_t i : found->second) {
-                            if (const double d = (_points[i] - p).magnitude(); d <= nearest) {
-                                nearest = d;
-                                best = i;
-                            }
-                        }
+                std::vector<std::size_t>& cell = _cells[key(x, y)];
+                for (const std::size_t i : cell) {
+                    if (_raw[i] == p) {
+                        return;
                     }
                 }
-                if (best) {
-                    return *best;
+                cell.push_back(_raw.size());
+                _raw.push_back(p);
+            }
+
+            /// The gathered points grouped, each group one point.
+            void settle() {
+                std::vector<std::size_t> parent(_raw.size());
+                std::iota(parent.begin(), parent.end(), std::size_t{0});
+                const auto find = [&](std::size_t x) {
+                    while (parent[x] != x) {
+                        x = parent[x] = parent[parent[x]];
+                    }
+                    return x;
+                };
+                for (std::size_t i = 0; i < _raw.size(); ++i) {
+                    near(_raw[i], [&](std::size_t j) {
+                        if (j != i) {
+                            const std::size_t a = find(i);
+                            const std::size_t b = find(j);
+                            if (a != b) {
+                                parent[std::max(a, b)] = std::min(a, b);
+                            }
+                        }
+                    });
                 }
-                _points.push_back(p);
-                _cells[key(x, y)].push_back(_points.size() - 1);
-                return _points.size() - 1;
+                _pointOf.assign(_raw.size(), 0);
+                std::vector<std::size_t> pointOfRoot(_raw.size(), _raw.size());
+                for (std::size_t i = 0; i < _raw.size(); ++i) {
+                    const std::size_t root = find(i);
+                    if (pointOfRoot[root] == _raw.size()) {
+                        pointOfRoot[root] = _points.size();
+                        _points.push_back(_raw[root]);
+                    }
+                    _pointOf[i] = pointOfRoot[root];
+                }
+            }
+
+            /// The point `p` is one with: that of the nearest gathered point,
+            /// or, for one not gathered and near none, a point of its own.
+            std::size_t of(const Point2d& p) {
+                std::optional<std::size_t> best;
+                double nearest = _tolerance;
+                near(p, [&](std::size_t i) {
+                    if (const double d = (_raw[i] - p).magnitude(); d <= nearest) {
+                        nearest = d;
+                        best = i;
+                    }
+                });
+                if (!best) {
+                    gather(p);
+                    best = _raw.size() - 1;
+                    _pointOf.push_back(_points.size());
+                    _points.push_back(p);
+                }
+                return _pointOf[*best];
             }
 
             [[nodiscard]] const Point2d& operator[](std::size_t i) const { return _points[i]; }
@@ -172,6 +226,25 @@ namespace kicad::detail::step {
             void move(std::size_t i, const Point2d& p) { _points[i] = p; }
 
         private:
+            /// Each gathered point within the tolerance of `p`.
+            template <typename F>
+            void near(const Point2d& p, F&& visit) const {
+                const auto [x, y] = cellOf(p);
+                for (std::int64_t dx = -1; dx <= 1; ++dx) {
+                    for (std::int64_t dy = -1; dy <= 1; ++dy) {
+                        const auto found = _cells.find(key(x + dx, y + dy));
+                        if (found == _cells.end()) {
+                            continue;
+                        }
+                        for (const std::size_t i : found->second) {
+                            if ((_raw[i] - p).magnitude() <= _tolerance) {
+                                visit(i);
+                            }
+                        }
+                    }
+                }
+            }
+
             [[nodiscard]] std::pair<std::int64_t, std::int64_t> cellOf(const Point2d& p) const {
                 return {static_cast<std::int64_t>(std::floor(p.x() / _tolerance)), static_cast<std::int64_t>(std::floor(p.y() / _tolerance))};
             }
@@ -181,6 +254,8 @@ namespace kicad::detail::step {
             }
 
             double _tolerance;
+            std::vector<Point2d> _raw;
+            std::vector<std::size_t> _pointOf;
             std::vector<Point2d> _points;
             std::unordered_map<std::uint64_t, std::vector<std::size_t>> _cells;
         };
@@ -198,40 +273,62 @@ namespace kicad::detail::step {
         /// A flat face's loops, the outer one first.
         using Area = std::vector<Loop>;
 
+        /// A region's component, or a slab's boundary, as each loop's curves.
+        using Component = std::vector<std::vector<Curve>>;
+
         /// The shell of one piece: `regions[i]` from `levels[i]` to
         /// `levels[i + 1]`, each piece of one sharing area with the next.
         class Builder {
         public:
-            Builder(std::span<const double> levels, std::span<const BRep2d> regions) : _levels(levels), _regions(regions), _points(uncertainty) {}
+            Builder(std::span<const double> levels, std::span<const BRep2d> regions) : _levels(levels), _regions(regions), _points(sameVertex) {}
 
             /// None where the faces fail to meet edge for edge.
             std::optional<Shell> build() {
                 const std::size_t m = _regions.size();
-                // The flat faces at each height: up where only the slab below
-                // has the area, down where only the one above has it.
-                _ups.resize(m + 1);
-                _downs.resize(m + 1);
+                // The flat faces at each height, up where only the slab below
+                // has the area, down where only the one above has it, and
+                // each slab's boundary, as curves, their points all gathered
+                // before any is made one with another.
+                std::vector<std::vector<Component>> ups(m + 1);
+                std::vector<std::vector<Component>> downs(m + 1);
                 for (std::size_t j = 0; j <= m; ++j) {
                     const BRep2d* below = j > 0 ? &_regions[j - 1] : nullptr;
                     const BRep2d* above = j < m ? &_regions[j] : nullptr;
                     const BRep2d up = !below ? BRep2d{} : !above ? *below : below->subtracted(*above);
                     const BRep2d down = !above ? BRep2d{} : !below ? *above : above->subtracted(*below);
-                    if (!areas(up, _ups[j]) || !areas(down, _downs[j])) {
+                    ups[j] = gathered(up);
+                    downs[j] = gathered(down);
+                }
+                std::vector<Component> slabs(m);
+                for (std::size_t i = 0; i < m; ++i) {
+                    for (const auto& loop : _regions[i].loops) {
+                        slabs[i].push_back(gathered(loop));
+                    }
+                }
+                _points.settle();
+                _ups.resize(m + 1);
+                _downs.resize(m + 1);
+                for (std::size_t j = 0; j <= m; ++j) {
+                    if (!areas(ups[j], _ups[j]) || !areas(downs[j], _downs[j])) {
                         return std::nullopt;
                     }
                 }
-                // Each slab's boundary.
                 _slabs.resize(m);
                 for (std::size_t i = 0; i < m; ++i) {
-                    for (const auto& given : _regions[i].loops) {
-                        auto loop = prepared(given);
+                    std::vector<Loop> loops;
+                    for (const auto& curves : slabs[i]) {
+                        auto loop = prepared(curves);
                         if (!loop) {
                             return std::nullopt;
                         }
                         if (!loop->empty()) {
-                            _slabs[i].push_back(std::move(*loop));
+                            loops.push_back(std::move(*loop));
                         }
                     }
+                    if (auto clean = cleaned(loops)) {
+                        loops = std::move(*clean);
+                    }
+                    _slabs[i] = std::move(loops);
                 }
                 index();
                 snapped();
@@ -292,18 +389,53 @@ namespace kicad::detail::step {
                 geo::BoxTree<2, double> tree;
             };
 
-            /// `region`'s components, as faces, slivers left out.
-            bool areas(const BRep2d& region, std::vector<Area>& out) {
+            /// A loop's curves, as prepared() takes them, their ends (and
+            /// the middle of one that comes back to its start) gathered.
+            std::vector<Curve> gathered(const BRep2d::Loop& loop) {
+                std::vector<Curve> curves;
+                for (const Curve& curve : offsetsJoined(loop).edges) {
+                    curves.push_back(circular(curve));
+                }
+                if (curves.size() == 1) {
+                    const auto [first, second] = halves(curves.front());
+                    curves = {first, second};
+                }
+                for (const Curve& curve : curves) {
+                    const Point2d start = BRep2d::startPoint(curve);
+                    const Point2d end = BRep2d::endPoint(curve);
+                    _points.gather(start);
+                    _points.gather(end);
+                    if ((end - start).magnitude() <= uncertainty && extentOf(curve) > sameCurve) {
+                        _points.gather(middleOf(curve));
+                    }
+                }
+                return curves;
+            }
+
+            /// `region`'s components, each loop's curves gathered().
+            std::vector<Component> gathered(const BRep2d& region) {
+                std::vector<Component> out;
                 if (region.loops.empty()) {
-                    return true;
+                    return out;
                 }
                 for (const BRep2d& component : region.components()) {
-                    if (negligible(component)) {
-                        continue;
+                    Component loops;
+                    for (const auto& loop : component.loops) {
+                        loops.push_back(gathered(loop));
                     }
+                    out.push_back(std::move(loops));
+                }
+                return out;
+            }
+
+            /// A region's components as faces, what has no width taken out
+            /// (cleaned()).  A sliver is kept as long as it has some: the
+            /// sides above and below it meet its edges.
+            bool areas(const std::vector<Component>& components, std::vector<Area>& out) {
+                for (const Component& component : components) {
                     Area area;
-                    for (const auto& given : component.loops) {
-                        auto loop = prepared(given);
+                    for (const auto& curves : component) {
+                        auto loop = prepared(curves);
                         if (!loop) {
                             return false;
                         }
@@ -313,25 +445,216 @@ namespace kicad::detail::step {
                             break;  // its outer loop is nothing
                         }
                     }
-                    if (!area.empty()) {
+                    if (area.empty()) {
+                        continue;
+                    }
+                    if (auto clean = cleaned(area)) {
+                        for (Area& face : grouped(std::move(*clean))) {
+                            out.push_back(std::move(face));
+                        }
+                    } else {
                         out.push_back(std::move(area));
                     }
                 }
                 return true;
             }
 
-            /// `loop` between the points: a closed curve split in two, empty
-            /// curves left out.  Empty when nothing is left; none when the
-            /// curves do not join up.
-            std::optional<Loop> prepared(const BRep2d::Loop& loop) {
-                std::vector<Curve> curves;
-                for (const Curve& curve : offsetsJoined(loop).edges) {
-                    curves.push_back(circular(curve));
+            /// `loops` with what has no width taken out, or none when they
+            /// have none of it.  Points within sameVertex of one another
+            /// are one (prepared()), so where the region narrows to less, its
+            /// two sides run between the same points: a spike, a slit or a
+            /// crack, as copper a nanometre from copper leaves.  Each run is
+            /// cut where a point of the loops lies on it, runs there and back
+            /// along the same curve are dropped in pairs, and the rest are
+            /// traced into loops again, at a point several leave taking the
+            /// one turning furthest left, so that loops touching there come
+            /// apart, each with the region on its left.
+            std::optional<std::vector<Loop>> cleaned(const std::vector<Loop>& loops) const {
+                std::vector<std::size_t> points;
+                for (const Loop& loop : loops) {
+                    for (const Run& run : loop) {
+                        points.push_back(run.from);
+                    }
                 }
-                if (curves.size() == 1) {
-                    const auto [first, second] = halves(curves.front());
-                    curves = {first, second};
+                std::ranges::sort(points);
+                points.erase(std::ranges::unique(points).begin(), points.end());
+                std::vector<geo::Box2d> boxes;
+                for (const std::size_t p : points) {
+                    boxes.push_back({_points[p], _points[p]});
                 }
+                const geo::BoxTree<2, double> tree{std::span<const geo::Box2d>(boxes)};
+                std::vector<Run> runs;
+                for (const Loop& loop : loops) {
+                    for (const Run& run : loop) {
+                        std::ranges::move(cut(run, points, tree), std::back_inserter(runs));
+                    }
+                }
+                // Pairs there and back along the same curve (sameCurve).
+                std::map<std::pair<std::size_t, std::size_t>, std::vector<std::size_t>> between;
+                for (std::size_t r = 0; r < runs.size(); ++r) {
+                    between[{runs[r].from, runs[r].to}].push_back(r);
+                }
+                std::vector<bool> gone(runs.size(), false);
+                bool any = false;
+                for (std::size_t r = 0; r < runs.size(); ++r) {
+                    if (gone[r]) {
+                        continue;
+                    }
+                    const auto back = between.find({runs[r].to, runs[r].from});
+                    if (back == between.end()) {
+                        continue;
+                    }
+                    const Point2d middle = middleOf(runs[r].curve);
+                    for (const std::size_t s : back->second) {
+                        if (!gone[s] && s != r && (middleOf(runs[s].curve) - middle).magnitude() <= sameCurve) {
+                            gone[r] = gone[s] = true;
+                            any = true;
+                            break;
+                        }
+                    }
+                }
+                if (!any) {
+                    return std::nullopt;
+                }
+                // The rest traced into loops.
+                std::multimap<std::size_t, std::size_t> leaving;
+                for (std::size_t r = 0; r < runs.size(); ++r) {
+                    if (!gone[r]) {
+                        leaving.emplace(runs[r].from, r);
+                    }
+                }
+                const auto direction = [](const Curve& curve, double s) {
+                    Vector2d d = BRep2d::runningAt(curve, s);
+                    if (!(d.magnitude() > 0.0)) {
+                        d = BRep2d::endPoint(curve) - BRep2d::startPoint(curve);
+                    }
+                    return d;
+                };
+                std::vector<Loop> out;
+                std::vector<bool> used(runs.size(), false);
+                for (std::size_t first = 0; first < runs.size(); ++first) {
+                    if (gone[first] || used[first]) {
+                        continue;
+                    }
+                    Loop loop;
+                    std::size_t at = first;
+                    while (true) {
+                        used[at] = true;
+                        loop.push_back(runs[at]);
+                        // Of the runs leaving where this one ends, the one
+                        // turning least far clockwise from straight back.
+                        const Vector2d in = direction(runs[at].curve, 1.0) * -1.0;
+                        const double back = std::atan2(in.y(), in.x());
+                        std::optional<std::size_t> next;
+                        double best = 0.0;
+                        const auto [begin, end] = leaving.equal_range(runs[at].to);
+                        for (auto it = begin; it != end; ++it) {
+                            if (used[it->second] && it->second != first) {
+                                continue;
+                            }
+                            const Vector2d d = direction(runs[it->second].curve, 0.0);
+                            double turn = std::remainder(back - std::atan2(d.y(), d.x()), 2.0 * std::numbers::pi);
+                            if (turn <= 0.0) {
+                                turn += 2.0 * std::numbers::pi;
+                            }
+                            if (!next || turn < best) {
+                                next = it->second;
+                                best = turn;
+                            }
+                        }
+                        if (!next || *next == first) {
+                            break;
+                        }
+                        at = *next;
+                    }
+                    if (loop.size() < 2 || loop.back().to != loop.front().from) {
+                        continue;
+                    }
+                    if (loop.size() == 2 && (middleOf(loop[0].curve) - middleOf(loop[1].curve)).magnitude() <= sameCurve) {
+                        continue;  // there and back along one curve
+                    }
+                    out.push_back(std::move(loop));
+                }
+                return out;
+            }
+
+            /// `run` cut at each of `points` (found by `tree`) that lies on it.
+            std::vector<Run> cut(const Run& run, const std::vector<std::size_t>& points, const geo::BoxTree<2, double>& tree) const {
+                std::vector<std::pair<double, std::size_t>> cuts;
+                for (const std::size_t k : tree.overlapping(grown(boxOf(run.curve), onCurve))) {
+                    const std::size_t p = points[k];
+                    if (p == run.from || p == run.to) {
+                        continue;
+                    }
+                    const double s = BRep2d::placeNearest(run.curve, _points[p]);
+                    if (s > 0.0 && s < 1.0 && (BRep2d::pointAlong(run.curve, s) - _points[p]).magnitude() <= onCurve) {
+                        cuts.emplace_back(s, p);
+                    }
+                }
+                if (cuts.empty()) {
+                    return {run};
+                }
+                std::ranges::sort(cuts);
+                std::vector<Run> out;
+                double s0 = 0.0;
+                std::size_t from = run.from;
+                for (const auto& [s, p] : cuts) {
+                    if (p == from) {
+                        continue;
+                    }
+                    out.push_back({BRep2d::part(run.curve, s0, s), from, p});
+                    s0 = s;
+                    from = p;
+                }
+                if (from == run.to) {
+                    return out.empty() ? std::vector<Run>{run} : out;
+                }
+                out.push_back({BRep2d::part(run.curve, s0, 1.0), from, run.to});
+                return out;
+            }
+
+            /// `loops` as faces: each turning anticlockwise, with those
+            /// turning clockwise that lie inside it, the least such.
+            static std::vector<Area> grouped(std::vector<Loop> loops) {
+                std::vector<BRep2d::Loop> shapes;
+                std::vector<double> sizes;
+                for (const Loop& loop : loops) {
+                    BRep2d::Loop shape;
+                    for (const Run& run : loop) {
+                        shape.edges.push_back(run.curve);
+                    }
+                    sizes.push_back(shape.signedArea());
+                    shapes.push_back(std::move(shape));
+                }
+                std::vector<Area> out;
+                std::vector<std::size_t> faceOf(loops.size(), loops.size());
+                for (std::size_t l = 0; l < loops.size(); ++l) {
+                    if (sizes[l] > 0.0) {
+                        faceOf[l] = out.size();
+                        out.push_back({loops[l]});
+                    }
+                }
+                for (std::size_t l = 0; l < loops.size(); ++l) {
+                    if (sizes[l] > 0.0 || out.empty()) {
+                        continue;
+                    }
+                    const Run& longest = *std::ranges::max_element(loops[l], {}, [](const Run& run) { return extentOf(run.curve); });
+                    const Point2d p = middleOf(longest.curve);
+                    std::optional<std::size_t> within;
+                    for (std::size_t o = 0; o < loops.size(); ++o) {
+                        if (faceOf[o] < out.size() && BRep2d{{shapes[o]}}.windingAt(p) != 0 && (!within || sizes[o] < sizes[*within])) {
+                            within = o;
+                        }
+                    }
+                    out[within ? faceOf[*within] : 0].push_back(std::move(loops[l]));
+                }
+                return out;
+            }
+
+            /// A loop's curves (gathered()) between the points: a closed curve
+            /// split in two, empty curves left out.  Empty when nothing is
+            /// left; none when the curves do not join up.
+            std::optional<Loop> prepared(const std::vector<Curve>& curves) {
                 Loop out;
                 for (const Curve& curve : curves) {
                     const std::size_t from = _points.of(BRep2d::startPoint(curve));

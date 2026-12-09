@@ -418,8 +418,15 @@ namespace kicad {
             bool filled = false;
             bool openFront = false;
             bool openBack = false;
+            /// A via's: capped at its first (front) and last stack position, where
+            /// another via is stacked on it (Builder::capStacks()).
+            bool cappedFirst = false;
+            bool cappedLast = false;
             /// Its backdrill and tertiary drill.
             std::vector<Backdrill> backdrills;
+
+            /// Whether it is capped at stack position `k`.
+            [[nodiscard]] bool cappedAt(std::size_t k) const { return (k == first && cappedFirst) || (k == last && cappedLast); }
         };
 
         class Builder {
@@ -658,6 +665,72 @@ namespace kicad {
                         _holes.push_back(std::move(hole));
                     }
                 }
+                capStacks();
+            }
+
+            /// Where vias are stacked, this library's convention, as a stack is built
+            /// (the lower via filled and plated over, the upper one drilled down onto
+            /// it), where docs/STEP Export.md cuts every hole out of all the copper it
+            /// spans: at an inner copper layer where a plated via ends from above and
+            /// another of its net ends from below, their drilled holes overlapping,
+            /// the land is solid, a cap that each via's barrel and fill meet from its
+            /// own side.  Otherwise a via drilled narrower than the one it stands on
+            /// would end inside the other's hole, touching nothing there.
+            void capStacks() {
+                const std::size_t n = _stack.size();
+                // By stack position, the vias ending there from above and from below,
+                // and each one's drilled hole.
+                std::vector<std::vector<std::size_t>> fromAbove(n);
+                std::vector<std::vector<std::size_t>> fromBelow(n);
+                std::map<std::size_t, BRep2d> drills;
+                for (std::size_t i = 0; i < _holes.size(); ++i) {
+                    const Hole& hole = _holes[i];
+                    if (!hole.via || !hole.plated || hole.first >= hole.last) {
+                        continue;
+                    }
+                    if (hole.last + 1 < n) {
+                        fromAbove[hole.last].push_back(i);
+                        drills.try_emplace(i, drilled(hole));
+                    }
+                    if (hole.first > 0) {
+                        fromBelow[hole.first].push_back(i);
+                        drills.try_emplace(i, drilled(hole));
+                    }
+                }
+                for (std::size_t k = 1; k + 1 < n; ++k) {
+                    for (const std::size_t a : fromAbove[k]) {
+                        for (const std::size_t b : fromBelow[k]) {
+                            Hole& upper = _holes[a];
+                            Hole& lower = _holes[b];
+                            if (netLabel(upper.net) == netLabel(lower.net) && boxesMeet(drills.at(a), drills.at(b)) &&
+                                !drills.at(a).intersected(drills.at(b)).loops.empty()) {
+                                upper.cappedLast = true;
+                                lower.cappedFirst = true;
+                            }
+                        }
+                    }
+                }
+                // The caps' copper: the vias' lands there are drilled (copperShapes()),
+                // so each capped via's bore is copper of its net's there too.
+                std::vector<std::vector<BRep2d>> caps(n);
+                for (const Hole& hole : _holes) {
+                    if (!_options.tracks || !netSelected(hole.net)) {
+                        continue;
+                    }
+                    for (const std::size_t k : {hole.first, hole.last}) {
+                        const auto net = _exportedNets[k].find(netLabel(hole.net));
+                        if (hole.cappedAt(k) && net != _exportedNets[k].end()) {
+                            net->second.push_back(hole.shape);
+                            caps[k].push_back(hole.shape);
+                        }
+                    }
+                }
+                for (std::size_t k = 0; k < n; ++k) {
+                    if (!caps[k].empty()) {
+                        caps[k].push_back(std::move(_exported[k]));
+                        _exported[k] = BRep2d::united(caps[k]);
+                    }
+                }
             }
 
             /// The board's region, or the documented fallbacks.
@@ -726,11 +799,25 @@ namespace kicad {
                 return {bottom, top};
             }
 
-            /// What the holes take out of the copper of stack position `k`.
+            /// The bottom and top of a hole's barrel and fill: the copper it spans, but
+            /// for a foil it is capped at (capStacks()), which they meet.
+            std::pair<double, double> barrelSpanOf(const Hole& hole) const {
+                auto [bottom, top] = spanOf(hole);
+                if (hole.cappedFirst) {
+                    top = _heights.foils[hole.first].first;
+                }
+                if (hole.cappedLast) {
+                    bottom = _heights.foils[hole.last].second;
+                }
+                return {bottom, top};
+            }
+
+            /// What the holes take out of the copper of stack position `k`: not a
+            /// stacked via's cap (capStacks()).
             BRep2d copperCuts(std::size_t k) const {
                 std::vector<BRep2d> cuts;
                 for (const Hole& hole : _holes) {
-                    if (k < hole.first || k > hole.last) {
+                    if (k < hole.first || k > hole.last || hole.cappedAt(k)) {
                         continue;
                     }
                     if (barrelled(hole)) {
@@ -1084,7 +1171,7 @@ namespace kicad {
                     if (!barrel) {
                         return std::unexpected(barrel.error());
                     }
-                    const auto [bottom, top] = spanOf(hole);
+                    const auto [bottom, top] = barrelSpanOf(hole);
                     // Backdrills take away the barrel, and the fill (this library's own
                     // part, which the docs' export does not have), where they reach.
                     extrudeCut(drilled(hole).subtracted(hole.shape).intersected(_outline), bottom, top, drills, (*barrel)->solids);

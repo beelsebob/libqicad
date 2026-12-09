@@ -124,7 +124,12 @@ def main():
             continue
         src = [s for m in members for s in unfused[m]]
         try:
-            union = (src[0].fuse(src[1:]) if len(src) > 1 else src[0]).removeSplitter()
+            whole = src[0].fuse(src[1:]) if len(src) > 1 else src[0]
+            union = whole.removeSplitter()
+            # Unifying faces can spoil a valid fuse (it does a ring of land
+            # between stacked vias' barrels): the fuse as it is, then.
+            if whole.isValid() and not union.isValid():
+                union = whole
             union.Volume
         except Exception as error:
             print(f'BAD {name}: OpenCASCADE could not fuse the unfused bodies ({error})')
