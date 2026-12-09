@@ -498,7 +498,8 @@ namespace kicad::detail {
                     name.erase(dot);
                 }
                 out[found->second].instances.push_back(step::Instance{name, reference, placementOf(*footprint, *model, frame),
-                                                                      {"PCB", "Components", reference.empty() ? std::string("unreferenced component") : reference}});
+                                                                      {"PCB", "Components", reference.empty() ? std::string("unreferenced component") : reference},
+                                                                      footprint->position().position, model->path});
             }
         }
         return out;

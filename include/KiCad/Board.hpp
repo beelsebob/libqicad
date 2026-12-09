@@ -1058,10 +1058,10 @@ namespace kicad {
 
         // --- glTF ------------------------------------------------------------------
         //
-        // The board as a glTF 2.0 model: the parts of the STEP model
-        // `options.model` describes (see stepData()), as triangle meshes for
-        // viewers and renderers that take nothing else, but without
-        // footprints' models.  Each part is a node named as its STEP body is,
+        // The board as a glTF 2.0 model: the parts and footprints' models of
+        // the STEP model `options.model` describes (see stepData()), as
+        // triangle meshes for viewers and renderers that take nothing else.
+        // Each part is a node named as its STEP body is,
         // in a tree of nodes for its folders (PCB, Nets/<net>,
         // Components/<reference>…), under a node for the board that turns its
         // millimetres, z up, into glTF's metres, y up.  Its mesh is one set of
@@ -1073,7 +1073,27 @@ namespace kicad {
         // with the cones' normals; one left uncut in some solid is listed in
         // `warnings` as for STEP.
         //
-        // Materials are the stylesheet's (Stylesheet::materials), as metallic,
+        // Footprints' models are chosen, found, substituted and placed as for
+        // STEP (the same options, and the same warnings for a model left out).
+        // Each STEP file is read for its geometry once: its products'
+        // assembly, the solids and surfaces of each, their faces' planes,
+        // cylinders, cones, spheres, tori, B-spline (and rational) surfaces,
+        // surfaces of revolution and extrusion, trimmed by lines, conics,
+        // B-spline curves and polylines.  Each face is meshed to
+        // `options.maxError` (once scaled), each edge divided once so that the
+        // faces of a closed solid close up, the triangles facing out of it.
+        // Every model is meshed once and placed at each of its footprints: a
+        // node in Components/<reference>, named for the file, with a node
+        // beneath it for each product the file places, so that viewers share
+        // the meshes.  A face takes the colour the file styles it with (else
+        // its solid's, else a neutral grey), as a material named for the colour
+        // (`#RRGGBB`), not metallic and half rough, blended when it lets light
+        // through, seen from both sides when its body is not closed.  What a
+        // file holds that cannot be meshed (a face whose surface or loops this
+        // library cannot follow) is left out, listed in `warnings` once for the
+        // first footprint using the file.
+        //
+        // Materials of the board's parts are the stylesheet's (Stylesheet::materials), as metallic,
         // rough glTF materials: the albedo (the stackup's colour in its place
         // where the material takes that), its alpha (blended when less than
         // 1), roughness and metallic.  A texture's image gives its mean, as for

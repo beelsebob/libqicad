@@ -4,8 +4,11 @@
 #include <cmath>
 #include <cstddef>
 #include <iterator>
+#include <limits>
+#include <map>
 #include <numbers>
 #include <optional>
+#include <set>
 #include <utility>
 
 namespace kicad::detail {
@@ -400,6 +403,842 @@ namespace kicad::detail {
             }
         }
         return triangles;
+    }
+
+    namespace {
+
+        /// Twice the signed area of `a`, `b`, `c`, positive turning from x toward y.
+        double orient(const Point2d& a, const Point2d& b, const Point2d& c) {
+            return (b.x() - a.x()) * (c.y() - a.y()) - (b.y() - a.y()) * (c.x() - a.x());
+        }
+
+        /// Positive when `d` lies inside the circle through `a`, `b`, `c` (which
+        /// turn from x toward y) by more than rounding could make it.
+        bool insideCircle(const Point2d& a, const Point2d& b, const Point2d& c, const Point2d& d) {
+            const double ax = a.x() - d.x();
+            const double ay = a.y() - d.y();
+            const double bx = b.x() - d.x();
+            const double by = b.y() - d.y();
+            const double cx = c.x() - d.x();
+            const double cy = c.y() - d.y();
+            const double la = ax * ax + ay * ay;
+            const double lb = bx * bx + by * by;
+            const double lc = cx * cx + cy * cy;
+            const double det = ax * (by * lc - lb * cy) - ay * (bx * lc - lb * cx) + la * (bx * cy - by * cx);
+            const double scale = la + lb + lc;
+            return det > 1e-12 * scale * scale;
+        }
+
+        /// Whether triangle (a, b, c) turns the wrong way or has (next to) no
+        /// area: a sliver along a straight line.  On a curved surface such a
+        /// sliver is a triangle in space all the same, so it is flipped away
+        /// rather than dropped.
+        bool degenerate(const Point2d& a, const Point2d& b, const Point2d& c, double tolerance = 1e-10) {
+            const double longest = std::max({(b - a).dot(b - a), (c - b).dot(c - b), (a - c).dot(a - c)});
+            return !(orient(a, b, c) > tolerance * longest);
+        }
+
+        /// How far `p` lies to the left of the line from `a` through `b`.
+        double leftOf(const Point2d& a, const Point2d& b, const Point2d& p) {
+            const double length = (b - a).magnitude();
+            return length > 0.0 ? orient(a, b, p) / length : 0.0;
+        }
+
+    }  // namespace
+
+    ConstrainedTriangulation::ConstrainedTriangulation(const std::vector<std::vector<Point2d>>& loops) {
+        for (const auto& loop : loops) {
+            _points.insert(_points.end(), loop.begin(), loop.end());
+        }
+        const std::size_t count = _points.size();
+        if (!build(loops)) {
+            // Rounding defeated the flips: the sweep's triangles instead.
+            _points.resize(count);
+            _triangles.clear();
+            _around.clear();
+            fromSweep(loops);
+        }
+        _last = 0;
+    }
+
+    void ConstrainedTriangulation::touch(std::size_t t) {
+        if (_around.size() < _points.size()) {
+            _around.resize(_points.size(), -1);
+        }
+        for (const std::uint32_t corner : _triangles[t].corners) {
+            _around[corner] = static_cast<std::int32_t>(t);
+        }
+    }
+
+    std::optional<std::pair<std::size_t, int>> ConstrainedTriangulation::sideFrom(std::uint32_t from, std::uint32_t to) const {
+        const auto has = [&](std::size_t t) -> int {
+            const Triangle& triangle = _triangles[t];
+            for (int k = 0; k < 3; ++k) {
+                if (triangle.corners[static_cast<std::size_t>(k)] == from) {
+                    return k;
+                }
+            }
+            return -1;
+        };
+        std::optional<std::size_t> start;
+        if (from < _around.size() && _around[from] >= 0 && has(static_cast<std::size_t>(_around[from])) >= 0) {
+            start = static_cast<std::size_t>(_around[from]);
+        } else {
+            for (std::size_t t = 0; t < _triangles.size() && !start; ++t) {
+                if (has(t) >= 0) {
+                    start = t;
+                }
+            }
+        }
+        if (!start) {
+            return std::nullopt;
+        }
+        // Round the corner one way, then (if the way out of the region stops
+        // that) the other.
+        for (const bool forward : {true, false}) {
+            std::size_t t = *start;
+            for (std::size_t step = 0; step <= _triangles.size(); ++step) {
+                const int k = has(t);
+                if (k < 0) {
+                    break;
+                }
+                const Triangle& triangle = _triangles[t];
+                if (triangle.corners[static_cast<std::size_t>((k + 1) % 3)] == to) {
+                    return std::pair{t, k};
+                }
+                const std::int32_t next = triangle.across[static_cast<std::size_t>(forward ? (k + 2) % 3 : k)];
+                if (next < 0) {
+                    break;
+                }
+                t = static_cast<std::size_t>(next);
+                if (t == *start) {
+                    return std::nullopt;
+                }
+            }
+        }
+        return std::nullopt;
+    }
+
+    void ConstrainedTriangulation::constrain(std::uint32_t a, std::uint32_t b) {
+        for (const auto& [from, to] : {std::pair{a, b}, std::pair{b, a}}) {
+            if (const auto side = sideFrom(from, to)) {
+                _triangles[side->first].boundary[static_cast<std::size_t>(side->second)] = true;
+            }
+        }
+    }
+
+    bool ConstrainedTriangulation::splits(std::size_t t, std::size_t onSide, const Point2d& point) const {
+        const Triangle& triangle = _triangles[t];
+        const std::size_t s = onSide;
+        if (triangle.across[s] < 0) {
+            return false;
+        }
+        const Triangle& other = _triangles[static_cast<std::size_t>(triangle.across[s])];
+        const std::uint32_t a = triangle.corners[s];
+        const std::uint32_t b = triangle.corners[(s + 1) % 3];
+        const std::uint32_t c = triangle.corners[(s + 2) % 3];
+        std::size_t j = 0;
+        while (j < 3 && !(other.corners[j] == b && other.corners[(j + 1) % 3] == a)) {
+            ++j;
+        }
+        if (j == 3) {
+            return false;
+        }
+        const std::uint32_t d = other.corners[(j + 2) % 3];
+        return orient(_points[a], point, _points[c]) > 0.0 && orient(point, _points[b], _points[c]) > 0.0 && orient(_points[b], point, _points[d]) > 0.0 &&
+               orient(point, _points[a], _points[d]) > 0.0;
+    }
+
+    void ConstrainedTriangulation::split(std::size_t t, std::size_t onSide, std::uint32_t index) {
+        const Triangle triangle = _triangles[t];
+        if (onSide == 3) {
+            // The triangle in three.
+            const auto [a, b, c] = triangle.corners;
+            const std::size_t t1 = _triangles.size();
+            const std::size_t t2 = t1 + 1;
+            Triangle first;
+            first.corners = {a, b, index};
+            first.across = {triangle.across[0], static_cast<std::int32_t>(t1), static_cast<std::int32_t>(t2)};
+            first.boundary = {triangle.boundary[0], false, false};
+            Triangle second;
+            second.corners = {b, c, index};
+            second.across = {triangle.across[1], static_cast<std::int32_t>(t2), static_cast<std::int32_t>(t)};
+            second.boundary = {triangle.boundary[1], false, false};
+            Triangle third;
+            third.corners = {c, a, index};
+            third.across = {triangle.across[2], static_cast<std::int32_t>(t), static_cast<std::int32_t>(t1)};
+            third.boundary = {triangle.boundary[2], false, false};
+            _triangles[t] = first;
+            _triangles.push_back(second);
+            _triangles.push_back(third);
+            repoint(triangle.across[1], t, t1);
+            repoint(triangle.across[2], t, t2);
+            touch(t);
+            touch(t1);
+            touch(t2);
+            legalise({{t, 0}, {t1, 0}, {t2, 0}});
+            return;
+        }
+        // The side it lies on, and the triangles either side of that.
+        const std::size_t s = onSide;
+        const auto u = static_cast<std::size_t>(triangle.across[s]);
+        const Triangle other = _triangles[u];
+        const std::uint32_t a = triangle.corners[s];
+        const std::uint32_t b = triangle.corners[(s + 1) % 3];
+        const std::uint32_t c = triangle.corners[(s + 2) % 3];
+        std::size_t j = 0;
+        while (j < 3 && !(other.corners[j] == b && other.corners[(j + 1) % 3] == a)) {
+            ++j;
+        }
+        const std::uint32_t d = other.corners[(j + 2) % 3];
+        const bool halves = triangle.boundary[s];
+        const std::size_t tB = _triangles.size();
+        const std::size_t uB = tB + 1;
+        const std::int32_t bc = triangle.across[(s + 1) % 3];
+        const std::int32_t ca = triangle.across[(s + 2) % 3];
+        const std::int32_t ad = other.across[(j + 1) % 3];
+        const std::int32_t db = other.across[(j + 2) % 3];
+        // t: (a, p, c); tB: (p, b, c); u: (b, p, d); uB: (p, a, d).
+        Triangle tA;
+        tA.corners = {a, index, c};
+        tA.across = {static_cast<std::int32_t>(uB), static_cast<std::int32_t>(tB), ca};
+        tA.boundary = {halves, false, triangle.boundary[(s + 2) % 3]};
+        Triangle tBTriangle;
+        tBTriangle.corners = {index, b, c};
+        tBTriangle.across = {static_cast<std::int32_t>(u), bc, static_cast<std::int32_t>(t)};
+        tBTriangle.boundary = {halves, triangle.boundary[(s + 1) % 3], false};
+        Triangle uA;
+        uA.corners = {b, index, d};
+        uA.across = {static_cast<std::int32_t>(tB), static_cast<std::int32_t>(uB), db};
+        uA.boundary = {halves, false, other.boundary[(j + 2) % 3]};
+        Triangle uBTriangle;
+        uBTriangle.corners = {index, a, d};
+        uBTriangle.across = {static_cast<std::int32_t>(t), ad, static_cast<std::int32_t>(u)};
+        uBTriangle.boundary = {halves, other.boundary[(j + 1) % 3], false};
+        _triangles[t] = tA;
+        _triangles[u] = uA;
+        _triangles.push_back(tBTriangle);
+        _triangles.push_back(uBTriangle);
+        repoint(bc, t, tB);
+        repoint(ad, u, uB);
+        touch(t);
+        touch(u);
+        touch(tB);
+        touch(uB);
+        legalise({{t, 2}, {tB, 1}, {u, 2}, {uB, 1}});
+    }
+
+    bool ConstrainedTriangulation::build(const std::vector<std::vector<Point2d>>& loops) {
+        const std::size_t count = _points.size();
+        if (count < 3) {
+            return false;
+        }
+        double xLow = std::numeric_limits<double>::infinity();
+        double yLow = xLow;
+        double xHigh = -xLow;
+        double yHigh = -xLow;
+        for (const Point2d& p : _points) {
+            xLow = std::min(xLow, p.x());
+            xHigh = std::max(xHigh, p.x());
+            yLow = std::min(yLow, p.y());
+            yHigh = std::max(yHigh, p.y());
+        }
+        const double size = std::max(xHigh - xLow, yHigh - yLow);
+        if (!(size > 0.0) || !std::isfinite(size)) {
+            return false;
+        }
+        // Lengths this short (against the region's size and where it lies) are
+        // nothing: points this close are one, a point this close to a side is
+        // on it.
+        const double near = 1e-12 * std::max({size, std::abs(xLow), std::abs(xHigh), std::abs(yLow), std::abs(yHigh)});
+        // A triangle round everything, its corners numbered after the points.
+        const Point2d centre((xLow + xHigh) / 2.0, (yLow + yHigh) / 2.0);
+        const auto first = static_cast<std::uint32_t>(count);
+        _points.push_back(centre + Point2d(-64.0 * size, -64.0 * size));
+        _points.push_back(centre + Point2d(64.0 * size, -64.0 * size));
+        _points.push_back(centre + Point2d(0.0, 64.0 * size));
+        Triangle outer;
+        outer.corners = {first, first + 1, first + 2};
+        _triangles.push_back(outer);
+        touch(0);
+
+        // Each point added in turn (one a rounding error from another being that one).
+        std::vector<std::uint32_t> alias(count);
+        for (std::uint32_t i = 0; i < count; ++i) {
+            alias[i] = i;
+            const Point2d& p = _points[i];
+            const auto found = locate(p);
+            if (!found) {
+                return false;
+            }
+            const std::size_t t = *found;
+            _last = t;
+            const Triangle& triangle = _triangles[t];
+            std::optional<std::uint32_t> same;
+            std::size_t onSide = 3;
+            for (std::size_t side = 0; side < 3; ++side) {
+                const std::uint32_t corner = triangle.corners[side];
+                if ((p - _points[corner]).magnitude() <= near) {
+                    same = corner;
+                }
+                if (leftOf(_points[corner], _points[triangle.corners[(side + 1) % 3]], p) <= near && triangle.across[side] >= 0) {
+                    onSide = side;
+                }
+            }
+            if (same) {
+                alias[i] = *same;
+                continue;
+            }
+            if (onSide != 3 && !splits(t, onSide, p)) {
+                onSide = 3;  // a sliver, which flips will take away
+            }
+            split(t, onSide, i);
+        }
+
+        // Each loop's sides made edges.
+        bool missing = false;
+        for (std::size_t l = 0, base = 0; l < loops.size(); base += loops[l].size(), ++l) {
+            std::vector<std::uint32_t> corners;
+            for (std::size_t k = 0; k < loops[l].size(); ++k) {
+                const std::uint32_t corner = alias[base + k];
+                if (corners.empty() || corners.back() != corner) {
+                    corners.push_back(corner);
+                }
+            }
+            while (corners.size() > 1 && corners.back() == corners.front()) {
+                corners.pop_back();
+            }
+            if (corners.size() < 3) {
+                continue;
+            }
+            for (std::size_t k = 0; k < corners.size(); ++k) {
+                missing = !recover(corners[k], corners[(k + 1) % corners.size()], near, 0) || missing;
+            }
+        }
+
+        // Inside: across an odd number of loops' sides from the triangle round
+        // everything; or where a side could not be made an edge (loops that
+        // cross, divided as they are), where its centre lies inside an odd
+        // number of loops.
+        std::vector<int> parity(_triangles.size(), -1);
+        std::vector<std::size_t> pending;
+        if (missing) {
+            for (std::size_t t = 0; t < _triangles.size(); ++t) {
+                const auto& [a, b, c] = _triangles[t].corners;
+                const Point2d middle = (_points[a] + _points[b] + _points[c]) / 3.0;
+                bool in = false;
+                for (const auto& loop : loops) {
+                    for (std::size_t i = 0, j = loop.size() - 1; i < loop.size(); j = i++) {
+                        const Point2d& p = loop[i];
+                        const Point2d& q = loop[j];
+                        if ((p.y() > middle.y()) != (q.y() > middle.y()) && middle.x() < (q.x() - p.x()) * (middle.y() - p.y()) / (q.y() - p.y()) + p.x()) {
+                            in = !in;
+                        }
+                    }
+                }
+                parity[t] = in ? 1 : 0;
+            }
+        }
+        for (std::size_t t = 0; t < _triangles.size() && !missing; ++t) {
+            if (std::ranges::any_of(_triangles[t].corners, [&](std::uint32_t corner) { return corner >= first; })) {
+                parity[t] = 0;
+                pending.push_back(t);
+                break;
+            }
+        }
+        while (!pending.empty()) {
+            const std::size_t t = pending.back();
+            pending.pop_back();
+            for (std::size_t side = 0; side < 3; ++side) {
+                const std::int32_t next = _triangles[t].across[side];
+                if (next < 0 || parity[static_cast<std::size_t>(next)] >= 0) {
+                    continue;
+                }
+                parity[static_cast<std::size_t>(next)] = parity[t] ^ (_triangles[t].boundary[side] ? 1 : 0);
+                pending.push_back(static_cast<std::size_t>(next));
+            }
+        }
+        std::vector<std::int32_t> renumbered(_triangles.size(), -1);
+        std::vector<Triangle> kept;
+        for (std::size_t t = 0; t < _triangles.size(); ++t) {
+            const bool outside = std::ranges::any_of(_triangles[t].corners, [&](std::uint32_t corner) { return corner >= first; });
+            if (parity[t] == 1 && !outside) {
+                renumbered[t] = static_cast<std::int32_t>(kept.size());
+                kept.push_back(_triangles[t]);
+            }
+        }
+        for (Triangle& triangle : kept) {
+            for (std::size_t side = 0; side < 3; ++side) {
+                const std::int32_t next = triangle.across[side];
+                triangle.across[side] = next >= 0 ? renumbered[static_cast<std::size_t>(next)] : -1;
+                if (triangle.across[side] < 0) {
+                    triangle.boundary[side] = true;
+                }
+            }
+        }
+        if (kept.empty()) {
+            return false;
+        }
+        _triangles = std::move(kept);
+        _points.resize(count);
+        _around.assign(count, -1);
+        for (std::size_t t = 0; t < _triangles.size(); ++t) {
+            touch(t);
+        }
+        return true;
+    }
+
+    bool ConstrainedTriangulation::recover(std::uint32_t a, std::uint32_t b, double near, int depth) {
+        if (a == b) {
+            return true;
+        }
+        if (sideFrom(a, b) || sideFrom(b, a)) {
+            constrain(a, b);
+            return true;
+        }
+        if (depth > 64) {
+            return false;
+        }
+        const Point2d& pa = _points[a];
+        const Point2d& pb = _points[b];
+        const Vector2d along = pb - pa;
+        const double length = along.magnitude();
+        // A corner on the side between its ends splits it there.
+        const auto between = [&](std::uint32_t corner) {
+            const Point2d& p = _points[corner];
+            const double at = (p - pa).dot(along);
+            return std::abs(leftOf(pa, pb, p)) <= near && at > 0.0 && at < length * length;
+        };
+        // The triangle round a that the side leaves a through.
+        if (a >= _around.size() || _around[a] < 0) {
+            return false;
+        }
+        std::size_t t = static_cast<std::size_t>(_around[a]);
+        std::vector<std::pair<std::uint32_t, std::uint32_t>> crossing;
+        std::uint32_t right = 0;
+        std::uint32_t left = 0;
+        bool found = false;
+        for (std::size_t step = 0; step <= 2 * _triangles.size() + 2 && !found; ++step) {
+            const Triangle& triangle = _triangles[t];
+            std::size_t k = 0;
+            while (k < 3 && triangle.corners[k] != a) {
+                ++k;
+            }
+            if (k == 3) {
+                return false;
+            }
+            const std::uint32_t u = triangle.corners[(k + 1) % 3];
+            const std::uint32_t v = triangle.corners[(k + 2) % 3];
+            if (between(u)) {
+                return recover(a, u, near, depth + 1) && recover(u, b, near, depth + 1);
+            }
+            if (between(v)) {
+                return recover(a, v, near, depth + 1) && recover(v, b, near, depth + 1);
+            }
+            if (orient(pa, _points[u], pb) > 0.0 && orient(pa, _points[v], pb) < 0.0) {
+                right = u;
+                left = v;
+                found = true;
+                crossing.emplace_back(u, v);
+                break;
+            }
+            const std::int32_t next = triangle.across[(k + 2) % 3];
+            if (next < 0) {
+                return false;
+            }
+            t = static_cast<std::size_t>(next);
+        }
+        if (!found) {
+            return false;
+        }
+        // The sides the line crosses, triangle by triangle to b.
+        for (std::size_t step = 0;; ++step) {
+            if (step > _triangles.size()) {
+                return false;
+            }
+            const auto side = sideFrom(left, right);
+            if (!side) {
+                return false;
+            }
+            const Triangle& beyond = _triangles[side->first];
+            const std::uint32_t w = beyond.corners[static_cast<std::size_t>((side->second + 2) % 3)];
+            if (w == b) {
+                break;
+            }
+            if (between(w)) {
+                return recover(a, w, near, depth + 1) && recover(w, b, near, depth + 1);
+            }
+            if (orient(pa, pb, _points[w]) > 0.0) {
+                left = w;
+            } else {
+                right = w;
+            }
+            crossing.emplace_back(right, left);
+        }
+        // Each crossing side flipped, while it can be, until none crosses.
+        const auto crosses = [&](std::uint32_t p, std::uint32_t q) {
+            if (p == a || p == b || q == a || q == b) {
+                return false;
+            }
+            const double sp = orient(pa, pb, _points[p]);
+            const double sq = orient(pa, pb, _points[q]);
+            if (!((sp > 0.0 && sq < 0.0) || (sp < 0.0 && sq > 0.0))) {
+                return false;
+            }
+            return (orient(_points[p], _points[q], pa) > 0.0) != (orient(_points[p], _points[q], pb) > 0.0);
+        };
+        std::vector<std::pair<std::uint32_t, std::uint32_t>> made;
+        // Flipping the crossing sides in turn can take a number of flips
+        // growing with the square of their count.
+        std::size_t budget = std::min(4 * crossing.size() * crossing.size() + 256, 64 * crossing.size() + (std::size_t{1} << 22));
+        std::size_t head = 0;
+        while (head < crossing.size()) {
+            if (budget-- == 0) {
+                return false;
+            }
+            const auto [p, q] = crossing[head++];
+            auto side = sideFrom(p, q);
+            if (!side) {
+                side = sideFrom(q, p);
+            }
+            if (!side) {
+                continue;  // already flipped away
+            }
+            if (_triangles[side->first].boundary[static_cast<std::size_t>(side->second)]) {
+                return false;  // two loops' sides cross
+            }
+            const std::size_t t0 = side->first;
+            if (!flip(t0, side->second, true)) {
+                crossing.emplace_back(p, q);  // not yet convex: later
+                continue;
+            }
+            // t0 is now (c, p or q, d), c–d the side made.
+            const std::uint32_t c = _triangles[t0].corners[0];
+            const std::uint32_t d = _triangles[t0].corners[2];
+            if (crosses(c, d)) {
+                crossing.emplace_back(c, d);
+            } else {
+                made.emplace_back(c, d);
+            }
+        }
+        if (!sideFrom(a, b) && !sideFrom(b, a)) {
+            return false;
+        }
+        constrain(a, b);
+        // The new sides made Delaunay again where they may be.
+        for (int round = 0; round < 8; ++round) {
+            bool flipped = false;
+            for (const auto& [p, q] : made) {
+                if ((p == a && q == b) || (p == b && q == a)) {
+                    continue;
+                }
+                if (const auto side = sideFrom(p, q)) {
+                    flipped = flip(side->first, side->second, false) || flipped;
+                }
+            }
+            if (!flipped) {
+                break;
+            }
+        }
+        return true;
+    }
+
+    void ConstrainedTriangulation::fromSweep(const std::vector<std::vector<Point2d>>& loops) {
+        std::set<std::pair<std::uint32_t, std::uint32_t>> loopEdges;
+        std::uint32_t first = 0;
+        for (const auto& loop : loops) {
+            // The loop's edges, as triangulated() keeps them: repeated points dropped.
+            std::vector<std::uint32_t> kept;
+            for (std::uint32_t i = 0; i < loop.size(); ++i) {
+                if (!kept.empty() && _points[kept.back()] == loop[i]) {
+                    continue;
+                }
+                kept.push_back(first + i);
+            }
+            while (kept.size() > 1 && _points[kept.back()] == _points[kept.front()]) {
+                kept.pop_back();
+            }
+            for (std::size_t i = 0; kept.size() >= 3 && i < kept.size(); ++i) {
+                const std::uint32_t a = kept[i];
+                const std::uint32_t b = kept[(i + 1) % kept.size()];
+                loopEdges.emplace(std::min(a, b), std::max(a, b));
+            }
+            first += static_cast<std::uint32_t>(loop.size());
+        }
+        std::map<std::pair<std::uint32_t, std::uint32_t>, std::pair<std::size_t, int>> open;
+        for (const auto& corners : triangulated(loops)) {
+            const Point2d& p0 = _points[corners[0]];
+            const Point2d& p1 = _points[corners[1]];
+            const Point2d& p2 = _points[corners[2]];
+            const double longest = std::max({(p1 - p0).dot(p1 - p0), (p2 - p1).dot(p2 - p1), (p0 - p2).dot(p0 - p2)});
+            if (!(orient(p0, p1, p2) > -1e-10 * longest)) {
+                continue;  // turned over: not part of the region
+            }
+            const std::size_t t = _triangles.size();
+            Triangle& triangle = _triangles.emplace_back();
+            triangle.corners = corners;
+            for (int side = 0; side < 3; ++side) {
+                const std::uint32_t a = corners[static_cast<std::size_t>(side)];
+                const std::uint32_t b = corners[static_cast<std::size_t>((side + 1) % 3)];
+                const auto key = std::pair{std::min(a, b), std::max(a, b)};
+                triangle.boundary[static_cast<std::size_t>(side)] = loopEdges.contains(key);
+                if (const auto found = open.find(key); found != open.end()) {
+                    const auto [other, otherSide] = found->second;
+                    triangle.across[static_cast<std::size_t>(side)] = static_cast<std::int32_t>(other);
+                    _triangles[other].across[static_cast<std::size_t>(otherSide)] = static_cast<std::int32_t>(t);
+                    open.erase(found);
+                } else {
+                    open.emplace(key, std::pair{t, side});
+                }
+            }
+        }
+        for (Triangle& triangle : _triangles) {
+            for (std::size_t side = 0; side < 3; ++side) {
+                if (triangle.across[side] < 0) {
+                    triangle.boundary[side] = true;
+                }
+            }
+        }
+        for (std::size_t t = 0; t < _triangles.size(); ++t) {
+            touch(t);
+        }
+        // Delaunay: every edge flipped that should be, until none is.
+        std::vector<std::pair<std::size_t, int>> pending;
+        for (std::size_t t = 0; t < _triangles.size(); ++t) {
+            for (int side = 0; side < 3; ++side) {
+                if (!_triangles[t].boundary[static_cast<std::size_t>(side)]) {
+                    pending.emplace_back(t, side);
+                }
+            }
+        }
+        std::size_t budget = 16 * pending.size() + 64;
+        while (!pending.empty() && budget-- > 0) {
+            const auto [t, side] = pending.back();
+            pending.pop_back();
+            const std::int32_t other = _triangles[t].across[static_cast<std::size_t>(side)];
+            if (flip(t, side, false)) {
+                // The flipped pair's outer edges may now want flipping.
+                for (int k = 0; k < 3; ++k) {
+                    pending.emplace_back(t, k);
+                    if (other >= 0) {
+                        pending.emplace_back(static_cast<std::size_t>(other), k);
+                    }
+                }
+            }
+        }
+    }
+
+    void ConstrainedTriangulation::repoint(std::int32_t neighbour, std::size_t from, std::size_t to) {
+        if (neighbour < 0) {
+            return;
+        }
+        for (std::int32_t& across : _triangles[static_cast<std::size_t>(neighbour)].across) {
+            if (across == static_cast<std::int32_t>(from)) {
+                across = static_cast<std::int32_t>(to);
+                return;
+            }
+        }
+    }
+
+    bool ConstrainedTriangulation::flip(std::size_t t, int side, bool always) {
+        Triangle& first = _triangles[t];
+        const auto s = static_cast<std::size_t>(side);
+        if (first.boundary[s] || first.across[s] < 0) {
+            return false;
+        }
+        const auto n = static_cast<std::size_t>(first.across[s]);
+        Triangle& second = _triangles[n];
+        const std::uint32_t a = first.corners[s];
+        const std::uint32_t b = first.corners[(s + 1) % 3];
+        const std::uint32_t c = first.corners[(s + 2) % 3];
+        std::size_t j = 0;
+        while (j < 3 && !(second.corners[j] == b && second.corners[(j + 1) % 3] == a)) {
+            ++j;
+        }
+        if (j == 3) {
+            return false;
+        }
+        const std::uint32_t d = second.corners[(j + 2) % 3];
+        const Point2d& pa = _points[a];
+        const Point2d& pb = _points[b];
+        const Point2d& pc = _points[c];
+        const Point2d& pd = _points[d];
+        // A sliver is flipped whenever it can be; others when Delaunay (or the
+        // rule preferred) wants.
+        const bool sliver = degenerate(pa, pb, pc) || degenerate(pb, pa, pd);
+        if (!always && !sliver && !(_prefers ? _prefers(a, b, c, d) : insideCircle(pa, pb, pc, pd))) {
+            return false;
+        }
+        // c–d must cross a–b, the two new triangles both turning the right
+        // way: by more than rounding when a side is being made, where a thin
+        // triangle may be the only way to make it; clearly, otherwise.
+        const double tolerance = always ? 1e-14 : 1e-10;
+        if (degenerate(pc, pa, pd, tolerance) || degenerate(pd, pb, pc, tolerance)) {
+            return false;
+        }
+        const std::int32_t bc = first.across[(s + 1) % 3];
+        const std::int32_t ca = first.across[(s + 2) % 3];
+        const bool bcBoundary = first.boundary[(s + 1) % 3];
+        const bool caBoundary = first.boundary[(s + 2) % 3];
+        const std::int32_t ad = second.across[(j + 1) % 3];
+        const std::int32_t db = second.across[(j + 2) % 3];
+        const bool adBoundary = second.boundary[(j + 1) % 3];
+        const bool dbBoundary = second.boundary[(j + 2) % 3];
+        // First becomes (c, a, d); second (d, b, c).
+        first.corners = {c, a, d};
+        first.across = {ca, ad, static_cast<std::int32_t>(n)};
+        first.boundary = {caBoundary, adBoundary, false};
+        second.corners = {d, b, c};
+        second.across = {db, bc, static_cast<std::int32_t>(t)};
+        second.boundary = {dbBoundary, bcBoundary, false};
+        repoint(ad, n, t);
+        repoint(bc, t, n);
+        touch(t);
+        touch(n);
+        return true;
+    }
+
+    void ConstrainedTriangulation::legalise(std::vector<std::pair<std::size_t, int>> pending) {
+        // Each pending side faces the new point, which is the corner after it but one.
+        std::size_t budget = 64 * _triangles.size() + 64;
+        while (!pending.empty() && budget-- > 0) {
+            const auto [t, side] = pending.back();
+            pending.pop_back();
+            const std::uint32_t point = _triangles[t].corners[static_cast<std::size_t>((side + 2) % 3)];
+            const std::int32_t other = _triangles[t].across[static_cast<std::size_t>(side)];
+            if (!flip(t, side, false)) {
+                continue;
+            }
+            // Now t is (point, a, d) and other (d, b, point): their sides away
+            // from the point are t's side 1 and other's side 0.
+            if (_triangles[t].corners[0] == point) {
+                pending.emplace_back(t, 1);
+            }
+            if (other >= 0 && _triangles[static_cast<std::size_t>(other)].corners[2] == point) {
+                pending.emplace_back(static_cast<std::size_t>(other), 0);
+            }
+        }
+    }
+
+    std::optional<std::size_t> ConstrainedTriangulation::locate(const Point2d& point, std::optional<std::uint32_t> from) const {
+        if (_triangles.empty()) {
+            return std::nullopt;
+        }
+        // Inside, or beyond a side by no more than rounding (as a point at a
+        // side's middle may be, beyond the side of both its triangles).
+        const double rounding = 1e-12 * std::max({1.0, std::abs(point.x()), std::abs(point.y())});
+        const auto inside = [&](std::size_t k) {
+            const Triangle& triangle = _triangles[k];
+            for (std::size_t side = 0; side < 3; ++side) {
+                if (leftOf(_points[triangle.corners[side]], _points[triangle.corners[(side + 1) % 3]], point) < -rounding) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        std::size_t t = std::min(_last, _triangles.size() - 1);
+        if (from && *from < _around.size() && _around[*from] >= 0) {
+            // Outward from a triangle beside the corner, through its
+            // neighbours, nearest first: in a narrow region a straight walk
+            // soon meets the boundary.
+            t = static_cast<std::size_t>(_around[*from]);
+            if (inside(t)) {
+                return t;
+            }
+            std::vector<std::size_t> queue{t};
+            std::set<std::size_t> seen{t};
+            for (std::size_t head = 0; head < queue.size() && head < 512; ++head) {
+                const std::size_t k = queue[head];
+                if (inside(k)) {
+                    return k;
+                }
+                for (const std::int32_t next : _triangles[k].across) {
+                    if (next >= 0 && seen.insert(static_cast<std::size_t>(next)).second) {
+                        queue.push_back(static_cast<std::size_t>(next));
+                    }
+                }
+            }
+        }
+        const std::size_t limit = 1024 + 8 * static_cast<std::size_t>(std::sqrt(static_cast<double>(_triangles.size())));
+        for (std::size_t step = 0; step < limit; ++step) {
+            // Across the first side (starting from a different one each step,
+            // so that rounding cannot send the walk round in a circle) that
+            // the point lies beyond and that has a triangle across it.
+            const Triangle& triangle = _triangles[t];
+            bool beyondAny = false;
+            std::int32_t next = -1;
+            for (int k = 0; k < 3 && next < 0; ++k) {
+                const auto side = static_cast<std::size_t>((step + static_cast<std::size_t>(k)) % 3);
+                const Point2d& a = _points[triangle.corners[side]];
+                const Point2d& b = _points[triangle.corners[(side + 1) % 3]];
+                if (orient(a, b, point) < 0.0) {
+                    beyondAny = true;
+                    next = triangle.across[side];
+                }
+            }
+            if (!beyondAny) {
+                return t;
+            }
+            if (next < 0) {
+                break;
+            }
+            t = static_cast<std::size_t>(next);
+        }
+        // The walk was turned back by the boundary: look at every triangle.
+        std::optional<std::size_t> best;
+        double bestTurn = -std::numeric_limits<double>::infinity();
+        for (std::size_t k = 0; k < _triangles.size(); ++k) {
+            const Triangle& triangle = _triangles[k];
+            double least = std::numeric_limits<double>::infinity();
+            for (int side = 0; side < 3; ++side) {
+                const Point2d& a = _points[triangle.corners[static_cast<std::size_t>(side)]];
+                const Point2d& b = _points[triangle.corners[static_cast<std::size_t>((side + 1) % 3)]];
+                least = std::min(least, leftOf(a, b, point));
+            }
+            if (least > bestTurn) {
+                bestTurn = least;
+                best = k;
+            }
+        }
+        if (!best || bestTurn < -rounding) {
+            return std::nullopt;
+        }
+        return best;
+    }
+
+    std::optional<std::uint32_t> ConstrainedTriangulation::insert(const Point2d& point, double near, std::optional<std::uint32_t> from) {
+        const auto found = locate(point, from);
+        if (!found) {
+            return std::nullopt;
+        }
+        const std::size_t t = *found;
+        _last = t;
+        const Triangle triangle = _triangles[t];
+        std::array<double, 3> distances{};
+        for (std::size_t side = 0; side < 3; ++side) {
+            const Point2d& a = _points[triangle.corners[side]];
+            const Point2d& b = _points[triangle.corners[(side + 1) % 3]];
+            if ((point - a).magnitude() <= near) {
+                return std::nullopt;
+            }
+            distances[side] = leftOf(a, b, point);
+        }
+        std::size_t onSide = 3;
+        for (std::size_t side = 0; side < 3; ++side) {
+            if (distances[side] <= near) {
+                if (triangle.boundary[side] || triangle.across[side] < 0 || onSide != 3) {
+                    return std::nullopt;
+                }
+                onSide = side;
+            }
+        }
+        if (onSide != 3 && !splits(t, onSide, point)) {
+            return std::nullopt;
+        }
+        const auto index = static_cast<std::uint32_t>(_points.size());
+        _points.push_back(point);
+        split(t, onSide, index);
+        return index;
     }
 
 }  // namespace kicad::detail

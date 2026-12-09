@@ -89,6 +89,10 @@ namespace kicad::detail::step {
         Matrix4x4d placement = Matrix4x4d::identity();
         /// The folders it lies in, as Part::folder.
         std::vector<std::string> folder;
+        /// For warnings about it: where its footprint is, in board
+        /// coordinates, and the model's path as the footprint gives it.
+        Point2d position;
+        std::string model;
     };
 
     /// Another STEP file's products, copied into the file once, with their

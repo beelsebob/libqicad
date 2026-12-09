@@ -120,6 +120,17 @@ kicad_rw_set_test_options(kicad_rw_performance)
 
 add_test(NAME kicad_rw_performance COMMAND kicad_rw_performance)
 set_tests_properties(kicad_rw_performance PROPERTIES LABELS performance)
+
+# Meshes every STEP file of an installed KiCad 3D model library as the glTF
+# export does, reporting how many close up and how long it takes; skipped
+# where there is none (select with `ctest -L kicadmodels`, skip with -LE).
+add_executable(kicad_rw_model_coverage ModelCoverage.cpp)
+target_link_libraries(kicad_rw_model_coverage PRIVATE kicad_rw::kicad_rw)
+target_include_directories(kicad_rw_model_coverage PRIVATE ${PROJECT_SOURCE_DIR}/src)
+target_compile_definitions(kicad_rw_model_coverage PRIVATE KICAD_RW_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Data")
+kicad_rw_set_warnings(kicad_rw_model_coverage)
+add_test(NAME kicad_rw_model_coverage COMMAND kicad_rw_model_coverage)
+set_tests_properties(kicad_rw_model_coverage PROPERTIES LABELS kicadmodels SKIP_RETURN_CODE 77 TIMEOUT 1800)
 if(KICAD_RW_WITH_POPPLER)
     # Reading back what drawn PDFs say, as a viewer finds it.
     target_link_libraries(kicad_rw_tests PRIVATE PkgConfig::poppler_cpp)

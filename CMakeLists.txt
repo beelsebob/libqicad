@@ -201,6 +201,9 @@ add_library(kicad_rw
     src/Detail/StepFusion.cpp
     src/Detail/Triangulation.cpp
     src/Detail/StepSource.cpp
+    src/Detail/StepGeometry.cpp
+    src/Detail/StepEvaluation.cpp
+    src/Detail/StepMeshing.cpp
     src/Detail/ThreadPool.cpp
     src/Detail/Unicode.cpp
     src/Detail/Writer.cpp
@@ -372,10 +375,15 @@ if(KICAD_RW_BUILD_TESTS)
         set_tests_properties(kicad_rw_tool_export_gltf PROPERTIES PASS_REGULAR_EXPRESSION "-> .*board\\.glb")
         add_test(NAME kicad_rw_tool_export_gltf_json COMMAND kicad_rw_tool exportGltf ${board_fixture} ${CMAKE_CURRENT_BINARY_DIR}/board.gltf)
         set_tests_properties(kicad_rw_tool_export_gltf_json PROPERTIES PASS_REGULAR_EXPRESSION "-> .*board\\.gltf")
-        # glTF writes no footprint models, so takes no options for them.
-        add_test(NAME kicad_rw_tool_export_gltf_no_models COMMAND kicad_rw_tool exportGltf --subst-models ${board_fixture}
-                 ${CMAKE_CURRENT_BINARY_DIR}/board_models.glb)
-        set_tests_properties(kicad_rw_tool_export_gltf_no_models PROPERTIES WILL_FAIL TRUE)
+        # glTF takes footprint models' options as STEP does, warning alike.
+        add_test(NAME kicad_rw_tool_export_gltf_models COMMAND kicad_rw_tool exportGltf --subst-models --var KICAD_3DMODEL_DIR=/nowhere
+                 ${board_fixture} ${CMAKE_CURRENT_BINARY_DIR}/board_models.glb)
+        set_tests_properties(kicad_rw_tool_export_gltf_models PROPERTIES PASS_REGULAR_EXPRESSION
+                             "R1: the 3D model .*R_0603\\.wrl was not found.*-> .*board_models\\.glb")
+        add_test(NAME kicad_rw_tool_export_gltf_board_only COMMAND kicad_rw_tool exportGltf --board-only --no-dnp --no-unspecified
+                 --component-filter "R*, U1" ${board_fixture} ${CMAKE_CURRENT_BINARY_DIR}/board_only.glb)
+        set_tests_properties(kicad_rw_tool_export_gltf_board_only PROPERTIES PASS_REGULAR_EXPRESSION "-> .*board_only\\.glb"
+                             FAIL_REGULAR_EXPRESSION "3D model")
         add_test(NAME kicad_rw_tool_export_gltf_bad_error COMMAND kicad_rw_tool exportGltf --max-error 0 ${board_fixture}
                  ${CMAKE_CURRENT_BINARY_DIR}/board_bad.glb)
         set_tests_properties(kicad_rw_tool_export_gltf_bad_error PROPERTIES WILL_FAIL TRUE)

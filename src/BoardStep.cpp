@@ -1947,10 +1947,7 @@ namespace kicad {
         if (options.model.platingThickness < 0.0) {
             return std::unexpected(Error{ErrorCode::InvalidArgument, "the plating thickness is negative"});
         }
-        board::StepOptions step = options.model;
-        // Footprints' models are not tessellated yet.
-        step.components = false;
-        step.boardOnly = true;
+        const board::StepOptions& step = options.model;
         detail::Prepared prepared;
         if (auto ready = detail::prepareFabrication(*this, environment, false, step.variant, prepared); !ready) {
             return std::unexpected(ready.error());
@@ -1962,11 +1959,21 @@ namespace kicad {
         }
         model->name = step.name.value_or("board");
         std::vector<std::size_t> uncut;
-        auto data = detail::gltf::write(*model, options.maxError, options.binary, warnings ? &uncut : nullptr);
+        std::vector<detail::gltf::ComponentProblem> problems;
+        auto data = detail::gltf::write(*model, options.maxError, options.binary, warnings ? &uncut : nullptr, warnings ? &problems : nullptr);
         std::ranges::sort(uncut);
         uncut.erase(std::unique(uncut.begin(), uncut.end()), uncut.end());
         for (const std::size_t k : uncut) {
             warnings->push_back(builder.uncut(k));
+        }
+        // What a model's file holds that cannot be meshed, told once, at the
+        // first footprint using it.
+        for (const auto& [component, problem] : problems) {
+            const auto& instances = model->components[component].instances;
+            if (!instances.empty()) {
+                const detail::step::Instance& first = instances.front();
+                warnings->push_back(board::StepWarning{first.designator, first.position, first.model, problem});
+            }
         }
         return data;
     }

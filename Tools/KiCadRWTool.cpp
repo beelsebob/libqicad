@@ -48,8 +48,7 @@
 //              [--user-origin XxY[mm|in]] [--variant NAME] [--no-components] [--board-only]
 //              [--no-unspecified] [--no-dnp] [--subst-models] [--component-filter LIST]
 //              [--fp-lib-table FILE] [--var NAME=VALUE]... BOARD.kicad_pcb OUTPUT.step|OUTPUT.stpz
-//   exportGltf [the options of exportStep but those for footprint models] [--max-error MM]
-//              BOARD.kicad_pcb OUTPUT.glb|OUTPUT.gltf
+//   exportGltf [the options of exportStep] [--max-error MM] BOARD.kicad_pcb OUTPUT.glb|OUTPUT.gltf
 //   installLibrary [--to DIRECTORY] URL
 //
 // Progress, warnings and errors are logged on standard error, a line each
@@ -142,8 +141,10 @@
 // `exportGltf` writes the same model as glTF 2.0 with Board::exportGltf,
 // binary for `.glb` and JSON for `.gltf`: each part a mesh, its curves
 // divided to within `--max-error` millimetres (0.001 unless given), with the
-// stylesheet's materials.  It takes exportStep's options and defaults, but
-// writes no footprint models, so takes none of their options.
+// stylesheet's materials, and each footprint's STEP models meshed alike, with
+// their files' colours.  It takes exportStep's options and defaults, footprint
+// models' included, and warns of the models it leaves out as exportStep does,
+// and of what in a model's file cannot be meshed.
 // `--stylesheet` draws in the styles of a stylesheet file (see
 // Stylesheet.hpp) instead: its pages, layer groups, colours and drawing
 // settings.  Zones it asks to be refilled are refilled as `--refill-zones`
@@ -412,8 +413,7 @@ namespace {
                      "             [--user-origin XxY[mm|in]] [--variant NAME] [--no-components] [--board-only]\n"
                      "             [--no-unspecified] [--no-dnp] [--subst-models] [--component-filter LIST]\n"
                      "             [--fp-lib-table FILE] [--var NAME=VALUE]... BOARD.kicad_pcb OUTPUT.step|OUTPUT.stpz\n"
-                     "  exportGltf [the options of exportStep but those for footprint models] [--max-error MM]\n"
-                     "             BOARD.kicad_pcb OUTPUT.glb|OUTPUT.gltf\n"
+                     "  exportGltf [the options of exportStep] [--max-error MM] BOARD.kicad_pcb OUTPUT.glb|OUTPUT.gltf\n"
                      "  installLibrary [--to DIRECTORY] URL\n";
         return 2;
     }
@@ -1191,7 +1191,7 @@ namespace {
         if (request.refill && !refillZones(board, environment, files->rules ? &*files->rules : nullptr, input)) {
             return false;
         }
-        if (!request.gltf && request.step.components && !request.step.boardOnly) {
+        if (request.step.components && !request.step.boardOnly) {
             // Where models are found: KiCad's path variables, then each --var.
             std::vector<kicad::Error> warnings;
             environment.environmentVariables = kicad::libraryPaths::pathVariables({}, &warnings);
@@ -2516,10 +2516,6 @@ int main(int argc, char* argv[]) {
                 const auto value = decimal(args[++i]);
                 ok = value && *value > 0.0;
                 request.maxError = value.value_or(0.0);
-            } else if (request.gltf && (args[i] == "--no-components" || args[i] == "--board-only" || args[i] == "--no-unspecified" ||
-                                        args[i] == "--no-dnp" || args[i] == "--subst-models" || args[i] == "--component-filter" ||
-                                        args[i] == "--fp-lib-table" || args[i] == "--var")) {
-                ok = false;
             } else if (args[i] == "--no-components") {
                 step.components = false;
             } else if (args[i] == "--board-only") {

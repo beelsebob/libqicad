@@ -2,8 +2,12 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <map>
 #include <numbers>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -11,6 +15,9 @@
 
 #include "Detail/ImageMean.hpp"
 #include "Detail/ImageResolution.hpp"
+#include "Detail/StepGeometry.hpp"
+#include "Detail/StepMeshing.hpp"
+#include "Detail/StepSource.hpp"
 #include "Detail/Triangulation.hpp"
 #include "KiCad/Board.hpp"
 #include "KiCad/Environment.hpp"
@@ -516,4 +523,445 @@ TEST_CASE("board gltf: a countersink it cannot cut is listed") {
         listed = listed || warning.message().find("countersink of the via at (20.8, 10) is left uncut") != std::string::npos;
     }
     CHECK(listed);
+}
+
+// --- footprints' STEP models ------------------------------------------------------
+
+namespace {
+
+    namespace step = kicad::detail::step;
+    using kicad::Vector3d;
+
+    const std::filesystem::path stepModels = std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "Step" / "Models";
+
+    std::string fileText(const std::filesystem::path& path) {
+        std::ifstream in(path, std::ios::binary);
+        std::stringstream out;
+        out << in.rdbuf();
+        return out.str();
+    }
+
+    /// A body of a fixture meshed: whether every side of a triangle is
+    /// another's the other way (welding points at the same place), the volume
+    /// it encloses, and its triangles.
+    struct Meshed {
+        step::Triangles triangles;
+        bool closed = true;
+        double volume = 0.0;
+    };
+
+    Meshed meshedBody(const step::Geometry& geometry, std::size_t body, double maxError, std::vector<std::string>* problems = nullptr) {
+        step::Mesher mesher(geometry, maxError);
+        Meshed out;
+        out.triangles = mesher.body(body);
+        if (problems) {
+            *problems = mesher.problems();
+        }
+        std::map<std::array<double, 3>, std::size_t> welded;
+        std::vector<std::size_t> id;
+        for (const Vector3d& p : out.triangles.positions) {
+            id.push_back(welded.try_emplace({p.x(), p.y(), p.z()}, welded.size()).first->second);
+        }
+        std::map<std::pair<std::size_t, std::size_t>, int> sides;
+        for (const auto& t : out.triangles.triangles) {
+            for (std::size_t k = 0; k < 3; ++k) {
+                ++sides[{id[t[k]], id[t[(k + 1) % 3]]}];
+            }
+            const Vector3d& a = out.triangles.positions[t[0]];
+            const Vector3d& b = out.triangles.positions[t[1]];
+            const Vector3d& c = out.triangles.positions[t[2]];
+            out.volume += a.dot(b.cross(c)) / 6.0;
+        }
+        for (const auto& [side, count] : sides) {
+            const auto back = sides.find({side.second, side.first});
+            out.closed = out.closed && back != sides.end() && back->second == count;
+        }
+        return out;
+    }
+
+    step::Geometry fixtureGeometry(const std::string& name) {
+        const auto source = step::Source::parse(fileText(stepModels / name));
+        if (!source) {
+            test::fail(__FILE__, __LINE__, name + " does not parse: " + source.error().message);
+            return {};
+        }
+        return step::geometryOf(*source);
+    }
+
+    /// The largest distance from the surface `off` gives of any corner, and of
+    /// any triangle's centre or side's midpoint.
+    template <typename Off>
+    std::pair<double, double> deviations(const step::Triangles& triangles, Off off) {
+        double corners = 0.0;
+        double between = 0.0;
+        for (const Vector3d& p : triangles.positions) {
+            corners = std::max(corners, std::abs(off(p)));
+        }
+        for (const auto& t : triangles.triangles) {
+            const Vector3d& a = triangles.positions[t[0]];
+            const Vector3d& b = triangles.positions[t[1]];
+            const Vector3d& c = triangles.positions[t[2]];
+            for (const Vector3d& q : {(a + b + c) / 3.0, (a + b) / 2.0, (b + c) / 2.0, (c + a) / 2.0}) {
+                between = std::max(between, std::abs(off(q)));
+            }
+        }
+        return {corners, between};
+    }
+
+    /// The world bounds (glTF's metres) of the meshes beneath node `at`
+    /// (with `above` the transform of the nodes above it).
+    void boundsOf(const Asset& asset, std::size_t at, const std::array<double, 16>& above, std::array<double, 3>& low, std::array<double, 3>& high) {
+        const json& node = asset.document["nodes"][at];
+        std::array<double, 16> local{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+        if (node.contains("matrix")) {
+            for (std::size_t i = 0; i < 16; ++i) {
+                local[i] = node["matrix"][i].get<double>();
+            }
+        }
+        std::array<double, 16> m{};
+        for (std::size_t c = 0; c < 4; ++c) {
+            for (std::size_t r = 0; r < 4; ++r) {
+                for (std::size_t k = 0; k < 4; ++k) {
+                    m[c * 4 + r] += above[k * 4 + r] * local[c * 4 + k];
+                }
+            }
+        }
+        if (node.contains("mesh")) {
+            for (const json& primitive : asset.document["meshes"][node["mesh"].get<std::size_t>()]["primitives"]) {
+                const auto positions = accessorValues<float>(asset, primitive["attributes"]["POSITION"].get<std::size_t>());
+                for (std::size_t i = 0; i + 2 < positions.size(); i += 3) {
+                    for (std::size_t r = 0; r < 3; ++r) {
+                        const double v = m[r] * positions[i] + m[4 + r] * positions[i + 1] + m[8 + r] * positions[i + 2] + m[12 + r];
+                        low[r] = std::min(low[r], v);
+                        high[r] = std::max(high[r], v);
+                    }
+                }
+            }
+        }
+        for (const auto& child : node.value("children", json::array())) {
+            boundsOf(asset, child.get<std::size_t>(), m, low, high);
+        }
+    }
+
+    std::size_t nodeIndex(const json& document, const json* node) {
+        for (std::size_t i = 0; i < document["nodes"].size(); ++i) {
+            if (&document["nodes"][i] == node) {
+                return i;
+            }
+        }
+        return document["nodes"].size();
+    }
+
+    /// The transform of the nodes above node `target` (and its own when
+    /// `including`), found from the scene's root.
+    bool transformTo(const json& document, std::size_t at, std::size_t target, const std::array<double, 16>& above, std::array<double, 16>& out) {
+        if (at == target) {
+            out = above;
+            return true;
+        }
+        const json& node = document["nodes"][at];
+        std::array<double, 16> local{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+        if (node.contains("matrix")) {
+            for (std::size_t i = 0; i < 16; ++i) {
+                local[i] = node["matrix"][i].get<double>();
+            }
+        }
+        std::array<double, 16> m{};
+        for (std::size_t c = 0; c < 4; ++c) {
+            for (std::size_t r = 0; r < 4; ++r) {
+                for (std::size_t k = 0; k < 4; ++k) {
+                    m[c * 4 + r] += above[k * 4 + r] * local[c * 4 + k];
+                }
+            }
+        }
+        for (const auto& child : node.value("children", json::array())) {
+            if (transformTo(document, child.get<std::size_t>(), target, m, out)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// The world bounds (in the board's millimetres, z up) of what node
+    /// `node` holds.
+    std::pair<std::array<double, 3>, std::array<double, 3>> boardBounds(const Asset& asset, const json* node) {
+        const std::array<double, 16> identity{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+        std::array<double, 16> above = identity;
+        const std::size_t root = asset.document["scenes"][0]["nodes"][0].get<std::size_t>();
+        REQUIRE(transformTo(asset.document, root, nodeIndex(asset.document, node), identity, above));
+        std::array<double, 3> low{1e300, 1e300, 1e300};
+        std::array<double, 3> high{-1e300, -1e300, -1e300};
+        boundsOf(asset, nodeIndex(asset.document, node), above, low, high);
+        // glTF's metres, y up, back to millimetres, z up.
+        return {{low[0] * 1000.0, -high[2] * 1000.0, low[1] * 1000.0}, {high[0] * 1000.0, -low[2] * 1000.0, high[1] * 1000.0}};
+    }
+
+    std::string stepModelFootprint(const std::string& reference, const std::string& at, const std::string& rest, const std::string& layer = "F.Cu") {
+        return "  (footprint \"L:F\" (layer \"" + layer + "\") (at " + at + ")\n    (property \"Reference\" \"" + reference +
+               "\" (at 0 0) (layer \"F.Fab\"))\n    " + rest + ")\n";
+    }
+
+    kicad::Board stepModelBoard(const std::string& footprints) {
+        auto parsed = kicad::Board::parse(
+            "(kicad_pcb (version 20260206)\n"
+            "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (5 \"F.SilkS\" user) (25 \"Edge.Cuts\" user))\n"
+            "  (setup (stackup (layer \"F.Cu\" (type \"copper\") (thickness 0.05))\n"
+            "      (layer \"dielectric 1\" (type \"core\") (thickness 1.5))\n"
+            "      (layer \"B.Cu\" (type \"copper\") (thickness 0.05))))\n"
+            "  (gr_rect (start 0 0) (end 60 40) (stroke (width 0.05) (type solid)) (fill no) (layer \"Edge.Cuts\"))\n" +
+            footprints + ")\n");
+        if (!parsed) {
+            test::fail(__FILE__, __LINE__, "the board does not parse: " + parsed.error().message);
+            return kicad::Board{};
+        }
+        return std::move(*parsed);
+    }
+
+    kicad::Environment stepModelEnvironment() {
+        kicad::Environment environment;
+        environment.useProcessEnvironment = false;
+        environment.environmentVariables["FIXTURES"] = stepModels.generic_string();
+        return environment;
+    }
+
+    const json* materialNamed(const json& document, const std::string& name) {
+        for (const json& material : document["materials"]) {
+            if (material["name"] == name) {
+                return &material;
+            }
+        }
+        return nullptr;
+    }
+
+}  // namespace
+
+TEST_CASE("step meshing: closed solids of known volume, each triangle within the error") {
+    const double pi = std::numbers::pi;
+    struct Fixture {
+        std::string name;
+        double volume;
+        double area;
+        bool curved;
+    };
+    // Each volume exact, each area (for how far the volume may be out) at least
+    // the solid's.
+    const std::vector<Fixture> fixtures{
+        {"box.step", 10.0 * 20.0 * 5.0, 700.0, false},
+        {"inch_box.step", 25.4 * 12.7 * 6.35, 1130.0, false},
+        {"cylinder.step", pi * 4.0 * 5.0, 2.0 * pi * 2.0 * 5.0 + 2.0 * pi * 4.0, true},
+        {"cone.step", pi * 9.0 * 4.0 / 3.0, pi * 3.0 * 5.0 + pi * 9.0, true},
+        {"sphere.step", 4.0 / 3.0 * pi * 27.0, 4.0 * pi * 9.0, true},
+        {"torus.step", 2.0 * pi * pi * 5.0 * 1.0, 4.0 * pi * pi * 5.0 * 1.0, true},
+        // A degree-2 Bézier patch over 10 × 10 mm: its mean height is its
+        // control points' (5, 6, 5 / 6, 9, 6 / 5, 6, 5).
+        {"bspline.step", 100.0 * 53.0 / 9.0, 450.0, true},
+    };
+    for (const Fixture& fixture : fixtures) {
+        const step::Geometry geometry = fixtureGeometry(fixture.name);
+        CHECK(geometry.problems.empty());
+        REQUIRE(geometry.bodies.size() == std::size_t{1});
+        std::size_t coarse = 0;
+        for (const double maxError : {0.05, 0.01}) {
+            std::vector<std::string> problems;
+            const Meshed meshed = meshedBody(geometry, 0, maxError, &problems);
+            CHECK(problems.empty());
+            CHECK(meshed.closed);
+            CHECK(meshed.volume > 0.0);
+            CHECK(std::abs(meshed.volume - fixture.volume) <= maxError * fixture.area);
+            if (!fixture.curved) {
+                CHECK(std::abs(meshed.volume - fixture.volume) < 1e-9 * fixture.volume);
+            }
+            if (maxError == 0.05) {
+                coarse = meshed.triangles.triangles.size();
+            } else if (fixture.curved) {
+                // Finer for a smaller error.
+                CHECK(meshed.triangles.triangles.size() > coarse);
+            }
+            // Corners on the surface, and nothing between them further from it
+            // than the error.
+            const auto check = [&](auto off) {
+                const auto [corners, between] = deviations(meshed.triangles, off);
+                CHECK(corners < 1e-9);
+                CHECK(between <= maxError * 1.0001);
+            };
+            if (fixture.name == "sphere.step") {
+                check([](const Vector3d& p) { return p.magnitude() - 3.0; });
+            } else if (fixture.name == "torus.step") {
+                check([](const Vector3d& p) { return std::hypot(std::hypot(p.x(), p.y()) - 5.0, p.z()) - 1.0; });
+            } else if (fixture.name == "cylinder.step") {
+                // The side's points; the ends are flat.
+                check([](const Vector3d& p) { return p.z() > 1e-9 && p.z() < 5.0 - 1e-9 ? std::hypot(p.x(), p.y()) - 2.0 : 0.0; });
+            } else if (fixture.name == "cone.step") {
+                // How far inside the cone's side (in its half plane) a point off the base is.
+                check([](const Vector3d& p) { return p.z() > 1e-9 ? (std::hypot(p.x(), p.y()) * 4.0 + p.z() * 3.0 - 12.0) / 5.0 : 0.0; });
+            }
+        }
+    }
+}
+
+TEST_CASE("step meshing: an assembly's placements, names and colours") {
+    const step::Geometry geometry = fixtureGeometry("assembly.step");
+    CHECK(geometry.problems.empty());
+    REQUIRE(geometry.roots.size() == std::size_t{1});
+    const auto& top = geometry.shapes[geometry.roots.front()];
+    CHECK_EQ(top.name, "assembly");
+    REQUIRE(top.children.size() == std::size_t{3});
+    CHECK_EQ(top.children[0].name, "block 1");
+    CHECK_EQ(top.children[1].name, "block 2");
+    CHECK_EQ(top.children[0].shape, top.children[1].shape);
+    // The second block turned a quarter turn about z: its x along y.
+    const kicad::Matrix4x4d& turned = top.children[1].placement;
+    CHECK(std::abs(turned[0, 1] - 1.0) < 1e-12);
+    CHECK(std::abs(turned[3, 0]) < 1e-12);
+    CHECK(std::abs(turned[3, 1] - 10.0) < 1e-12);
+    CHECK(std::abs(turned[3, 2] - 2.0) < 1e-12);
+    REQUIRE(geometry.bodies.size() == std::size_t{2});
+    const auto& block = geometry.bodies[0];
+    REQUIRE(block.colour.has_value());
+    CHECK(std::abs(block.colour->rgb.blue - 0.8) < 1e-12);
+    std::size_t red = 0;
+    for (const auto& shell : block.shells) {
+        for (const std::size_t face : shell.faces) {
+            red += geometry.faces[face].colour && geometry.faces[face].colour->rgb.red == 1.0 ? 1 : 0;
+        }
+    }
+    CHECK_EQ(red, std::size_t{1});
+    REQUIRE(geometry.bodies[1].colour.has_value());
+    CHECK(std::abs(geometry.bodies[1].colour->transparency - 0.6) < 1e-12);
+}
+
+TEST_CASE("board gltf: footprints' STEP models meshed once, placed, and coloured") {
+    const auto board = stepModelBoard(stepModelFootprint("R1", "20 10", "(attr smd) (model \"${FIXTURES}/box.step\")") +
+                                      stepModelFootprint("R2", "40 10", "(attr smd) (model \"${FIXTURES}/box.step\" (offset (xyz 1 2 3)))") +
+                                      stepModelFootprint("U1", "10 30 90", "(attr smd) (model \"${FIXTURES}/assembly.step\")") +
+                                      stepModelFootprint("R3", "50 30", "(attr smd) (model \"${FIXTURES}/inch_box.step\")", "B.Cu") +
+                                      stepModelFootprint("R4", "30 30", "(attr smd) (model \"${FIXTURES}/cylinder.step\" (scale (xyz 2 2 2)))"));
+    kicad::board::GltfOptions options = gltfOptions();
+    options.maxError = 0.01;
+    std::vector<kicad::board::StepWarning> warnings;
+    auto data = board.gltfData(stepModelEnvironment(), options, &warnings);
+    REQUIRE_OK(data);
+    CHECK(warnings.empty());
+    const auto asset = readGlb(*data);
+    REQUIRE(asset.has_value());
+    const json& document = asset->document;
+
+    // Each in its footprint's folder, named for its file.
+    const json* r1 = nodeAt(document, {"PCB", "Components", "R1", "box"});
+    const json* r2 = nodeAt(document, {"PCB", "Components", "R2", "box"});
+    REQUIRE(r1 != nullptr);
+    REQUIRE(r2 != nullptr);
+    // One mesh for the box, wherever it is.
+    REQUIRE(r1->contains("mesh"));
+    CHECK_EQ((*r1)["mesh"], (*r2)["mesh"]);
+    // On the board's top face (1.6 mm up), y turned up as in the STEP file.
+    const auto near = [](const std::array<double, 3>& a, const std::array<double, 3>& b, double within = 1e-4) {
+        return std::abs(a[0] - b[0]) < within && std::abs(a[1] - b[1]) < within && std::abs(a[2] - b[2]) < within;
+    };
+    auto [low, high] = boardBounds(*asset, r1);
+    CHECK(near(low, {20.0, -10.0, 1.6}));
+    CHECK(near(high, {30.0, 10.0, 6.6}));
+    std::tie(low, high) = boardBounds(*asset, r2);
+    CHECK(near(low, {41.0, -8.0, 4.6}));
+    CHECK(near(high, {51.0, 12.0, 9.6}));
+    // Inches as millimetres; on the back, turned over about x, 0.05 mm below
+    // the copper's outer face (-0.05), as in the STEP file.
+    const json* r3 = nodeAt(document, {"PCB", "Components", "R3", "inch_box"});
+    REQUIRE(r3 != nullptr);
+    std::tie(low, high) = boardBounds(*asset, r3);
+    CHECK(near(low, {50.0, -42.7, -6.45}));
+    CHECK(near(high, {75.4, -30.0, -0.1}));
+    // Twice as large (its round side within the error of its circle), and
+    // meshed twice as finely so as to stay within the error.
+    const json* r4 = nodeAt(document, {"PCB", "Components", "R4", "cylinder"});
+    REQUIRE(r4 != nullptr);
+    std::tie(low, high) = boardBounds(*asset, r4);
+    CHECK(near(low, {26.0, -34.0, 1.6}, options.maxError));
+    CHECK(near(high, {34.0, -26.0, 11.6}, options.maxError));
+    const MeshCheck cylinder = meshOf(*asset, *r4);
+    CHECK(std::abs(cylinder.volume - std::numbers::pi * 4.0 * 5.0) <= options.maxError / 2.0 * 90.0);
+
+    // The assembly's products beneath it, the blocks sharing a mesh, turned
+    // with the footprint.
+    const json* u1 = nodeAt(document, {"PCB", "Components", "U1", "assembly"});
+    REQUIRE(u1 != nullptr);
+    const json* block1 = nodeAt(document, {"PCB", "Components", "U1", "assembly", "block 1"});
+    const json* block2 = nodeAt(document, {"PCB", "Components", "U1", "assembly", "block 2"});
+    const json* lens = nodeAt(document, {"PCB", "Components", "U1", "assembly", "lens"});
+    REQUIRE(block1 != nullptr);
+    REQUIRE(block2 != nullptr);
+    REQUIRE(lens != nullptr);
+    CHECK_EQ((*block1)["mesh"], (*block2)["mesh"]);
+    // Block 1 is 2 × 3 × 1 mm at (10, 0, 0) in the assembly; the footprint
+    // turns it a quarter turn about z at (10, -30).
+    std::tie(low, high) = boardBounds(*asset, block1);
+    CHECK(near(low, {7.0, -20.0, 1.6}));
+    CHECK(near(high, {10.0, -18.0, 2.6}));
+
+    // Materials from the file's colours: the blocks blue with a red top, the
+    // lens clear; the boxes, unstyled, grey.
+    const json* blue = materialNamed(document, "#1A33CC");
+    const json* redTop = materialNamed(document, "#FF0000");
+    const json* clear = materialNamed(document, "#E6E6E6 (60% transparent)");
+    const json* grey = materialNamed(document, "unstyled");
+    REQUIRE(blue != nullptr);
+    REQUIRE(redTop != nullptr);
+    REQUIRE(clear != nullptr);
+    REQUIRE(grey != nullptr);
+    CHECK(std::abs((*blue)["pbrMetallicRoughness"]["baseColorFactor"][2].get<double>() - kicad::detail::srgbToLinear(0.8)) < 1e-9);
+    CHECK(std::abs((*clear)["pbrMetallicRoughness"]["baseColorFactor"][3].get<double>() - 0.4) < 1e-9);
+    CHECK_EQ((*clear)["alphaMode"], "BLEND");
+    CHECK(!blue->contains("alphaMode"));
+    CHECK(std::abs((*grey)["pbrMetallicRoughness"]["baseColorFactor"][0].get<double>() - kicad::detail::srgbToLinear(0.5)) < 1e-9);
+    const json& blockMesh = document["meshes"][(*block1)["mesh"].get<std::size_t>()];
+    REQUIRE(blockMesh["primitives"].size() == std::size_t{2});
+    std::size_t redTriangles = 0;
+    for (const json& primitive : blockMesh["primitives"]) {
+        if (&document["materials"][primitive["material"].get<std::size_t>()] == redTop) {
+            redTriangles = document["accessors"][primitive["indices"].get<std::size_t>()]["count"].get<std::size_t>() / 3;
+        }
+    }
+    CHECK_EQ(redTriangles, std::size_t{2});
+
+    // Without components, no models.
+    options.model.components = false;
+    data = board.gltfData(stepModelEnvironment(), options);
+    REQUIRE_OK(data);
+    const auto bare = readGlb(*data);
+    REQUIRE(bare.has_value());
+    CHECK(nodeAt(bare->document, {"PCB", "Components", "R1", "box"}) == nullptr);
+    CHECK(materialNamed(bare->document, "unstyled") == nullptr);
+}
+
+TEST_CASE("board gltf: what a model's file holds that cannot be meshed is left out, and listed once") {
+    // The box with its top on a surface this library does not follow.
+    const std::string text = fileText(stepModels / "box.step");
+    const std::filesystem::path scratch = std::filesystem::temp_directory_path() / "kicad_rw_gltf_models";
+    std::filesystem::create_directories(scratch);
+    {
+        // The second face's plane a surface of a kind no file has.
+        std::string changed = text;
+        std::size_t at = changed.find("PLANE('',");
+        at = changed.find("PLANE('',", at + 1);
+        REQUIRE(at != std::string::npos);
+        changed.replace(at, 5, "OFFSET_SURFACE_UNKNOWN");
+        std::ofstream(scratch / "odd.step", std::ios::binary) << changed;
+    }
+    const auto board = stepModelBoard(stepModelFootprint("R1", "20 10", "(attr smd) (model \"" + (scratch / "odd.step").generic_string() + "\")") +
+                                      stepModelFootprint("R2", "40 10", "(attr smd) (model \"" + (scratch / "odd.step").generic_string() + "\")"));
+    std::vector<kicad::board::StepWarning> warnings;
+    auto data = board.gltfData(stepModelEnvironment(), gltfOptions(), &warnings);
+    REQUIRE_OK(data);
+    REQUIRE(warnings.size() == std::size_t{1});
+    CHECK_EQ(warnings[0].reference, "R1");
+    CHECK_EQ(warnings[0].model, (scratch / "odd.step").generic_string());
+    CHECK(std::abs(warnings[0].position.x() - 20.0) < 1e-9);
+    CHECK(warnings[0].message().find("R1: the 3D model ") == 0);
+    // The rest of the box is still there.
+    const auto asset = readGlb(*data);
+    REQUIRE(asset.has_value());
+    const json* r1 = nodeAt(asset->document, {"PCB", "Components", "R1", "odd"});
+    REQUIRE(r1 != nullptr);
+    CHECK(meshOf(*asset, *r1).triangles == 10);
+    std::filesystem::remove_all(scratch);
 }

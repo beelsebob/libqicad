@@ -22,6 +22,9 @@
 #include "Detail/ImageResolution.hpp"
 #include "Detail/StepCuts.hpp"
 #include "Detail/StepFusion.hpp"
+#include "Detail/StepGeometry.hpp"
+#include "Detail/StepMeshing.hpp"
+#include "Detail/ThreadPool.hpp"
 #include "Detail/Triangulation.hpp"
 
 namespace kicad::detail::gltf {
@@ -641,9 +644,95 @@ namespace kicad::detail::gltf {
             return out;
         }
 
+        // --- components ---------------------------------------------------------
+
+        /// How a component's triangles look: the colour the file gives them
+        /// (none when it gives none), and whether they are seen from both sides.
+        struct ComponentLook {
+            std::optional<step::Colour> colour;
+            bool doubleSided = false;
+
+            friend bool operator==(const ComponentLook&, const ComponentLook&) = default;
+        };
+
+        /// A body of a component's file as triangles: three floats a point for
+        /// positions and normals, in the file's millimetres, and the triangles
+        /// of each look.
+        struct BodyMesh {
+            std::string name;
+            std::vector<float> positions;
+            std::vector<float> normals;
+            std::vector<std::pair<ComponentLook, std::vector<std::uint32_t>>> parts;
+        };
+
+        /// A component's file meshed: its shapes, as Geometry has them, its
+        /// bodies' triangles, and what was left out.
+        struct ComponentMeshes {
+            std::vector<step::Geometry::Shape> shapes;
+            std::vector<std::size_t> roots;
+            std::vector<BodyMesh> bodies;
+            std::vector<std::string> problems;
+        };
+
+        ComponentMeshes meshedComponent(const step::Component& component, double maxError) {
+            ComponentMeshes out;
+            const step::Geometry geometry = step::geometryOf(*component.source);
+            out.shapes = geometry.shapes;
+            out.roots = geometry.roots;
+            out.problems = geometry.problems;
+            // The component is scaled up afterwards, so meshed more finely.
+            step::Mesher mesher(geometry, maxError / component.scale);
+            out.bodies.resize(geometry.bodies.size());
+            for (std::size_t b = 0; b < geometry.bodies.size(); ++b) {
+                const step::Geometry::Body& body = geometry.bodies[b];
+                const step::Triangles triangles = mesher.body(b);
+                BodyMesh& mesh = out.bodies[b];
+                mesh.name = body.name;
+                const bool doubleSided = std::ranges::any_of(body.shells, [](const step::Geometry::Shell& shell) { return !shell.closed; });
+                mesh.positions.reserve(triangles.positions.size() * 3);
+                mesh.normals.reserve(triangles.normals.size() * 3);
+                for (std::size_t i = 0; i < triangles.positions.size(); ++i) {
+                    const Vector3d& p = triangles.positions[i];
+                    const Vector3d& n = triangles.normals[i];
+                    mesh.positions.insert(mesh.positions.end(), {static_cast<float>(p.x()), static_cast<float>(p.y()), static_cast<float>(p.z())});
+                    mesh.normals.insert(mesh.normals.end(), {static_cast<float>(n.x()), static_cast<float>(n.y()), static_cast<float>(n.z())});
+                }
+                for (std::size_t t = 0; t < triangles.triangles.size(); ++t) {
+                    const step::Geometry::Face& face = geometry.faces[triangles.faces[t]];
+                    const ComponentLook look{face.colour ? face.colour : body.colour, doubleSided};
+                    auto part = std::ranges::find_if(mesh.parts, [&](const auto& p) { return p.first == look; });
+                    if (part == mesh.parts.end()) {
+                        mesh.parts.emplace_back(look, std::vector<std::uint32_t>{});
+                        part = mesh.parts.end() - 1;
+                    }
+                    part->second.insert(part->second.end(), triangles.triangles[t].begin(), triangles.triangles[t].end());
+                }
+            }
+            for (const std::string& problem : mesher.problems()) {
+                if (std::ranges::find(out.problems, problem) == out.problems.end()) {
+                    out.problems.push_back(problem);
+                }
+            }
+            return out;
+        }
+
+        /// A placement as a glTF node's matrix (by columns); empty for none.
+        std::string matrixOf(const Matrix4x4d& m) {
+            if (m == Matrix4x4d::identity()) {
+                return "";
+            }
+            std::string out = ",\"matrix\":[";
+            for (std::size_t x = 0; x < 4; ++x) {
+                for (std::size_t y = 0; y < 4; ++y) {
+                    out += std::format("{}{}", x + y ? "," : "", number(m[x, y]));
+                }
+            }
+            return out + "]";
+        }
+
     }  // namespace
 
-    std::vector<std::uint8_t> write(const step::Model& model, double maxError, bool binary, std::vector<std::size_t>* uncut) {
+    std::vector<std::uint8_t> write(const step::Model& model, double maxError, bool binary, std::vector<std::size_t>* uncut, std::vector<ComponentProblem>* problems) {
         std::vector<std::uint8_t> buffer;
         std::vector<std::string> nodes;
         std::vector<std::vector<std::size_t>> children;
@@ -680,6 +769,37 @@ namespace kicad::detail::gltf {
             views.push_back(std::format("{{\"buffer\":0,\"byteOffset\":{},\"byteLength\":{},\"target\":{}}}", offset, length, target));
             return views.size() - 1;
         };
+        // Accessors for positions and normals (three floats a point), each in a
+        // 4-byte aligned view of the buffer.
+        const auto vertices = [&](const std::vector<float>& positions, const std::vector<float>& normals) {
+            std::array<float, 3> low{std::numeric_limits<float>::max(), std::numeric_limits<float>::max(), std::numeric_limits<float>::max()};
+            std::array<float, 3> high{std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest()};
+            for (std::size_t i = 0; i < positions.size(); ++i) {
+                low[i % 3] = std::min(low[i % 3], positions[i]);
+                high[i % 3] = std::max(high[i % 3], positions[i]);
+            }
+            const std::size_t count = positions.size() / 3;
+            std::size_t offset = buffer.size();
+            appendValues(buffer, positions);
+            const std::size_t positionView = view(offset, buffer.size() - offset, 34962);
+            accessors.push_back(std::format("{{\"bufferView\":{},\"componentType\":5126,\"count\":{},\"type\":\"VEC3\",\"min\":[{},{},{}],\"max\":[{},{},{}]}}",
+                                            positionView, count, number(low[0]), number(low[1]), number(low[2]), number(high[0]), number(high[1]),
+                                            number(high[2])));
+            const std::size_t positionAccessor = accessors.size() - 1;
+            offset = buffer.size();
+            appendValues(buffer, normals);
+            const std::size_t normalView = view(offset, buffer.size() - offset, 34962);
+            accessors.push_back(std::format("{{\"bufferView\":{},\"componentType\":5126,\"count\":{},\"type\":\"VEC3\"}}", normalView, count));
+            return std::pair{positionAccessor, accessors.size() - 1};
+        };
+        // An accessor for triangles' corners.
+        const auto corners = [&](const std::vector<std::uint32_t>& indices) {
+            const std::size_t offset = buffer.size();
+            appendValues(buffer, indices);
+            const std::size_t indexView = view(offset, buffer.size() - offset, 34963);
+            accessors.push_back(std::format("{{\"bufferView\":{},\"componentType\":5125,\"count\":{},\"type\":\"SCALAR\"}}", indexView, indices.size()));
+            return accessors.size() - 1;
+        };
 
         for (const step::Part& part : model.parts) {
             if (part.solids.empty()) {
@@ -704,31 +824,9 @@ namespace kicad::detail::gltf {
                                                 number(std::clamp(pbr.metallic, 0.0, 1.0)), number(std::clamp(pbr.roughness, 0.0, 1.0)),
                                                 blend ? ",\"alphaMode\":\"BLEND\"" : ""));
             }
-            // Its buffers: positions, normals and indices, each 4-byte aligned.
-            std::array<float, 3> low{std::numeric_limits<float>::max(), std::numeric_limits<float>::max(), std::numeric_limits<float>::max()};
-            std::array<float, 3> high{std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest()};
-            for (std::size_t i = 0; i < mesh.positions.size(); ++i) {
-                low[i % 3] = std::min(low[i % 3], mesh.positions[i]);
-                high[i % 3] = std::max(high[i % 3], mesh.positions[i]);
-            }
-            const std::size_t count = mesh.vertices();
-            std::size_t offset = buffer.size();
-            appendValues(buffer, mesh.positions);
-            const std::size_t positions = view(offset, buffer.size() - offset, 34962);
-            accessors.push_back(std::format("{{\"bufferView\":{},\"componentType\":5126,\"count\":{},\"type\":\"VEC3\",\"min\":[{},{},{}],\"max\":[{},{},{}]}}",
-                                            positions, count, number(low[0]), number(low[1]), number(low[2]), number(high[0]), number(high[1]),
-                                            number(high[2])));
-            const std::size_t positionAccessor = accessors.size() - 1;
-            offset = buffer.size();
-            appendValues(buffer, mesh.normals);
-            const std::size_t normals = view(offset, buffer.size() - offset, 34962);
-            accessors.push_back(std::format("{{\"bufferView\":{},\"componentType\":5126,\"count\":{},\"type\":\"VEC3\"}}", normals, count));
-            const std::size_t normalAccessor = accessors.size() - 1;
-            offset = buffer.size();
-            appendValues(buffer, mesh.indices);
-            const std::size_t indices = view(offset, buffer.size() - offset, 34963);
-            accessors.push_back(std::format("{{\"bufferView\":{},\"componentType\":5125,\"count\":{},\"type\":\"SCALAR\"}}", indices, mesh.indices.size()));
-            const std::size_t indexAccessor = accessors.size() - 1;
+            // Its buffers: positions, normals and indices.
+            const auto [positionAccessor, normalAccessor] = vertices(mesh.positions, mesh.normals);
+            const std::size_t indexAccessor = corners(mesh.indices);
             meshes.push_back(std::format("{{\"name\":{},\"primitives\":[{{\"attributes\":{{\"POSITION\":{},\"NORMAL\":{}}},\"indices\":{},\"material\":{},\"mode\":4}}]}}",
                                          jsonString(part.name), positionAccessor, normalAccessor, indexAccessor, found->second));
             // Its node.
@@ -748,6 +846,104 @@ namespace kicad::detail::gltf {
                 node += "}";
             }
             newNode(std::move(node), folderNode(part.folder));
+        }
+
+        // Components: each one's file meshed once, the files side by side.
+        std::vector<ComponentMeshes> meshed(model.components.size());
+        threadPool().forEach(model.components.size(), [&](std::size_t i) { meshed[i] = meshedComponent(model.components[i], maxError); });
+        std::map<std::pair<std::optional<std::tuple<double, double, double, double>>, bool>, std::size_t> componentMaterialOf;
+        const auto componentMaterial = [&](const ComponentLook& look) {
+            std::optional<std::tuple<double, double, double, double>> key;
+            if (look.colour) {
+                key.emplace(look.colour->rgb.red, look.colour->rgb.green, look.colour->rgb.blue, look.colour->transparency);
+            }
+            auto [found, added] = componentMaterialOf.try_emplace(std::pair{key, look.doubleSided}, materials.size());
+            if (!added) {
+                return found->second;
+            }
+            // An unstyled face a neutral grey (this library's choice).
+            const step::Rgb colour = look.colour ? look.colour->rgb : step::Rgb{0.5, 0.5, 0.5};
+            const double alpha = 1.0 - std::clamp(look.colour ? look.colour->transparency : 0.0, 0.0, 1.0);
+            const auto byte = [](double value) { return static_cast<int>(std::lround(std::clamp(value, 0.0, 1.0) * 255.0)); };
+            std::string name = look.colour ? std::format("#{:02X}{:02X}{:02X}", byte(colour.red), byte(colour.green), byte(colour.blue)) : std::string("unstyled");
+            if (alpha < 1.0) {
+                name += std::format(" ({}% transparent)", std::lround((1.0 - alpha) * 100.0));
+            }
+            materials.push_back(std::format("{{\"name\":{},\"pbrMetallicRoughness\":{{\"baseColorFactor\":[{},{},{},{}],\"metallicFactor\":0,"
+                                            "\"roughnessFactor\":0.5}}{}{}}}",
+                                            jsonString(name), number(srgbToLinear(std::clamp(colour.red, 0.0, 1.0))),
+                                            number(srgbToLinear(std::clamp(colour.green, 0.0, 1.0))), number(srgbToLinear(std::clamp(colour.blue, 0.0, 1.0))),
+                                            number(alpha), alpha < 1.0 ? ",\"alphaMode\":\"BLEND\"" : "", look.doubleSided ? ",\"doubleSided\":true" : ""));
+            return found->second;
+        };
+        for (std::size_t i = 0; i < model.components.size(); ++i) {
+            const step::Component& component = model.components[i];
+            const ComponentMeshes& file = meshed[i];
+            if (problems) {
+                for (const std::string& problem : file.problems) {
+                    problems->push_back(ComponentProblem{i, problem});
+                }
+            }
+            if (component.instances.empty()) {
+                continue;
+            }
+            // Each body's mesh, once.
+            std::vector<std::optional<std::size_t>> meshOf(file.bodies.size());
+            for (std::size_t b = 0; b < file.bodies.size(); ++b) {
+                const BodyMesh& body = file.bodies[b];
+                if (body.parts.empty() || body.positions.empty()) {
+                    continue;
+                }
+                const auto [positionAccessor, normalAccessor] = vertices(body.positions, body.normals);
+                std::string primitives;
+                for (const auto& [look, indices] : body.parts) {
+                    primitives += std::format("{}{{\"attributes\":{{\"POSITION\":{},\"NORMAL\":{}}},\"indices\":{},\"material\":{},\"mode\":4}}",
+                                              primitives.empty() ? "" : ",", positionAccessor, normalAccessor, corners(indices), componentMaterial(look));
+                }
+                meshes.push_back(std::format("{{\"name\":{},\"primitives\":[{}]}}", jsonString(body.name), primitives));
+                meshOf[b] = meshes.size() - 1;
+            }
+            // Node `node` given shape `shape`'s bodies and, beneath it, the
+            // shapes placed in it.
+            const auto fill = [&](this const auto& self, std::size_t node, std::size_t shape, int depth) -> void {
+                if (shape >= file.shapes.size() || depth > 64) {
+                    return;
+                }
+                const step::Geometry::Shape& placed = file.shapes[shape];
+                std::vector<std::size_t> bodies;
+                for (const std::size_t b : placed.bodies) {
+                    if (b < meshOf.size() && meshOf[b]) {
+                        bodies.push_back(b);
+                    }
+                }
+                if (bodies.size() == 1) {
+                    nodes[node] += std::format(",\"mesh\":{}", *meshOf[bodies.front()]);
+                } else {
+                    for (const std::size_t b : bodies) {
+                        newNode(std::format("{{\"name\":{},\"mesh\":{}", jsonString(file.bodies[b].name.empty() ? placed.name : file.bodies[b].name), *meshOf[b]), node);
+                    }
+                }
+                for (const step::Geometry::Child& child : placed.children) {
+                    const std::string& name = child.name.empty() && child.shape < file.shapes.size() ? file.shapes[child.shape].name : child.name;
+                    self(newNode(std::format("{{\"name\":{}{}", jsonString(name), matrixOf(child.placement)), node), child.shape, depth + 1);
+                }
+            };
+            for (const step::Instance& instance : component.instances) {
+                Matrix4x4d placement = instance.placement;
+                for (std::size_t x = 0; x < 3; ++x) {
+                    placement[x] *= component.scale;
+                }
+                const std::size_t node = newNode(std::format("{{\"name\":{}{}", jsonString(instance.name), matrixOf(placement)), folderNode(instance.folder));
+                if (file.roots.size() == 1) {
+                    fill(node, file.roots.front(), 0);
+                } else {
+                    for (const std::size_t root : file.roots) {
+                        if (root < file.shapes.size()) {
+                            fill(newNode(std::format("{{\"name\":{}", jsonString(file.shapes[root].name)), node), root, 0);
+                        }
+                    }
+                }
+            }
         }
 
         // The JSON.

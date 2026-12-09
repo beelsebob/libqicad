@@ -233,8 +233,9 @@ namespace kicad::board {
 
     /// The settings of a glTF export (Board::gltfData()), this library's own.
     struct GltfOptions {
-        /// What the model holds and where it lies, as for a STEP export.  Its
-        /// footprint models, file compression and time stamp are not used.
+        /// What the model holds and where it lies, footprints' models included,
+        /// as for a STEP export.  Its file compression and time stamp are not
+        /// used.
         StepOptions model{};
         /// How far a triangle may stray from the curved surface it stands for,
         /// in millimetres; greater than 0.
