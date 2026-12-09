@@ -54,6 +54,7 @@ add_executable(kicad_rw_tests
     TestFabrication.cpp
     TestStep.cpp
     TestGltf.cpp
+    TestSolderReflow.cpp
     TestMatrix.cpp
     TestTransform.cpp
     TestGeometry.cpp
@@ -131,6 +132,13 @@ target_compile_definitions(kicad_rw_model_coverage PRIVATE KICAD_RW_TEST_DATA_DI
 kicad_rw_set_warnings(kicad_rw_model_coverage)
 add_test(NAME kicad_rw_model_coverage COMMAND kicad_rw_model_coverage)
 set_tests_properties(kicad_rw_model_coverage PROPERTIES LABELS kicadmodels SKIP_RETURN_CODE 77 TIMEOUT 1800)
+# A prototype's demonstration (docs/SolderReflow.md): reflowed solder on a lone
+# pad, a chip resistor and a pin, checked and written as a glTF scene; run by
+# hand, not by ctest.
+add_executable(kicad_rw_solder_reflow SolderReflowDemo.cpp)
+target_link_libraries(kicad_rw_solder_reflow PRIVATE kicad_rw::kicad_rw)
+target_include_directories(kicad_rw_solder_reflow PRIVATE ${PROJECT_SOURCE_DIR}/src)
+kicad_rw_set_warnings(kicad_rw_solder_reflow)
 if(KICAD_RW_WITH_POPPLER)
     # Reading back what drawn PDFs say, as a viewer finds it.
     target_link_libraries(kicad_rw_tests PRIVATE PkgConfig::poppler_cpp)
