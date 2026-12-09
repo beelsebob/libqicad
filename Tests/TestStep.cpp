@@ -2157,3 +2157,51 @@ TEST_CASE("board step: a copper finish is the layers it is made of") {
     CHECK_EQ(solidsIn(file, pin), std::size_t{1});
     CHECK(near(extentOf(file).high[2], 1.55 + 0.002 + 0.12));
 }
+
+TEST_CASE("board step: counterbores cut the body, copper and surfaces from their face") {
+    kicad::Environment environment;
+    auto options = everything();
+    options.fuseShapes = false;
+    options.fillAllVias = false;
+    const auto exported = [&](const std::string& machining) {
+        const std::string via = "(via (at 10 10) (size 0.6) (drill 0.3) " + machining + " (layers \"F.Cu\" \"B.Cu\") (net \"GND\"))";
+        auto data = backdrilledBoard(via).stepData(environment, options);
+        REQUIRE_OK(data);
+        const std::string file = data ? text(*data) : std::string();
+        CHECK(closedShells(file));
+        return circlesOf(file);
+    };
+
+    // 0.3 deep from the front: through F.Cu (at 0), In1.Cu (0.2525 in, as
+    // the DRC measures it) and on into the core, flat at 1.435 - 0.3; past the
+    // front face as a backdrill runs past an outer foil.
+    std::vector<CircleAt> circles = exported("(front_post_machining counterbore (size 0.8) (depth 0.3))");
+    std::vector<double> bore = levelsOf(circles, 10, -10, 0.4);
+    REQUIRE(!bore.empty());
+    CHECK(near(bore.front(), 1.135));
+    CHECK(bore.back() > 1.435);
+    CHECK(includes(bore, {1.135, 1.2, 1.4}));
+    // The via's lands on F.Cu and In1.Cu are gone; In2.Cu's and B.Cu's stay.
+    const std::vector<double> lands = levelsOf(circles, 10, -10, 0.3);
+    CHECK(includes(lands, {-0.035, 0.0, 0.165, 0.2}));
+    CHECK(!includes(lands, {1.235}));
+    CHECK(!includes(lands, {1.435}));
+
+    // 0.1 deep from the back reaches B.Cu alone.
+    circles = exported("(back_post_machining counterbore (size 0.8) (depth 0.1))");
+    bore = levelsOf(circles, 10, -10, 0.4);
+    REQUIRE(!bore.empty());
+    CHECK(near(bore.back(), 0.065));
+    CHECK(bore.front() < -0.035);
+    CHECK(includes(levelsOf(circles, 10, -10, 0.3), {0.165, 0.2, 1.4, 1.435}));
+    CHECK(!includes(levelsOf(circles, 10, -10, 0.3), {-0.035}));
+
+    // With no depth it cuts nothing; nor, yet, does a countersink.
+    CHECK(levelsOf(exported("(front_post_machining counterbore (size 0.8))"), 10, -10, 0.4).empty());
+    CHECK(levelsOf(exported("(front_post_machining countersink (size 0.8) (depth 0.2) (angle 900))"), 10, -10, 0.4).empty());
+
+    // Fused, the same.
+    options.fuseShapes = true;
+    circles = exported("(front_post_machining counterbore (size 0.8) (depth 0.3))");
+    CHECK(near(levelsOf(circles, 10, -10, 0.4).front(), 1.135));
+}

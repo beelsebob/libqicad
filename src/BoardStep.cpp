@@ -715,6 +715,7 @@ namespace kicad {
                         hole.openFront = !hole.filled && !capped && !detail::tented(*via, setup, true);
                         hole.openBack = !hole.filled && !capped && !detail::tented(*via, setup, false);
                         hole.backdrills = backdrillsOf(via->backdrill, via->tertiaryDrill, hole.shape, layersBetween(first, last));
+                        addCounterbores(hole, via->frontPostMachining, via->backPostMachining);
                         _holes.push_back(std::move(hole));
                         continue;
                     }
@@ -735,6 +736,7 @@ namespace kicad {
                         hole.net = pad ? pad->net : std::nullopt;
                         if (pad) {
                             hole.backdrills = backdrillsOf(pad->backdrill, pad->tertiaryDrill, hole.shape, padLayers(*pad));
+                            addCounterbores(hole, pad->frontPostMachining, pad->backPostMachining);
                         }
                         _holes.push_back(std::move(hole));
                     }
@@ -978,6 +980,63 @@ namespace kicad {
                     out.push_back(std::move(cut));
                 }
                 return out;
+            }
+
+            /// Adds `front` and `back`, where they are counterbores, to `hole`'s cuts: a
+            /// flat-bottomed cylinder from its face of the board `depth` in, on the
+            /// hole's centre, its size as stored, as a backdrill's (a footprint's scale
+            /// does not scale it).  It takes out all the copper on the layers it reaches,
+            /// those nearer its face than its depth as the DRC measures it (docs/Design
+            /// Rule Checking.md), and runs past its face as a backdrill does past an outer
+            /// foil, to open what lies on it.  One with no depth cuts nothing.
+            /// Countersinks are not yet cut.
+            void addCounterbores(Hole& hole, const std::optional<board::PostMachining>& front, const std::optional<board::PostMachining>& back) {
+                const std::size_t n = _stack.size();
+                if (n == 0) {
+                    return;
+                }
+                const geo::Box2d box = hole.shape.boundingBox();
+                const Point2d centre((box.min().x() + box.max().x()) / 2.0, (box.min().y() + box.max().y()) / 2.0);
+                for (const bool isFront : {true, false}) {
+                    const auto& machining = isFront ? front : back;
+                    if (!machining || machining->kind != board::PostMachiningKind::Counterbore || !(machining->size.value_or(0.0) > 0.0) ||
+                        !(machining->depth.value_or(0.0) > 0.0)) {
+                        continue;
+                    }
+                    const double depth = *machining->depth;
+                    if (!_depths) {
+                        _depths = detail::layerDepths(_board, _stack);
+                    }
+                    const auto& distances = isFront ? _depths->fromFront : _depths->fromBack;
+                    // The layers it reaches, from its own face in.
+                    std::size_t reached = 0;
+                    for (std::size_t i = 0; i < n; ++i) {
+                        const std::size_t l = isFront ? i : n - 1 - i;
+                        const double distance = l < distances.size() ? distances[l] : (i == 0 ? 0.0 : depth);
+                        if (std::llround(distance * 1e6) >= std::llround(depth * 1e6)) {
+                            break;
+                        }
+                        ++reached;
+                    }
+                    if (reached == 0) {
+                        continue;
+                    }
+                    Backdrill cut;
+                    cut.first = isFront ? 0 : n - reached;
+                    cut.last = isFront ? reached - 1 : n - 1;
+                    cut.host.assign(n, true);
+                    if (isFront) {
+                        const double face = _heights.foils.front().second;
+                        cut.top = face + backdrillOvershoot + backdrillClearance;
+                        cut.bottom = face - depth;
+                    } else {
+                        const double face = _heights.foils.back().first;
+                        cut.bottom = face - backdrillOvershoot - backdrillClearance;
+                        cut.top = face + depth;
+                    }
+                    cut.cutter = geo::Circle2d{centre, *machining->size / 2.0}.brep();
+                    hole.backdrills.push_back(std::move(cut));
+                }
             }
 
             /// By stack position, whether `pad`'s `layers` name the copper layer there.
@@ -1586,6 +1645,9 @@ namespace kicad {
             std::vector<board::StepWarning>* _warnings;
             std::vector<std::string> _stack;
             Heights _heights;
+            /// The copper layers' distances from each face, as the DRC measures them, once a
+            /// counterbore asks.
+            std::optional<detail::LayerDepths> _depths;
             Matrix3x3d _transform;
             BRep2d _outline;
             /// By stack position: all of the copper (outer layers only), all of the pads'

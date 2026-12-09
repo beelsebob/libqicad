@@ -1011,10 +1011,16 @@ namespace kicad {
         // copper it meets; and other copper on the layers of its span that its
         // pad or via has; and, on a side whose outer layer its span takes in,
         // the mask and silkscreen (and the finish and solder), tented, capped,
-        // filled or not.
+        // filled or not.  A `counterbore` (`front_post_machining` or
+        // `back_post_machining`) with a depth is cut the same way: a cylinder
+        // of its stored `size` on the placed pad or via, flat-bottomed `depth`
+        // in from its side's outer copper face, and 0.501 mm out past that
+        // face.  It takes all the copper of the layers it reaches, those
+        // nearer its face than its depth as the DRC measures it, and opens its
+        // side's surfaces.  One with no depth cuts nothing.
         //
         // Not supported yet: generated (extruded) bodies, a model's
-        // `opacity`, and counterbores and countersinks.
+        // `opacity`, and countersinks.
         //
         // Fails with ErrorCode::InvalidArgument when `platingThickness` is
         // negative, or a material's thickness is not positive; with the
