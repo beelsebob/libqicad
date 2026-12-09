@@ -6,8 +6,10 @@
 #include <cstddef>
 #include <cstring>
 #include <format>
+#include <functional>
 #include <limits>
 #include <map>
+#include <numbers>
 #include <optional>
 #include <span>
 #include <string>
@@ -18,6 +20,7 @@
 
 #include "Detail/ImageMean.hpp"
 #include "Detail/ImageResolution.hpp"
+#include "Detail/StepCuts.hpp"
 #include "Detail/StepFusion.hpp"
 #include "Detail/Triangulation.hpp"
 
@@ -164,35 +167,370 @@ namespace kicad::detail::gltf {
             addFlat(std::move(loops), prism.bottom, false, mesh);
         }
 
-        /// `shell`'s faces: each flat one from its edges, each side the curve it sweeps.
+        /// A point of a shell in space.
+        struct Point3 {
+            Point2d at;
+            double z = 0.0;
+        };
+
+        /// How far `p` lies from the segment from `a` to `b`.
+        double offChord(const Point3& p, const Point3& a, const Point3& b) {
+            const std::array<double, 3> d{b.at.x() - a.at.x(), b.at.y() - a.at.y(), b.z - a.z};
+            const std::array<double, 3> q{p.at.x() - a.at.x(), p.at.y() - a.at.y(), p.z - a.z};
+            const double length2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+            const double t = length2 > 0.0 ? std::clamp((q[0] * d[0] + q[1] * d[1] + q[2] * d[2]) / length2, 0.0, 1.0) : 0.0;
+            return std::hypot(q[0] - t * d[0], q[1] - t * d[1], q[2] - t * d[2]);
+        }
+
+        /// Points along a shell's edge from its start to its end: a flat curve
+        /// as sampled() divides it, at its start's height; a curve on a cone
+        /// (where a countersink meets a side) divided further until each chord
+        /// is within `maxError` of the curve over it; a straight edge its ends.
+        std::vector<Point3> edgePoints(const step::Shell& shell, const step::Shell::Edge& edge, double maxError) {
+            const step::Shell::Vertex& start = shell.vertices[edge.start];
+            const step::Shell::Vertex& end = shell.vertices[edge.end];
+            if (!edge.curve) {
+                return {{start.at, start.z}, {end.at, end.z}};
+            }
+            const Samples flat = sampled(*edge.curve, maxError);
+            std::vector<Point3> out;
+            out.reserve(flat.points.size());
+            if (!edge.cone) {
+                for (const Point2d& p : flat.points) {
+                    out.push_back({p, start.z});
+                }
+                return out;
+            }
+            const step::Cone& cone = *edge.cone;
+            const auto at = [&](double s) {
+                const Point2d p = BRep2d::pointAlong(*edge.curve, s);
+                return Point3{p, cone.apex + cone.gradient * (p - cone.centre).magnitude()};
+            };
+            // Each piece halved while its chord strays from the curve.
+            const auto divide = [&](this const auto& self, double s0, const Point3& p0, double s1, const Point3& p1, int depth) -> void {
+                const double sm = (s0 + s1) / 2.0;
+                const Point3 pm = at(sm);
+                if (depth < 30 && (offChord(pm, p0, p1) > maxError || offChord(at((s0 + sm) / 2.0), p0, p1) > maxError ||
+                                   offChord(at((sm + s1) / 2.0), p0, p1) > maxError)) {
+                    self(s0, p0, sm, pm, depth + 1);
+                    self(sm, pm, s1, p1, depth + 1);
+                    return;
+                }
+                out.push_back(p1);
+            };
+            const std::size_t pieces = flat.points.size() - 1;
+            out.push_back(at(0.0));
+            for (std::size_t k = 0; k < pieces; ++k) {
+                const double s0 = static_cast<double>(k) / static_cast<double>(pieces);
+                const double s1 = static_cast<double>(k + 1) / static_cast<double>(pieces);
+                const Point3 p0 = out.back();
+                divide(s0, p0, s1, at(s1), 0);
+            }
+            return out;
+        }
+
+        /// A point of a face in a plane it is mapped from: `u` across, `v` up.
+        struct Param {
+            double u = 0.0;
+            double v = 0.0;
+        };
+
+        /// Where a point of that plane lies on the face, and the way out of the solid there.
+        struct Placed {
+            Point2d at;
+            double z = 0.0;
+            std::array<double, 3> normal{};
+        };
+
+        /// u this close are the same.
+        constexpr double sameU = 1e-11;
+
+        /// The region `loops` bound in a face's own plane, as triangles placed on
+        /// the face by `place`, facing the way its normals do.  Each loop is a
+        /// closed polyline, its last point its first again (or with `period`, u
+        /// wrapping round it, the first a period on).  The plane is cut across u
+        /// at every corner and at `cuts`, so that between two cuts the region is
+        /// bounded by straight edges: between each pair of them, from the bottom,
+        /// a trapezoid, and no triangle spans more than the cuts allow.
+        void addStrips(const std::vector<std::vector<Param>>& loops, std::vector<double> cuts, std::optional<double> period,
+                       const std::function<Placed(double, double)>& place, Mesh& mesh) {
+            struct Segment {
+                Param a;
+                Param b;
+                [[nodiscard]] double vAt(double u) const { return a.v + (b.v - a.v) * (u - a.u) / (b.u - a.u); }
+            };
+            std::vector<Segment> segments;
+            const auto addSegment = [&](Param a, Param b) {
+                if (b.u < a.u) {
+                    std::swap(a, b);
+                }
+                if (b.u - a.u <= sameU) {
+                    return;
+                }
+                if (period) {
+                    const double shift = std::floor(a.u / *period) * *period;
+                    a.u -= shift;
+                    b.u -= shift;
+                    if (b.u > *period + sameU) {
+                        const Segment whole{a, b};
+                        const double v = whole.vAt(*period);
+                        if (*period - a.u > sameU) {
+                            segments.push_back({a, {*period, v}});
+                        }
+                        segments.push_back({{0.0, v}, {b.u - *period, b.v}});
+                        return;
+                    }
+                }
+                segments.push_back({a, b});
+            };
+            for (const auto& loop : loops) {
+                for (std::size_t i = 0; i + 1 < loop.size(); ++i) {
+                    addSegment(loop[i], loop[i + 1]);
+                }
+            }
+            if (segments.empty()) {
+                return;
+            }
+            for (const Segment& segment : segments) {
+                cuts.push_back(segment.a.u);
+                cuts.push_back(segment.b.u);
+            }
+            std::ranges::sort(cuts);
+            cuts.erase(std::unique(cuts.begin(), cuts.end(), [](double x, double y) { return y - x <= sameU; }), cuts.end());
+            std::ranges::sort(segments, {}, [](const Segment& segment) { return segment.a.u; });
+            const auto triangle = [&](const Placed& p, const Placed& q, const Placed& r) {
+                const std::array<double, 3> pq{q.at.x() - p.at.x(), q.at.y() - p.at.y(), q.z - p.z};
+                const std::array<double, 3> pr{r.at.x() - p.at.x(), r.at.y() - p.at.y(), r.z - p.z};
+                const std::array<double, 3> g{pq[1] * pr[2] - pq[2] * pr[1], pq[2] * pr[0] - pq[0] * pr[2], pq[0] * pr[1] - pq[1] * pr[0]};
+                if (!(std::hypot(g[0], g[1], g[2]) > 1e-16)) {
+                    return;
+                }
+                double facing = 0.0;
+                for (std::size_t axis = 0; axis < 3; ++axis) {
+                    facing += g[axis] * (p.normal[axis] + q.normal[axis] + r.normal[axis]);
+                }
+                const std::uint32_t base = mesh.vertices();
+                for (const Placed* corner : {&p, facing >= 0.0 ? &q : &r, facing >= 0.0 ? &r : &q}) {
+                    mesh.add(corner->at, corner->z, corner->normal[0], corner->normal[1], corner->normal[2]);
+                }
+                mesh.indices.insert(mesh.indices.end(), {base, base + 1, base + 2});
+            };
+            std::vector<std::size_t> active;
+            std::size_t next = 0;
+            for (std::size_t k = 0; k + 1 < cuts.size(); ++k) {
+                const double ua = cuts[k];
+                const double ub = cuts[k + 1];
+                const double um = (ua + ub) / 2.0;
+                while (next < segments.size() && segments[next].a.u < um) {
+                    active.push_back(next++);
+                }
+                std::erase_if(active, [&](std::size_t i) { return segments[i].b.u <= um; });
+                std::vector<std::size_t> crossing = active;
+                std::ranges::sort(crossing, {}, [&](std::size_t i) { return segments[i].vAt(um); });
+                for (std::size_t j = 0; j + 1 < crossing.size(); j += 2) {
+                    const Segment& low = segments[crossing[j]];
+                    const Segment& high = segments[crossing[j + 1]];
+                    const Placed p = place(ua, low.vAt(ua));
+                    const Placed q = place(ub, low.vAt(ub));
+                    const Placed r = place(ub, high.vAt(ub));
+                    const Placed t = place(ua, high.vAt(ua));
+                    triangle(p, q, r);
+                    triangle(p, r, t);
+                }
+            }
+        }
+
+        /// A side a countersink has cut: the region its loops bound in the plane
+        /// of the distance along its curve and the height, in strips no wider
+        /// than its curve's pieces.
+        void addTrimmedSide(const step::Shell::Face& face, const std::vector<std::vector<std::vector<Point3>>>& loops, double maxError, Mesh& mesh) {
+            const Edge& side = *face.side;
+            const bool closed = (BRep2d::startPoint(side) - BRep2d::endPoint(side)).magnitude() <= 1e-9;
+            std::vector<std::vector<Param>> plane;
+            for (const auto& loop : loops) {
+                std::vector<Param>& out = plane.emplace_back();
+                for (const auto& points : loop) {
+                    for (const Point3& p : points) {
+                        double u = BRep2d::placeNearest(side, p.at);
+                        if (closed && !out.empty()) {
+                            u += std::round(out.back().u - u);
+                        }
+                        out.push_back({u, p.z});
+                    }
+                }
+                if (out.empty()) {
+                    plane.pop_back();
+                    continue;
+                }
+                Param first = out.front();
+                if (closed) {
+                    first.u += std::round(out.back().u - first.u);
+                }
+                out.push_back(first);
+            }
+            const std::size_t pieces = sampled(side, maxError).points.size() - 1;
+            std::vector<double> cuts;
+            for (std::size_t k = 0; k <= pieces; ++k) {
+                cuts.push_back(static_cast<double>(k) / static_cast<double>(pieces));
+            }
+            addStrips(plane, std::move(cuts), closed ? std::optional(1.0) : std::nullopt,
+                      [&](double u, double v) {
+                          const double s = std::clamp(u, 0.0, 1.0);
+                          Vector2d way = BRep2d::runningAt(side, s);
+                          const double length = way.magnitude();
+                          way = length > 0.0 ? way * (1.0 / length) : Vector2d(0.0, 0.0);
+                          return Placed{BRep2d::pointAlong(side, s), v, {way.y(), -way.x(), 0.0}};
+                      },
+                      mesh);
+        }
+
+        /// A countersink's cone face: the region its loops bound in the plane of
+        /// the angle round the axis and the height, in strips of so small an
+        /// angle that no chord strays `maxError` from the cone.  The face lies
+        /// on one side of the line through the axis parallel to x (StepCuts.hpp),
+        /// so its angles run over half a turn; where it comes to a point, each
+        /// edge there takes its angle from the rest of it.
+        void addConeFace(const step::Shell::Face& face, const std::vector<std::vector<std::vector<Point3>>>& loops, double maxError, Mesh& mesh) {
+            const step::Cone& cone = *face.cone;
+            double far = 0.0;
+            bool upper = true;
+            for (const auto& loop : loops) {
+                for (const auto& points : loop) {
+                    for (const Point3& p : points) {
+                        const double dy = p.at.y() - cone.centre.y();
+                        if (std::abs(dy) > far) {
+                            far = std::abs(dy);
+                            upper = dy > 0.0;
+                        }
+                    }
+                }
+            }
+            // Off the face's side of the line, on it; and on it, at a positive
+            // zero, so that the angle there is the end of the face's half turn.
+            const auto angle = [&](const Point2d& p) {
+                const double dx = p.x() - cone.centre.x();
+                const double dy = p.y() - cone.centre.y();
+                return upper ? std::atan2(dy > 0.0 ? dy : 0.0, dx) : -std::atan2(dy < 0.0 ? -dy : 0.0, dx);
+            };
+            constexpr double onAxis = 1e-9;
+            double widest = 0.0;
+            std::vector<std::vector<Param>> plane;
+            for (const auto& loop : loops) {
+                std::vector<Param>& out = plane.emplace_back();
+                for (const auto& points : loop) {
+                    std::vector<std::optional<double>> angles;
+                    for (const Point3& p : points) {
+                        const double r = (p.at - cone.centre).magnitude();
+                        widest = std::max(widest, r);
+                        angles.push_back(r > onAxis ? std::optional(angle(p.at)) : std::nullopt);
+                    }
+                    // At the point, the angle of the edge's nearest point off it.
+                    for (std::size_t i = 1; i < angles.size(); ++i) {
+                        if (!angles[i]) {
+                            angles[i] = angles[i - 1];
+                        }
+                    }
+                    for (std::size_t i = angles.size(); i-- > 1;) {
+                        if (!angles[i - 1]) {
+                            angles[i - 1] = angles[i];
+                        }
+                    }
+                    for (std::size_t i = 0; i < points.size(); ++i) {
+                        if (angles[i]) {
+                            out.push_back({*angles[i], points[i].z});
+                        }
+                    }
+                }
+                if (out.empty()) {
+                    plane.pop_back();
+                    continue;
+                }
+                out.push_back(out.front());
+            }
+            const double step = widest > maxError ? 2.0 * std::acos(1.0 - maxError / widest) : std::numbers::pi / 2.0;
+            const auto count = static_cast<std::size_t>(std::max(1.0, std::ceil(std::numbers::pi / step)));
+            std::vector<double> cuts;
+            for (std::size_t k = 0; k <= count; ++k) {
+                cuts.push_back((upper ? 0.0 : -std::numbers::pi) + std::numbers::pi * static_cast<double>(k) / static_cast<double>(count));
+            }
+            const double g = cone.gradient;
+            const double norm = std::sqrt(1.0 + g * g);
+            const double way = g > 0.0 ? 1.0 : -1.0;
+            addStrips(plane, std::move(cuts), std::nullopt,
+                      [&](double theta, double z) {
+                          const double r = std::max(0.0, (z - cone.apex) / g);
+                          const double c = std::cos(theta);
+                          const double s = std::sin(theta);
+                          return Placed{cone.centre + Vector2d(r * c, r * s), z, {-way * g * c / norm, -way * g * s / norm, way / norm}};
+                      },
+                      mesh);
+        }
+
+        /// `shell`'s faces: each flat one from its edges; each side the curve it
+        /// sweeps, or where a countersink has cut it, the region left of that;
+        /// each of a countersink's cone faces on its cone.
         void addShell(const step::Shell& shell, double maxError, Mesh& mesh) {
-            std::vector<std::optional<Samples>> edges(shell.edges.size());
-            const auto edgeSamples = [&](std::size_t e) -> const Samples* {
-                if (!shell.edges[e].curve) {
-                    return nullptr;
-                }
+            std::vector<std::optional<std::vector<Point3>>> edges(shell.edges.size());
+            const auto pointsOf = [&](std::size_t e) -> const std::vector<Point3>& {
                 if (!edges[e]) {
-                    edges[e] = sampled(*shell.edges[e].curve, maxError);
+                    edges[e] = edgePoints(shell, shell.edges[e], maxError);
                 }
-                return &*edges[e];
+                return *edges[e];
+            };
+            // Each loop's edges' points, the way the loop runs them.
+            const auto loopsOf = [&](const step::Shell::Face& face) {
+                std::vector<std::vector<std::vector<Point3>>> out;
+                for (const auto& loop : face.loops) {
+                    auto& points = out.emplace_back();
+                    for (const step::Shell::Use& use : loop) {
+                        std::vector<Point3> run = pointsOf(use.edge);
+                        if (!use.forward) {
+                            std::ranges::reverse(run);
+                        }
+                        points.push_back(std::move(run));
+                    }
+                }
+                return out;
             };
             for (const step::Shell::Face& face : shell.faces) {
+                if (face.cone) {
+                    addConeFace(face, loopsOf(face), maxError, mesh);
+                    continue;
+                }
                 if (face.side) {
-                    addSide(sampled(*face.side, maxError), face.bottom, face.top, mesh);
+                    // Whole, unless a countersink has cut it: then it has an edge
+                    // on a cone, or flat between its bottom and top.
+                    bool whole = true;
+                    for (const auto& loop : face.loops) {
+                        for (const step::Shell::Use& use : loop) {
+                            const step::Shell::Edge& edge = shell.edges[use.edge];
+                            const double z = shell.vertices[edge.start].z;
+                            whole = whole && !edge.cone && (!edge.curve || std::abs(z - face.bottom) <= 1e-6 || std::abs(z - face.top) <= 1e-6);
+                        }
+                    }
+                    if (whole) {
+                        addSide(sampled(*face.side, maxError), face.bottom, face.top, mesh);
+                    } else {
+                        addTrimmedSide(face, loopsOf(face), maxError, mesh);
+                    }
                     continue;
                 }
                 std::vector<std::vector<Point2d>> loops;
                 for (const auto& loop : face.loops) {
                     std::vector<Point2d>& points = loops.emplace_back();
                     for (const step::Shell::Use& use : loop) {
-                        const Samples* samples = edgeSamples(use.edge);
-                        if (!samples) {
+                        if (!shell.edges[use.edge].curve) {
                             continue;
                         }
+                        const std::vector<Point3>& run = pointsOf(use.edge);
                         if (use.forward) {
-                            points.insert(points.end(), samples->points.begin(), samples->points.end() - 1);
+                            for (auto it = run.begin(); it + 1 != run.end(); ++it) {
+                                points.push_back(it->at);
+                            }
                         } else {
-                            points.insert(points.end(), samples->points.rbegin(), samples->points.rend() - 1);
+                            for (auto it = run.rbegin(); it + 1 != run.rend(); ++it) {
+                                points.push_back(it->at);
+                            }
                         }
                     }
                 }
@@ -200,19 +538,14 @@ namespace kicad::detail::gltf {
             }
         }
 
-        Mesh meshOf(const step::Part& part, double maxError) {
+        /// `part`'s solids, with `sinks` cut from them, as the STEP file has them.
+        Mesh meshOf(const step::Part& part, const std::vector<step::Countersink>& sinks, double maxError, std::vector<std::size_t>* uncut) {
             Mesh mesh;
-            if (part.fused) {
-                const step::Fused fused = step::fused(part.solids);
-                for (const step::Shell& shell : fused.shells) {
-                    addShell(shell, maxError, mesh);
-                }
-                for (const step::Prism& prism : fused.prisms) {
-                    addPrism(prism, maxError, mesh);
-                }
-            } else {
-                for (const step::Prism& prism : part.solids) {
-                    addPrism(prism, maxError, mesh);
+            for (const step::Solid& solid : step::solidsOf(part, sinks, uncut)) {
+                if (const auto* shell = std::get_if<step::Shell>(&solid)) {
+                    addShell(*shell, maxError, mesh);
+                } else {
+                    addPrism(std::get<step::Prism>(solid), maxError, mesh);
                 }
             }
             return mesh;
@@ -289,7 +622,7 @@ namespace kicad::detail::gltf {
 
     }  // namespace
 
-    std::vector<std::uint8_t> write(const step::Model& model, double maxError, bool binary) {
+    std::vector<std::uint8_t> write(const step::Model& model, double maxError, bool binary, std::vector<std::size_t>* uncut) {
         std::vector<std::uint8_t> buffer;
         std::vector<std::string> nodes;
         std::vector<std::vector<std::size_t>> children;
@@ -331,7 +664,7 @@ namespace kicad::detail::gltf {
             if (part.solids.empty()) {
                 continue;
             }
-            const Mesh mesh = meshOf(part, maxError);
+            const Mesh mesh = meshOf(part, model.countersinks, maxError, uncut);
             if (mesh.indices.empty()) {
                 continue;
             }

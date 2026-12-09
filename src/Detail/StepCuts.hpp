@@ -19,7 +19,9 @@
 // share a vertex there.
 #pragma once
 
+#include <cstddef>
 #include <optional>
+#include <variant>
 #include <vector>
 
 #include "Detail/Step.hpp"
@@ -45,5 +47,15 @@ namespace kicad::detail::step {
     /// cannot cut it: where the cone meets another cone's face or edge, or
     /// the faces fail to meet edge for edge.
     [[nodiscard]] std::optional<std::vector<Shell>> cut(const Shell& shell, const Countersink& sink);
+
+    /// A solid as a writer has it: a shell, or a prism no cut reaches.
+    using Solid = std::variant<Shell, Prism>;
+
+    /// `part`'s solids with `sinks` cut from them, in the order a writer
+    /// numbers them: where it is fused, the shells of its union, then the
+    /// prisms of any piece whose shell could not be built; else its prisms.
+    /// A prism a countersink reaches is made a shell and cut.  Each
+    /// countersink left uncut in some solid adds its index to `uncut`.
+    [[nodiscard]] std::vector<Solid> solidsOf(const Part& part, const std::vector<Countersink>& sinks, std::vector<std::size_t>* uncut);
 
 }  // namespace kicad::detail::step

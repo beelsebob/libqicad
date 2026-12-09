@@ -1068,7 +1068,10 @@ namespace kicad {
         // triangles, the part's solids united where `fuseShapes` unites them,
         // each curve divided so that no triangle strays more than
         // `options.maxError` from the surface it stands for, curved sides
-        // shaded with the surface's own normals.
+        // shaded with the surface's own normals.  Countersinks are cut as the
+        // STEP file cuts them, their cones divided the same way and shaded
+        // with the cones' normals; one left uncut in some solid is listed in
+        // `warnings` as for STEP.
         //
         // Materials are the stylesheet's (Stylesheet::materials), as metallic,
         // rough glTF materials: the albedo (the stackup's colour in its place

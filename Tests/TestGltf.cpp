@@ -389,3 +389,131 @@ TEST_CASE("board gltf: stylesheet materials, a via, JSON, and bad settings") {
     options.maxError = 0.0;
     CHECK(!board.gltfData(environment, options).has_value());
 }
+
+namespace {
+
+    /// The asset of `board` exported with `options`.
+    Asset gltfAsset(const kicad::Board& board, const kicad::board::GltfOptions& options) {
+        kicad::Environment environment;
+        auto data = board.gltfData(environment, options);
+        if (!data) {
+            test::fail(__FILE__, __LINE__, "the export fails: " + data.error().message);
+            return {};
+        }
+        auto asset = readGlb(*data);
+        if (!asset) {
+            test::fail(__FILE__, __LINE__, "the file does not read");
+            return {};
+        }
+        return std::move(*asset);
+    }
+
+    /// Whether `node`'s mesh has points with slanting normals, and each such
+    /// point lies on the cone of half angle 45° round the axis through (`x`,
+    /// `y`) with its point at height `apex`, widening up (or with `down`,
+    /// down), with that cone's normal, pointing in toward its axis.
+    bool coneNormals(const Asset& asset, const json& node, double x, double y, double apex, bool down) {
+        const json& primitive = asset.document["meshes"][node["mesh"].get<std::size_t>()]["primitives"][0];
+        const auto positions = accessorValues<float>(asset, primitive["attributes"]["POSITION"].get<std::size_t>());
+        const auto normals = accessorValues<float>(asset, primitive["attributes"]["NORMAL"].get<std::size_t>());
+        std::size_t found = 0;
+        bool all = true;
+        for (std::size_t i = 0; i + 2 < positions.size(); i += 3) {
+            if (!(std::abs(normals[i + 2]) > 0.1 && std::abs(normals[i + 2]) < 0.9)) {
+                continue;
+            }
+            ++found;
+            const double dx = positions[i] - x;
+            const double dy = positions[i + 1] - y;
+            const double r = std::hypot(dx, dy);
+            const double z = positions[i + 2];
+            // The positions are floats, good to about 2e-6 at 20 mm.
+            const double half = std::sqrt(0.5);
+            all = all && r > 1e-3 && std::abs(z - (down ? apex - r : apex + r)) < 1e-5 && std::abs(normals[i] + half * dx / r) < 1e-4 &&
+                  std::abs(normals[i + 1] + half * dy / r) < 1e-4 && std::abs(normals[i + 2] - (down ? -half : half)) < 1e-5;
+        }
+        return found > 0 && all;
+    }
+
+}  // namespace
+
+TEST_CASE("board gltf: countersinks cut as the STEP file cuts them, on their cones") {
+    auto options = gltfOptions();
+    options.maxError = 1e-4;
+    // A via at (20, 10), (20, -10) in the model: the core from 0 to 1.5, the
+    // copper 0.035 either side; the body's hole round its plating, 0.175.
+    const auto board = [](const std::string& machining) {
+        return gltfBoard("(via (at 20 10) (size 0.6) (drill 0.3) " + machining + " (layers \"F.Cu\" \"B.Cu\") (net \"A\"))");
+    };
+    const std::vector<std::string> body = {"PCB", "Dielectric F.Cu – B.Cu"};
+    const double hole = 0.15 + options.model.platingThickness;
+    const auto frustum = [](double h, double big, double small) { return std::numbers::pi * h / 3.0 * (big * big + big * small + small * small); };
+    for (const bool fused : {true, false}) {
+        options.model.fuseShapes = fused;
+        const Asset plain = gltfAsset(board(""), options);
+        const json* plainBody = nodeAt(plain.document, body);
+        REQUIRE(plainBody != nullptr);
+        const double uncut = meshOf(plain, *plainBody).volume;
+
+        // From the front, 0.8 across, 90°, 0.2 deep: to 1.335, 0.2 round there,
+        // and 0.365 round where it enters the core, beyond the hole.
+        Asset asset = gltfAsset(board("(front_post_machining countersink (size 0.8) (depth 0.2) (angle 900))"), options);
+        const json* cut = nodeAt(asset.document, body);
+        REQUIRE(cut != nullptr);
+        double volume = meshOf(asset, *cut).volume;
+        double taken = frustum(0.165, 0.365, 0.2) - std::numbers::pi * hole * hole * 0.165;
+        CHECK(volume > 0.0);
+        CHECK(std::abs(uncut - volume - taken) < 1e-5);
+        CHECK(coneNormals(asset, *cut, 20.0, -10.0, 1.135, false));
+
+        // From the back, with no depth: to its point at 0.365, through the
+        // core from 0, where it is 0.365 round, up to where it meets the hole.
+        asset = gltfAsset(board("(back_post_machining countersink (size 0.8) (angle 900))"), options);
+        cut = nodeAt(asset.document, body);
+        REQUIRE(cut != nullptr);
+        volume = meshOf(asset, *cut).volume;
+        const double meets = 0.365 - hole;
+        taken = frustum(meets, 0.365, hole) - std::numbers::pi * hole * hole * meets;
+        CHECK(volume > 0.0);
+        CHECK(std::abs(uncut - volume - taken) < 1e-5);
+        CHECK(coneNormals(asset, *cut, 20.0, -10.0, 0.365, true));
+
+        // Filled, the fill (0.15 round) comes to the cone's point: below the
+        // cone, nothing; above it, up to the fill's top.  Its round side,
+        // divided within 1e-4, takes some 7e-5 from it.
+        options.model.fillAllVias = true;
+        asset = gltfAsset(board("(back_post_machining countersink (size 0.8) (angle 900))"), options);
+        const json* fill = nodeAt(asset.document, {"PCB", "Nets", "A", "Via Fill"});
+        REQUIRE(fill != nullptr);
+        const json& accessor = asset.document["accessors"][asset.document["meshes"][(*fill)["mesh"].get<std::size_t>()]["primitives"][0]["attributes"]["POSITION"].get<std::size_t>()];
+        const double fillTop = accessor["max"][2].get<double>();
+        const double expected = std::numbers::pi * 0.0225 * (fillTop - 0.365) + 2.0 * std::numbers::pi * 0.15 * 0.15 * 0.15 / 3.0;
+        CHECK(std::abs(meshOf(asset, *fill).volume - expected) < 1.5e-4);
+        CHECK(std::abs(accessor["min"][2].get<double>() - (0.365 - 0.15)) < 1e-6);
+        bool outward = true;
+        for (const json& node : asset.document["nodes"]) {
+            if (node.contains("mesh")) {
+                outward = outward && meshOf(asset, node).volume > 0.0;
+            }
+        }
+        CHECK(outward);
+        options.model.fillAllVias = false;
+    }
+}
+
+TEST_CASE("board gltf: a countersink it cannot cut is listed") {
+    // Two vias whose cones overlap: the second is left uncut in the body.
+    const kicad::Board board = gltfBoard("(via (at 20 10) (size 0.6) (drill 0.3) (front_post_machining countersink (size 1.2) (depth 0.3) (angle 900)) "
+                                         "(layers \"F.Cu\" \"B.Cu\") (net \"A\"))\n"
+                                         "  (via (at 20.8 10) (size 0.6) (drill 0.3) (front_post_machining countersink (size 1.2) (depth 0.3) (angle 900)) "
+                                         "(layers \"F.Cu\" \"B.Cu\") (net \"A\"))");
+    kicad::Environment environment;
+    std::vector<kicad::board::StepWarning> warnings;
+    auto data = board.gltfData(environment, gltfOptions(), &warnings);
+    REQUIRE_OK(data);
+    bool listed = false;
+    for (const auto& warning : warnings) {
+        listed = listed || warning.message().find("countersink of the via at (20.8, 10) is left uncut") != std::string::npos;
+    }
+    CHECK(listed);
+}

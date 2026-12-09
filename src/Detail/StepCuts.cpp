@@ -1369,4 +1369,71 @@ namespace kicad::detail::step {
         return pieces;
     }
 
+    std::vector<Solid> solidsOf(const Part& part, const std::vector<Countersink>& sinks, std::vector<std::size_t>* uncut) {
+        std::vector<Solid> out;
+        // The shells left of `shell` once every countersink reaching it is
+        // cut from it; each one this library cannot cut is left uncut there.
+        const auto cutShell = [&](Shell shell) {
+            if (sinks.empty()) {
+                out.emplace_back(std::move(shell));
+                return;
+            }
+            std::vector<std::pair<Shell, Bounds>> pieces;
+            const Bounds bounds = boundsOf(shell);
+            pieces.emplace_back(std::move(shell), bounds);
+            for (std::size_t k = 0; k < sinks.size(); ++k) {
+                std::vector<std::pair<Shell, Bounds>> next;
+                for (auto& [piece, box] : pieces) {
+                    if (!mayReach(sinks[k], box.box, box.bottom, box.top)) {
+                        next.emplace_back(std::move(piece), box);
+                        continue;
+                    }
+                    if (auto left = cut(piece, sinks[k])) {
+                        for (Shell& made : *left) {
+                            const Bounds more = boundsOf(made);
+                            next.emplace_back(std::move(made), more);
+                        }
+                        continue;
+                    }
+                    next.emplace_back(std::move(piece), box);
+                    if (uncut) {
+                        uncut->push_back(k);
+                    }
+                }
+                pieces = std::move(next);
+            }
+            for (auto& [piece, box] : pieces) {
+                out.emplace_back(std::move(piece));
+            }
+        };
+        std::vector<Prism> apart;
+        if (part.fused) {
+            Fused united = fused(part.solids);
+            for (Shell& shell : united.shells) {
+                cutShell(std::move(shell));
+            }
+            apart = std::move(united.prisms);
+        }
+        for (const Prism& prism : part.fused ? apart : part.solids) {
+            // A prism a countersink reaches, as a shell it can be cut from.
+            const geo::Box2d box = sinks.empty() ? geo::Box2d{} : prism.region.boundingBox();
+            if (std::ranges::any_of(sinks, [&](const Countersink& sink) { return mayReach(sink, box, prism.bottom, prism.top); })) {
+                Fused alone = fused({prism});
+                if (alone.shells.size() == 1 && alone.prisms.empty()) {
+                    cutShell(std::move(alone.shells.front()));
+                    continue;
+                }
+                if (uncut) {
+                    for (std::size_t k = 0; k < sinks.size(); ++k) {
+                        if (mayReach(sinks[k], box, prism.bottom, prism.top)) {
+                            uncut->push_back(k);
+                        }
+                    }
+                }
+            }
+            out.emplace_back(prism);
+        }
+        return out;
+    }
+
 }  // namespace kicad::detail::step

@@ -1961,7 +1961,14 @@ namespace kicad {
             return std::unexpected(model.error());
         }
         model->name = step.name.value_or("board");
-        return detail::gltf::write(*model, options.maxError, options.binary);
+        std::vector<std::size_t> uncut;
+        auto data = detail::gltf::write(*model, options.maxError, options.binary, warnings ? &uncut : nullptr);
+        std::ranges::sort(uncut);
+        uncut.erase(std::unique(uncut.begin(), uncut.end()), uncut.end());
+        for (const std::size_t k : uncut) {
+            warnings->push_back(builder.uncut(k));
+        }
+        return data;
     }
 
     Result<void> Board::exportGltf(const std::filesystem::path& outPath, const Environment& environment, const board::GltfOptions& options,

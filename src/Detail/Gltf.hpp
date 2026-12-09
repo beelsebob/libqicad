@@ -3,6 +3,7 @@
 // of its exact solids, with its material as a metallic, rough surface.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -18,9 +19,12 @@ namespace kicad::detail::gltf {
     /// set of triangles, united where the part is fused, each curve divided
     /// so that no triangle strays more than `maxError` (millimetres) from the
     /// surface it stands for; curved sides have the normals of the surface.
-    /// Parts with the same look share a material, named for the physical
-    /// material (else the part).  A node's `extras` give the part's physical
-    /// material and density (g/cm³) where it has them.
-    [[nodiscard]] std::vector<std::uint8_t> write(const step::Model& model, double maxError, bool binary);
+    /// Countersinks are cut as the STEP file cuts them (StepCuts.hpp), their
+    /// cones divided the same way and with the cones' normals; each one left
+    /// uncut in some solid adds its index to `uncut`.  Parts with the same
+    /// look share a material, named for the physical material (else the
+    /// part).  A node's `extras` give the part's physical material and
+    /// density (g/cm³) where it has them.
+    [[nodiscard]] std::vector<std::uint8_t> write(const step::Model& model, double maxError, bool binary, std::vector<std::size_t>* uncut = nullptr);
 
 }  // namespace kicad::detail::gltf

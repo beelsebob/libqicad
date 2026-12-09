@@ -897,80 +897,14 @@ namespace kicad::detail::step {
             std::string name;
         };
         std::vector<Body> bodies;
-        // The shells left of `shell` once every countersink reaching it is
-        // cut from it; each one this library cannot cut is left uncut there.
-        const auto cutShell = [&](Shell shell, std::vector<Id>& solids) {
-            std::vector<std::pair<Shell, Bounds>> pieces;
-            const Bounds bounds = boundsOf(shell);
-            pieces.emplace_back(std::move(shell), bounds);
-            for (std::size_t k = 0; k < model.countersinks.size(); ++k) {
-                const Countersink& sink = model.countersinks[k];
-                std::vector<std::pair<Shell, Bounds>> next;
-                for (auto& [piece, box] : pieces) {
-                    if (!mayReach(sink, box.box, box.bottom, box.top)) {
-                        next.emplace_back(std::move(piece), box);
-                        continue;
-                    }
-                    if (auto left = cut(piece, sink)) {
-                        for (Shell& s : *left) {
-                            const Bounds more = boundsOf(s);
-                            next.emplace_back(std::move(s), more);
-                        }
-                        continue;
-                    }
-                    next.emplace_back(std::move(piece), box);
-                    if (uncut) {
-                        uncut->push_back(k);
-                    }
-                }
-                pieces = std::move(next);
-            }
-            for (const auto& [piece, box] : pieces) {
-                solids.push_back(w.solid(piece));
-            }
-        };
-        const auto reached = [&](const Prism& prism) {
-            if (model.countersinks.empty()) {
-                return false;
-            }
-            const geo::Box2d box = prism.region.boundingBox();
-            return std::ranges::any_of(model.countersinks, [&](const Countersink& sink) { return mayReach(sink, box, prism.bottom, prism.top); });
-        };
         for (std::size_t i = 0; i < model.parts.size(); ++i) {
             const Part& part = model.parts[i];
             std::vector<Id> solids;
-            std::vector<Prism> apart;
-            const std::vector<Prism>& prisms = part.fused ? apart : part.solids;
-            if (part.fused) {
-                Fused united = fused(part.solids);
-                for (Shell& shell : united.shells) {
-                    if (model.countersinks.empty()) {
-                        solids.push_back(w.solid(shell));
-                    } else {
-                        cutShell(std::move(shell), solids);
-                    }
-                }
-                apart = std::move(united.prisms);
-            }
-            for (const Prism& prism : prisms) {
-                // A prism a countersink reaches, as a shell it can be cut from.
-                if (reached(prism)) {
-                    Fused alone = fused({prism});
-                    if (alone.shells.size() == 1 && alone.prisms.empty()) {
-                        cutShell(std::move(alone.shells.front()), solids);
-                        continue;
-                    }
-                    if (uncut) {
-                        const geo::Box2d box = prism.region.boundingBox();
-                        for (std::size_t k = 0; k < model.countersinks.size(); ++k) {
-                            if (mayReach(model.countersinks[k], box, prism.bottom, prism.top)) {
-                                uncut->push_back(k);
-                            }
-                        }
-                    }
-                }
-                if (const auto solid = w.solid(prism)) {
-                    solids.push_back(*solid);
+            for (const Solid& solid : solidsOf(part, model.countersinks, uncut)) {
+                if (const auto* shell = std::get_if<Shell>(&solid)) {
+                    solids.push_back(w.solid(*shell));
+                } else if (const auto made = w.solid(std::get<Prism>(solid))) {
+                    solids.push_back(*made);
                 }
             }
             for (std::size_t n = 0; n < solids.size(); ++n) {
