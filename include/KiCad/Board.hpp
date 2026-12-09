@@ -978,7 +978,9 @@ namespace kicad {
         // when relative found from the working directory, the project's,
         // the directory of the footprint's library in
         // `environment.footprintLibraries`, and `KICAD10_3DMODEL_DIR`, in
-        // that order.  With `substituteModels`, a VRML model (`.wrl` or
+        // that order; failing those, when the path ends in
+        // `NAME.3dshapes/FILE`, FILE in the first 3D model library named NAME
+        // in `environment.installedLibraries` that holds it.  With `substituteModels`, a VRML model (`.wrl` or
         // `.wrz`) found there gives way to the first STEP file beside it
         // with its basename (as docs/STEP Export.md lists the extensions;
         // for an embedded one, to the embedded file of its basename).

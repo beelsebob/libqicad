@@ -137,6 +137,16 @@ namespace kicad {
                     return true;
                 }
             }
+            // A 3D model library holding a file.
+            for (const auto& path : found.modelLibraries) {
+                std::error_code ec;
+                for (const auto& entry : fs::recursive_directory_iterator(path, fs::directory_options::skip_permission_denied, ec)) {
+                    std::error_code entryError;
+                    if (entry.is_regular_file(entryError)) {
+                        return true;
+                    }
+                }
+            }
             return false;
         }
 
@@ -588,13 +598,14 @@ namespace kicad {
                     }
                 }
                 if (children.size() == 1 && fs::is_directory(children[0], ec) && !children[0].string().ends_with(".pretty") &&
-                    !children[0].string().ends_with(".kicad_symdir")) {
+                    !children[0].string().ends_with(".kicad_symdir") && !children[0].string().ends_with(".3dshapes")) {
                     root = children[0];
                 }
             }
             const FoundLibraries found = findLibraries(root);
-            if (found.symbolLibraries.empty() && found.footprintLibraries.empty()) {
-                return std::unexpected(error(ErrorCode::NotALibrary, "it holds no symbol library (.kicad_sym, .kicad_symdir) or footprint library (.pretty)"));
+            if (found.symbolLibraries.empty() && found.footprintLibraries.empty() && found.modelLibraries.empty()) {
+                return std::unexpected(error(ErrorCode::NotALibrary,
+                                             "it holds no symbol library (.kicad_sym, .kicad_symdir), footprint library (.pretty) or 3D model library (.3dshapes)"));
             }
             if (!readable(found)) {
                 return std::unexpected(error(ErrorCode::NotALibrary, "none of the libraries it holds can be read"));
@@ -607,7 +618,7 @@ namespace kicad {
                 return std::unexpected(error(ErrorCode::IoError, "cannot move the library to \"" + destination.string() + "\": " + ec.message()));
             }
             const FoundLibraries placed = findLibraries(destination);
-            return libraryManager::Installed{destination, placed.symbolLibraries, placed.footprintLibraries};
+            return libraryManager::Installed{destination, placed.symbolLibraries, placed.footprintLibraries, placed.modelLibraries};
         }
 
     }  // namespace detail
@@ -667,7 +678,7 @@ namespace kicad {
         for (bool stripped = true; stripped;) {
             stripped = false;
             const std::string lowered = lower(name);
-            for (const std::string_view suffix : {".git", ".kicad_sym", ".kicad_symdir", ".pretty"}) {
+            for (const std::string_view suffix : {".git", ".kicad_sym", ".kicad_symdir", ".pretty", ".3dshapes"}) {
                 if (lowered.ends_with(suffix) && lowered.size() > suffix.size()) {
                     name.resize(name.size() - suffix.size());
                     stripped = true;

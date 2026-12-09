@@ -27,6 +27,7 @@
 #include "KiCad/Board/FootprintInstanceItem.hpp"
 #include "KiCad/Geometry/Transform.hpp"
 #include "KiCad/Indirect.hpp"
+#include "KiCad/LibraryManager.hpp"
 #include "KiCad/LibraryPaths.hpp"
 #include "KiCad/LibraryTable/Variables.hpp"
 #include "KiCad/Project.hpp"
@@ -285,6 +286,17 @@ namespace kicad::detail {
                     std::error_code ec;
                     if (fs::is_regular_file(candidate, ec)) {
                         return Located{candidate.lexically_normal(), nullptr};
+                    }
+                }
+                // An installed 3D model library named as the directory it is in.
+                if (_environment.installedLibraries && file.has_parent_path()) {
+                    const std::string directory = toUtf8(file.parent_path().filename());
+                    constexpr std::string_view suffix = ".3dshapes";
+                    if (directory.size() > suffix.size() && directory.ends_with(suffix)) {
+                        if (auto found = _environment.installedLibraries->findModel(std::string_view(directory).substr(0, directory.size() - suffix.size()),
+                                                                                   file.filename())) {
+                            return Located{found->lexically_normal(), nullptr};
+                        }
                     }
                 }
                 std::string why = "was not found";

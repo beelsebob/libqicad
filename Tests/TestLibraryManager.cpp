@@ -591,6 +591,54 @@ TEST_CASE("library manager: installing archives") {
     fs::remove_all(root);
 }
 
+TEST_CASE("library manager: 3D model libraries") {
+    const fs::path root = fs::temp_directory_path() / "kicad_rw_library_manager_models";
+    fs::remove_all(root);
+    write(root / "A" / "Resistor_SMD.3dshapes" / "R_0603.step", "ISO-10303-21;");
+    write(root / "A" / "Passive.pretty" / "R_0603.kicad_mod", footprintText("R_0603"));
+    write(root / "B" / "nested" / "Coils.3dshapes" / "sub" / "L.wrl", "#VRML V2.0 utf8");
+    write(root / "B" / ".hidden" / "Hidden.3dshapes" / "x.step", "ISO-10303-21;");
+    write(root / "C" / "Resistor_SMD.3dshapes" / "R_0805.step", "ISO-10303-21;");
+
+    // Found as libraries of their own, not looked inside, hidden ones passed over.
+    const LibraryManager manager({root / "A", root / "B", root / "C"});
+    CHECK((namesOf(manager.modelLibraries()) == std::vector<std::string>{"Resistor_SMD", "Coils", "Resistor_SMD"}));
+    CHECK(manager.modelLibraries()[1].path() == root / "B" / "nested" / "Coils.3dshapes");
+    CHECK((namesOf(manager.footprintLibraries()) == std::vector<std::string>{"Passive"}));
+
+    // A model is found in the first library of its name that holds it.
+    CHECK(manager.findModel("Resistor_SMD", "R_0603.step") == root / "A" / "Resistor_SMD.3dshapes" / "R_0603.step");
+    CHECK(manager.findModel("Resistor_SMD", "R_0805.step") == root / "C" / "Resistor_SMD.3dshapes" / "R_0805.step");
+    CHECK(manager.findModel("Coils", "sub/L.wrl") == root / "B" / "nested" / "Coils.3dshapes" / "sub" / "L.wrl");
+    CHECK(!manager.findModel("Resistor_SMD", "R_1206.step"));
+    CHECK(!manager.findModel("Hidden", "x.step"));
+    CHECK(!manager.findModel("resistor_smd", "R_0603.step"));
+    CHECK(!manager.findModel("Resistor_SMD", root / "A" / "Resistor_SMD.3dshapes" / "R_0603.step"));
+    CHECK(!manager.findModel("Resistor_SMD", "sub"));
+
+    // A download of models alone installs, its single wrapping directory unwrapped.
+    CHECK_EQ(LibraryManager::installationName("https://example.com/Resistor_SMD.3dshapes.zip"), std::string("Resistor_SMD"));
+    makeArchive(root / "models.zip", Packing::Zip, {{"pkg/Resistor_SMD.3dshapes/R_0603.step", "ISO-10303-21;"}});
+    const auto models = installArchive(root / "models.zip", "https://example.com/models.zip", root / "models");
+    REQUIRE_OK(models);
+    CHECK(models->symbolLibraries.empty());
+    CHECK(models->footprintLibraries.empty());
+    CHECK((models->modelLibraries == std::vector<fs::path>{root / "models" / "Resistor_SMD.3dshapes"}));
+    // One at the top is not unwrapped.
+    makeArchive(root / "one.zip", Packing::Zip, {{"Coils.3dshapes/L.step", "ISO-10303-21;"}});
+    const auto one = installArchive(root / "one.zip", "https://example.com/one.zip", root / "one");
+    REQUIRE_OK(one);
+    CHECK(fs::exists(root / "one" / "Coils.3dshapes" / "L.step"));
+    // Alongside footprints, both are listed.
+    makeArchive(root / "both.zip", Packing::Zip,
+                {{"Passive.pretty/R_0603.kicad_mod", footprintText("R_0603")}, {"Resistor_SMD.3dshapes/R_0603.step", "ISO-10303-21;"}});
+    const auto both = installArchive(root / "both.zip", "https://example.com/both.zip", root / "both");
+    REQUIRE_OK(both);
+    CHECK(both->footprintLibraries.size() == 1);
+    CHECK(both->modelLibraries.size() == 1);
+    fs::remove_all(root);
+}
+
 TEST_CASE("library manager: installing repositories") {
     const fs::path root = fs::temp_directory_path() / "kicad_rw_library_manager_repositories";
     fs::remove_all(root);

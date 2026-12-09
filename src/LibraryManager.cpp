@@ -206,6 +206,10 @@ namespace kicad {
                     out.footprintLibraries.push_back(path);
                     return true;
                 }
+                if (isDirectory && endsWith(path, ".3dshapes")) {
+                    out.modelLibraries.push_back(path);
+                    return true;
+                }
                 if (!isDirectory && endsWith(path, ".kicad_sym")) {
                     out.symbolLibraries.push_back(path);
                     return true;
@@ -231,7 +235,7 @@ namespace kicad {
                     }
                     continue;
                 }
-                if (classify(path, isDirectory) || (isDirectory && name.ends_with(".3dshapes"))) {
+                if (classify(path, isDirectory)) {
                     if (isDirectory) {
                         it.disable_recursion_pending();
                     }
@@ -239,6 +243,7 @@ namespace kicad {
             }
             std::ranges::sort(out.symbolLibraries);
             std::ranges::sort(out.footprintLibraries);
+            std::ranges::sort(out.modelLibraries);
             return out;
         }
 
@@ -339,13 +344,16 @@ namespace kicad {
         for (const auto& root : roots) {
             out.push_back(root / "symbols");
             out.push_back(root / "footprints");
+            out.push_back(root / "3dmodels");
         }
         const std::string prefix(libraryPaths::variablePrefix);
         for (const auto& [name, child] :
              {std::pair<std::string, const char*>{prefix + "SYMBOL_DIR", nullptr},
               {prefix + "FOOTPRINT_DIR", nullptr},
+              {prefix + "3DMODEL_DIR", nullptr},
               {prefix + "3RD_PARTY", "symbols"},
-              {prefix + "3RD_PARTY", "footprints"}}) {
+              {prefix + "3RD_PARTY", "footprints"},
+              {prefix + "3RD_PARTY", "3dmodels"}}) {
             if (const auto found = variables.find(name); found != variables.end() && !found->second.empty()) {
                 out.push_back(child ? fs::path(found->second) / child : fs::path(found->second));
             }
@@ -469,6 +477,7 @@ namespace kicad {
         const std::scoped_lock lock(state.mutex);
         state.symbolLibraries.clear();
         state.footprintLibraries.clear();
+        state.modelLibraries.clear();
         state.allSymbols.reset();
         state.allFootprints.reset();
         state.symbolSearches.clear();
@@ -498,6 +507,11 @@ namespace kicad {
                     state.footprintLibraries.push_back(InstalledFootprintLibrary(std::move(library)));
                 }
             }
+            for (const auto& path : found.modelLibraries) {
+                if (once(path)) {
+                    state.modelLibraries.push_back(InstalledModelLibrary(stem(path, ".3dshapes"), path));
+                }
+            }
         }
     }
 
@@ -507,6 +521,37 @@ namespace kicad {
 
     std::span<const InstalledFootprintLibrary> LibraryManager::footprintLibraries() const noexcept {
         return _state->footprintLibraries;
+    }
+
+    std::span<const InstalledModelLibrary> LibraryManager::modelLibraries() const noexcept {
+        return _state->modelLibraries;
+    }
+
+    std::optional<fs::path> LibraryManager::findModel(std::string_view library, const fs::path& file) const {
+        if (file.empty() || file.is_absolute()) {
+            return std::nullopt;
+        }
+        for (const InstalledModelLibrary& candidate : _state->modelLibraries) {
+            if (candidate.name() != library) {
+                continue;
+            }
+            std::error_code error;
+            const fs::path path = candidate.path() / file;
+            if (fs::is_regular_file(path, error)) {
+                return path;
+            }
+        }
+        return std::nullopt;
+    }
+
+    InstalledModelLibrary::InstalledModelLibrary(std::string name, fs::path path) : _name(std::move(name)), _path(std::move(path)) {}
+
+    const std::string& InstalledModelLibrary::name() const noexcept {
+        return _name;
+    }
+
+    const fs::path& InstalledModelLibrary::path() const noexcept {
+        return _path;
     }
 
     std::span<const InstalledSymbol> LibraryManager::symbols() const {

@@ -20,6 +20,7 @@
 #include "KiCad/Board.hpp"
 #include "KiCad/Environment.hpp"
 #include "KiCad/FootprintLibraries.hpp"
+#include "KiCad/LibraryManager.hpp"
 #include "KiCad/Geometry/Arc.hpp"
 #include "KiCad/Geometry/BRep.hpp"
 #include "KiCad/Geometry/Bezier.hpp"
@@ -1986,6 +1987,38 @@ TEST_CASE("board step: where models are found") {
     warnings.clear();
     REQUIRE_OK(board.stepData(environment, stepOptions(), &warnings));
     CHECK(warned(warnings, "R6: the 3D model shapes/tetra.step was not found"));
+}
+
+TEST_CASE("board step: models found in installed 3D model libraries") {
+    const Scratch scratch("models_installed");
+    scratch.write("installed/Shapes.3dshapes/tetra.step", tetrahedron());
+    scratch.write("installed/Shapes.3dshapes/stand.step", tetrahedron());
+    scratch.write("installed/Shapes.3dshapes/stand.wrl", "#VRML V2.0 utf8\n");
+    scratch.write("models/Shapes.3dshapes/tetra.step", tetrahedron());
+    const auto board = modelBoard(modelFootprint("R1", "5 5", "(model \"${KICAD10_3DMODEL_DIR}/Shapes.3dshapes/tetra.step\")") +
+                                  modelFootprint("R2", "10 5", "(model \"${KICAD10_3DMODEL_DIR}/Shapes.3dshapes/stand.wrl\")") +
+                                  modelFootprint("R3", "15 5", "(model \"${KICAD10_3DMODEL_DIR}/Other.3dshapes/tetra.step\")") +
+                                  modelFootprint("R4", "20 5", "(model \"${KICAD10_3DMODEL_DIR}/tetra.step\")"));
+    kicad::Environment environment = scratch.environment();
+    std::vector<kicad::board::StepWarning> warnings;
+    auto options = stepOptions();
+    options.substituteModels = true;
+
+    // Without installed libraries, and with KICAD10_3DMODEL_DIR unset, none is found.
+    REQUIRE_OK(board.stepData(environment, options, &warnings));
+    CHECK(warnings.size() == 4);
+
+    // With them, a model is found by the library its directory names; a VRML
+    // one gives way to the STEP file beside it.
+    environment.installedLibraries = std::make_shared<const kicad::LibraryManager>(std::vector<fs::path>{scratch.directory / "installed"});
+    warnings.clear();
+    auto data = board.stepData(environment, options, &warnings);
+    REQUIRE_OK(data);
+    CHECK((namesOf(placedComponents(text(*data))) == std::set<std::string>{"R1", "R2"}));
+    REQUIRE(warnings.size() == 2);
+    CHECK(warned(warnings, "R3: the 3D model ${KICAD10_3DMODEL_DIR}/Other.3dshapes/tetra.step was not found"));
+    CHECK(warned(warnings, "R4: the 3D model ${KICAD10_3DMODEL_DIR}/tetra.step was not found"));
+
 }
 
 TEST_CASE("board step: VRML stand-ins, gzipped, embedded and IGES models") {

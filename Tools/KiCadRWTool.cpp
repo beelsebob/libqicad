@@ -233,7 +233,8 @@
 // KIPRJMOD is the project's directory.
 // `--no-libraries` reads no table, and so does not run those checks.
 //
-// `installLibrary` fetches the library, or collection of libraries, at URL and
+// `installLibrary` fetches the library, or collection of libraries (symbol,
+// footprint and 3D model `.3dshapes` libraries), at URL and
 // installs it with LibraryManager::install: an archive over http, https or ftp
 // (zip, 7z, tar, gz, bz2, xz, lz, zst), or a `.git` repository over http, https
 // or ssh.  It goes in DIRECTORY, else in libkicad_rw's directory for the user
@@ -247,6 +248,8 @@
 // git does (`Cloning into`, the server's `remote:` text, `Receiving objects`,
 // `Resolving deltas` and, when it takes a while, `Updating files`), and a
 // download a progress bar.  The libraries installed are printed, a line each.
+// `exportStep` and `exportGltf` look in installed 3D model libraries for a
+// footprint's model `.../NAME.3dshapes/FILE` found nowhere else.
 #include <algorithm>
 #include <cctype>
 #include <charconv>
@@ -1223,6 +1226,8 @@ namespace {
             asked.variables = request.variables;
             environment.footprintLibraries = openLibraries<kicad::FootprintLibraries>(kicad::libraryTable::Kind::Footprint, files->projectPath,
                                                                                       environment.project, asked, request.footprintLibraryTable);
+            // Installed 3D model libraries, looked in last.
+            environment.installedLibraries = std::make_shared<const kicad::LibraryManager>();
         }
         std::string extension = output.extension().string();
         std::ranges::transform(extension, extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
@@ -2251,12 +2256,15 @@ namespace {
             installLogger.error("{}: {}: {}", url, kicad::to_string(installed.error().code), installed.error().message);
             return EXIT_FAILURE;
         }
-        installLogger.info("installed {} symbol and {} footprint librar(ies) in {}", installed->symbolLibraries.size(), installed->footprintLibraries.size(),
-                           installed->path.string());
+        installLogger.info("installed {} symbol, {} footprint and {} 3D model librar(ies) in {}", installed->symbolLibraries.size(),
+                           installed->footprintLibraries.size(), installed->modelLibraries.size(), installed->path.string());
         for (const auto& library : installed->symbolLibraries) {
             std::cout << library.string() << "\n";
         }
         for (const auto& library : installed->footprintLibraries) {
+            std::cout << library.string() << "\n";
+        }
+        for (const auto& library : installed->modelLibraries) {
             std::cout << library.string() << "\n";
         }
         return EXIT_SUCCESS;

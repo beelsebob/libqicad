@@ -24,6 +24,7 @@ namespace kicad {
     class Footprint;
     class FootprintLibrary;
     class Jobset;
+    class LibraryManager;
     class LibraryTable;
     class LocalState;
     class Project;
@@ -104,6 +105,11 @@ namespace kicad {
         /// electrical rule check looks their footprints and pads up in; none
         /// skips the checks that need them.  Copies share it.
         std::shared_ptr<const FootprintLibraries> footprintLibraries{};
+        /// The installed libraries (see LibraryManager.hpp) whose 3D model
+        /// libraries footprints' models are looked for in last, by the
+        /// `NAME.3dshapes/FILE` their paths end in (see Board::stepData());
+        /// none looks in none.  Copies share it.
+        std::shared_ptr<const LibraryManager> installedLibraries{};
         /// The board whose text variables items show their text with when
         /// measured, hit-tested or drawn (Board::expandTextVariables, with
         /// the item's own and its footprint's values first); none shows text

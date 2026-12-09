@@ -58,6 +58,7 @@ namespace kicad::detail {
         std::vector<std::filesystem::path> searchPaths;
         std::vector<InstalledSymbolLibrary> symbolLibraries;
         std::vector<InstalledFootprintLibrary> footprintLibraries;
+        std::vector<InstalledModelLibrary> modelLibraries;
 
         std::mutex mutex;
         std::optional<std::vector<InstalledSymbol>> allSymbols;
@@ -71,6 +72,7 @@ namespace kicad::detail {
     struct FoundLibraries {
         std::vector<std::filesystem::path> symbolLibraries;
         std::vector<std::filesystem::path> footprintLibraries;
+        std::vector<std::filesystem::path> modelLibraries;
     };
 
     [[nodiscard]] FoundLibraries findLibraries(const std::filesystem::path& root);

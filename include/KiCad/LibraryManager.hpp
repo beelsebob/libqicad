@@ -64,6 +64,7 @@ namespace kicad {
             /// The libraries found in it, by path.
             std::vector<std::filesystem::path> symbolLibraries;
             std::vector<std::filesystem::path> footprintLibraries;
+            std::vector<std::filesystem::path> modelLibraries;
         };
 
         /// What a repository's server asks for when a clone must authenticate.
@@ -279,6 +280,22 @@ namespace kicad {
         std::shared_ptr<detail::InstalledFootprintLibraryState> _state;
     };
 
+    /// An installed 3D model library: a `.3dshapes` directory, holding the
+    /// model files (STEP, VRML and so on) footprints name as
+    /// `NAME.3dshapes/FILE`.
+    class InstalledModelLibrary {
+    public:
+        /// Its directory name without `.3dshapes`.
+        [[nodiscard]] const std::string& name() const noexcept;
+        [[nodiscard]] const std::filesystem::path& path() const noexcept;
+
+    private:
+        friend class LibraryManager;
+        InstalledModelLibrary(std::string name, std::filesystem::path path);
+        std::string _name;
+        std::filesystem::path _path;
+    };
+
     /// The libraries in a list of directories.  Safe to use from several
     /// threads at once.  The spans it returns stay valid as long as it does.
     class LibraryManager {
@@ -286,12 +303,13 @@ namespace kicad {
         // --- where libraries are kept ---------------------------------------------
 
         /// Where KiCad's libraries usually are, whether or not they exist:
-        /// the `symbols` and `footprints` directories of each usual stock
+        /// the `symbols`, `footprints` and `3dmodels` directories of each usual stock
         /// installation (libraryPaths::defaultStockLibraryRoot(), and others
         /// for older versions and other packagings), of each version's
         /// plugin-and-content-manager directory (`3rdparty`), and those
-        /// `KICAD10_SYMBOL_DIR`, `KICAD10_FOOTPRINT_DIR` and
-        /// `KICAD10_3RD_PARTY` are set to (libraryPaths::pathVariables()).
+        /// `KICAD10_SYMBOL_DIR`, `KICAD10_FOOTPRINT_DIR`,
+        /// `KICAD10_3DMODEL_DIR` and `KICAD10_3RD_PARTY` are set to
+        /// (libraryPaths::pathVariables()).
         [[nodiscard]] static std::vector<std::filesystem::path> kicadDirectories();
 
         /// Where `owner`'s libraries are kept for `scope`, whether or not it
@@ -327,8 +345,8 @@ namespace kicad {
         LibraryManager();
         /// The libraries in `searchPaths`: each a library itself, or a
         /// directory searched (through subdirectories, not into libraries, nor
-        /// into hidden or `.3dshapes` directories, nor through links) for
-        /// libraries.  A path that does not exist is passed over.
+        /// into hidden directories, nor through links) for libraries:
+        /// symbol, footprint and 3D model (`.3dshapes`) libraries.  A path that does not exist is passed over.
         explicit LibraryManager(std::vector<std::filesystem::path> searchPaths);
 
         LibraryManager(LibraryManager&&) noexcept;
@@ -343,6 +361,11 @@ namespace kicad {
         /// may share a name.
         [[nodiscard]] std::span<const InstalledSymbolLibrary> symbolLibraries() const noexcept;
         [[nodiscard]] std::span<const InstalledFootprintLibrary> footprintLibraries() const noexcept;
+        [[nodiscard]] std::span<const InstalledModelLibrary> modelLibraries() const noexcept;
+
+        /// The file `file` (a name, or a relative path) in the first 3D model
+        /// library named `library` that holds it as a regular file, if any.
+        [[nodiscard]] std::optional<std::filesystem::path> findModel(std::string_view library, const std::filesystem::path& file) const;
 
         /// Every symbol and footprint of every library, in library order.  The
         /// first call reads every library.
@@ -378,7 +401,8 @@ namespace kicad {
         ///    whose path ends in `.git` is cloned, authenticating as
         ///    InstallOptions::credentials says.
         ///
-        /// What is fetched must hold at least one library that can be read;
+        /// What is fetched must hold at least one library that can be read (a
+        /// 3D model library counts when it holds at least one file);
         /// when it unpacks to a single directory that is not itself a library,
         /// that directory's contents are what is installed.  Nothing is left
         /// behind when it fails, and the manager is unchanged.  Fails with
@@ -393,6 +417,7 @@ namespace kicad {
 
         /// A directory name for what `url` installs: the last segment of its
         /// path without its `.git`, archive, compression and library suffixes
+        /// (`.pretty`, `.3dshapes` and the symbol library suffixes)
         /// (`https://host/KiCad-Libs-1.2.tar.gz` gives `KiCad-Libs-1.2`,
         /// `Device.kicad_sym.gz` gives `Device`); `library` when that leaves
         /// nothing.
