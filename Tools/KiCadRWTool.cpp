@@ -40,10 +40,10 @@
 //               [--gerber-precision 5|6] [--report] [--report-path FILE]
 //               BOARD.kicad_pcb DIRECTORY
 //   exportStep [--lenient] [--refill-zones] [--project FILE.kicad_pro] [--stylesheet FILE.json]
-//              [--no-board-body] [--include-tracks] [--include-pads] [--include-zones]
-//              [--include-inner-copper] [--include-silkscreen] [--include-soldermask]
-//              [--include-finish] [--include-solder] [--net-filter LIST] [--cut-vias-in-body]
-//              [--fill-all-vias] [--no-extra-pad-thickness] [--fuse-shapes | --no-fuse-shapes]
+//              [--no-board-body] [--no-tracks] [--no-pads] [--no-zones]
+//              [--no-inner-copper] [--no-silkscreen] [--no-soldermask]
+//              [--no-finish] [--no-solder] [--net-filter LIST] [--no-cut-vias-in-body]
+//              [--no-fill-all-vias] [--no-extra-pad-thickness] [--fuse-shapes | --no-fuse-shapes]
 //              [--drill-origin | --grid-origin]
 //              [--user-origin XxY[mm|in]] [--variant NAME] [--no-components] [--board-only]
 //              [--no-unspecified] [--no-dnp] [--subst-models] [--component-filter LIST]
@@ -110,9 +110,13 @@
 // export step` names them, gzipped when OUTPUT ends in .stpz.  Its parts take
 // their materials from the stylesheet's `3d` section (`--stylesheet`, else the
 // library's defaults), where the mask, silkscreen, finish and solder
-// thicknesses can also be set.  `--include-finish` adds exposed copper's
-// surface finish and `--include-solder` solder on the paste openings (this
-// library's additions).  Each part's touching bodies are united, the copper
+// thicknesses can also be set.  Unlike `kicad-cli`, it exports by default the
+// tracks, pads, zones, inner copper, silkscreen, solder mask, exposed copper's surface
+// finish and solder on the paste openings (the last two this library's
+// additions), each via cut through the board and filled; `--no-tracks`,
+// `--no-pads`, `--no-zones`, `--no-inner-copper`, `--no-silkscreen`,
+// `--no-soldermask`, `--no-finish`, `--no-solder`, `--no-cut-vias-in-body`
+// and `--no-fill-all-vias` leave each out.  Each part's touching bodies are united, the copper
 // one `Copper` part with a solid for each connected piece, unless
 // `--no-fuse-shapes`; `--fuse-shapes`, KiCad's switch, asks for what is
 // already the default here.  `--net-filter` takes comma-separated wildcard
@@ -393,10 +397,10 @@ namespace {
                      "              [--gerber-precision 5|6] [--report] [--report-path FILE]\n"
                      "              BOARD.kicad_pcb DIRECTORY\n"
                      "  exportStep [--lenient] [--refill-zones] [--project FILE.kicad_pro] [--stylesheet FILE.json]\n"
-                     "             [--no-board-body] [--include-tracks] [--include-pads] [--include-zones]\n"
-                     "             [--include-inner-copper] [--include-silkscreen] [--include-soldermask]\n"
-                     "             [--include-finish] [--include-solder] [--net-filter LIST] [--cut-vias-in-body]\n"
-                     "             [--fill-all-vias] [--no-extra-pad-thickness] [--fuse-shapes | --no-fuse-shapes]\n"
+                     "             [--no-board-body] [--no-tracks] [--no-pads] [--no-zones]\n"
+                     "             [--no-inner-copper] [--no-silkscreen] [--no-soldermask]\n"
+                     "             [--no-finish] [--no-solder] [--net-filter LIST] [--no-cut-vias-in-body]\n"
+                     "             [--no-fill-all-vias] [--no-extra-pad-thickness] [--fuse-shapes | --no-fuse-shapes]\n"
                      "             [--drill-origin | --grid-origin]\n"
                      "             [--user-origin XxY[mm|in]] [--variant NAME] [--no-components] [--board-only]\n"
                      "             [--no-unspecified] [--no-dnp] [--subst-models] [--component-filter LIST]\n"
@@ -2416,6 +2420,11 @@ int main(int argc, char* argv[]) {
         StepRequest request;
         Step& step = request.step;
         step.substituteModels = false;  // kicad-cli's default
+        // This tool's defaults: all the copper, silkscreen, finish and
+        // solder mask, vias cut through the board and filled.
+        step.tracks = step.pads = step.zones = step.innerCopper = true;
+        step.silkscreen = step.solderMask = step.copperFinish = step.solder = true;
+        step.cutViasInBody = step.fillAllVias = true;
         std::vector<std::string_view> files;
         for (std::size_t i = 0; i < args.size(); ++i) {
             const bool more = i + 1 < args.size();
@@ -2428,22 +2437,22 @@ int main(int argc, char* argv[]) {
                 request.refill = true;
             } else if (args[i] == "--no-board-body") {
                 step.boardBody = false;
-            } else if (args[i] == "--include-tracks") {
-                step.tracks = true;
-            } else if (args[i] == "--include-pads") {
-                step.pads = true;
-            } else if (args[i] == "--include-zones") {
-                step.zones = true;
-            } else if (args[i] == "--include-inner-copper") {
-                step.innerCopper = true;
-            } else if (args[i] == "--include-silkscreen") {
-                step.silkscreen = true;
-            } else if (args[i] == "--include-soldermask") {
-                step.solderMask = true;
-            } else if (args[i] == "--include-finish") {
-                step.copperFinish = true;
-            } else if (args[i] == "--include-solder") {
-                step.solder = true;
+            } else if (args[i] == "--no-tracks") {
+                step.tracks = false;
+            } else if (args[i] == "--no-pads") {
+                step.pads = false;
+            } else if (args[i] == "--no-zones") {
+                step.zones = false;
+            } else if (args[i] == "--no-inner-copper") {
+                step.innerCopper = false;
+            } else if (args[i] == "--no-silkscreen") {
+                step.silkscreen = false;
+            } else if (args[i] == "--no-soldermask") {
+                step.solderMask = false;
+            } else if (args[i] == "--no-finish") {
+                step.copperFinish = false;
+            } else if (args[i] == "--no-solder") {
+                step.solder = false;
             } else if (args[i] == "--net-filter" && more) {
                 for (std::string pattern : commaList(args[++i])) {
                     const auto first = pattern.find_first_not_of(" \t");
@@ -2452,10 +2461,10 @@ int main(int argc, char* argv[]) {
                         step.netFilter.push_back(pattern.substr(first, last - first + 1));
                     }
                 }
-            } else if (args[i] == "--cut-vias-in-body") {
-                step.cutViasInBody = true;
-            } else if (args[i] == "--fill-all-vias") {
-                step.fillAllVias = true;
+            } else if (args[i] == "--no-cut-vias-in-body") {
+                step.cutViasInBody = false;
+            } else if (args[i] == "--no-fill-all-vias") {
+                step.fillAllVias = false;
             } else if (args[i] == "--no-extra-pad-thickness") {
                 step.extraPadThickness = false;
             } else if (args[i] == "--fuse-shapes") {

@@ -357,8 +357,8 @@ if(KICAD_RW_BUILD_TESTS)
         add_test(NAME kicad_rw_tool_export_drill_bad_units COMMAND kicad_rw_tool exportDrill --units furlongs ${board_fixture}
                  ${CMAKE_CURRENT_BINARY_DIR}/drill)
         set_tests_properties(kicad_rw_tool_export_drill_bad_units PROPERTIES WILL_FAIL TRUE)
-        add_test(NAME kicad_rw_tool_export_step COMMAND kicad_rw_tool exportStep --include-tracks --include-pads --fuse-shapes
-                 --include-soldermask --include-silkscreen --user-origin 10x5mm ${board_fixture}
+        add_test(NAME kicad_rw_tool_export_step COMMAND kicad_rw_tool exportStep --no-zones --no-inner-copper --no-finish --no-solder
+                 --no-cut-vias-in-body --no-fill-all-vias --fuse-shapes --user-origin 10x5mm ${board_fixture}
                  ${CMAKE_CURRENT_BINARY_DIR}/board.stpz)
         set_tests_properties(kicad_rw_tool_export_step PROPERTIES PASS_REGULAR_EXPRESSION "-> .*board\\.stpz")
         add_test(NAME kicad_rw_tool_export_step_bad_origin COMMAND kicad_rw_tool exportStep --user-origin 10by5 ${board_fixture}
@@ -381,14 +381,14 @@ if(KICAD_RW_BUILD_TESTS)
         find_program(KICAD_RW_FREECADCMD NAMES freecadcmd FreeCADCmd PATHS /Applications/FreeCAD.app/Contents/Resources/bin
                      DOC "FreeCAD's command-line program, for checking STEP exports")
         if(KICAD_RW_FREECADCMD)
-            set(step_everything --include-tracks --include-pads --include-zones --include-inner-copper --include-silkscreen
-                --include-soldermask --include-finish --include-solder --cut-vias-in-body --no-components)
+            set(step_everything --no-components)
             foreach(board twoLayer backdrills stackedVias random)
                 foreach(variant raised flat)
                     set(name ${board}_${variant})
-                    set(extra)
+                    # Raised pads and open vias; or flat pads and every via filled.
+                    set(extra --no-fill-all-vias)
                     if(variant STREQUAL "flat")
-                        set(extra --no-extra-pad-thickness --fill-all-vias)
+                        set(extra --no-extra-pad-thickness)
                     endif()
                     set(source ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/Step/${board}.kicad_pcb)
                     set(out ${CMAKE_CURRENT_BINARY_DIR}/freecad/${name})
