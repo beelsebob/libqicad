@@ -466,24 +466,22 @@ namespace kicad::detail::gltf {
                       mesh);
         }
 
-        /// `shell`'s faces: each flat one from its edges; each side the curve it
-        /// sweeps, or where a countersink has cut it, the region left of that;
-        /// each of a countersink's cone faces on its cone.
-        void addShell(const step::Shell& shell, double maxError, Mesh& mesh) {
-            std::vector<std::optional<std::vector<Point3>>> edges(shell.edges.size());
-            const auto pointsOf = [&](std::size_t e) -> const std::vector<Point3>& {
-                if (!edges[e]) {
-                    edges[e] = edgePoints(shell, shell.edges[e], maxError);
-                }
-                return *edges[e];
-            };
-            // Each loop's edges' points, the way the loop runs them.
-            const auto loopsOf = [&](const step::Shell::Face& face) {
+        /// The points of a shell's edges, each edge's found once, as
+        /// edgePoints() gives them.
+        class EdgePoints {
+        public:
+            EdgePoints(const step::Shell& shell, double maxError) : _shell(shell), _maxError(maxError), _points(shell.edges.size()) {}
+
+            /// Each of `face`'s loops, as its edges' points, the way the loop runs them.
+            std::vector<std::vector<std::vector<Point3>>> loopsOf(const step::Shell::Face& face) {
                 std::vector<std::vector<std::vector<Point3>>> out;
                 for (const auto& loop : face.loops) {
                     auto& points = out.emplace_back();
                     for (const step::Shell::Use& use : loop) {
-                        std::vector<Point3> run = pointsOf(use.edge);
+                        if (!_points[use.edge]) {
+                            _points[use.edge] = edgePoints(_shell, _shell.edges[use.edge], _maxError);
+                        }
+                        std::vector<Point3> run = *_points[use.edge];
                         if (!use.forward) {
                             std::ranges::reverse(run);
                         }
@@ -491,46 +489,69 @@ namespace kicad::detail::gltf {
                     }
                 }
                 return out;
+            }
+
+        private:
+            const step::Shell& _shell;
+            double _maxError = 0.0;
+            std::vector<std::optional<std::vector<Point3>>> _points;
+        };
+
+        /// Whether a countersink has cut `face`, a side: then it has an edge on
+        /// a cone, or flat between its bottom and top.
+        bool trimmed(const step::Shell& shell, const step::Shell::Face& face) {
+            for (const auto& loop : face.loops) {
+                for (const step::Shell::Use& use : loop) {
+                    const step::Shell::Edge& edge = shell.edges[use.edge];
+                    const double z = shell.vertices[edge.start].z;
+                    if (edge.cone || (edge.curve && std::abs(z - face.bottom) > 1e-6 && std::abs(z - face.top) > 1e-6)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        /// `shell`'s faces: each flat one from its edges, each side the curve it
+        /// sweeps (or what a countersink has left of it), and each of a
+        /// countersink's cone faces on its cone.
+        void addShell(const step::Shell& shell, double maxError, Mesh& mesh) {
+            std::vector<std::optional<Samples>> edges(shell.edges.size());
+            const auto edgeSamples = [&](std::size_t e) -> const Samples* {
+                if (!shell.edges[e].curve) {
+                    return nullptr;
+                }
+                if (!edges[e]) {
+                    edges[e] = sampled(*shell.edges[e].curve, maxError);
+                }
+                return &*edges[e];
             };
+            EdgePoints cutEdges(shell, maxError);
             for (const step::Shell::Face& face : shell.faces) {
                 if (face.cone) {
-                    addConeFace(face, loopsOf(face), maxError, mesh);
+                    addConeFace(face, cutEdges.loopsOf(face), maxError, mesh);
+                    continue;
+                }
+                if (face.side && trimmed(shell, face)) {
+                    addTrimmedSide(face, cutEdges.loopsOf(face), maxError, mesh);
                     continue;
                 }
                 if (face.side) {
-                    // Whole, unless a countersink has cut it: then it has an edge
-                    // on a cone, or flat between its bottom and top.
-                    bool whole = true;
-                    for (const auto& loop : face.loops) {
-                        for (const step::Shell::Use& use : loop) {
-                            const step::Shell::Edge& edge = shell.edges[use.edge];
-                            const double z = shell.vertices[edge.start].z;
-                            whole = whole && !edge.cone && (!edge.curve || std::abs(z - face.bottom) <= 1e-6 || std::abs(z - face.top) <= 1e-6);
-                        }
-                    }
-                    if (whole) {
-                        addSide(sampled(*face.side, maxError), face.bottom, face.top, mesh);
-                    } else {
-                        addTrimmedSide(face, loopsOf(face), maxError, mesh);
-                    }
+                    addSide(sampled(*face.side, maxError), face.bottom, face.top, mesh);
                     continue;
                 }
                 std::vector<std::vector<Point2d>> loops;
                 for (const auto& loop : face.loops) {
                     std::vector<Point2d>& points = loops.emplace_back();
                     for (const step::Shell::Use& use : loop) {
-                        if (!shell.edges[use.edge].curve) {
+                        const Samples* samples = edgeSamples(use.edge);
+                        if (!samples) {
                             continue;
                         }
-                        const std::vector<Point3>& run = pointsOf(use.edge);
                         if (use.forward) {
-                            for (auto it = run.begin(); it + 1 != run.end(); ++it) {
-                                points.push_back(it->at);
-                            }
+                            points.insert(points.end(), samples->points.begin(), samples->points.end() - 1);
                         } else {
-                            for (auto it = run.rbegin(); it + 1 != run.rend(); ++it) {
-                                points.push_back(it->at);
-                            }
+                            points.insert(points.end(), samples->points.rbegin(), samples->points.rend() - 1);
                         }
                     }
                 }
