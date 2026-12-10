@@ -7,6 +7,7 @@
 #include <cmath>
 #include <map>
 #include <numbers>
+#include <set>
 #include <utility>
 
 namespace kicad::detail::reflow {
@@ -864,7 +865,33 @@ namespace kicad::detail::reflow {
                         flatPoint.push_back(point(Vector3d{p.x(), p.y(), 0.0}, Vector3d{0.0, 0.0, -1.0}));
                     }
                 }
-                const auto pad = triangulated(loops);
+                std::vector<std::array<std::uint32_t, 3>> pad = triangulated(loops);
+                // Points along one line of the edge (a side divided as the
+                // mesh was refined), the middle one a rounding error inside
+                // it, can give a sliver of no area outside the edge, which then
+                // runs the wrong way and the bottom does not close; the
+                // constrained Delaunay triangulation leaves it out.
+                std::set<std::pair<std::uint32_t, std::uint32_t>> sides;
+                std::uint32_t count = 0;
+                for (const auto& loop : loops) {
+                    const auto n = static_cast<std::uint32_t>(loop.size());
+                    for (std::uint32_t k = 0; k < n; ++k) {
+                        sides.emplace(count + k, count + (k + 1) % n);
+                    }
+                    count += n;
+                }
+                const auto backward = [&](const std::array<std::uint32_t, 3>& t) {
+                    return sides.contains({t[1], t[0]}) || sides.contains({t[2], t[1]}) || sides.contains({t[0], t[2]});
+                };
+                if (std::ranges::any_of(pad, backward)) {
+                    const ConstrainedTriangulation delaunay(loops);
+                    if (delaunay.points().size() == count && !delaunay.triangles().empty()) {
+                        pad.clear();
+                        for (const auto& t : delaunay.triangles()) {
+                            pad.push_back(t.corners);
+                        }
+                    }
+                }
                 if (pad.empty()) {
                     return std::nullopt;
                 }

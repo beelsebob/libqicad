@@ -655,6 +655,36 @@ TEST_CASE("board step: every part, with thickness") {
     CHECK(has(file, "MATERIAL_DESIGNATION('Solder mask',"));
 }
 
+TEST_CASE("board step: through-hole solder as a washer on each pad's far side") {
+    auto board = kicad::Board::read(std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "Step" / "throughHole.kicad_pcb");
+    REQUIRE_OK(board);
+    kicad::Environment environment;
+    auto options = everything();
+    options.components = false;
+    options.solderThroughHole = true;
+    const auto data = board->stepData(environment, options);
+    REQUIRE_OK(data);
+    const std::string file = text(*data);
+    CHECK(closedShells(file));
+    // Each plated pad of a through-hole footprint, whatever stands in it;
+    // not the surface-mount footprint's thermal via.
+    for (const std::string pin : {"J1/Solder/Pin 1", "J1/Solder/Pin 2", "J2/Solder/Pin 1", "J2/Solder/Pin 2", "J3/Solder/Pin 1", "J4/Solder/Pin 1",
+                                  "J5/Solder/Pin 1"}) {
+        CHECK_EQ(solidsIn(file, "PCB/Components/" + pin), std::size_t{1});
+    }
+    CHECK_EQ(solidsIn(file, "PCB/Components/U1/Solder/Pin 1"), std::size_t{0});
+    // On the back for the front's components, as thick as the stencil, and
+    // on the front for the back's.
+    const Extent extent = extentOf(file);
+    CHECK(near(extent.low[2], -0.035 - 0.005 - 0.005 - 0.12));
+    CHECK(near(extent.high[2], 1.545 + 0.005 + 0.005 + 0.12));
+    // Without it, none.
+    options.solderThroughHole = false;
+    const auto without = board->stepData(environment, options);
+    REQUIRE_OK(without);
+    CHECK_EQ(solidsIn(text(*without), "PCB/Components/J1/Solder/Pin 1"), std::size_t{0});
+}
+
 namespace {
 
     /// How many solids the part `name` has.

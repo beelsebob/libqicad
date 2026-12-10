@@ -15,6 +15,14 @@
 // no metal low enough for the solder to reach, the solder is a dome on its
 // pad.
 //
+// Solder on a plated through-hole pad's far side (StepOptions::
+// solderThroughHole) is a deposit with a hole: the pin standing in it is
+// found by slicing the metal's triangles just past the pad's face, and the
+// solder fills the barrel round it and climbs the part of it that pokes
+// through, as a wall standing on the pad's ring (joint()).  Its volume is
+// found then, from the pin (filletVolume()).  With no pin there, it fills the
+// barrel and domes over the pad.
+//
 // Joints alike but for where they are, or for a quarter turn, are found
 // once: each deposit's pad and metal are turned and moved into a frame
 // chosen from its pad's shape alone, and compared there to 10 nm.
@@ -41,8 +49,18 @@ namespace kicad::detail::reflow {
         /// from it (on the board's front) or down (on its back).
         double face = 0.0;
         bool front = true;
-        /// The solder's volume (mm³).
+        /// The solder's volume (mm³); for a through-hole pad's, what is added to
+        /// what its pin and hole call for (paste printed on it).
         double volume = 0.0;
+        /// A plated through-hole pad's: its hole's bore, which the solder
+        /// fills round the pin, and how deep the barrel is, from `face` into
+        /// the board to the face of the other side's pad.  Then `region` is
+        /// the pad's exposed metal with its hole filled.
+        struct Hole {
+            geo::BRep2d bore;
+            double depth = 0.0;
+        };
+        std::optional<Hole> hole;
         /// Its paste: (part, solid) pairs, by place in Model::parts and in
         /// the part's solids.  The molten solder goes in the first's part.
         std::vector<std::pair<std::size_t, std::size_t>> paste;
@@ -69,7 +87,8 @@ namespace kicad::detail::reflow {
 
     /// Which deposits each of the components' facets comes near enough to
     /// matter: within 0.05 mm of a deposit's metal seen from above, and from
-    /// just below its face to 1 mm above it.
+    /// just below its face to 1 mm above it; for a through-hole pad's, from
+    /// the far end of its barrel to 3 mm past its face.
     class Neighbourhoods {
     public:
         explicit Neighbourhoods(const std::vector<Deposit>& deposits);
@@ -100,6 +119,20 @@ namespace kicad::detail::reflow {
         std::vector<step::Prism> prisms;
         std::optional<std::string> problem;
     };
+
+    /// How much solder a through-hole joint holds above its pad, beyond the
+    /// barrel's: a fillet whose cross-section is the spandrel of a quarter
+    /// circle (a square less the quarter disc in it, concave) as wide as the
+    /// ring and as high up the pin, swept round the pin.  The ring is the
+    /// region of `area` (mm², the pad less the pin) between the pad's edge,
+    /// `padPerimeter` long, and the pin's, `pinPerimeter` (0 for none); its
+    /// width w is 2·area / (padPerimeter + pinPerimeter), exact for a round
+    /// ring.  The spandrel's area is (1 − π/4)·w² and its centroid c·w from
+    /// the pin, c = (10 − 3π)/(12 − 3π), so by Pappus's theorem (round a
+    /// convex pin, the centroid's path is pinPerimeter + 2π·c·w long)
+    ///
+    ///     V = (1 − π/4)·w²·(pinPerimeter + 2π·c·w).
+    [[nodiscard]] double filletVolume(double area, double padPerimeter, double pinPerimeter);
 
     /// Each of `deposits` melted, `metal[i]` the facets near deposit i
     /// (Neighbourhoods), the deposits and joints worked on side by side.

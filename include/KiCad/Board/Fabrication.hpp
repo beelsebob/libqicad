@@ -225,6 +225,17 @@ namespace kicad::board {
         bool copperFinish = false;
         /// Solder on the paste layers' openings.
         bool solder = false;
+        /// Solder on plated through-hole pads, on the side of the board
+        /// opposite their component, where a wave or hand-soldered joint
+        /// forms: on each plated through-hole pad of a footprint that has the
+        /// `through_hole` attribute and whose models these options select (a
+        /// surface-mount footprint's plated holes, mostly thermal vias, get
+        /// none).  Here it is a washer on the pad's exposed metal on that
+        /// side, as thick as the stencil (the stylesheet's `3d.solder`),
+        /// which marks where the joint is but not how much solder it holds:
+        /// that depends on the pin standing in the hole, which a glTF export
+        /// finds and melts the solder onto (GltfOptions::meltSolder).
+        bool solderThroughHole = false;
         /// The radial thickness of plating in a hole.
         double platingThickness = 0.025;
         /// The product name, the destination's basename in exportStep();
@@ -258,6 +269,16 @@ namespace kicad::board {
         /// says how it melts.  Paste that joins two pieces of metal, or lies
         /// on none, or that cannot be melted (a pin through its hole, say),
         /// is left as printed, with a warning.
+        ///
+        /// The through-hole solder (`model.solderThroughHole`) melts the same
+        /// way: it fills the hole's barrel round the pin, and the rest is a
+        /// fillet from the pad's edge up the part of the pin that pokes
+        /// through; with no pin in the hole, it fills the barrel and domes
+        /// over the pad.  It holds the barrel's gap round the pin and a
+        /// fillet of the pad's mean width (docs/SolderReflow.md, §11), and any
+        /// paste printed on the pad on that side.  A pad whose pin ends inside
+        /// its hole, crosses its edge or runs off its pad, or whose metal
+        /// joins another pad's, keeps its washer, with a warning.
         bool meltSolder = true;
         /// How far the molten solder's surface may stray from the shape
         /// found, in millimetres; greater than 0.  Coarser than `maxError`,

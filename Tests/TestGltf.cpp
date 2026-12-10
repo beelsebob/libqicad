@@ -23,6 +23,7 @@
 #include "Detail/ImageResolution.hpp"
 #include "Detail/Icosphere.hpp"
 #include "Detail/ModelMaterials.hpp"
+#include "Detail/SolderJoints.hpp"
 #include "Detail/SolderReflow.hpp"
 #include "Detail/StepGeometry.hpp"
 #include "Detail/StepMeshing.hpp"
@@ -1880,6 +1881,179 @@ TEST_CASE("board gltf: solder paste melted onto its pads and up the terminations
     options.meltSolder = true;
     options.solderMaxError = 0.0;
     CHECK(!board->gltfData(stepModelEnvironment(), options).has_value());
+}
+
+TEST_CASE("solder reflow: a through-hole fillet's volume is a quarter circle's spandrel swept round the pin") {
+    using kicad::detail::reflow::filletVolume;
+    constexpr double pi = std::numbers::pi;
+    // Round a round pin of radius r in a ring w wide: Pappus's theorem with
+    // the spandrel's area and centroid worked out afresh.
+    const double r = 0.3;
+    const double w = 0.55;
+    const double area = w * w - pi * w * w / 4.0;
+    const double square = w * w * w / 2.0;  // the square's moment about the pin's side
+    const double quarter = pi * w * w / 4.0 * (w - 4.0 * w / (3.0 * pi));
+    const double centroid = (square - quarter) / area;
+    const double expected = 2.0 * pi * (r + centroid) * area;
+    CHECK(std::abs(filletVolume(pi * ((r + w) * (r + w) - r * r), 2.0 * pi * (r + w), 2.0 * pi * r) - expected) < 1e-12);
+    // With no pin, the ring is the pad's radius wide, swept round its middle.
+    CHECK(std::abs(filletVolume(pi * w * w, 2.0 * pi * w, 0.0) - 2.0 * pi * centroid * area) < 1e-12);
+    CHECK_EQ(filletVolume(0.0, 1.0, 1.0), 0.0);
+}
+
+TEST_CASE("board gltf: through-hole solder fills each barrel and climbs the pin poking through") {
+    auto board = kicad::Board::read(std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "Step" / "throughHole.kicad_pcb");
+    REQUIRE_OK(board);
+    kicad::board::GltfOptions options = gltfOptions();
+    options.maxError = 0.002;
+    options.model.solderThroughHole = true;
+    std::vector<kicad::board::StepWarning> warnings;
+    auto data = board->gltfData(stepModelEnvironment(), options, &warnings);
+    REQUIRE_OK(data);
+    // The pin that stops inside its hole is told of; the rest melt.
+    std::vector<std::string> told;
+    for (const auto& warning : warnings) {
+        if (!warning.problem.ends_with("has no 3D model")) {
+            told.push_back(warning.message());
+        }
+    }
+    REQUIRE(told.size() == std::size_t{1});
+    CHECK_EQ(told[0], std::string("J4: the solder on pad 1 is left as printed: its pin ends inside its hole"));
+    auto asset = readGlb(*data);
+    REQUIRE(asset.has_value());
+    const json& document = asset->document;
+    const auto pointsOf = [&](const json& node) {
+        const json& primitive = document["meshes"][node["mesh"].get<std::size_t>()]["primitives"][0];
+        const auto positions = accessorValues<float>(*asset, primitive["attributes"]["POSITION"].get<std::size_t>());
+        std::vector<kicad::Vector3d> out;
+        for (std::size_t i = 0; i + 2 < positions.size(); i += 3) {
+            out.emplace_back(positions[i], positions[i + 1], positions[i + 2]);
+        }
+        return out;
+    };
+    using kicad::detail::reflow::filletVolume;
+    constexpr double pi = std::numbers::pi;
+    // The solder stands on the finish on the pads (copper 1.545 and -0.035
+    // high, the pads 0.005 thicker, the finish 0.005), and fills the barrel
+    // between the two.  Volumes are to 1%, the circles being divided to
+    // within the tolerances (TestSolderReflow.cpp checks them exactly).
+    const double front = 1.545 + 0.005 + 0.005;
+    const double back = -0.035 - 0.005 - 0.005;
+    const double depth = front - back;
+
+    // Round pins 0.6 across in holes 1 across, through round pads 1.7 across
+    // from the front: the barrel's gap round the pin and a fillet on the back.
+    const double roundFillet = filletVolume(pi * (0.85 * 0.85 - 0.3 * 0.3), 2.0 * pi * 0.85, 2.0 * pi * 0.3);
+    const double roundBarrel = pi * (0.5 * 0.5 - 0.3 * 0.3) * depth;
+    for (const auto& [pin, x] : {std::pair{"Pin 1", 3.73}, std::pair{"Pin 2", 6.27}}) {
+        const json* solder = nodeAt(document, {"PCB", "Components", "J1", "Solder", pin});
+        REQUIRE(solder != nullptr);
+        // Closed: the solver's bottom once came out with a sliver turned
+        // the wrong way where three points of the pad's edge lay on a line.
+        CHECK(closedMesh(*asset, *solder));
+        CHECK(std::abs(meshOf(*asset, *solder).volume - (roundFillet + roundBarrel)) < 0.01);
+        const auto [low, high] = heightsOf(*asset, *solder);
+        CHECK(std::abs(high - front) < 1e-4);
+        // Down the pin, though no further than the ring is wide.
+        CHECK(low < back - 0.2);
+        CHECK(low > back - 0.55);
+        // Its lowest points on the pin; and it meets the pad at its edge.
+        const kicad::Point2d axis(x, -5.0);
+        double lowest = 0.0;
+        double reach = 0.0;
+        for (const kicad::Vector3d& p : pointsOf(*solder)) {
+            const double from = (kicad::Point2d(p.x(), p.y()) - axis).magnitude();
+            if (p.z() < low + 1e-5) {
+                lowest = from;
+            }
+            if (std::abs(p.z() - back) < 1e-5) {
+                reach = std::max(reach, from);
+            }
+        }
+        CHECK(std::abs(lowest - 0.3) < 0.005);
+        CHECK(std::abs(reach - 0.85) < 0.005);
+    }
+
+    // Square pins 0.64 across from the back, through a square pad and an
+    // oval one: the fillets on the front.
+    const double squareFillet = filletVolume(1.7 * 1.7 - 0.64 * 0.64, 4.0 * 1.7, 4.0 * 0.64);
+    const double squareBarrel = (pi * 0.25 - 0.64 * 0.64) * depth;
+    for (const std::string pin : {"Pin 1", "Pin 2"}) {
+        const json* solder = nodeAt(document, {"PCB", "Components", "J2", "Solder", pin});
+        REQUIRE(solder != nullptr);
+        CHECK(closedMesh(*asset, *solder));
+        const auto [low, high] = heightsOf(*asset, *solder);
+        CHECK(std::abs(low - back) < 1e-4);
+        CHECK(high > front + 0.2);
+        CHECK(high < front + 0.6);
+        if (pin == "Pin 1") {
+            CHECK(std::abs(meshOf(*asset, *solder).volume - (squareFillet + squareBarrel)) < 0.01);
+        }
+    }
+
+    // No pin: the barrel filled, and the rest a dome over the pad, near
+    // enough a spherical cap.
+    const json* empty = nodeAt(document, {"PCB", "Components", "J3", "Solder", "Pin 1"});
+    REQUIRE(empty != nullptr);
+    CHECK(closedMesh(*asset, *empty));
+    const double dome = filletVolume(pi * 0.85 * 0.85, 2.0 * pi * 0.85, 0.0);
+    CHECK(std::abs(meshOf(*asset, *empty).volume - (dome + pi * 0.25 * depth)) < 0.01);
+    const auto [domeLow, domeHigh] = heightsOf(*asset, *empty);
+    CHECK(std::abs(domeHigh - front) < 1e-4);
+    CHECK(std::abs(back - domeLow - kicad::detail::reflow::capHeight(0.85, dome)) < 0.005);
+
+    // Left as printed: the washer, as thick as the stencil, on the pad's ring.
+    const json* washer = nodeAt(document, {"PCB", "Components", "J4", "Solder", "Pin 1"});
+    REQUIRE(washer != nullptr);
+    const auto [washerLow, washerHigh] = heightsOf(*asset, *washer);
+    CHECK(std::abs(washerHigh - back) < 1e-5);
+    CHECK(std::abs(washerHigh - washerLow - 0.12) < 1e-5);
+    const double ring = pi * (0.85 * 0.85 - 0.525 * 0.525);
+    CHECK(std::abs(meshOf(*asset, *washer).volume - ring * 0.12) < 0.002);
+
+    // Paste printed on the far side adds its solder to the joint, and goes.
+    const json* pasted = nodeAt(document, {"PCB", "Components", "J5", "Solder", "Pin 1"});
+    REQUIRE(pasted != nullptr);
+    CHECK(closedMesh(*asset, *pasted));
+    CHECK(std::abs(meshOf(*asset, *pasted).volume - (roundFillet + roundBarrel + ring * 0.12 * 0.51)) < 0.01);
+    const json* paste = nodeAt(document, {"PCB", "Components", "J5", "Paste", "Pin 1"});
+    CHECK((paste == nullptr || !paste->contains("mesh")));
+
+    // A surface-mount footprint's plated hole (a thermal via) gets none.
+    CHECK(nodeAt(document, {"PCB", "Components", "U1", "Solder"}) == nullptr);
+
+    // Unmelted, each through-hole pad's washer, and nothing told.
+    options.meltSolder = false;
+    warnings.clear();
+    data = board->gltfData(stepModelEnvironment(), options, &warnings);
+    REQUIRE_OK(data);
+    CHECK(std::ranges::all_of(warnings, [](const auto& w) { return w.problem.ends_with("has no 3D model"); }));
+    asset = readGlb(*data);
+    REQUIRE(asset.has_value());
+    const json* printed = nodeAt(asset->document, {"PCB", "Components", "J1", "Solder", "Pin 1"});
+    REQUIRE(printed != nullptr);
+    CHECK(std::abs(meshOf(*asset, *printed).volume - ring * 0.12) < 0.002);
+
+    // Without the option, no through-hole solder, and the far side's paste
+    // on J5 is left as printed with its pin in its hole, as before.
+    options.meltSolder = true;
+    options.model.solderThroughHole = false;
+    warnings.clear();
+    data = board->gltfData(stepModelEnvironment(), options, &warnings);
+    REQUIRE_OK(data);
+    told.clear();
+    for (const auto& warning : warnings) {
+        if (!warning.problem.ends_with("has no 3D model")) {
+            told.push_back(warning.message());
+        }
+    }
+    REQUIRE(told.size() == std::size_t{1});
+    CHECK_EQ(told[0], std::string("J5: the solder on pad 1 is left as printed: a pin stands in its hole"));
+    asset = readGlb(*data);
+    REQUIRE(asset.has_value());
+    for (const std::string reference : {"J1", "J2", "J3", "J4", "J5"}) {
+        CHECK(nodeAt(asset->document, {"PCB", "Components", reference, "Solder"}) == nullptr);
+    }
 }
 
 TEST_CASE("model materials: guessed from the library's colours") {

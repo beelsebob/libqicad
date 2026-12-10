@@ -600,6 +600,13 @@ namespace kicad {
             std::vector<Backdrill> backdrills;
             /// Its countersinks.
             std::vector<Sink> sinks;
+            /// A plated through-hole pad's that gets solder
+            /// (StepOptions::solderThroughHole): whether its component stands on
+            /// the front (the solder going on the back) or the back; its
+            /// footprint's reference and its number.
+            std::optional<bool> componentFront;
+            std::string reference;
+            std::string number;
 
             /// Whether it is capped at stack position `k`.
             [[nodiscard]] bool cappedAt(std::size_t k) const { return (k == first && cappedFirst) || (k == last && cappedLast); }
@@ -856,6 +863,16 @@ namespace kicad {
                         hole.first = 0;
                         hole.last = _stack.size() - 1;
                         hole.net = pad ? pad->net : std::nullopt;
+                        // Solder on the other side from the component, on a
+                        // through-hole footprint's plated pads (not on a
+                        // surface-mount footprint's, mostly thermal vias).
+                        if (pad && _options.solderThroughHole && pad->type == board::PadType::ThroughHole &&
+                            std::ranges::find(footprint->footprint.attributes, "through_hole") != footprint->footprint.attributes.end() &&
+                            detail::footprintSelected(*footprint, _options)) {
+                            hole.componentFront = footprint->layer() != "B.Cu";
+                            hole.reference = fieldOf(*footprint, "Reference");
+                            hole.number = pad->number;
+                        }
                         if (pad) {
                             hole.backdrills = backdrillsOf(pad->backdrill, pad->tertiaryDrill, hole.shape, padLayers(*pad));
                             const geo::Box2d box = hole.shape.boundingBox();
@@ -1851,6 +1868,39 @@ namespace kicad {
                     std::ranges::move(finishes, std::back_inserter(model.parts));
                 }
 
+                // The exposed metal's pieces, as the paste's and the
+                // through-hole solder's deposits take them; and those pieces
+                // a through-hole pad's deposit has, with its place among the
+                // deposits.
+                std::optional<std::vector<BRep2d>> metal;
+                const auto metalPieces = [&]() -> Result<const std::vector<BRep2d>*> {
+                    if (!metal) {
+                        auto opened = maskImage();
+                        if (!opened) {
+                            return std::unexpected(opened.error());
+                        }
+                        metal = copper.intersected(*opened).intersected(_outline).subtracted(allHoles).components();
+                    }
+                    return &*metal;
+                };
+                std::map<std::size_t, std::size_t> claimed;
+                const double solderFrom = copperFace + outward * (raise + (_options.copperFinish ? finish : 0.0));
+                if (_options.solderThroughHole && std::ranges::any_of(_holes, [&](const Hole& h) { return h.componentFront && *h.componentFront != front; })) {
+                    auto pieces = metalPieces();
+                    if (!pieces) {
+                        return std::unexpected(pieces.error());
+                    }
+                    // The barrel runs to the same height on the other side.
+                    const std::size_t other = front ? _stack.size() - 1 : 0;
+                    const double otherFace = front ? _heights.foils[other].first : _heights.foils[other].second;
+                    const double otherFrom = otherFace - outward * (raise + (_options.copperFinish ? finish : 0.0));
+                    if (auto added = throughHoleSolder(model, **pieces, k, front, solderFrom, std::abs(solderFrom - otherFrom),
+                                                       thicknessOf(materials.solder, defaults.solder), claimed);
+                        !added) {
+                        return added;
+                    }
+                }
+
                 if (_options.solder && hasLayer(std::format("{}.Paste", side))) {
                     auto image = detail::plotImage(_board, _environment, std::format("{}.Paste", side));
                     if (!image) {
@@ -1897,28 +1947,164 @@ namespace kicad {
                         placed.push_back({static_cast<std::size_t>(*made - pastes.data()), first, (*made)->solids.size()});
                     }
                     if (_deposits) {
-                        auto opened = maskImage();
-                        if (!opened) {
-                            return std::unexpected(opened.error());
+                        auto exposed = metalPieces();
+                        if (!exposed) {
+                            return std::unexpected(exposed.error());
                         }
-                        const BRep2d exposed = copper.intersected(*opened).intersected(_outline).subtracted(allHoles);
-                        addDeposits(pieces, placed, model.parts.size(), exposed, k, from, front, stencil);
+                        addDeposits(pieces, placed, model.parts.size(), **exposed, claimed, k, from, front, stencil);
                     }
                     std::ranges::move(pastes, std::back_inserter(model.parts));
                 }
                 return {};
             }
 
+            /// Solder on the plated through-hole pads (Hole::componentFront)
+            /// whose components stand on the other side from the face of copper
+            /// layer `k`, whose exposed metal is in the pieces `metal` (in board
+            /// coordinates): a washer as thick as the `stencil` on each pad's
+            /// metal, standing on it at `face`, in a part of its own; and, where
+            /// deposits are gathered, a deposit to melt, its barrel running
+            /// `depth` into the board.  Each piece of metal a deposit takes is
+            /// noted in `claimed`, with the deposit's place.  A pad whose metal
+            /// is joined to another's is told of, and its washer left as it is.
+            Result<void> throughHoleSolder(detail::step::Model& model, const std::vector<BRep2d>& metal, std::size_t k, bool front, double face, double depth,
+                                           double stencil, std::map<std::size_t, std::size_t>& claimed) const {
+                const BoardMaterials& materials = _environment.stylesheet.materials;
+                const double outward = front ? 1.0 : -1.0;
+                const double bottom = std::min(face, face + outward * stencil);
+                const double top = std::max(face, face + outward * stencil);
+                const auto warn = [&](std::string reference, Point2d at, std::string problem) {
+                    if (_warnings) {
+                        _warnings->push_back(board::StepWarning{std::move(reference), at, {}, std::move(problem)});
+                    }
+                };
+                const auto padName = [](const std::string& number) { return number.empty() ? std::string("a pad") : std::format("pad {}", number); };
+                // Each pad's washer: its part in `solders`, and the first and end
+                // of its solids there.
+                struct Washer {
+                    std::size_t hole = 0;
+                    std::size_t piece = 0;
+                    std::array<std::size_t, 3> solids{};
+                };
+                Parts solders;
+                std::vector<Washer> washers;
+                std::map<std::size_t, std::size_t> holesOn;
+                for (std::size_t h = 0; h < _holes.size(); ++h) {
+                    const Hole& hole = _holes[h];
+                    if (!hole.componentFront || *hole.componentFront == front) {
+                        continue;
+                    }
+                    const BRep2d drill = drilled(hole);
+                    const geo::Box2d box = drill.boundingBox();
+                    const Point2d centre((box.min().x() + box.max().x()) / 2.0, (box.min().y() + box.max().y()) / 2.0);
+                    // The piece of exposed metal ringing its hole.
+                    const BRep2d around = drill.expanded(0.01);
+                    std::optional<std::size_t> on;
+                    for (std::size_t m = 0; m < metal.size() && !on; ++m) {
+                        if (boxesMeet(around, metal[m]) && !around.intersected(metal[m]).loops.empty()) {
+                            on = m;
+                        }
+                    }
+                    if (!on) {
+                        warn(hole.reference, centre, std::format("{} has no exposed metal on the {} for its solder", padName(hole.number), front ? "front" : "back"));
+                        continue;
+                    }
+                    ++holesOn[*on];
+                    // Its own pad's of that metal.
+                    BRep2d washer = metal[*on];
+                    for (const Land& land : _lands[k]) {
+                        if (land.reference == hole.reference && land.number == hole.number && boxesMeet(land.shape, drill) &&
+                            !land.shape.intersected(around).loops.empty()) {
+                            washer = washer.intersected(land.shape);
+                            break;
+                        }
+                    }
+                    std::vector<std::string> folder = componentFolder(hole.reference);
+                    folder.push_back("Solder");
+                    auto made = partNamed(solders, folder, hole.number.empty() ? std::string("Pin") : std::format("Pin {}", hole.number), materials.solder,
+                                          std::nullopt);
+                    if (!made) {
+                        return std::unexpected(made.error());
+                    }
+                    const std::size_t first = (*made)->solids.size();
+                    extrude(washer, bottom, top, (*made)->solids);
+                    washers.push_back({h, *on, {static_cast<std::size_t>(*made - solders.data()), first, (*made)->solids.size()}});
+                }
+                if (_deposits) {
+                    for (const Washer& washer : washers) {
+                        const Hole& hole = _holes[washer.hole];
+                        const BRep2d& piece = metal[washer.piece];
+                        const geo::Box2d box = hole.shape.boundingBox();
+                        const Point2d centre((box.min().x() + box.max().x()) / 2.0, (box.min().y() + box.max().y()) / 2.0);
+                        const std::string name = padName(hole.number);
+                        // Joined to another pad's metal: as paste joining
+                        // pieces of metal, left as it is.
+                        std::vector<std::string> others;
+                        for (const Land& land : _lands[k]) {
+                            if ((land.reference != hole.reference || land.number != hole.number) && boxesMeet(land.shape, piece) &&
+                                !land.shape.intersected(piece).loops.empty()) {
+                                std::string other = padName(land.number);
+                                if (land.reference != hole.reference && !land.reference.empty()) {
+                                    other += " of " + land.reference;
+                                }
+                                if (std::ranges::find(others, other) == others.end()) {
+                                    others.push_back(std::move(other));
+                                }
+                            }
+                        }
+                        if (holesOn[washer.piece] > 1 && others.empty()) {
+                            others.push_back("another hole");
+                        }
+                        if (!others.empty()) {
+                            std::string list;
+                            for (std::size_t i = 0; i < others.size(); ++i) {
+                                list += (i == 0 ? "" : i + 1 == others.size() ? " and " : ", ") + others[i];
+                            }
+                            warn(hole.reference, centre, std::format("the solder on {} is left as printed: its metal joins that of {}", name, list));
+                            continue;
+                        }
+                        const auto upright = [&](const BRep2d& shape) {
+                            BRep2d moved = detail::placedShape(shape, _transform);
+                            if (moved.signedArea() < 0.0) {
+                                for (auto& loop : moved.loops) {
+                                    loop = loop.reversed();
+                                }
+                            }
+                            return moved;
+                        };
+                        detail::reflow::Deposit deposit;
+                        // The hole filled.
+                        deposit.region = upright(piece.united(drilled(hole)));
+                        deposit.face = face;
+                        deposit.front = front;
+                        deposit.volume = 0.0;
+                        for (std::size_t solid = washer.solids[1]; solid < washer.solids[2]; ++solid) {
+                            deposit.paste.emplace_back(model.parts.size() + washer.solids[0], solid);
+                        }
+                        deposit.reference = hole.reference;
+                        deposit.position = centre;
+                        deposit.pads = name;
+                        deposit.hole = detail::reflow::Deposit::Hole{upright(hole.shape), depth};
+                        claimed[washer.piece] = _deposits->size();
+                        _deposits->push_back(std::move(deposit));
+                    }
+                }
+                std::ranges::move(solders, std::back_inserter(model.parts));
+                return {};
+            }
+
             /// The deposits of the paste `pieces` on the face of copper layer
-            /// `k` whose metal is `exposed` (in board coordinates), the solder
-            /// standing on it at `face`; each piece's solids at `placed`, by
-            /// part (counted from `firstPart` in Model::parts) and range.
-            /// Paste that joins pieces of metal, or lies on none, is told of
-            /// and left as printed.
+            /// `k` whose exposed metal is in the pieces `metal` (in board
+            /// coordinates), the solder standing on it at `face`; each piece's
+            /// solids at `placed`, by part (counted from `firstPart` in
+            /// Model::parts) and range.  Paste that joins pieces of metal, or
+            /// lies on none, is told of and left as printed.  Paste on a piece
+            /// of metal a through-hole pad's deposit has (in `claimed`) adds to
+            /// that deposit.
             void addDeposits(const std::vector<BRep2d>& pieces, const std::vector<std::array<std::size_t, 3>>& placed, std::size_t firstPart,
-                             const BRep2d& exposed, std::size_t k, double face, bool front, double stencil) const {
+                             const std::vector<BRep2d>& metal, const std::map<std::size_t, std::size_t>& claimed, std::size_t k, double face, bool front,
+                             double stencil) const {
                 const SolderReflow& reflow = _environment.stylesheet.materials.reflow;
-                const std::vector<BRep2d> metal = exposed.components();
                 // The metal each piece lies on, and the pieces of metal that
                 // paste joins, merged.
                 std::vector<std::vector<std::size_t>> on(pieces.size());
@@ -2023,6 +2209,16 @@ namespace kicad {
                             problem += std::format(": melted, it would bridge {}", list);
                         }
                         warn(reference, centreOf(all), problem + "; it is left as printed");
+                        continue;
+                    }
+                    if (const auto taken = claimed.find(joined.front()); taken != claimed.end()) {
+                        detail::reflow::Deposit& deposit = (*_deposits)[taken->second];
+                        for (const std::size_t p : members) {
+                            deposit.volume += std::abs(pieces[p].signedArea()) * stencil * reflow.metalFraction * reflow.transfer;
+                            for (std::size_t solid = placed[p][1]; solid < placed[p][2]; ++solid) {
+                                deposit.paste.emplace_back(firstPart + placed[p][0], solid);
+                            }
+                        }
                         continue;
                     }
                     detail::reflow::Deposit deposit;
@@ -2165,7 +2361,7 @@ namespace kicad {
         exportLogger.info("Generating CAD model");
         Builder builder(*this, prepared.environment, step, warnings);
         std::optional<detail::gltf::Melting> melting;
-        if (options.meltSolder && step.solder) {
+        if (options.meltSolder && (step.solder || step.solderThroughHole)) {
             melting.emplace();
             builder.gatherDeposits(&melting->deposits);
         }

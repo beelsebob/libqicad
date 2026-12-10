@@ -22,7 +22,8 @@ solutions:
 
 **Status (2026-12-09):** built into the glTF export, on by default; STEP
 keeps the printed paste. §10 says what was built and how, and what it leaves
-out.
+out. **(2026-12-10):** through-hole joints, behind `--solder-through-hole`,
+are in §11.
 
 The hard part of making it a feature is not the solver. It is two other
 things:
@@ -652,11 +653,196 @@ The user's answers to §7:
 - **Nothing stops the surface entering a component's body**, where a body
   overhangs the pad beyond its lead (a chip's body over the inner end of its
   pad). Joints may bulge there.
-- **Through-hole pins** keep their printed paste (with a warning). Pin
-  fillets (§4) are not yet wired in.
+- **Through-hole pins** keep the paste printed round them (with a warning),
+  unless `--solder-through-hole` is given: then paste on the side away from
+  the component joins that pad's joint (§11). Paste on the component's side
+  of a through-hole pad still stays as printed.
 - **Components do not self-align or tombstone.**
 - **The off-metal paste warning names no footprint**, as that paste lies on
   no pad.
 - **Solder thinning onto a pad z-fights** with the finish beneath it in some
   renderers (§9). The faces are kept.
 
+
+## 11. Through-hole joints
+
+`StepOptions::solderThroughHole`, `--solder-through-hole` for `exportStep`
+and `exportGltf`. Off by default; with it off, nothing in §10 changes.
+Everything in this section not said to come from §10 is this library's own
+convention, chosen here, and marked **(convention)** where it is a choice
+rather than a consequence.
+
+### 11.1 Which pads, and which side
+
+- **Pads:** each plated through-hole pad (`thru_hole`) of a footprint with
+  the `through_hole` attribute, whose models the options select (the
+  component filter, `includeUnspecified`, `includeDnp` and the variant, as
+  for models). **(convention)** A surface-mount footprint's plated holes get
+  none: they are mostly thermal vias in exposed pads, filled or not by the
+  reflow of the paste on them, which is §10's business. Non-plated holes get
+  none.
+- **Side:** the side of the board opposite the component, where a wave,
+  selective or hand-soldered joint forms. **(convention)** The solder that
+  rises through the barrel to the component's side (the top fillet) is not
+  modelled.
+
+### 11.2 In STEP: a washer
+
+Each pad's exposed metal on the far side (copper ∩ mask opening ∩ outline −
+holes, as for the finish, §10.2), cut to that pad's own land, is extruded out
+from the finish as thick as the stencil (`3d.solder`), into a part
+`<reference>/Solder/Pin <number>`.
+
+**(convention)** It marks where the joint is, not how much solder it holds.
+STEP keeps the printed forms (§10.1, decision 1), and a through-hole joint
+has no printed form: its solder comes from a wave or a wire, and how much
+depends on the pin in the hole, which only the glTF export's metal meshes
+find. The washer is also what a joint that cannot be melted keeps (§11.5).
+
+A pad with no exposed metal on that side gets none, with a warning (`pad 1
+has no exposed metal on the back for its solder`).
+
+### 11.3 How much solder (convention)
+
+No stencil sets a hand- or wave-soldered joint's volume. This library takes
+
+    V = V_barrel + V_fillet + V_paste
+
+- **V_barrel = (A_bore − A_pin) · d.** The barrel full: the finished bore
+  (inside the plating) less the pin's section, from the far side's solder
+  face to the near side's (the outer faces of the finish, or of the copper
+  where there is no finish). Real joints may fill less; this is the ideal.
+- **V_fillet**, the fillet a quarter circle would make: a concave quarter
+  circle of radius w, meeting the pad at its edge and the pin at height w.
+  Its section is the spandrel between a w × w square and the quarter circle,
+  of area (1 − π/4) w². Its centroid lies c·w from the pin, with
+
+      c = (10 − 3π) / (12 − 3π) ≈ 0.2234
+
+  (the square's moment w³/2 less the quarter disc's, πw³/4 − w³/3, over
+  the area). By Pappus's theorem the volume is the section times the
+  centroid's path round the pin. For a convex pin of perimeter P_pin, the
+  path at a distance c·w is P_pin + 2πc·w (Steiner's formula; 2π(r + c·w)
+  for a round pin). So
+
+      V_fillet = (1 − π/4) · w² · (P_pin + 2πc·w)
+
+  (`reflow::filletVolume`). w is the pad's mean width round the pin,
+  w = 2A / (P_pad + P_pin), with A the pad's exposed area (the hole filled)
+  less the pin's section. For a round pad of radius R round a round pin of
+  radius r, w = R − r exactly. With no pin, P_pin = 0 and w = 2A/P_pad, the
+  radius of a round pad: V_fillet = 2πc(1 − π/4)R³ ≈ 0.301 R³, a low dome.
+- **V_paste:** paste printed on the pad on that side (a footprint with paste
+  on both sides), area × stencil × metal fraction × transfer, as §10.2.
+
+The convention sets only the volume. The solver then finds the shape with
+the contact angle θ (`3d.reflow`), so the fillet climbs less than w and is
+not a quarter circle. For example, take a 1.7 mm round pad, a 1.0 mm hole, a
+0.6 mm pin and a 1.6 mm barrel (the test fixture's J1):
+- w = 0.55 mm and V_fillet = 0.1725 mm³;
+- V_barrel = 0.804 mm³;
+- at θ = 30° the fillet climbs 0.30 mm up the pin.
+
+### 11.4 Finding the pin
+
+This is done in the deposit's frame (§10.2, step 3), with the face at z = 0
+and the board beneath it. The metal near the pad (`Neighbourhoods`) is
+gathered from the barrel's far end to 3 mm past the face.
+
+1. **Section.** The metal is sliced at z = 0.01 mm, just past the face and
+   clear of any model face lying level with it. The cuts inside the bore
+   (within 0.02 mm of it) make up the pin's section: their convex hull. A cut
+   crossing the bore's edge ("its pin crosses the edge of its hole") means a
+   pin wider than its hole, a misplaced model, or a pin that bends where it
+   leaves the hole, and the joint keeps its washer.
+2. **No section.** If there is no section, a slice halfway down the barrel
+   looks for a pin that stops short ("its pin ends inside its hole": the
+   washer stays). With no metal there either, there is no pin: the barrel
+   fills and the rest domes over the pad.
+3. **Round or not.** **(convention)** A pin is round if every corner of the
+   hull, and the middle of every side, lies within max(2 µm, 5%) of the same
+   distance from the hull's centroid. Corners alone would pass a square. A
+   round pin is a circular wall (the solver's round wall), and its section
+   in the barrel an exact circle. Any other pin is a wall of its hull's
+   profile, such as a square pin.
+4. **Top.** 9 × 9 rays go up through the section. The pin's top is the
+   median height at which they first leave metal, capped at 3 mm
+   **(convention)**: the solder never climbs that far.
+5. **Clearance.** The pin's foot must lie inside the pad, at least 5 µm
+   from its edge; otherwise the warning is "its pin runs off its pad".
+
+### 11.5 Solving and output
+
+- **The fillet.** The region is the pad's exposed metal with the hole filled
+  (the plating's end is copper too), less the pin's section. `joint()`
+  (§10.2, step 4) solves it, with the pin as a closed wall from the face to
+  its top, holding V_fillet + V_paste. With no pin there is no wall: a dome.
+- **The barrel:** prisms of the bore less the pin's section, from the far
+  solder face to the near one.
+- **Caching:** as for other deposits. The key is the region with the pin's
+  hole in it, the volume, and the pin's top and radius, marked apart from
+  paste's keys.
+- **Output:** in the `Pin <number>` part, the washer gives way to the fillet
+  and the barrel. Far-side paste on the pad joins the deposit: its volume is
+  added, and its prisms give way too.
+- **Gravity:** the joint sits on its pad in its own frame, like every other
+  deposit (§10.1, decision 6), though a wave-soldered joint on the
+  underside hangs.
+- **Left as printed, with a warning:** a pin that ends inside its hole,
+  crosses its edge, or runs off its pad; a pad whose metal joins another pad's,
+  or holds two holes (`the solder on pad 1 is left as printed: its metal
+  joins that of pad 2`); and a joint the solver cannot settle. Each keeps its
+  washer.
+- **A fix found here** (`closedSurface()`, `SolderReflow.cpp`). Where a long
+  pad side was divided and three of its points lay on a line, the quick
+  triangulation could put a sliver outside the side and leave the surface
+  open. Every loop side is now checked to run its own way, and the
+  constrained triangulation is used if one does not. It could affect any pad.
+
+### 11.6 Checks
+
+- **Solver test:** `filletVolume` against the spandrel computed
+  independently.
+- **Board test** (`Tests/TestGltf.cpp`, fixture
+  `Tests/Data/Step/throughHole.kicad_pcb`, pins `Models/pin.step`, 0.6 mm
+  round, and `Models/squarePin.step`, 0.64 mm square):
+  - J1, round pins on the front: closed, volume within 1%, the fillet's
+    lowest point on the pin, and the climb.
+  - J2, square pins on the back, square and oblong pads: closed and
+    climbing.
+  - J3, no model: the barrel plug and dome.
+  - J4, a pin ending in its hole: the warning, and the washer kept.
+  - J5, far-side paste merged into the joint.
+  - U1, a surface-mount footprint's thermal via: no solder.
+  - With `meltSolder` off: washers. With the option off: nothing.
+- **STEP test** (`Tests/TestStep.cpp`): a washer in each `Pin` part, as
+  thick as the stencil, and none for U1 or without the option.
+- **Tool test:** `kicad_rw_tool_export_gltf_through_hole`.
+- **By hand, on a real board** with KiCad's installed models and makers'
+  models (renders not in the repository): 25 through-hole pads on 7
+  connectors and a radial capacitor, all solder on the underside.
+  - 19 melted, every surface closed: JST PHD and the middle pins of JST PH
+    (0.5 mm square pins), Molex Mini-Fit (square), XT30 (hollow round, the
+    tube's outside wetted) and a radial capacitor (round).
+  - 6 kept their washers with the pin-crossing warning. 4 were JST PH end
+    pins, which KiCad's models jog under the board. 2 were a maker's model
+    drawing its pins as 1.6 × 1.8 mm blocks in 1.7 mm holes.
+  - The export took no measurably longer (about 1¼ minutes either way,
+    mostly the models' triangulation).
+  - Renders, from below, show fillets climbing round and square pins.
+    Where a pinned 90° pad corner thins the solder to nothing, its surface
+    lies on the finish and z-fights (§10.4).
+
+### 11.7 Limits
+
+- **The barrel is always full**, with no voids, and no fillet forms on the
+  component's side.
+- **Pins are upright prisms** where they leave the hole, standing to their
+  top as wide as their section there. A pointed tip is taken to be as wide
+  as the pin, and a pin that bends or jogs where it leaves the hole is not
+  melted onto (KiCad's JST PH models jog their end pins under the board).
+- **The fillet's volume is a convention** (§11.3), not a measure of any
+  soldering process.
+- **Underside joints sit** rather than hang (§11.5).
+- **STEP has only the washers.** Melted joints are glTF's alone, as for
+  paste (§10.1, decision 1).

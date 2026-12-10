@@ -42,7 +42,7 @@
 //   exportStep [--lenient] [--refill-zones] [--project FILE.kicad_pro] [--stylesheet FILE.json]
 //              [--no-board-body] [--no-tracks] [--no-pads] [--no-zones]
 //              [--no-inner-copper] [--no-silkscreen] [--no-soldermask]
-//              [--no-finish] [--no-solder] [--net-filter LIST] [--no-cut-vias-in-body]
+//              [--no-finish] [--no-solder] [--solder-through-hole] [--net-filter LIST] [--no-cut-vias-in-body]
 //              [--no-fill-all-vias] [--no-extra-pad-thickness] [--fuse-shapes | --no-fuse-shapes]
 //              [--drill-origin | --grid-origin]
 //              [--user-origin XxY[mm|in]] [--variant NAME] [--no-components] [--board-only]
@@ -118,7 +118,11 @@
 // additions), each via cut through the board and filled; `--no-tracks`,
 // `--no-pads`, `--no-zones`, `--no-inner-copper`, `--no-silkscreen`,
 // `--no-soldermask`, `--no-finish`, `--no-solder`, `--no-cut-vias-in-body`
-// and `--no-fill-all-vias` leave each out.  Each part's touching bodies are united, the copper
+// and `--no-fill-all-vias` leave each out.  `--solder-through-hole` adds solder on plated
+// through-hole pads, on the side of the board opposite their component, where
+// a wave or hand-soldered joint forms (StepOptions::solderThroughHole): on each
+// such pad of a footprint with the `through_hole` attribute, a washer as thick
+// as the stencil, marking the joint.  Each part's touching bodies are united, the copper
 // one `Copper` part with a solid for each connected piece, unless
 // `--no-fuse-shapes`; `--fuse-shapes`, KiCad's switch, asks for what is
 // already the default here.  `--net-filter` takes comma-separated wildcard
@@ -155,8 +159,16 @@
 // (the models' metal-coloured faces), to within `--solder-max-error`
 // millimetres (0.005 unless given), as the stylesheet's `3d.reflow` says it
 // melts; paste that would bridge two pieces of metal, or that it cannot
-// melt, is left as printed with a warning.  `--no-melt-solder` leaves all of
-// it as printed.
+// melt, is left as printed with a warning.  With `--solder-through-hole` each
+// through-hole pad's washer is melted too: the solder fills the barrel round
+// the pin standing in the hole and makes a fillet from the pad's edge up the
+// part of the pin that pokes through, or with no pin fills the barrel and
+// domes over the pad; it holds the barrel's gap round the pin and a fillet as
+// wide as the pad's ring (docs/SolderReflow.md, §11), and any paste on
+// that side of the pad.  A pin that ends inside its hole, crosses its edge or
+// runs off its pad, or metal joining another pad's, keeps its washer, with a
+// warning.
+// `--no-melt-solder` leaves all of it as printed.
 // `--stylesheet` draws in the styles of a stylesheet file (see
 // Stylesheet.hpp) instead: its pages, layer groups, colours and drawing
 // settings.  Zones it asks to be refilled are refilled as `--refill-zones`
@@ -422,7 +434,7 @@ namespace {
                      "  exportStep [--lenient] [--refill-zones] [--project FILE.kicad_pro] [--stylesheet FILE.json]\n"
                      "             [--no-board-body] [--no-tracks] [--no-pads] [--no-zones]\n"
                      "             [--no-inner-copper] [--no-silkscreen] [--no-soldermask]\n"
-                     "             [--no-finish] [--no-solder] [--net-filter LIST] [--no-cut-vias-in-body]\n"
+                     "             [--no-finish] [--no-solder] [--solder-through-hole] [--net-filter LIST] [--no-cut-vias-in-body]\n"
                      "             [--no-fill-all-vias] [--no-extra-pad-thickness] [--fuse-shapes | --no-fuse-shapes]\n"
                      "             [--drill-origin | --grid-origin]\n"
                      "             [--user-origin XxY[mm|in]] [--variant NAME] [--no-components] [--board-only]\n"
@@ -2514,6 +2526,8 @@ int main(int argc, char* argv[]) {
                 step.copperFinish = false;
             } else if (args[i] == "--no-solder") {
                 step.solder = false;
+            } else if (args[i] == "--solder-through-hole") {
+                step.solderThroughHole = true;
             } else if (args[i] == "--net-filter" && more) {
                 for (std::string pattern : commaList(args[++i])) {
                     const auto first = pattern.find_first_not_of(" \t");

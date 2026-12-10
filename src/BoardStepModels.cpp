@@ -408,33 +408,6 @@ namespace kicad::detail {
             return std::ranges::find(footprint.footprint.attributes, name) != footprint.footprint.attributes.end();
         }
 
-        /// Whether the options select `footprint`'s models.
-        bool selected(const board::FootprintInstanceItem& footprint, const board::StepOptions& options) {
-            if (!options.componentFilter.empty()) {
-                const std::string reference = fieldOf(footprint, "Reference").value_or("");
-                if (!std::ranges::any_of(options.componentFilter, [&](const std::string& pattern) { return wildcard(pattern, reference); })) {
-                    return false;
-                }
-            }
-            if (!options.includeUnspecified && !attribute(footprint, "smd") && !attribute(footprint, "through_hole")) {
-                return false;
-            }
-            if (!options.includeDnp) {
-                bool dnp = attribute(footprint, "dnp");
-                if (options.variant) {
-                    for (const auto& child : footprint.footprint.items) {
-                        if (const auto* variant = kicad::getIf<board::FootprintVariant>(&child); variant && variant->name == *options.variant) {
-                            dnp = variant->dnp.value_or(dnp);
-                        }
-                    }
-                }
-                if (dnp) {
-                    return false;
-                }
-            }
-            return true;
-        }
-
         Matrix4x4d rotation(const Vector3d& axis, double degrees) { return geo::rotationMatrix(axis, Angled(degrees, AngleUnit::Degrees)); }
 
         /// Where `model` of `footprint` goes (docs/STEP Export.md), but for its scale.
@@ -456,6 +429,32 @@ namespace kicad::detail {
 
     }  // namespace
 
+    bool footprintSelected(const board::FootprintInstanceItem& footprint, const board::StepOptions& options) {
+        if (!options.componentFilter.empty()) {
+            const std::string reference = fieldOf(footprint, "Reference").value_or("");
+            if (!std::ranges::any_of(options.componentFilter, [&](const std::string& pattern) { return wildcard(pattern, reference); })) {
+                return false;
+            }
+        }
+        if (!options.includeUnspecified && !attribute(footprint, "smd") && !attribute(footprint, "through_hole")) {
+            return false;
+        }
+        if (!options.includeDnp) {
+            bool dnp = attribute(footprint, "dnp");
+            if (options.variant) {
+                for (const auto& child : footprint.footprint.items) {
+                    if (const auto* variant = kicad::getIf<board::FootprintVariant>(&child); variant && variant->name == *options.variant) {
+                        dnp = variant->dnp.value_or(dnp);
+                    }
+                }
+            }
+            if (dnp) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     std::vector<step::Component> stepComponents(const Board& board, const Environment& environment, const board::StepOptions& options,
                                                 const StepFrame& frame, std::vector<board::StepWarning>* warnings) {
         std::vector<step::Component> out;
@@ -466,7 +465,7 @@ namespace kicad::detail {
         std::map<std::pair<const step::Source*, double>, std::size_t> components;
         for (const board::Item& item : board.items()) {
             const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item);
-            if (!footprint || !selected(*footprint, options)) {
+            if (!footprint || !footprintSelected(*footprint, options)) {
                 continue;
             }
             // A footprint naming no model at all (a hidden one is left out
