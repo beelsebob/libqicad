@@ -24,12 +24,23 @@ namespace kicad::detail {
     /// The region is cut into pieces monotone in y by a sweep from the top
     /// down, and each piece triangulated along its two chains, in O(n log n)
     /// time but for the sweep's search of the edges it crosses.  A piece that
-    /// does not come out as it should is cut into ears instead.  Where the
-    /// triangles' areas then add up to other than the region's (as where
-    /// loops touch at a corner, which the sweep cannot put one after the
-    /// other), the region is triangulated as ConstrainedTriangulation does
-    /// instead, if that comes out better.
+    /// does not come out as it should is cut into ears instead.
+    ///
+    /// Loops may touch: at a point (corners of two loops, or of one loop
+    /// twice, there), where a loop's corner lies on another's side, and along
+    /// sides both have.  Corners at one point are relinked so that each turns
+    /// round one piece of the region there, and sides both ways between two
+    /// points dropped.  Where the triangles' areas then add up to other than
+    /// the region's, the sweep is made again with each side split at the
+    /// corners lying on it; and where they still do (loops a rounding error
+    /// from touching, or crossing), the region is triangulated as
+    /// ConstrainedTriangulation does instead, if that comes out better (a
+    /// fallback triangulationFallbacks() counts, and the log notes at debug).
     [[nodiscard]] std::vector<std::array<std::uint32_t, 3>> triangulated(const std::vector<std::vector<Point2d>>& loops);
+
+    /// How many times triangulated() has fallen back on the constrained
+    /// Delaunay triangulation since the program started.
+    [[nodiscard]] std::size_t triangulationFallbacks() noexcept;
 
     /// A triangulation of a region of the plane that points can be added
     /// inside, kept constrained Delaunay: the region's boundary is made of its

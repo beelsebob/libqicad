@@ -50,7 +50,8 @@ namespace {
     }
 
     /// Checks that `loops` triangulate into triangles turning the right way,
-    /// as many as they should be, covering the region's area exactly.
+    /// as many as they should be, covering the region's area exactly, by the
+    /// sweep (not falling back on the constrained Delaunay triangulation).
     void checkTriangulation(const std::vector<std::vector<Point2d>>& loops, std::size_t expected) {
         std::vector<Point2d> points;
         double area = 0.0;
@@ -58,7 +59,9 @@ namespace {
             points.insert(points.end(), loop.begin(), loop.end());
             area += loopArea(loop);
         }
+        const std::size_t fallbacks = kicad::detail::triangulationFallbacks();
         const auto triangles = kicad::detail::triangulated(loops);
+        CHECK_EQ(kicad::detail::triangulationFallbacks(), fallbacks);
         CHECK_EQ(triangles.size(), expected);
         double covered = 0.0;
         bool turning = true;
@@ -128,8 +131,10 @@ namespace {
 
     /// Whether `loops` triangulate into triangles covering their region
     /// once: their areas adding up to its area, and their areas' sizes too
-    /// (so that none overlap), with none turned over (but by rounding).
-    bool covers(const std::vector<std::vector<Point2d>>& loops) {
+    /// (so that none overlap), with none turned over (but by rounding) and,
+    /// unless `flatAllowed` (where corners are a rounding error from a line),
+    /// none flat.
+    bool covers(const std::vector<std::vector<Point2d>>& loops, bool flatAllowed = false) {
         std::vector<Point2d> points;
         double area = 0.0;
         for (const auto& loop : loops) {
@@ -146,7 +151,7 @@ namespace {
             const Point2d& r = points[c];
             const double twice = twiceArea(p, q, r);
             const double longest = std::max({(q - p).dot(q - p), (r - q).dot(r - q), (p - r).dot(p - r)});
-            turning = turning && twice >= -1e-12 * longest;
+            turning = turning && twice >= -1e-12 * longest && (flatAllowed || twice != 0.0);
             covered += twice / 2.0;
             sizes += std::abs(twice) / 2.0;
         }
@@ -373,15 +378,62 @@ TEST_CASE("triangulation: corners a rounding error off a level") {
                        18);
 }
 
-TEST_CASE("triangulation: random regions with holes, touching loops, shared levels and collinear corners") {
+TEST_CASE("triangulation: loops touching at points, on sides and along sides") {
+    // Two squares touching at a corner, as two loops and as one loop through
+    // the corner twice.
+    checkTriangulation({{{0, 0}, {1, 0}, {1, 1}, {0, 1}}, {{1, 1}, {2, 1}, {2, 2}, {1, 2}}}, 4);
+    checkTriangulation({{{0, 0}, {1, 0}, {1, 1}, {2, 1}, {2, 2}, {1, 2}, {1, 1}, {0, 1}}}, 4);
+    checkTriangulation({{{1, 1}, {0, 1}, {0, 0}, {1, 0}, {1, 1}, {2, 1}, {2, 2}, {1, 2}}}, 4);
+    // Two squares side by side, as two loops: one rectangle with a corner
+    // half way along each long side.
+    checkTriangulation({{{0, 0}, {1, 0}, {1, 1}, {0, 1}}, {{1, 0}, {2, 0}, {2, 1}, {1, 1}}}, 4);
+    // A hole touching the outline at one of its corners.
+    checkTriangulation({{{0, 0}, {4, 0}, {4, 4}, {0, 4}}, {{0, 0}, {1, 2}, {2, 1}}}, 5);
+    // Two holes touching at a corner, and a row of them each touching the next.
+    checkTriangulation({{{0, 0}, {10, 0}, {10, 10}, {0, 10}}, {{2, 2}, {2, 5}, {5, 5}, {5, 2}}, {{5, 5}, {5, 8}, {8, 8}, {8, 5}}}, 12);
+    {
+        std::vector<std::vector<Point2d>> row{{{0, 0}, {12, 0}, {12, 4}, {0, 4}}};
+        for (int k = 0; k < 5; ++k) {
+            const double x = 2.0 * k;
+            row.push_back({{x + 1, 2}, {x + 2, 3}, {x + 3, 2}, {x + 2, 1}});
+        }
+        checkTriangulation(row, 24);
+    }
+    // A hole's corner half way along the outline's side.
+    checkTriangulation({{{0, 0}, {4, 0}, {4, 4}, {0, 4}}, {{2, 0}, {1, 1}, {3, 1}}}, 6);
+    // A hole along the whole of the outline's side, and along part of two.
+    checkTriangulation({{{0, 0}, {4, 0}, {4, 4}, {0, 4}}, {{0, 0}, {1, 1}, {4, 0}}}, 3);
+    checkTriangulation({{{0, 0}, {4, 0}, {4, 4}, {0, 4}}, {{0, 0}, {0, 2}, {2, 2}, {2, 0}}}, 4);
+    // Two holes along the whole of a side of each, and along part of it.
+    checkTriangulation({{{0, 0}, {10, 0}, {10, 10}, {0, 10}}, {{2, 2}, {2, 5}, {5, 5}, {5, 2}}, {{5, 2}, {5, 5}, {8, 5}, {8, 2}}}, 10);
+    checkTriangulation({{{0, 0}, {10, 0}, {10, 10}, {0, 10}}, {{2, 2}, {2, 5}, {5, 5}, {5, 2}}, {{5, 3}, {5, 6}, {8, 6}, {8, 3}}}, 12);
+    // Holes touching the outline and one another all at once, turned so
+    // that nothing is level.
+    {
+        const double angle = 0.3;
+        const auto turned = [&](std::vector<Point2d> loop) {
+            for (Point2d& p : loop) {
+                p = Point2d(std::cos(angle) * p.x() - std::sin(angle) * p.y(), std::sin(angle) * p.x() + std::cos(angle) * p.y());
+            }
+            return loop;
+        };
+        checkTriangulation({turned({{0, 0}, {10, 0}, {10, 10}, {0, 10}}), turned({{0, 0}, {2, 5}, {5, 5}, {5, 2}}), turned({{5, 5}, {5, 9}, {8, 8}, {8, 5}})}, 10);
+    }
+}
+
+TEST_CASE("triangulation: random regions with holes, touching loops, shared sides and levels, and collinear corners") {
     // Regions of random cells on a grid: holes, loops touching at a corner
     // (apart or one loop through it twice), many corners level with one
     // another and many on straight sides.  Each as it is, with its rows a
     // rounding error or two apart (the same point always the same), turned
     // through an angle, and with the corners on straight sides left out (so
-    // that corners of one loop may lie on another's sides).
+    // that corners of one loop may lie on another's sides).  And in half the
+    // trials the cells in two colours, each colour's loops traced on their
+    // own, so that loops share sides, whole or in part.  All by the sweep,
+    // not falling back on the constrained Delaunay triangulation.
     std::mt19937 random(7);
     std::string missed;
+    const std::size_t fallbacks = kicad::detail::triangulationFallbacks();
     for (int trial = 0; trial < 1600; ++trial) {
         const int width = 3 + static_cast<int>(random() % 10);
         const int height = 3 + static_cast<int>(random() % 10);
@@ -396,8 +448,23 @@ TEST_CASE("triangulation: random regions with holes, touching loops, shared leve
         const int form = trial % 4;
         const double angle = static_cast<double>(random() % 6283) / 1000.0;
         const double scale = 1.0 + 0.37 * static_cast<double>(random() % 300);
+        auto traced = cellLoops(filled, apart);
+        if (random() % 2 == 0) {
+            auto other = filled;
+            for (std::size_t i = 0; i < filled.size(); ++i) {
+                for (std::size_t j = 0; j < filled[i].size(); ++j) {
+                    const bool first = random() % 2 == 0;
+                    other[i][j] = filled[i][j] && !first;
+                    filled[i][j] = filled[i][j] && first;
+                }
+            }
+            traced = cellLoops(filled, apart);
+            for (auto& loop : cellLoops(other, apart)) {
+                traced.push_back(std::move(loop));
+            }
+        }
         std::vector<std::vector<Point2d>> loops;
-        for (const auto& cells : cellLoops(filled, apart)) {
+        for (const auto& cells : traced) {
             std::vector<Point2d>& loop = loops.emplace_back();
             for (std::size_t k = 0; k < cells.size(); ++k) {
                 const auto [i, j] = cells[k];
@@ -420,13 +487,14 @@ TEST_CASE("triangulation: random regions with holes, touching loops, shared leve
                 loop.emplace_back(scale * i + 100.0, y);
             }
         }
-        if (!covers(loops)) {
+        if (!covers(loops, form == 1)) {
             missed += std::format(" {}", trial);
         }
     }
     if (!missed.empty()) {
-        test::fail(__FILE__, __LINE__, "the triangles miss the region, or overlap, in trials" + missed);
+        test::fail(__FILE__, __LINE__, "the triangles miss the region, overlap, or are flat, in trials" + missed);
     }
+    CHECK_EQ(kicad::detail::triangulationFallbacks(), fallbacks);
 }
 
 TEST_CASE("board gltf: a binary file of meshes as the STEP model has them") {
@@ -1408,8 +1476,11 @@ TEST_CASE("board gltf: each flat face of the board's meshes covers its region on
     auto board = kicad::Board::read(std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "Step" / "stackedVias.kicad_pcb");
     REQUIRE_OK(board);
     kicad::Environment environment;
+    const std::size_t fallbacks = kicad::detail::triangulationFallbacks();
     auto data = board->gltfData(environment, gltfOptions());
     REQUIRE_OK(data);
+    // Its front mask has holes touching at a corner, which the sweep takes.
+    CHECK_EQ(kicad::detail::triangulationFallbacks(), fallbacks);
     auto asset = readGlb(*data);
     REQUIRE(asset.has_value());
     const json* pcb = nodeAt(asset->document, {"PCB"});
