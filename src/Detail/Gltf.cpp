@@ -367,6 +367,13 @@ namespace kicad::detail::gltf {
             Point3 at;
         };
 
+        /// For a face straight along v (bending along u only): how far a point
+        /// lies from it, and how far its triangles may.
+        struct Straight {
+            std::function<double(const Point3&)> off;
+            double maxError = 0.0;
+        };
+
         /// The region `loops` bound in a face's own plane (each loop closed, its
         /// first point not repeated; with `period`, u wrapping round it), as
         /// triangles placed on the face by `place`, facing the way its normals
@@ -375,10 +382,13 @@ namespace kicad::detail::gltf {
         /// it edge for edge.  Inside, points `spacing` apart in u (`scale` the
         /// length of a unit of u) and as far apart in v keep each triangle
         /// within one such step of u.  A closed side's two loops round it are
-        /// joined by a seam between corners of theirs.  False, with nothing
-        /// added, where the region does not come out whole.
+        /// joined by a seam between corners of theirs.  With `straight`, first
+        /// by a sweep up u of its loops' points alone, each triangle checked
+        /// against the face (its middle, and the middle of each side across
+        /// it); where any strays, as above.  False, with nothing added, where
+        /// the region does not come out whole.
         bool addMapped(std::vector<std::vector<Node>> loops, std::optional<double> period, double scale, double spacing,
-                       const std::function<Placed(double, double)>& place, Mesh& mesh) {
+                       const std::function<Placed(double, double)>& place, Mesh& mesh, const Straight* straight = nullptr) {
             for (auto& loop : loops) {
                 std::vector<Node> kept;
                 for (const Node& n : loop) {
@@ -505,78 +515,148 @@ namespace kicad::detail::gltf {
             for (const auto& loop : loops) {
                 nodes.insert(nodes.end(), loop.begin(), loop.end());
             }
-            ConstrainedTriangulation cdt(plane);
-            // Points inside, on a grid.
-            double h = spacing * scale;
-            double low = std::numeric_limits<double>::infinity();
-            double high = -low;
-            double left = low;
-            double right = -low;
-            for (const auto& loop : plane) {
-                for (const Point2d& q : loop) {
-                    low = std::min(low, q.y());
-                    high = std::max(high, q.y());
-                    left = std::min(left, q.x());
-                    right = std::max(right, q.x());
+            std::vector<Point2d> points;
+            std::vector<std::array<std::uint32_t, 3>> triangles;
+            if (straight) {
+                // Turned (not mirrored) to sweep up u.
+                std::vector<std::vector<Point2d>> turned;
+                std::vector<std::pair<std::uint32_t, std::uint32_t>> sides;
+                for (const auto& loop : plane) {
+                    auto& out = turned.emplace_back();
+                    const auto first = static_cast<std::uint32_t>(points.size());
+                    for (std::size_t i = 0; i < loop.size(); ++i) {
+                        out.emplace_back(-loop[i].y(), loop[i].x());
+                        points.push_back(loop[i]);
+                        const auto k = static_cast<std::uint32_t>(first + i);
+                        const std::uint32_t next = i + 1 < loop.size() ? k + 1 : first;
+                        sides.emplace_back(std::min(k, next), std::max(k, next));
+                    }
+                }
+                std::ranges::sort(sides);
+                triangles = triangulated(turned);
+                // Covering the region once, none of them flat (three corners in
+                // a line), and each side of the loops kept.
+                double covered = 0.0;
+                double sizes = 0.0;
+                bool flat = false;
+                for (const auto& [a, b, c] : triangles) {
+                    const double twice = (points[b].x() - points[a].x()) * (points[c].y() - points[a].y()) - (points[c].x() - points[a].x()) * (points[b].y() - points[a].y());
+                    flat = flat || !(std::abs(twice) > 1e-15 * region);
+                    covered += twice / 2.0;
+                    sizes += std::abs(twice) / 2.0;
+                }
+                bool holds = !flat && std::abs(covered - region) <= 1e-9 * region && std::abs(sizes - region) <= 1e-9 * region && keepsSides(sides, triangles);
+                const double limit = straight->maxError * (1.0 + 1e-6) + 1e-12;
+                std::vector<double> cornerOff(nodes.size(), -1.0);
+                const auto offAt = [&](std::uint32_t k) {
+                    if (cornerOff[k] < 0.0) {
+                        cornerOff[k] = straight->off(nodes[k].at);
+                    }
+                    return cornerOff[k];
+                };
+                // Whether the middle of `corners` lies within the allowed
+                // distance (more only as they lie off the face).
+                const auto near = [&](std::initializer_list<std::uint32_t> corners) {
+                    Point2d at(0.0, 0.0);
+                    double z = 0.0;
+                    double most = 0.0;
+                    for (const std::uint32_t k : corners) {
+                        at += nodes[k].at.at;
+                        z += nodes[k].at.z;
+                        most = std::max(most, offAt(k));
+                    }
+                    const double n = static_cast<double>(corners.size());
+                    return straight->off(Point3{at / n, z / n}) <= limit + most;
+                };
+                for (std::size_t t = 0; holds && t < triangles.size(); ++t) {
+                    const auto [a, b, c] = triangles[t];
+                    holds = near({a, b, c});
+                    for (const auto& [i, j] : {std::pair{a, b}, std::pair{b, c}, std::pair{c, a}}) {
+                        if (holds && i < j && !std::ranges::binary_search(sides, std::pair{i, j})) {
+                            holds = near({i, j});
+                        }
+                    }
+                }
+                if (!holds) {
+                    points.clear();
+                    triangles.clear();
                 }
             }
-            if (h > 0.0 && std::isfinite(h)) {
-                constexpr double most = 40000.0;
-                while (((right - left) / h + 1.0) * ((high - low) / h + 1.0) > most) {
-                    h *= 2.0;
+            if (triangles.empty()) {
+                ConstrainedTriangulation cdt(plane);
+                // Points inside, on a grid.
+                double h = spacing * scale;
+                double low = std::numeric_limits<double>::infinity();
+                double high = -low;
+                double left = low;
+                double right = -low;
+                for (const auto& loop : plane) {
+                    for (const Point2d& q : loop) {
+                        low = std::min(low, q.y());
+                        high = std::max(high, q.y());
+                        left = std::min(left, q.x());
+                        right = std::max(right, q.x());
+                    }
                 }
-                // Each row of the grid where it lies inside the loops, kept
-                // 0.3 of a step off them, along it and across it.
-                const double margin = 0.3 * h;
-                const double near = 1e-9 * std::max({1.0, right - left, high - low});
-                for (double y = low + h / 2.0; y < high; y += h) {
-                    std::vector<double> crossings;
-                    std::vector<std::pair<Point2d, Point2d>> close;
-                    for (const auto& loop : plane) {
-                        for (std::size_t i = 0; i < loop.size(); ++i) {
-                            const Point2d& a = loop[i];
-                            const Point2d& b = loop[(i + 1) % loop.size()];
-                            if ((a.y() > y) != (b.y() > y)) {
-                                crossings.push_back(a.x() + (b.x() - a.x()) * (y - a.y()) / (b.y() - a.y()));
+                if (h > 0.0 && std::isfinite(h)) {
+                    constexpr double most = 40000.0;
+                    while (((right - left) / h + 1.0) * ((high - low) / h + 1.0) > most) {
+                        h *= 2.0;
+                    }
+                    // Each row of the grid where it lies inside the loops, kept
+                    // 0.3 of a step off them, along it and across it.
+                    const double margin = 0.3 * h;
+                    const double near = 1e-9 * std::max({1.0, right - left, high - low});
+                    for (double y = low + h / 2.0; y < high; y += h) {
+                        std::vector<double> crossings;
+                        std::vector<std::pair<Point2d, Point2d>> close;
+                        for (const auto& loop : plane) {
+                            for (std::size_t i = 0; i < loop.size(); ++i) {
+                                const Point2d& a = loop[i];
+                                const Point2d& b = loop[(i + 1) % loop.size()];
+                                if ((a.y() > y) != (b.y() > y)) {
+                                    crossings.push_back(a.x() + (b.x() - a.x()) * (y - a.y()) / (b.y() - a.y()));
+                                }
+                                if (std::min(a.y(), b.y()) < y + margin && std::max(a.y(), b.y()) > y - margin) {
+                                    close.emplace_back(a, b);
+                                }
                             }
-                            if (std::min(a.y(), b.y()) < y + margin && std::max(a.y(), b.y()) > y - margin) {
-                                close.emplace_back(a, b);
+                        }
+                        std::ranges::sort(crossings);
+                        for (std::size_t k = 0; k + 1 < crossings.size(); k += 2) {
+                            for (double x = left + h / 2.0; x < crossings[k + 1] - margin; x += h) {
+                                if (x <= crossings[k] + margin) {
+                                    continue;
+                                }
+                                const Point2d q(x, y);
+                                const bool clear = std::ranges::none_of(close, [&](const std::pair<Point2d, Point2d>& segment) {
+                                    const double dx = segment.second.x() - segment.first.x();
+                                    const double dy = segment.second.y() - segment.first.y();
+                                    const double length2 = dx * dx + dy * dy;
+                                    const double t = length2 > 0.0 ? std::clamp(((x - segment.first.x()) * dx + (y - segment.first.y()) * dy) / length2, 0.0, 1.0) : 0.0;
+                                    return std::hypot(x - segment.first.x() - dx * t, y - segment.first.y() - dy * t) < margin;
+                                });
+                                if (clear) {
+                                    (void)cdt.insert(q, near);
+                                }
                             }
                         }
                     }
-                    std::ranges::sort(crossings);
-                    for (std::size_t k = 0; k + 1 < crossings.size(); k += 2) {
-                        for (double x = left + h / 2.0; x < crossings[k + 1] - margin; x += h) {
-                            if (x <= crossings[k] + margin) {
-                                continue;
-                            }
-                            const Point2d q(x, y);
-                            const bool clear = std::ranges::none_of(close, [&](const std::pair<Point2d, Point2d>& segment) {
-                                const double dx = segment.second.x() - segment.first.x();
-                                const double dy = segment.second.y() - segment.first.y();
-                                const double length2 = dx * dx + dy * dy;
-                                const double t = length2 > 0.0 ? std::clamp(((x - segment.first.x()) * dx + (y - segment.first.y()) * dy) / length2, 0.0, 1.0) : 0.0;
-                                return std::hypot(x - segment.first.x() - dx * t, y - segment.first.y() - dy * t) < margin;
-                            });
-                            if (clear) {
-                                (void)cdt.insert(q, near);
-                            }
-                        }
-                    }
+                }
+                points = cdt.points();
+                for (const auto& triangle : cdt.triangles()) {
+                    triangles.push_back(triangle.corners);
                 }
             }
             double covered = 0.0;
-            for (const auto& triangle : cdt.triangles()) {
-                const Point2d& a = cdt.points()[triangle.corners[0]];
-                const Point2d& b = cdt.points()[triangle.corners[1]];
-                const Point2d& c = cdt.points()[triangle.corners[2]];
-                covered += ((b.x() - a.x()) * (c.y() - a.y()) - (c.x() - a.x()) * (b.y() - a.y())) / 2.0;
+            for (const auto& [a, b, c] : triangles) {
+                covered += ((points[b].x() - points[a].x()) * (points[c].y() - points[a].y()) - (points[c].x() - points[a].x()) * (points[b].y() - points[a].y())) / 2.0;
             }
             if (std::abs(covered - region) > 1e-9 * region + 1e-15) {
                 return false;
             }
             const auto placed = [&](std::uint32_t k) {
-                const Point2d& q = cdt.points()[k];
+                const Point2d& q = points[k];
                 Placed out = place(q.x() / scale, q.y());
                 if (k < nodes.size()) {
                     out = place(nodes[k].p.u, nodes[k].p.v);
@@ -592,8 +672,8 @@ namespace kicad::detail::gltf {
             // same turn as the rest).
             std::vector<std::array<Placed, 3>> corners;
             double facing = 0.0;
-            for (const auto& triangle : cdt.triangles()) {
-                const std::array<Placed, 3> t{placed(triangle.corners[0]), placed(triangle.corners[1]), placed(triangle.corners[2])};
+            for (const auto& [ta, tb, tc] : triangles) {
+                const std::array<Placed, 3> t{placed(ta), placed(tb), placed(tc)};
                 const std::array<double, 3> pq{t[1].at.x() - t[0].at.x(), t[1].at.y() - t[0].at.y(), t[1].z - t[0].z};
                 const std::array<double, 3> pr{t[2].at.x() - t[0].at.x(), t[2].at.y() - t[0].at.y(), t[2].z - t[0].z};
                 const std::array<double, 3> g{pq[1] * pr[2] - pq[2] * pr[1], pq[2] * pr[0] - pq[0] * pr[2], pq[0] * pr[1] - pq[1] * pr[0]};
@@ -657,8 +737,12 @@ namespace kicad::detail::gltf {
             for (std::size_t k = 0; k < pieces; ++k) {
                 length += (samples.points[k + 1] - samples.points[k]).magnitude();
             }
-            if (length > 0.0 &&
-                addMapped(std::move(nodes), closed ? std::optional(1.0) : std::nullopt, length, 1.0 / static_cast<double>(pieces), placeOn, mesh)) {
+            // Straight up: how far a point lies from the side is how far it
+            // lies from its curve, across.
+            const Straight straight{[&](const Point3& p) { return (BRep2d::pointAlong(side, BRep2d::placeNearest(side, p.at)) - p.at).magnitude(); },
+                                    maxError};
+            if (length > 0.0 && addMapped(std::move(nodes), closed ? std::optional(1.0) : std::nullopt, length, 1.0 / static_cast<double>(pieces), placeOn,
+                                          mesh, &straight)) {
                 return;
             }
             std::vector<double> cuts;
@@ -750,7 +834,10 @@ namespace kicad::detail::gltf {
                 const double s = std::sin(theta);
                 return Placed{cone.centre + Vector2d(r * c, r * s), z, {-way * g * c / norm, -way * g * s / norm, way / norm}};
             };
-            if (widest > 0.0 && addMapped(std::move(nodes), std::nullopt, widest, std::numbers::pi / static_cast<double>(count), placeOn, mesh)) {
+            // Straight toward its point: how far a point lies from the cone is
+            // how far it lies from the cone's line through the axis and it.
+            const Straight straight{[&](const Point3& p) { return std::abs(p.z - cone.apex - g * (p.at - cone.centre).magnitude()) / norm; }, maxError};
+            if (widest > 0.0 && addMapped(std::move(nodes), std::nullopt, widest, std::numbers::pi / static_cast<double>(count), placeOn, mesh, &straight)) {
                 return;
             }
             addStrips(plane, std::move(cuts), std::nullopt, placeOn, mesh);

@@ -6,6 +6,8 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <functional>
+#include <limits>
 #include <map>
 #include <numbers>
 #include <optional>
@@ -946,12 +948,16 @@ namespace {
         double volume = 0.0;
     };
 
-    Meshed meshedBody(const step::Geometry& geometry, std::size_t body, double maxError, std::vector<std::string>* problems = nullptr) {
+    Meshed meshedBody(const step::Geometry& geometry, std::size_t body, double maxError, std::vector<std::string>* problems = nullptr,
+                      std::size_t* swept = nullptr) {
         step::Mesher mesher(geometry, maxError);
         Meshed out;
         out.triangles = mesher.body(body);
         if (problems) {
             *problems = mesher.problems();
+        }
+        if (swept) {
+            *swept = mesher.sweptFaces();
         }
         std::map<std::array<double, 3>, std::size_t> welded;
         std::vector<std::size_t> id;
@@ -1196,6 +1202,210 @@ TEST_CASE("step meshing: closed solids of known volume, each triangle within the
                 // How far inside the cone's side (in its half plane) a point off the base is.
                 check([](const Vector3d& p) { return p.z() > 1e-9 ? (std::hypot(p.x(), p.y()) * 4.0 + p.z() * 3.0 - 12.0) / 5.0 : 0.0; });
             }
+        }
+    }
+}
+
+namespace {
+
+    /// A tube along z, 6 mm long, its inside a cylinder of radius 2 and its
+    /// outside `outside` (on which `at(θ, z)` is the point at polar angle θ),
+    /// with a window cut through its wall from z = 2 to z = 4 and from θ = 1 to
+    /// θ = 2.2: each curved face whole round (on a seam at θ = 0), with a hole.
+    step::Geometry windowedTube(const step::Surface& outside, const std::function<Vector3d(double, double)>& at,
+                                const std::function<step::Curve(double)>& round) {
+        using step::Geometry;
+        Geometry g;
+        const auto vertex = [&](const Vector3d& p) {
+            g.vertices.push_back(p);
+            return g.vertices.size() - 1;
+        };
+        const auto edge = [&](std::size_t a, std::size_t b, step::Curve curve) {
+            g.curves.push_back(std::move(curve));
+            g.edges.push_back({a, b, g.curves.size() - 1, true});
+            return g.edges.size() - 1;
+        };
+        const auto line = [&](std::size_t a, std::size_t b) {
+            const Vector3d from = g.vertices[a];
+            return edge(a, b, step::curve::Line{from, (g.vertices[b] - from) / (g.vertices[b] - from).magnitude()});
+        };
+        const auto circle = [](double z, double r) {
+            step::curve::Circle c;
+            c.frame.origin = Vector3d(0.0, 0.0, z);
+            c.radius = r;
+            return step::Curve(c);
+        };
+        const auto inner = [](double t, double z) { return Vector3d(2.0 * std::cos(t), 2.0 * std::sin(t), z); };
+        const double t1 = 1.0;
+        const double t2 = 2.2;
+        const std::size_t o0 = vertex(at(0.0, 0.0));
+        const std::size_t o6 = vertex(at(0.0, 6.0));
+        const std::size_t i0 = vertex(inner(0.0, 0.0));
+        const std::size_t i6 = vertex(inner(0.0, 6.0));
+        const std::size_t oa2 = vertex(at(t1, 2.0));
+        const std::size_t ob2 = vertex(at(t2, 2.0));
+        const std::size_t oa4 = vertex(at(t1, 4.0));
+        const std::size_t ob4 = vertex(at(t2, 4.0));
+        const std::size_t ia2 = vertex(inner(t1, 2.0));
+        const std::size_t ib2 = vertex(inner(t2, 2.0));
+        const std::size_t ia4 = vertex(inner(t1, 4.0));
+        const std::size_t ib4 = vertex(inner(t2, 4.0));
+        const std::size_t outerBottom = edge(o0, o0, round(0.0));
+        const std::size_t outerTop = edge(o6, o6, round(6.0));
+        const std::size_t outerSeam = line(o0, o6);
+        const std::size_t innerBottom = edge(i0, i0, circle(0.0, 2.0));
+        const std::size_t innerTop = edge(i6, i6, circle(6.0, 2.0));
+        const std::size_t innerSeam = line(i0, i6);
+        const std::size_t outerLow = edge(oa2, ob2, round(2.0));
+        const std::size_t outerHigh = edge(oa4, ob4, round(4.0));
+        const std::size_t outerFirst = line(oa2, oa4);
+        const std::size_t outerSecond = line(ob2, ob4);
+        const std::size_t innerLow = edge(ia2, ib2, circle(2.0, 2.0));
+        const std::size_t innerHigh = edge(ia4, ib4, circle(4.0, 2.0));
+        const std::size_t innerFirst = line(ia2, ia4);
+        const std::size_t innerSecond = line(ib2, ib4);
+        const std::size_t lowFirst = line(ia2, oa2);
+        const std::size_t lowSecond = line(ib2, ob2);
+        const std::size_t highFirst = line(ia4, oa4);
+        const std::size_t highSecond = line(ib4, ob4);
+        const auto plane = [&](const Vector3d& origin, const Vector3d& z, const Vector3d& x) {
+            step::surface::Plane p;
+            p.frame.origin = origin;
+            p.frame.z = z;
+            p.frame.x = x;
+            p.frame.y = z.cross(x);
+            g.surfaces.emplace_back(p);
+            return g.surfaces.size() - 1;
+        };
+        const auto face = [&](std::size_t surface, bool sameSense, std::vector<std::vector<Geometry::Use>> loops) {
+            g.faces.push_back({g.faces.size() + 1, surface, std::move(loops), sameSense, std::nullopt, {}});
+        };
+        g.surfaces.push_back(outside);
+        face(g.surfaces.size() - 1, true,
+             {{{outerBottom, true}, {outerSeam, true}, {outerTop, false}, {outerSeam, false}},
+              {{outerFirst, true}, {outerHigh, true}, {outerSecond, false}, {outerLow, false}}});
+        g.surfaces.emplace_back(step::surface::Cylinder{{}, 2.0});
+        face(g.surfaces.size() - 1, false,
+             {{{innerSeam, true}, {innerTop, true}, {innerSeam, false}, {innerBottom, false}},
+              {{innerLow, true}, {innerSecond, true}, {innerHigh, false}, {innerFirst, false}}});
+        face(plane({0.0, 0.0, 0.0}, {0.0, 0.0, -1.0}, {1.0, 0.0, 0.0}), true, {{{outerBottom, false}}, {{innerBottom, true}}});
+        face(plane({0.0, 0.0, 6.0}, {0.0, 0.0, 1.0}, {1.0, 0.0, 0.0}), true, {{{outerTop, true}}, {{innerTop, false}}});
+        face(plane({0.0, 0.0, 2.0}, {0.0, 0.0, 1.0}, {1.0, 0.0, 0.0}), true, {{{lowFirst, true}, {outerLow, true}, {lowSecond, false}, {innerLow, false}}});
+        face(plane({0.0, 0.0, 4.0}, {0.0, 0.0, -1.0}, {1.0, 0.0, 0.0}), true,
+             {{{innerHigh, true}, {highSecond, true}, {outerHigh, false}, {highFirst, false}}});
+        face(plane({0.0, 0.0, 0.0}, {-std::sin(t1), std::cos(t1), 0.0}, {std::cos(t1), std::sin(t1), 0.0}), true,
+             {{{innerFirst, true}, {highFirst, true}, {outerFirst, false}, {lowFirst, false}}});
+        face(plane({0.0, 0.0, 0.0}, {std::sin(t2), -std::cos(t2), 0.0}, {std::cos(t2), std::sin(t2), 0.0}), true,
+             {{{lowSecond, true}, {outerSecond, true}, {highSecond, false}, {innerSecond, false}}});
+        Geometry::Body body;
+        body.id = 1;
+        Geometry::Shell shell;
+        for (std::size_t f = 0; f < g.faces.size(); ++f) {
+            shell.faces.push_back(f);
+        }
+        body.shells.push_back(shell);
+        g.bodies.push_back(body);
+        return g;
+    }
+
+}  // namespace
+
+TEST_CASE("step meshing: faces bending one way swept between lines across them") {
+    const double pi = std::numbers::pi;
+    const double t1 = 1.0;
+    const double t2 = 2.2;
+    // How far a point lies from the planes the tube's flat faces are on.
+    const auto offFlat = [&](const Vector3d& p) {
+        double off = std::abs(p.z());
+        for (const double z : {2.0, 4.0, 6.0}) {
+            off = std::min(off, std::abs(p.z() - z));
+        }
+        for (const double t : {t1, t2}) {
+            off = std::min(off, std::abs(p.y() * std::cos(t) - p.x() * std::sin(t)));
+        }
+        return off;
+    };
+    const auto offInner = [](const Vector3d& p) { return std::abs(std::hypot(p.x(), p.y()) - 2.0); };
+    struct Fixture {
+        std::string name;
+        step::Geometry geometry;
+        double volume;
+        std::function<double(const Vector3d&)> offOuter;
+    };
+    const double slope = 1.0 / 6.0;
+    step::surface::Cone cone;
+    cone.radius = 3.0;
+    cone.semiAngle = std::atan(slope);
+    const auto coneRadius = [=](double z) { return 3.0 + z * slope; };
+    step::curve::Ellipse ellipse;
+    ellipse.major = 4.0;
+    ellipse.minor = 3.0;
+    // The ellipse's point at polar angle θ, and its own parameter there.
+    const auto ellipseAt = [](double t, double z) {
+        const double r = 12.0 / std::hypot(3.0 * std::cos(t), 4.0 * std::sin(t));
+        return Vector3d(r * std::cos(t), r * std::sin(t), z);
+    };
+    const auto ellipseParameter = [](double t) { return std::atan2(4.0 * std::sin(t), 3.0 * std::cos(t)); };
+    std::vector<Fixture> fixtures;
+    fixtures.push_back({"cylinder",
+                        windowedTube(step::surface::Cylinder{{}, 3.0}, [](double t, double z) { return Vector3d(3.0 * std::cos(t), 3.0 * std::sin(t), z); },
+                                     [](double z) {
+                                         step::curve::Circle c;
+                                         c.frame.origin = Vector3d(0.0, 0.0, z);
+                                         c.radius = 3.0;
+                                         return step::Curve(c);
+                                     }),
+                        // Less the window: 1.2 rad of the ring between radii 2 and 3, 2 mm high.
+                        pi * (9.0 - 4.0) * 6.0 - 0.6 * (9.0 - 4.0) * 2.0, [](const Vector3d& p) { return std::abs(std::hypot(p.x(), p.y()) - 3.0); }});
+    fixtures.push_back({"cone",
+                        windowedTube(
+                            cone, [&](double t, double z) { return Vector3d(coneRadius(z) * std::cos(t), coneRadius(z) * std::sin(t), z); },
+                            [&](double z) {
+                                step::curve::Circle c;
+                                c.frame.origin = Vector3d(0.0, 0.0, z);
+                                c.radius = coneRadius(z);
+                                return step::Curve(c);
+                            }),
+                        // Radius 3 to 4 over 6 mm (∫πr² dz = 2π(4³ − 3³)), less the bore,
+                        // less the window (0.6 ∫ r² − 4 dz from z = 2 to 4).
+                        2.0 * pi * (64.0 - 27.0) - pi * 4.0 * 6.0 - 0.6 * (2.0 * (std::pow(11.0 / 3.0, 3) - std::pow(10.0 / 3.0, 3)) - 8.0),
+                        [&](const Vector3d& p) { return std::abs(std::hypot(p.x(), p.y()) - coneRadius(p.z())) / std::sqrt(1.0 + slope * slope); }});
+    fixtures.push_back({"extrusion",
+                        windowedTube(step::surface::Extrusion{ellipse, {0.0, 0.0, 1.0}}, ellipseAt,
+                                     [&](double z) {
+                                         step::curve::Ellipse e = ellipse;
+                                         e.frame.origin = Vector3d(0.0, 0.0, z);
+                                         return step::Curve(e);
+                                     }),
+                        // An elliptic sector's area is ab/2 times the span of the
+                        // ellipse's own parameter.
+                        pi * 12.0 * 6.0 - pi * 4.0 * 6.0 - 2.0 * (6.0 * (ellipseParameter(t2) - ellipseParameter(t1)) - 2.0 * (t2 - t1)),
+                        [](const Vector3d& p) {
+                            // To first order: the ellipse's equation over its gradient.
+                            const double f = p.x() * p.x() / 16.0 + p.y() * p.y() / 9.0 - 1.0;
+                            return std::abs(f) / std::hypot(p.x() / 8.0, p.y() / 4.5);
+                        }});
+    for (const Fixture& fixture : fixtures) {
+        std::size_t coarse = 0;
+        for (const double maxError : {0.05, 0.01, 0.001}) {
+            std::vector<std::string> problems;
+            std::size_t swept = 0;
+            const Meshed meshed = meshedBody(fixture.geometry, 0, maxError, &problems, &swept);
+            CHECK(problems.empty());
+            // Inside and out, each with its hole.
+            if (swept != 2) {
+                test::fail(__FILE__, __LINE__, std::format("{}: {} faces swept at {}", fixture.name, swept, maxError));
+            }
+            CHECK(meshed.closed);
+            CHECK(std::abs(meshed.volume - fixture.volume) <= maxError * 300.0);
+            if (maxError < 0.05) {
+                CHECK(meshed.triangles.triangles.size() > coarse);
+            }
+            coarse = meshed.triangles.triangles.size();
+            const auto [corners, between] =
+                deviations(meshed.triangles, [&](const Vector3d& p) { return std::min({offFlat(p), offInner(p), fixture.offOuter(p)}); });
+            CHECK(corners < 1e-9);
+            CHECK(between <= maxError * 1.0001);
         }
     }
 }

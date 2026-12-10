@@ -771,6 +771,23 @@ namespace kicad::detail {
 
     std::size_t triangulationFallbacks() noexcept { return fallbacks.load(std::memory_order_relaxed); }
 
+    bool keepsSides(const std::vector<std::pair<std::uint32_t, std::uint32_t>>& sides, const std::vector<std::array<std::uint32_t, 3>>& triangles) {
+        std::vector<std::pair<std::uint32_t, std::uint32_t>> kept;
+        kept.reserve(triangles.size() * 3);
+        for (const auto& corners : triangles) {
+            for (std::size_t k = 0; k < 3; ++k) {
+                const std::uint32_t i = corners[k];
+                const std::uint32_t j = corners[(k + 1) % 3];
+                const std::pair side{std::min(i, j), std::max(i, j)};
+                if (std::ranges::binary_search(sides, side)) {
+                    kept.push_back(side);
+                }
+            }
+        }
+        std::ranges::sort(kept);
+        return kept == sides;
+    }
+
     std::vector<std::array<std::uint32_t, 3>> triangulated(const std::vector<std::vector<Point2d>>& loops) {
         // As near exact as rounding lets the areas add up.
         constexpr double exact = 1e-9;

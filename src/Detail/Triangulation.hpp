@@ -38,6 +38,13 @@ namespace kicad::detail {
     /// fallback triangulationFallbacks() counts, and the log notes at debug).
     [[nodiscard]] std::vector<std::array<std::uint32_t, 3>> triangulated(const std::vector<std::vector<Point2d>>& loops);
 
+    /// Whether each of `sides` (each a pair of corners, the lesser first;
+    /// sorted) is a side of as many of `triangles` as it occurs in `sides`:
+    /// so that triangles of a region keep every side of its loops, even
+    /// where a loop runs out along a line and back over no area.
+    [[nodiscard]] bool keepsSides(const std::vector<std::pair<std::uint32_t, std::uint32_t>>& sides,
+                                  const std::vector<std::array<std::uint32_t, 3>>& triangles);
+
     /// How many times triangulated() has fallen back on the constrained
     /// Delaunay triangulation since the program started.
     [[nodiscard]] std::size_t triangulationFallbacks() noexcept;

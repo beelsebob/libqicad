@@ -32,6 +32,11 @@ namespace kicad::detail::step {
 
     namespace {
 
+        template <class... Ts>
+        struct Overloaded : Ts... {
+            using Ts::operator()...;
+        };
+
         /// How close a point is to a pole to be at it (millimetres).
         constexpr double poleTolerance = 1e-5;
         /// How close two vertices are to be one (millimetres).
@@ -339,8 +344,86 @@ namespace kicad::detail::step {
 
     }  // namespace
 
+    std::vector<double> Lattice::between(double a, double b) const {
+        std::vector<double> out;
+        if (lines.empty()) {
+            return out;
+        }
+        const double low = std::min(a, b) + tolerance;
+        const double high = std::max(a, b) - tolerance;
+        if (!(high > low)) {
+            return out;
+        }
+        if (period) {
+            const double base = lines.front();
+            for (double k = std::floor((low - base) / *period) - 1.0; base + k * *period <= high; k += 1.0) {
+                for (const double line : lines) {
+                    const double at = line + k * *period;
+                    if (at > low && at < high) {
+                        out.push_back(at);
+                    }
+                }
+            }
+        } else {
+            for (auto at = std::ranges::upper_bound(lines, low); at != lines.end() && *at < high; ++at) {
+                out.push_back(*at);
+            }
+        }
+        if (a > b) {
+            std::ranges::reverse(out);
+        }
+        return out;
+    }
+
+    std::optional<double> Lattice::near(double at) const {
+        if (lines.empty()) {
+            return std::nullopt;
+        }
+        double k = 0.0;
+        double reduced = at;
+        if (period) {
+            k = std::floor((at - lines.front()) / *period);
+            reduced = at - k * *period;
+        }
+        const auto found = std::ranges::lower_bound(lines, reduced);
+        std::optional<double> best;
+        const auto consider = [&](double line) {
+            if (std::abs(line - reduced) <= tolerance && (!best || std::abs(line - reduced) < std::abs(*best - reduced))) {
+                best = line;
+            }
+        };
+        if (found != lines.end()) {
+            consider(*found);
+        }
+        if (found != lines.begin()) {
+            consider(*std::prev(found));
+        }
+        if (period) {
+            consider(lines.front() + *period);
+        }
+        if (!best) {
+            return std::nullopt;
+        }
+        return *best + k * period.value_or(0.0);
+    }
+
     Mesher::Mesher(const Geometry& geometry, double maxError)
-        : _geometry(geometry), _maxError(maxError), _edges(geometry.edges.size()), _edgeDone(geometry.edges.size(), false) {}
+        : _geometry(geometry), _maxError(maxError), _edges(geometry.edges.size()), _edgeDone(geometry.edges.size(), false),
+          _edgeFaces(geometry.edges.size()), _surfaceFaces(geometry.surfaces.size()) {
+        for (std::size_t f = 0; f < geometry.faces.size(); ++f) {
+            const Geometry::Face& face = geometry.faces[f];
+            if (face.surface && *face.surface < _surfaceFaces.size()) {
+                _surfaceFaces[*face.surface].push_back(f);
+            }
+            for (const auto& loop : face.loops) {
+                for (const Geometry::Use& use : loop) {
+                    if (use.edge < _edgeFaces.size() && (_edgeFaces[use.edge].empty() || _edgeFaces[use.edge].back() != f)) {
+                        _edgeFaces[use.edge].push_back(f);
+                    }
+                }
+            }
+        }
+    }
 
     void Mesher::problem(const std::string& text) {
         if (std::ranges::find(_problems, text) == _problems.end()) {
@@ -356,14 +439,10 @@ namespace kicad::detail::step {
         return found->second;
     }
 
-    const std::vector<Vector3d>* Mesher::edgePoints(std::size_t index) {
-        if (_edgeDone[index]) {
-            return _edges[index] ? &*_edges[index] : nullptr;
-        }
-        _edgeDone[index] = true;
+    std::optional<Mesher::Run> Mesher::run(std::size_t index) const {
         const Geometry::Edge& edge = _geometry.edges[index];
         if (!edge.curve) {
-            return nullptr;
+            return std::nullopt;
         }
         const Curve& curve = _geometry.curves[*edge.curve];
         const Vector3d& start = _geometry.vertices[edge.start];
@@ -389,22 +468,486 @@ namespace kicad::detail::step {
             }
         } else if (closed) {
             if (!std::isfinite(span.low)) {
-                _edges[index] = std::vector<Vector3d>{start, end};
-                return &*_edges[index];
+                return std::nullopt;
             }
             t0 = edge.sameSense ? span.low : span.high;
             t1 = edge.sameSense ? span.high : span.low;
         }
-        const std::vector<double> along = divided(curve, t0, t1, _maxError);
+        return Run{&curve, t0, t1};
+    }
+
+    const std::vector<Vector3d>* Mesher::edgePoints(std::size_t index) {
+        if (_edgeDone[index]) {
+            return _edges[index] ? &*_edges[index] : nullptr;
+        }
+        _edgeDone[index] = true;
+        const Geometry::Edge& edge = _geometry.edges[index];
+        if (!edge.curve) {
+            return nullptr;
+        }
+        const Vector3d& start = _geometry.vertices[edge.start];
+        const Vector3d& end = _geometry.vertices[edge.end];
+        const std::optional<Run> along = run(index);
+        if (!along) {
+            _edges[index] = std::vector<Vector3d>{start, end};
+            return &*_edges[index];
+        }
+        const Curve& curve = *along->curve;
+        std::vector<double> parameters = divided(curve, along->from, along->to, _maxError);
+        // Where each face it bounds is flat or has a lattice: a point where it
+        // crosses each line of the lattices too.  (A face that bends both ways
+        // is divided inside as finely as its edges are, and would be divided
+        // more for such points: its edges are left as they are, and the faces
+        // beside them make do.)
+        const bool latticed = std::ranges::all_of(_edgeFaces[index], [&](std::size_t f) {
+            const std::optional<std::size_t> s = _geometry.faces[f].surface;
+            return s && (std::holds_alternative<surface::Plane>(_geometry.surfaces[*s]) || lattice(*s));
+        });
+        std::vector<double> cuts;
+        std::vector<std::size_t> surfaces;
+        for (const std::size_t f : latticed ? _edgeFaces[index] : std::vector<std::size_t>{}) {
+            const std::optional<std::size_t> s = _geometry.faces[f].surface;
+            if (!s || std::ranges::find(surfaces, *s) != surfaces.end()) {
+                continue;
+            }
+            surfaces.push_back(*s);
+            if (const Lattice* lines = lattice(*s)) {
+                const std::vector<double> more = crossings(*along, *lines, parametric(*s));
+                cuts.insert(cuts.end(), more.begin(), more.end());
+            }
+        }
+        if (!cuts.empty()) {
+            // The crossings kept, and the points between: on a spline (where
+            // they include a point at each of its knots) only those the chords
+            // need, each chord as long as the curve's points it passes (and
+            // those between them) allow; on any other curve all of them, as
+            // another edge along it (where a file has two) is divided.
+            const double way = along->to > along->from ? 1.0 : -1.0;
+            const double slack = 1e-12 * std::max({1.0, std::abs(along->from), std::abs(along->to)});
+            std::vector<std::pair<double, bool>> merged;
+            for (const double t : parameters) {
+                merged.emplace_back(t, false);
+            }
+            for (const double cut : cuts) {
+                if ((cut - along->from) * way > slack && (along->to - cut) * way > slack) {
+                    merged.emplace_back(cut, true);
+                }
+            }
+            std::ranges::sort(merged, [&](const auto& x, const auto& y) { return x.first * way < y.first * way; });
+            std::vector<std::pair<double, bool>> unique;
+            for (const auto& entry : merged) {
+                if (!unique.empty() && std::abs(entry.first - unique.back().first) <= slack) {
+                    unique.back().second = unique.back().second || entry.second;
+                } else {
+                    unique.push_back(entry);
+                }
+            }
+            // No crossing so close to another point (an end above all) that a
+            // face would take the two for one, or make a sliver of them: the
+            // line is near enough that point.  (The curve's own points stay,
+            // as another edge along it would have them.)
+            std::vector<Vector3d> at;
+            at.reserve(unique.size());
+            {
+                const double apart = std::max(10.0 * samePoint, _maxError / 10.0);
+                std::vector<std::pair<double, bool>> spaced;
+                for (std::size_t k = 0; k < unique.size(); ++k) {
+                    const Vector3d p = evaluate(curve, unique[k].first).point;
+                    const bool crossing = unique[k].second && k > 0 && k + 1 < unique.size();
+                    if (crossing && (at.back() - p).magnitude() <= apart) {
+                        continue;
+                    }
+                    if (!crossing) {
+                        while (spaced.size() > 1 && spaced.back().second && (at.back() - p).magnitude() <= apart) {
+                            spaced.pop_back();
+                            at.pop_back();
+                        }
+                    }
+                    spaced.push_back(unique[k]);
+                    at.push_back(p);
+                }
+                unique = std::move(spaced);
+            }
+            const auto chordHolds = [&](std::size_t from, std::size_t to) {
+                const Vector3d& a = at[from];
+                const Vector3d& b = at[to];
+                const auto off = [&](const Vector3d& p) {
+                    const Vector3d d = b - a;
+                    const double length2 = d.dot(d);
+                    const double f = length2 > 0.0 ? std::clamp((p - a).dot(d) / length2, 0.0, 1.0) : 0.0;
+                    return (p - (a + d * f)).magnitude();
+                };
+                for (std::size_t k = from; k < to; ++k) {
+                    if ((k > from && off(at[k]) > _maxError) || off(evaluate(curve, (unique[k].first + unique[k + 1].first) / 2.0).point) > _maxError) {
+                        return false;
+                    }
+                }
+                return true;
+            };
+            const bool fewer = std::holds_alternative<curve::Spline>(curve) || std::holds_alternative<curve::Polyline>(curve);
+            parameters = {unique.front().first};
+            for (std::size_t i = 0; i + 1 < unique.size();) {
+                std::size_t j = i + 1;
+                while (fewer && j + 1 < unique.size() && !unique[j].second && chordHolds(i, j + 1)) {
+                    ++j;
+                }
+                parameters.push_back(unique[j].first);
+                i = j;
+            }
+        }
         std::vector<Vector3d> points;
-        points.reserve(along.size());
+        points.reserve(parameters.size());
         points.push_back(start);
-        for (std::size_t i = 1; i + 1 < along.size(); ++i) {
-            points.push_back(evaluate(curve, along[i]).point);
+        for (std::size_t i = 1; i + 1 < parameters.size(); ++i) {
+            points.push_back(evaluate(curve, parameters[i]).point);
         }
         points.push_back(end);
         _edges[index] = std::move(points);
         return &*_edges[index];
+    }
+
+    std::vector<double> Mesher::crossings(const Run& along, const Lattice& lines, const Parametric& surface) const {
+        std::vector<double> out;
+        const std::size_t axis = lines.axis;
+        // Its parameters on the surface, near `seed`; none at a pole where
+        // the lattice's parameter means nothing.
+        const auto laid = [&](double t, std::optional<Point2d> seed) -> std::optional<Point2d> {
+            const Vector3d p = evaluate(*along.curve, t).point;
+            for (const Parametric::Pole& pole : surface.poles()) {
+                if (pole.vFails == (axis == 1) && (p - pole.point).magnitude() <= poleTolerance) {
+                    return std::nullopt;
+                }
+            }
+            return surface.parametersOf(p, seed);
+        };
+        std::optional<Point2d> last;
+        double lastT = along.from;
+        for (const double t : divided(*along.curve, along.from, along.to, _maxError)) {
+            const std::optional<Point2d> here = laid(t, last);
+            if (here && lines.near((*here)[axis])) {
+                out.push_back(t);  // on a line already: to be kept
+            }
+            if (here && last) {
+                for (const double line : lines.between((*last)[axis], (*here)[axis])) {
+                    // Halved until the crossing is pinned down.
+                    double low = lastT;
+                    double high = t;
+                    const bool lowBelow = (*last)[axis] < line;
+                    for (int round = 0; round < 80; ++round) {
+                        const double middle = (low + high) / 2.0;
+                        if (!(std::abs(high - low) > 1e-15 * std::max(1.0, std::abs(middle)))) {
+                            break;
+                        }
+                        const std::optional<Point2d> m = laid(middle, last);
+                        if (!m) {
+                            break;
+                        }
+                        if (((*m)[axis] < line) == lowBelow) {
+                            low = middle;
+                        } else {
+                            high = middle;
+                        }
+                    }
+                    out.push_back((low + high) / 2.0);
+                }
+            }
+            last = here;
+            lastT = t;
+        }
+        return out;
+    }
+
+    const Lattice* Mesher::lattice(std::size_t index) {
+        if (const auto found = _lattices.find(index); found != _lattices.end()) {
+            return found->second ? &*found->second : nullptr;
+        }
+        const double e = _maxError;
+        const Surface& surface = _geometry.surfaces[index];
+        constexpr double twoPi = 2.0 * std::numbers::pi;
+        // How far the faces on the surface reach from an axis.
+        const auto widest = [&](const Vector3d& origin, const Vector3d& axis) {
+            double out = 0.0;
+            const auto reach = [&](const Vector3d& p) {
+                const Vector3d q = p - origin;
+                out = std::max(out, (q - axis * q.dot(axis)).magnitude());
+            };
+            for (const std::size_t f : _surfaceFaces[index]) {
+                for (const auto& loop : _geometry.faces[f].loops) {
+                    for (const Geometry::Use& use : loop) {
+                        const Geometry::Edge& edge = _geometry.edges[use.edge];
+                        reach(_geometry.vertices[edge.start]);
+                        reach(_geometry.vertices[edge.end]);
+                        if (const std::optional<Run> along = run(use.edge)) {
+                            for (const double t : divided(*along->curve, along->from, along->to, e)) {
+                                reach(evaluate(*along->curve, t).point);
+                            }
+                        }
+                    }
+                }
+            }
+            return out;
+        };
+        // Evenly round a turn, for a circle as wide as `radius`.
+        const auto round = [&](double radius) -> std::optional<Lattice> {
+            if (!(radius > 0.0) || !std::isfinite(radius)) {
+                return std::nullopt;
+            }
+            const auto count = static_cast<std::size_t>(std::max(1.0, std::ceil(twoPi / angleStep(radius, e) - 1e-9)));
+            Lattice out;
+            for (std::size_t k = 0; k < count; ++k) {
+                out.lines.push_back(twoPi * static_cast<double>(k) / static_cast<double>(count));
+            }
+            out.period = twoPi;
+            return out;
+        };
+        std::optional<Lattice> made = std::visit(
+            Overloaded{
+                [&](const surface::Cylinder& cylinder) { return round(cylinder.radius); },
+                [&](const surface::Cone& cone) { return round(widest(cone.frame.origin, cone.frame.z)); },
+                [&](const surface::Revolution& revolution) -> std::optional<Lattice> {
+                    // A line in a plane with the axis turns into a cone (or a
+                    // cylinder); one skew to it into a hyperboloid, which bends both ways.
+                    const auto* line = std::get_if<curve::Line>(&revolution.curve);
+                    const double axisLength = revolution.axis.magnitude();
+                    if (!line || !(axisLength > 0.0)) {
+                        return std::nullopt;
+                    }
+                    const Vector3d axis = revolution.axis / axisLength;
+                    const Vector3d normal = axis.cross(line->direction);
+                    if (normal.magnitude() > 1e-12 && std::abs((line->origin - revolution.origin).dot(normal.normalised())) > 1e-9) {
+                        return std::nullopt;
+                    }
+                    return round(widest(revolution.origin, axis));
+                },
+                [&](const surface::Extrusion& extrusion) -> std::optional<Lattice> {
+                    if (std::holds_alternative<curve::Line>(extrusion.curve)) {
+                        return std::nullopt;  // a plane
+                    }
+                    const Span span = spanOf(extrusion.curve);
+                    if (!std::isfinite(span.low) || !std::isfinite(span.high) || !(span.high > span.low)) {
+                        return std::nullopt;
+                    }
+                    Lattice out;
+                    out.lines = divided(extrusion.curve, span.low, span.high, e);
+                    if (span.periodic) {
+                        out.lines.pop_back();
+                        out.period = span.high - span.low;
+                    }
+                    return out;
+                },
+                [&](const surface::Spline& spline) -> std::optional<Lattice> {
+                    // Straight one way (of degree 1 that way only): the lines
+                    // across the other way where each row along it needs them.
+                    if ((spline.uDegree == 1) == (spline.vDegree == 1)) {
+                        return std::nullopt;
+                    }
+                    const std::size_t axis = spline.uDegree == 1 ? 1 : 0;
+                    const std::vector<double>& knots = axis == 0 ? spline.uKnots : spline.vKnots;
+                    const std::vector<double>& rowKnots = axis == 0 ? spline.vKnots : spline.uKnots;
+                    const int degree = axis == 0 ? spline.uDegree : spline.vDegree;
+                    const std::size_t count = axis == 0 ? spline.uCount : spline.vCount;
+                    const std::size_t rowCount = axis == 0 ? spline.vCount : spline.uCount;
+                    const double low = knots[static_cast<std::size_t>(degree)];
+                    std::vector<double> rows;
+                    for (std::size_t k = 1; k <= rowCount; ++k) {
+                        if (rows.empty() || rowKnots[k] > rows.back()) {
+                            rows.push_back(rowKnots[k]);
+                        }
+                    }
+                    const Parametric& on = parametric(index);
+                    const auto at = [&](double c, double w) { return axis == 0 ? on.at(c, w).point : on.at(w, c).point; };
+                    const auto holds = [&](double a, double b) {
+                        for (const double w : rows) {
+                            const Vector3d pa = at(a, w);
+                            const Vector3d pb = at(b, w);
+                            for (int k = 1; k < 8; ++k) {
+                                const double f = k / 8.0;
+                                if ((at(a + (b - a) * f, w) - (pa + (pb - pa) * f)).magnitude() > e) {
+                                    return false;
+                                }
+                            }
+                        }
+                        return true;
+                    };
+                    // Each line as far on from the last as the rows allow (found
+                    // by doubling, then halving), and one at each kink (a knot as
+                    // many times over as the degree).
+                    std::vector<double> kinks;
+                    for (std::size_t k = static_cast<std::size_t>(degree) + 1; k < count; ++k) {
+                        std::size_t times = 1;
+                        while (k + times <= count && knots[k + times] == knots[k]) {
+                            ++times;
+                        }
+                        if (knots[k] > low && times >= static_cast<std::size_t>(degree) && (kinks.empty() || knots[k] > kinks.back())) {
+                            kinks.push_back(knots[k]);
+                        }
+                    }
+                    kinks.push_back(knots[count]);
+                    Lattice out;
+                    out.axis = axis;
+                    out.lines.push_back(low);
+                    double guess = (knots[count] - low) / 16.0;
+                    for (const double end : kinks) {
+                        while (out.lines.size() < 8192 && out.lines.back() < end) {
+                            const double from = out.lines.back();
+                            double good = from;
+                            double bad = std::min(end, from + guess);
+                            while (holds(from, bad) && bad < end) {
+                                good = bad;
+                                bad = std::min(end, from + 2.0 * (bad - from));
+                            }
+                            if (holds(from, bad)) {
+                                good = bad;
+                            } else {
+                                for (int round = 0; round < 12 || good == from; ++round) {
+                                    const double middle = (good + bad) / 2.0;
+                                    if (holds(from, middle)) {
+                                        good = middle;
+                                    } else {
+                                        bad = middle;
+                                    }
+                                    if (round > 60) {
+                                        good = middle;
+                                        break;
+                                    }
+                                }
+                            }
+                            guess = good - from;
+                            out.lines.push_back(end - good <= 1e-12 * std::max(1.0, std::abs(end)) ? end : good);
+                        }
+                    }
+                    if (const std::optional<double> period = axis == 0 ? on.uPeriod() : on.vPeriod()) {
+                        out.lines.pop_back();
+                        out.period = period;
+                    }
+                    return out;
+                },
+                [&](const auto&) -> std::optional<Lattice> { return std::nullopt; },
+            },
+            surface);
+        if (made && made->lines.empty()) {
+            made.reset();
+        }
+        if (made) {
+            made->tolerance = 1e-9 * std::max(1.0, made->period.value_or(made->lines.back() - made->lines.front()));
+        }
+        return _lattices.emplace(index, std::move(made)).first->second ? &*_lattices[index] : nullptr;
+    }
+
+    std::optional<std::vector<std::array<std::uint32_t, 3>>> Mesher::sweptOnLattice(const std::vector<std::vector<Point2d>>& polygons,
+                                                                                     const Lattice& lines, const Parametric& surface,
+                                                                                     const std::vector<Vector3d>& places, double su, double sv) const {
+        const std::size_t axis = lines.axis;
+        const std::size_t other = 1 - axis;
+        const double curvedScale = axis == 0 ? su : sv;
+        const double straightScale = axis == 0 ? sv : su;
+        // Laid with the way it bends up the sweep, each corner on a line
+        // exactly there; turned (not mirrored) so that loops turn as they did.
+        std::vector<Point2d> uvs;
+        std::vector<std::vector<Point2d>> laid;
+        std::vector<std::pair<std::uint32_t, std::uint32_t>> sides;
+        for (const auto& polygon : polygons) {
+            std::vector<Point2d>& loop = laid.emplace_back();
+            const auto first = static_cast<std::uint32_t>(uvs.size());
+            for (std::size_t i = 0; i < polygon.size(); ++i) {
+                const Point2d& uv = polygon[i];
+                const double c = lines.near(uv[axis]).value_or(uv[axis]);
+                uvs.push_back(uv);
+                const double straight = uv[other] * straightScale;
+                loop.push_back(axis == 0 ? Point2d(-straight, c * curvedScale) : Point2d(straight, c * curvedScale));
+                const auto k = static_cast<std::uint32_t>(first + i);
+                sides.emplace_back(std::min(k, i + 1 < polygon.size() ? k + 1 : first), std::max(k, i + 1 < polygon.size() ? k + 1 : first));
+            }
+        }
+        // Straight runs made straight, where rounding has them a hair apart.
+        {
+            double extent = 0.0;
+            std::vector<double*> values;
+            for (auto& loop : laid) {
+                for (Point2d& point : loop) {
+                    values.push_back(&point.x());
+                    extent = std::max({extent, std::abs(point.x()), std::abs(point.y())});
+                }
+            }
+            std::ranges::sort(values, {}, [](const double* value) { return *value; });
+            const double tolerance = 1e-10 * std::max(1.0, extent);
+            for (std::size_t i = 1; i < values.size(); ++i) {
+                if (*values[i] - *values[i - 1] <= tolerance) {
+                    *values[i] = *values[i - 1];
+                }
+            }
+        }
+        std::vector<Point2d> points;
+        double region = 0.0;
+        double size = 0.0;
+        for (const auto& loop : laid) {
+            points.insert(points.end(), loop.begin(), loop.end());
+            double twice = 0.0;
+            for (std::size_t i = 0; i < loop.size(); ++i) {
+                const Point2d& a = loop[i];
+                const Point2d& b = loop[(i + 1) % loop.size()];
+                twice += a.x() * b.y() - b.x() * a.y();
+            }
+            region += twice / 2.0;
+            size += std::abs(twice) / 2.0;
+        }
+        auto triangles = triangulated(laid);
+        // Covering the region once, none of them flat (three corners in a
+        // line, where a run of them lies along a line of the lattice, would
+        // leave a hole when dropped)…
+        double covered = 0.0;
+        double sizes = 0.0;
+        for (const auto& [a, b, c] : triangles) {
+            const double twice = (points[b].x() - points[a].x()) * (points[c].y() - points[a].y()) - (points[b].y() - points[a].y()) * (points[c].x() - points[a].x());
+            if (!(std::abs(twice) > 1e-15 * size)) {
+                return std::nullopt;
+            }
+            covered += twice / 2.0;
+            sizes += std::abs(twice) / 2.0;
+        }
+        if (!(size > 0.0) || std::abs(covered - region) > 1e-9 * size || std::abs(sizes - region) > 1e-9 * size) {
+            return std::nullopt;
+        }
+        // …each side of the polygons a side of as many triangles as it is of
+        // polygons (where a polygon runs out along a line and back, the area
+        // alone cannot tell)…
+        std::ranges::sort(sides);
+        if (!keepsSides(sides, triangles)) {
+            return std::nullopt;
+        }
+        // …and within the allowed distance of the surface, across it (more
+        // only by as much as its corners lie off it, where the file's edges
+        // miss its surfaces by a little).
+        const double limit = _maxError * (1.0 + 1e-6) + 1e-12;
+        const auto off = [&](const Vector3d& p, const Point2d& near) {
+            const Point2d uv = surface.parametersOf(p, near);
+            return (surface.at(uv.x(), uv.y()).point - p).magnitude();
+        };
+        std::vector<double> cornerOff(places.size(), -1.0);
+        const auto offAt = [&](std::uint32_t k) {
+            if (cornerOff[k] < 0.0) {
+                cornerOff[k] = off(places[k], uvs[k]);
+            }
+            return cornerOff[k];
+        };
+        for (const auto& corners : triangles) {
+            const auto [a, b, c] = corners;
+            if (!((places[b] - places[a]).cross(places[c] - places[a]).magnitude() > 1e-18)) {
+                continue;
+            }
+            if (off((places[a] + places[b] + places[c]) / 3.0, (uvs[a] + uvs[b] + uvs[c]) / 3.0) > limit + std::max({offAt(a), offAt(b), offAt(c)})) {
+                return std::nullopt;
+            }
+            for (std::size_t k = 0; k < 3; ++k) {
+                const std::uint32_t i = corners[k];
+                const std::uint32_t j = corners[(k + 1) % 3];
+                if (i < j && !std::ranges::binary_search(sides, std::pair{i, j}) &&
+                    off((places[i] + places[j]) * 0.5, (uvs[i] + uvs[j]) * 0.5) > limit + std::max(offAt(i), offAt(j))) {
+                    return std::nullopt;
+                }
+            }
+        }
+        return triangles;
     }
 
     Triangles Mesher::body(std::size_t index) {
@@ -853,6 +1396,7 @@ namespace kicad::detail::step {
             return fail("with no edges");
         }
         const Parametric& surface = parametric(*face.surface);
+        const Lattice* const lines = lattice(*face.surface);
         const std::optional<double> uPeriod = surface.uPeriod();
         const std::optional<double> vPeriod = surface.vPeriod();
         const double e = _maxError;
@@ -1255,6 +1799,31 @@ namespace kicad::detail::step {
                 previous = next;
             }
             out.pop_back();  // `to` itself
+            if (lines) {
+                // A corner where it crosses each line of the lattice too.
+                const std::size_t axis = lines->axis;
+                const double span = to[axis] - from[axis];
+                Polygon merged;
+                std::size_t next = 0;
+                const auto fraction = [&](const Point2d& uv) {
+                    const Vector2d whole = to - from;
+                    return (uv - from).dot(whole) / whole.dot(whole);
+                };
+                for (const double line : lines->between(from[axis], to[axis])) {
+                    const double f = (line - from[axis]) / span;
+                    while (next < out.size() && fraction(out[next].uv) < f - 1e-12) {
+                        merged.push_back(out[next++]);
+                    }
+                    while (next < out.size() && fraction(out[next].uv) <= f + 1e-12) {
+                        ++next;  // as good as on the line
+                    }
+                    Point2d uv = from + (to - from) * f;
+                    uv[axis] = line;
+                    merged.push_back(Corner{uv, surface.at(uv.x(), uv.y()).point, true});
+                }
+                merged.insert(merged.end(), out.begin() + static_cast<std::ptrdiff_t>(next), out.end());
+                out = std::move(merged);
+            }
             return out;
         };
 
@@ -1414,8 +1983,35 @@ namespace kicad::detail::step {
                 }
                 const auto pieces = static_cast<std::size_t>(
                     std::clamp(std::ceil(std::max(std::abs(b.uv.x() - a.uv.x()) / uStep, std::abs(b.uv.y() - a.uv.y()) / vStep)), 1.0, 4096.0));
+                std::vector<double> fractions;
                 for (std::size_t k = 1; k < pieces; ++k) {
-                    divided.push_back(Corner{a.uv + (b.uv - a.uv) * (static_cast<double>(k) / static_cast<double>(pieces)), a.point, true});
+                    fractions.push_back(static_cast<double>(k) / static_cast<double>(pieces));
+                }
+                // And where it crosses each line of the lattice.
+                std::vector<std::pair<double, double>> onLines;
+                if (lines && b.uv[lines->axis] != a.uv[lines->axis]) {
+                    const std::size_t axis = lines->axis;
+                    for (const double line : lines->between(a.uv[axis], b.uv[axis])) {
+                        onLines.emplace_back((line - a.uv[axis]) / (b.uv[axis] - a.uv[axis]), line);
+                    }
+                    std::erase_if(fractions, [&](double f) {
+                        return std::ranges::any_of(onLines, [&](const auto& on) { return std::abs(on.first - f) <= 1e-12; });
+                    });
+                }
+                std::vector<std::pair<double, std::optional<double>>> along;
+                for (const double f : fractions) {
+                    along.emplace_back(f, std::nullopt);
+                }
+                for (const auto& [f, line] : onLines) {
+                    along.emplace_back(f, line);
+                }
+                std::ranges::sort(along, {}, [](const auto& entry) { return entry.first; });
+                for (const auto& [f, line] : along) {
+                    Point2d uv = a.uv + (b.uv - a.uv) * f;
+                    if (line) {
+                        uv[lines->axis] = *line;
+                    }
+                    divided.push_back(Corner{uv, a.point, true});
                 }
             }
             polygon = std::move(divided);
@@ -1485,7 +2081,24 @@ namespace kicad::detail::step {
         }
 
         std::vector<std::array<std::uint32_t, 3>> triangles;
-        {
+        // Bending one way only: a sweep between the lines of its lattice, which
+        // needs no points inside.
+        bool swept = false;
+        if (lines) {
+            std::vector<std::vector<Point2d>> laid;
+            for (const Polygon& polygon : polygons) {
+                std::vector<Point2d>& loop = laid.emplace_back();
+                for (const Corner& corner : polygon) {
+                    loop.push_back(corner.uv);
+                }
+            }
+            if (auto made = sweptOnLattice(laid, *lines, surface, places, su, sv)) {
+                triangles = std::move(*made);
+                swept = true;
+                ++_sweptFaces;
+            }
+        }
+        if (!swept) {
             // Constrained Delaunay even on a plane, where a run of corners along
             // a line would otherwise leave slivers with no area.
             ConstrainedTriangulation mesh(scaled);
