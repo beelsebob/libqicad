@@ -10,6 +10,8 @@
 // units of ISO 10303-41.
 #include "Detail/StepGeometry.hpp"
 
+#include "Detail/Unicode.hpp"
+
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -65,8 +67,13 @@ namespace kicad::detail::step {
             return std::nullopt;
         }
 
-        /// A string parameter's text, its quotes taken off and doubled quotes
-        /// made single (other escapes kept as written).
+        /// A string parameter's text, as UTF-8: its quotes taken off, doubled
+        /// quotes and backslashes made single, and ISO 10303-21's escapes
+        /// decoded (`\X2\` UTF-16 and `\X4\` UCS-4 to `\X0\`, `\X\hh` and
+        /// `\S\c` ISO 8859-1, `\P?\` passed over; others kept as written).
+        /// The format allows nothing but printable ASCII between them; bytes
+        /// past it some files hold anyway are kept where they are UTF-8, and
+        /// otherwise taken as ISO 8859-1 (validUtf8()).
         std::string text(const Value& value) {
             std::string_view t = value.text;
             if (t.size() < 2 || t.front() != '\'' || t.back() != '\'') {
@@ -74,12 +81,73 @@ namespace kicad::detail::step {
             }
             t = t.substr(1, t.size() - 2);
             std::string out;
-            for (std::size_t i = 0; i < t.size(); ++i) {
-                out += t[i];
-                if (t[i] == '\'' && i + 1 < t.size() && t[i + 1] == '\'') {
-                    ++i;
+            std::string raw;  // written as it is, made valid UTF-8 as a whole
+            const auto flush = [&] {
+                out += validUtf8(raw);
+                raw.clear();
+            };
+            const auto hex = [&](std::size_t at, std::size_t digits) -> std::optional<char32_t> {
+                if (at + digits > t.size()) {
+                    return std::nullopt;
+                }
+                std::uint32_t v = 0;
+                const auto [end, error] = std::from_chars(t.data() + at, t.data() + at + digits, v, 16);
+                if (error != std::errc{} || end != t.data() + at + digits) {
+                    return std::nullopt;
+                }
+                return static_cast<char32_t>(v);
+            };
+            std::size_t i = 0;
+            while (i < t.size()) {
+                const std::string_view rest = t.substr(i);
+                if (rest.starts_with("''")) {
+                    raw += '\'';
+                    i += 2;
+                } else if (rest.starts_with("\\\\")) {
+                    raw += '\\';
+                    i += 2;
+                } else if (rest.starts_with("\\X2\\") || rest.starts_with("\\X4\\")) {
+                    const std::size_t digits = rest[2] == '2' ? 4 : 8;
+                    std::size_t at = i + 4;
+                    std::u32string codes;
+                    while (at < t.size() && !t.substr(at).starts_with("\\X0\\")) {
+                        const auto code = hex(at, digits);
+                        if (!code) {
+                            break;
+                        }
+                        codes += *code;
+                        at += digits;
+                    }
+                    if (!t.substr(at).starts_with("\\X0\\")) {
+                        raw += t[i++];  // not an escape after all
+                        continue;
+                    }
+                    flush();
+                    for (std::size_t k = 0; k < codes.size(); ++k) {
+                        char32_t code = codes[k];
+                        // A UTF-16 surrogate pair.
+                        if (digits == 4 && code >= 0xD800 && code < 0xDC00 && k + 1 < codes.size() && codes[k + 1] >= 0xDC00 && codes[k + 1] < 0xE000) {
+                            code = 0x10000 + ((code - 0xD800) << 10) + (codes[k + 1] - 0xDC00);
+                            ++k;
+                        }
+                        appendUtf8(out, code);
+                    }
+                    i = at + 4;
+                } else if (rest.starts_with("\\X\\") && hex(i + 3, 2)) {
+                    flush();
+                    appendUtf8(out, *hex(i + 3, 2));
+                    i += 5;
+                } else if (rest.starts_with("\\S\\") && rest.size() > 3) {
+                    flush();
+                    appendUtf8(out, static_cast<char32_t>(static_cast<unsigned char>(rest[3]) + 0x80));
+                    i += 4;
+                } else if (rest.size() >= 4 && rest[0] == '\\' && rest[1] == 'P' && rest[3] == '\\') {
+                    i += 4;
+                } else {
+                    raw += t[i++];
                 }
             }
+            flush();
             return out;
         }
 

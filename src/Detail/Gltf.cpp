@@ -27,6 +27,7 @@
 #include "Detail/StepMeshing.hpp"
 #include "Detail/ThreadPool.hpp"
 #include "Detail/Triangulation.hpp"
+#include "Detail/Unicode.hpp"
 
 namespace kicad::detail::gltf {
 
@@ -1365,9 +1366,11 @@ namespace kicad::detail::gltf {
 
         // --- JSON -------------------------------------------------------------------
 
+        /// `text` as a JSON string, made valid UTF-8 (validUtf8()), as glTF
+        /// requires, whatever the names it is made from hold.
         std::string jsonString(std::string_view text) {
             std::string out = "\"";
-            for (const char c : text) {
+            for (const char c : validUtf8(text)) {
                 switch (c) {
                 case '"':
                     out += "\\\"";

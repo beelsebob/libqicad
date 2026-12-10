@@ -12,6 +12,7 @@
 #include <numbers>
 #include <optional>
 #include <random>
+#include <set>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -27,6 +28,7 @@
 #include "Detail/StepMeshing.hpp"
 #include "Detail/StepSource.hpp"
 #include "Detail/Triangulation.hpp"
+#include "Detail/Unicode.hpp"
 #include "KiCad/Board.hpp"
 #include "KiCad/Environment.hpp"
 #include "KiCad/Stylesheet.hpp"
@@ -1521,6 +1523,62 @@ TEST_CASE("step meshing: an assembly's placements, names and colours") {
     CHECK_EQ(red, std::size_t{1});
     REQUIRE(geometry.bodies[1].colour.has_value());
     CHECK(std::abs(geometry.bodies[1].colour->transparency - 0.6) < 1e-12);
+}
+
+TEST_CASE("step meshing: names decoded to UTF-8, whatever the file holds") {
+    // Bytes not in UTF-8 sequences become ISO 8859-1; valid UTF-8 stays.
+    using kicad::detail::validUtf8;
+    CHECK_EQ(validUtf8("plain"), std::string("plain"));
+    CHECK_EQ(validUtf8("caf\xC3\xA9 \xF0\x9F\x98\x80"), std::string("caf\xC3\xA9 \xF0\x9F\x98\x80"));
+    CHECK_EQ(validUtf8("\xCA\xE4\xC8\xEB" "1"), std::string("\xC3\x8A\xC3\xA4\xC3\x88\xC3\xAB" "1"));
+    CHECK_EQ(validUtf8("\xC3"), std::string("\xC3\x83"));              // cut short
+    CHECK_EQ(validUtf8("\xC0\xAF"), std::string("\xC3\x80\xC2\xAF"));  // overlong
+    CHECK_EQ(validUtf8("\xED\xA0\x80"), std::string("\xC3\xAD\xC2\xA0\xC2\x80"));  // a surrogate
+
+    // The assembly fixture renamed with each of the format's escapes, and
+    // with raw bytes some files hold: UTF-8, and GBK.
+    std::string text = fileText(stepModels / "assembly.step");
+    const auto rename = [&](const std::string& from, const std::string& to) {
+        const auto at = text.find(from);
+        REQUIRE(at != std::string::npos);
+        text.replace(at, from.size(), to);
+    };
+    rename("PRODUCT('assembly','assembly'", R"(PRODUCT('caf\X\E9 \S\a','caf\X\E9 \S\a')");
+    rename("NEXT_ASSEMBLY_USAGE_OCCURRENCE('block 1','block 1'", R"(NEXT_ASSEMBLY_USAGE_OCCURRENCE('\X2\04220432\X0\ \X2\D83DDE00\X0\','\X2\04220432\X0\ \X2\D83DDE00\X0\')");
+    rename("NEXT_ASSEMBLY_USAGE_OCCURRENCE('block 2','block 2'", "NEXT_ASSEMBLY_USAGE_OCCURRENCE('\xCA\xE4\xC8\xEB" "2','\xCA\xE4\xC8\xEB" "2'");
+    rename("NEXT_ASSEMBLY_USAGE_OCCURRENCE('lens','lens'", "NEXT_ASSEMBLY_USAGE_OCCURRENCE('lens \xC3\xA9','lens \xC3\xA9'");
+    rename("MANIFOLD_SOLID_BREP('block'", R"(MANIFOLD_SOLID_BREP('\X4\0001F600\X0\''s \\ \PA\x')");
+    const auto source = step::Source::parse(text);
+    REQUIRE_OK(source);
+    const step::Geometry geometry = step::geometryOf(*source);
+    REQUIRE(geometry.roots.size() == std::size_t{1});
+    const auto& top = geometry.shapes[geometry.roots.front()];
+    CHECK_EQ(top.name, std::string("caf\xC3\xA9 \xC3\xA1"));
+    REQUIRE(top.children.size() == std::size_t{3});
+    CHECK_EQ(top.children[0].name, std::string("\xD0\xA2\xD0\xB2 \xF0\x9F\x98\x80"));
+    CHECK_EQ(top.children[1].name, std::string("\xC3\x8A\xC3\xA4\xC3\x88\xC3\xAB" "2"));
+    CHECK_EQ(top.children[2].name, std::string("lens \xC3\xA9"));
+    REQUIRE(!geometry.bodies.empty());
+    CHECK_EQ(geometry.bodies[0].name, std::string("\xF0\x9F\x98\x80's \\ x"));
+
+    // In a glTF export: valid UTF-8 JSON (as readGlb() parses it), the names in it.
+    const std::filesystem::path directory = std::filesystem::temp_directory_path() / "kicad_rw_gltf_names";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+    std::ofstream(directory / "named.step", std::ios::binary) << text;
+    const auto board = stepModelBoard(stepModelFootprint("R1", "20 10", "(attr smd) (model \"" + (directory / "named.step").generic_string() + "\")"));
+    std::vector<kicad::board::StepWarning> warnings;
+    auto data = board.gltfData(stepModelEnvironment(), gltfOptions(), &warnings);
+    REQUIRE_OK(data);
+    auto asset = readGlb(*data);
+    REQUIRE(asset.has_value());
+    std::set<std::string> names;
+    for (const json& node : asset->document["nodes"]) {
+        names.insert(node.value("name", std::string()));
+    }
+    CHECK(names.contains("\xC3\x8A\xC3\xA4\xC3\x88\xC3\xAB" "2"));
+    CHECK(names.contains("\xD0\xA2\xD0\xB2 \xF0\x9F\x98\x80"));
+    std::filesystem::remove_all(directory);
 }
 
 TEST_CASE("board gltf: footprints' STEP models meshed once, placed, and coloured") {
