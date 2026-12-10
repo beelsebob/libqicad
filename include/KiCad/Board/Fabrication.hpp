@@ -262,8 +262,9 @@ namespace kicad::board {
         bool binary = true;
         /// Whether footprints' models' materials are guessed from their
         /// colours (metals metallic, and each as rough as it is likely to
-        /// be), as their files name no materials; else each is its colour,
-        /// not metallic and half rough.
+        /// be, a maker's tinted metal in the metal's own colour), as their
+        /// files name no materials; else each is its colour, not metallic and
+        /// half rough.
         bool estimateMaterials = false;
         /// Whether the solder paste (`model.solder`) is shown melted: each
         /// deposit as the shape its molten solder takes on the exposed metal

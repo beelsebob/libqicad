@@ -1101,7 +1101,10 @@ namespace kicad {
         // colours (tinned leads' light grey, plated contacts' gold, moulded
         // bodies' near black): metals metallic, each as rough as it is likely
         // to be, named for it and the colour (`tin (#D2D1C7)`); a colour that
-        // suggests nothing is plastic, clear when it lets light through.  What a
+        // suggests nothing is plastic, clear when it lets light through.  A
+        // few makers' colours are known too, and where a maker tints a metal
+        // (a grey-blue steel shell, an orange gold), it is shown in the
+        // metal's own colour, though named for the file's.  What a
         // file holds that cannot be meshed (a face whose surface or loops this
         // library cannot follow) is left out, listed in `warnings` once for the
         // first footprint using the file.

@@ -15,6 +15,13 @@ namespace kicad::detail {
             EstimatedMaterial material;
         };
 
+        /// `material` shown in `red`, `green` and `blue` (0 to 255) whatever
+        /// the model's colour.
+        constexpr EstimatedMaterial shownIn(EstimatedMaterial material, int red, int green, int blue) {
+            material.colour = step::Rgb{red / 255.0, green / 255.0, blue / 255.0};
+            return material;
+        }
+
         constexpr EstimatedMaterial tin{"tin", 1.0, 0.3};
         constexpr EstimatedMaterial gold{"gold", 1.0, 0.2};
         constexpr EstimatedMaterial copper{"copper", 1.0, 0.3};
@@ -47,6 +54,12 @@ namespace kicad::detail {
             Known{109, 109, 109, steel},
             Known{95, 95, 95, steel},
             Known{76, 76, 76, steel},
+            // Not the library's: a maker's USB-C receptacle (SolidWorks) draws
+            // its sheet-steel shell this grey-blue, and its contacts' tails;
+            // shown a neutral grey as light, and its contacts' gold faces
+            // this orange, shown in the library's gold.
+            Known{202, 209, 238, shownIn(steel, 210, 210, 210)},
+            Known{255, 207, 128, shownIn(gold, 219, 188, 126)},
             // Moulded bodies of packages, resistors' coats.
             Known{38, 37, 37, epoxy},
             Known{37, 36, 36, epoxy},

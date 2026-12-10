@@ -2074,6 +2074,18 @@ TEST_CASE("model materials: guessed from the library's colours") {
     CHECK(material.roughness < 0.5);
     CHECK_EQ(estimatedMaterial(rgb(179, 69, 21), 0.0).name, "copper");
     CHECK_EQ(estimatedMaterial(rgb(109, 109, 109), 0.0).name, "steel");
+    // The library's colours keep their own colour.
+    CHECK(!estimatedMaterial(rgb(109, 109, 109), 0.0).colour);
+    // A maker's model's sheet-steel shell, as its file writes the colour,
+    // and its gold contacts: each shown in its metal's own colour.
+    material = estimatedMaterial(kicad::detail::step::Rgb{0.7921568627450980005, 0.8196078431372548767, 0.9333333333333333481}, 0.0);
+    CHECK_EQ(material.name, "steel");
+    REQUIRE(material.colour.has_value());
+    CHECK(material.colour->red == material.colour->green && material.colour->green == material.colour->blue);
+    material = estimatedMaterial(kicad::detail::step::Rgb{1.0, 0.8117647058823529438, 0.5019607843137254832}, 0.0);
+    CHECK_EQ(material.name, "gold");
+    REQUIRE(material.colour.has_value());
+    CHECK(std::abs(material.colour->red - 219.0 / 255.0) < 1e-12);
     material = estimatedMaterial(rgb(38, 37, 37), 0.0);
     CHECK_EQ(material.name, "epoxy");
     CHECK_EQ(material.metallic, 0.0);
@@ -2105,8 +2117,17 @@ TEST_CASE("board gltf: footprints' models' materials estimated from their colour
         std::ofstream out(tinned, std::ios::binary);
         out << step;
     }
+    // And in a maker's grey-blue for steel.
+    step = text.str();
+    step.replace(step.find(blue), blue.size(), "COLOUR_RGB('',0.7921568627450980005,0.8196078431372548767,0.9333333333333333481)");
+    const std::filesystem::path steeled = std::filesystem::temp_directory_path() / "kicad_rw_gltf_steeled_assembly.step";
+    {
+        std::ofstream out(steeled, std::ios::binary);
+        out << step;
+    }
     const auto board = stepModelBoard(stepModelFootprint("R1", "20 10", "(attr smd) (model \"${FIXTURES}/box.step\")") +
-                                      stepModelFootprint("U1", "10 30", std::format("(attr smd) (model \"{}\")", tinned.generic_string())));
+                                      stepModelFootprint("U1", "10 30", std::format("(attr smd) (model \"{}\")", tinned.generic_string())) +
+                                      stepModelFootprint("U2", "30 30", std::format("(attr smd) (model \"{}\")", steeled.generic_string())));
     kicad::board::GltfOptions options = gltfOptions();
     options.maxError = 0.01;
     options.estimateMaterials = true;
@@ -2135,6 +2156,14 @@ TEST_CASE("board gltf: footprints' models' materials estimated from their colour
     CHECK((*lens)["pbrMetallicRoughness"]["roughnessFactor"].get<double>() < 0.5);
     CHECK_EQ((*grey)["pbrMetallicRoughness"]["metallicFactor"].get<double>(), 0.0);
     CHECK_EQ((*grey)["pbrMetallicRoughness"]["roughnessFactor"].get<double>(), 0.5);
+    // The maker's grey-blue steel, named for the file's colour, shown a
+    // neutral grey.
+    const json* steel = materialNamed(asset->document, "steel (#CAD1EE)");
+    REQUIRE(steel != nullptr);
+    CHECK_EQ((*steel)["pbrMetallicRoughness"]["metallicFactor"].get<double>(), 1.0);
+    for (std::size_t c = 0; c < 3; ++c) {
+        CHECK(std::abs((*steel)["pbrMetallicRoughness"]["baseColorFactor"][c].get<double>() - kicad::detail::srgbToLinear(210.0 / 255.0)) < 1e-9);
+    }
 
     // Unasked, the colour alone.
     options.estimateMaterials = false;
@@ -2146,7 +2175,11 @@ TEST_CASE("board gltf: footprints' models' materials estimated from their colour
     const json* plain = materialNamed(asset->document, "#D2D1C7");
     REQUIRE(plain != nullptr);
     CHECK_EQ((*plain)["pbrMetallicRoughness"]["metallicFactor"].get<double>(), 0.0);
+    const json* tinted = materialNamed(asset->document, "#CAD1EE");
+    REQUIRE(tinted != nullptr);
+    CHECK(std::abs((*tinted)["pbrMetallicRoughness"]["baseColorFactor"][2].get<double>() - kicad::detail::srgbToLinear(238.0 / 255.0)) < 1e-9);
     std::filesystem::remove(tinned);
+    std::filesystem::remove(steeled);
 }
 
 TEST_CASE("board gltf: what a model's file holds that cannot be meshed is left out, and listed once") {

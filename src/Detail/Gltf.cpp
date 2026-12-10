@@ -1895,7 +1895,7 @@ namespace kicad::detail::gltf {
                 return found->second;
             }
             // An unstyled face a neutral grey (this library's choice).
-            const step::Rgb colour = look.colour ? look.colour->rgb : step::Rgb{0.5, 0.5, 0.5};
+            step::Rgb colour = look.colour ? look.colour->rgb : step::Rgb{0.5, 0.5, 0.5};
             const double alpha = 1.0 - std::clamp(look.colour ? look.colour->transparency : 0.0, 0.0, 1.0);
             const auto byte = [](double value) { return static_cast<int>(std::lround(std::clamp(value, 0.0, 1.0) * 255.0)); };
             std::string name = look.colour ? std::format("#{:02X}{:02X}{:02X}", byte(colour.red), byte(colour.green), byte(colour.blue)) : std::string("unstyled");
@@ -1908,6 +1908,7 @@ namespace kicad::detail::gltf {
             if (estimateMaterials && look.colour) {
                 surface = estimatedMaterial(colour, 1.0 - alpha);
                 name = std::format("{} ({})", surface.name, name);
+                colour = surface.colour.value_or(colour);
             }
             materials.push_back(std::format("{{\"name\":{},\"pbrMetallicRoughness\":{{\"baseColorFactor\":[{},{},{},{}],\"metallicFactor\":{},"
                                             "\"roughnessFactor\":{}}}{}{}}}",
