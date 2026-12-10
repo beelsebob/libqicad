@@ -721,6 +721,59 @@ TEST_CASE("board gltf: countersinks cut as the STEP file cuts them, on their con
     }
 }
 
+TEST_CASE("board gltf: the countersinks fixture's meshes are closed") {
+    // Tests/Data/Step/countersinks.kicad_pcb, fused and not, its vias open
+    // and filled: every part's mesh has each edge (its corners welded where
+    // they are the same point) used once each way, and what faces up covers
+    // as much of the plane as what faces down.
+    auto board = kicad::Board::read(std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "Step" / "countersinks.kicad_pcb");
+    REQUIRE_OK(board);
+    auto options = gltfOptions();
+    options.model.components = false;
+    for (const bool fused : {true, false}) {
+        for (const bool filled : {true, false}) {
+            options.model.fuseShapes = fused;
+            options.model.fillAllVias = filled;
+            const Asset asset = gltfAsset(*board, options);
+            std::size_t meshes = 0;
+            for (const json& node : asset.document["nodes"]) {
+                if (!node.contains("mesh")) {
+                    continue;
+                }
+                ++meshes;
+                const json& primitive = asset.document["meshes"][node["mesh"].get<std::size_t>()]["primitives"][0];
+                const auto positions = accessorValues<float>(asset, primitive["attributes"]["POSITION"].get<std::size_t>());
+                const auto indices = accessorValues<std::uint32_t>(asset, primitive["indices"].get<std::size_t>());
+                using Corner = std::array<float, 3>;
+                const auto corner = [&](std::uint32_t i) { return Corner{positions[3 * i], positions[3 * i + 1], positions[3 * i + 2]}; };
+                std::map<std::pair<Corner, Corner>, int> edges;
+                double up = 0.0;
+                double down = 0.0;
+                for (std::size_t t = 0; t + 2 < indices.size(); t += 3) {
+                    const std::array<Corner, 3> c{corner(indices[t]), corner(indices[t + 1]), corner(indices[t + 2])};
+                    const double area = ((double(c[1][0]) - c[0][0]) * (double(c[2][1]) - c[0][1]) - (double(c[2][0]) - c[0][0]) * (double(c[1][1]) - c[0][1])) / 2.0;
+                    (area > 0.0 ? up : down) += std::abs(area);
+                    for (std::size_t k = 0; k < 3; ++k) {
+                        if (c[k] != c[(k + 1) % 3]) {
+                            ++edges[{c[k], c[(k + 1) % 3]}];
+                        }
+                    }
+                }
+                std::size_t unmatched = 0;
+                for (const auto& [edge, count] : edges) {
+                    const auto back = edges.find({edge.second, edge.first});
+                    unmatched += back == edges.end() || back->second != count ? 1 : 0;
+                }
+                const std::string name = node.value("name", std::string());
+                if (unmatched != 0 || !(std::abs(up - down) <= 1e-9 * up)) {
+                    test::fail(__FILE__, __LINE__, std::format("{} (fused {}, filled {}): {} edges unmatched, up {} down {}", name, fused, filled, unmatched, up, down));
+                }
+            }
+            CHECK(meshes > 5);
+        }
+    }
+}
+
 TEST_CASE("board gltf: an 82° countersink opens its hole at the board's face") {
     // A hole 3.2 across, countersunk 4.5 across at 82° from the front: the
     // core's top at 1.5, F.Cu's face 0.035 above.  Its triangles on the cone

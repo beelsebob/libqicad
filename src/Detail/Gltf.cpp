@@ -243,6 +243,9 @@ namespace kicad::detail::gltf {
                 const Point3 p0 = out.back();
                 divide(s0, p0, s1, at(s1), 0);
             }
+            // Its ends its vertices exactly, as the faces at them have them.
+            out.front() = {start.at, start.z};
+            out.back() = {end.at, end.z};
             return out;
         }
 
@@ -357,6 +360,258 @@ namespace kicad::detail::gltf {
             }
         }
 
+        /// A point of a face's loop: where it lies in the face's plane, and where
+        /// the edge it is on puts it, which the face beside shares.
+        struct Node {
+            Param p;
+            Point3 at;
+        };
+
+        /// The region `loops` bound in a face's own plane (each loop closed, its
+        /// first point not repeated; with `period`, u wrapping round it), as
+        /// triangles placed on the face by `place`, facing the way its normals
+        /// do.  Its loops' points are its triangles' corners on its boundary,
+        /// where they are, and nothing else is: so it meets the faces beside
+        /// it edge for edge.  Inside, points `spacing` apart in u (`scale` the
+        /// length of a unit of u) and as far apart in v keep each triangle
+        /// within one such step of u.  A closed side's two loops round it are
+        /// joined by a seam between corners of theirs.  False, with nothing
+        /// added, where the region does not come out whole.
+        bool addMapped(std::vector<std::vector<Node>> loops, std::optional<double> period, double scale, double spacing,
+                       const std::function<Placed(double, double)>& place, Mesh& mesh) {
+            for (auto& loop : loops) {
+                std::vector<Node> kept;
+                for (const Node& n : loop) {
+                    if (kept.empty() || std::abs(n.p.u - kept.back().p.u) > sameU || std::abs(n.p.v - kept.back().p.v) > 1e-12) {
+                        kept.push_back(n);
+                    }
+                }
+                while (kept.size() > 1 && std::abs(kept.front().p.u - kept.back().p.u) <= sameU && std::abs(kept.front().p.v - kept.back().p.v) <= 1e-12) {
+                    kept.pop_back();
+                }
+                loop = std::move(kept);
+            }
+            std::erase_if(loops, [](const std::vector<Node>& loop) { return loop.size() < 3 && loop.size() != 2; });
+            if (loops.empty()) {
+                return false;
+            }
+            if (period) {
+                const double P = *period;
+                std::vector<std::size_t> round;
+                std::vector<int> winds;
+                for (std::size_t i = 0; i < loops.size(); ++i) {
+                    const int wind = static_cast<int>(std::lround((loops[i].back().p.u - loops[i].front().p.u) / P));
+                    winds.push_back(wind);
+                    if (wind != 0) {
+                        round.push_back(i);
+                    }
+                }
+                if (!round.empty()) {
+                    if (round.size() != 2 || winds[round[0]] + winds[round[1]] != 0 || std::abs(winds[round[0]]) != 1) {
+                        return false;
+                    }
+                    const std::vector<Node>& a = loops[round[0]];
+                    const std::vector<Node>& b = loops[round[1]];
+                    const double wa = winds[round[0]] * P;
+                    const double u0 = a.front().p.u;
+                    const auto wrapped = [&](double u) { return u - std::floor((u - u0) / P) * P; };
+                    std::size_t j = 0;
+                    double best = std::numeric_limits<double>::infinity();
+                    for (std::size_t k = 0; k < b.size(); ++k) {
+                        const double d = wrapped(b[k].p.u) - u0;
+                        const double gap = std::min(d, P - d);
+                        if (gap < best) {
+                            best = gap;
+                            j = k;
+                        }
+                    }
+                    std::vector<Node> joined(a.begin(), a.end());
+                    Node seam = a.front();
+                    seam.p.u += wa;
+                    joined.push_back(seam);
+                    // Round b from its corner j, unrolled, starting by the seam's far end.
+                    const double shift = std::round((u0 + wa - b[j].p.u) / P) * P;
+                    double previous = b[j].p.u;
+                    for (std::size_t m = 0; m <= b.size(); ++m) {
+                        Node n = b[(j + m) % b.size()];
+                        if (m > 0) {
+                            n.p.u += std::round((previous - n.p.u) / P) * P;
+                            // Across b's own end, carry on round.
+                            const double step = n.p.u - previous;
+                            if (std::abs(step) > P / 2.0) {
+                                n.p.u -= std::round(step / P) * P;
+                            }
+                        }
+                        previous = n.p.u;
+                        Node placed = n;
+                        placed.p.u += shift;
+                        joined.push_back(placed);
+                    }
+                    // b's unrolled run must come back by its winding: then the
+                    // last is b's corner j again, by the seam's near end.
+                    if (std::abs(joined.back().p.u - (b[j].p.u + shift) - winds[round[1]] * P) > 1e-6) {
+                        return false;
+                    }
+                    std::vector<std::vector<Node>> rest;
+                    for (std::size_t i = 0; i < loops.size(); ++i) {
+                        if (i != round[0] && i != round[1]) {
+                            // Shifted to lie between the seam's two ends.
+                            double mid = 0.0;
+                            for (const Node& n : loops[i]) {
+                                mid += n.p.u;
+                            }
+                            mid /= static_cast<double>(loops[i].size());
+                            const double by = std::floor((mid - std::min(u0, u0 + wa)) / P) * P;
+                            for (Node& n : loops[i]) {
+                                n.p.u -= by;
+                            }
+                            rest.push_back(std::move(loops[i]));
+                        }
+                    }
+                    loops = {std::move(joined)};
+                    std::ranges::move(rest, std::back_inserter(loops));
+                }
+            }
+            // Laid out at a scale where u and v measure alike, the outer loop
+            // turning anticlockwise and the rest clockwise.
+            std::vector<std::vector<Point2d>> plane;
+            std::vector<double> areas;
+            std::size_t outer = 0;
+            for (std::size_t i = 0; i < loops.size(); ++i) {
+                if (loops[i].size() < 3) {
+                    return false;
+                }
+                std::vector<Point2d>& points = plane.emplace_back();
+                for (const Node& n : loops[i]) {
+                    points.emplace_back(n.p.u * scale, n.p.v);
+                }
+                areas.push_back(signedArea(points));
+                if (std::abs(areas[i]) > std::abs(areas[outer])) {
+                    outer = i;
+                }
+            }
+            double region = 0.0;
+            for (std::size_t i = 0; i < loops.size(); ++i) {
+                if ((i == outer) != (areas[i] > 0.0)) {
+                    std::ranges::reverse(plane[i]);
+                    std::ranges::reverse(loops[i]);
+                }
+                region += i == outer ? std::abs(areas[i]) : -std::abs(areas[i]);
+            }
+            if (!(region > 0.0)) {
+                return false;
+            }
+            std::vector<Node> nodes;
+            for (const auto& loop : loops) {
+                nodes.insert(nodes.end(), loop.begin(), loop.end());
+            }
+            ConstrainedTriangulation cdt(plane);
+            // Points inside, on a grid.
+            double h = spacing * scale;
+            double low = std::numeric_limits<double>::infinity();
+            double high = -low;
+            double left = low;
+            double right = -low;
+            for (const auto& loop : plane) {
+                for (const Point2d& q : loop) {
+                    low = std::min(low, q.y());
+                    high = std::max(high, q.y());
+                    left = std::min(left, q.x());
+                    right = std::max(right, q.x());
+                }
+            }
+            if (h > 0.0 && std::isfinite(h)) {
+                constexpr double most = 40000.0;
+                while (((right - left) / h + 1.0) * ((high - low) / h + 1.0) > most) {
+                    h *= 2.0;
+                }
+                // Each row of the grid where it lies inside the loops, kept
+                // 0.3 of a step off them, along it and across it.
+                const double margin = 0.3 * h;
+                const double near = 1e-9 * std::max({1.0, right - left, high - low});
+                for (double y = low + h / 2.0; y < high; y += h) {
+                    std::vector<double> crossings;
+                    std::vector<std::pair<Point2d, Point2d>> close;
+                    for (const auto& loop : plane) {
+                        for (std::size_t i = 0; i < loop.size(); ++i) {
+                            const Point2d& a = loop[i];
+                            const Point2d& b = loop[(i + 1) % loop.size()];
+                            if ((a.y() > y) != (b.y() > y)) {
+                                crossings.push_back(a.x() + (b.x() - a.x()) * (y - a.y()) / (b.y() - a.y()));
+                            }
+                            if (std::min(a.y(), b.y()) < y + margin && std::max(a.y(), b.y()) > y - margin) {
+                                close.emplace_back(a, b);
+                            }
+                        }
+                    }
+                    std::ranges::sort(crossings);
+                    for (std::size_t k = 0; k + 1 < crossings.size(); k += 2) {
+                        for (double x = left + h / 2.0; x < crossings[k + 1] - margin; x += h) {
+                            if (x <= crossings[k] + margin) {
+                                continue;
+                            }
+                            const Point2d q(x, y);
+                            const bool clear = std::ranges::none_of(close, [&](const std::pair<Point2d, Point2d>& segment) {
+                                const double dx = segment.second.x() - segment.first.x();
+                                const double dy = segment.second.y() - segment.first.y();
+                                const double length2 = dx * dx + dy * dy;
+                                const double t = length2 > 0.0 ? std::clamp(((x - segment.first.x()) * dx + (y - segment.first.y()) * dy) / length2, 0.0, 1.0) : 0.0;
+                                return std::hypot(x - segment.first.x() - dx * t, y - segment.first.y() - dy * t) < margin;
+                            });
+                            if (clear) {
+                                (void)cdt.insert(q, near);
+                            }
+                        }
+                    }
+                }
+            }
+            double covered = 0.0;
+            for (const auto& triangle : cdt.triangles()) {
+                const Point2d& a = cdt.points()[triangle.corners[0]];
+                const Point2d& b = cdt.points()[triangle.corners[1]];
+                const Point2d& c = cdt.points()[triangle.corners[2]];
+                covered += ((b.x() - a.x()) * (c.y() - a.y()) - (c.x() - a.x()) * (b.y() - a.y())) / 2.0;
+            }
+            if (std::abs(covered - region) > 1e-9 * region + 1e-15) {
+                return false;
+            }
+            const auto placed = [&](std::uint32_t k) {
+                const Point2d& q = cdt.points()[k];
+                Placed out = place(q.x() / scale, q.y());
+                if (k < nodes.size()) {
+                    out = place(nodes[k].p.u, nodes[k].p.v);
+                    out.at = nodes[k].at.at;
+                    out.z = nodes[k].at.z;
+                }
+                return out;
+            };
+            // The triangles turn in the plane as the loops do, and so all one
+            // way on the face, the way out of the solid as its normals have it
+            // over the whole face (one that lies all but flat, as where
+            // points inside line up on the cone toward its point, takes the
+            // same turn as the rest).
+            std::vector<std::array<Placed, 3>> corners;
+            double facing = 0.0;
+            for (const auto& triangle : cdt.triangles()) {
+                const std::array<Placed, 3> t{placed(triangle.corners[0]), placed(triangle.corners[1]), placed(triangle.corners[2])};
+                const std::array<double, 3> pq{t[1].at.x() - t[0].at.x(), t[1].at.y() - t[0].at.y(), t[1].z - t[0].z};
+                const std::array<double, 3> pr{t[2].at.x() - t[0].at.x(), t[2].at.y() - t[0].at.y(), t[2].z - t[0].z};
+                const std::array<double, 3> g{pq[1] * pr[2] - pq[2] * pr[1], pq[2] * pr[0] - pq[0] * pr[2], pq[0] * pr[1] - pq[1] * pr[0]};
+                for (std::size_t axis = 0; axis < 3; ++axis) {
+                    facing += g[axis] * (t[0].normal[axis] + t[1].normal[axis] + t[2].normal[axis]);
+                }
+                corners.push_back(t);
+            }
+            for (const auto& t : corners) {
+                const std::uint32_t base = mesh.vertices();
+                for (const std::size_t k : {std::size_t{0}, facing >= 0.0 ? std::size_t{1} : std::size_t{2}, facing >= 0.0 ? std::size_t{2} : std::size_t{1}}) {
+                    mesh.add(t[k].at, t[k].z, t[k].normal[0], t[k].normal[1], t[k].normal[2]);
+                }
+                mesh.indices.insert(mesh.indices.end(), {base, base + 1, base + 2});
+            }
+            return true;
+        }
+
         /// A side a countersink has cut: the region its loops bound in the plane
         /// of the distance along its curve and the height, in strips no wider
         /// than its curve's pieces.
@@ -364,8 +619,10 @@ namespace kicad::detail::gltf {
             const Edge& side = *face.side;
             const bool closed = (BRep2d::startPoint(side) - BRep2d::endPoint(side)).magnitude() <= 1e-9;
             std::vector<std::vector<Param>> plane;
+            std::vector<std::vector<Node>> nodes;
             for (const auto& loop : loops) {
                 std::vector<Param>& out = plane.emplace_back();
+                nodes.emplace_back();
                 for (const auto& points : loop) {
                     for (const Point3& p : points) {
                         double u = BRep2d::placeNearest(side, p.at);
@@ -373,10 +630,12 @@ namespace kicad::detail::gltf {
                             u += std::round(out.back().u - u);
                         }
                         out.push_back({u, p.z});
+                        nodes.back().push_back({{u, p.z}, p});
                     }
                 }
                 if (out.empty()) {
                     plane.pop_back();
+                    nodes.pop_back();
                     continue;
                 }
                 Param first = out.front();
@@ -385,20 +644,28 @@ namespace kicad::detail::gltf {
                 }
                 out.push_back(first);
             }
-            const std::size_t pieces = sampled(side, maxError).points.size() - 1;
+            const Samples samples = sampled(side, maxError);
+            const std::size_t pieces = samples.points.size() - 1;
+            const auto placeOn = [&](double u, double v) {
+                const double s = closed ? u - std::floor(u) : std::clamp(u, 0.0, 1.0);
+                Vector2d way = BRep2d::runningAt(side, s);
+                const double length = way.magnitude();
+                way = length > 0.0 ? way * (1.0 / length) : Vector2d(0.0, 0.0);
+                return Placed{BRep2d::pointAlong(side, s), v, {way.y(), -way.x(), 0.0}};
+            };
+            double length = 0.0;
+            for (std::size_t k = 0; k < pieces; ++k) {
+                length += (samples.points[k + 1] - samples.points[k]).magnitude();
+            }
+            if (length > 0.0 &&
+                addMapped(std::move(nodes), closed ? std::optional(1.0) : std::nullopt, length, 1.0 / static_cast<double>(pieces), placeOn, mesh)) {
+                return;
+            }
             std::vector<double> cuts;
             for (std::size_t k = 0; k <= pieces; ++k) {
                 cuts.push_back(static_cast<double>(k) / static_cast<double>(pieces));
             }
-            addStrips(plane, std::move(cuts), closed ? std::optional(1.0) : std::nullopt,
-                      [&](double u, double v) {
-                          const double s = std::clamp(u, 0.0, 1.0);
-                          Vector2d way = BRep2d::runningAt(side, s);
-                          const double length = way.magnitude();
-                          way = length > 0.0 ? way * (1.0 / length) : Vector2d(0.0, 0.0);
-                          return Placed{BRep2d::pointAlong(side, s), v, {way.y(), -way.x(), 0.0}};
-                      },
-                      mesh);
+            addStrips(plane, std::move(cuts), closed ? std::optional(1.0) : std::nullopt, placeOn, mesh);
         }
 
         /// A countersink's cone face: the region its loops bound in the plane of
@@ -432,8 +699,10 @@ namespace kicad::detail::gltf {
             constexpr double onAxis = 1e-9;
             double widest = 0.0;
             std::vector<std::vector<Param>> plane;
+            std::vector<std::vector<Node>> nodes;
             for (const auto& loop : loops) {
                 std::vector<Param>& out = plane.emplace_back();
+                nodes.emplace_back();
                 for (const auto& points : loop) {
                     std::vector<std::optional<double>> angles;
                     for (const Point3& p : points) {
@@ -455,11 +724,13 @@ namespace kicad::detail::gltf {
                     for (std::size_t i = 0; i < points.size(); ++i) {
                         if (angles[i]) {
                             out.push_back({*angles[i], points[i].z});
+                            nodes.back().push_back({{*angles[i], points[i].z}, points[i]});
                         }
                     }
                 }
                 if (out.empty()) {
                     plane.pop_back();
+                    nodes.pop_back();
                     continue;
                 }
                 out.push_back(out.front());
@@ -473,14 +744,16 @@ namespace kicad::detail::gltf {
             const double g = cone.gradient;
             const double norm = std::sqrt(1.0 + g * g);
             const double way = g > 0.0 ? 1.0 : -1.0;
-            addStrips(plane, std::move(cuts), std::nullopt,
-                      [&](double theta, double z) {
-                          const double r = std::max(0.0, (z - cone.apex) / g);
-                          const double c = std::cos(theta);
-                          const double s = std::sin(theta);
-                          return Placed{cone.centre + Vector2d(r * c, r * s), z, {-way * g * c / norm, -way * g * s / norm, way / norm}};
-                      },
-                      mesh);
+            const auto placeOn = [&](double theta, double z) {
+                const double r = std::max(0.0, (z - cone.apex) / g);
+                const double c = std::cos(theta);
+                const double s = std::sin(theta);
+                return Placed{cone.centre + Vector2d(r * c, r * s), z, {-way * g * c / norm, -way * g * s / norm, way / norm}};
+            };
+            if (widest > 0.0 && addMapped(std::move(nodes), std::nullopt, widest, std::numbers::pi / static_cast<double>(count), placeOn, mesh)) {
+                return;
+            }
+            addStrips(plane, std::move(cuts), std::nullopt, placeOn, mesh);
         }
 
         /// The points of a shell's edges, each edge's found once, as
