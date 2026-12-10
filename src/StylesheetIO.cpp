@@ -865,6 +865,17 @@ namespace kicad {
                     material.thickness = *thickness;
                 }
             }
+            if (const Json* v = members->get("texture_size")) {
+                if (v->is_null()) {
+                    material.textureSize.reset();
+                } else if (const auto size = detail::RealParser{.min = 0.0}(ctx, *v, members->pathOf("texture_size"))) {
+                    if (*size > 0.0) {
+                        material.textureSize = *size;
+                    } else {
+                        ctx.report(ErrorCode::InvalidValue, members->pathOf("texture_size"), "an image's size must be more than 0");
+                    }
+                }
+            }
             members->finish();
         }
 
@@ -1318,6 +1329,9 @@ namespace kicad {
             }
             if (material.thickness != base.thickness && material.thickness) {
                 out["thickness"] = number(*material.thickness);
+            }
+            if (material.textureSize != base.textureSize) {
+                out["texture_size"] = material.textureSize ? number(*material.textureSize) : OrderedJson(nullptr);
             }
             return out;
         }

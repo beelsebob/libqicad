@@ -320,6 +320,13 @@ namespace kicad {
         /// give (mask, silkscreen, surface finish and solder); the stackup
         /// gives the others'.
         std::optional<double> thickness;
+        /// In millimetres, more than 0: how far one copy of each of the
+        /// appearance's images reaches each way, tiled across the part, where
+        /// an export maps images onto it (glTF); none for defaultTextureSize.
+        std::optional<double> textureSize;
+
+        /// The size an image is mapped at when `textureSize` gives none.
+        static constexpr double defaultTextureSize = 10.0;
 
         friend bool operator==(const Material3d&, const Material3d&) = default;
     };
@@ -510,8 +517,10 @@ namespace kicad {
         //    and `metallic`, also read as `metalic`) or Blinn-Phong
         //    (`ambient`, `diffuse`, `specular`, `normal` and
         //    `specularPower`), never both; either with `material` (a name),
-        //    `density` (g/cm³), `stackup_colour` and, but for `substrate`,
-        //    `prepreg`, `copper` and `via_fill`, `thickness` (mm).  Members
+        //    `density` (g/cm³), `stackup_colour`, `texture_size` (mm, more
+        //    than 0: how far one copy of each of its images reaches each way,
+        //    where an export maps them) and, but for `substrate`, `prepreg`,
+        //    `copper` and `via_fill`, `thickness` (mm).  Members
         //    of the material's own kind apply on top of its default; one of
         //    the other kind starts from that kind's defaults (white albedo,
         //    0 height and metallic, 0.5 roughness; black ambient and

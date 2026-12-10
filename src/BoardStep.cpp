@@ -399,6 +399,45 @@ namespace kicad {
             return out;
         }
 
+        /// The images `material` takes its look from, `stackup` the stackup's
+        /// colour for the part if it gives one (replacing an albedo or diffuse
+        /// image as pbrOf() replaces its colour); none when it takes none.
+        std::optional<detail::step::Textures> texturesOf(const Material3d& material, const std::optional<std::string>& stackup) {
+            const bool board = material.stackupColour && stackup && stackupColour(*stackup);
+            detail::step::Textures out;
+            out.size = material.textureSize.value_or(Material3d::defaultTextureSize);
+            const auto image = [](const auto& source) -> std::optional<std::filesystem::path> {
+                if (const auto* texture = std::get_if<TextureMap>(&source)) {
+                    return texture->file;
+                }
+                return std::nullopt;
+            };
+            if (const auto* pbr = std::get_if<PbrAppearance>(&material.appearance)) {
+                if (!board) {
+                    out.albedo = image(pbr->albedo);
+                }
+                out.roughness = image(pbr->roughness);
+                out.metallic = image(pbr->metallic);
+                out.height = image(pbr->height);
+                if (pbr->normal) {
+                    out.normal = pbr->normal->file;
+                }
+            } else {
+                const auto& phong = std::get<PhongAppearance>(material.appearance);
+                if (!board) {
+                    out.albedo = image(phong.diffuse);
+                }
+                out.specular = image(phong.specular);
+                if (phong.normal) {
+                    out.normal = phong.normal->file;
+                }
+            }
+            if (!out.albedo && !out.roughness && !out.metallic && !out.height && !out.normal && !out.specular) {
+                return std::nullopt;
+            }
+            return out;
+        }
+
         // --- the model --------------------------------------------------------------
 
         /// What a part of an item's copper is, for the export's choices.
@@ -1376,6 +1415,7 @@ namespace kicad {
                 out.folder = std::move(folder);
                 out.appearance = *look;
                 out.pbr = *pbr;
+                out.textures = texturesOf(material, stackupColour);
                 out.material = material.material;
                 out.density = material.density;
                 out.fused = _options.fuseShapes;
@@ -2149,9 +2189,15 @@ namespace kicad {
         }
         std::vector<std::size_t> uncut;
         std::vector<detail::gltf::ComponentProblem> problems;
+        std::vector<std::string> textureProblems;
         exportLogger.info("Triangulating model");
         auto data = detail::gltf::write(*model, options.maxError, options.binary, options.estimateMaterials, warnings ? &uncut : nullptr, warnings ? &problems : nullptr,
-                                        melting ? &*melting : nullptr, &unmelted);
+                                        melting ? &*melting : nullptr, &unmelted, &textureProblems);
+        if (warnings) {
+            for (std::string& problem : textureProblems) {
+                warnings->push_back(board::StepWarning{{}, {}, {}, "an image is left unmapped: " + std::move(problem)});
+            }
+        }
         if (warnings && melting) {
             for (const auto& [index, problem] : unmelted) {
                 const detail::reflow::Deposit& deposit = melting->deposits[index];

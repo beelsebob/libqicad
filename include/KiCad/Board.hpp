@@ -1106,9 +1106,24 @@ namespace kicad {
         // Materials of the board's parts are the stylesheet's (Stylesheet::materials), as metallic,
         // rough glTF materials: the albedo (the stackup's colour in its place
         // where the material takes that), its alpha (blended when less than
-        // 1), roughness and metallic.  A texture's image gives its mean, as for
-        // STEP; a normal map and height are not used.  A Phong appearance is
-        // its diffuse colour, not metallic, as rough as its highlight is broad.
+        // 1), roughness and metallic.  A Phong appearance is its diffuse
+        // colour, not metallic, as rough as its highlight is broad.  Images
+        // the material gives are in the file (embedded), mapped onto the part
+        // with texture coordinates (TEXCOORD_0) and tiled, one copy reaching
+        // the material's `textureSize` (else 10 mm) each way: on a flat face
+        // as seen from above, x across and y up the image; on a side along its
+        // length as seen from outside, and up its height; on a countersink's
+        // cone or molten solder as seen along whichever axis its normal lies
+        // nearest.  An albedo or diffuse image is the base colour's texture
+        // (a JPEG as it is, a PNG as sRGB PNG); roughness and metallic images
+        // make glTF's one image of both (green and blue, from each image's
+        // first channel); a normal map is the normal texture (+x across, +y
+        // up the image, as glTF has it), with a height image's slopes worked
+        // into it (its first channel, from 0 to 1, millimetres high), or those
+        // slopes alone; a Phong specular image is the specular colour of
+        // KHR_materials_specular.  Each texture's factor is then 1.  An image
+        // that cannot be read is left out, its mean kept as for STEP, and
+        // listed in `warnings`.  Phong's ambient colour is not used.
         // Parts that look the same share a material, named for the physical
         // material (else the part); each node's `extras` give its physical
         // `material` and `density` (g/cm³) where the stylesheet does.

@@ -422,7 +422,7 @@ TEST_CASE("stylesheet: 3d materials, PBR and Blinn-Phong") {
               "ambient": "#111111", "diffuse": "texture.jpg", "specular": "texture.jpg",
               "normal": "normal.jpg", "specularPower": 1.3
             },
-            "mask_front": { "thickness": 0.03 },
+            "mask_front": { "thickness": 0.03, "texture_size": 2.5 },
             "silkscreen": { "albedo": "rgba(250, 250, 250, 0.5)", "stackup_colour": true }
           }
         })json";
@@ -458,6 +458,8 @@ TEST_CASE("stylesheet: 3d materials, PBR and Blinn-Phong") {
     CHECK(!materials.prepreg.stackupColour);
 
     CHECK(materials.maskFront.thickness == std::optional<double>(0.03));
+    CHECK(materials.maskFront.textureSize == std::optional<double>(2.5));
+    CHECK(!materials.substrate.textureSize);
     CHECK(materials.maskFront.stackupColour);
     CHECK(!materials.maskBack.thickness);
     CHECK(materials.silkscreen.stackupColour);
@@ -515,6 +517,9 @@ TEST_CASE("stylesheet: 3d materials refuse what they cannot be") {
     CHECK(!Stylesheet::parse(R"json({ "3d": { "substrate": { "thickness": 1.6 } } })json").has_value());
     CHECK(!Stylesheet::parse(R"json({ "3d": { "copper": { "thickness": 0.035 } } })json").has_value());
     CHECK(!Stylesheet::parse(R"json({ "3d": { "mask_front": { "thickness": -1 } } })json").has_value());
+    // An image of no size.
+    CHECK(!Stylesheet::parse(R"json({ "3d": { "copper": { "texture_size": 0 } } })json").has_value());
+    CHECK(!Stylesheet::parse(R"json({ "3d": { "copper": { "texture_size": -2 } } })json").has_value());
     CHECK(!Stylesheet::parse(R"json({ "3d": { "core": {} } })json").has_value());
     CHECK(!Stylesheet::parse(R"json({ "3d": { "copper": { "shininess": 3 } } })json").has_value());
     // Leniently, the rest is read.

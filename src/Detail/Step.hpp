@@ -4,6 +4,7 @@
 // of components, other STEP files' products copied in and placed.
 #pragma once
 
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
@@ -55,6 +56,24 @@ namespace kicad::detail::step {
         double metallic = 0.0;
     };
 
+    /// The images a part's look takes its values from, for formats that map
+    /// them onto it (glTF; STEP takes each one's mean, in Pbr and
+    /// Appearance), each one copy of it reaching `size` millimetres each way.
+    struct Textures {
+        double size = 10.0;
+        /// Colours and alpha: a PBR albedo or a Blinn-Phong diffuse colour.
+        std::optional<std::filesystem::path> albedo;
+        /// Each the image's first channel.
+        std::optional<std::filesystem::path> roughness;
+        std::optional<std::filesystem::path> metallic;
+        /// Three linear channels: x and y across the surface, z out of it.
+        std::optional<std::filesystem::path> normal;
+        /// The image's first channel, in millimetres.
+        std::optional<std::filesystem::path> height;
+        /// A Blinn-Phong specular colour.
+        std::optional<std::filesystem::path> specular;
+    };
+
     /// One part of the assembly: each of its solids a body, a product of its
     /// own named for the part.
     struct Part {
@@ -63,6 +82,8 @@ namespace kicad::detail::step {
         Appearance appearance;
         /// The same, as the material gives it, where one does.
         std::optional<Pbr> pbr;
+        /// The images `pbr`'s values come from, where the material gives any.
+        std::optional<Textures> textures;
         /// The physical material's name.
         std::optional<std::string> material;
         /// In g/cm³.

@@ -201,7 +201,7 @@ namespace {
     std::vector<T> accessorValues(const Asset& asset, std::size_t accessor) {
         const json& a = asset.document["accessors"][accessor];
         const json& view = asset.document["bufferViews"][a["bufferView"].get<std::size_t>()];
-        const std::size_t components = a["type"] == "VEC3" ? 3 : 1;
+        const std::size_t components = a["type"] == "VEC3" ? 3 : a["type"] == "VEC2" ? 2 : 1;
         const std::size_t count = a["count"].get<std::size_t>() * components;
         const std::size_t offset = view.value("byteOffset", std::size_t{0}) + a.value("byteOffset", std::size_t{0});
         REQUIRE(offset + count * 4 <= asset.buffer.size());
@@ -2055,4 +2055,207 @@ TEST_CASE("board gltf: copper meeting the board edge is meshed as closed volumes
         CHECK(closed);
         CHECK(outward);
     }
+}
+
+namespace {
+
+    /// An image of `width` by `height` pixels, each `pixel(x, y)`'s RGBA.
+    template <typename Pixel>
+    kicad::detail::Rgba8 imageOf(std::uint32_t width, std::uint32_t height, const Pixel& pixel) {
+        kicad::detail::Rgba8 out;
+        out.width = width;
+        out.height = height;
+        for (std::uint32_t y = 0; y < height; ++y) {
+            for (std::uint32_t x = 0; x < width; ++x) {
+                const std::array<std::uint8_t, 4> p = pixel(x, y);
+                out.pixels.insert(out.pixels.end(), p.begin(), p.end());
+            }
+        }
+        return out;
+    }
+
+    void writeImage(const std::filesystem::path& path, const kicad::detail::Rgba8& image) {
+        const auto png = kicad::detail::pngOf(image);
+        REQUIRE_OK(png);
+        std::ofstream(path, std::ios::binary) << *png;
+    }
+
+    /// The image `texture` of `asset` stands for, decoded, its MIME type checked.
+    kicad::detail::Rgba8 textureImage(const Asset& asset, std::size_t texture, const std::filesystem::path& scratch) {
+        const json& t = asset.document["textures"][texture];
+        CHECK_EQ(t["sampler"].get<std::size_t>(), std::size_t{0});
+        const json& image = asset.document["images"][t["source"].get<std::size_t>()];
+        CHECK_EQ(image["mimeType"].get<std::string>(), std::string("image/png"));
+        const json& view = asset.document["bufferViews"][image["bufferView"].get<std::size_t>()];
+        CHECK(!view.contains("target"));
+        const std::size_t offset = view["byteOffset"].get<std::size_t>();
+        const std::size_t length = view["byteLength"].get<std::size_t>();
+        REQUIRE(offset + length <= asset.buffer.size());
+        std::ofstream(scratch, std::ios::binary).write(reinterpret_cast<const char*>(asset.buffer.data() + offset), static_cast<std::streamsize>(length));
+        auto decoded = kicad::detail::decodedImage(scratch);
+        REQUIRE_OK(decoded);
+        return *decoded;
+    }
+
+    const json& materialOfNode(const json& document, const json& node) {
+        return document["materials"][document["meshes"][node["mesh"].get<std::size_t>()]["primitives"][0]["material"].get<std::size_t>()];
+    }
+
+}  // namespace
+
+TEST_CASE("board gltf: a material's images mapped onto its parts") {
+    namespace fs = std::filesystem;
+    const fs::path directory = fs::temp_directory_path() / "kicad_rw_gltf_textures";
+    fs::remove_all(directory);
+    fs::create_directories(directory);
+    // A 2x2 albedo; roughness and metallic of the same size, two by one;
+    // heights (in 1/255 mm) rising across and down; a specular colour.
+    writeImage(directory / "albedo.png", imageOf(2, 2, [](std::uint32_t x, std::uint32_t y) {
+                   return std::array<std::uint8_t, 4>{static_cast<std::uint8_t>(x * 255), static_cast<std::uint8_t>(y * 255), 40, 255};
+               }));
+    writeImage(directory / "rough.png", imageOf(2, 1, [](std::uint32_t x, std::uint32_t) {
+                   const auto v = static_cast<std::uint8_t>(60 + x * 100);
+                   return std::array<std::uint8_t, 4>{v, v, v, 255};
+               }));
+    writeImage(directory / "metal.png", imageOf(2, 1, [](std::uint32_t x, std::uint32_t) {
+                   const auto v = static_cast<std::uint8_t>(200 - x * 150);
+                   return std::array<std::uint8_t, 4>{v, 0, 0, 255};
+               }));
+    const auto heightAt = [](std::uint32_t x, std::uint32_t y) { return static_cast<std::uint8_t>(40 * x + 10 * y); };
+    writeImage(directory / "height.png", imageOf(4, 4, [&](std::uint32_t x, std::uint32_t y) {
+                   const std::uint8_t v = heightAt(x, y);
+                   return std::array<std::uint8_t, 4>{v, v, v, 255};
+               }));
+    writeImage(directory / "specular.png", imageOf(1, 1, [](std::uint32_t, std::uint32_t) { return std::array<std::uint8_t, 4>{90, 90, 90, 255}; }));
+
+    kicad::Environment environment;
+    kicad::PbrAppearance substrate;
+    substrate.albedo = kicad::TextureMap{directory / "albedo.png"};
+    substrate.roughness = kicad::TextureMap{directory / "rough.png"};
+    substrate.metallic = kicad::TextureMap{directory / "metal.png"};
+    substrate.height = kicad::TextureMap{directory / "height.png"};
+    environment.stylesheet.materials.substrate.appearance = substrate;
+    environment.stylesheet.materials.substrate.textureSize = 5.0;
+    kicad::PhongAppearance mask;
+    mask.diffuse = kicad::Color4f(0, 120, 0, 1.0f);
+    mask.specular = kicad::TextureMap{directory / "specular.png"};
+    environment.stylesheet.materials.maskFront.appearance = mask;
+    environment.stylesheet.materials.maskFront.stackupColour = false;
+
+    const kicad::Board board = gltfBoard();
+    std::vector<kicad::board::StepWarning> warnings;
+    auto data = board.gltfData(environment, gltfOptions(), &warnings);
+    REQUIRE_OK(data);
+    CHECK(warnings.empty());
+    auto read = readGlb(*data);
+    REQUIRE(read.has_value());
+    const Asset& asset = *read;
+    const json& document = asset.document;
+    REQUIRE(document.contains("images"));
+    REQUIRE(document["samplers"].size() == 1);
+    CHECK(document["samplers"][0] == json::parse(R"({"magFilter":9729,"minFilter":9987,"wrapS":10497,"wrapT":10497})"));
+
+    const json* body = nodeAt(document, {"PCB", "Dielectric F.Cu – B.Cu"});
+    REQUIRE(body != nullptr);
+    const json& material = materialOfNode(document, *body);
+    const json& pbr = material["pbrMetallicRoughness"];
+    CHECK(pbr["baseColorFactor"] == json::parse("[1,1,1,1]"));
+    CHECK_EQ(pbr["metallicFactor"].get<double>(), 1.0);
+    CHECK_EQ(pbr["roughnessFactor"].get<double>(), 1.0);
+
+    // The albedo as it was.
+    const auto albedo = textureImage(asset, pbr["baseColorTexture"]["index"].get<std::size_t>(), directory / "out.png");
+    CHECK(albedo.width == 2 && albedo.height == 2);
+    CHECK(albedo.pixels == imageOf(2, 2, [](std::uint32_t x, std::uint32_t y) {
+                               return std::array<std::uint8_t, 4>{static_cast<std::uint8_t>(x * 255), static_cast<std::uint8_t>(y * 255), 40, 255};
+                           }).pixels);
+    // Roughness green, metallic blue, red unused.
+    const auto mr = textureImage(asset, pbr["metallicRoughnessTexture"]["index"].get<std::size_t>(), directory / "out.png");
+    REQUIRE(mr.width == 2 && mr.height == 1);
+    for (std::uint32_t x = 0; x < 2; ++x) {
+        CHECK_EQ(int(mr.at(x, 0, 1)), int(60 + x * 100));
+        CHECK_EQ(int(mr.at(x, 0, 2)), int(200 - x * 150));
+    }
+    // The heights' slopes: millimetres over the 1.25 mm between pixels (5 mm
+    // across four), x across, y up the image.
+    const auto normal = textureImage(asset, material["normalTexture"]["index"].get<std::size_t>(), directory / "out.png");
+    REQUIRE(normal.width == 4 && normal.height == 4);
+    bool slopes = true;
+    for (std::uint32_t y = 1; y < 3; ++y) {
+        for (std::uint32_t x = 1; x < 3; ++x) {
+            const double across = (heightAt(x + 1, y) - heightAt(x - 1, y)) / 255.0 / 2.5;
+            const double down = (heightAt(x, y + 1) - heightAt(x, y - 1)) / 255.0 / 2.5;
+            const double length = std::hypot(across, down, 1.0);
+            const std::array<double, 3> n{-across / length, down / length, 1.0 / length};
+            for (std::size_t c = 0; c < 3; ++c) {
+                slopes = slopes && std::abs(normal.at(x, y, c) - (n[c] * 0.5 + 0.5) * 255.0) <= 0.51;
+            }
+        }
+    }
+    CHECK(slopes);
+    CHECK(normal.at(1, 1, 0) < 128);  // rising across: leaning back
+    CHECK(normal.at(1, 1, 1) > 128);  // rising down the image: leaning up it
+
+    // Its coordinates: a face seen from above, x across and y up the image,
+    // a side along its length and up its height, each 5 mm to one copy.
+    const json& primitive = document["meshes"][(*body)["mesh"].get<std::size_t>()]["primitives"][0];
+    REQUIRE(primitive["attributes"].contains("TEXCOORD_0"));
+    const auto uvs = accessorValues<float>(asset, primitive["attributes"]["TEXCOORD_0"].get<std::size_t>());
+    const auto positions = accessorValues<float>(asset, primitive["attributes"]["POSITION"].get<std::size_t>());
+    const auto normals = accessorValues<float>(asset, primitive["attributes"]["NORMAL"].get<std::size_t>());
+    REQUIRE(uvs.size() / 2 == positions.size() / 3);
+    bool flats = true;
+    bool sides = true;
+    double longest = 0.0;
+    for (std::size_t i = 0; i < uvs.size() / 2; ++i) {
+        if (std::abs(normals[i * 3 + 2]) > 0.999f) {
+            flats = flats && std::abs(uvs[i * 2] - positions[i * 3] / 5.0) < 1e-5 && std::abs(uvs[i * 2 + 1] + positions[i * 3 + 1] / 5.0) < 1e-5;
+        } else if (std::abs(normals[i * 3 + 2]) < 1e-6f) {
+            sides = sides && std::abs(uvs[i * 2 + 1] + positions[i * 3 + 2] / 5.0) < 1e-5 && uvs[i * 2] >= -1e-6f;
+            longest = std::max(longest, static_cast<double>(uvs[i * 2]));
+        }
+    }
+    CHECK(flats);
+    CHECK(sides);
+    // Round the board's 120 mm edge.
+    CHECK(std::abs(longest - 24.0) < 1e-4);
+
+    // Parts without images have no coordinates.
+    const json* copper = nodeAt(document, {"PCB", "Nets", "A", "Copper"});
+    REQUIRE(copper != nullptr);
+    CHECK(!document["meshes"][(*copper)["mesh"].get<std::size_t>()]["primitives"][0]["attributes"].contains("TEXCOORD_0"));
+
+    // A Phong specular image is KHR_materials_specular's colour.
+    const json* maskNode = nodeAt(document, {"PCB", "F.Mask", "F.Mask"});
+    REQUIRE(maskNode != nullptr);
+    const json& maskMaterial = materialOfNode(document, *maskNode);
+    REQUIRE(maskMaterial.contains("extensions"));
+    const auto specular =
+        textureImage(asset, maskMaterial["extensions"]["KHR_materials_specular"]["specularColorTexture"]["index"].get<std::size_t>(), directory / "out.png");
+    CHECK_EQ(int(specular.at(0, 0, 0)), 90);
+    CHECK(document["extensionsUsed"] == json::parse(R"(["KHR_materials_specular"])"));
+    CHECK(!maskMaterial["pbrMetallicRoughness"].contains("baseColorTexture"));
+
+    // JSON: the images in its buffer the same way.
+    auto options = gltfOptions();
+    options.binary = false;
+    auto text = board.gltfData(environment, options);
+    REQUIRE_OK(text);
+    const json jsonDocument = json::parse(std::string(text->begin(), text->end()));
+    CHECK_EQ(jsonDocument["images"].size(), document["images"].size());
+
+    // A height image that cannot be read: listed, and no normal texture.
+    substrate.height = kicad::TextureMap{directory / "missing.png"};
+    environment.stylesheet.materials.substrate.appearance = substrate;
+    warnings.clear();
+    data = board.gltfData(environment, gltfOptions(), &warnings);
+    REQUIRE_OK(data);
+    REQUIRE(warnings.size() == 1);
+    CHECK(warnings[0].message().starts_with("an image is left unmapped: "));
+    read = readGlb(*data);
+    REQUIRE(read.has_value());
+    const json* again = nodeAt(read->document, {"PCB", "Dielectric F.Cu – B.Cu"});
+    REQUIRE(again != nullptr);
+    CHECK(!materialOfNode(read->document, *again).contains("normalTexture"));
+    fs::remove_all(directory);
 }
