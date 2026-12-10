@@ -12,10 +12,12 @@
 #include <cstdint>
 #include <ctime>
 #include <format>
+#include <functional>
 #include <map>
 #include <numbers>
 #include <numeric>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -755,6 +757,31 @@ namespace kicad {
                 return {};
             }
 
+            /// Which of `footprint`'s plated through-hole pads, by number, a pin
+            /// is soldered into (StepOptions::solderThroughHole): all of a
+            /// through-hole footprint's; a surface-mount footprint's (a
+            /// connector's, say, whose pins pass through the board though its
+            /// library calls it surface-mount) save those sharing a number with
+            /// one of its surface-mount pads, which are vias in that pad, as
+            /// thermal vias are in an exposed pad; and no other footprint's (a
+            /// mounting hole's, say).
+            static std::function<bool(const std::string&)> solderedPadNumbers(const board::FootprintInstanceItem& footprint) {
+                const auto& attributes = footprint.footprint.attributes;
+                if (std::ranges::find(attributes, "through_hole") != attributes.end()) {
+                    return [](const std::string&) { return true; };
+                }
+                if (std::ranges::find(attributes, "smd") == attributes.end()) {
+                    return [](const std::string&) { return false; };
+                }
+                std::set<std::string> surface;
+                for (const board::FootprintItem& child : footprint.footprint.items) {
+                    if (const auto* pad = kicad::getIf<board::PadItem>(&child); pad && pad->type == board::PadType::Smd) {
+                        surface.insert(pad->number);
+                    }
+                }
+                return [surface = std::move(surface)](const std::string& number) { return !surface.contains(number); };
+            }
+
             /// A footprint's pad's land, with its number and reference.
             static Land landOf(const board::Item& item, std::optional<std::size_t> child, const BRep2d& shape) {
                 Land out{shape, {}, {}};
@@ -852,6 +879,7 @@ namespace kicad {
                     if (!footprint) {
                         continue;
                     }
+                    const auto soldered = solderedPadNumbers(*footprint);
                     for (auto& [child, shape] : detail::drilledHoles(item, _stack.front(), _stack)) {
                         if (!child || *child >= footprint->footprint.items.size() || shape.loops.empty()) {
                             continue;
@@ -863,11 +891,8 @@ namespace kicad {
                         hole.first = 0;
                         hole.last = _stack.size() - 1;
                         hole.net = pad ? pad->net : std::nullopt;
-                        // Solder on the other side from the component, on a
-                        // through-hole footprint's plated pads (not on a
-                        // surface-mount footprint's, mostly thermal vias).
-                        if (pad && _options.solderThroughHole && pad->type == board::PadType::ThroughHole &&
-                            std::ranges::find(footprint->footprint.attributes, "through_hole") != footprint->footprint.attributes.end() &&
+                        // Solder on the other side from the component.
+                        if (pad && _options.solderThroughHole && pad->type == board::PadType::ThroughHole && soldered(pad->number) &&
                             detail::footprintSelected(*footprint, _options)) {
                             hole.componentFront = footprint->layer() != "B.Cu";
                             hole.reference = fieldOf(*footprint, "Reference");

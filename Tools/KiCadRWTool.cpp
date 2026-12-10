@@ -121,8 +121,10 @@
 // and `--no-fill-all-vias` leave each out.  `--solder-through-hole` adds solder on plated
 // through-hole pads, on the side of the board opposite their component, where
 // a wave or hand-soldered joint forms (StepOptions::solderThroughHole): on each
-// such pad of a footprint with the `through_hole` attribute, a washer as thick
-// as the stencil, marking the joint.  Each part's touching bodies are united, the copper
+// such pad of a footprint with the `through_hole` attribute, and on those of a
+// footprint with the `smd` attribute that share no number with its
+// surface-mount pads (not thermal vias), a washer as thick as the stencil,
+// marking the joint.  Each part's touching bodies are united, the copper
 // one `Copper` part with a solid for each connected piece, unless
 // `--no-fuse-shapes`; `--fuse-shapes`, KiCad's switch, asks for what is
 // already the default here.  `--net-filter` takes comma-separated wildcard

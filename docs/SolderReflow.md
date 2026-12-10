@@ -674,13 +674,21 @@ rather than a consequence.
 
 ### 11.1 Which pads, and which side
 
-- **Pads:** each plated through-hole pad (`thru_hole`) of a footprint with
-  the `through_hole` attribute, whose models the options select (the
-  component filter, `includeUnspecified`, `includeDnp` and the variant, as
-  for models). **(convention)** A surface-mount footprint's plated holes get
-  none: they are mostly thermal vias in exposed pads, filled or not by the
-  reflow of the paste on them, which is §10's business. Non-plated holes get
-  none.
+- **Pads:** the plated through-hole pads (`thru_hole`) of a footprint whose
+  models the options select (the component filter, `includeUnspecified`,
+  `includeDnp` and the variant, as for models). **(convention)** Which of
+  them, by the footprint's attribute:
+  - `through_hole`: every one.
+  - `smd`: each sharing its number with none of the footprint's
+    surface-mount pads. Libraries mark some through-hole parts
+    surface-mount: connectors with a few surface-mount tabs, or whose
+    author picked the type that way, their pins still passing through the
+    board. A plated hole sharing a surface-mount pad's number is a via in
+    that pad, as thermal vias are in an exposed pad, filled or not by the
+    reflow of the paste on it, which is §10's business.
+  - Neither: none. A mounting hole's plated pad has no pin to solder.
+
+  Non-plated holes get none.
 - **Side:** the side of the board opposite the component, where a wave,
   selective or hand-soldered joint forms. **(convention)** The solder that
   rises through the barrel to the component's side (the top fillet) is not
@@ -814,16 +822,24 @@ gathered from the barrel's far end to 3 mm past the face.
   - J4, a pin ending in its hole: the warning, and the washer kept.
   - J5, far-side paste merged into the joint.
   - U1, a surface-mount footprint's thermal via: no solder.
+  - J6, a footprint marked surface-mount with a pin through a plated pad
+    and a surface-mount tab: the pin's joint melts like J1's; the tab and
+    a via in it get none.
+  - H1, a plated mounting hole marked neither: no solder.
   - With `meltSolder` off: washers. With the option off: nothing.
 - **STEP test** (`Tests/TestStep.cpp`): a washer in each `Pin` part, as
   thick as the stencil, and none for U1 or without the option.
 - **Tool test:** `kicad_rw_tool_export_gltf_through_hole`.
 - **By hand, on a real board** with KiCad's installed models and makers'
-  models (renders not in the repository): 25 through-hole pads on 7
+  models (renders not in the repository): 45 through-hole pads on 9
   connectors and a radial capacitor, all solder on the underside.
-  - 19 melted, every surface closed: JST PHD and the middle pins of JST PH
+  - 39 melted, every surface closed: JST PHD and the middle pins of JST PH
     (0.5 mm square pins), Molex Mini-Fit (square), XT30 (hollow round, the
-    tube's outside wetted) and a radial capacitor (round).
+    tube's outside wetted) and a radial capacitor (round). 20 of them are on
+    three connectors their library marks surface-mount: a second Mini-Fit,
+    an RJ45 jack's signal and shield pins, and a USB-C receptacle's slotted
+    shield tabs. The board's 239 thermal vias, in 18 surface-mount
+    footprints' exposed pads, got none.
   - 6 kept their washers with the pin-crossing warning. 4 were JST PH end
     pins, which KiCad's models jog under the board. 2 were a maker's model
     drawing its pins as 1.6 × 1.8 mm blocks in 1.7 mm holes.

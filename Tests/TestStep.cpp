@@ -666,13 +666,16 @@ TEST_CASE("board step: through-hole solder as a washer on each pad's far side") 
     REQUIRE_OK(data);
     const std::string file = text(*data);
     CHECK(closedShells(file));
-    // Each plated pad of a through-hole footprint, whatever stands in it;
-    // not the surface-mount footprint's thermal via.
+    // Each plated pad of a through-hole footprint, whatever stands in it,
+    // and those of a surface-mount one sharing no number with its
+    // surface-mount pads; not its thermal via, nor a mounting hole's pad.
     for (const std::string pin : {"J1/Solder/Pin 1", "J1/Solder/Pin 2", "J2/Solder/Pin 1", "J2/Solder/Pin 2", "J3/Solder/Pin 1", "J4/Solder/Pin 1",
-                                  "J5/Solder/Pin 1"}) {
+                                  "J5/Solder/Pin 1", "J6/Solder/Pin 1"}) {
         CHECK_EQ(solidsIn(file, "PCB/Components/" + pin), std::size_t{1});
     }
-    CHECK_EQ(solidsIn(file, "PCB/Components/U1/Solder/Pin 1"), std::size_t{0});
+    for (const std::string pin : {"U1/Solder/Pin 1", "J6/Solder/Pin 2", "H1/Solder/Pin 1"}) {
+        CHECK_EQ(solidsIn(file, "PCB/Components/" + pin), std::size_t{0});
+    }
     // On the back for the front's components, as thick as the stencil, and
     // on the front for the back's.
     const Extent extent = extentOf(file);

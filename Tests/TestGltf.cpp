@@ -15,6 +15,7 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -1945,8 +1946,9 @@ TEST_CASE("board gltf: through-hole solder fills each barrel and climbs the pin 
     // from the front: the barrel's gap round the pin and a fillet on the back.
     const double roundFillet = filletVolume(pi * (0.85 * 0.85 - 0.3 * 0.3), 2.0 * pi * 0.85, 2.0 * pi * 0.3);
     const double roundBarrel = pi * (0.5 * 0.5 - 0.3 * 0.3) * depth;
-    for (const auto& [pin, x] : {std::pair{"Pin 1", 3.73}, std::pair{"Pin 2", 6.27}}) {
-        const json* solder = nodeAt(document, {"PCB", "Components", "J1", "Solder", pin});
+    // J6's the same pin, its footprint marked surface-mount.
+    for (const auto& [reference, pin, x] : {std::tuple{"J1", "Pin 1", 3.73}, std::tuple{"J1", "Pin 2", 6.27}, std::tuple{"J6", "Pin 1", 18.0}}) {
+        const json* solder = nodeAt(document, {"PCB", "Components", reference, "Solder", pin});
         REQUIRE(solder != nullptr);
         // Closed: the solver's bottom once came out with a sliver turned
         // the wrong way where three points of the pad's edge lay on a line.
@@ -1958,7 +1960,7 @@ TEST_CASE("board gltf: through-hole solder fills each barrel and climbs the pin 
         CHECK(low < back - 0.2);
         CHECK(low > back - 0.55);
         // Its lowest points on the pin; and it meets the pad at its edge.
-        const kicad::Point2d axis(x, -5.0);
+        const kicad::Point2d axis(x, reference == std::string("J6") ? -13.0 : -5.0);
         double lowest = 0.0;
         double reach = 0.0;
         for (const kicad::Vector3d& p : pointsOf(*solder)) {
@@ -2019,8 +2021,11 @@ TEST_CASE("board gltf: through-hole solder fills each barrel and climbs the pin 
     const json* paste = nodeAt(document, {"PCB", "Components", "J5", "Paste", "Pin 1"});
     CHECK((paste == nullptr || !paste->contains("mesh")));
 
-    // A surface-mount footprint's plated hole (a thermal via) gets none.
+    // A surface-mount footprint's plated hole sharing a surface-mount pad's
+    // number (a thermal via) gets none, nor does a mounting hole's pad.
     CHECK(nodeAt(document, {"PCB", "Components", "U1", "Solder"}) == nullptr);
+    CHECK(nodeAt(document, {"PCB", "Components", "J6", "Solder", "Pin 2"}) == nullptr);
+    CHECK(nodeAt(document, {"PCB", "Components", "H1", "Solder"}) == nullptr);
 
     // Unmelted, each through-hole pad's washer, and nothing told.
     options.meltSolder = false;
@@ -2051,7 +2056,7 @@ TEST_CASE("board gltf: through-hole solder fills each barrel and climbs the pin 
     CHECK_EQ(told[0], std::string("J5: the solder on pad 1 is left as printed: a pin stands in its hole"));
     asset = readGlb(*data);
     REQUIRE(asset.has_value());
-    for (const std::string reference : {"J1", "J2", "J3", "J4", "J5"}) {
+    for (const std::string reference : {"J1", "J2", "J3", "J4", "J5", "J6"}) {
         CHECK(nodeAt(asset->document, {"PCB", "Components", reference, "Solder"}) == nullptr);
     }
 }

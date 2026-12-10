@@ -227,14 +227,18 @@ namespace kicad::board {
         bool solder = false;
         /// Solder on plated through-hole pads, on the side of the board
         /// opposite their component, where a wave or hand-soldered joint
-        /// forms: on each plated through-hole pad of a footprint that has the
-        /// `through_hole` attribute and whose models these options select (a
-        /// surface-mount footprint's plated holes, mostly thermal vias, get
-        /// none).  Here it is a washer on the pad's exposed metal on that
-        /// side, as thick as the stencil (the stylesheet's `3d.solder`),
-        /// which marks where the joint is but not how much solder it holds:
-        /// that depends on the pin standing in the hole, which a glTF export
-        /// finds and melts the solder onto (GltfOptions::meltSolder).
+        /// forms: on the plated through-hole pads of a footprint whose models
+        /// these options select.  All of them if the footprint has the
+        /// `through_hole` attribute.  If it has the `smd` attribute (as some
+        /// libraries give connectors whose pins pass through the board), each
+        /// that shares its number with none of its surface-mount pads: the
+        /// rest are vias in those pads, as thermal vias are.  None if it has
+        /// neither (a mounting hole, say).  Here it is a washer on the pad's
+        /// exposed metal on that side, as thick as the stencil (the
+        /// stylesheet's `3d.solder`), which marks where the joint is but not
+        /// how much solder it holds: that depends on the pin standing in the
+        /// hole, which a glTF export finds and melts the solder onto
+        /// (GltfOptions::meltSolder).
         bool solderThroughHole = false;
         /// The radial thickness of plating in a hole.
         double platingThickness = 0.025;
