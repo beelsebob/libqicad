@@ -515,7 +515,7 @@ namespace kicad::detail::pcb {
             return d;
         }
 
-        /// `(front_post_machining KIND [(size L)] [(depth L)] [(angle TENTHS-DEGREES)])`.
+        /// `(front_post_machining KIND [(size L)] [(depth L)] [(angle DEGREES)])`: the cone's whole angle.
         std::optional<board::PostMachining> postMachining(Ctx& c, const List& l, const std::string& path) {
             if (!positional(c, l, path, 0, "counterbore or countersink")) {
                 return std::nullopt;
@@ -534,10 +534,6 @@ namespace kicad::detail::pcb {
             m.run(1, p.extra);
             if (!m.valid()) {
                 return std::nullopt;
-            }
-            // Written in tenths of a degree.
-            if (p.angle) {
-                p.angle = Angled::degrees(p.angle->degrees() / 10.0);
             }
             return p;
         }

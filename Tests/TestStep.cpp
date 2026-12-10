@@ -2347,7 +2347,7 @@ TEST_CASE("board step: countersinks cut cones from their face") {
         // 90 degrees, 0.8 across at the front copper's face (1.435), 0.2 deep:
         // through F.Cu (at 0) but not In1.Cu (0.2525 in, as the DRC measures
         // it), so flat at 1.235, In1.Cu's face; past the face as a cylinder.
-        Exported sink = exported("(front_post_machining countersink (size 0.8) (depth 0.2) (angle 900))");
+        Exported sink = exported("(front_post_machining countersink (size 0.8) (depth 0.2) (angle 90))");
         CHECK(sink.warnings.empty());
         CHECK(conesAre(sink.cones, 10, -10, quarter, 1.035));
         // Its section at each face it crosses, and where it stops.
@@ -2366,7 +2366,7 @@ TEST_CASE("board step: countersinks cut cones from their face") {
 
         // 0.25 deep would reach into In1.Cu's foil (0.2 to 0.235 in, in the
         // model), which the DRC says it does not reach: flat at its face.
-        sink = exported("(front_post_machining countersink (size 0.8) (depth 0.25) (angle 900))");
+        sink = exported("(front_post_machining countersink (size 0.8) (depth 0.25) (angle 90))");
         CHECK(conesAre(sink.cones, 10, -10, quarter, 1.035));
         CHECK(includes(levelsOf(sink.circles, 10, -10, 0.2), {1.235}));
         CHECK(includes(levelsOf(sink.circles, 10, -10, 0.3), {1.2, 1.235}));
@@ -2374,7 +2374,7 @@ TEST_CASE("board step: countersinks cut cones from their face") {
         // With no depth, to its point, 0.4 in: through In1.Cu, its land's
         // opening tapered from 0.2 at its face to the plating (0.175 round) at
         // 1.21; the plating, to the hole (0.15 round) at 1.185.
-        sink = exported("(front_post_machining countersink (size 0.8) (angle 900))");
+        sink = exported("(front_post_machining countersink (size 0.8) (angle 90))");
         CHECK(sink.warnings.empty());
         CHECK(conesAre(sink.cones, 10, -10, quarter, 1.035));
         CHECK(includes(levelsOf(sink.circles, 10, -10, 0.2), {1.235}));
@@ -2388,7 +2388,7 @@ TEST_CASE("board step: countersinks cut cones from their face") {
         // flat in the dielectric above it, at 0.065.
         const double third = std::numbers::pi / 3.0;
         const double slope = std::tan(third);
-        sink = exported("(back_post_machining countersink (size 0.9) (depth 0.1) (angle 1200))");
+        sink = exported("(back_post_machining countersink (size 0.9) (depth 0.1) (angle 120))");
         CHECK(sink.warnings.empty());
         CHECK(conesAre(sink.cones, 10, -10, third, -0.035 + 0.45 / slope));
         CHECK(includes(levelsOf(sink.circles, 10, -10, 0.45), {-0.035}));
@@ -2400,7 +2400,7 @@ TEST_CASE("board step: countersinks cut cones from their face") {
 
         // Both at once, and pointed into a filled via's fill.
         options.fillAllVias = true;
-        sink = exported("(front_post_machining countersink (size 0.8) (angle 900)) (back_post_machining countersink (size 0.8) (angle 900))");
+        sink = exported("(front_post_machining countersink (size 0.8) (angle 90)) (back_post_machining countersink (size 0.8) (angle 90))");
         options.fillAllVias = false;
         CHECK(sink.warnings.empty());
         std::vector<ConeAt> front;
@@ -2415,13 +2415,13 @@ TEST_CASE("board step: countersinks cut cones from their face") {
         sink = exported("(front_post_machining countersink (size 0.8) (depth 0.2))");
         CHECK(sink.cones.empty());
         CHECK(near(levelsOf(sink.circles, 10, -10, 0.4).front(), 1.235));
-        sink = exported("(front_post_machining countersink (size 0.8) (depth 0.2) (angle 1800))");
+        sink = exported("(front_post_machining countersink (size 0.8) (depth 0.2) (angle 180))");
         CHECK(sink.cones.empty());
         CHECK(levelsOf(sink.circles, 10, -10, 0.4).empty());
 
         // On a square pad, across its corners: a hyperbola up each side.
         sink = exported("", "(footprint \"L:K\" (layer \"F.Cu\") (at 5 5) (pad \"1\" thru_hole rect (at 0 0) (size 0.9 0.9) (drill 0.4) "
-                            "(front_post_machining countersink (size 1.2) (depth 0.2) (angle 900)) (layers \"*.Cu\" \"*.Mask\") (net \"GND\")))");
+                            "(front_post_machining countersink (size 1.2) (depth 0.2) (angle 90)) (layers \"*.Cu\" \"*.Mask\") (net \"GND\")))");
         CHECK(sink.warnings.empty());
         CHECK(conesAre(sink.cones, 5, -5, quarter, 0.835));
         CHECK(has(sink.file, "HYPERBOLA("));
@@ -2430,7 +2430,7 @@ TEST_CASE("board step: countersinks cut cones from their face") {
         // sides, and meeting its round ends, about another centre, along B-splines
         // whose pieces meet smoothly (double knots).
         sink = exported("", "(footprint \"L:K\" (layer \"F.Cu\") (at 5 5) (pad \"1\" thru_hole oval (at 0 0) (size 1.6 0.8) (drill 0.4) "
-                            "(front_post_machining countersink (size 1.2) (depth 0.2) (angle 900)) (layers \"*.Cu\" \"*.Mask\") (net \"GND\")))");
+                            "(front_post_machining countersink (size 1.2) (depth 0.2) (angle 90)) (layers \"*.Cu\" \"*.Mask\") (net \"GND\")))");
         CHECK(sink.warnings.empty());
         CHECK(conesAre(sink.cones, 5, -5, quarter, 0.835));
         CHECK(includes(levelsOf(sink.circles, 5, -5, 0.4), {1.235}));
@@ -2438,7 +2438,7 @@ TEST_CASE("board step: countersinks cut cones from their face") {
         CHECK(has(sink.file, ".UNSPECIFIED.,.F.,.F.,(4,2,"));
 
         // Across the board's edge: a hyperbola up the edge.
-        sink = exported("", "(via (at 0.35 12) (size 0.6) (drill 0.3) (front_post_machining countersink (size 0.8) (depth 0.3) (angle 900)) "
+        sink = exported("", "(via (at 0.35 12) (size 0.6) (drill 0.3) (front_post_machining countersink (size 0.8) (depth 0.3) (angle 90)) "
                             "(layers \"F.Cu\" \"B.Cu\") (net \"GND\"))");
         CHECK(sink.warnings.empty());
         CHECK(conesAre(sink.cones, 0.35, -12, quarter, 1.035));
@@ -2447,8 +2447,8 @@ TEST_CASE("board step: countersinks cut cones from their face") {
         // Two along the board's edge, apart: the first, from the back, cuts
         // through the bottom layers' sides there and notches the core's; the
         // second, from the front, notches the core's side again, beside it.
-        sink = exported("", "(via (at 8 19.6) (size 0.6) (drill 0.3) (back_post_machining countersink (size 2) (angle 900)) (layers \"F.Cu\" \"B.Cu\") (net \"GND\")) "
-                            "(via (at 12 19.6) (size 0.6) (drill 0.3) (front_post_machining countersink (size 2) (angle 900)) (layers \"F.Cu\" \"B.Cu\") (net \"GND\"))");
+        sink = exported("", "(via (at 8 19.6) (size 0.6) (drill 0.3) (back_post_machining countersink (size 2) (angle 90)) (layers \"F.Cu\" \"B.Cu\") (net \"GND\")) "
+                            "(via (at 12 19.6) (size 0.6) (drill 0.3) (front_post_machining countersink (size 2) (angle 90)) (layers \"F.Cu\" \"B.Cu\") (net \"GND\"))");
         CHECK(sink.warnings.empty());
         std::vector<ConeAt> fromFront;
         std::vector<ConeAt> fromBack;
@@ -2460,11 +2460,11 @@ TEST_CASE("board step: countersinks cut cones from their face") {
         CHECK(has(sink.file, "HYPERBOLA("));
 
         // Two that overlap: the second is left uncut where the first was cut, and said so.
-        sink = exported("(front_post_machining countersink (size 0.8) (depth 0.2) (angle 900))",
+        sink = exported("(front_post_machining countersink (size 0.8) (depth 0.2) (angle 90))",
                         "(footprint \"L:K\" (layer \"F.Cu\") (at 5 5) (property \"Reference\" \"J7\")"
-                        " (pad \"1\" thru_hole circle (at 0 0) (size 0.6 0.6) (drill 0.3) (front_post_machining countersink (size 0.8) (depth 0.2) (angle 900))"
+                        " (pad \"1\" thru_hole circle (at 0 0) (size 0.6 0.6) (drill 0.3) (front_post_machining countersink (size 0.8) (depth 0.2) (angle 90))"
                         " (layers \"*.Cu\" \"*.Mask\") (net \"GND\"))"
-                        " (pad \"2\" thru_hole circle (at 0.5 0) (size 0.6 0.6) (drill 0.3) (front_post_machining countersink (size 0.8) (depth 0.2) (angle 900))"
+                        " (pad \"2\" thru_hole circle (at 0.5 0) (size 0.6 0.6) (drill 0.3) (front_post_machining countersink (size 0.8) (depth 0.2) (angle 90))"
                         " (layers \"*.Cu\" \"*.Mask\") (net \"GND\")))");
         REQUIRE(sink.warnings.size() == 1);
         CHECK_EQ(sink.warnings.front().message(), std::string("J7: the front countersink of pad 2 at (5.5, 5) is left uncut in a solid this library cannot cut it from"));

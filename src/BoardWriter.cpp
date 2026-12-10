@@ -601,7 +601,7 @@ namespace kicad::detail::pcb {
                 return l;
             }
 
-            /// `(front_post_machining KIND [(size L)] [(depth L)] [(angle TENTHS-DEGREES)])`.
+            /// `(front_post_machining KIND [(size L)] [(depth L)] [(angle DEGREES)])`, to a tenth of a degree.
             void postMachining(List& l, std::string head, const std::optional<board::PostMachining>& m) {
                 if (!m) {
                     return;
@@ -612,7 +612,7 @@ namespace kicad::detail::pcb {
                 optNumber(ml, "size", m->size);
                 optNumber(ml, "depth", m->depth);
                 if (m->angle) {
-                    optAngle(ml, "angle", Angled::degrees(std::round(m->angle->degrees() * 10.0)));
+                    optAngle(ml, "angle", Angled::degrees(std::round(m->angle->degrees() * 10.0) / 10.0));
                 }
                 extra(ml, m->extra);
                 l.add(std::move(ml));

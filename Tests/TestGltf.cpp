@@ -600,6 +600,61 @@ namespace {
         return found > 0 && all;
     }
 
+    /// Of `node`'s mesh round the axis through (`x`, `y`), on a cone of half
+    /// angle `semiAngle` widening up: how many triangles lie on it, whether
+    /// each faces into the hole (its corners' normals and its winding both),
+    /// and how wide it is at its top and at what height.
+    struct ConeMesh {
+        std::size_t triangles = 0;
+        bool facing = true;
+        double topRadius = 0.0;
+        double top = -1e9;
+    };
+
+    ConeMesh coneMesh(const Asset& asset, const json& node, double x, double y, double semiAngle) {
+        ConeMesh out;
+        const json& primitive = asset.document["meshes"][node["mesh"].get<std::size_t>()]["primitives"][0];
+        const auto positions = accessorValues<float>(asset, primitive["attributes"]["POSITION"].get<std::size_t>());
+        const auto normals = accessorValues<float>(asset, primitive["attributes"]["NORMAL"].get<std::size_t>());
+        const auto indices = accessorValues<std::uint32_t>(asset, primitive["indices"].get<std::size_t>());
+        const double sine = std::sin(semiAngle);
+        const double cosine = std::cos(semiAngle);
+        for (std::size_t t = 0; t + 2 < indices.size(); t += 3) {
+            const auto at = [&](std::size_t k, std::size_t axis) { return static_cast<double>(positions[3 * indices[t + k] + axis]); };
+            const double u[3] = {at(1, 0) - at(0, 0), at(1, 1) - at(0, 1), at(1, 2) - at(0, 2)};
+            const double v[3] = {at(2, 0) - at(0, 0), at(2, 1) - at(0, 1), at(2, 2) - at(0, 2)};
+            const double n[3] = {u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]};
+            const double length = std::hypot(n[0], n[1], n[2]);
+            if (!(length > 0.0) || !(std::abs(n[2] / length - sine) < 0.05)) {
+                continue;
+            }
+            const double cx = (at(0, 0) + at(1, 0) + at(2, 0)) / 3.0 - x;
+            const double cy = (at(0, 1) + at(1, 1) + at(2, 1)) / 3.0 - y;
+            const double r = std::hypot(cx, cy);
+            if (r > 10.0 || r < 1e-6) {
+                continue;
+            }
+            // Pointing in toward the axis: into the hole, out of the solid.
+            if (std::abs(n[0] / length + cosine * cx / r) > 0.05 || std::abs(n[1] / length + cosine * cy / r) > 0.05) {
+                continue;
+            }
+            ++out.triangles;
+            for (std::size_t k = 0; k < 3; ++k) {
+                const std::size_t i = 3 * indices[t + k];
+                const double dx = at(k, 0) - x;
+                const double dy = at(k, 1) - y;
+                const double rk = std::hypot(dx, dy);
+                out.facing = out.facing && std::abs(normals[i] + cosine * dx / rk) < 1e-3 && std::abs(normals[i + 1] + cosine * dy / rk) < 1e-3 &&
+                             std::abs(normals[i + 2] - sine) < 1e-3;
+                if (at(k, 2) > out.top + 1e-9 || (std::abs(at(k, 2) - out.top) <= 1e-9 && rk > out.topRadius)) {
+                    out.top = at(k, 2);
+                    out.topRadius = rk;
+                }
+            }
+        }
+        return out;
+    }
+
 }  // namespace
 
 TEST_CASE("board gltf: countersinks cut as the STEP file cuts them, on their cones") {
@@ -622,7 +677,7 @@ TEST_CASE("board gltf: countersinks cut as the STEP file cuts them, on their con
 
         // From the front, 0.8 across, 90°, 0.2 deep: to 1.335, 0.2 round there,
         // and 0.365 round where it enters the core, beyond the hole.
-        Asset asset = gltfAsset(board("(front_post_machining countersink (size 0.8) (depth 0.2) (angle 900))"), options);
+        Asset asset = gltfAsset(board("(front_post_machining countersink (size 0.8) (depth 0.2) (angle 90))"), options);
         const json* cut = nodeAt(asset.document, body);
         REQUIRE(cut != nullptr);
         double volume = meshOf(asset, *cut).volume;
@@ -633,7 +688,7 @@ TEST_CASE("board gltf: countersinks cut as the STEP file cuts them, on their con
 
         // From the back, with no depth: to its point at 0.365, through the
         // core from 0, where it is 0.365 round, up to where it meets the hole.
-        asset = gltfAsset(board("(back_post_machining countersink (size 0.8) (angle 900))"), options);
+        asset = gltfAsset(board("(back_post_machining countersink (size 0.8) (angle 90))"), options);
         cut = nodeAt(asset.document, body);
         REQUIRE(cut != nullptr);
         volume = meshOf(asset, *cut).volume;
@@ -647,7 +702,7 @@ TEST_CASE("board gltf: countersinks cut as the STEP file cuts them, on their con
         // cone, nothing; above it, up to the fill's top.  Its round side,
         // divided within 1e-4, takes some 7e-5 from it.
         options.model.fillAllVias = true;
-        asset = gltfAsset(board("(back_post_machining countersink (size 0.8) (angle 900))"), options);
+        asset = gltfAsset(board("(back_post_machining countersink (size 0.8) (angle 90))"), options);
         const json* fill = nodeAt(asset.document, {"PCB", "Nets", "A", "Via Fill"});
         REQUIRE(fill != nullptr);
         const json& accessor = asset.document["accessors"][asset.document["meshes"][(*fill)["mesh"].get<std::size_t>()]["primitives"][0]["attributes"]["POSITION"].get<std::size_t>()];
@@ -666,12 +721,36 @@ TEST_CASE("board gltf: countersinks cut as the STEP file cuts them, on their con
     }
 }
 
+TEST_CASE("board gltf: an 82° countersink opens its hole at the board's face") {
+    // A hole 3.2 across, countersunk 4.5 across at 82° from the front: the
+    // core's top at 1.5, F.Cu's face 0.035 above.  Its triangles on the cone
+    // face into the hole, and the core's widest is where the cone crosses
+    // the core's top: 2.25 less 0.035 tan 41°.
+    const kicad::Board board = gltfBoard("(footprint \"L:S\" (layer \"F.Cu\") (at 20 10) (pad \"\" np_thru_hole circle (at 0 0) (size 3.2 3.2) (drill 3.2) "
+                                         "(front_post_machining countersink (size 4.5) (angle 82)) (layers \"*.Cu\" \"*.Mask\")))");
+    const double semiAngle = 41.0 * std::numbers::pi / 180.0;
+    auto options = gltfOptions();
+    options.maxError = 1e-4;
+    for (const bool fused : {true, false}) {
+        options.model.fuseShapes = fused;
+        const Asset asset = gltfAsset(board, options);
+        const json* body = nodeAt(asset.document, {"PCB", "Dielectric F.Cu – B.Cu"});
+        REQUIRE(body != nullptr);
+        CHECK(meshOf(asset, *body).volume > 0.0);
+        const ConeMesh cone = coneMesh(asset, *body, 20.0, -10.0, semiAngle);
+        CHECK(cone.triangles > 0);
+        CHECK(cone.facing);
+        CHECK(std::abs(cone.top - 1.5) < 1e-5);
+        CHECK(std::abs(cone.topRadius - (2.25 - 0.035 * std::tan(semiAngle))) < 1e-4);
+    }
+}
+
 TEST_CASE("board gltf: two countersinks cut from the same side of the board") {
     // Two vias by the board's bottom edge, 4 apart: each cone notches the
     // core's side there, the one from the back, the other from the front.
     // Apart, together they take what each takes alone.
-    const std::string back = "(via (at 20 19.65) (size 0.6) (drill 0.3) (back_post_machining countersink (size 0.8) (angle 900)) (layers \"F.Cu\" \"B.Cu\") (net \"A\"))";
-    const std::string front = "(via (at 24 19.65) (size 0.6) (drill 0.3) (front_post_machining countersink (size 0.8) (angle 900)) (layers \"F.Cu\" \"B.Cu\") (net \"A\"))";
+    const std::string back = "(via (at 20 19.65) (size 0.6) (drill 0.3) (back_post_machining countersink (size 0.8) (angle 90)) (layers \"F.Cu\" \"B.Cu\") (net \"A\"))";
+    const std::string front = "(via (at 24 19.65) (size 0.6) (drill 0.3) (front_post_machining countersink (size 0.8) (angle 90)) (layers \"F.Cu\" \"B.Cu\") (net \"A\"))";
     const std::string plainBack = "(via (at 20 19.65) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net \"A\"))";
     const std::string plainFront = "(via (at 24 19.65) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net \"A\"))";
     auto options = gltfOptions();
@@ -706,9 +785,9 @@ TEST_CASE("board gltf: two countersinks cut from the same side of the board") {
 
 TEST_CASE("board gltf: a countersink it cannot cut is listed") {
     // Two vias whose cones overlap: the second is left uncut in the body.
-    const kicad::Board board = gltfBoard("(via (at 20 10) (size 0.6) (drill 0.3) (front_post_machining countersink (size 1.2) (depth 0.3) (angle 900)) "
+    const kicad::Board board = gltfBoard("(via (at 20 10) (size 0.6) (drill 0.3) (front_post_machining countersink (size 1.2) (depth 0.3) (angle 90)) "
                                          "(layers \"F.Cu\" \"B.Cu\") (net \"A\"))\n"
-                                         "  (via (at 20.8 10) (size 0.6) (drill 0.3) (front_post_machining countersink (size 1.2) (depth 0.3) (angle 900)) "
+                                         "  (via (at 20.8 10) (size 0.6) (drill 0.3) (front_post_machining countersink (size 1.2) (depth 0.3) (angle 90)) "
                                          "(layers \"F.Cu\" \"B.Cu\") (net \"A\"))");
     kicad::Environment environment;
     std::vector<kicad::board::StepWarning> warnings;

@@ -1407,7 +1407,7 @@ TEST_CASE("hole rules: a backdrill or post-machining opens a hole up") {
     CHECK(near(openingOfFour(counterbore("back", "0.815"), "F.Cu"), 0.4));
     CHECK(near(openingOfFour(counterbore("back", "0.8151"), "F.Cu"), 1.0));
     // A countersink narrows by that same distance: at 90 degrees, by twice it.
-    CHECK(near(openingOfFour("(front_post_machining countersink (size 2) (angle 900))", "In2.Cu"), 0.67));
+    CHECK(near(openingOfFour("(front_post_machining countersink (size 2) (angle 90))", "In2.Cu"), 0.67));
 
     // With no stored stackup, the default one says, and there is nothing to warn of: it
     // has In1.Cu 0.8 mm in.
@@ -1437,23 +1437,27 @@ TEST_CASE("hole rules: a backdrill or post-machining opens a hole up") {
     CHECK(near(only(checked(parsed(machined(noDepth) + via(1.1, 0, "VCC", highUuid), stackup), Check::HoleToHole, apartRule)).measurement->measured, 0.45));
     CHECK(near(only(checked(parsed(machined(front) + via(1.1, 0, "VCC", highUuid)), Check::HoleToHole, apartRule)).measurement->measured, 0.45));
 
-    // A countersink narrows by its whole cone's angle, in tenths of a degree, on a pad as
+    // A countersink narrows by its whole cone's angle, in degrees, on a pad as
     // on a via: at 90 degrees, by twice how far down it is.
-    const std::string sunk = "(front_post_machining countersink (size 1) (angle 900))";
+    const std::string sunk = "(front_post_machining countersink (size 1) (angle 90))";
     CHECK(near(opening(sunk, "F.Cu"), 1.0));
     CHECK(near(opening(sunk, "In1.Cu"), 0.495));
     // Which with that size says how deep it is, 0.5 mm here, not reaching the back.
     CHECK(near(opening(sunk, "B.Cu"), 0.4));
     // A depth it states stops it short, and with no angle it does not narrow.
-    CHECK(near(opening("(front_post_machining countersink (size 1) (depth 0.1) (angle 900))", "In1.Cu"), 0.4));
+    CHECK(near(opening("(front_post_machining countersink (size 1) (depth 0.1) (angle 90))", "In1.Cu"), 0.4));
     CHECK(near(opening("(front_post_machining countersink (size 1) (depth 0.3))", "In1.Cu"), 1.0));
     // A via's the same, and what is read is written back as it was.
-    const std::string sunkVia = "(via (at 0 0) (size 1.2) (drill 0.4) (front_post_machining countersink (size 1) (angle 900)) (layers \"F.Cu\" \"B.Cu\") (net \"GND\") " + uuid + ")\n";
+    const std::string sunkVia = "(via (at 0 0) (size 1.2) (drill 0.4) (front_post_machining countersink (size 1) (angle 90)) (layers \"F.Cu\" \"B.Cu\") (net \"GND\") " + uuid + ")\n";
     CHECK(near(widthOf(sunkVia, "In1.Cu"), 0.495));
-    const auto written = parsed(sunkVia + machined("(front_post_machining countersink (size 1) (angle 825))")).serialize();
+    const auto written = parsed(sunkVia + machined("(front_post_machining countersink (size 1) (angle 82.5))")).serialize();
     REQUIRE_OK(written);
-    CHECK(test::flat(*written).find("(front_post_machining countersink (size 1) (angle 900))") != std::string::npos);
-    CHECK(test::flat(*written).find("(front_post_machining countersink (size 1) (angle 825))") != std::string::npos);
+    CHECK(test::flat(*written).find("(front_post_machining countersink (size 1) (angle 90))") != std::string::npos);
+    CHECK(test::flat(*written).find("(front_post_machining countersink (size 1) (angle 82.5))") != std::string::npos);
+    // Written to a tenth of a degree.
+    const auto rounded = parsed(sunkVia + machined("(front_post_machining countersink (size 1) (angle 82.54))")).serialize();
+    REQUIRE_OK(rounded);
+    CHECK(test::flat(*rounded).find("(front_post_machining countersink (size 1) (angle 82.5))") != std::string::npos);
 }
 
 TEST_CASE("hole rules: a plated pad's annular ring") {

@@ -1023,7 +1023,7 @@ namespace kicad {
         // nearer its face than its depth as the DRC measures it, and opens its
         // side's surfaces.  One with no depth cuts nothing.  So too a
         // `countersink` with no angle (this library's choice).  One with an
-        // angle (in tenths of a degree, the cone's whole angle) under a half
+        // angle (the cone's whole angle) under a half
         // turn is cut as an exact cone (CONICAL_SURFACE): its stored `size`
         // across at its side's outer copper face, narrowing by the tangent of
         // half its angle for each unit in, to its `depth`, flat there, or to
