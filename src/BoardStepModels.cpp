@@ -469,6 +469,18 @@ namespace kicad::detail {
             if (!footprint || !selected(*footprint, options)) {
                 continue;
             }
+            // A footprint naming no model at all (a hidden one is left out
+            // by choice, and says nothing).
+            const bool named = std::ranges::any_of(footprint->footprint.items, [](const auto& child) {
+                const auto* model = kicad::getIf<board::Model3D>(&child);
+                return model && !model->path.empty();
+            });
+            if (!named && warnings) {
+                const std::string& id = footprint->footprint.libraryId;
+                warnings->push_back(board::StepWarning{fieldOf(*footprint, "Reference").value_or(""), footprint->position().position, {},
+                                                       id.empty() ? std::string("the footprint has no 3D model")
+                                                                  : std::format("the footprint {} has no 3D model", id)});
+            }
             for (const auto& child : footprint->footprint.items) {
                 const auto* model = kicad::getIf<board::Model3D>(&child);
                 if (!model || model->hide.value_or(false) || model->path.empty()) {

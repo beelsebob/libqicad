@@ -138,7 +138,8 @@
 // file name, `warning`, the footprint's position to 0.01 mm, its reference,
 // the model and why (`board.kicad_pcb: warning: (21.00, 8.00) R1: the 3D
 // model X.wrl was not found`), the label yellow on a terminal unless NO_COLOR
-// is set or TERM is "dumb".
+// is set or TERM is "dumb".  A footprint naming no model at all is listed the
+// same way (`R1: the footprint L:R has no 3D model`).
 // `exportGltf` writes the same model as glTF 2.0 with Board::exportGltf,
 // binary for `.glb` and JSON for `.gltf`: each part a mesh, its curves
 // divided to within `--max-error` millimetres (0.001 unless given), with the

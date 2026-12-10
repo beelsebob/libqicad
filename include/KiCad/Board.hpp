@@ -1004,7 +1004,10 @@ namespace kicad {
         // product with a shape, of another format (IGES and VRML among
         // them), or scaled unevenly or not positively.  Each footprint whose
         // model is left out says why in `warnings` when given: its reference
-        // and position, the model and the reason (board::StepWarning).
+        // and position, the model and the reason (board::StepWarning).  So
+        // does each footprint the options select that names no model at all
+        // (`R1: the footprint Resistor_SMD:R_0603 has no 3D model`); one whose
+        // models are all hidden is left out without a word.
         //
         // A pad's or via's `backdrill` and `tertiary_drill` are cylinders, as
         // docs/STEP Export.md says: their stored `size` across (a footprint's

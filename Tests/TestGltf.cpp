@@ -1729,7 +1729,9 @@ TEST_CASE("board gltf: solder paste melted onto its pads and up the terminations
     // stands in: each left as printed, and told of.
     std::vector<std::string> told;
     for (const auto& warning : warnings) {
-        told.push_back(warning.message());
+        if (!warning.problem.ends_with("has no 3D model")) {
+            told.push_back(warning.message());
+        }
     }
     std::ranges::sort(told);
     REQUIRE(told.size() == std::size_t{3});
@@ -1803,12 +1805,13 @@ TEST_CASE("board gltf: solder paste melted onto its pads and up the terminations
     REQUIRE(lean != nullptr);
     CHECK(std::abs(meshOf(*asset, *lean).volume - 0.8 * 0.9 * paste / 2.0) < 2e-5);
 
-    // Unmelted, all of it as printed, and nothing to tell.
+    // Unmelted, all of it as printed, and nothing to tell but the
+    // footprints naming no model.
     options.meltSolder = false;
     warnings.clear();
     data = board->gltfData(stepModelEnvironment(), options, &warnings);
     REQUIRE_OK(data);
-    CHECK(warnings.empty());
+    CHECK(std::ranges::all_of(warnings, [](const auto& w) { return w.problem.ends_with("has no 3D model"); }));
     asset = readGlb(*data);
     REQUIRE(asset.has_value());
     const json* prism = nodeAt(asset->document, {"PCB", "Components", "R1", "Paste", "Pin 1"});
@@ -2143,8 +2146,10 @@ TEST_CASE("board gltf: a material's images mapped onto its parts") {
     environment.stylesheet.materials.maskFront.stackupColour = false;
 
     const kicad::Board board = gltfBoard();
+    auto plain = gltfOptions();
+    plain.model.components = false;  // H1 names no model
     std::vector<kicad::board::StepWarning> warnings;
-    auto data = board.gltfData(environment, gltfOptions(), &warnings);
+    auto data = board.gltfData(environment, plain, &warnings);
     REQUIRE_OK(data);
     CHECK(warnings.empty());
     auto read = readGlb(*data);
@@ -2248,7 +2253,7 @@ TEST_CASE("board gltf: a material's images mapped onto its parts") {
     substrate.height = kicad::TextureMap{directory / "missing.png"};
     environment.stylesheet.materials.substrate.appearance = substrate;
     warnings.clear();
-    data = board.gltfData(environment, gltfOptions(), &warnings);
+    data = board.gltfData(environment, plain, &warnings);
     REQUIRE_OK(data);
     REQUIRE(warnings.size() == 1);
     CHECK(warnings[0].message().starts_with("an image is left unmapped: "));

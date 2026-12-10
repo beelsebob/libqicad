@@ -1944,6 +1944,44 @@ TEST_CASE("board step: which footprints' models are exported") {
     CHECK(exported(options).empty());
 }
 
+TEST_CASE("board step: a footprint with no 3D model is listed") {
+    const Scratch scratch("models_missing");
+    scratch.write("tetra.step", tetrahedron());
+    const std::string model = "(model \"tetra.step\")";
+    const auto board = modelBoard(modelFootprint("R1", "5 5", "(attr smd) " + model) + modelFootprint("R2", "10 5", "(attr smd)") +
+                                  modelFootprint("R3", "15 5", "(attr smd) (model \"tetra.step\" (hide yes))") +
+                                  modelFootprint("R4", "20 5", "(attr smd dnp)") + modelFootprint("R5", "25 5", "(attr smd) (model \"\")") +
+                                  modelFootprint("R6", "30 5", ""));
+    std::vector<kicad::board::StepWarning> warnings;
+    REQUIRE_OK(board.stepData(scratch.environment(), stepOptions(), &warnings));
+    // R2 and R5 name none; R3's is hidden by choice; R4 (DNP) and R6
+    // (neither SMD nor through-hole) are exported, and named none.
+    std::set<std::string> listed;
+    for (const auto& w : warnings) {
+        CHECK(w.model.empty());
+        CHECK_EQ(w.message(), w.reference + ": the footprint L:F has no 3D model");
+        listed.insert(w.reference);
+    }
+    CHECK((listed == std::set<std::string>{"R2", "R4", "R5", "R6"}));
+    // Only those the options select.
+    auto options = stepOptions();
+    options.includeDnp = false;
+    options.includeUnspecified = false;
+    warnings.clear();
+    REQUIRE_OK(board.stepData(scratch.environment(), options, &warnings));
+    listed.clear();
+    for (const auto& w : warnings) {
+        listed.insert(w.reference);
+    }
+    CHECK((listed == std::set<std::string>{"R2", "R5"}));
+    CHECK(warnings.front().position == kicad::Point2d(10.0, 5.0));
+    // None without footprints' models.
+    options.components = false;
+    warnings.clear();
+    REQUIRE_OK(board.stepData(scratch.environment(), options, &warnings));
+    CHECK(warnings.empty());
+}
+
 TEST_CASE("board step: where models are found") {
     const Scratch scratch("models_found");
     scratch.write("sub/tetra.step", tetrahedron());
@@ -2321,6 +2359,7 @@ TEST_CASE("board step: countersinks cut cones from their face") {
     kicad::Environment environment;
     auto options = everything();
     options.fillAllVias = false;
+    options.components = false;  // the footprints name no models
     struct Exported {
         std::string file;
         std::vector<CircleAt> circles;

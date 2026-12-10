@@ -120,7 +120,9 @@ namespace kicad::board {
     };
 
     /// A footprint's 3D model that a STEP export (Board::stepData()) left out,
-    /// and why: one for each footprint whose model fails.  Or a countersink
+    /// and why: one for each footprint whose model fails.  Or a footprint
+    /// with no model to place: then no model, and the problem `the footprint
+    /// <library:name> has no 3D model`.  Or a countersink
     /// the export left uncut in some solid (Detail/StepCuts.hpp says which it
     /// cannot cut): then no model, the countersink's centre, and its pad's
     /// footprint's reference (none for a via's).
@@ -129,7 +131,8 @@ namespace kicad::board {
         std::string reference;
         /// Where the footprint (or countersink) is, in board coordinates.
         Point2d position;
-        /// The model's path as the footprint gives it; empty for a countersink.
+        /// The model's path as the footprint gives it; empty for a countersink
+        /// or a footprint with no model.
         std::string model;
         /// Why it was left out: `was not found`, `is an IGES file, ...`; for a
         /// countersink, the whole of it: `the front countersink of pad 1 at
