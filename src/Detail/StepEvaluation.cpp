@@ -269,17 +269,84 @@ namespace kicad::detail::step {
             return t;
         }
 
-        double nearestSample(const Curve& curve, const Vector3d& point, const std::vector<double>& samples) {
-            double best = samples.empty() ? 0.0 : samples.front();
-            double bestDistance = std::numeric_limits<double>::infinity();
-            for (const double t : samples) {
-                const double d = (evaluate(curve, t).point - point).magnitude();
-                if (d < bestDistance) {
-                    bestDistance = d;
-                    best = t;
+        /// As refined(), but each step shortened (halved) until it brings the
+        /// curve nearer `point`, so that it cannot overshoot into another
+        /// stretch of a curve that loops back on itself: the nearest point of
+        /// the stretch `t` starts in.  With the distance there.
+        std::pair<double, double> descended(const Curve& curve, const Vector3d& point, double t, const Span& span) {
+            const auto distanceAt = [&](double at) { return (evaluate(curve, inSpan(at, span)).point - point).magnitude(); };
+            double distance = distanceAt(t);
+            for (int step = 0; step < 64 && distance > 0.0; ++step) {
+                const CurvePoint at = evaluate(curve, inSpan(t, span));
+                const double speed2 = at.tangent.dot(at.tangent);
+                if (!(speed2 > 0.0)) {
+                    break;
+                }
+                double dt = (point - at.point).dot(at.tangent) / speed2;
+                double next = t;
+                double nextDistance = distance;
+                for (int halving = 0; halving < 40; ++halving) {
+                    next = t + dt;
+                    if (!span.periodic) {
+                        next = std::clamp(next, span.low, span.high);
+                    }
+                    nextDistance = distanceAt(next);
+                    if (nextDistance < distance) {
+                        break;
+                    }
+                    dt /= 2.0;
+                }
+                if (!(nextDistance < distance)) {
+                    break;
+                }
+                const double moved = std::abs(next - t);
+                t = next;
+                distance = nextDistance;
+                if (moved <= 1e-14 * std::max(1.0, std::abs(t))) {
+                    break;
                 }
             }
-            return best;
+            return {t, distance};
+        }
+
+        /// The parameter of the point of a B-spline nearest `point`: from
+        /// each sample nearer than both its neighbours (a stretch of the curve
+        /// passing near), the nearest of where those lead, the one from
+        /// `seed` kept unless another is nearer by more than `samePoint`.
+        double nearestOnSpline(const Curve& curve, const Vector3d& point, std::optional<double> seed, const Span& span) {
+            std::optional<std::pair<double, double>> best;
+            if (seed) {
+                best = descended(curve, point, *seed, span);
+                if (best->second <= samePoint) {
+                    return best->first;
+                }
+            }
+            const std::vector<double> samples = sampleParameters(curve);
+            std::vector<double> distances;
+            distances.reserve(samples.size());
+            for (const double t : samples) {
+                distances.push_back((evaluate(curve, t).point - point).magnitude());
+            }
+            std::vector<std::size_t> starts;
+            for (std::size_t i = 0; i < samples.size(); ++i) {
+                const bool belowBefore = i == 0 || distances[i] <= distances[i - 1];
+                const bool belowAfter = i + 1 == samples.size() || distances[i] <= distances[i + 1];
+                if (belowBefore && belowAfter) {
+                    starts.push_back(i);
+                }
+            }
+            // The nearest first: most points are found from it.
+            std::ranges::sort(starts, {}, [&](std::size_t i) { return distances[i]; });
+            for (std::size_t k = 0; k < starts.size() && k < 16; ++k) {
+                const auto found = descended(curve, point, samples[starts[k]], span);
+                if (!best || found.second < best->second - (seed ? samePoint : 0.0)) {
+                    best = found;
+                }
+                if (k == 0 && best->second <= samePoint && !seed) {
+                    break;
+                }
+            }
+            return best ? best->first : (seed ? *seed : span.low);
         }
 
     }  // namespace
@@ -390,14 +457,7 @@ namespace kicad::detail::step {
                               },
                               [&](const curve::Spline&) {
                                   const Span span = spanOf(curve);
-                                  double t = seed ? *seed : nearestSample(curve, point, sampleParameters(curve));
-                                  t = refined(curve, point, t, span);
-                                  if (seed && (evaluate(curve, t).point - point).magnitude() > samePoint) {
-                                      const double other = refined(curve, point, nearestSample(curve, point, sampleParameters(curve)), span);
-                                      if ((evaluate(curve, other).point - point).magnitude() < (evaluate(curve, t).point - point).magnitude()) {
-                                          t = other;
-                                      }
-                                  }
+                                  double t = nearestOnSpline(curve, point, seed, span);
                                   if (span.periodic) {
                                       t = span.low + std::fmod(t - span.low + 4.0 * (span.high - span.low), span.high - span.low);
                                   }

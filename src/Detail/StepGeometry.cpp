@@ -29,6 +29,9 @@ namespace kicad::detail::step {
         /// How deep references are followed through instances that name
         /// others of their kind (oriented shells and edges, trimmed curves…).
         constexpr int deepest = 16;
+        /// How close two vertices are to be one (millimetres), for whether a
+        /// loop's edges follow on from each other.
+        constexpr double sameVertex = 1e-6;
 
         std::optional<double> real(const Value& value) {
             const Value* v = &value;
@@ -144,6 +147,7 @@ namespace kicad::detail::step {
                         _out.roots.push_back(*shape);
                     }
                 }
+                turnEdges();
                 return std::move(_out);
             }
 
@@ -919,6 +923,133 @@ namespace kicad::detail::step {
                 _out.faces.push_back(std::move(face));
                 cache.faces.emplace(key, index);
                 return index;
+            }
+
+            /// Edges whose start and end the file has the wrong way round, so
+            /// that a loop's edges do not follow on from each other, turned
+            /// round (on a circle, or another curve that closes, the other arc
+            /// between the two): for each loop that does not follow on, the
+            /// edges whose turning makes it do (those where it breaks, either
+            /// starting with its first edge or with that one turned), as
+            /// leaves most loops of all following on.  Each edge stays used
+            /// once each way, where it was.
+            void turnEdges() {
+                const auto startOf = [&](const Geometry::Use& use) {
+                    const Geometry::Edge& edge = _out.edges[use.edge];
+                    return use.forward ? edge.start : edge.end;
+                };
+                const auto endOf = [&](const Geometry::Use& use) {
+                    const Geometry::Edge& edge = _out.edges[use.edge];
+                    return use.forward ? edge.end : edge.start;
+                };
+                const auto same = [&](std::size_t a, std::size_t b) {
+                    return a == b || (_out.vertices[a] - _out.vertices[b]).magnitude() <= sameVertex;
+                };
+                const auto chains = [&](const std::vector<Geometry::Use>& loop) {
+                    for (std::size_t i = 0; i < loop.size(); ++i) {
+                        if (!same(endOf(loop[i]), startOf(loop[(i + 1) % loop.size()]))) {
+                            return false;
+                        }
+                    }
+                    return true;
+                };
+                std::vector<std::pair<std::size_t, std::size_t>> broken;  // face, loop
+                for (std::size_t f = 0; f < _out.faces.size(); ++f) {
+                    for (std::size_t l = 0; l < _out.faces[f].loops.size(); ++l) {
+                        if (!chains(_out.faces[f].loops[l])) {
+                            broken.emplace_back(f, l);
+                        }
+                    }
+                }
+                if (broken.empty()) {
+                    return;
+                }
+                // For each edge, the loops that take it.
+                std::vector<std::vector<std::pair<std::size_t, std::size_t>>> takenBy(_out.edges.size());
+                for (std::size_t f = 0; f < _out.faces.size(); ++f) {
+                    for (std::size_t l = 0; l < _out.faces[f].loops.size(); ++l) {
+                        for (const Geometry::Use& use : _out.faces[f].loops[l]) {
+                            if (takenBy[use.edge].empty() || takenBy[use.edge].back() != std::pair{f, l}) {
+                                takenBy[use.edge].emplace_back(f, l);
+                            }
+                        }
+                    }
+                }
+                const auto turn = [&](const std::vector<std::size_t>& edges) {
+                    for (const std::size_t e : edges) {
+                        std::swap(_out.edges[e].start, _out.edges[e].end);
+                    }
+                };
+                // How many of the loops taking `edges` follow on.
+                const auto following = [&](const std::vector<std::size_t>& edges) {
+                    std::vector<std::pair<std::size_t, std::size_t>> loops;
+                    for (const std::size_t e : edges) {
+                        loops.insert(loops.end(), takenBy[e].begin(), takenBy[e].end());
+                    }
+                    std::ranges::sort(loops);
+                    loops.erase(std::ranges::unique(loops).begin(), loops.end());
+                    std::size_t out = 0;
+                    for (const auto& [f, l] : loops) {
+                        out += chains(_out.faces[f].loops[l]) ? 1 : 0;
+                    }
+                    return out;
+                };
+                for (const auto& [f, l] : broken) {
+                    const std::vector<Geometry::Use>& loop = _out.faces[f].loops[l];
+                    if (chains(loop)) {
+                        continue;  // put right by turning another loop's edges
+                    }
+                    std::optional<std::vector<std::size_t>> best;
+                    std::size_t bestFollowing = 0;
+                    for (const bool turnFirst : {false, true}) {
+                        // The edges to turn so that each use starts where the
+                        // one before ends, given the first's way.
+                        std::vector<std::size_t> edges;
+                        std::vector<bool> forward;
+                        for (const Geometry::Use& use : loop) {
+                            forward.push_back(use.forward);
+                        }
+                        const auto start = [&](std::size_t i) {
+                            const Geometry::Edge& edge = _out.edges[loop[i].edge];
+                            return forward[i] ? edge.start : edge.end;
+                        };
+                        const auto end = [&](std::size_t i) {
+                            const Geometry::Edge& edge = _out.edges[loop[i].edge];
+                            return forward[i] ? edge.end : edge.start;
+                        };
+                        if (turnFirst) {
+                            forward[0] = !forward[0];
+                            edges.push_back(loop[0].edge);
+                        }
+                        bool fits = true;
+                        for (std::size_t i = 1; i < loop.size() && fits; ++i) {
+                            if (!same(end(i - 1), start(i))) {
+                                forward[i] = !forward[i];
+                                edges.push_back(loop[i].edge);
+                                fits = same(end(i - 1), start(i));
+                            }
+                        }
+                        if (!fits || !same(end(loop.size() - 1), start(0))) {
+                            continue;
+                        }
+                        // (An edge the loop takes twice, turned for one of
+                        // them, is turned for both: the loop is tried again.)
+                        std::ranges::sort(edges);
+                        edges.erase(std::ranges::unique(edges).begin(), edges.end());
+                        const std::size_t before = following(edges);
+                        turn(edges);
+                        const std::size_t after = following(edges);
+                        const bool fixed = chains(loop);
+                        turn(edges);
+                        if (fixed && after > before && (!best || after - before > bestFollowing)) {
+                            best = edges;
+                            bestFollowing = after - before;
+                        }
+                    }
+                    if (best) {
+                        turn(*best);
+                    }
+                }
             }
 
             std::optional<Geometry::Use> useOf(std::size_t id, const Units& units, int depth) {

@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -68,6 +69,21 @@ namespace kicad::detail {
         /// numbered as there.
         explicit ConstrainedTriangulation(const std::vector<std::vector<Point2d>>& loops);
 
+        /// Picks the constructor below.
+        struct Winding {};
+        /// The regions `loops` go round, where they may run over themselves
+        /// and each other, crossing only at corners they share: each region as
+        /// many times as they go round it (a loop turning from the x axis
+        /// toward the y axis once, the other way minus once), which windings()
+        /// gives for each triangle; regions they go round no times left out.
+        /// No triangles where they cross elsewhere, or where rounding defeats
+        /// the flips.  Points are not to be inserted into it.
+        ConstrainedTriangulation(const std::vector<std::vector<Point2d>>& loops, Winding);
+
+        /// For each triangle of one made with Winding, how many times the
+        /// loops go round it (never 0).
+        [[nodiscard]] const std::vector<int>& windings() const noexcept { return _windings; }
+
         /// Adds `point`: the triangle it lies in (or the two beside the edge it
         /// lies on) split at it, then edges flipped until the triangulation is
         /// Delaunay again (or as preferring() says).  Returns its number; none
@@ -96,6 +112,14 @@ namespace kicad::detail {
         /// inside an odd number of loops kept); false when rounding defeats
         /// the flips.
         bool build(const std::vector<std::vector<Point2d>>& loops);
+        /// As build(), keeping the triangles the loops go round as many times
+        /// as they do, other than none (in _windings).
+        bool buildWinding(const std::vector<std::vector<Point2d>>& loops);
+        /// Adds the corners and the triangle round them, then makes each
+        /// loop's sides edges: false when that fails, else whether some side
+        /// could not be made an edge.  `first` is the first of the corners of
+        /// the triangle round everything.
+        std::optional<bool> constrained(const std::vector<std::vector<Point2d>>& loops, std::uint32_t& first);
         /// Makes the side from corner `a` to corner `b` an edge (split at
         /// corners lying on it), flipping the edges that cross it.
         bool recover(std::uint32_t a, std::uint32_t b, double near, int depth);
@@ -129,6 +153,11 @@ namespace kicad::detail {
         std::vector<std::int32_t> _around;
         std::size_t _last = 0;
         std::function<bool(std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t)> _prefers;
+        /// While building with Winding: how many of the loops' sides run
+        /// along each edge from its first corner to its second (the first
+        /// in the key's high half).
+        std::optional<std::unordered_map<std::uint64_t, int>> _along;
+        std::vector<int> _windings;
     };
 
 }  // namespace kicad::detail

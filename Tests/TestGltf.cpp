@@ -23,6 +23,7 @@
 #include "Detail/Icosphere.hpp"
 #include "Detail/ModelMaterials.hpp"
 #include "Detail/SolderReflow.hpp"
+#include "Detail/StepEvaluation.hpp"
 #include "Detail/StepGeometry.hpp"
 #include "Detail/StepMeshing.hpp"
 #include "Detail/StepSource.hpp"
@@ -1407,6 +1408,164 @@ TEST_CASE("step meshing: faces bending one way swept between lines across them")
             CHECK(corners < 1e-9);
             CHECK(between <= maxError * 1.0001);
         }
+    }
+}
+
+TEST_CASE("step evaluation: the parameter of a point on a spline that turns back on itself") {
+    // A cubic Bézier curve 9 mm out along x and back 0.3 mm above: each point
+    // of one leg near points of the other far from it along the curve.
+    const step::Curve curve =
+        step::curve::Spline{3, {Vector3d(0.0, 0.0, 0.0), Vector3d(12.0, 0.0, 0.0), Vector3d(12.0, 0.3, 0.0), Vector3d(0.0, 0.3, 0.0)}, {}, {0, 0, 0, 0, 1, 1, 1, 1}};
+    double worst = 0.0;
+    for (int i = 0; i <= 200; ++i) {
+        const Vector3d p = step::evaluate(curve, i / 200.0).point;
+        worst = std::max(worst, (step::evaluate(curve, step::parameterOf(curve, p)).point - p).magnitude());
+    }
+    CHECK(worst < 1e-9);
+}
+
+namespace {
+
+    /// Whether each loop of each face follows on: each edge, the way the loop
+    /// takes it, ending where the next starts.
+    bool loopsFollowOn(const step::Geometry& geometry) {
+        for (const step::Geometry::Face& face : geometry.faces) {
+            for (const std::vector<step::Geometry::Use>& loop : face.loops) {
+                for (std::size_t i = 0; i < loop.size(); ++i) {
+                    const step::Geometry::Use& here = loop[i];
+                    const step::Geometry::Use& next = loop[(i + 1) % loop.size()];
+                    const std::size_t end = here.forward ? geometry.edges[here.edge].end : geometry.edges[here.edge].start;
+                    const std::size_t start = next.forward ? geometry.edges[next.edge].start : geometry.edges[next.edge].end;
+                    if ((geometry.vertices[end] - geometry.vertices[start]).magnitude() > 1e-9) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
+    /// How far a point off the flat ends of a cylinder about z, from z = 0 to
+    /// `height`, is from its side of radius `radius`.
+    double offCylinderSide(const Vector3d& p, double radius, double height) {
+        return p.z() > 1e-9 && p.z() < height - 1e-9 ? std::hypot(p.x(), p.y()) - radius : 0.0;
+    }
+
+}  // namespace
+
+TEST_CASE("step meshing: an edge whose file has its start and end the wrong way round") {
+    // A cylinder of radius 2 and height 5 whose base is two half circles, one
+    // of them from the end of its circle to its start as the file has it: the
+    // edge turned, both loops it is in follow on, and it is the half circle
+    // they need.
+    const step::Geometry geometry = fixtureGeometry("turned_edge.step");
+    CHECK(geometry.problems.empty());
+    CHECK(loopsFollowOn(geometry));
+    const double pi = std::numbers::pi;
+    for (const double maxError : {0.05, 0.01}) {
+        std::vector<std::string> problems;
+        const Meshed meshed = meshedBody(geometry, 0, maxError, &problems);
+        CHECK(problems.empty());
+        CHECK(meshed.closed);
+        CHECK(std::abs(meshed.volume - pi * 4.0 * 5.0) <= maxError * (2.0 * pi * 2.0 * 5.0 + 2.0 * pi * 4.0));
+        const auto [corners, between] = deviations(meshed.triangles, [](const Vector3d& p) { return offCylinderSide(p, 2.0, 5.0); });
+        CHECK(corners < 1e-9);
+        CHECK(between <= maxError * 1.0001);
+    }
+}
+
+TEST_CASE("step meshing: two edges along one line, and a face between them of no width") {
+    // A cylinder of radius 2 and height 5 whose side is two faces, on
+    // cylinders turned from each other, either side of a ring of no width at
+    // z = 2.5 between two circles: each its own vertex at the same point,
+    // turning the other way.  The two take the same points, and the ring no
+    // triangles.
+    const step::Geometry geometry = fixtureGeometry("twin_edges.step");
+    CHECK(geometry.problems.empty());
+    const double pi = std::numbers::pi;
+    for (const double maxError : {0.05, 0.01}) {
+        std::vector<std::string> problems;
+        const Meshed meshed = meshedBody(geometry, 0, maxError, &problems);
+        CHECK(problems.empty());
+        CHECK(meshed.closed);
+        CHECK(std::abs(meshed.volume - pi * 4.0 * 5.0) <= maxError * (2.0 * pi * 2.0 * 5.0 + 2.0 * pi * 4.0));
+        const auto [corners, between] = deviations(meshed.triangles, [](const Vector3d& p) { return offCylinderSide(p, 2.0, 5.0); });
+        CHECK(corners < 1e-9);
+        CHECK(between <= maxError * 1.0001);
+    }
+}
+
+TEST_CASE("step meshing: a flat face whose outline crosses itself") {
+    // A prism 1 high on a square 4 wide, each side of its outline running on
+    // 0.2 past the next and back across the corner: round the square once,
+    // and round each corner's small triangle the other way, so that its
+    // volume counted with those signs is 16 less four triangles of 0.02.
+    const step::Geometry geometry = fixtureGeometry("crossed_loops.step");
+    CHECK(geometry.problems.empty());
+    for (const double maxError : {0.05, 0.01}) {
+        std::vector<std::string> problems;
+        const Meshed meshed = meshedBody(geometry, 0, maxError, &problems);
+        CHECK(problems.empty());
+        CHECK(meshed.closed);
+        CHECK(std::abs(meshed.volume - (16.0 - 4.0 * 0.02)) < 1e-9 * 16.0);
+    }
+}
+
+TEST_CASE("step meshing: a sliver of face between two curves for one line") {
+    // A quarter of a disc 1 in radius, 1 high, whose curved side's top edge is
+    // a cubic Bézier curve along the quarter circle (at most 0.00027 outside
+    // it), the top a plane up to the circle, and a sliver of plane between
+    // the two.  The curve's edge and the circle's take the same points.
+    const step::Geometry geometry = fixtureGeometry("sliver.step");
+    CHECK(geometry.problems.empty());
+    const double pi = std::numbers::pi;
+    for (const double maxError : {0.05, 0.01}) {
+        std::vector<std::string> problems;
+        const Meshed meshed = meshedBody(geometry, 0, maxError, &problems);
+        CHECK(problems.empty());
+        CHECK(meshed.closed);
+        CHECK(std::abs(meshed.volume - pi / 4.0) <= maxError * (pi / 2.0 + pi / 2.0 + 2.0));
+        // The curved side's points (off the flat sides) within the error of
+        // it, give or take how far the curve strays from the circle.
+        const auto [corners, between] = deviations(
+            meshed.triangles, [](const Vector3d& p) { return p.x() > 1e-9 && p.y() > 1e-9 ? offCylinderSide(p, 1.0, 1.0) : 0.0; });
+        CHECK(corners < 3e-4);
+        CHECK(between <= maxError * 1.0001 + 3e-4);
+    }
+}
+
+TEST_CASE("step meshing: no edge's points all but one where its spline all but stops") {
+    // A box 1 wide and 1 high whose top meets its front along a straight
+    // quintic B-spline, from 4e-9 of its parameter before one of its knots:
+    // the spline's points between there and the knot all but one.
+    const step::Geometry geometry = fixtureGeometry("straight_spline.step");
+    CHECK(geometry.problems.empty());
+    double low = 1e300;
+    double high = -1e300;
+    for (const Vector3d& v : geometry.vertices) {
+        low = std::min(low, v.x());
+        high = std::max(high, v.x());
+    }
+    for (const double maxError : {0.05, 0.01}) {
+        std::vector<std::string> problems;
+        const Meshed meshed = meshedBody(geometry, 0, maxError, &problems);
+        CHECK(problems.empty());
+        CHECK(meshed.closed);
+        CHECK(std::abs(meshed.volume - (high - low)) < 1e-9);
+        std::vector<double> along;
+        for (const Vector3d& p : meshed.triangles.positions) {
+            if (std::abs(p.y()) < 1e-12 && std::abs(p.z() - 1.0) < 1e-12) {
+                along.push_back(p.x());
+            }
+        }
+        std::ranges::sort(along);
+        along.erase(std::unique(along.begin(), along.end()), along.end());
+        double nearest = 1e300;
+        for (std::size_t i = 1; i < along.size(); ++i) {
+            nearest = std::min(nearest, along[i] - along[i - 1]);
+        }
+        CHECK(along.size() > std::size_t{2});
+        CHECK(nearest >= maxError / 100.0);
     }
 }
 

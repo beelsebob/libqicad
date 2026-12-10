@@ -86,6 +86,26 @@ namespace kicad::detail::step {
         /// each line of those lattices it crosses too, so that both faces it
         /// bounds have them.
         const std::vector<Vector3d>* edgePoints(std::size_t index);
+        /// Edge `index`'s points as its twin's (_twins), its ends its own
+        /// vertices' points.
+        const std::vector<Vector3d>& twinPoints(std::size_t index);
+        /// Where the sides of face `index`'s loops cross (on a plane, where a
+        /// file's loop runs over itself or another), a point added to both
+        /// their edges, and where a corner of one lies on another's side, to
+        /// that side's edge: so that the faces beside it have them too.  The
+        /// face is then noted (in _crossed) to be triangulated by how many
+        /// times its loops go round each region.
+        void crossLoops(std::size_t index);
+        /// Where face `index` (on a plane) is a sliver no wider than a tenth
+        /// of the allowed distance, its loop running out along some edges and
+        /// back along one beside them (a file's two curves for the same
+        /// line, a hair apart): that edge given their points (made more where
+        /// it needs them), so that its sides run back over theirs and it
+        /// bounds nothing, the faces either side meeting across it.
+        void sliverFace(std::size_t index);
+        /// Sets edge `index`'s points (its twin's, if it is one, and so every
+        /// twin's of that).
+        void setPoints(std::size_t index, std::vector<Vector3d> points);
         const Parametric& parametric(std::size_t surface);
         /// The lattice of surface `index` for the allowed distance (over all
         /// the faces on it); none for a surface that bends both ways, or not
@@ -125,6 +145,19 @@ namespace kicad::detail::step {
         /// faces on it.
         std::vector<std::vector<std::size_t>> _edgeFaces;
         std::vector<std::vector<std::size_t>> _surfaceFaces;
+        /// An edge along the same curve as one before it, between the same
+        /// vertices (where a file has two, one for each face beside a face of
+        /// no width between them): that edge, whose points it takes, and
+        /// whether it runs the other way along them.
+        struct Twin {
+            std::size_t edge = 0;
+            bool reversed = false;
+        };
+        std::vector<std::optional<Twin>> _twins;
+        /// For each face, whether crossLoops() has looked at it, and whether
+        /// it found its loops crossing.
+        std::vector<bool> _crossChecked;
+        std::vector<bool> _crossed;
         std::vector<std::string> _problems;
         std::size_t _sweptFaces = 0;
     };

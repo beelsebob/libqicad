@@ -888,6 +888,21 @@ namespace kicad::detail {
         _last = 0;
     }
 
+    ConstrainedTriangulation::ConstrainedTriangulation(const std::vector<std::vector<Point2d>>& loops, Winding) {
+        for (const auto& loop : loops) {
+            _points.insert(_points.end(), loop.begin(), loop.end());
+        }
+        const std::size_t count = _points.size();
+        if (!buildWinding(loops)) {
+            _points.resize(count);
+            _triangles.clear();
+            _windings.clear();
+            _around.clear();
+        }
+        _along.reset();
+        _last = 0;
+    }
+
     void ConstrainedTriangulation::touch(std::size_t t) {
         if (_around.size() < _points.size()) {
             _around.resize(_points.size(), -1);
@@ -1055,10 +1070,10 @@ namespace kicad::detail {
         legalise({{t, 2}, {tB, 1}, {u, 2}, {uB, 1}});
     }
 
-    bool ConstrainedTriangulation::build(const std::vector<std::vector<Point2d>>& loops) {
+    std::optional<bool> ConstrainedTriangulation::constrained(const std::vector<std::vector<Point2d>>& loops, std::uint32_t& first) {
         const std::size_t count = _points.size();
         if (count < 3) {
-            return false;
+            return std::nullopt;
         }
         double xLow = std::numeric_limits<double>::infinity();
         double yLow = xLow;
@@ -1072,7 +1087,7 @@ namespace kicad::detail {
         }
         const double size = std::max(xHigh - xLow, yHigh - yLow);
         if (!(size > 0.0) || !std::isfinite(size)) {
-            return false;
+            return std::nullopt;
         }
         // Lengths this short (against the region's size and where it lies) are
         // nothing: points this close are one, a point this close to a side is
@@ -1080,7 +1095,7 @@ namespace kicad::detail {
         const double near = 1e-12 * std::max({size, std::abs(xLow), std::abs(xHigh), std::abs(yLow), std::abs(yHigh)});
         // A triangle round everything, its corners numbered after the points.
         const Point2d centre((xLow + xHigh) / 2.0, (yLow + yHigh) / 2.0);
-        const auto first = static_cast<std::uint32_t>(count);
+        first = static_cast<std::uint32_t>(count);
         _points.push_back(centre + Point2d(-64.0 * size, -64.0 * size));
         _points.push_back(centre + Point2d(64.0 * size, -64.0 * size));
         _points.push_back(centre + Point2d(0.0, 64.0 * size));
@@ -1096,7 +1111,7 @@ namespace kicad::detail {
             const Point2d& p = _points[i];
             const auto found = locate(p);
             if (!found) {
-                return false;
+                return std::nullopt;
             }
             const std::size_t t = *found;
             _last = t;
@@ -1142,6 +1157,17 @@ namespace kicad::detail {
                 missing = !recover(corners[k], corners[(k + 1) % corners.size()], near, 0) || missing;
             }
         }
+        return missing;
+    }
+
+    bool ConstrainedTriangulation::build(const std::vector<std::vector<Point2d>>& loops) {
+        const std::size_t count = _points.size();
+        std::uint32_t first = 0;
+        const std::optional<bool> made = constrained(loops, first);
+        if (!made) {
+            return false;
+        }
+        const bool missing = *made;
 
         // Inside: across an odd number of loops' sides from the triangle round
         // everything; or where a side could not be made an edge (loops that
@@ -1215,12 +1241,91 @@ namespace kicad::detail {
         return true;
     }
 
+    bool ConstrainedTriangulation::buildWinding(const std::vector<std::vector<Point2d>>& loops) {
+        const std::size_t count = _points.size();
+        _along.emplace();
+        std::uint32_t first = 0;
+        const std::optional<bool> missing = constrained(loops, first);
+        if (!missing || *missing) {
+            return false;
+        }
+        const auto along = [&](std::uint32_t from, std::uint32_t to) {
+            const auto found = _along->find((std::uint64_t{from} << 32) | to);
+            return found == _along->end() ? 0 : found->second;
+        };
+        // From the triangle round everything, gone round no times, across each
+        // edge: one more time for each side along it the other way (the
+        // triangle beyond on its left), one fewer for each this way.
+        std::vector<std::optional<int>> winding(_triangles.size());
+        std::vector<std::size_t> pending;
+        for (std::size_t t = 0; t < _triangles.size() && pending.empty(); ++t) {
+            if (std::ranges::any_of(_triangles[t].corners, [&](std::uint32_t corner) { return corner >= first; })) {
+                winding[t] = 0;
+                pending.push_back(t);
+            }
+        }
+        while (!pending.empty()) {
+            const std::size_t t = pending.back();
+            pending.pop_back();
+            for (std::size_t side = 0; side < 3; ++side) {
+                const std::int32_t next = _triangles[t].across[side];
+                if (next < 0) {
+                    continue;
+                }
+                const std::uint32_t p = _triangles[t].corners[side];
+                const std::uint32_t q = _triangles[t].corners[(side + 1) % 3];
+                const int there = *winding[t] - along(p, q) + along(q, p);
+                std::optional<int>& known = winding[static_cast<std::size_t>(next)];
+                if (known) {
+                    if (*known != there) {
+                        return false;  // loops crossing between corners
+                    }
+                    continue;
+                }
+                known = there;
+                pending.push_back(static_cast<std::size_t>(next));
+            }
+        }
+        std::vector<std::int32_t> renumbered(_triangles.size(), -1);
+        std::vector<Triangle> kept;
+        for (std::size_t t = 0; t < _triangles.size(); ++t) {
+            const bool outside = std::ranges::any_of(_triangles[t].corners, [&](std::uint32_t corner) { return corner >= first; });
+            if (!winding[t] || (outside && *winding[t] != 0)) {
+                return false;
+            }
+            if (*winding[t] != 0) {
+                renumbered[t] = static_cast<std::int32_t>(kept.size());
+                kept.push_back(_triangles[t]);
+                _windings.push_back(*winding[t]);
+            }
+        }
+        for (Triangle& triangle : kept) {
+            for (std::size_t side = 0; side < 3; ++side) {
+                const std::int32_t next = triangle.across[side];
+                triangle.across[side] = next >= 0 ? renumbered[static_cast<std::size_t>(next)] : -1;
+                if (triangle.across[side] < 0) {
+                    triangle.boundary[side] = true;
+                }
+            }
+        }
+        _triangles = std::move(kept);
+        _points.resize(count);
+        _around.assign(count, -1);
+        for (std::size_t t = 0; t < _triangles.size(); ++t) {
+            touch(t);
+        }
+        return true;
+    }
+
     bool ConstrainedTriangulation::recover(std::uint32_t a, std::uint32_t b, double near, int depth) {
         if (a == b) {
             return true;
         }
         if (sideFrom(a, b) || sideFrom(b, a)) {
             constrain(a, b);
+            if (_along) {
+                ++(*_along)[(std::uint64_t{a} << 32) | b];
+            }
             return true;
         }
         if (depth > 64) {
@@ -1352,6 +1457,9 @@ namespace kicad::detail {
             return false;
         }
         constrain(a, b);
+        if (_along) {
+            ++(*_along)[(std::uint64_t{a} << 32) | b];
+        }
         // The new sides made Delaunay again where they may be.
         for (int round = 0; round < 8; ++round) {
             bool flipped = false;

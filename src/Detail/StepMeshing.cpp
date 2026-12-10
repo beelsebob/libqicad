@@ -21,6 +21,7 @@
 #include <numbers>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -409,7 +410,8 @@ namespace kicad::detail::step {
 
     Mesher::Mesher(const Geometry& geometry, double maxError)
         : _geometry(geometry), _maxError(maxError), _edges(geometry.edges.size()), _edgeDone(geometry.edges.size(), false),
-          _edgeFaces(geometry.edges.size()), _surfaceFaces(geometry.surfaces.size()) {
+          _edgeFaces(geometry.edges.size()), _surfaceFaces(geometry.surfaces.size()), _crossChecked(geometry.faces.size(), false),
+          _crossed(geometry.faces.size(), false) {
         for (std::size_t f = 0; f < geometry.faces.size(); ++f) {
             const Geometry::Face& face = geometry.faces[f];
             if (face.surface && *face.surface < _surfaceFaces.size()) {
@@ -423,12 +425,416 @@ namespace kicad::detail::step {
                 }
             }
         }
+        // Twins: edges between the same two vertices whose curves pass the
+        // same points at the same fractions of the way along (the same way
+        // round, or the other).  The first of them is divided where each of
+        // their faces needs it, and the rest take its points.
+        // (Vertices are the same where they are at the same point.)
+        _twins.resize(geometry.edges.size());
+        std::vector<std::size_t> vertexAt(geometry.vertices.size());
+        std::map<std::array<std::int64_t, 3>, std::vector<std::size_t>> cells;
+        const auto cellOf = [](const Vector3d& p) {
+            return std::array{static_cast<std::int64_t>(std::floor(p.x() / samePoint)), static_cast<std::int64_t>(std::floor(p.y() / samePoint)),
+                              static_cast<std::int64_t>(std::floor(p.z() / samePoint))};
+        };
+        for (std::size_t v = 0; v < geometry.vertices.size(); ++v) {
+            const Vector3d& p = geometry.vertices[v];
+            vertexAt[v] = v;
+            const auto cell = cellOf(p);
+            bool found = false;
+            for (std::int64_t dx = -1; dx <= 1 && !found; ++dx) {
+                for (std::int64_t dy = -1; dy <= 1 && !found; ++dy) {
+                    for (std::int64_t dz = -1; dz <= 1 && !found; ++dz) {
+                        const auto near = cells.find({cell[0] + dx, cell[1] + dy, cell[2] + dz});
+                        if (near == cells.end()) {
+                            continue;
+                        }
+                        for (const std::size_t other : near->second) {
+                            if ((geometry.vertices[other] - p).magnitude() <= samePoint) {
+                                vertexAt[v] = other;
+                                found = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            if (!found) {
+                cells[cell].push_back(v);
+            }
+        }
+        std::map<std::pair<std::size_t, std::size_t>, std::vector<std::size_t>> between;
+        for (std::size_t e = 0; e < geometry.edges.size(); ++e) {
+            const Geometry::Edge& edge = geometry.edges[e];
+            if (edge.curve && !_edgeFaces[e].empty()) {
+                between[std::minmax(vertexAt[edge.start], vertexAt[edge.end])].push_back(e);
+            }
+        }
+        const auto along = [&](const Run& r, double fraction) { return evaluate(*r.curve, r.from + (r.to - r.from) * fraction).point; };
+        for (const auto& [ends, edges] : between) {
+            for (std::size_t i = 1; i < edges.size(); ++i) {
+                const std::optional<Run> mine = run(edges[i]);
+                if (!mine) {
+                    continue;
+                }
+                for (std::size_t j = 0; j < i && !_twins[edges[i]]; ++j) {
+                    const std::optional<Run> theirs = run(edges[j]);
+                    if (!theirs || _twins[edges[j]]) {
+                        continue;
+                    }
+                    const bool sameStart = vertexAt[geometry.edges[edges[i]].start] == vertexAt[geometry.edges[edges[j]].start];
+                    for (const bool reversed : {!sameStart, sameStart}) {
+                        bool same = true;
+                        for (int k = 1; k < 8 && same; ++k) {
+                            const double fraction = k / 8.0;
+                            same = (along(*mine, fraction) - along(*theirs, reversed ? 1.0 - fraction : fraction)).magnitude() <= samePoint;
+                        }
+                        if (same) {
+                            _twins[edges[i]] = Twin{edges[j], reversed};
+                            _edgeFaces[edges[j]].insert(_edgeFaces[edges[j]].end(), _edgeFaces[edges[i]].begin(), _edgeFaces[edges[i]].end());
+                            break;
+                        }
+                    }
+                }
+            }
+        }
     }
 
     void Mesher::problem(const std::string& text) {
         if (std::ranges::find(_problems, text) == _problems.end()) {
             _problems.push_back(text);
         }
+    }
+
+    const std::vector<Vector3d>& Mesher::twinPoints(std::size_t index) {
+        const Twin& twin = *_twins[index];
+        std::vector<Vector3d>& mine = _edges[index].emplace(*_edges[twin.edge]);
+        if (twin.reversed) {
+            std::ranges::reverse(mine);
+        }
+        // Its ends its own vertices' points (a hair from the other's).
+        mine.front() = _geometry.vertices[_geometry.edges[index].start];
+        mine.back() = _geometry.vertices[_geometry.edges[index].end];
+        return mine;
+    }
+
+    void Mesher::crossLoops(std::size_t index) {
+        if (_crossChecked[index]) {
+            return;
+        }
+        _crossChecked[index] = true;
+        const Geometry::Face& face = _geometry.faces[index];
+        if (!face.problem.empty() || !face.surface || !std::holds_alternative<surface::Plane>(_geometry.surfaces[*face.surface])) {
+            return;
+        }
+        const Parametric& surface = parametric(*face.surface);
+        // Each side of each edge, as the edge runs.
+        struct Side {
+            std::size_t edge = 0;
+            std::size_t segment = 0;
+            Point2d a;
+            Point2d b;
+        };
+        std::vector<Side> sides;
+        double extent = 0.0;
+        for (const auto& loop : face.loops) {
+            for (const Geometry::Use& use : loop) {
+                const std::vector<Vector3d>* points = edgePoints(use.edge);
+                if (!points) {
+                    return;
+                }
+                Point2d last = surface.parametersOf(points->front());
+                for (std::size_t i = 0; i + 1 < points->size(); ++i) {
+                    const Point2d next = surface.parametersOf((*points)[i + 1]);
+                    sides.push_back(Side{use.edge, i, last, next});
+                    extent = std::max({extent, std::abs(next.x()), std::abs(next.y())});
+                    last = next;
+                }
+            }
+        }
+        const auto at = [&](const Side& side, double fraction) {
+            const std::vector<Vector3d>& points = *_edges[side.edge];
+            return points[side.segment] + (points[side.segment + 1] - points[side.segment]) * fraction;
+        };
+        // What to add: for each edge, (segment, fraction along it, point).
+        std::map<std::size_t, std::vector<std::tuple<std::size_t, double, Vector3d>>> adding;
+        bool crossing = false;
+        const double flat = 1e-12 * std::max(1.0, extent);
+        const auto orient = [](const Point2d& a, const Point2d& b, const Point2d& c) {
+            return (b.x() - a.x()) * (c.y() - a.y()) - (b.y() - a.y()) * (c.x() - a.x());
+        };
+        // A corner of one side on the other, between its ends and not at them.
+        const auto lying = [&](const Side& side, const Point2d& p, const Vector3d& point) -> std::optional<double> {
+            const Vector2d along = side.b - side.a;
+            const double length = along.magnitude();
+            if (!(length > 0.0) || std::abs(orient(side.a, side.b, p)) > flat * length) {
+                return std::nullopt;
+            }
+            const double fraction = (p - side.a).dot(along) / (length * length);
+            const std::vector<Vector3d>& points = *_edges[side.edge];
+            if (fraction <= 0.0 || fraction >= 1.0 || (point - points[side.segment]).magnitude() <= samePoint ||
+                (point - points[side.segment + 1]).magnitude() <= samePoint) {
+                return std::nullopt;
+            }
+            return fraction;
+        };
+        std::vector<std::size_t> order(sides.size());
+        for (std::size_t i = 0; i < order.size(); ++i) {
+            order[i] = i;
+        }
+        const auto low = [&](std::size_t i) { return std::min(sides[i].a.x(), sides[i].b.x()); };
+        const auto high = [&](std::size_t i) { return std::max(sides[i].a.x(), sides[i].b.x()); };
+        std::ranges::sort(order, {}, low);
+        for (std::size_t m = 0; m < order.size(); ++m) {
+            const Side& one = sides[order[m]];
+            for (std::size_t n = m + 1; n < order.size() && low(order[n]) <= high(order[m]) + flat; ++n) {
+                const Side& other = sides[order[n]];
+                if (std::max(one.a.y(), one.b.y()) + flat < std::min(other.a.y(), other.b.y()) ||
+                    std::max(other.a.y(), other.b.y()) + flat < std::min(one.a.y(), one.b.y())) {
+                    continue;
+                }
+                const std::vector<Vector3d>& onePoints = *_edges[one.edge];
+                const std::vector<Vector3d>& otherPoints = *_edges[other.edge];
+                const Vector3d& p0 = onePoints[one.segment];
+                const Vector3d& p1 = onePoints[one.segment + 1];
+                const Vector3d& q0 = otherPoints[other.segment];
+                const Vector3d& q1 = otherPoints[other.segment + 1];
+                const double c0 = orient(one.a, one.b, other.a);
+                const double c1 = orient(one.a, one.b, other.b);
+                const double d0 = orient(other.a, other.b, one.a);
+                const double d1 = orient(other.a, other.b, one.b);
+                const double oneLength = (one.b - one.a).magnitude();
+                const double otherLength = (other.b - other.a).magnitude();
+                const bool across = ((c0 > flat * oneLength && c1 < -flat * oneLength) || (c0 < -flat * oneLength && c1 > flat * oneLength)) &&
+                                    ((d0 > flat * otherLength && d1 < -flat * otherLength) || (d0 < -flat * otherLength && d1 > flat * otherLength));
+                if (across) {
+                    const double t = d0 / (d0 - d1);
+                    const double u = c0 / (c0 - c1);
+                    const Vector3d point = at(one, t);
+                    // Where it is all but at a corner of either, that corner.
+                    std::optional<Vector3d> corner;
+                    for (const Vector3d* end : {&p0, &p1, &q0, &q1}) {
+                        if ((point - *end).magnitude() <= samePoint) {
+                            corner = *end;
+                        }
+                    }
+                    if (!corner) {
+                        adding[one.edge].emplace_back(one.segment, t, point);
+                        adding[other.edge].emplace_back(other.segment, u, point);
+                        crossing = true;
+                        continue;
+                    }
+                }
+                // A corner of one on the other's side.
+                for (const auto& [side, p, point] : {std::tuple{&one, other.a, q0}, std::tuple{&one, other.b, q1}, std::tuple{&other, one.a, p0},
+                                                     std::tuple{&other, one.b, p1}}) {
+                    if (const std::optional<double> fraction = lying(*side, p, point)) {
+                        adding[side->edge].emplace_back(side->segment, *fraction, point);
+                    }
+                }
+            }
+        }
+        if (!crossing) {
+            return;
+        }
+        _crossed[index] = true;
+        // Added to each edge (a twin's to the edge it is a twin of, and so to
+        // every twin of that).
+        std::map<std::size_t, std::vector<std::tuple<std::size_t, double, Vector3d>>> byEdge;
+        for (auto& [edge, points] : adding) {
+            std::size_t to = edge;
+            if (const std::optional<Twin> twin = _twins[edge]) {
+                to = twin->edge;
+                const std::size_t segments = _edges[edge]->size() - 1;
+                for (auto& [segment, fraction, point] : points) {
+                    if (twin->reversed) {
+                        segment = segments - 1 - segment;
+                        fraction = 1.0 - fraction;
+                    }
+                }
+            }
+            byEdge[to].insert(byEdge[to].end(), points.begin(), points.end());
+        }
+        for (auto& [edge, points] : byEdge) {
+            std::ranges::sort(points, [](const auto& x, const auto& y) { return std::tie(std::get<0>(x), std::get<1>(x)) < std::tie(std::get<0>(y), std::get<1>(y)); });
+            const std::vector<Vector3d>& before = *_edges[edge];
+            std::vector<Vector3d> after;
+            std::size_t next = 0;
+            for (std::size_t i = 0; i < before.size(); ++i) {
+                after.push_back(before[i]);
+                for (; next < points.size() && std::get<0>(points[next]) == i; ++next) {
+                    const Vector3d& point = std::get<2>(points[next]);
+                    if (!(point == after.back()) && !(i + 1 < before.size() && point == before[i + 1])) {
+                        after.push_back(point);
+                    }
+                }
+            }
+            setPoints(edge, std::move(after));
+        }
+    }
+
+    void Mesher::setPoints(std::size_t index, std::vector<Vector3d> points) {
+        std::size_t to = index;
+        if (const std::optional<Twin> twin = _twins[index]) {
+            to = twin->edge;
+            if (twin->reversed) {
+                std::ranges::reverse(points);
+            }
+            points.front() = _geometry.vertices[_geometry.edges[to].start];
+            points.back() = _geometry.vertices[_geometry.edges[to].end];
+        }
+        _edges[to] = std::move(points);
+        _edgeDone[to] = true;
+        for (std::size_t other = 0; other < _twins.size(); ++other) {
+            if (_twins[other] && _twins[other]->edge == to && _edgeDone[other]) {
+                twinPoints(other);
+            }
+        }
+    }
+
+    void Mesher::sliverFace(std::size_t index) {
+        const Geometry::Face& face = _geometry.faces[index];
+        if (!face.problem.empty() || face.loops.size() != 1 || face.loops.front().size() < 2 || !face.surface ||
+            !std::holds_alternative<surface::Plane>(_geometry.surfaces[*face.surface])) {
+            return;
+        }
+        const std::vector<Geometry::Use>& loop = face.loops.front();
+        const std::size_t n = loop.size();
+        // Each use's points as the loop runs, and where it turns right back.
+        std::vector<std::vector<Vector3d>> along;
+        for (const Geometry::Use& use : loop) {
+            const std::vector<Vector3d>* points = edgePoints(use.edge);
+            if (!points || points->size() < 2 || !run(use.edge)) {
+                return;
+            }
+            std::vector<Vector3d>& mine = along.emplace_back(*points);
+            if (!use.forward) {
+                std::ranges::reverse(mine);
+            }
+        }
+        std::vector<std::size_t> turns;
+        for (std::size_t i = 0; i < n; ++i) {
+            const std::vector<Vector3d>& before = along[(i + n - 1) % n];
+            const Vector3d in = before.back() - before[before.size() - 2];
+            const Vector3d out = along[i][1] - along[i][0];
+            if (in.dot(out) < -0.99 * in.magnitude() * out.magnitude()) {
+                turns.push_back(i);
+            }
+        }
+        if (turns.size() != 2) {
+            return;
+        }
+        // Out from one turn to the other, and back: the way with fewer edges
+        // back (each to take the points of those out beside it).
+        std::array<std::vector<std::size_t>, 2> paths;
+        for (std::size_t side = 0; side < 2; ++side) {
+            for (std::size_t k = turns[side]; k != turns[1 - side]; k = (k + 1) % n) {
+                paths[side].push_back(k);
+            }
+        }
+        const std::size_t backSide = paths[1].size() <= paths[0].size() ? 1 : 0;
+        const std::vector<std::size_t>& backPath = paths[backSide];
+        const std::vector<std::size_t>& out = paths[1 - backSide];
+        for (const std::size_t k : backPath) {
+            if (std::ranges::any_of(out, [&](std::size_t j) { return loop[j].edge == loop[k].edge; }) ||
+                std::ranges::count_if(backPath, [&](std::size_t j) { return loop[j].edge == loop[k].edge; }) != 1) {
+                return;
+            }
+        }
+        // Each curve a hair from the other way's.
+        const auto distanceTo = [&](const Vector3d& p, const std::vector<std::size_t>& path) {
+            double best = std::numeric_limits<double>::infinity();
+            for (const std::size_t k : path) {
+                const Curve& curve = *run(loop[k].edge)->curve;
+                best = std::min(best, (evaluate(curve, parameterOf(curve, p)).point - p).magnitude());
+            }
+            return best;
+        };
+        const double within = _maxError / 10.0;
+        double gap = 0.0;
+        for (std::size_t side = 0; side < 2; ++side) {
+            for (const std::size_t k : paths[side]) {
+                const Run r = *run(loop[k].edge);
+                for (int step = 1; step < 16; ++step) {
+                    const Vector3d p = evaluate(*r.curve, r.from + (r.to - r.from) * step / 16.0).point;
+                    gap = std::max(gap, distanceTo(p, paths[1 - side]));
+                    if (!(gap <= within)) {
+                        return;
+                    }
+                }
+            }
+        }
+        // The edges out, each chord within the allowed distance of the one
+        // back as well: of its own curve by that less the gap between them.
+        const double fine = _maxError - gap;
+        std::vector<Vector3d> joined;
+        for (const std::size_t k : out) {
+            const std::size_t edge = loop[k].edge;
+            const Curve& curve = *run(edge)->curve;
+            const std::vector<Vector3d> points = *_edges[edge];
+            std::vector<Vector3d> finer{points.front()};
+            const auto divide = [&](auto& self, const Vector3d& a, const Vector3d& b, int depth) -> void {
+                const Vector3d middle = evaluate(curve, parameterOf(curve, (a + b) * 0.5)).point;
+                const Vector3d chord = b - a;
+                const double length2 = chord.dot(chord);
+                const double f = length2 > 0.0 ? std::clamp((middle - a).dot(chord) / length2, 0.0, 1.0) : 0.0;
+                if (depth < 12 && (middle - (a + chord * f)).magnitude() > fine) {
+                    self(self, a, middle, depth + 1);
+                    self(self, middle, b, depth + 1);
+                } else {
+                    finer.push_back(b);
+                }
+            };
+            for (std::size_t i = 0; i + 1 < points.size(); ++i) {
+                divide(divide, points[i], points[i + 1], 0);
+            }
+            if (finer.size() != points.size()) {
+                setPoints(edge, finer);
+            }
+            std::vector<Vector3d> taken = *_edges[edge];
+            if (!loop[k].forward) {
+                std::ranges::reverse(taken);
+            }
+            joined.insert(joined.end(), taken.begin() + (joined.empty() ? 0 : 1), taken.end());
+        }
+        // The edges back along them, each between the points out nearest
+        // its ends (its own vertices' points at them).  Where those are a
+        // hair from the points out (vertices a file has twice), the face
+        // keeps what is between them.
+        std::ranges::reverse(joined);
+        std::vector<std::size_t> cuts{0};
+        for (std::size_t i = 1; i < backPath.size(); ++i) {
+            const Vector3d& vertex = along[backPath[i]].front();
+            std::optional<std::size_t> nearest;
+            for (std::size_t j = cuts.back() + 1; j + 1 < joined.size(); ++j) {
+                if (!nearest || (joined[j] - vertex).magnitude() < (joined[*nearest] - vertex).magnitude()) {
+                    nearest = j;
+                }
+            }
+            if (!nearest || !((joined[*nearest] - vertex).magnitude() <= within)) {
+                return;
+            }
+            cuts.push_back(*nearest);
+        }
+        cuts.push_back(joined.size() - 1);
+        bool kept = false;
+        for (std::size_t i = 0; i < backPath.size(); ++i) {
+            const Geometry::Use& use = loop[backPath[i]];
+            std::vector<Vector3d> points(joined.begin() + static_cast<std::ptrdiff_t>(cuts[i]), joined.begin() + static_cast<std::ptrdiff_t>(cuts[i + 1]) + 1);
+            if (points.size() < 2) {
+                return;
+            }
+            kept = kept || !(points.front() == along[backPath[i]].front()) || !(points.back() == along[backPath[i]].back());
+            if (!use.forward) {
+                std::ranges::reverse(points);
+            }
+            points.front() = _geometry.vertices[_geometry.edges[use.edge].start];
+            points.back() = _geometry.vertices[_geometry.edges[use.edge].end];
+            setPoints(use.edge, std::move(points));
+        }
+        // What is left (between vertices a hair apart) by how many times the
+        // loop goes round it.
+        _crossed[index] = kept;
     }
 
     const Parametric& Mesher::parametric(std::size_t surface) {
@@ -481,6 +887,9 @@ namespace kicad::detail::step {
             return _edges[index] ? &*_edges[index] : nullptr;
         }
         _edgeDone[index] = true;
+        if (const std::optional<Twin> twin = _twins[index]) {
+            return edgePoints(twin->edge) ? &twinPoints(index) : nullptr;
+        }
         const Geometry::Edge& edge = _geometry.edges[index];
         if (!edge.curve) {
             return nullptr;
@@ -595,11 +1004,44 @@ namespace kicad::detail::step {
                 i = j;
             }
         }
-        std::vector<Vector3d> points;
-        points.reserve(parameters.size());
-        points.push_back(start);
+        std::vector<Vector3d> all;
+        all.reserve(parameters.size());
+        all.push_back(start);
         for (std::size_t i = 1; i + 1 < parameters.size(); ++i) {
-            points.push_back(evaluate(curve, parameters[i]).point);
+            all.push_back(evaluate(curve, parameters[i]).point);
+        }
+        all.push_back(end);
+        // No point a hundredth of the allowed distance from the one kept
+        // before it (or from the end), where the chord past it still holds
+        // the curve: where a curve all but stops (at a cusp, or over knot
+        // spans of next to no length) faces would make slivers of next to no
+        // area of such points, each its own way.
+        const double crowded = std::max(samePoint, _maxError * 1e-2);
+        const auto holds = [&](std::size_t from, std::size_t to) {
+            const Vector3d& a = all[from];
+            const Vector3d& b = all[to];
+            const auto off = [&](const Vector3d& p) {
+                const Vector3d d = b - a;
+                const double length2 = d.dot(d);
+                const double f = length2 > 0.0 ? std::clamp((p - a).dot(d) / length2, 0.0, 1.0) : 0.0;
+                return (p - (a + d * f)).magnitude();
+            };
+            for (std::size_t k = from; k < to; ++k) {
+                if ((k > from && off(all[k]) > _maxError) || off(evaluate(curve, (parameters[k] + parameters[k + 1]) / 2.0).point) > _maxError) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        std::vector<Vector3d> points{start};
+        std::size_t kept = 0;
+        for (std::size_t i = 1; i + 1 < all.size(); ++i) {
+            const bool nearBefore = (all[i] - all[kept]).magnitude() <= crowded;
+            const bool nearEnd = (all.back() - all[i]).magnitude() <= crowded;
+            if (!((nearBefore || nearEnd) && holds(kept, i + 1))) {
+                points.push_back(all[i]);
+                kept = i;
+            }
         }
         points.push_back(end);
         _edges[index] = std::move(points);
@@ -952,6 +1394,21 @@ namespace kicad::detail::step {
 
     Triangles Mesher::body(std::size_t index) {
         Triangles out;
+        // First each sliver's edges made one, then each crossing of a face's
+        // loops added to the edges there, so that every face along them has
+        // it.
+        for (const Geometry::Shell& shell : _geometry.bodies[index].shells) {
+            for (const std::size_t f : shell.faces) {
+                if (!_crossChecked[f]) {
+                    sliverFace(f);
+                }
+            }
+        }
+        for (const Geometry::Shell& shell : _geometry.bodies[index].shells) {
+            for (const std::size_t f : shell.faces) {
+                crossLoops(f);
+            }
+        }
         for (const Geometry::Shell& shell : _geometry.bodies[index].shells) {
             for (const std::size_t f : shell.faces) {
                 face(f, shell.reversed, out);
@@ -1082,8 +1539,8 @@ namespace kicad::detail::step {
                 if (flip) {
                     std::swap(b, c);
                 }
-                if (!((places[b] - places[a]).cross(places[c] - places[a]).magnitude() > 1e-18)) {
-                    continue;
+                if (places[a] == places[b] || places[b] == places[c] || places[c] == places[a]) {
+                    continue;  // two corners at one point: no sides but a pair that cancel
                 }
                 out.triangles.push_back({base + a, base + b, base + c});
                 out.faces.push_back(index);
@@ -1387,6 +1844,39 @@ namespace kicad::detail::step {
             problem(std::format("has a face {}, which this library cannot mesh, so it is left out", why));
             return false;
         };
+        // A face whose loops go along each of their sides as often one way as
+        // the other (a face of no width, between two faces that meet across
+        // it, along twin edges) bounds nothing: it has no triangles.  (Not
+        // one taking an edge twice on a surface closed round, where that is
+        // a seam: a whole sphere's loop is one.)
+        {
+            std::map<std::pair<std::array<double, 3>, std::array<double, 3>>, int> sides;
+            std::vector<std::size_t> edges;
+            bool followed = !face.loops.empty();
+            for (const auto& loop : face.loops) {
+                for (const Geometry::Use& use : loop) {
+                    edges.push_back(use.edge);
+                    const auto* points = followed ? edgePoints(use.edge) : nullptr;
+                    if (!points) {
+                        followed = false;
+                        break;
+                    }
+                    for (std::size_t i = 0; i + 1 < points->size(); ++i) {
+                        std::array a{(*points)[i].x(), (*points)[i].y(), (*points)[i].z()};
+                        std::array b{(*points)[i + 1].x(), (*points)[i + 1].y(), (*points)[i + 1].z()};
+                        if (a != b) {
+                            const bool along = (a < b) == use.forward;
+                            sides[std::minmax(a, b)] += along ? 1 : -1;
+                        }
+                    }
+                }
+            }
+            std::ranges::sort(edges);
+            const bool seamless = std::ranges::adjacent_find(edges) == edges.end() || std::holds_alternative<surface::Plane>(_geometry.surfaces[*face.surface]);
+            if (followed && seamless && std::ranges::all_of(sides, [](const auto& side) { return side.second == 0; })) {
+                return true;
+            }
+        }
         // A sphere (or part of one) from an icosphere, unless its loops are
         // more than that can follow.
         if (const auto* sphere = std::get_if<surface::Sphere>(&_geometry.surfaces[*face.surface]); sphere && sphereFace(index, *sphere, inReversedShell, out)) {
@@ -1854,19 +2344,22 @@ namespace kicad::detail::step {
                       vPeriod ? *vPeriod * std::round((middle.y() - c.y()) / *vPeriod) : 0.0);
             }
             polygons = std::move(closedLoops);
-            if (!anySeamed && std::ranges::none_of(polygons, [](const Polygon& polygon) { return signedArea(polygon) > 0.0; }) && uPeriod) {
+            // Where each pole of v's ends (from below), for a whole period cut
+            // open from one to the other.
+            std::vector<const Parametric::Pole*> ends;
+            for (const Parametric::Pole& pole : surface.poles()) {
+                if (!pole.vFails) {
+                    ends.push_back(&pole);
+                }
+            }
+            std::ranges::sort(ends, {}, [](const Parametric::Pole* pole) { return pole->at; });
+            // (On a surface closed round u but open in v, with no poles to
+            // close it, holes would leave a face without end: the file has its
+            // loops the wrong way round, and they are outlines.)
+            if (!anySeamed && std::ranges::none_of(polygons, [](const Polygon& polygon) { return signedArea(polygon) > 0.0; }) && uPeriod &&
+                (vPeriod || ends.size() >= 2)) {
                 // Holes in a surface closed all round: the outline is a whole
                 // period, cut open along u = u0 (and v = v0, or from pole to pole).
-                std::vector<const Parametric::Pole*> ends;
-                for (const Parametric::Pole& pole : surface.poles()) {
-                    if (!pole.vFails) {
-                        ends.push_back(&pole);
-                    }
-                }
-                std::ranges::sort(ends, {}, [](const Parametric::Pole* pole) { return pole->at; });
-                if (!vPeriod && ends.size() < 2) {
-                    return fail("whose loops bound no region");
-                }
                 // Each cut through a gap between the holes.
                 const auto gapIn = [&](std::size_t axis, double period) {
                     std::vector<std::pair<double, double>> taken;
@@ -2020,9 +2513,34 @@ namespace kicad::detail::step {
         if (polygons.empty()) {
             return fail("whose loops have no extent");
         }
+        // A plane whose loops cross (each crossing now a corner of both sides
+        // there): each region as many times as the loops go round it, turned
+        // over where they go round it the other way, so that the triangles
+        // keep each side as the loops run along it.
+        std::optional<std::vector<std::array<std::uint32_t, 3>>> wound;
+        if (_crossed[index] && uChains.empty() && vChains.empty()) {
+            std::vector<std::vector<Point2d>> laid;
+            for (const Polygon& polygon : polygons) {
+                std::vector<Point2d>& loop = laid.emplace_back();
+                for (const Corner& corner : polygon) {
+                    loop.push_back(corner.uv);
+                }
+            }
+            const ConstrainedTriangulation mesh(laid, ConstrainedTriangulation::Winding{});
+            if (!mesh.triangles().empty()) {
+                wound.emplace();
+                for (std::size_t t = 0; t < mesh.triangles().size(); ++t) {
+                    const auto [a, b, c] = mesh.triangles()[t].corners;
+                    const int times = mesh.windings()[t];
+                    for (int k = 0; k < std::abs(times); ++k) {
+                        wound->push_back(times > 0 ? std::array{a, b, c} : std::array{a, c, b});
+                    }
+                }
+            }
+        }
         // Each turning as its depth among the others says: outlines
         // counter-clockwise, holes clockwise.
-        for (std::size_t i = 0; i < polygons.size(); ++i) {
+        for (std::size_t i = 0; i < polygons.size() && !wound; ++i) {
             std::size_t depth = 0;
             for (std::size_t j = 0; j < polygons.size(); ++j) {
                 if (j != i && inside(polygons[i], polygons[j])) {
@@ -2084,7 +2602,9 @@ namespace kicad::detail::step {
         // Bending one way only: a sweep between the lines of its lattice, which
         // needs no points inside.
         bool swept = false;
-        if (lines) {
+        if (wound) {
+            triangles = std::move(*wound);
+        } else if (lines) {
             std::vector<std::vector<Point2d>> laid;
             for (const Polygon& polygon : polygons) {
                 std::vector<Point2d>& loop = laid.emplace_back();
@@ -2098,7 +2618,7 @@ namespace kicad::detail::step {
                 ++_sweptFaces;
             }
         }
-        if (!swept) {
+        if (!swept && !wound) {
             // Constrained Delaunay even on a plane, where a run of corners along
             // a line would otherwise leave slivers with no area.
             ConstrainedTriangulation mesh(scaled);
@@ -2240,10 +2760,14 @@ namespace kicad::detail::step {
             if (flip) {
                 std::swap(b, c);
             }
-            const Vector3d area = (places[b] - places[a]).cross(places[c] - places[a]);
-            if (!(area.magnitude() > 1e-18)) {
-                continue;  // at a pole, or along a seam: nothing to see
+            // Two corners at one point (at a pole, or either side of a seam):
+            // nothing to see, and its sides but one pair that cancel.  A
+            // triangle with no area but three corners apart stays, its
+            // sides another's.
+            if (places[a] == places[b] || places[b] == places[c] || places[c] == places[a]) {
+                continue;
             }
+            const Vector3d area = (places[b] - places[a]).cross(places[c] - places[a]);
             for (const std::uint32_t k : {a, b, c}) {
                 if (lacking[k]) {
                     out.normals[base + k] += area;
