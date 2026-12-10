@@ -811,7 +811,13 @@ must not invent this second layer merely because the item is on outer copper.
 The normal one-layer spelling remains `(layer "F.Cu")` (or the appropriate
 single layer) and does not open mask.
 
-A via has a bare `blind`, `buried`, or `micro` atom when that is its type. Through vias have no type atom; `free` is an independent flag, not a via type. Its required practical members are `at` (X Y), `size` (diameter), `drill` (diameter), and `layers` (exactly two layer names, start then end), with optional `net`, `uuid`, copper-padstack, and protection members. A tolerant reader defaults an omitted `layers` pair to `F.Cu`/`B.Cu`; current output must write the pair. A via uses the same secondary-drill syntax as a pad: `(backdrill (size DIAMETER) (layers START-LAYER END-LAYER))`; it is a direct via child, normally after `drill` and before its primary `layers` record. `tertiary_drill` has the same layout for the tertiary operation. A via may also carry `(front_post_machining counterbore|countersink (size DIAMETER) [(depth LENGTH)] [(angle TENTHS-DEGREES)])` and the analogous `back_post_machining` record. Quoted layer names are the portable writer form.
+A via has a bare `blind`, `buried`, or `micro` atom when that is its type. Through vias have no type atom; `free` is an independent flag, not a via type. Its required practical members are `at` (X Y), `size` (diameter), `drill` (diameter), and `layers` (exactly two layer names, start then end), with optional `net`, `uuid`, copper-padstack, and protection members. A tolerant reader defaults an omitted `layers` pair to `F.Cu`/`B.Cu`; current output must write the pair. A via uses the same secondary-drill syntax as a pad: `(backdrill (size DIAMETER) (layers START-LAYER END-LAYER))`; it is a direct via child, normally after `drill` and before its primary `layers` record. `tertiary_drill` has the same layout for the tertiary operation. A via may also carry `(front_post_machining counterbore|countersink (size DIAMETER) [(depth LENGTH)] [(angle DEGREES)])` and the analogous `back_post_machining` record. Quoted layer names are the portable writer form.
+
+Both post-machining records use the same [angle rules as footprint pads](Footprint%20File%20Format.md#post-machining-angles).
+The value is in decimal degrees. For example, `(angle 82.5)` is an 82.5°
+included countersink angle. This unit dates to the post-machining records'
+introduction in board version `20251101`. The native reader applies the same
+unit if it encounters the records under an older version stamp.
 
 #### Via copper padstacks
 
@@ -2172,7 +2178,8 @@ format gives its `backdrill` record no filled or capped member.
 Post-machining has **two** side tuples, encoded as `|mFM:FS:FD:FA/BM:BS:BD:BA`: front,
 then back.  In each tuple, the values are mode (`0` unknown, `1` none, `2`
 counterbore, `3` countersink), size nm, depth nm, and angle in tenths of a
-degree.  If `freeze_assignments` is `yes`, matching stored assignments reserve
+degree. This drill-symbol key encodes the quantized angle as an integer
+(`825` for 82.5°). If `freeze_assignments` is `yes`, matching stored assignments reserve
 their shapes/letters before new ones are allocated.
 
 Assignments are resolved from the complete board-wide drill-operation pool,

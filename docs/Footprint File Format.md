@@ -403,20 +403,35 @@ The layouts omitted from the compact pad table are:
 | Thermal spoke width | `(thermal_bridge_width LENGTH)`. `thermal_width` is its legacy spelling; they name the same pad setting. |
 | Thermal spoke angle | `(thermal_bridge_angle ANGLE)` |
 | Secondary / tertiary drill | `(backdrill (size DIAMETER) (layers START END))` and `(tertiary_drill (size DIAMETER) (layers START END))` |
-| Post-machining | `(front_post_machining counterbore-or-countersink [(size LENGTH)] [(depth LENGTH)] [(angle TENTHS-DEGREES)])`, and equivalently `back_post_machining` |
+| Post-machining | `(front_post_machining counterbore-or-countersink [(size LENGTH)] [(depth LENGTH)] [(angle DEGREES)])`, and equivalently `back_post_machining` |
 | Custom property | `(custom_property NAME VALUE)` |
 
-`counterbore-or-countersink` is exactly `counterbore` or `countersink`. The
-three post-machining value lists are optional, and `angle` is accepted for
-either operation. Its integer is tenths of a degree for both pads and vias:
-`900` denotes a 90-degree countersink, not 900 degrees. A compatibility reader may retain any integer in
-`zone_connect`; a strict semantic reader accepts only `-1` through `3`, with
+A compatibility reader may retain any integer in `zone_connect`; a strict semantic reader accepts only `-1` through `3`, with
 the meanings given above. A writer emits only a known numeric value and omits
 the inherited value (`-1`). `thermal_width` is accepted as a legacy alias at
 any version. If both thermal-width spellings occur, the ordinary permissive
 reader applies the one encountered last. A strict reader may accept the pair
 only when the decoded lengths agree; it must reject a conflict and write the
 canonical `thermal_bridge_width` spelling once.
+
+#### Post-machining angles
+
+The operation name is `counterbore` or `countersink`. The `size`, `depth`
+and `angle` lists are optional. The shared pad and via reader accepts
+`angle` for either operation. Its value is in decimal degrees in both
+boards and standalone footprint files. KiCad rounds it to the nearest
+0.1° on read and writes positive values in degrees, so `(angle 82.5)`
+represents 82.5°. Omitted `angle` has a stored value of zero, and the
+native writer omits nonpositive values. The same unit applies from the
+first post-machining records, introduced with board version `20251101`.
+The parser has no version-dependent unit conversion.
+
+For a countersink, `angle` is the included angle across the cone. At
+axial depth `d` from a face of radius `R`, the radius decreases to
+`R − d × tan(angle / 2)`, with the angle interpreted in degrees. A
+nondegenerate countersink has `0° < angle < 180°`. At KiCad's stored
+precision that gives 0.1° through 179.9°. This is the geometric range.
+The file parser accepts a real number and does not enforce that range.
 
 Library pads normally have no `net`, `pinfunction`, or `pintype`; those are
 assigned on a placed footprint in a board. Historical pads may use
