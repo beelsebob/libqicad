@@ -33,6 +33,19 @@ namespace qicad::detail::reflow {
         /// The share of edges whose sagitta must be within the allowed error.
         constexpr double sagittaShare = 0.99;
 
+        /// (convention) When a relaxation stops on a slow crawl: the energy
+        /// falling by under `fall` of itself over the last `steps` steps.
+        /// Looser than the test over 50 steps, but over long enough to span
+        /// ten of the conjugate gradients' restarts, so that no burst of
+        /// progress, or lull, decides it.  On a 605-deposit board it saves
+        /// about a third of the solving, and moves no point of a joint that
+        /// converges by more than 0.9 µm (shorter windows, stopping a coarse
+        /// level early, sent the finer levels as much as 54 µm astray).
+        struct {
+            std::size_t steps = 400;
+            double fall = 1e-6;
+        } constexpr settledLong;
+
         struct Vertex {
             Motion motion = Motion::free;
             int curve = -1;
@@ -767,8 +780,14 @@ namespace qicad::detail::reflow {
                         break;
                     }
                     // Settled: the energy no longer falls, as where a corner
-                    // of the wall leaves forces that steps cannot take away.
-                    if (history.size() > 50 && history[history.size() - 51] - energy < 1e-9 * std::max(std::abs(energy), 1e-12)) {
+                    // of the wall leaves forces that steps cannot take away;
+                    // or it falls so slowly that the surface has all but
+                    // stopped (settledLong).
+                    const double scale = std::max(std::abs(energy), 1e-12);
+                    if (history.size() > 50 && history[history.size() - 51] - energy < 1e-9 * scale) {
+                        break;
+                    }
+                    if (history.size() > settledLong.steps && history[history.size() - 1 - settledLong.steps] - energy < settledLong.fall * scale) {
                         break;
                     }
                 }

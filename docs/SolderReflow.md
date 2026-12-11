@@ -301,6 +301,18 @@ was written here from the energy above:
   - Line-search a Polak–Ribière conjugate gradient, restoring the volume by
     Newton steps on λ after each trial.
   - Average vertices along the surface between levels.
+- **Stopping.** Each relaxation stops at the first of:
+  - the residual force falling below its target;
+  - the energy falling by under 10⁻⁹ of itself over the last 50 steps (it no
+    longer falls, as where a wall's corner leaves a force no step can take
+    away);
+  - *(convention)* the energy falling by under 10⁻⁶ of itself over the last
+    400 steps, ten of the conjugate gradient's restarts: a slow crawl, in which
+    the surface has all but stopped. On a 605-deposit board this saves about a
+    third of the solving and moves no point of a converging joint by more than
+    0.9 µm; shorter windows let a coarse level stop early and sent the finer
+    levels up to 54 µm astray;
+  - the step limit.
 - **Refinement.** Split each triangle in four, with midpoints inheriting their
   edge's hold, until no edge's sagitta (its length × the turn of the normals
   along it / 8) exceeds `maxError`.

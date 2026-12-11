@@ -1270,14 +1270,40 @@ namespace qicad::detail::gltf {
             }
         }
 
-        /// `part`'s solids, with `sinks` cut from them, as the STEP file has them.
+        /// `part`'s solids, with `sinks` cut from them, as the STEP file has them:
+        /// each solid meshed apart, side by side, and the meshes then joined in
+        /// order (a solid's mesh adds to the others, never looking at them).
         Mesh meshOf(const step::Part& part, const std::vector<step::Countersink>& sinks, double maxError, std::vector<std::size_t>* uncut) {
-            Mesh mesh;
-            for (const step::Solid& solid : step::solidsOf(part, sinks, uncut)) {
-                if (const auto* shell = std::get_if<step::Shell>(&solid)) {
-                    addShell(*shell, maxError, mesh);
+            const std::vector<step::Solid> solids = step::solidsOf(part, sinks, uncut);
+            std::vector<Mesh> meshes(solids.size());
+            threadPool().forEach(solids.size(), [&](std::size_t i) {
+                if (const auto* shell = std::get_if<step::Shell>(&solids[i])) {
+                    addShell(*shell, maxError, meshes[i]);
                 } else {
-                    addPrism(std::get<step::Prism>(solid), maxError, mesh);
+                    addPrism(std::get<step::Prism>(solids[i]), maxError, meshes[i]);
+                }
+            });
+            if (meshes.size() == 1) {
+                return std::move(meshes.front());
+            }
+            Mesh mesh;
+            std::size_t positions = 0;
+            std::size_t indices = 0;
+            for (const Mesh& each : meshes) {
+                positions += each.positions.size();
+                indices += each.indices.size();
+            }
+            mesh.positions.reserve(positions);
+            mesh.normals.reserve(positions);
+            mesh.uvs.reserve(positions / 3 * 2);
+            mesh.indices.reserve(indices);
+            for (const Mesh& each : meshes) {
+                const std::uint32_t first = mesh.vertices();
+                mesh.positions.insert(mesh.positions.end(), each.positions.begin(), each.positions.end());
+                mesh.normals.insert(mesh.normals.end(), each.normals.begin(), each.normals.end());
+                mesh.uvs.insert(mesh.uvs.end(), each.uvs.begin(), each.uvs.end());
+                for (const std::uint32_t index : each.indices) {
+                    mesh.indices.push_back(first + index);
                 }
             }
             return mesh;
@@ -1980,11 +2006,50 @@ namespace qicad::detail::gltf {
             std::vector<step::Prism> prisms;
             std::vector<reflow::Surface> surfaces;
         };
+        // The parts of many solids holding no paste (the board's copper, mask
+        // and laminate, slow to fuse), meshed apart from the rest: while the
+        // paste melts, their work queued behind the melting's, so as to take
+        // the cores its last joints leave idle; and rather than each holding
+        // up a batch of the rest on its own.
+        constexpr std::size_t manySolids = 32;
+        std::vector<bool> pasted(model.parts.size(), false);
+        if (melting) {
+            for (const reflow::Deposit& deposit : melting->deposits) {
+                for (const auto& [part, solid] : deposit.paste) {
+                    pasted[part] = true;
+                }
+            }
+        }
+        std::vector<std::size_t> heavy;
+        std::vector<std::optional<std::size_t>> heavySlot(model.parts.size());
+        for (std::size_t p = 0; p < model.parts.size(); ++p) {
+            if (model.parts[p].solids.size() >= manySolids && !pasted[p]) {
+                heavySlot[p] = heavy.size();
+                heavy.push_back(p);
+            }
+        }
+        std::vector<Mesh> heavyMeshes(heavy.size());
+        std::vector<std::vector<std::size_t>> heavyUncut(heavy.size());
+        const auto meshHeavy = [&]() {
+            threadPool().forEach(heavy.size(), [&](std::size_t i) {
+                heavyMeshes[i] = meshOf(model.parts[heavy[i]], model.countersinks, maxError, uncut ? &heavyUncut[i] : nullptr);
+            });
+        };
+        bool heavyMeshed = false;
+
         std::map<std::size_t, Replacement> replaced;
         if (melting && !melting->deposits.empty()) {
             std::vector<reflow::Piece> pieces;
             const std::vector<reflow::Metal> metal = metalNear(model, meshed, melting->deposits, pieces);
-            const std::vector<reflow::Melted> melted = reflow::melt(melting->deposits, metal, pieces, melting->physics);
+            std::vector<reflow::Melted> melted;
+            threadPool().forEach(2, [&](std::size_t i) {
+                if (i == 0) {
+                    melted = reflow::melt(melting->deposits, metal, pieces, melting->physics);
+                } else {
+                    meshHeavy();
+                }
+            });
+            heavyMeshed = true;
             for (std::size_t d = 0; d < melted.size(); ++d) {
                 const reflow::Deposit& deposit = melting->deposits[d];
                 if (melted[d].problem) {
@@ -2266,6 +2331,9 @@ namespace qicad::detail::gltf {
             }
             return mesh;
         };
+        if (!heavyMeshed) {
+            meshHeavy();
+        }
         const std::size_t batch = std::max<std::size_t>(threadPool().workers() * 4, 16);
         std::vector<Mesh> batchMeshes;
         std::vector<std::vector<std::size_t>> batchUncut;
@@ -2274,12 +2342,18 @@ namespace qicad::detail::gltf {
                 const std::size_t count = std::min(batch, model.parts.size() - p);
                 batchMeshes.assign(count, Mesh{});
                 batchUncut.assign(count, {});
-                threadPool().forEach(count, [&](std::size_t i) { batchMeshes[i] = partMesh(p + i, uncut ? &batchUncut[i] : nullptr); });
+                threadPool().forEach(count, [&](std::size_t i) {
+                    if (!heavySlot[p + i]) {
+                        batchMeshes[i] = partMesh(p + i, uncut ? &batchUncut[i] : nullptr);
+                    }
+                });
             }
             const step::Part& part = model.parts[p];
-            Mesh mesh = std::move(batchMeshes[p % batch]);
+            const std::optional<std::size_t> slot = heavySlot[p];
+            Mesh mesh = std::move(slot ? heavyMeshes[*slot] : batchMeshes[p % batch]);
             if (uncut) {
-                uncut->insert(uncut->end(), batchUncut[p % batch].begin(), batchUncut[p % batch].end());
+                const std::vector<std::size_t>& uncutHere = slot ? heavyUncut[*slot] : batchUncut[p % batch];
+                uncut->insert(uncut->end(), uncutHere.begin(), uncutHere.end());
             }
             if (mesh.indices.empty()) {
                 continue;

@@ -14,6 +14,7 @@
 #include <map>
 #include <numbers>
 #include <numeric>
+#include <optional>
 #include <span>
 #include <tuple>
 #include <type_traits>
@@ -21,6 +22,7 @@
 #include <utility>
 #include <variant>
 
+#include "Detail/ThreadPool.hpp"
 #include "QiCad/Geometry/BoxTree.hpp"
 
 namespace qicad::detail::step {
@@ -289,15 +291,21 @@ namespace qicad::detail::step {
                 // has the area, down where only the one above has it, and
                 // each slab's boundary, as curves, their points all gathered
                 // before any is made one with another.
+                // The regions found side by side, their points then gathered
+                // in order.
+                std::vector<BRep2d> upRegions(m + 1);
+                std::vector<BRep2d> downRegions(m + 1);
+                threadPool().forEach(m + 1, [&](std::size_t j) {
+                    const BRep2d* below = j > 0 ? &_regions[j - 1] : nullptr;
+                    const BRep2d* above = j < m ? &_regions[j] : nullptr;
+                    upRegions[j] = !below ? BRep2d{} : !above ? *below : below->subtracted(*above);
+                    downRegions[j] = !above ? BRep2d{} : !below ? *above : above->subtracted(*below);
+                });
                 std::vector<std::vector<Component>> ups(m + 1);
                 std::vector<std::vector<Component>> downs(m + 1);
                 for (std::size_t j = 0; j <= m; ++j) {
-                    const BRep2d* below = j > 0 ? &_regions[j - 1] : nullptr;
-                    const BRep2d* above = j < m ? &_regions[j] : nullptr;
-                    const BRep2d up = !below ? BRep2d{} : !above ? *below : below->subtracted(*above);
-                    const BRep2d down = !above ? BRep2d{} : !below ? *above : above->subtracted(*below);
-                    ups[j] = gathered(up);
-                    downs[j] = gathered(down);
+                    ups[j] = gathered(upRegions[j]);
+                    downs[j] = gathered(downRegions[j]);
                 }
                 std::vector<Component> slabs(m);
                 for (std::size_t i = 0; i < m; ++i) {
@@ -1131,9 +1139,9 @@ namespace qicad::detail::step {
         std::vector<BRep2d> slabs(m);
         std::vector<std::vector<BRep2d>> pieces(m);
         std::vector<std::vector<geo::Box2d>> boxes(m);
-        for (std::size_t i = 0; i < m; ++i) {
+        threadPool().forEach(m, [&](std::size_t i) {
             if (over[i].empty()) {
-                continue;
+                return;
             }
             slabs[i] = over[i].size() == 1 ? over[i].front() : BRep2d::united(over[i]);
             for (BRep2d& piece : slabs[i].components()) {
@@ -1142,7 +1150,7 @@ namespace qicad::detail::step {
                     pieces[i].push_back(std::move(piece));
                 }
             }
-        }
+        });
 
         // Pieces of neighbouring slabs sharing area are one.
         std::vector<std::size_t> base(m + 1, 0);
@@ -1157,9 +1165,12 @@ namespace qicad::detail::step {
             }
             return x;
         };
-        for (std::size_t i = 1; i < m; ++i) {
-            if (pieces[i - 1].empty() || pieces[i].empty()) {
-                continue;
+        // Which pieces each pair of neighbouring slabs share area between,
+        // found side by side, and then joined in order.
+        std::vector<std::vector<std::pair<std::size_t, std::size_t>>> joins(m);
+        threadPool().forEach(m, [&](std::size_t i) {
+            if (i == 0 || pieces[i - 1].empty() || pieces[i].empty()) {
+                return;
             }
             for (const BRep2d& shared : slabs[i - 1].intersected(slabs[i]).components()) {
                 if (negligible(shared)) {
@@ -1169,8 +1180,13 @@ namespace qicad::detail::step {
                 const auto a = p ? locate(pieces[i - 1], boxes[i - 1], *p) : std::nullopt;
                 const auto b = p ? locate(pieces[i], boxes[i], *p) : std::nullopt;
                 if (a && b) {
-                    parent[find(base[i - 1] + *a)] = find(base[i] + *b);
+                    joins[i].emplace_back(*a, *b);
                 }
+            }
+        });
+        for (std::size_t i = 1; i < m; ++i) {
+            for (const auto& [a, b] : joins[i]) {
+                parent[find(base[i - 1] + a)] = find(base[i] + b);
             }
         }
 
@@ -1186,8 +1202,10 @@ namespace qicad::detail::step {
                 group.emplace_back(i, k);
             }
         }
-        for (const std::size_t root : order) {
-            const auto& group = groups[root];
+        // Each solid's shell, the solids side by side, kept in that order.
+        std::vector<std::optional<Shell>> shells(order.size());
+        threadPool().forEach(order.size(), [&](std::size_t s) {
+            const auto& group = groups.at(order[s]);
             const std::size_t first = group.front().first;
             const std::size_t last = group.back().first;
             std::vector<BRep2d> regions(last - first + 1);
@@ -1196,11 +1214,14 @@ namespace qicad::detail::step {
                 loops.insert(loops.end(), pieces[i][k].loops.begin(), pieces[i][k].loops.end());
             }
             Builder builder(std::span<const double>(levels).subspan(first, last - first + 2), regions);
-            if (auto shell = builder.build()) {
-                out.shells.push_back(std::move(*shell));
+            shells[s] = builder.build();
+        });
+        for (std::size_t s = 0; s < order.size(); ++s) {
+            if (shells[s]) {
+                out.shells.push_back(std::move(*shells[s]));
                 continue;
             }
-            for (const auto& [i, k] : group) {
+            for (const auto& [i, k] : groups.at(order[s])) {
                 out.prisms.push_back({pieces[i][k], levels[i], levels[i + 1]});
             }
         }

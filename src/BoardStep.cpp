@@ -581,12 +581,13 @@ namespace qicad {
             [[nodiscard]] std::string pin() const { return number.empty() ? std::string("Pin") : std::format("Pin {}", number); }
         };
 
-        /// Whether `a` and `b`'s bounding boxes overlap.
-        bool boxesMeet(const BRep2d& a, const BRep2d& b) {
-            const auto p = a.boundingBox();
-            const auto q = b.boundingBox();
+        /// Whether boxes `p` and `q` overlap.
+        bool boxesMeet(const geo::Box2d& p, const geo::Box2d& q) {
             return p.min().x() <= q.max().x() && q.min().x() <= p.max().x() && p.min().y() <= q.max().y() && q.min().y() <= p.max().y();
         }
+
+        /// Whether `a` and `b`'s bounding boxes overlap.
+        bool boxesMeet(const BRep2d& a, const BRep2d& b) { return boxesMeet(a.boundingBox(), b.boundingBox()); }
 
         /// How far a hole's outline may stray from a bore's and still be the
         /// bore's own hole (mm): this library's convention, about the error
@@ -882,11 +883,13 @@ namespace qicad {
                 _exportedNets.resize(_stack.size());
                 _allNets.resize(_stack.size());
                 _lands.resize(_stack.size());
-                for (std::size_t k = 0; k < _stack.size(); ++k) {
+                // The layers side by side, each writing only its own.
+                std::vector<std::optional<Error>> failed(_stack.size());
+                detail::threadPool().forEach(_stack.size(), [&](std::size_t k) {
                     const bool outer = k == 0 || k + 1 == _stack.size();
                     const bool eligible = outer || _options.innerCopper;
                     if (!eligible) {
-                        continue;
+                        return;
                     }
                     std::vector<BRep2d> all;
                     std::vector<BRep2d> allPads;
@@ -896,7 +899,8 @@ namespace qicad {
                     for (const board::Item& item : _board.items()) {
                         auto parts = _board.copperShapes(item, _stack[k], _environment);
                         if (!parts) {
-                            return std::unexpected(parts.error());
+                            failed[k] = parts.error();
+                            return;
                         }
                         for (auto& part : *parts) {
                             const CopperKind kind = kindOf(item, part.child);
@@ -919,12 +923,18 @@ namespace qicad {
                             }
                         }
                     }
-                    _all[k] = BRep2d::united(all);
-                    _allPads[k] = BRep2d::united(allPads);
-                    _exported[k] = BRep2d::united(exported);
-                    _exportedPads[k] = BRep2d::united(exportedPads);
+                    // Its unions side by side: all of it, its pads, what is
+                    // exported and its pads, and each net's.
+                    std::vector<std::pair<const std::vector<BRep2d>*, BRep2d*>> unions = {
+                        {&all, &_all[k]}, {&allPads, &_allPads[k]}, {&exported, &_exported[k]}, {&exportedPads, &_exportedPads[k]}};
                     for (auto& [net, shapes] : allNets) {
-                        _allNets[k][net] = BRep2d::united(shapes);
+                        unions.emplace_back(&shapes, &_allNets[k][net]);
+                    }
+                    detail::threadPool().forEach(unions.size(), [&](std::size_t i) { *unions[i].second = BRep2d::united(*unions[i].first); });
+                });
+                for (const std::optional<Error>& failure : failed) {
+                    if (failure) {
+                        return std::unexpected(*failure);
                     }
                 }
                 return {};
@@ -1181,15 +1191,20 @@ namespace qicad {
                         }
                     }
                 }
+                // Each layer's and each net's filled side by side.
+                std::vector<std::pair<BRep2d*, const std::vector<const BRep2d*>*>> filling;
                 for (std::size_t k = 0; k < n; ++k) {
                     if (!boresOn[k].empty()) {
-                        _all[k] = withBoresFilled(std::move(_all[k]), boresOn[k]);
+                        filling.emplace_back(&_all[k], &boresOn[k]);
                     }
-                    for (auto& [net, bores] : netBoresOn[k]) {
-                        auto& all = _allNets[k][net];
-                        all = withBoresFilled(std::move(all), bores);
+                    for (const auto& [net, bores] : netBoresOn[k]) {
+                        filling.emplace_back(&_allNets[k][net], &bores);
                     }
                 }
+                detail::threadPool().forEach(filling.size(), [&](std::size_t i) {
+                    BRep2d& copper = *filling[i].first;
+                    copper = withBoresFilled(std::move(copper), *filling[i].second);
+                });
                 std::vector<std::vector<BRep2d>> caps(n);
                 for (const Hole& hole : _holes) {
                     if (!_options.tracks || !netSelected(hole.net)) {
@@ -1203,12 +1218,12 @@ namespace qicad {
                         }
                     }
                 }
-                for (std::size_t k = 0; k < n; ++k) {
+                detail::threadPool().forEach(n, [&](std::size_t k) {
                     if (!caps[k].empty()) {
                         caps[k].push_back(std::move(_exported[k]));
                         _exported[k] = BRep2d::united(caps[k]);
                     }
-                }
+                });
             }
 
             /// The board's region, or the documented fallbacks.
@@ -1770,6 +1785,32 @@ namespace qicad {
                 // Fused, each net's foils, pads and barrels are one solid
                 // wherever they touch.
                 const bool fused = _options.fuseShapes;
+                // Each layer's nets' copper, the nets side by side: a net's
+                // shapes united and cut to the layer's final copper (all of
+                // it, where the layer has only the one net).
+                std::vector<std::vector<BRep2d>> netCopper(_stack.size());
+                std::vector<std::pair<std::size_t, const std::vector<BRep2d>*>> shared;
+                for (std::size_t k = 0; k < _stack.size(); ++k) {
+                    if (_final[k].loops.empty() || _exportedNets[k].size() == 1) {
+                        continue;
+                    }
+                    netCopper[k].resize(_exportedNets[k].size());
+                    for (const auto& [net, shapes] : _exportedNets[k]) {
+                        shared.emplace_back(k, &shapes);
+                    }
+                }
+                {
+                    std::vector<BRep2d> made(shared.size());
+                    detail::threadPool().forEach(shared.size(), [&](std::size_t i) {
+                        const auto& [k, shapes] = shared[i];
+                        made[i] = BRep2d::united(*shapes).intersected(_final[k]);
+                    });
+                    std::vector<std::size_t> taken(_stack.size(), 0);
+                    for (std::size_t i = 0; i < shared.size(); ++i) {
+                        const std::size_t k = shared[i].first;
+                        netCopper[k][taken[k]++] = std::move(made[i]);
+                    }
+                }
                 Parts nets;
                 for (std::size_t k = 0; k < _stack.size(); ++k) {
                     if (_final[k].loops.empty()) {
@@ -1785,8 +1826,9 @@ namespace qicad {
                     for (const Backdrill& cylinder : cylinders) {
                         sinksPast.push_back(&cylinder);
                     }
+                    std::size_t n = 0;
                     for (const auto& [net, shapes] : _exportedNets[k]) {
-                        const BRep2d copper = alone ? _final[k] : BRep2d::united(shapes).intersected(_final[k]);
+                        const BRep2d& copper = alone ? _final[k] : netCopper[k][n++];
                         if (copper.loops.empty()) {
                             continue;
                         }
@@ -2072,27 +2114,39 @@ namespace qicad {
                         }
                         return {};
                     };
-                    for (const Land& land : _lands[k]) {
-                        if (!boxesMeet(exposed, land.shape)) {
+                    // The exposed copper on each pad, and on each net's copper
+                    // besides, found side by side.
+                    const std::vector<Land>& lands = _lands[k];
+                    const geo::Box2d exposedBox = exposed.boundingBox();
+                    std::vector<BRep2d> onLand(lands.size());
+                    detail::threadPool().forEach(lands.size(), [&](std::size_t i) {
+                        if (boxesMeet(exposedBox, lands[i].shape.boundingBox())) {
+                            onLand[i] = exposed.intersected(lands[i].shape);
+                        }
+                    });
+                    for (std::size_t i = 0; i < lands.size(); ++i) {
+                        if (onLand[i].loops.empty()) {
                             continue;
                         }
-                        const BRep2d on = exposed.intersected(land.shape);
-                        if (on.loops.empty()) {
-                            continue;
-                        }
+                        const Land& land = lands[i];
                         std::vector<std::string> folder = componentFolder(land.reference);
                         folder.push_back("Finish");
-                        if (auto added = stack(folder, land.pin(), on, copperFace + outward * raise); !added) {
+                        if (auto added = stack(folder, land.pin(), onLand[i], copperFace + outward * raise); !added) {
                             return std::unexpected(added.error());
                         }
                     }
                     const BRep2d rest = exposed.subtracted(_allPads[k]);
+                    std::vector<std::pair<const std::string*, const BRep2d*>> nets;
                     for (const auto& [net, region] : _allNets[k]) {
-                        const BRep2d on = _allNets[k].size() == 1 ? rest : rest.intersected(region);
-                        if (on.loops.empty()) {
+                        nets.emplace_back(&net, &region);
+                    }
+                    std::vector<BRep2d> onNet(nets.size());
+                    detail::threadPool().forEach(nets.size(), [&](std::size_t i) { onNet[i] = nets.size() == 1 ? rest : rest.intersected(*nets[i].second); });
+                    for (std::size_t i = 0; i < nets.size(); ++i) {
+                        if (onNet[i].loops.empty()) {
                             continue;
                         }
-                        if (auto added = stack(netFolder(net), "Finish", on, copperFace); !added) {
+                        if (auto added = stack(netFolder(*nets[i].first), "Finish", onNet[i], copperFace); !added) {
                             return std::unexpected(added.error());
                         }
                     }
@@ -2150,11 +2204,14 @@ namespace qicad {
                     // Where each piece's solids are: its part in `pastes`, and
                     // the first and end of its solids there.
                     std::vector<std::array<std::size_t, 3>> placed;
-                    for (const BRep2d& piece : pieces) {
-                        std::vector<std::string> folder;
-                        std::string name = "Paste";
+                    std::vector<std::pair<std::vector<std::string>, std::string>> namedAs(pieces.size());
+                    detail::threadPool().forEach(pieces.size(), [&](std::size_t p) {
+                        const BRep2d& piece = pieces[p];
+                        const geo::Box2d box = piece.boundingBox();
+                        auto& [folder, name] = namedAs[p];
+                        name = "Paste";
                         for (const Land& land : _lands[k]) {
-                            if (boxesMeet(piece, land.shape) && !piece.intersected(land.shape).loops.empty()) {
+                            if (boxesMeet(box, land.shape.boundingBox()) && !piece.intersected(land.shape).loops.empty()) {
                                 folder = componentFolder(land.reference);
                                 folder.push_back("Paste");
                                 name = land.pin();
@@ -2165,13 +2222,17 @@ namespace qicad {
                             if (!folder.empty()) {
                                 break;
                             }
-                            if (!net.empty() && boxesMeet(piece, region) && !piece.intersected(region).loops.empty()) {
+                            if (!net.empty() && boxesMeet(box, region.boundingBox()) && !piece.intersected(region).loops.empty()) {
                                 folder = netFolder(net);
                             }
                         }
                         if (folder.empty()) {
                             folder = {"PCB"};
                         }
+                    });
+                    for (std::size_t p = 0; p < pieces.size(); ++p) {
+                        const BRep2d& piece = pieces[p];
+                        const auto& [folder, name] = namedAs[p];
                         auto made = partNamed(pastes, folder, name, materials.solder, std::nullopt);
                         if (!made) {
                             return std::unexpected(made.error());
@@ -2350,12 +2411,21 @@ namespace qicad {
                     }
                     return i;
                 };
-                for (std::size_t p = 0; p < pieces.size(); ++p) {
+                std::vector<geo::Box2d> metalBoxes;
+                for (const BRep2d& region : metal) {
+                    metalBoxes.push_back(region.boundingBox());
+                }
+                detail::threadPool().forEach(pieces.size(), [&](std::size_t p) {
+                    const geo::Box2d box = pieces[p].boundingBox();
                     for (std::size_t m = 0; m < metal.size(); ++m) {
-                        if (boxesMeet(pieces[p], metal[m]) && !pieces[p].intersected(metal[m]).loops.empty()) {
+                        if (boxesMeet(box, metalBoxes[m]) && !pieces[p].intersected(metal[m]).loops.empty()) {
                             on[p].push_back(m);
-                            root[find(m)] = find(on[p].front());
                         }
+                    }
+                });
+                for (std::size_t p = 0; p < pieces.size(); ++p) {
+                    for (const std::size_t m : on[p]) {
+                        root[find(m)] = find(on[p].front());
                     }
                 }
                 // What a piece of metal is called: its pads, else its net's
