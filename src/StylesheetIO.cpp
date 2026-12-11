@@ -865,6 +865,45 @@ namespace kicad {
                     material.thickness = *thickness;
                 }
             }
+            if (const Json* v = members->get("surface")) {
+                if (v->is_null()) {
+                    material.surface.reset();
+                } else if (auto fields = objectAt(ctx, *v, members->pathOf("surface"))) {
+                    SurfaceTexture surface = material.surface.value_or(SurfaceTexture{});
+                    if (const Json* p = fields->get("pattern")) {
+                        if (const auto name = stringAt(ctx, *p, fields->pathOf("pattern"))) {
+                            if (*name == "noise") {
+                                surface.pattern = SurfaceTexture::Pattern::Noise;
+                            } else if (*name == "weave") {
+                                surface.pattern = SurfaceTexture::Pattern::Weave;
+                            } else {
+                                ctx.report(ErrorCode::InvalidValue, fields->pathOf("pattern"), "a surface's pattern is \"noise\" or \"weave\"");
+                            }
+                        }
+                    }
+                    if (const Json* f = fields->get("feature_size")) {
+                        if (const auto size = detail::RealParser{.min = 0.0}(ctx, *f, fields->pathOf("feature_size"))) {
+                            if (*size > 0.0) {
+                                surface.featureSize = *size;
+                            } else {
+                                ctx.report(ErrorCode::InvalidValue, fields->pathOf("feature_size"), "a surface's features must be more than 0 across");
+                            }
+                        }
+                    }
+                    if (const Json* h = fields->get("bump_height")) {
+                        if (const auto height = detail::RealParser{.min = 0.0}(ctx, *h, fields->pathOf("bump_height"))) {
+                            surface.bumpHeight = *height;
+                        }
+                    }
+                    if (const Json* r = fields->get("roughness_variation")) {
+                        if (const auto variation = detail::RealParser{.min = 0.0, .max = 1.0}(ctx, *r, fields->pathOf("roughness_variation"))) {
+                            surface.roughnessVariation = *variation;
+                        }
+                    }
+                    fields->finish();
+                    material.surface = surface;
+                }
+            }
             if (const Json* v = members->get("texture_size")) {
                 if (v->is_null()) {
                     material.textureSize.reset();
@@ -1337,6 +1376,19 @@ namespace kicad {
             }
             if (material.textureSize != base.textureSize) {
                 out["texture_size"] = material.textureSize ? number(*material.textureSize) : OrderedJson(nullptr);
+            }
+            if (material.surface != base.surface) {
+                if (!material.surface) {
+                    out["surface"] = nullptr;
+                } else {
+                    const SurfaceTexture& surface = *material.surface;
+                    OrderedJson fields = OrderedJson::object();
+                    fields["pattern"] = surface.pattern == SurfaceTexture::Pattern::Weave ? "weave" : "noise";
+                    fields["feature_size"] = number(surface.featureSize);
+                    fields["bump_height"] = number(surface.bumpHeight);
+                    fields["roughness_variation"] = number(surface.roughnessVariation);
+                    out["surface"] = std::move(fields);
+                }
             }
             return out;
         }

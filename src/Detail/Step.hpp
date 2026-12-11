@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "Detail/StepSource.hpp"
+#include "Detail/SurfaceTextures.hpp"
 #include "KiCad/Geometry/BRep.hpp"
 #include "KiCad/Geometry/Matrix.hpp"
 
@@ -58,7 +59,8 @@ namespace kicad::detail::step {
 
     /// The images a part's look takes its values from, for formats that map
     /// them onto it (glTF; STEP takes each one's mean, in Pbr and
-    /// Appearance), each one copy of it reaching `size` millimetres each way.
+    /// Appearance), each one copy of it reaching `size` millimetres each way;
+    /// and the fine detail such a format makes where they give none.
     struct Textures {
         double size = 10.0;
         /// Colours and alpha: a PBR albedo or a Blinn-Phong diffuse colour.
@@ -72,6 +74,11 @@ namespace kicad::detail::step {
         std::optional<std::filesystem::path> height;
         /// A Blinn-Phong specular colour.
         std::optional<std::filesystem::path> specular;
+        /// Bumps made where there is no normal or height image, and
+        /// roughness strayed from Pbr::roughness where there is no roughness
+        /// image, each repeating every `size` (SurfaceTexture).  STEP does
+        /// without it.
+        std::optional<Surface> surface;
     };
 
     /// One part of the assembly: each of its solids a body, a product of its

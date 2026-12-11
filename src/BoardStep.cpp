@@ -403,7 +403,8 @@ namespace kicad {
 
         /// The images `material` takes its look from, `stackup` the stackup's
         /// colour for the part if it gives one (replacing an albedo or diffuse
-        /// image as pbrOf() replaces its colour); none when it takes none.
+        /// image as pbrOf() replaces its colour), and its surface's detail;
+        /// none when it takes neither.
         std::optional<detail::step::Textures> texturesOf(const Material3d& material, const std::optional<std::string>& stackup) {
             const bool board = material.stackupColour && stackup && stackupColour(*stackup);
             detail::step::Textures out;
@@ -434,7 +435,12 @@ namespace kicad {
                     out.normal = phong.normal->file;
                 }
             }
-            if (!out.albedo && !out.roughness && !out.metallic && !out.height && !out.normal && !out.specular) {
+            if (material.surface) {
+                const SurfaceTexture& surface = *material.surface;
+                out.surface = detail::Surface{surface.pattern == SurfaceTexture::Pattern::Weave ? detail::Surface::Pattern::Weave : detail::Surface::Pattern::Noise,
+                                              surface.featureSize, surface.bumpHeight, surface.roughnessVariation};
+            }
+            if (!out.albedo && !out.roughness && !out.metallic && !out.height && !out.normal && !out.specular && !out.surface) {
                 return std::nullopt;
             }
             return out;

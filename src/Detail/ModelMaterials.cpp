@@ -22,16 +22,20 @@ namespace kicad::detail {
             return material;
         }
 
-        constexpr EstimatedMaterial tin{"tin", 1.0, 0.3};
-        constexpr EstimatedMaterial gold{"gold", 1.0, 0.2};
-        constexpr EstimatedMaterial copper{"copper", 1.0, 0.3};
-        constexpr EstimatedMaterial brass{"brass", 1.0, 0.35};
-        constexpr EstimatedMaterial nickel{"nickel", 1.0, 0.3};
-        constexpr EstimatedMaterial steel{"steel", 1.0, 0.4};
-        constexpr EstimatedMaterial epoxy{"epoxy", 0.0, 0.6};
+        /// A metal's subtle grain, and a moulding's fine stipple.
+        constexpr Surface grain{Surface::Pattern::Noise, 0.03, 0.0003, 0.04};
+        constexpr Surface stipple{Surface::Pattern::Noise, 0.025, 0.0005, 0.05};
+
+        constexpr EstimatedMaterial tin{"tin", 1.0, 0.3, std::nullopt, grain};
+        constexpr EstimatedMaterial gold{"gold", 1.0, 0.2, std::nullopt, grain};
+        constexpr EstimatedMaterial copper{"copper", 1.0, 0.3, std::nullopt, grain};
+        constexpr EstimatedMaterial brass{"brass", 1.0, 0.35, std::nullopt, grain};
+        constexpr EstimatedMaterial nickel{"nickel", 1.0, 0.3, std::nullopt, grain};
+        constexpr EstimatedMaterial steel{"steel", 1.0, 0.4, std::nullopt, grain};
+        constexpr EstimatedMaterial epoxy{"epoxy", 0.0, 0.75, std::nullopt, stipple};
         constexpr EstimatedMaterial ceramic{"ceramic", 0.0, 0.75};
         constexpr EstimatedMaterial ink{"ink", 0.0, 0.8};
-        constexpr EstimatedMaterial plastic{"plastic", 0.0, 0.5};
+        constexpr EstimatedMaterial plastic{"plastic", 0.0, 0.7, std::nullopt, stipple};
         constexpr EstimatedMaterial clearPlastic{"clear plastic", 0.0, 0.05};
 
         // Where each lies in the library's models, by the models' names.

@@ -198,6 +198,7 @@ add_library(kicad_rw
     src/Detail/Gltf.cpp
     src/Detail/Icosphere.cpp
     src/Detail/ModelMaterials.cpp
+    src/Detail/SurfaceTextures.cpp
     src/Detail/Step.cpp
     src/Detail/StepCuts.cpp
     src/Detail/StepFusion.cpp

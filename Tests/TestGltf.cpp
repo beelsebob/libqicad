@@ -30,6 +30,7 @@
 #include "Detail/StepGeometry.hpp"
 #include "Detail/StepMeshing.hpp"
 #include "Detail/StepSource.hpp"
+#include "Detail/SurfaceTextures.hpp"
 #include "Detail/Triangulation.hpp"
 #include "Detail/Unicode.hpp"
 #include "KiCad/Board.hpp"
@@ -537,14 +538,17 @@ TEST_CASE("board gltf: a binary file of meshes as the STEP model has them") {
     const double stadium = (10.0 + std::numbers::pi * 0.25) * 0.035;
     CHECK(std::abs(mesh.volume - stadium) < 1e-3);
 
-    // The stylesheet's materials: copper metallic and rough as its defaults
-    // say, its colour linear; the mask see-through, so blended.
+    // The stylesheet's materials: copper metallic as its defaults say, its
+    // roughness in its surface's image (strayed about its own: tested
+    // below), its colour linear; the mask see-through, so blended.
     const kicad::BoardMaterials defaults;
     const auto& copperLook = std::get<kicad::PbrAppearance>(defaults.copper.appearance);
     const json& copperMaterial = document["materials"][document["meshes"][(*copper)["mesh"].get<std::size_t>()]["primitives"][0]["material"].get<std::size_t>()];
     CHECK_EQ(copperMaterial["name"].get<std::string>(), std::string("Copper"));
     CHECK(std::abs(copperMaterial["pbrMetallicRoughness"]["metallicFactor"].get<double>() - std::get<double>(copperLook.metallic)) < 1e-12);
-    CHECK(std::abs(copperMaterial["pbrMetallicRoughness"]["roughnessFactor"].get<double>() - std::get<double>(copperLook.roughness)) < 1e-12);
+    CHECK_EQ(copperMaterial["pbrMetallicRoughness"]["roughnessFactor"].get<double>(), 1.0);
+    CHECK(copperMaterial["pbrMetallicRoughness"].contains("metallicRoughnessTexture"));
+    CHECK(copperMaterial.contains("normalTexture"));
     CHECK(std::abs(copperMaterial["pbrMetallicRoughness"]["baseColorFactor"][0].get<double>() - kicad::detail::srgbToLinear(184.0 / 255.0)) < 1e-6);
     CHECK(!copperMaterial.contains("alphaMode"));
     const json* mask = nodeAt(document, {"PCB", "F.Mask", "F.Mask"});
@@ -589,6 +593,9 @@ TEST_CASE("board gltf: stylesheet materials, a via, JSON, and bad settings") {
     phong.specularPower = 30.0;
     environment.stylesheet.materials.maskFront.appearance = phong;
     environment.stylesheet.materials.maskFront.stackupColour = false;
+    // Smooth, so that each value is its factor.
+    environment.stylesheet.materials.copper.surface.reset();
+    environment.stylesheet.materials.maskFront.surface.reset();
     auto options = gltfOptions();
     options.binary = false;
     auto data = board.gltfData(environment, options);
@@ -2265,6 +2272,17 @@ TEST_CASE("model materials: guessed from the library's colours") {
     material = estimatedMaterial(rgb(38, 37, 37), 0.0);
     CHECK_EQ(material.name, "epoxy");
     CHECK_EQ(material.metallic, 0.0);
+    // Moulded bodies, and other plastic, rough and stippled; metals with a
+    // subtle grain; clear plastic smooth.
+    CHECK_EQ(material.roughness, 0.75);
+    REQUIRE(material.surface.has_value());
+    CHECK_EQ(material.surface->featureSize, 0.025);
+    CHECK_EQ(material.surface->bumpHeight, 0.0005);
+    CHECK_EQ(estimatedMaterial(rgb(255, 0, 0), 0.0).roughness, 0.7);
+    CHECK(estimatedMaterial(rgb(255, 0, 0), 0.0).surface == material.surface);
+    CHECK(estimatedMaterial(rgb(210, 209, 199), 0.0).surface.has_value());
+    CHECK(estimatedMaterial(rgb(210, 209, 199), 0.0).surface->bumpHeight < material.surface->bumpHeight);
+    CHECK(!estimatedMaterial(rgb(230, 230, 230), 0.6).surface.has_value());
     CHECK_EQ(estimatedMaterial(rgb(97, 69, 55), 0.0).name, "ceramic");
     // Within 2/255 a channel, and no further.
     CHECK_EQ(estimatedMaterial(rgb(212, 211, 197), 0.0).name, "tin");
@@ -2325,9 +2343,18 @@ TEST_CASE("board gltf: footprints' models' materials estimated from their colour
     REQUIRE(lens != nullptr);
     REQUIRE(grey != nullptr);
     CHECK_EQ((*tin)["pbrMetallicRoughness"]["metallicFactor"].get<double>(), 1.0);
-    CHECK_EQ((*tin)["pbrMetallicRoughness"]["roughnessFactor"].get<double>(), 0.3);
+    // Its roughness, 0.3, in its grain's image.
+    CHECK_EQ((*tin)["pbrMetallicRoughness"]["roughnessFactor"].get<double>(), 1.0);
+    CHECK((*tin)["pbrMetallicRoughness"].contains("metallicRoughnessTexture"));
     CHECK(std::abs((*tin)["pbrMetallicRoughness"]["baseColorFactor"][0].get<double>() - kicad::detail::srgbToLinear(0.824)) < 1e-9);
     CHECK_EQ((*red)["pbrMetallicRoughness"]["metallicFactor"].get<double>(), 0.0);
+    // Opaque plastic stippled, its roughness and bumps in images; clear
+    // plastic and an unstyled face smooth.
+    CHECK((*red)["pbrMetallicRoughness"].contains("metallicRoughnessTexture"));
+    CHECK(red->contains("normalTexture"));
+    CHECK(!(*lens)["pbrMetallicRoughness"].contains("metallicRoughnessTexture"));
+    CHECK(!lens->contains("normalTexture"));
+    CHECK(!grey->contains("normalTexture"));
     CHECK_EQ((*lens)["alphaMode"], "BLEND");
     CHECK((*lens)["pbrMetallicRoughness"]["roughnessFactor"].get<double>() < 0.5);
     CHECK_EQ((*grey)["pbrMetallicRoughness"]["metallicFactor"].get<double>(), 0.0);
@@ -2351,6 +2378,7 @@ TEST_CASE("board gltf: footprints' models' materials estimated from their colour
     const json* plain = materialNamed(asset->document, "#D2D1C7");
     REQUIRE(plain != nullptr);
     CHECK_EQ((*plain)["pbrMetallicRoughness"]["metallicFactor"].get<double>(), 0.0);
+    CHECK(!plain->contains("normalTexture"));
     const json* tinted = materialNamed(asset->document, "#CAD1EE");
     REQUIRE(tinted != nullptr);
     CHECK(std::abs((*tinted)["pbrMetallicRoughness"]["baseColorFactor"][2].get<double>() - kicad::detail::srgbToLinear(238.0 / 255.0)) < 1e-9);
@@ -2590,6 +2618,7 @@ TEST_CASE("board gltf: a material's images mapped onto its parts") {
     mask.specular = kicad::TextureMap{directory / "specular.png"};
     environment.stylesheet.materials.maskFront.appearance = mask;
     environment.stylesheet.materials.maskFront.stackupColour = false;
+    environment.stylesheet.materials.copper.surface.reset();
 
     const kicad::Board board = gltfBoard();
     auto plain = gltfOptions();
@@ -2671,7 +2700,7 @@ TEST_CASE("board gltf: a material's images mapped onto its parts") {
     // Round the board's 120 mm edge.
     CHECK(std::abs(longest - 24.0) < 1e-4);
 
-    // Parts without images have no coordinates.
+    // Parts without images or a surface have no coordinates.
     const json* copper = nodeAt(document, {"PCB", "Nets", "A", "Copper"});
     REQUIRE(copper != nullptr);
     CHECK(!document["meshes"][(*copper)["mesh"].get<std::size_t>()]["primitives"][0]["attributes"].contains("TEXCOORD_0"));
@@ -2978,4 +3007,253 @@ TEST_CASE("board gltf: solder climbs every piece of metal standing on its pad, a
     heights = crossings(*solder["Y3"], 13.45, 4.55);
     REQUIRE(heights.size() == std::size_t{2});
     CHECK(heights[1] < face + 0.03);
+}
+
+namespace {
+
+    /// The mean and standard deviation of channel `c` of `image`.
+    std::pair<double, double> channelStatistics(const kicad::detail::Rgba8& image, std::size_t c) {
+        double sum = 0.0;
+        double squares = 0.0;
+        const std::size_t count = static_cast<std::size_t>(image.width) * image.height;
+        for (std::size_t i = 0; i < count; ++i) {
+            const double v = image.pixels[i * 4 + c];
+            sum += v;
+            squares += v * v;
+        }
+        const double mean = sum / static_cast<double>(count);
+        return {mean, std::sqrt(std::max(0.0, squares / static_cast<double>(count) - mean * mean))};
+    }
+
+    /// Whether each triangle of `primitive` is mapped as one view of it sees
+    /// it: none of its sides longer in the image than on the part (its units
+    /// `scale` millimetres) over `size`, as no flat projection makes one.
+    bool mappedFlat(const Asset& asset, const json& primitive, double scale, double size) {
+        const auto positions = accessorValues<float>(asset, primitive["attributes"]["POSITION"].get<std::size_t>());
+        const auto uvs = accessorValues<float>(asset, primitive["attributes"]["TEXCOORD_0"].get<std::size_t>());
+        const auto indices = accessorValues<std::uint32_t>(asset, primitive["indices"].get<std::size_t>());
+        if (uvs.size() / 2 != positions.size() / 3) {
+            return false;
+        }
+        for (std::size_t t = 0; t + 2 < indices.size(); t += 3) {
+            for (std::size_t k = 0; k < 3; ++k) {
+                const std::uint32_t a = indices[t + k];
+                const std::uint32_t b = indices[t + (k + 1) % 3];
+                const double side = std::hypot(positions[a * 3] - positions[b * 3], positions[a * 3 + 1] - positions[b * 3 + 1],
+                                               positions[a * 3 + 2] - positions[b * 3 + 2]) *
+                                    scale / size;
+                const double mapped = std::hypot(uvs[a * 2] - uvs[b * 2], uvs[a * 2 + 1] - uvs[b * 2 + 1]);
+                if (std::isnan(mapped) || mapped > side * (1.0 + 1e-4) + 1e-5) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+}  // namespace
+
+TEST_CASE("surface textures: noise and a weave, tiling, as high and as varied as asked, the same each time") {
+    using kicad::detail::Field;
+    using kicad::detail::Surface;
+    const Surface grain{Surface::Pattern::Noise, 0.03, 0.0003, 0.04};
+    // As many features as are nearest the size over their own, a power of
+    // two from 2 to 64 (32 for a weave), eight points each (sixteen).
+    CHECK_EQ(kicad::detail::surfaceCells(grain, 0.96), 32u);
+    CHECK_EQ(kicad::detail::surfaceCells(grain, 100.0), 64u);
+    CHECK_EQ(kicad::detail::surfaceCells(grain, 0.01), 2u);
+    const Surface weave{Surface::Pattern::Weave, 0.5, 0.003, 0.05};
+    CHECK_EQ(kicad::detail::surfaceCells(weave, 8.0), 16u);
+    CHECK_EQ(kicad::detail::surfaceCells(weave, 100.0), 32u);
+
+    const auto statistics = [](const Field& field) {
+        double sum = 0.0;
+        double squares = 0.0;
+        for (const double v : field.values) {
+            sum += v;
+            squares += v * v;
+        }
+        const double mean = sum / static_cast<double>(field.values.size());
+        return std::pair{mean, std::sqrt(squares / static_cast<double>(field.values.size()) - mean * mean)};
+    };
+    // The largest step between neighbours inside a field, and across its
+    // seams: a tile's seams no rougher than its inside.
+    const auto seamless = [](const Field& field) {
+        double inside = 0.0;
+        double seams = 0.0;
+        for (std::uint32_t y = 0; y < field.height; ++y) {
+            for (std::uint32_t x = 0; x < field.width; ++x) {
+                const double across = std::abs(field.at(x + 1, y) - field.at(x, y));
+                const double down = std::abs(field.at(x, y + 1) - field.at(x, y));
+                (x + 1 == field.width ? seams : inside) = std::max(x + 1 == field.width ? seams : inside, across);
+                (y + 1 == field.height ? seams : inside) = std::max(y + 1 == field.height ? seams : inside, down);
+            }
+        }
+        return seams <= inside * 1.0001;
+    };
+
+    const Field heights = kicad::detail::surfaceHeights(grain, 0.96);
+    CHECK(heights.width == 256 && heights.height == 256);
+    auto [mean, deviation] = statistics(heights);
+    CHECK(std::abs(mean) < 1e-15);
+    CHECK(std::abs(deviation - 0.0003) < 1e-12);
+    CHECK(seamless(heights));
+    CHECK(kicad::detail::surfaceHeights(grain, 0.96).values == heights.values);
+    // Sampled between its points, as an image is, wrapping round.
+    CHECK(std::abs(heights.sample(0.5 / 256.0, 0.5 / 256.0) - heights.at(0, 0)) < 1e-15);
+    CHECK(std::abs(heights.sample(1.0 + 0.5 / 256.0, -1.0 + 0.5 / 256.0) - heights.at(0, 0)) < 1e-15);
+    CHECK(std::abs(heights.sample(0.0, 0.5 / 256.0) - (heights.at(0, 0) + heights.at(255, 0)) / 2.0) < 1e-15);
+
+    // The roughness another pattern than the bumps.
+    const Field roughness = kicad::detail::surfaceRoughness(grain, 0.96);
+    std::tie(mean, deviation) = statistics(roughness);
+    CHECK(std::abs(mean) < 1e-15);
+    CHECK(std::abs(deviation - 0.04) < 1e-12);
+    CHECK(seamless(roughness));
+    double together = 0.0;
+    for (std::size_t i = 0; i < heights.values.size(); ++i) {
+        together += heights.values[i] * roughness.values[i];
+    }
+    CHECK(std::abs(together / static_cast<double>(heights.values.size()) / (0.0003 * 0.04)) < 0.2);
+
+    // The weave repeats every two yarns, over and under: 32 points of the 256.
+    const Field cloth = kicad::detail::surfaceHeights(weave, 8.0);
+    CHECK(cloth.width == 256 && cloth.height == 256);
+    std::tie(mean, deviation) = statistics(cloth);
+    CHECK(std::abs(deviation - 0.003) < 1e-12);
+    CHECK(seamless(cloth));
+    double repeated = 0.0;
+    for (std::uint32_t y = 0; y < cloth.height; ++y) {
+        for (std::uint32_t x = 0; x < cloth.width; ++x) {
+            repeated += cloth.at(x, y) * cloth.at(x + 32, y + 32);
+        }
+    }
+    CHECK(repeated / static_cast<double>(cloth.values.size()) / (0.003 * 0.003) > 0.9);
+}
+
+TEST_CASE("board gltf: the default materials' surfaces as images: roughness strayed about their own, and bumps") {
+    const kicad::Board board = gltfBoard();
+    auto options = gltfOptions();
+    options.model.components = false;
+    auto data = board.gltfData(kicad::Environment{}, options);
+    REQUIRE_OK(data);
+    auto read = readGlb(*data);
+    REQUIRE(read.has_value());
+    const Asset& asset = *read;
+    const json& document = asset.document;
+    const std::filesystem::path scratch = std::filesystem::temp_directory_path() / "kicad_rw_gltf_surfaces.png";
+
+    // Copper's roughness, 0.25, strayed ±0.04 in patches 0.03 mm across: 32
+    // of them, eight pixels each, to each 0.96 mm copy; its metallic its
+    // factor's.
+    const json* copper = nodeAt(document, {"PCB", "Nets", "A", "Copper"});
+    REQUIRE(copper != nullptr);
+    const json& material = materialOfNode(document, *copper);
+    const json& pbr = material["pbrMetallicRoughness"];
+    CHECK_EQ(pbr["roughnessFactor"].get<double>(), 1.0);
+    CHECK_EQ(pbr["metallicFactor"].get<double>(), 1.0);
+    const auto mr = textureImage(asset, pbr["metallicRoughnessTexture"]["index"].get<std::size_t>(), scratch);
+    REQUIRE(mr.width == 256 && mr.height == 256);
+    const auto [roughness, strayed] = channelStatistics(mr, 1);
+    CHECK(std::abs(roughness - 0.25 * 255.0) < 1.0);
+    CHECK(std::abs(strayed - 0.04 * 255.0) < 1.0);
+    const auto [metallic, unvaried] = channelStatistics(mr, 2);
+    CHECK_EQ(metallic, 255.0);
+    CHECK_EQ(unvaried, 0.0);
+    // Its bumps, 0.3 µm high: normals leaning a little, every way.
+    const auto bumps = textureImage(asset, material["normalTexture"]["index"].get<std::size_t>(), scratch);
+    REQUIRE(bumps.width == 256 && bumps.height == 256);
+    for (const std::size_t c : {std::size_t{0}, std::size_t{1}}) {
+        const auto [lean, spread] = channelStatistics(bumps, c);
+        CHECK(std::abs(lean - 127.5) < 1.5);
+        CHECK(spread > 0.5);
+        CHECK(spread < 10.0);
+    }
+    CHECK(channelStatistics(bumps, 2).first > 250.0);
+
+    // The dielectric's glass cloth: yarns 0.5 apart, 16 to each 8 mm copy,
+    // 16 pixels each.
+    const json* body = nodeAt(document, {"PCB", "Dielectric F.Cu – B.Cu"});
+    REQUIRE(body != nullptr);
+    const auto cloth = textureImage(asset, materialOfNode(document, *body)["normalTexture"]["index"].get<std::size_t>(), scratch);
+    CHECK(cloth.width == 256 && cloth.height == 256);
+
+    // Every part's mesh maps them.
+    for (const json& mesh : document["meshes"]) {
+        for (const json& primitive : mesh["primitives"]) {
+            CHECK(primitive["attributes"].contains("TEXCOORD_0"));
+        }
+    }
+
+    // Made the same in a second export.
+    data = board.gltfData(kicad::Environment{}, options);
+    REQUIRE_OK(data);
+    read = readGlb(*data);
+    REQUIRE(read.has_value());
+    const json* again = nodeAt(read->document, {"PCB", "Nets", "A", "Copper"});
+    REQUIRE(again != nullptr);
+    const auto same = textureImage(*read, materialOfNode(read->document, *again)["pbrMetallicRoughness"]["metallicRoughnessTexture"]["index"].get<std::size_t>(), scratch);
+    CHECK(same.pixels == mr.pixels);
+
+    // A surface of null: none.
+    kicad::Environment smooth;
+    smooth.stylesheet.materials.copper.surface.reset();
+    data = board.gltfData(smooth, options);
+    REQUIRE_OK(data);
+    read = readGlb(*data);
+    REQUIRE(read.has_value());
+    const json* plain = nodeAt(read->document, {"PCB", "Nets", "A", "Copper"});
+    REQUIRE(plain != nullptr);
+    CHECK(!materialOfNode(read->document, *plain).contains("normalTexture"));
+    CHECK_EQ(materialOfNode(read->document, *plain)["pbrMetallicRoughness"]["roughnessFactor"].get<double>(), 0.25);
+    CHECK(!read->document["meshes"][(*plain)["mesh"].get<std::size_t>()]["primitives"][0]["attributes"].contains("TEXCOORD_0"));
+    std::filesystem::remove(scratch);
+}
+
+TEST_CASE("board gltf: molten solder and models' faces mapped a triangle at a time, models' metal grained") {
+    // Data/Step/pieces.kicad_pcb: solder melted onto pads round boxes in tin
+    // (tinnedBox.step, scaled 0.04 and 0.1).
+    auto board = kicad::Board::read(std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "Step" / "pieces.kicad_pcb");
+    REQUIRE_OK(board);
+    auto options = gltfOptions();
+    options.estimateMaterials = true;
+    auto data = board->gltfData(stepModelEnvironment(), options);
+    REQUIRE_OK(data);
+    auto read = readGlb(*data);
+    REQUIRE(read.has_value());
+    const Asset& asset = *read;
+    const json& document = asset.document;
+
+    // The solder's surface: each triangle as one view of it sees it, 3.2 mm
+    // to a copy, so that none has an image stretched across it.
+    const json* solder = nodeAt(document, {"PCB", "Components", "U1", "Paste", "Pin 1"});
+    REQUIRE(solder != nullptr);
+    const json& primitive = document["meshes"][(*solder)["mesh"].get<std::size_t>()]["primitives"][0];
+    REQUIRE(primitive["attributes"].contains("TEXCOORD_0"));
+    CHECK(mappedFlat(asset, primitive, 1.0, 3.2));
+
+    // The tin: its roughness, 0.3, strayed ±0.04, 1.6 mm to a copy, each
+    // triangle mapped as one view sees it (the larger scale, 0.1, bounding
+    // both).
+    const json* tin = materialNamed(document, "tin (#D2D1C7)");
+    REQUIRE(tin != nullptr);
+    const std::size_t tinIndex = static_cast<std::size_t>(tin - &document["materials"][0]);
+    std::size_t mapped = 0;
+    for (const json& mesh : document["meshes"]) {
+        for (const json& part : mesh["primitives"]) {
+            if (part["material"].get<std::size_t>() == tinIndex) {
+                REQUIRE(part["attributes"].contains("TEXCOORD_0"));
+                CHECK(mappedFlat(asset, part, 0.1, 1.6));
+                ++mapped;
+            }
+        }
+    }
+    CHECK(mapped >= 2);
+    const std::filesystem::path scratch = std::filesystem::temp_directory_path() / "kicad_rw_gltf_grain.png";
+    const auto mr = textureImage(asset, (*tin)["pbrMetallicRoughness"]["metallicRoughnessTexture"]["index"].get<std::size_t>(), scratch);
+    const auto [roughness, strayed] = channelStatistics(mr, 1);
+    CHECK(std::abs(roughness - 0.3 * 255.0) < 1.0);
+    CHECK(std::abs(strayed - 0.04 * 255.0) < 1.0);
+    CHECK(tin->contains("normalTexture"));
+    std::filesystem::remove(scratch);
 }

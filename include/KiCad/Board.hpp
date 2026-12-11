@@ -1110,7 +1110,11 @@ namespace kicad {
         // suggests nothing is plastic, clear when it lets light through.  A
         // few makers' colours are known too, and where a maker tints a metal
         // (a grey-blue steel shell, an orange gold), it is shown in the
-        // metal's own colour, though named for the file's.  What a
+        // metal's own colour, though named for the file's.  Each such
+        // material but clear plastic, ceramic and ink has a surface of this
+        // library's own, mapped as the board's are (below), 1.6 mm to a copy:
+        // moulded bodies (0.75 rough) and other plastic (0.7) a fine moulded
+        // stipple, metals a subtle grain.  What a
         // file holds that cannot be meshed (a face whose surface or loops this
         // library cannot follow) is left out, listed in `warnings` once for the
         // first footprint using the file.
@@ -1125,15 +1129,21 @@ namespace kicad {
         // the material's `textureSize` (else 10 mm) each way: on a flat face
         // as seen from above, x across and y up the image; on a side along its
         // length as seen from outside, and up its height; on a countersink's
-        // cone or molten solder as seen along whichever axis its normal lies
-        // nearest.  An albedo or diffuse image is the base colour's texture
+        // cone, molten solder or a model's face, each triangle as seen along
+        // whichever axis its face lies nearest, so that none has an image
+        // stretched across it.  An albedo or diffuse image is the base colour's texture
         // (a JPEG as it is, a PNG as sRGB PNG); roughness and metallic images
         // make glTF's one image of both (green and blue, from each image's
         // first channel); a normal map is the normal texture (+x across, +y
         // up the image, as glTF has it), with a height image's slopes worked
         // into it (its first channel, from 0 to 1, millimetres high), or those
         // slopes alone; a Phong specular image is the specular colour of
-        // KHR_materials_specular.  Each texture's factor is then 1.  An image
+        // KHR_materials_specular.  A material's `surface` (SurfaceTexture, by
+        // default subtle on every board material) makes what its images do
+        // not give: roughness strayed about its own as that image's green,
+        // where it gives no roughness image, and its bumps' slopes as the
+        // normal image, where it gives no normal map or height image.  Each
+        // texture's factor is then 1.  An image
         // that cannot be read is left out, its mean kept as for STEP, and
         // listed in `warnings`.  Phong's ambient colour is not used.
         // Parts that look the same share a material, named for the physical

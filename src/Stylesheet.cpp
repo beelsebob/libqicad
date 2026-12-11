@@ -299,6 +299,23 @@ namespace kicad {
         copperSurface = material(pbr(Color4f(230, 195, 92, 1.0f), 0.2, 1.0), false, std::nullopt, std::nullopt, 0.005);
         solder = material(pbr(Color4f(192, 192, 192, 1.0f), 0.4, 1.0), false, "SAC305", 7.38, 0.12);
         silkscreen = material(pbr(Color4f(240, 240, 240, 1.0f), 0.8, 0.0), true, "Epoxy ink", 1.5, 0.015);
+        // Each surface's detail, kept subtle, and the size it repeats at: a
+        // power of two of its features across.
+        const auto surface = [](Material3d& out, SurfaceTexture::Pattern pattern, double featureSize, double bumpHeight, double roughnessVariation,
+                                double textureSize) {
+            out.surface = SurfaceTexture{pattern, featureSize, bumpHeight, roughnessVariation};
+            out.textureSize = textureSize;
+        };
+        using enum SurfaceTexture::Pattern;
+        surface(substrate, Weave, 0.5, 0.003, 0.05, 8.0);
+        surface(prepreg, Weave, 0.5, 0.003, 0.05, 8.0);
+        surface(copper, Noise, 0.03, 0.0003, 0.04, 0.96);
+        surface(viaFill, Noise, 0.05, 0.0005, 0.05, 1.6);
+        surface(maskFront, Noise, 0.25, 0.0015, 0.03, 8.0);
+        maskBack = maskFront;
+        surface(copperSurface, Noise, 0.02, 0.0002, 0.03, 0.64);
+        surface(solder, Noise, 0.1, 0.001, 0.04, 3.2);
+        surface(silkscreen, Noise, 0.04, 0.001, 0.06, 1.28);
     }
 
     const ItemStyle& BoardStyles::layerStyle(const std::string& layer) const {

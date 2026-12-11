@@ -305,6 +305,35 @@ namespace kicad {
         friend bool operator==(const PhongAppearance&, const PhongAppearance&) = default;
     };
 
+    /// Fine detail on a material's surface, which an export that maps images
+    /// onto parts (glTF) makes itself where the material's own images give
+    /// none: bumps (a normal map) where it has no normal map or height
+    /// image, and roughness strayed either side of its own where its
+    /// roughness is a number.  Each repeats every Material3d::textureSize, so
+    /// that it tiles.  The patterns are this library's own.  STEP, which
+    /// holds no images, does without it.
+    struct SurfaceTexture {
+        enum class Pattern {
+            /// Random bumps about `featureSize` across, finer ones on them.
+            Noise,
+            /// Glass cloth: yarns `featureSize` apart each way, each going
+            /// over and under those across it in turn.
+            Weave,
+        };
+        Pattern pattern = Pattern::Noise;
+        /// In millimetres, more than 0; rounded so that a power of two of
+        /// them (2 to 64; 32 for a weave) span the texture's size.
+        double featureSize = 0.05;
+        /// In millimetres, at least 0: how high the bumps stand (the
+        /// standard deviation of their heights).
+        double bumpHeight = 0.001;
+        /// From 0 to 1: how far the roughness strays from the material's
+        /// (its standard deviation), held from 0 to 1.
+        double roughnessVariation = 0.05;
+
+        friend bool operator==(const SurfaceTexture&, const SurfaceTexture&) = default;
+    };
+
     /// What one part of a board's 3D model is made of, and how it looks.
     struct Material3d {
         std::variant<PbrAppearance, PhongAppearance> appearance;
@@ -324,6 +353,9 @@ namespace kicad {
         /// appearance's images reaches each way, tiled across the part, where
         /// an export maps images onto it (glTF); none for defaultTextureSize.
         std::optional<double> textureSize;
+        /// The detail an export mapping images adds to the part; none for a
+        /// surface as smooth as its appearance's values say.
+        std::optional<SurfaceTexture> surface;
 
         /// The size an image is mapped at when `textureSize` gives none.
         static constexpr double defaultTextureSize = 10.0;
@@ -366,7 +398,15 @@ namespace kicad {
     /// changed from this default; SAC305 solder 0.12 mm thick (the stencil),
     /// 7.38 g/cm³, printed 0.07 mm past the paste layer's openings; and white
     /// silkscreen 0.015 mm thick, 1.5 g/cm³.  The dielectrics, masks and
-    /// silkscreen take the stackup's colours where it gives them.
+    /// silkscreen take the stackup's colours where it gives them.  Each has a
+    /// subtle SurfaceTexture, the surfaces kept near their polish: the
+    /// dielectrics their glass cloth's weave, 0.5 mm apart (8 mm textures,
+    /// 3 µm high, roughness ±0.05); copper a fine grain (0.03 mm in 0.96 mm,
+    /// 0.3 µm, ±0.04); via fill (0.05 mm in 1.6 mm, 0.5 µm, ±0.05); the
+    /// masks a gentle orange peel (0.25 mm in 8 mm, 1.5 µm, ±0.03); the
+    /// finish (0.02 mm in 0.64 mm, 0.2 µm, ±0.03); solder (0.1 mm in 3.2 mm,
+    /// 1 µm, ±0.04); and silkscreen a matte grain (0.04 mm in 1.28 mm, 1 µm,
+    /// ±0.06).
     struct BoardMaterials {
         Material3d substrate;
         Material3d copper;
@@ -520,7 +560,10 @@ namespace kicad {
         //        "copper": { "albedo": "copper.jpg", "height": 0.0, "roughness": 0.1, "metallic": 1.0 },
         //        "prepreg": { "ambient": "#111111", "diffuse": "texture.jpg", "specular": "texture.jpg",
         //                     "normal": "normal.jpg", "specularPower": 1.3 },
-        //        "mask_front": { "thickness": 0.03 }
+        //        "mask_front": { "thickness": 0.03,
+        //                        "surface": { "pattern": "noise", "feature_size": 0.25, "bump_height": 0.0015,
+        //                                     "roughness_variation": 0.03 } },
+        //        "solder": { "surface": null }
         //      }
         //
         //    A material is PBR (`albedo`, `normal`, `height`, `roughness`
@@ -529,7 +572,10 @@ namespace kicad {
         //    `specularPower`), never both; either with `material` (a name),
         //    `density` (g/cm³), `stackup_colour`, `texture_size` (mm, more
         //    than 0: how far one copy of each of its images reaches each way,
-        //    where an export maps them) and, but for `substrate`, `prepreg`,
+        //    where an export maps them), `surface` (SurfaceTexture: `pattern`
+        //    "noise" or "weave", `feature_size` and `bump_height` in mm,
+        //    `roughness_variation`, each member on top of the material's
+        //    own surface; null for none) and, but for `substrate`, `prepreg`,
         //    `copper` and `via_fill`, `thickness` (mm).  Members
         //    of the material's own kind apply on top of its default; one of
         //    the other kind starts from that kind's defaults (white albedo,

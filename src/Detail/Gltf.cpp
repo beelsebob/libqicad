@@ -9,6 +9,7 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <mutex>
 #include <numbers>
 #include <optional>
 #include <span>
@@ -25,6 +26,7 @@
 #include "Detail/StepFusion.hpp"
 #include "Detail/StepGeometry.hpp"
 #include "Detail/StepMeshing.hpp"
+#include "Detail/SurfaceTextures.hpp"
 #include "Detail/ThreadPool.hpp"
 #include "Detail/Triangulation.hpp"
 #include "Detail/Unicode.hpp"
@@ -38,7 +40,7 @@ namespace kicad::detail::gltf {
 
         /// One part's triangles: three floats a point for positions and normals,
         /// and two for where an image is mapped at it, in millimetres (NaN for
-        /// a point to have the place mappedAt() gives it).  A flat face is
+        /// a point to have the place boxMapped() gives it).  A flat face is
         /// mapped as seen from above, x across and y up the image; a side
         /// along its length, as seen from outside, and up its height.
         struct Mesh {
@@ -65,17 +67,107 @@ namespace kicad::detail::gltf {
             }
         };
 
-        /// Where an image is mapped at a point with no place of its own (the
-        /// cones of countersinks, molten solder), in millimetres: as seen
-        /// along whichever axis its normal lies nearest, upright.
-        std::array<double, 2> mappedAt(double x, double y, double z, double nx, double ny, double nz) {
+        /// Which way a surface facing along (nx, ny, nz) is seen, to map an
+        /// image onto it: along whichever axis it faces nearest, from above or
+        /// below (0), from +x (1), −x (2), +y (3) or −y (4).
+        int viewOf(double nx, double ny, double nz) {
             if (std::abs(nz) >= std::abs(nx) && std::abs(nz) >= std::abs(ny)) {
-                return {x, -y};
+                return 0;
             }
             if (std::abs(nx) >= std::abs(ny)) {
-                return {nx >= 0.0 ? y : -y, -z};
+                return nx >= 0.0 ? 1 : 2;
             }
-            return {ny >= 0.0 ? -x : x, -z};
+            return ny >= 0.0 ? 3 : 4;
+        }
+
+        /// Where an image is mapped at (x, y, z) seen `view` (viewOf()):
+        /// upright, as seen from outside.
+        std::array<double, 2> viewedAt(int view, double x, double y, double z) {
+            switch (view) {
+                case 0: return {x, -y};
+                case 1: return {y, -z};
+                case 2: return {-y, -z};
+                case 3: return {-x, -z};
+                default: return {x, -z};
+            }
+        }
+
+        /// The places an image is mapped at a mesh's points, in millimetres,
+        /// `uvs` two to each point (NaN where it has none of its own: the
+        /// cones of countersinks, molten solder, models' faces), `scale` the
+        /// millimetres of one unit of `positions`.  Each triangle with a
+        /// point of no place of its own is seen along the axis its own face
+        /// lies nearest (viewOf(), viewedAt()), all its corners alike, so that
+        /// no triangle has an image stretched across it.  A point whose
+        /// triangles are seen differently, or that has a place of its own
+        /// and lies in such a triangle, is copied for each other way it is
+        /// seen: `positions`, `normals` and `uvs` grow, and the corners of
+        /// `triangles` (each a list of them, three to a triangle) move to the
+        /// copies.
+        void boxMapped(std::vector<float>& positions, std::vector<float>& normals, std::vector<float>& uvs,
+                       std::span<std::vector<std::uint32_t>* const> triangles, double scale) {
+            const std::size_t count = positions.size() / 3;
+            uvs.resize(count * 2, std::numeric_limits<float>::quiet_NaN());
+            // The way each point is seen: −1 for its own place, −2 not yet.
+            constexpr int own = -1;
+            constexpr int none = -2;
+            std::vector<int> seen(count, none);
+            for (std::size_t i = 0; i < count; ++i) {
+                if (!std::isnan(uvs[i * 2]) && !std::isnan(uvs[i * 2 + 1])) {
+                    seen[i] = own;
+                }
+            }
+            const auto place = [&](std::size_t i, int view) {
+                const auto at = viewedAt(view, positions[i * 3] * scale, positions[i * 3 + 1] * scale, positions[i * 3 + 2] * scale);
+                uvs[i * 2] = static_cast<float>(at[0]);
+                uvs[i * 2 + 1] = static_cast<float>(at[1]);
+            };
+            std::map<std::pair<std::uint32_t, int>, std::uint32_t> copies;
+            for (std::vector<std::uint32_t>* list : triangles) {
+                for (std::size_t t = 0; t + 2 < list->size(); t += 3) {
+                    const std::array<std::uint32_t, 3> corner{(*list)[t], (*list)[t + 1], (*list)[t + 2]};
+                    if (seen[corner[0]] == own && seen[corner[1]] == own && seen[corner[2]] == own) {
+                        continue;
+                    }
+                    // The face's own normal, turned the way its points'
+                    // normals face; theirs where it has none.
+                    const auto point = [&](std::uint32_t i) { return Vector3d{positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]}; };
+                    const auto normal = [&](std::uint32_t i) { return Vector3d{normals[i * 3], normals[i * 3 + 1], normals[i * 3 + 2]}; };
+                    const Vector3d shaded = normal(corner[0]) + normal(corner[1]) + normal(corner[2]);
+                    Vector3d face = (point(corner[1]) - point(corner[0])).cross(point(corner[2]) - point(corner[0]));
+                    if (!(face.magnitude() > 0.0)) {
+                        face = shaded;
+                    } else if (face.dot(shaded) < 0.0) {
+                        face = face * -1.0;
+                    }
+                    const int view = viewOf(face.x(), face.y(), face.z());
+                    for (std::size_t k = 0; k < 3; ++k) {
+                        const std::uint32_t i = corner[k];
+                        if (seen[i] == none) {
+                            seen[i] = view;
+                            place(i, view);
+                        } else if (seen[i] != view) {
+                            const auto [found, added] = copies.try_emplace(std::pair{i, view}, static_cast<std::uint32_t>(positions.size() / 3));
+                            if (added) {
+                                for (std::size_t c = 0; c < 3; ++c) {
+                                    positions.push_back(positions[i * 3 + c]);
+                                    normals.push_back(normals[i * 3 + c]);
+                                }
+                                uvs.push_back(0.0f);
+                                uvs.push_back(0.0f);
+                                place(found->second, view);
+                            }
+                            (*list)[t + k] = found->second;
+                        }
+                    }
+                }
+            }
+            // Points in no triangle, as their own normals face.
+            for (std::size_t i = 0; i < count; ++i) {
+                if (seen[i] == none) {
+                    place(i, viewOf(normals[i * 3], normals[i * 3 + 1], normals[i * 3 + 2]));
+                }
+            }
         }
 
         /// Points along an edge, from its start to its end, and the way out of
@@ -1234,37 +1326,43 @@ namespace kicad::detail::gltf {
             return (top * (1.0 - ty) + bottom * ty) / 255.0;
         }
 
-        /// The size of an image made from `images`: the largest of each way.
-        std::pair<std::uint32_t, std::uint32_t> sizeOf(std::initializer_list<const Rgba8*> images) {
+        /// The size of an image made from images or fields of these sizes:
+        /// the largest of each way.
+        std::pair<std::uint32_t, std::uint32_t> sizeOf(std::initializer_list<std::pair<std::uint32_t, std::uint32_t>> sizes) {
             std::uint32_t width = 0;
             std::uint32_t height = 0;
-            for (const Rgba8* image : images) {
-                if (image) {
-                    width = std::max(width, image->width);
-                    height = std::max(height, image->height);
-                }
+            for (const auto& [w, h] : sizes) {
+                width = std::max(width, w);
+                height = std::max(height, h);
             }
             return {width, height};
         }
 
+        std::pair<std::uint32_t, std::uint32_t> sizeOf(const Field* field) { return field ? std::pair{field->width, field->height} : std::pair{0u, 0u}; }
+
         std::uint8_t byteOf(double value) { return static_cast<std::uint8_t>(std::lround(std::clamp(value, 0.0, 1.0) * 255.0)); }
 
-        /// glTF's image of roughness (green) and metallic (blue), from each
-        /// one's image's first channel; 1 where either has none.
-        Result<EmbeddedImage> metallicRoughnessImage(const std::optional<std::filesystem::path>& roughness, const std::optional<std::filesystem::path>& metallic) {
-            std::optional<Rgba8> rough;
-            std::optional<Rgba8> metal;
-            for (const auto& [file, image] : {std::pair{&roughness, &rough}, std::pair{&metallic, &metal}}) {
-                if (*file) {
-                    auto decoded = decodedImage(**file);
-                    if (!decoded) {
-                        return std::unexpected(decoded.error());
-                    }
-                    *image = std::move(*decoded);
-                }
+        /// An image's first channel, from 0 to 1.
+        Result<Field> firstChannel(const std::filesystem::path& file) {
+            auto image = decodedImage(file);
+            if (!image) {
+                return std::unexpected(image.error());
             }
+            Field out;
+            out.width = image->width;
+            out.height = image->height;
+            out.values.resize(static_cast<std::size_t>(out.width) * out.height);
+            for (std::size_t i = 0; i < out.values.size(); ++i) {
+                out.values[i] = image->pixels[i * 4] / 255.0;
+            }
+            return out;
+        }
+
+        /// glTF's image of roughness (green) and metallic (blue); 1 where
+        /// either is not given.
+        Result<EmbeddedImage> metallicRoughnessImage(const Field* roughness, const Field* metallic) {
             Rgba8 out;
-            std::tie(out.width, out.height) = sizeOf({rough ? &*rough : nullptr, metal ? &*metal : nullptr});
+            std::tie(out.width, out.height) = sizeOf({sizeOf(roughness), sizeOf(metallic)});
             out.pixels.resize(static_cast<std::size_t>(out.width) * out.height * 4);
             for (std::uint32_t y = 0; y < out.height; ++y) {
                 for (std::uint32_t x = 0; x < out.width; ++x) {
@@ -1272,8 +1370,8 @@ namespace kicad::detail::gltf {
                     const double fy = (y + 0.5) / out.height;
                     std::uint8_t* pixel = &out.pixels[(static_cast<std::size_t>(y) * out.width + x) * 4];
                     pixel[0] = 255;
-                    pixel[1] = rough ? byteOf(channelAt(*rough, 0, fx, fy)) : 255;
-                    pixel[2] = metal ? byteOf(channelAt(*metal, 0, fx, fy)) : 255;
+                    pixel[1] = roughness ? byteOf(roughness->sample(fx, fy)) : 255;
+                    pixel[2] = metallic ? byteOf(metallic->sample(fx, fy)) : 255;
                     pixel[3] = 255;
                 }
             }
@@ -1284,20 +1382,16 @@ namespace kicad::detail::gltf {
             return EmbeddedImage{std::move(*png), "image/png"};
         }
 
-        /// glTF's normal image: `normal`'s as it is, or with `height`'s (its
-        /// first channel in millimetres, one copy reaching `size` millimetres
-        /// each way) slopes worked into it, or those slopes alone.
-        Result<EmbeddedImage> normalImage(const std::optional<std::filesystem::path>& normal, const std::optional<std::filesystem::path>& height, double size) {
-            if (normal && !height) {
+        /// glTF's normal image: `normal`'s as it is, or with the slopes of
+        /// `heights` (in millimetres, one copy reaching `size` millimetres
+        /// each way) worked into it, or those slopes alone.
+        Result<EmbeddedImage> normalImage(const std::optional<std::filesystem::path>& normal, const Field* heights, double size) {
+            if (normal && !heights) {
                 auto data = imageFile(*normal);
                 if (!data) {
                     return std::unexpected(data.error());
                 }
                 return EmbeddedImage{std::move(data->bytes), data->jpeg ? "image/jpeg" : "image/png"};
-            }
-            auto relief = decodedImage(*height);
-            if (!relief) {
-                return std::unexpected(relief.error());
             }
             std::optional<Rgba8> given;
             if (normal) {
@@ -1308,18 +1402,18 @@ namespace kicad::detail::gltf {
                 given = std::move(*decoded);
             }
             Rgba8 out;
-            std::tie(out.width, out.height) = sizeOf({&*relief, given ? &*given : nullptr});
+            std::tie(out.width, out.height) = sizeOf({sizeOf(heights), given ? std::pair{given->width, given->height} : std::pair{0u, 0u}});
             out.pixels.resize(static_cast<std::size_t>(out.width) * out.height * 4);
-            // The height image's pixels apart, across and down, in millimetres.
-            const double dx = 1.0 / relief->width;
-            const double dy = 1.0 / relief->height;
+            // The heights' points apart, across and down, as parts of a copy.
+            const double dx = 1.0 / heights->width;
+            const double dy = 1.0 / heights->height;
             for (std::uint32_t y = 0; y < out.height; ++y) {
                 for (std::uint32_t x = 0; x < out.width; ++x) {
                     const double fx = (x + 0.5) / out.width;
                     const double fy = (y + 0.5) / out.height;
                     // Slopes across (x) and down the image (−y), height over distance.
-                    const double across = (channelAt(*relief, 0, fx + dx, fy) - channelAt(*relief, 0, fx - dx, fy)) / (2.0 * dx * size);
-                    const double down = (channelAt(*relief, 0, fx, fy + dy) - channelAt(*relief, 0, fx, fy - dy)) / (2.0 * dy * size);
+                    const double across = (heights->sample(fx + dx, fy) - heights->sample(fx - dx, fy)) / (2.0 * dx * size);
+                    const double down = (heights->sample(fx, fy + dy) - heights->sample(fx, fy - dy)) / (2.0 * dy * size);
                     Vector3d n{-across, down, 1.0};
                     n = n * (1.0 / n.magnitude());
                     if (given) {
@@ -1344,6 +1438,43 @@ namespace kicad::detail::gltf {
             return EmbeddedImage{std::move(*png), "image/png"};
         }
 
+        /// An image made from a surface's numbers alone, by `make`: the same
+        /// every time, so made once for each `key` and kept for later exports.
+        Result<EmbeddedImage> generatedImage(const std::string& key, const std::function<Result<EmbeddedImage>()>& make) {
+            static std::mutex lock;
+            static std::map<std::string, EmbeddedImage> made;
+            {
+                const std::lock_guard guard(lock);
+                if (const auto found = made.find(key); found != made.end()) {
+                    return found->second;
+                }
+            }
+            auto image = make();
+            if (image) {
+                const std::lock_guard guard(lock);
+                made.emplace(key, *image);
+            }
+            return image;
+        }
+
+        /// What tells `surface`'s images apart, one copy `size` across.
+        std::string surfaceKey(const Surface& surface, double size) {
+            return std::format("surface={} {} {} {} {}\n", surface.pattern == Surface::Pattern::Weave ? "weave" : "noise", surface.featureSize, surface.bumpHeight,
+                               surface.roughnessVariation, size);
+        }
+
+        /// Whether `textures` makes its roughness from its surface: where it
+        /// gives no roughness image, and its surface's roughness strays.
+        bool madeRoughness(const step::Textures& textures) {
+            return textures.surface && !textures.roughness && textures.surface->roughnessVariation > 0.0;
+        }
+
+        /// Whether `textures` makes bumps from its surface: where it gives no
+        /// normal or height image, and its surface's bumps stand up.
+        bool madeBumps(const step::Textures& textures) {
+            return textures.surface && !textures.normal && !textures.height && textures.surface->bumpHeight > 0.0;
+        }
+
         /// What tells textures apart, for sharing materials.
         std::string textureKey(const step::Part& part) {
             if (!part.textures) {
@@ -1357,9 +1488,13 @@ namespace kicad::detail::gltf {
                     out += std::format("{}={}\n", tag, (*file)->generic_string());
                 }
             }
-            // A height image's slopes depend on its size.
+            // A height image's slopes depend on its size, as a surface's
+            // images do.
             if (t.height) {
                 out += std::format("size={}\n", t.size);
+            }
+            if (t.surface) {
+                out += surfaceKey(*t.surface, t.size);
             }
             return out;
         }
@@ -1849,6 +1984,107 @@ namespace kicad::detail::gltf {
             accessors.push_back(std::format("{{\"bufferView\":{},\"componentType\":5126,\"count\":{},\"type\":\"VEC2\"}}", uvView, uvs.size() / 2));
             return accessors.size() - 1;
         };
+        // The images of a material taking its look from `t`, `roughness` its
+        // roughness where it gives no image of it; each where it can be made.
+        struct Images {
+            std::optional<std::size_t> albedo;
+            std::optional<std::size_t> metallicRoughness;
+            std::optional<std::size_t> normal;
+            std::optional<std::size_t> specular;
+            // Whether the metallic-roughness image holds each.
+            bool roughness = false;
+            bool metallic = false;
+
+            [[nodiscard]] bool any() const { return albedo || metallicRoughness || normal || specular; }
+        };
+        const auto imagesOf = [&](const step::Textures& t, double roughness) {
+            Images out;
+            const auto path = [](const std::optional<std::filesystem::path>& file) { return file ? file->generic_string() : std::string(); };
+            if (t.albedo) {
+                out.albedo = texture("colour\n" + t.albedo->generic_string(), [&] { return colourImage(*t.albedo); });
+            }
+            const bool rough = madeRoughness(t);
+            if (t.roughness || t.metallic || rough) {
+                const std::string key = std::format("mr\n{}\n{}\n{}", path(t.roughness), path(t.metallic),
+                                                    rough ? std::format("{}base={}\n", surfaceKey(*t.surface, t.size), roughness) : "");
+                const auto make = [&]() -> Result<EmbeddedImage> {
+                    std::optional<Field> roughnesses;
+                    std::optional<Field> metallics;
+                    if (t.roughness) {
+                        auto read = firstChannel(*t.roughness);
+                        if (!read) {
+                            return std::unexpected(read.error());
+                        }
+                        roughnesses = std::move(*read);
+                    } else if (rough) {
+                        // The surface's roughness, strayed either side of the material's.
+                        roughnesses = surfaceRoughness(*t.surface, t.size);
+                        for (double& value : roughnesses->values) {
+                            value += std::clamp(roughness, 0.0, 1.0);
+                        }
+                    }
+                    if (t.metallic) {
+                        auto read = firstChannel(*t.metallic);
+                        if (!read) {
+                            return std::unexpected(read.error());
+                        }
+                        metallics = std::move(*read);
+                    }
+                    return metallicRoughnessImage(roughnesses ? &*roughnesses : nullptr, metallics ? &*metallics : nullptr);
+                };
+                out.metallicRoughness = texture(key, [&] { return t.roughness || t.metallic ? make() : generatedImage(key, make); });
+                out.roughness = out.metallicRoughness && (t.roughness || rough);
+                out.metallic = out.metallicRoughness && t.metallic;
+            }
+            const bool bumps = madeBumps(t);
+            if (t.normal || t.height || bumps) {
+                const std::string key = std::format("normal\n{}\n{}\n{}\n{}", path(t.normal), path(t.height), t.size, bumps ? surfaceKey(*t.surface, t.size) : "");
+                const auto make = [&]() -> Result<EmbeddedImage> {
+                    std::optional<Field> heights;
+                    if (t.height) {
+                        auto read = firstChannel(*t.height);
+                        if (!read) {
+                            return std::unexpected(read.error());
+                        }
+                        heights = std::move(*read);
+                    } else if (bumps) {
+                        heights = surfaceHeights(*t.surface, t.size);
+                    }
+                    return normalImage(t.normal, heights ? &*heights : nullptr, t.size);
+                };
+                out.normal = texture(key, [&] { return t.normal || t.height ? make() : generatedImage(key, make); });
+            }
+            if (t.specular) {
+                out.specular = texture("colour\n" + t.specular->generic_string(), [&] { return colourImage(*t.specular); });
+            }
+            return out;
+        };
+        // A material's look: its colour (sRGB) and alpha, roughness and
+        // metallic, each texture in `images` in place of its value.
+        const auto lookOf = [&](const Images& images, const step::Rgb& colour, double alpha, double roughness, double metallic) {
+            std::string out = "\"pbrMetallicRoughness\":{";
+            if (images.albedo) {
+                out += std::format("\"baseColorFactor\":[1,1,1,1],\"baseColorTexture\":{{\"index\":{}}},", *images.albedo);
+            } else {
+                out += std::format("\"baseColorFactor\":[{},{},{},{}],", number(srgbToLinear(std::clamp(colour.red, 0.0, 1.0))),
+                                   number(srgbToLinear(std::clamp(colour.green, 0.0, 1.0))), number(srgbToLinear(std::clamp(colour.blue, 0.0, 1.0))),
+                                   number(std::clamp(alpha, 0.0, 1.0)));
+            }
+            out += std::format("\"metallicFactor\":{},\"roughnessFactor\":{}", images.metallic ? "1" : number(std::clamp(metallic, 0.0, 1.0)),
+                               images.roughness ? "1" : number(std::clamp(roughness, 0.0, 1.0)));
+            if (images.metallicRoughness) {
+                out += std::format(",\"metallicRoughnessTexture\":{{\"index\":{}}}", *images.metallicRoughness);
+            }
+            out += "}";
+            if (images.normal) {
+                out += std::format(",\"normalTexture\":{{\"index\":{}}}", *images.normal);
+            }
+            if (images.specular) {
+                out += std::format(",\"extensions\":{{\"KHR_materials_specular\":{{\"specularColorTexture\":{{\"index\":{}}}}}}}", *images.specular);
+                specularUsed = true;
+            }
+            return out;
+        };
         // An accessor for triangles' corners.
         const auto corners = [&](const std::vector<std::uint32_t>& indices) {
             const std::size_t offset = buffer.size();
@@ -1910,81 +2146,28 @@ namespace kicad::detail::gltf {
             const Look look{materialName, pbr.albedo.red, pbr.albedo.green, pbr.albedo.blue, pbr.alpha, pbr.roughness, pbr.metallic, textureKey(part)};
             auto [found, added] = materialOf.try_emplace(look, materials.size());
             if (added) {
-                const bool blend = pbr.alpha < 1.0;
-                // Its images, each where it can be made; the value it stands
-                // for kept where it cannot.
-                std::optional<std::size_t> albedo;
-                std::optional<std::size_t> metallicRoughness;
-                std::optional<std::size_t> normal;
-                std::optional<std::size_t> specular;
-                if (part.textures) {
-                    const step::Textures& t = *part.textures;
-                    if (t.albedo) {
-                        albedo = texture("colour\n" + t.albedo->generic_string(), [&] { return colourImage(*t.albedo); });
-                    }
-                    if (t.roughness || t.metallic) {
-                        metallicRoughness = texture(std::format("mr\n{}\n{}", t.roughness ? t.roughness->generic_string() : "", t.metallic ? t.metallic->generic_string() : ""),
-                                                    [&] { return metallicRoughnessImage(t.roughness, t.metallic); });
-                    }
-                    if (t.normal || t.height) {
-                        normal = texture(std::format("normal\n{}\n{}\n{}", t.normal ? t.normal->generic_string() : "", t.height ? t.height->generic_string() : "", t.size),
-                                         [&] { return normalImage(t.normal, t.height, t.size); });
-                    }
-                    if (t.specular) {
-                        specular = texture("colour\n" + t.specular->generic_string(), [&] { return colourImage(*t.specular); });
-                    }
-                }
-                const bool roughnessImage = metallicRoughness && part.textures->roughness;
-                const bool metallicImage = metallicRoughness && part.textures->metallic;
-                std::string material = std::format("{{\"name\":{},\"pbrMetallicRoughness\":{{", jsonString(materialName));
-                if (albedo) {
-                    material += std::format("\"baseColorFactor\":[1,1,1,1],\"baseColorTexture\":{{\"index\":{}}},", *albedo);
-                } else {
-                    material += std::format("\"baseColorFactor\":[{},{},{},{}],", number(srgbToLinear(std::clamp(pbr.albedo.red, 0.0, 1.0))),
-                                            number(srgbToLinear(std::clamp(pbr.albedo.green, 0.0, 1.0))),
-                                            number(srgbToLinear(std::clamp(pbr.albedo.blue, 0.0, 1.0))), number(std::clamp(pbr.alpha, 0.0, 1.0)));
-                }
-                material += std::format("\"metallicFactor\":{},\"roughnessFactor\":{}", metallicImage ? "1" : number(std::clamp(pbr.metallic, 0.0, 1.0)),
-                                        roughnessImage ? "1" : number(std::clamp(pbr.roughness, 0.0, 1.0)));
-                if (metallicRoughness) {
-                    material += std::format(",\"metallicRoughnessTexture\":{{\"index\":{}}}", *metallicRoughness);
-                }
-                material += "}";
-                if (normal) {
-                    material += std::format(",\"normalTexture\":{{\"index\":{}}}", *normal);
-                }
-                if (specular) {
-                    material += std::format(",\"extensions\":{{\"KHR_materials_specular\":{{\"specularColorTexture\":{{\"index\":{}}}}}}}", *specular);
-                    specularUsed = true;
-                }
-                if (blend) {
-                    material += ",\"alphaMode\":\"BLEND\"";
-                }
-                materials.push_back(material + "}");
-                texturedMaterial.push_back(albedo || metallicRoughness || normal || specular);
+                const Images maps = part.textures ? imagesOf(*part.textures, pbr.roughness) : Images{};
+                materials.push_back(std::format("{{\"name\":{},{}{}}}", jsonString(materialName), lookOf(maps, pbr.albedo, pbr.alpha, pbr.roughness, pbr.metallic),
+                                                pbr.alpha < 1.0 ? ",\"alphaMode\":\"BLEND\"" : ""));
+                texturedMaterial.push_back(maps.any());
             }
             // Its buffers: positions, normals, indices and, where its material
-            // maps images, their coordinates.
+            // maps images, their coordinates (points copied where the
+            // triangles meeting there are mapped differently).
+            std::vector<float> uvs;
+            const bool textured = texturedMaterial[found->second];
+            if (textured) {
+                std::vector<std::uint32_t>* const lists[] = {&mesh.indices};
+                boxMapped(mesh.positions, mesh.normals, mesh.uvs, lists, 1.0);
+                const double size = part.textures->size;
+                uvs.reserve(mesh.uvs.size());
+                for (const float at : mesh.uvs) {
+                    uvs.push_back(static_cast<float>(at / size));
+                }
+            }
             const auto [positionAccessor, normalAccessor] = vertices(mesh.positions, mesh.normals);
             const std::size_t indexAccessor = corners(mesh.indices);
-            std::string uv;
-            if (texturedMaterial[found->second]) {
-                std::vector<float> uvs(std::size_t{mesh.vertices()} * 2);
-                const double size = part.textures->size;
-                for (std::size_t i = 0; i < mesh.vertices(); ++i) {
-                    std::array<double, 2> at{std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::quiet_NaN()};
-                    if (i * 2 + 1 < mesh.uvs.size()) {
-                        at = {mesh.uvs[i * 2], mesh.uvs[i * 2 + 1]};
-                    }
-                    if (std::isnan(at[0]) || std::isnan(at[1])) {
-                        at = mappedAt(mesh.positions[i * 3], mesh.positions[i * 3 + 1], mesh.positions[i * 3 + 2], mesh.normals[i * 3], mesh.normals[i * 3 + 1],
-                                      mesh.normals[i * 3 + 2]);
-                    }
-                    uvs[i * 2] = static_cast<float>(at[0] / size);
-                    uvs[i * 2 + 1] = static_cast<float>(at[1] / size);
-                }
-                uv = std::format(",\"TEXCOORD_0\":{}", coordinates(uvs));
-            }
+            const std::string uv = textured ? std::format(",\"TEXCOORD_0\":{}", coordinates(uvs)) : std::string();
             meshes.push_back(std::format("{{\"name\":{},\"primitives\":[{{\"attributes\":{{\"POSITION\":{},\"NORMAL\":{}{}}},\"indices\":{},\"material\":{},\"mode\":4}}]}}",
                                          jsonString(part.name), positionAccessor, normalAccessor, uv, indexAccessor, found->second));
             // Its node.
@@ -2026,19 +2209,23 @@ namespace kicad::detail::gltf {
                 name += std::format(" ({}% transparent)", std::lround((1.0 - alpha) * 100.0));
             }
             // Not metallic and half rough, unless estimated from the colour
-            // (an unstyled face is not).
-            EstimatedMaterial surface{"", 0.0, 0.5};
+            // (an unstyled face is not), with that material's surface.
+            EstimatedMaterial surface{"", 0.0, 0.5, std::nullopt, std::nullopt};
+            Images maps;
             if (estimateMaterials && look.colour) {
                 surface = estimatedMaterial(colour, 1.0 - alpha);
                 name = std::format("{} ({})", surface.name, name);
                 colour = surface.colour.value_or(colour);
+                if (surface.surface) {
+                    step::Textures textures;
+                    textures.size = estimatedTextureSize;
+                    textures.surface = surface.surface;
+                    maps = imagesOf(textures, surface.roughness);
+                }
             }
-            materials.push_back(std::format("{{\"name\":{},\"pbrMetallicRoughness\":{{\"baseColorFactor\":[{},{},{},{}],\"metallicFactor\":{},"
-                                            "\"roughnessFactor\":{}}}{}{}}}",
-                                            jsonString(name), number(srgbToLinear(std::clamp(colour.red, 0.0, 1.0))),
-                                            number(srgbToLinear(std::clamp(colour.green, 0.0, 1.0))), number(srgbToLinear(std::clamp(colour.blue, 0.0, 1.0))),
-                                            number(alpha), number(surface.metallic), number(surface.roughness), alpha < 1.0 ? ",\"alphaMode\":\"BLEND\"" : "",
-                                            look.doubleSided ? ",\"doubleSided\":true" : ""));
+            materials.push_back(std::format("{{\"name\":{},{}{}{}}}", jsonString(name), lookOf(maps, colour, alpha, surface.roughness, surface.metallic),
+                                            alpha < 1.0 ? ",\"alphaMode\":\"BLEND\"" : "", look.doubleSided ? ",\"doubleSided\":true" : ""));
+            texturedMaterial.push_back(maps.any());
             return found->second;
         };
         for (std::size_t i = 0; i < model.components.size(); ++i) {
@@ -2059,11 +2246,44 @@ namespace kicad::detail::gltf {
                 if (body.parts.empty() || body.positions.empty()) {
                     continue;
                 }
-                const auto [positionAccessor, normalAccessor] = vertices(body.positions, body.normals);
+                // Its looks' materials, and where any maps images, the places
+                // of them on its points, from the model's own millimetres
+                // (points copied where its triangles are mapped differently).
+                std::vector<std::size_t> looks;
+                bool textured = false;
+                for (const auto& part : body.parts) {
+                    looks.push_back(componentMaterial(part.first));
+                    textured = textured || texturedMaterial[looks.back()];
+                }
+                std::vector<std::vector<std::uint32_t>> triangles;
+                std::size_t positionAccessor = 0;
+                std::size_t normalAccessor = 0;
+                std::string uv;
+                if (textured) {
+                    std::vector<float> positions = body.positions;
+                    std::vector<float> normals = body.normals;
+                    std::vector<float> uvs;
+                    std::vector<std::vector<std::uint32_t>*> lists;
+                    for (const auto& part : body.parts) {
+                        triangles.push_back(part.second);
+                    }
+                    for (auto& list : triangles) {
+                        lists.push_back(&list);
+                    }
+                    boxMapped(positions, normals, uvs, lists, component.scale);
+                    for (float& at : uvs) {
+                        at = static_cast<float>(at / estimatedTextureSize);
+                    }
+                    std::tie(positionAccessor, normalAccessor) = vertices(positions, normals);
+                    uv = std::format(",\"TEXCOORD_0\":{}", coordinates(uvs));
+                } else {
+                    std::tie(positionAccessor, normalAccessor) = vertices(body.positions, body.normals);
+                }
                 std::string primitives;
-                for (const auto& [look, indices] : body.parts) {
-                    primitives += std::format("{}{{\"attributes\":{{\"POSITION\":{},\"NORMAL\":{}}},\"indices\":{},\"material\":{},\"mode\":4}}",
-                                              primitives.empty() ? "" : ",", positionAccessor, normalAccessor, corners(indices), componentMaterial(look));
+                for (std::size_t k = 0; k < body.parts.size(); ++k) {
+                    primitives += std::format("{}{{\"attributes\":{{\"POSITION\":{},\"NORMAL\":{}{}}},\"indices\":{},\"material\":{},\"mode\":4}}",
+                                              primitives.empty() ? "" : ",", positionAccessor, normalAccessor, uv,
+                                              corners(textured ? triangles[k] : body.parts[k].second), looks[k]);
                 }
                 meshes.push_back(std::format("{{\"name\":{},\"primitives\":[{}]}}", jsonString(body.name), primitives));
                 meshOf[b] = meshes.size() - 1;

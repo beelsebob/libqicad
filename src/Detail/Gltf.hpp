@@ -63,7 +63,8 @@ namespace kicad::detail::gltf {
     /// from both sides.  What a component's file holds that cannot be meshed
     /// is left out, each problem once in `problems`.  With
     /// `estimateMaterials`, a styled face's material is the one its colour
-    /// suggests (ModelMaterials.hpp), named for it and the colour.
+    /// suggests (ModelMaterials.hpp), named for it and the colour, with its
+    /// surface's images (below) one copy reaching estimatedTextureSize.
     ///
     /// With `melting`, each deposit's paste (solids of a part) is melted
     /// (reflow::melt()): in its place in its part's mesh, the molten
@@ -78,16 +79,23 @@ namespace kicad::detail::gltf {
     /// coordinates each point has (TEXCOORD_0): one copy of each image
     /// reaches the textures' `size` each way, tiled, on a flat face as seen
     /// from above (x across, y up the image), on a side along its length as
-    /// seen from outside and up its height, elsewhere as seen along the axis
-    /// its normal lies nearest.  An albedo or diffuse image is the base
-    /// colour's (a JPEG as it is, a PNG made sRGB); roughness and metallic
-    /// images make one image, roughness its green and metallic its blue,
-    /// each image's first channel; a normal image is the normal texture,
-    /// +y up the image, with a height image (millimetres) worked into it as
-    /// the slopes it gives; a Blinn-Phong specular image is the specular
-    /// colour of KHR_materials_specular.  A texture's factor is then 1.  An
-    /// image that cannot be read keeps the part's single value for it and
-    /// adds a message to `textureProblems`.
+    /// seen from outside and up its height; elsewhere (countersinks' cones,
+    /// molten solder, models' faces) each triangle as seen along the axis
+    /// its own face lies nearest, its points copied where triangles meeting
+    /// there are seen along different axes.  An albedo or diffuse image is
+    /// the base colour's (a JPEG as it is, a PNG made sRGB); roughness and
+    /// metallic images make one image, roughness its green and metallic its
+    /// blue, each image's first channel; a normal image is the normal
+    /// texture, +y up the image, with a height image (millimetres) worked
+    /// into it as the slopes it gives; a Blinn-Phong specular image is the
+    /// specular colour of KHR_materials_specular.  The textures' `surface`
+    /// makes the images they do not give: its roughness, strayed about the
+    /// part's, the green of that one image where there is no roughness image,
+    /// and its bumps' slopes the normal image where there is no normal or
+    /// height image (SurfaceTextures.hpp; each made once, and kept for later
+    /// exports).  A texture's factor is then 1.  An image that cannot be read
+    /// keeps the part's single value for it and adds a message to
+    /// `textureProblems`.
     [[nodiscard]] std::vector<std::uint8_t> write(const step::Model& model, double maxError, bool binary, bool estimateMaterials = false,
                                                   std::vector<std::size_t>* uncut = nullptr, std::vector<ComponentProblem>* problems = nullptr,
                                                   const Melting* melting = nullptr, std::vector<Unmelted>* unmelted = nullptr,

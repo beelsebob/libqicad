@@ -156,7 +156,9 @@
 // and of what in a model's file cannot be meshed.  `--estimate-materials`
 // gives the models' surfaces the materials their colours suggest (tinned
 // leads, gold contacts, moulded bodies: metals metallic, each as rough as it
-// is likely to be), as their files name none (Board::gltfData()).  The
+// is likely to be, plastics stippled and metals grained), as their files
+// name none (Board::gltfData()).  The board's materials have the
+// stylesheet's surfaces, by default each subtle.  The
 // solder paste is shown melted (GltfOptions::meltSolder): each deposit the
 // shape its molten solder takes on its pad, climbing the leads standing in it
 // (the models' metal-coloured faces), to within `--solder-max-error`

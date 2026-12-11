@@ -459,7 +459,7 @@ TEST_CASE("stylesheet: 3d materials, PBR and Blinn-Phong") {
 
     CHECK(materials.maskFront.thickness == std::optional<double>(0.03));
     CHECK(materials.maskFront.textureSize == std::optional<double>(2.5));
-    CHECK(!materials.substrate.textureSize);
+    CHECK(materials.substrate.textureSize == std::optional<double>(8.0));
     CHECK(materials.maskFront.stackupColour);
     CHECK(!materials.maskBack.thickness);
     CHECK(materials.silkscreen.stackupColour);
@@ -530,6 +530,64 @@ TEST_CASE("stylesheet: the stencil, 0.12 thick, printing 0.07 past the paste's o
     // At most a millimetre either way, and a number.
     CHECK(!Stylesheet::parse(R"json({ "3d": { "paste_margin": 1.5 } })json").has_value());
     CHECK(!Stylesheet::parse(R"json({ "3d": { "paste_margin": "wide" } })json").has_value());
+}
+
+TEST_CASE("stylesheet: surfaces' fine detail, by default and as a file sets it") {
+    using Pattern = kicad::SurfaceTexture::Pattern;
+    const kicad::BoardMaterials defaults;
+    // Every board material has one, each repeating at its own size: the
+    // dielectrics their glass cloth's weave, copper a fine grain.
+    for (const kicad::Material3d* material : {&defaults.substrate, &defaults.prepreg, &defaults.copper, &defaults.viaFill, &defaults.maskFront, &defaults.maskBack,
+                                              &defaults.copperSurface, &defaults.solder, &defaults.silkscreen}) {
+        CHECK(material->surface.has_value());
+        CHECK(material->textureSize.has_value());
+    }
+    REQUIRE(defaults.substrate.surface.has_value());
+    CHECK(defaults.substrate.surface->pattern == Pattern::Weave);
+    CHECK(defaults.substrate.surface->featureSize == 0.5);
+    REQUIRE(defaults.copper.surface.has_value());
+    CHECK(defaults.copper.surface->pattern == Pattern::Noise);
+    CHECK(defaults.copper.surface->featureSize == 0.03);
+    CHECK(defaults.copper.textureSize == std::optional<double>(0.96));
+
+    // Each member on top of the material's own; null for none.
+    auto read = Stylesheet::parse(R"json({ "version": 2, "3d": {
+        "copper": { "surface": { "bump_height": 0.002 } },
+        "mask_front": { "surface": { "pattern": "weave", "feature_size": 0.4, "roughness_variation": 0.1 } },
+        "solder": { "surface": null } } })json");
+    REQUIRE_OK(read);
+    const kicad::BoardMaterials& materials = read->materials;
+    REQUIRE(materials.copper.surface.has_value());
+    CHECK(materials.copper.surface->bumpHeight == 0.002);
+    CHECK(materials.copper.surface->featureSize == 0.03);
+    CHECK(materials.copper.surface->roughnessVariation == defaults.copper.surface->roughnessVariation);
+    REQUIRE(materials.maskFront.surface.has_value());
+    CHECK(materials.maskFront.surface->pattern == Pattern::Weave);
+    CHECK(materials.maskFront.surface->featureSize == 0.4);
+    CHECK(materials.maskFront.surface->roughnessVariation == 0.1);
+    CHECK(!materials.solder.surface.has_value());
+    CHECK(materials.silkscreen.surface == defaults.silkscreen.surface);
+
+    // Written where it differs from the default, and read back the same.
+    auto text = read->serialize();
+    REQUIRE_OK(text);
+    auto again = Stylesheet::parse(*text);
+    REQUIRE_OK(again);
+    CHECK(again->materials.copper.surface == materials.copper.surface);
+    CHECK(again->materials.maskFront.surface == materials.maskFront.surface);
+    CHECK(!again->materials.solder.surface.has_value());
+    CHECK(again->materials.silkscreen.surface == defaults.silkscreen.surface);
+    text = Stylesheet{}.serialize();
+    REQUIRE_OK(text);
+    CHECK(text->find("\"surface\"") == std::string::npos);
+
+    // What a surface cannot be.
+    CHECK(!Stylesheet::parse(R"json({ "3d": { "copper": { "surface": { "pattern": "knurl" } } } })json").has_value());
+    CHECK(!Stylesheet::parse(R"json({ "3d": { "copper": { "surface": { "feature_size": 0 } } } })json").has_value());
+    CHECK(!Stylesheet::parse(R"json({ "3d": { "copper": { "surface": { "bump_height": -0.001 } } } })json").has_value());
+    CHECK(!Stylesheet::parse(R"json({ "3d": { "copper": { "surface": { "roughness_variation": 1.5 } } } })json").has_value());
+    CHECK(!Stylesheet::parse(R"json({ "3d": { "copper": { "surface": { "grain": 1 } } } })json").has_value());
+    CHECK(!Stylesheet::parse(R"json({ "3d": { "copper": { "surface": "rough" } } })json").has_value());
 }
 
 TEST_CASE("stylesheet: 3d materials refuse what they cannot be") {

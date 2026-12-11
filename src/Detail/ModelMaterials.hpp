@@ -6,6 +6,7 @@
 #include <string_view>
 
 #include "Detail/Step.hpp"
+#include "Detail/SurfaceTextures.hpp"
 
 namespace kicad::detail {
 
@@ -19,7 +20,14 @@ namespace kicad::detail {
         /// is a tint the material does not have (a maker's grey-blue for
         /// steel); none to keep the model's.
         std::optional<step::Rgb> colour;
+        /// Its surface's fine detail, repeating every estimatedTextureSize;
+        /// none for a smooth one.
+        std::optional<Surface> surface;
     };
+
+    /// How far one copy of an estimated material's surface reaches each way,
+    /// in millimetres: a size a package's features are seen at.
+    inline constexpr double estimatedTextureSize = 1.6;
 
     /// The material a model's surface of `colour` is likely made of.
     ///
@@ -36,6 +44,11 @@ namespace kicad::detail {
     /// material's own colour where its tint is the maker's; a colour used
     /// for more than one thing (a mid grey both cans and housings) is left
     /// out.
+    ///
+    /// Moulded bodies (epoxy, 0.75 rough) and other plastic (0.7) have a
+    /// fine moulded stipple: bumps 0.025 mm across, 0.5 µm high, roughness
+    /// ±0.05.  Metals have a subtle grain: 0.03 mm, 0.3 µm, ±0.04.  Clear
+    /// plastic, ceramic and ink have none.  These are this library's own.
     [[nodiscard]] EstimatedMaterial estimatedMaterial(const step::Rgb& colour, double transparency);
 
 }  // namespace kicad::detail
