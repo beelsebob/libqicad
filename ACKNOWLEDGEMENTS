@@ -9,6 +9,7 @@ acknowledgements, as those licences require.
   2. Unicode tables, from the Unicode Character Database
   3. JSON for Modern C++ (nlohmann/json)
   4. Libraries kicad_rw links
+  5. PDFium, in the tests
   Appendix: Educational Community License, Version 2.0
 
 ------------------------------------------------------------------------------
@@ -376,9 +377,31 @@ Some of these licences ask for an acknowledgement in documentation:
 
     This software is based in part on the work of the Independent JPEG Group.
 
-kicad_rw's tests, which are not installed, also read the PDFs it draws back
-with Poppler (GNU GPL version 2 or 3) where it is found; kicad_rw itself does
-not use it.
+------------------------------------------------------------------------------
+5. PDFium, in the tests
+------------------------------------------------------------------------------
+
+kicad_rw's tests, which are not installed, read the PDFs it draws back with
+PDFium (https://pdfium.googlesource.com/pdfium), built from the submodule
+ThirdParty/pdfium with the submodules ThirdParty/dragonbox and
+ThirdParty/fast_float; kicad_rw itself does not use them.  Their licences, and
+those of the libraries PDFium carries, are in the submodules, and go with any
+copy of the tests built from them:
+
+  PDFium          3-clause BSD License (ThirdParty/pdfium/LICENSE)
+  Little CMS      MIT License (third_party/lcms/src/LICENSE in PDFium)
+  OpenJPEG        2-clause BSD License (third_party/libopenjpeg/src/LICENSE
+                  in PDFium)
+  AGG 2.3         Anti-Grain Geometry licence (third_party/agg23/copying in
+                  PDFium)
+  dragonbox       Apache License 2.0 with LLVM Exceptions, or Boost Software
+                  License 1.0
+  fast_float      Apache License 2.0, MIT License, or Boost Software License
+                  1.0
+
+The tests' build of PDFium also links abseil (Apache License 2.0), Highway
+(Apache License 2.0, or 3-clause BSD License), and HarfBuzz, ICU, FreeType,
+libjpeg and zlib, above.
 
 ------------------------------------------------------------------------------
 Appendix: Educational Community License, Version 2.0

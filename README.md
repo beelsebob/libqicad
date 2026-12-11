@@ -57,6 +57,12 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build && ctest --test-dir build
 ```
 
+The tests read the PDFs the library draws back with PDFium, which they build from the
+submodules `ThirdParty/pdfium`, `ThirdParty/dragonbox` and `ThirdParty/fast_float`
+(`git submodule update --init ThirdParty/pdfium ThirdParty/dragonbox ThirdParty/fast_float`)
+with abseil, Highway, HarfBuzz's subsetter, ICU, FreeType, libjpeg and zlib, and Clang or
+GCC. Without them those checks are left out; the library does not use PDFium.
+
 Options: `KICAD_RW_BUILD_TESTS`, `KICAD_RW_BUILD_TOOLS`, `KICAD_RW_WARNINGS_AS_ERRORS`,
 `KICAD_RW_FETCH_JSON`, `KICAD_RW_WITH_JPEG` (default on; when off, JPEG images in
 old schematics keep their stored scale), `KICAD_RW_WITH_FONTS` (default on; when

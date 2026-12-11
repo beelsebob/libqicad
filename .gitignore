@@ -1,3 +1,5 @@
 build/
+# PDFium's build/build_config.h, written for the tests' build of it.
+!ThirdParty/PdfiumBuild/build/
 .DS_Store
 __pycache__/

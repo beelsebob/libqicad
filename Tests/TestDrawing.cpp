@@ -243,11 +243,8 @@ TEST_CASE("drawing: named pages and links") {
     CHECK(alone.find("<a href=") != std::string::npos);
 }
 
-#if KICAD_RW_WITH_POPPLER
-#include <memory>
-
-#include <poppler-document.h>
-#include <poppler-page.h>
+#if KICAD_RW_WITH_PDFIUM
+#include "PdfReading.hpp"
 #endif
 
 namespace {
@@ -258,19 +255,12 @@ namespace {
                                      kicad::geo::scaleMatrix(size)};
     }
 
-#if KICAD_RW_WITH_POPPLER
+#if KICAD_RW_WITH_PDFIUM
     /// The text a viewer finds on each page of `pdf`.
     std::vector<std::string> extracted(const std::vector<std::uint8_t>& pdf) {
-        const std::unique_ptr<poppler::document> document{
-            poppler::document::load_from_raw_data(reinterpret_cast<const char*>(pdf.data()), static_cast<int>(pdf.size()))};
-        REQUIRE(document != nullptr);
-        std::vector<std::string> out;
-        for (int i = 0; i < document->pages(); ++i) {
-            const std::unique_ptr<poppler::page> page{document->create_page(i)};
-            const auto utf8 = page->text().to_utf8();
-            out.emplace_back(utf8.begin(), utf8.end());
-        }
-        return out;
+        auto pages = test::pdfPageTexts(pdf);
+        REQUIRE(!pages.empty());
+        return pages;
     }
 #endif
 
@@ -319,7 +309,7 @@ TEST_CASE("drawing: searchable text") {
     CHECK(spacedPdf.find("/W [0 [1500 1500 500 1500]]") != std::string::npos);
     CHECK(spacedPdf.find("<0000000100020003> Tj") != std::string::npos);
 
-#if KICAD_RW_WITH_POPPLER
+#if KICAD_RW_WITH_PDFIUM
     const auto pages = extracted(kicad::detail::drawingPdf(drawing));
     REQUIRE(pages.size() == 1);
     CHECK(pages[0].find("R1 10k") != std::string::npos);
@@ -339,12 +329,12 @@ TEST_CASE("drawing: searchable text in many scripts, and turned") {
     const std::string pdf = text(kicad::detail::drawingPdf(drawing));
     CHECK(pdf.find("/T1 ") == std::string::npos);
     CHECK(pdf.find("012B") != std::string::npos);
-#if KICAD_RW_WITH_POPPLER
+#if KICAD_RW_WITH_PDFIUM
     const auto pages = extracted(kicad::detail::drawingPdf(drawing));
     REQUIRE(pages.size() == 1);
     std::string found;
     for (const char c : pages[0]) {
-        if (c != '\n' && c != ' ') {
+        if (c != '\r' && c != '\n' && c != ' ') {
             found += c;
         }
     }

@@ -13,6 +13,10 @@
 #include "KiCad/Stylesheet.hpp"
 #include "TestFramework.hpp"
 
+#if KICAD_RW_WITH_PDFIUM
+#include "PdfReading.hpp"
+#endif
+
 namespace {
 
     kicad::Board fullBoard() {
@@ -367,24 +371,15 @@ TEST_CASE("board pdf: arc tracks labelled with their nets following them") {
     CHECK(glyphsPlaced("AB", "0.1 -0.1", "0.2 0") == 0);
 }
 
-#if KICAD_RW_WITH_POPPLER
-#include <memory>
-
-#include <poppler-document.h>
-#include <poppler-page.h>
-
+#if KICAD_RW_WITH_PDFIUM
 TEST_CASE("board pdf: the board's text can be found") {
     kicad::Stylesheet sheet;
     sheet.pcb.drawing.layers.push_back({{std::string("F.SilkS"), std::string("F.Fab")}, 0});
     const auto data = fullBoard().pdfData(drawingIn(sheet));
     REQUIRE(data.has_value());
-    const std::unique_ptr<poppler::document> document{
-        poppler::document::load_from_raw_data(reinterpret_cast<const char*>(data->data()), static_cast<int>(data->size()))};
-    REQUIRE(document != nullptr);
-    REQUIRE(document->pages() == 1);
-    const std::unique_ptr<poppler::page> page{document->create_page(0)};
-    const auto utf8 = page->text().to_utf8();
-    const std::string found(utf8.begin(), utf8.end());
+    const auto pages = test::pdfPageTexts(*data);
+    REQUIRE(pages.size() == 1);
+    const std::string& found = pages[0];
     // The board's own text, a footprint's reference, and footprint text with
     // its variable expanded, as drawn.
     CHECK(found.find("Hello") != std::string::npos);
@@ -393,7 +388,7 @@ TEST_CASE("board pdf: the board's text can be found") {
 }
 #endif
 
-#if KICAD_RW_WITH_POPPLER
+#if KICAD_RW_WITH_PDFIUM
 TEST_CASE("board pdf: text in boxes, tables and dimensions can be found") {
     const std::string effects = "(effects (font (size 1 1)))";
     auto board = kicad::Board::parse(
@@ -414,12 +409,9 @@ TEST_CASE("board pdf: text in boxes, tables and dimensions can be found") {
     sheet.pcb.drawing.layers.push_back({{std::string("F.SilkS")}, 0});
     const auto data = board->pdfData(drawingIn(sheet));
     REQUIRE(data.has_value());
-    const std::unique_ptr<poppler::document> document{
-        poppler::document::load_from_raw_data(reinterpret_cast<const char*>(data->data()), static_cast<int>(data->size()))};
-    REQUIRE(document != nullptr);
-    const std::unique_ptr<poppler::page> page{document->create_page(0)};
-    const auto utf8 = page->text().to_utf8();
-    const std::string found(utf8.begin(), utf8.end());
+    const auto pages = test::pdfPageTexts(*data);
+    REQUIRE(pages.size() == 1);
+    const std::string& found = pages[0];
     CHECK(found.find("Boxed note") != std::string::npos);
     CHECK(found.find("second line") != std::string::npos);
     CHECK(found.find("Cell A1") != std::string::npos);
@@ -428,7 +420,7 @@ TEST_CASE("board pdf: text in boxes, tables and dimensions can be found") {
 }
 #endif
 
-#if KICAD_RW_WITH_POPPLER
+#if KICAD_RW_WITH_PDFIUM
 TEST_CASE("board pdf: scripts copy as plain text") {
     auto board = kicad::Board::parse(
         "(kicad_pcb (version 20260206)\n"
@@ -440,12 +432,9 @@ TEST_CASE("board pdf: scripts copy as plain text") {
     sheet.pcb.drawing.layers.push_back({{std::string("F.SilkS")}, 0});
     const auto data = board->pdfData(drawingIn(sheet));
     REQUIRE(data.has_value());
-    const std::unique_ptr<poppler::document> document{
-        poppler::document::load_from_raw_data(reinterpret_cast<const char*>(data->data()), static_cast<int>(data->size()))};
-    REQUIRE(document != nullptr);
-    const std::unique_ptr<poppler::page> page{document->create_page(0)};
-    const auto utf8 = page->text().to_utf8();
-    const std::string found(utf8.begin(), utf8.end());
+    const auto pages = test::pdfPageTexts(*data);
+    REQUIRE(pages.size() == 1);
+    const std::string& found = pages[0];
     // Scripts and overbars copy as their plain characters, so that searching
     // for I2C finds I^{2}C.
     CHECK(found.find("VCC I2C H2O RESET Imax 10-3") != std::string::npos);

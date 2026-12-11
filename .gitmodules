@@ -2,3 +2,15 @@
 	path = ThirdParty/ngspice
 	url = https://git.code.sf.net/p/ngspice/ngspice
 	shallow = true
+[submodule "ThirdParty/pdfium"]
+	path = ThirdParty/pdfium
+	url = https://pdfium.googlesource.com/pdfium
+	shallow = true
+[submodule "ThirdParty/dragonbox"]
+	path = ThirdParty/dragonbox
+	url = https://github.com/jk-jeon/dragonbox
+	shallow = true
+[submodule "ThirdParty/fast_float"]
+	path = ThirdParty/fast_float
+	url = https://github.com/fastfloat/fast_float
+	shallow = true

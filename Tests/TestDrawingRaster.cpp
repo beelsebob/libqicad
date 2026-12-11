@@ -14,13 +14,8 @@
 #include "KiCad/Geometry/Transform.hpp"
 #include "TestFramework.hpp"
 
-#if KICAD_RW_WITH_POPPLER
-#include <memory>
-
-#include <poppler-document.h>
-#include <poppler-image.h>
-#include <poppler-page-renderer.h>
-#include <poppler-page.h>
+#if KICAD_RW_WITH_PDFIUM
+#include "PdfReading.hpp"
 #endif
 
 namespace {
@@ -121,43 +116,38 @@ namespace {
         return static_cast<int>(std::lround(worst));
     }
 
+#if KICAD_RW_WITH_PDFIUM
     /// How far, in the mean, the colours of `image` laid over white are
-    /// from `other`'s, in levels of 255, over the pixels both have.
+    /// from `other`'s, in levels of 255.
     double meanDifference(const DecodedImage& image, const DecodedImage& other) {
-        const std::size_t width = std::min(image.width, other.width);
-        const std::size_t height = std::min(image.height, other.height);
-        REQUIRE(width > 0);
-        REQUIRE(height > 0);
+        REQUIRE(image.rgba.size() == other.rgba.size());
+        REQUIRE(!image.rgba.empty());
         double sum = 0.0;
-        for (std::size_t y = 0; y < height; ++y) {
-            for (std::size_t x = 0; x < width; ++x) {
-                for (std::size_t c = 0; c < 3; ++c) {
-                    sum += std::abs(overWhite(image, (y * image.width + x) * 4, c) - overWhite(other, (y * other.width + x) * 4, c));
-                }
+        for (std::size_t i = 0; i < image.rgba.size(); i += 4) {
+            for (std::size_t c = 0; c < 3; ++c) {
+                sum += std::abs(overWhite(image, i, c) - overWhite(other, i, c));
             }
         }
-        return sum / static_cast<double>(width * height * 3);
+        return sum / static_cast<double>(image.rgba.size() / 4 * 3);
     }
 
-    /// The share of the pixels both `image` and `other` have whose colours
-    /// laid over white are more than `by` levels of 255 apart in any
-    /// channel.
+    /// The share of the pixels whose colours, of `image` and `other` laid
+    /// over white, are more than `by` levels of 255 apart in any channel.
     double shareApart(const DecodedImage& image, const DecodedImage& other, double by) {
-        const std::size_t width = std::min(image.width, other.width);
-        const std::size_t height = std::min(image.height, other.height);
+        REQUIRE(image.rgba.size() == other.rgba.size());
+        REQUIRE(!image.rgba.empty());
         std::size_t apart = 0;
-        for (std::size_t y = 0; y < height; ++y) {
-            for (std::size_t x = 0; x < width; ++x) {
-                for (std::size_t c = 0; c < 3; ++c) {
-                    if (std::abs(overWhite(image, (y * image.width + x) * 4, c) - overWhite(other, (y * other.width + x) * 4, c)) > by) {
-                        ++apart;
-                        break;
-                    }
+        for (std::size_t i = 0; i < image.rgba.size(); i += 4) {
+            for (std::size_t c = 0; c < 3; ++c) {
+                if (std::abs(overWhite(image, i, c) - overWhite(other, i, c)) > by) {
+                    ++apart;
+                    break;
                 }
             }
         }
-        return static_cast<double>(apart) / static_cast<double>(width * height);
+        return static_cast<double>(apart) / static_cast<double>(image.rgba.size() / 4);
     }
+#endif
 
 }  // namespace
 
@@ -417,53 +407,31 @@ TEST_CASE("drawing pixels: bad pages and resolutions are refused") {
     CHECK(kicad::detail::drawingPixels(huge, 0, 10000.0).error().code == kicad::ErrorCode::RenderingFailed);
 }
 
-#if KICAD_RW_WITH_POPPLER
-TEST_CASE("drawing pixels: a board's PNG looks as Poppler paints its PDF") {
+#if KICAD_RW_WITH_PDFIUM
+TEST_CASE("drawing pixels: a board's PNG looks as PDFium paints its PDF") {
     auto board = kicad::Board::read(std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "full.kicad_pcb");
     REQUIRE(board.has_value());
     const auto pdf = board->pdfData({});
     REQUIRE(pdf.has_value());
-    const std::unique_ptr<poppler::document> document{
-        poppler::document::load_from_raw_data(reinterpret_cast<const char*>(pdf->data()), static_cast<int>(pdf->size()))};
-    REQUIRE(document != nullptr);
-    for (int page = 0; page < document->pages(); ++page) {
-        const std::unique_ptr<poppler::page> drawn{document->create_page(page)};
-        REQUIRE(drawn != nullptr);
-        poppler::page_renderer renderer;
-        renderer.set_render_hints(poppler::page_renderer::antialiasing | poppler::page_renderer::text_antialiasing);
-        renderer.set_image_format(poppler::image::format_argb32);
-        renderer.set_paper_color(0x00000000);
-        const poppler::image rendered = renderer.render_page(drawn.get(), 100.0, 100.0);
-        REQUIRE(rendered.is_valid());
-        // Poppler's pixels are premultiplied ARGB in native order: taken
-        // out of their alpha, as the PNG holds them.
-        DecodedImage theirs{static_cast<std::uint32_t>(rendered.width()), static_cast<std::uint32_t>(rendered.height()), {}};
-        for (int y = 0; y < rendered.height(); ++y) {
-            const auto* row = reinterpret_cast<const std::uint32_t*>(rendered.const_data() + static_cast<std::ptrdiff_t>(y) * rendered.bytes_per_row());
-            for (int x = 0; x < rendered.width(); ++x) {
-                const std::uint32_t pixel = row[x];
-                const unsigned alpha = pixel >> 24;
-                for (const int shift : {16, 8, 0}) {
-                    const unsigned value = pixel >> shift & 0xffU;
-                    theirs.rgba.push_back(static_cast<unsigned char>(alpha == 0 ? 0 : std::min(255U, (value * 255U + alpha / 2) / alpha)));
-                }
-                theirs.rgba.push_back(static_cast<unsigned char>(alpha));
-            }
-        }
-        const auto png = board->pngData({}, static_cast<std::size_t>(page), 100.0);
+    const std::size_t pages = test::pdfPageTexts(*pdf).size();
+    REQUIRE(pages > 0);
+    for (std::size_t page = 0; page < pages; ++page) {
+        const auto theirs = test::pdfPagePixels(*pdf, page, 100.0);
+        REQUIRE(theirs.has_value());
+        const auto png = board->pngData({}, page, 100.0);
         REQUIRE(png.has_value());
         const auto ours = kicad::detail::decodePixels(*png);
         REQUIRE(ours.has_value());
-        // Poppler's page rounded down and ours up; edges antialiased a
-        // little apart, thin lines that Poppler moves onto whole pixels, and
-        // Helvetica in whichever face each finds, but the same picture: a
-        // mean of 0.4 to 0.7 levels apart when written, with 0.4% of the
-        // pixels more than a quarter apart, and 0.1% more than half.
-        CHECK(std::abs(static_cast<long>(ours->width) - static_cast<long>(theirs.width)) <= 1);
-        CHECK(std::abs(static_cast<long>(ours->height) - static_cast<long>(theirs.height)) <= 1);
-        CHECK(meanDifference(*ours, theirs) < 1.5);
-        CHECK(shareApart(*ours, theirs, 64.0) < 0.015);
-        CHECK(shareApart(*ours, theirs, 128.0) < 0.005);
+        REQUIRE(ours->width == theirs->width);
+        REQUIRE(ours->height == theirs->height);
+        // Edges antialiased a little apart (hatch lines most), the title in
+        // PDFium's own sans serif face for Helvetica and the smallest labels
+        // drawn apart, and a level or two in large fills, but the same
+        // picture: a mean of 0.5 to 0.8 levels apart when written, with 0.7%
+        // of the pixels more than a quarter apart, and 0.1% more than half.
+        CHECK(meanDifference(*ours, *theirs) < 1.5);
+        CHECK(shareApart(*ours, *theirs, 64.0) < 0.015);
+        CHECK(shareApart(*ours, *theirs, 128.0) < 0.005);
     }
 }
 #endif

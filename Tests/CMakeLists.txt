@@ -141,13 +141,12 @@ target_link_libraries(kicad_rw_solder_reflow PRIVATE kicad_rw::kicad_rw)
 target_include_directories(kicad_rw_solder_reflow PRIVATE ${PROJECT_SOURCE_DIR}/src)
 kicad_rw_set_warnings(kicad_rw_solder_reflow)
 # Reading back what drawn PDFs say, as a viewer finds it, and comparing a
-# viewer's paint of them with the library's own, where Poppler is found.
-# The library itself does not use it.
-find_package(PkgConfig QUIET)
-if(PkgConfig_FOUND)
-    pkg_check_modules(poppler_cpp QUIET IMPORTED_TARGET poppler-cpp)
-endif()
-if(poppler_cpp_FOUND)
-    target_link_libraries(kicad_rw_tests PRIVATE PkgConfig::poppler_cpp)
-    target_compile_definitions(kicad_rw_tests PRIVATE KICAD_RW_WITH_POPPLER=1)
+# viewer's paint of them with the library's own, with PDFium where its
+# submodules are checked out (ThirdParty/PdfiumBuild).  The library itself does
+# not use it.
+add_subdirectory(${PROJECT_SOURCE_DIR}/ThirdParty/PdfiumBuild ${CMAKE_CURRENT_BINARY_DIR}/pdfium)
+if(TARGET kicad_rw_pdfium)
+    target_sources(kicad_rw_tests PRIVATE PdfReading.cpp)
+    target_link_libraries(kicad_rw_tests PRIVATE kicad_rw_pdfium)
+    target_compile_definitions(kicad_rw_tests PRIVATE KICAD_RW_WITH_PDFIUM=1)
 endif()
