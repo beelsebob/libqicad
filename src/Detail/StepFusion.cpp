@@ -79,6 +79,26 @@ namespace qicad::detail::step {
 
         Point2d middleOf(const Curve& curve) { return BRep2d::pointAlong(curve, 0.5); }
 
+        /// Where on `curve` `p` lies, if it lies along it: the place nearest
+        /// `p`, within onCurve of it and further from either end of the curve
+        /// than from `p`.  A point beside an end, as the corner at the top
+        /// of a step a nanometre or two high is beside the edge from its
+        /// foot, is not on the curve, though as the last bits fall its
+        /// nearest place may be a hair inside it: the curve cut there would
+        /// leave a piece of nothing between two vertices.
+        std::optional<double> placeOn(const Curve& curve, const Point2d& p) {
+            const double s = BRep2d::placeNearest(curve, p);
+            if (!(s > 0.0 && s < 1.0)) {
+                return std::nullopt;
+            }
+            const Point2d on = BRep2d::pointAlong(curve, s);
+            const double off = (on - p).magnitude();
+            if (off > onCurve || (on - BRep2d::startPoint(curve)).magnitude() <= off || (on - BRep2d::endPoint(curve)).magnitude() <= off) {
+                return std::nullopt;
+            }
+            return s;
+        }
+
         /// `curve`, an elliptical arc that is circular (as Step.cpp tells one)
         /// made a circular arc, so that one circle is split alike wherever
         /// it is found.
@@ -586,7 +606,7 @@ namespace qicad::detail::step {
                 return out;
             }
 
-            /// `run` cut at each of `points` (found by `tree`) that lies on it.
+            /// `run` cut at each of `points` (found by `tree`) that lies along it.
             std::vector<Run> cut(const Run& run, const std::vector<std::size_t>& points, const geo::BoxTree<2, double>& tree) const {
                 std::vector<std::pair<double, std::size_t>> cuts;
                 for (const std::size_t k : tree.overlapping(grown(boxOf(run.curve), onCurve))) {
@@ -594,9 +614,8 @@ namespace qicad::detail::step {
                     if (p == run.from || p == run.to) {
                         continue;
                     }
-                    const double s = BRep2d::placeNearest(run.curve, _points[p]);
-                    if (s > 0.0 && s < 1.0 && (BRep2d::pointAlong(run.curve, s) - _points[p]).magnitude() <= onCurve) {
-                        cuts.emplace_back(s, p);
+                    if (const auto s = placeOn(run.curve, _points[p])) {
+                        cuts.emplace_back(*s, p);
                     }
                 }
                 if (cuts.empty()) {
@@ -723,7 +742,7 @@ namespace qicad::detail::step {
                 }
             }
 
-            /// Each point an offset curve passes within `onCurve` of moved onto
+            /// Each point an offset curve runs along (placeOn()) moved onto
             /// it, its ends first: an offset, kept exact, cannot be bent to a
             /// vertex off it, while the lines and Béziers that share the point
             /// are moved to it as they are written.  The first offset to claim
@@ -751,10 +770,8 @@ namespace qicad::detail::step {
                                 if (p == run.from || p == run.to || claimed[p]) {
                                     continue;
                                 }
-                                const double s = BRep2d::placeNearest(run.curve, _points[p]);
-                                const Point2d on = BRep2d::pointAlong(run.curve, s);
-                                if (s > 0.0 && s < 1.0 && (on - _points[p]).magnitude() <= onCurve) {
-                                    snap(p, on);
+                                if (const auto s = placeOn(run.curve, _points[p])) {
+                                    snap(p, BRep2d::pointAlong(run.curve, *s));
                                 }
                             }
                         }
@@ -777,41 +794,8 @@ namespace qicad::detail::step {
                 return throughVertices(run.curve, _points[run.from], _points[run.to]);
             }
 
-            /// `run` at height `level`, cut wherever a point there lies on it.
-            std::vector<Run> split(const Run& run, std::size_t level) const {
-                const Level& at = _at[level];
-                std::vector<std::pair<double, std::size_t>> cuts;
-                for (const std::size_t k : at.tree.overlapping(grown(boxOf(run.curve), onCurve))) {
-                    const std::size_t p = at.points[k];
-                    if (p == run.from || p == run.to) {
-                        continue;
-                    }
-                    const double s = BRep2d::placeNearest(run.curve, _points[p]);
-                    if (s > 0.0 && s < 1.0 && (BRep2d::pointAlong(run.curve, s) - _points[p]).magnitude() <= onCurve) {
-                        cuts.emplace_back(s, p);
-                    }
-                }
-                if (cuts.empty()) {
-                    return {run};
-                }
-                std::ranges::sort(cuts);
-                std::vector<Run> out;
-                double s0 = 0.0;
-                std::size_t from = run.from;
-                for (const auto& [s, p] : cuts) {
-                    if (p == from) {
-                        continue;
-                    }
-                    out.push_back({BRep2d::part(run.curve, s0, s), from, p});
-                    s0 = s;
-                    from = p;
-                }
-                if (from == run.to) {
-                    return out.empty() ? std::vector<Run>{run} : out;
-                }
-                out.push_back({BRep2d::part(run.curve, s0, 1.0), from, run.to});
-                return out;
-            }
+            /// `run` at height `level`, cut wherever a point there lies along it.
+            std::vector<Run> split(const Run& run, std::size_t level) const { return cut(run, _at[level].points, _at[level].tree); }
 
             /// The flat edge that is `piece` at height `level`, the same for
             /// every face it bounds.

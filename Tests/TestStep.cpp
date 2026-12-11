@@ -566,6 +566,44 @@ TEST_CASE("step writer: fused, no edge is shorter than the file's uncertainty") 
     CHECK(closedShells(file));
 }
 
+TEST_CASE("step writer: fused, a corner beside the end of the next edge does not cut it") {
+    using namespace qicad::geo;
+    // An outline that steps down 1.9 nm and runs on 8 nm, as zone fills on
+    // the nanometre grid do: the corner at the top of the step is within a
+    // point's reach of the edge at its foot, but beside that edge's end, not
+    // along it.  The booleans leave the foot of such a step a hair either
+    // side of the corner as the last bits fall, here 0.1 nm, the two feet
+    // one vertex.  On a slab whose edge reached past the corner, it was once
+    // cut there, the sliver of it so cut off and the step taken out as a
+    // crack, and the slab's sides no longer met those of the slab on it.
+    const auto polygon = [](std::vector<Point2d> points) {
+        BRep2d::Loop loop;
+        for (std::size_t k = 0; k < points.size(); ++k) {
+            loop.edges.push_back(Line2d{points[k], points[(k + 1) % points.size()]});
+        }
+        return BRep2d{{loop}};
+    };
+    // The corner at (0, 0), the step from it down to (x, -1.9 nm), and the
+    // edge on 8 nm to the left; or the same mirrored, the edge first and the
+    // step up from its end.
+    const auto outline = [&](bool mirrored, double x) {
+        return mirrored ? polygon({{10, -3}, {8e-6, -1.9e-6}, {x, -1.9e-6}, {0, 0}, {-10, 3}, {-10, -10}, {10, -10}})
+                        : polygon({{10, 3}, {0, 0}, {x, -1.9e-6}, {-8e-6, -1.9e-6}, {-10, -3}, {-10, -10}, {10, -10}});
+    };
+    // The edge reaching under the corner on one slab and stopping short of
+    // it on the other, each way round: one prism, its seven corners and the
+    // step kept, top and bottom.
+    for (const bool mirrored : {false, true}) {
+        for (const double x : {-1e-7, 1e-7}) {
+            const std::string file = fusedFile({{outline(mirrored, x), 0.0, 1.0}, {outline(mirrored, -x), 1.0, 2.0}});
+            CHECK_EQ(count(file, "=MANIFOLD_SOLID_BREP("), std::size_t{1});
+            CHECK_EQ(count(file, "=VERTEX_POINT("), std::size_t{14});
+            CHECK(closedShells(file));
+            CHECK(shortestEdge(file) >= uncertainty);
+        }
+    }
+}
+
 TEST_CASE("step writer: appearance and material") {
     step::Model model;
     step::Part part;
