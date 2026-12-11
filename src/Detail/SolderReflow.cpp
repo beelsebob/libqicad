@@ -193,6 +193,64 @@ namespace qicad::detail::reflow {
             piece.top = piece.tops.empty() ? whole.top : std::ranges::max(piece.tops);
         }
 
+        /// `wall` with each run of sides that lie along one line, within
+        /// `tolerance`, and rise to one height made one side; its first point
+        /// (and an open wall's last) kept.  A wall taken from the solder's
+        /// edge comes in the mesh's short steps, and every lookup on it goes
+        /// side by side.
+        void straightened(Wall& wall, double tolerance) {
+            const std::size_t n = wall.profile.size();
+            if (wall.radius > 0.0 || n < 3) {
+                return;
+            }
+            const std::size_t segments = wall.closed ? n : n - 1;
+            const bool topped = wall.tops.size() == segments;
+            const auto pointAt = [&](std::size_t k) { return wall.profile[k % n]; };
+            // Whether the points strictly between `from` and `to` lie on the
+            // line between them, and the sides between them rise alike.
+            const auto spans = [&](std::size_t from, std::size_t to) {
+                const Point2d a = pointAt(from);
+                const Vector2d d = pointAt(to) - a;
+                const double dd = d.dot(d);
+                if (!(dd > 0.0)) {
+                    return false;
+                }
+                for (std::size_t k = from + 1; k < to; ++k) {
+                    if (topped && wall.tops[k] != wall.tops[from]) {
+                        return false;
+                    }
+                    const Vector2d v = pointAt(k) - a;
+                    const double t = v.dot(d) / dd;
+                    if (t <= 0.0 || t >= 1.0 || (v - d * t).magnitude() > tolerance) {
+                        return false;
+                    }
+                }
+                return true;
+            };
+            std::vector<Point2d> profile;
+            std::vector<double> tops;
+            std::size_t from = 0;
+            while (from < segments) {
+                std::size_t to = from + 1;
+                while (to < segments && spans(from, to + 1)) {
+                    ++to;
+                }
+                profile.push_back(pointAt(from));
+                if (topped) {
+                    tops.push_back(wall.tops[from]);
+                }
+                from = to;
+            }
+            if (!wall.closed) {
+                profile.push_back(wall.profile.back());
+            }
+            if (profile.size() < (wall.closed ? 3u : 2u)) {
+                return;
+            }
+            wall.profile = std::move(profile);
+            wall.tops = std::move(tops);
+        }
+
         /// The point `fraction` of the way along a wall's foot.
         Point2d wallPoint(const Wall& wall, double fraction) {
             if (wall.radius > 0.0) {
@@ -1610,6 +1668,7 @@ namespace qicad::detail::reflow {
             if (!(made.top > made.bottom) || made.bottom < 0.0) {
                 return std::nullopt;
             }
+            straightened(made, tolerance);
             problemOf[w] = walls.size();
             for (const auto& run : mine) {
                 runs.push_back(run);
