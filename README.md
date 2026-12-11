@@ -41,8 +41,8 @@ comment line is kept the same way, as a `kicad::Comment`.
 
 Requires CMake ≥ 3.25, a C++23 compiler with `<expected>`, nlohmann_json ≥ 3.11
 (found with `find_package`, or downloaded when `KICAD_RW_FETCH_JSON=ON`), libpng
-and libjpeg (used only to read image resolution when old schematics are
-upgraded), FreeType, HarfBuzz and Fontconfig (used only by
+(reading and writing PNG images), libjpeg (used only to read image resolution
+when old schematics are upgraded), FreeType, HarfBuzz and Fontconfig (used only by
 `Font::measureText`), ICU's common library (Unicode case mapping in
 rendered-text arithmetic), libgit2 ≥ 1.5 (repository information in rendered
 text, and cloning libraries; found with pkg-config), and libcurl and libarchive ≥ 3.3
@@ -622,3 +622,6 @@ The library was written in three steps, keeping KiCad's source code out of it:
 ## License
 
 kicad_rw is released under the MIT License; see [LICENSE](LICENSE).
+[ACKNOWLEDGEMENTS](ACKNOWLEDGEMENTS) holds the notices of the work it is
+generated from or built with: ngspice's device tables, Unicode's data,
+nlohmann/json and the libraries it links.

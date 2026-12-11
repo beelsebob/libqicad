@@ -33,6 +33,7 @@ add_executable(kicad_rw_tests
     TestWorksheet.cpp
     TestWorksheetDrawing.cpp
     TestDrawing.cpp
+    TestDrawingRaster.cpp
     TestStyledStrokes.cpp
     TestSchematicDrawing.cpp
     TestSchematicConnectivity.cpp
@@ -139,8 +140,14 @@ add_executable(kicad_rw_solder_reflow SolderReflowDemo.cpp)
 target_link_libraries(kicad_rw_solder_reflow PRIVATE kicad_rw::kicad_rw)
 target_include_directories(kicad_rw_solder_reflow PRIVATE ${PROJECT_SOURCE_DIR}/src)
 kicad_rw_set_warnings(kicad_rw_solder_reflow)
-if(KICAD_RW_WITH_POPPLER)
-    # Reading back what drawn PDFs say, as a viewer finds it.
+# Reading back what drawn PDFs say, as a viewer finds it, and comparing a
+# viewer's paint of them with the library's own, where Poppler is found.
+# The library itself does not use it.
+find_package(PkgConfig QUIET)
+if(PkgConfig_FOUND)
+    pkg_check_modules(poppler_cpp QUIET IMPORTED_TARGET poppler-cpp)
+endif()
+if(poppler_cpp_FOUND)
     target_link_libraries(kicad_rw_tests PRIVATE PkgConfig::poppler_cpp)
     target_compile_definitions(kicad_rw_tests PRIVATE KICAD_RW_WITH_POPPLER=1)
 endif()

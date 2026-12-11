@@ -118,6 +118,13 @@ namespace kicad::geo {
             return BRep<T>::strokedRun(edges, false, thickness, style, tolerance);
         }
 
+        /// The pieces making up the region stroked(thickness, style,
+        /// tolerance) gives, not united, as BRep::strokedRunParts() gives
+        /// them for an open run, for the same use.
+        [[nodiscard]] std::vector<BRep<T>> strokedParts(T thickness, const StrokeStyle<T>& style, T tolerance = T{}) const {
+            return BRep<T>::strokedRunParts(edges, false, thickness, style, tolerance);
+        }
+
         friend bool operator==(const Path&, const Path&) = default;
     };
 

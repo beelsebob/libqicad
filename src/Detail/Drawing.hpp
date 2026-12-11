@@ -218,6 +218,28 @@ namespace kicad::detail {
     /// `drawing` as a PDF file, a page for each of its pages.
     [[nodiscard]] std::vector<std::uint8_t> drawingPdf(const Drawing& drawing);
 
+    /// Page `page` of `drawing` painted into pixels at `dotsPerInch`, as a
+    /// PDF viewer paints drawingPdf() of it: rows top first, 8-bit RGBA
+    /// with straight (not premultiplied) alpha, the page's size in points
+    /// at that resolution rounded up.  It starts clear and takes the
+    /// background, then each operation in turn: its shape filled by the
+    /// non-zero winding rule (a stroke's as its pieces, see
+    /// BRep::strokedRunParts(); hatching's lines in the plain style clipped
+    /// to its region), each pixel taking the colour as much as the share of
+    /// it covered times the colour's opacity, over what is there.  The share
+    /// covered is the mean, over sixteen lines evenly down the pixel, of the
+    /// part of each line across it where the shape winds round.  Curves
+    /// are taken as lines no more than a twentieth of a pixel from them.  As
+    /// viewers draw them, strokes and hatching lines thinner than a pixel
+    /// (none wide among them) are a pixel wide.  An image shows the pixel under
+    /// each pixel's centre, or where it is shrunk the mean of an even grid
+    /// of points across the pixel.  Invisible text, notes and links paint
+    /// nothing.  Fails with ErrorCode::InvalidArgument when `page` is past
+    /// the last page or `dotsPerInch` is not above 0 and at most 10000, and
+    /// with ErrorCode::RenderingFailed when the page would have more than
+    /// 2^28 pixels.
+    [[nodiscard]] Result<DecodedImage> drawingPixels(const Drawing& drawing, std::size_t page, double dotsPerInch);
+
     /// `drawing` as a PostScript file, a page for each of its pages.
     [[nodiscard]] std::vector<std::uint8_t> drawingPostScript(const Drawing& drawing);
 

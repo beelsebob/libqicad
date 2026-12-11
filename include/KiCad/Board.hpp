@@ -673,15 +673,21 @@ namespace kicad {
         [[nodiscard]] Result<void> exportSvg(const std::filesystem::path& outPath, const Environment& environment, std::size_t page = 0,
                                              FootprintPopupStyle footprintPopups = FootprintPopupStyleNone) const;
 
-        // Page `page` (from 0) of pdfData() rendered by Poppler at
-        // `dotsPerInch`, antialiased, as an 8-bit RGBA PNG; the page is
-        // transparent where nothing is drawn.
+        // Page `page` (from 0) of the drawing pdfData() makes, painted into
+        // pixels by this library at `dotsPerInch` as a PDF viewer paints it,
+        // and written as an 8-bit RGBA PNG the page's size at that
+        // resolution, rounded up.  The page is clear where nothing is drawn.
+        // Shapes are filled by the non-zero winding rule and antialiased:
+        // each pixel takes the share of it covered, found exactly across the
+        // row along sixteen lines down it.  Strokes thinner than a pixel are a
+        // pixel wide, as viewers draw them.  The page's title, which the PDF
+        // leaves to the viewer's Helvetica, is set in the Helvetica
+        // `environment` finds, or the default font where it finds none.
         //
         // Fails with pdfData()'s errors; with ErrorCode::InvalidArgument when
         // `page` is past the last page or `dotsPerInch` is not above 0 and at
-        // most 10000; with ErrorCode::RenderingFailed when Poppler cannot
-        // read or render the page, or the library was built without Poppler;
-        // and, writing, ErrorCode::IoError.
+        // most 10000; with ErrorCode::RenderingFailed when the page would have
+        // more than 2^28 pixels; and, writing, ErrorCode::IoError.
         [[nodiscard]] Result<std::vector<std::uint8_t>> pngData(const Environment& environment, std::size_t page = 0,
                                                                 double dotsPerInch = 300) const;
         /// Write pngData() atomically to `outPath`.

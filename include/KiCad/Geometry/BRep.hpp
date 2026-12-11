@@ -698,6 +698,69 @@ namespace kicad::geo {
             return united(std::span<const BRep>(parts), tolerance);
         }
 
+        /// The pieces making up the region strokedRun() gives, not united:
+        /// each edge's body, each corner's join and each end's cap, for the
+        /// whole run or each dash, as strokedRun() finds them, but for round
+        /// ends and corners together a disk about every end and corner in
+        /// their place.  The pieces overlap, and each may wind either way
+        /// round (its signed area says which), so they are for a consumer
+        /// that fills each by the non-zero winding rule, turned to wind
+        /// positively, and paints where any is filled: their union, without
+        /// the cost of uniting them, as a rasteriser does.  Arguments are as
+        /// strokedRun() takes them.
+        [[nodiscard]] static std::vector<BRep> strokedRunParts(std::span<const Edge> edges, bool closed, T thickness, const StrokeStyle<T>& style,
+                                                               T tolerance = T{}) {
+            using Style = StrokeStyle<T>;
+            const T h = thickness / 2;
+            if (!(h > T{}) || edges.empty()) {
+                return {};
+            }
+            std::vector<Edge> run;
+            for (const Edge& edge : edges) {
+                if (!pointLike(edge)) {
+                    run.push_back(edge);
+                }
+            }
+            const bool round = style.cap == Style::Cap::round && style.join == Style::Join::round;
+            std::vector<BRep> parts;
+            const auto pieces = [&](const std::vector<Edge>& piece, bool loop) {
+                if (round) {
+                    roundParts(piece, loop, h, parts);
+                } else {
+                    runParts(piece, loop, h, style, tolerance, parts);
+                }
+            };
+            if (!style.dashed()) {
+                if (run.empty()) {
+                    parts.push_back(dot(startPoint(edges.front()), Vector<2, T>(T{1}, T{}), h, style.cap));
+                } else {
+                    pieces(run, closed);
+                }
+                return parts;
+            }
+            for (Dash& dash : dashesOf(run, run.empty() ? startPoint(edges.front()) : startPoint(run.front()), style)) {
+                if (dash.edges.empty()) {
+                    parts.push_back(dot(dash.point, dash.direction, h, style.cap));
+                } else {
+                    pieces(dash.edges, false);
+                }
+            }
+            return parts;
+        }
+
+        /// The pieces making up the region stroked(thickness, style,
+        /// tolerance) gives, not united: strokedRunParts() of every loop,
+        /// for the same use.
+        [[nodiscard]] std::vector<BRep> strokedParts(T thickness, const StrokeStyle<T>& style, T tolerance = T{}) const {
+            std::vector<BRep> parts;
+            for (const auto& loop : loops) {
+                for (BRep& part : strokedRunParts(loop.edges, loop.closed(), thickness, style, tolerance)) {
+                    parts.push_back(std::move(part));
+                }
+            }
+            return parts;
+        }
+
         /// The region within `thickness / 2` of any edge of this shape, as
         /// stroke() gives it for each edge, joined into one: the outline a pen
         /// of that width draws along every loop, with rounded corners, its
@@ -1691,6 +1754,20 @@ namespace kicad::geo {
                 return polygon({point - o - n, point + o - n, point + o + n, point - o + n});
             }
             return {};
+        }
+
+        // The bodies of the run of `edges`, none of which stays at one point,
+        // and a disk of radius `h` about each of its ends and corners, added
+        // to `parts`: with the bodies, its round joins and (unless `closed`)
+        // caps.
+        static void roundParts(const std::vector<Edge>& edges, bool closed, T h, std::vector<BRep>& parts) {
+            for (const Edge& edge : edges) {
+                bodyOf(edge, h, parts);
+                parts.push_back(disk(endPoint(edge), h));
+            }
+            if (!closed) {
+                parts.push_back(disk(startPoint(edges.front()), h));
+            }
         }
 
         // The bodies, joins and (unless `closed`) caps of the run of

@@ -36,7 +36,6 @@ option(KICAD_RW_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 option(KICAD_RW_FETCH_JSON "Download nlohmann_json if it is not installed" ON)
 option(KICAD_RW_WITH_JPEG "Read JPEG image resolution with libjpeg (schematic image-scale upgrades)" ON)
 option(KICAD_RW_WITH_FONTS "Measure outline-font text with FreeType, HarfBuzz and Fontconfig" ON)
-option(KICAD_RW_WITH_POPPLER "Render board drawings to PNG with Poppler" ON)
 
 # --- dependencies -------------------------------------------------------------
 
@@ -108,11 +107,6 @@ if(APPLE AND NOT LibArchive_ROOT AND NOT DEFINED ENV{LibArchive_ROOT})
 endif()
 find_package(LibArchive 3.3 REQUIRED)
 
-# Rendering board drawings to PNG.
-if(KICAD_RW_WITH_POPPLER)
-    pkg_check_modules(poppler_cpp REQUIRED IMPORTED_TARGET poppler-cpp)
-endif()
-
 # --- library ------------------------------------------------------------------
 
 add_library(kicad_rw
@@ -136,6 +130,7 @@ add_library(kicad_rw
     src/Excellon.cpp
     src/Gerber.cpp
     src/Drawing.cpp
+    src/DrawingRaster.cpp
     src/SchematicConnectivity.cpp
     src/SchematicElectricalRules.cpp
     src/SchematicDrawing.cpp
@@ -275,10 +270,6 @@ if(KICAD_RW_WITH_JPEG)
     target_link_libraries(kicad_rw PRIVATE JPEG::JPEG)
     target_compile_definitions(kicad_rw PRIVATE KICAD_RW_WITH_JPEG=1)
 endif()
-if(KICAD_RW_WITH_POPPLER)
-    target_link_libraries(kicad_rw PRIVATE PkgConfig::poppler_cpp)
-    target_compile_definitions(kicad_rw PRIVATE KICAD_RW_WITH_POPPLER=1)
-endif()
 if(KICAD_RW_WITH_FONTS)
     target_link_libraries(kicad_rw PRIVATE Freetype::Freetype Fontconfig::Fontconfig ${KICAD_RW_HARFBUZZ_TARGET})
     target_compile_definitions(kicad_rw PRIVATE KICAD_RW_WITH_FONTS=1)
@@ -311,7 +302,7 @@ install(TARGETS kicad_rw EXPORT kicad_rwTargets
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(DIRECTORY include/KiCad DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
-install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DOCDIR})
+install(FILES LICENSE ACKNOWLEDGEMENTS DESTINATION ${CMAKE_INSTALL_DOCDIR})
 install(EXPORT kicad_rwTargets
     NAMESPACE kicad_rw::
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/kicad_rw)
@@ -722,11 +713,9 @@ if(KICAD_RW_BUILD_TESTS)
                      COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:kicad_rw_tool> -DOPTIONS=--rpt -DBOARD=${board} -DEXPECTED=${status}
                              -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/ExpectExitStatus.cmake)
         endforeach()
-        if(KICAD_RW_WITH_POPPLER)
-            add_test(NAME kicad_rw_tool_export_png COMMAND kicad_rw_tool exportPng --page 1 --dpi 50 ${board_fixture}
-                     ${CMAKE_CURRENT_BINARY_DIR}/copper.png)
-            set_tests_properties(kicad_rw_tool_export_png PROPERTIES PASS_REGULAR_EXPRESSION "\\(page 1 of 2 at 50 dpi\\)")
-        endif()
+        add_test(NAME kicad_rw_tool_export_png COMMAND kicad_rw_tool exportPng --page 1 --dpi 50 ${board_fixture}
+                 ${CMAKE_CURRENT_BINARY_DIR}/copper.png)
+        set_tests_properties(kicad_rw_tool_export_png PROPERTIES PASS_REGULAR_EXPRESSION "\\(page 1 of 2 at 50 dpi\\)")
         set(footprint_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/full.kicad_mod)
         add_test(NAME kicad_show_footprint COMMAND kicad_show ${footprint_fixture})
         set_tests_properties(kicad_show_footprint PROPERTIES PASS_REGULAR_EXPRESSION "Pad \"9\" \\(thru_hole circle\\)")
