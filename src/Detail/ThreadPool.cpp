@@ -1,5 +1,7 @@
 #include "Detail/ThreadPool.hpp"
 
+#include "QiCad/Geometry/Parallel.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <exception>
@@ -96,3 +98,9 @@ namespace qicad::detail {
     }
 
 }  // namespace qicad::detail
+
+namespace qicad::geo {
+
+    void forEachIndex(std::size_t count, const std::function<void(std::size_t)>& work) { detail::threadPool().forEach(count, work); }
+
+}  // namespace qicad::geo

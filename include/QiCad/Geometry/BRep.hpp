@@ -28,6 +28,7 @@
 #include "QiCad/Geometry/Line.hpp"
 #include "QiCad/Geometry/Matrix.hpp"
 #include "QiCad/Geometry/OffsetCurve.hpp"
+#include "QiCad/Geometry/Parallel.hpp"
 #include "QiCad/Geometry/StrokeStyle.hpp"
 #include "QiCad/Geometry/Vector.hpp"
 
@@ -4461,6 +4462,28 @@ namespace qicad::geo {
         // their edges between faces it puts inside and out, as "Combining shapes through their
         // arrangement" above says.  Points closer than `tolerance` along one edge are the same;
         // vertices are rounded to `grid` where it is positive.
+        /// What `find(i, out)` adds to `out` for each `i` below `count`, a run of them at a
+        /// time: each run's in order, and the runs in order, so that taking them in turn is
+        /// taking each `i`'s in turn.  The runs are found at once where there are enough of
+        /// them to be worth it (see forEachIndex()), so `find` must only read what is shared.
+        template <class Found, class Find>
+        [[nodiscard]] static std::vector<std::vector<Found>> inRuns(std::size_t count, const Find& find) {
+            constexpr std::size_t run = 256;
+            const std::size_t runs = (count + run - 1) / run;
+            std::vector<std::vector<Found>> out(runs);
+            const auto findRun = [&](std::size_t r) {
+                for (std::size_t i = r * run; i < std::min(count, (r + 1) * run); ++i) {
+                    find(i, out[r]);
+                }
+            };
+            if (runs > 1) {
+                forEachIndex(runs, findRun);
+            } else if (runs == 1) {
+                findRun(0);
+            }
+            return out;
+        }
+
         [[nodiscard]] static BRep arranged(std::span<const BRep* const> operands, Rule rule, T tolerance, T grid) {
             // Every edge, its operand, and the vertices at its ends: each loop's corners shared.
             std::vector<Prepared> collected;
@@ -4549,23 +4572,35 @@ namespace qicad::geo {
             for (std::size_t k = 0; k < count; ++k) {
                 splits[k] = {{T{}, endsOf[k][0]}, {T{1}, endsOf[k][1]}};
             }
-            for (std::size_t i = 0; i < count; ++i) {
+            // Each operand of two is whole and doesn't cross itself, so only edges of different
+            // ones are looked at together, those of the first against the second; one alone,
+            // against itself.
+            const std::size_t against = operands.size() > 1 ? 1 : 0;
+            const std::size_t searched = operands.size() > 1 ? begins[1] : count;
+            // What an edge meets of those after it: where it crosses one, where it crosses
+            // itself (`j` is `i`), or where an end of one lies along the other.
+            enum class Meeting : unsigned char { crossing, endOfOther, endOfEdge };
+            struct Met {
+                Meeting how;
+                std::size_t i;
+                std::size_t j;
+                // Which end, of j (endOfOther) or of i (endOfEdge).
+                std::size_t end;
+                // Where along i, and along j.
+                T s;
+                T t;
+                // A crossing's vertex: where it is, and its weight.
+                Vector<2, T> at;
+                T weight;
+            };
+            const auto meetingsOf = [&](std::size_t i, std::vector<Met>& out) {
                 const Prepared& edge = edgeAt(i);
-                // Each operand of two is whole and doesn't cross itself, so only edges of
-                // different ones are looked at together; one alone, against itself.
-                const std::size_t against = operands.size() > 1 ? 1 : 0;
-                if (operands.size() > 1 && operandOf[i] != 0) {
-                    break;
-                }
                 // One alone may hold an edge that crosses itself, as the side of a stroke along
                 // a curve that loops round does: split where it does at one vertex.
                 if (operands.size() == 1) {
                     for (const auto& [s, t] : selfCrossings(edge, tolerance)) {
-                        const std::size_t vertex = addVertex((pointAt(edge.edge, s) + pointAt(edge.edge, t)) * (T{1} / 2),
-                                                             std::max(2 * lengthBetween(edge.edge, T{}, T{1}), std::numeric_limits<T>::min()));
-                        splits[i].emplace_back(s, vertex);
-                        splits[i].emplace_back(t, vertex);
-                        crossedBy.emplace_back(i, i);
+                        out.push_back({Meeting::crossing, i, i, 0, s, t, (pointAt(edge.edge, s) + pointAt(edge.edge, t)) * (T{1} / 2),
+                                       std::max(2 * lengthBetween(edge.edge, T{}, T{1}), std::numeric_limits<T>::min())});
                     }
                 }
                 visitNear(indexes[against], grown(edge.box, tolerance), [&](std::size_t local) {
@@ -4575,30 +4610,54 @@ namespace qicad::geo {
                         return;
                     }
                     for (const auto& [s, t] : crossings(edge, other, tolerance)) {
-                        const std::size_t vertex =
-                            addVertex((pointAt(edge.edge, s) + pointAt(other.edge, t)) * (T{1} / 2),
-                                      std::max(lengthBetween(edge.edge, T{}, T{1}) + lengthBetween(other.edge, T{}, T{1}), std::numeric_limits<T>::min()));
-                        splits[i].emplace_back(s, vertex);
-                        splits[j].emplace_back(t, vertex);
-                        crossedBy.emplace_back(i, j);
+                        out.push_back({Meeting::crossing, i, j, 0, s, t, (pointAt(edge.edge, s) + pointAt(other.edge, t)) * (T{1} / 2),
+                                       std::max(lengthBetween(edge.edge, T{}, T{1}) + lengthBetween(other.edge, T{}, T{1}), std::numeric_limits<T>::min())});
                     }
                     for (std::size_t e = 0; e < 2; ++e) {
                         if (const auto s = passing(edge, e == 0 ? other.first : other.last, tolerance)) {
-                            splits[i].emplace_back(*s, endsOf[j][e]);
+                            out.push_back({Meeting::endOfOther, i, j, e, *s, T{}, {}, T{}});
                         }
                         if (const auto t = passing(other, e == 0 ? edge.first : edge.last, tolerance)) {
-                            splits[j].emplace_back(*t, endsOf[i][e]);
+                            out.push_back({Meeting::endOfEdge, i, j, e, T{}, *t, {}, T{}});
                         }
                     }
                 });
+            };
+            // Found for runs of edges at once, then taken in turn, so that the vertices are
+            // numbered as finding them in turn numbers them.
+            for (const auto& found : inRuns<Met>(searched, meetingsOf)) {
+                for (const Met& met : found) {
+                    switch (met.how) {
+                        case Meeting::crossing: {
+                            const std::size_t vertex = addVertex(met.at, met.weight);
+                            splits[met.i].emplace_back(met.s, vertex);
+                            splits[met.j].emplace_back(met.t, vertex);
+                            crossedBy.emplace_back(met.i, met.j);
+                            break;
+                        }
+                        case Meeting::endOfOther:
+                            splits[met.i].emplace_back(met.s, endsOf[met.j][met.end]);
+                            break;
+                        case Meeting::endOfEdge:
+                            splits[met.j].emplace_back(met.t, endsOf[met.i][met.end]);
+                            break;
+                    }
+                }
             }
             // An edge passing through where two others cross is split there too, at the same
             // vertex, so that pieces lying along each other always share their ends.
             {
                 const std::size_t first = 2 * count;
-                for (std::size_t v = first; v < sums.size(); ++v) {
+                // The edge split, where along it, and the crossing's vertex.
+                struct Through {
+                    std::size_t k;
+                    T s;
+                    std::size_t v;
+                };
+                const auto throughOf = [&](std::size_t c, std::vector<Through>& out) {
+                    const std::size_t v = first + c;
                     const Vector<2, T> point = points[v];
-                    const auto [i, j] = crossedBy[v - first];
+                    const auto [i, j] = crossedBy[c];
                     for (std::size_t o = 0; o < operands.size(); ++o) {
                         visitNear(indexes[o], grown(Box<2, T>{point, point}, tolerance), [&](std::size_t local) {
                             const std::size_t k = begins[o] + local;
@@ -4606,9 +4665,14 @@ namespace qicad::geo {
                                 return;
                             }
                             if (const auto s = passing(edgeAt(k), point, tolerance)) {
-                                splits[k].emplace_back(*s, v);
+                                out.push_back({k, *s, v});
                             }
                         });
+                    }
+                };
+                for (const auto& found : inRuns<Through>(sums.size() - first, throughOf)) {
+                    for (const Through& through : found) {
+                        splits[through.k].emplace_back(through.s, through.v);
                     }
                 }
             }
