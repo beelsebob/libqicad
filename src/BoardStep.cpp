@@ -37,6 +37,7 @@
 #include "Detail/SolderJoints.hpp"
 #include "Detail/Step.hpp"
 #include "Detail/StepModels.hpp"
+#include "Detail/ThreadPool.hpp"
 #include "QiCad/Board.hpp"
 #include "QiCad/Board/Items.hpp"
 #include "QiCad/Environment.hpp"
@@ -587,6 +588,164 @@ namespace qicad {
             return p.min().x() <= q.max().x() && q.min().x() <= p.max().x() && p.min().y() <= q.max().y() && q.min().y() <= p.max().y();
         }
 
+        /// How far a hole's outline may stray from a bore's and still be the
+        /// bore's own hole (mm): this library's convention, about the error
+        /// the boolean operations leave.
+        constexpr double boreTolerance = 1e-6;
+
+        /// Points along a bore's outline no further apart along it than
+        /// `spacing`, edge by edge; none where an edge is not a line or an arc.
+        std::optional<std::vector<Point2d>> boreSamples(const BRep2d& bore, double spacing) {
+            std::vector<Point2d> out;
+            for (const auto& loop : bore.loops) {
+                for (const BRep2d::Edge& edge : loop.edges) {
+                    double length = 0.0;
+                    if (const auto* line = std::get_if<geo::Line2d>(&edge)) {
+                        length = line->length();
+                    } else if (const auto* arc = std::get_if<geo::Arc<double>>(&edge)) {
+                        length = arc->length();
+                    } else {
+                        return std::nullopt;
+                    }
+                    const auto steps = static_cast<std::size_t>(std::max(4.0, std::ceil(length / spacing)));
+                    for (std::size_t k = 0; k < steps; ++k) {
+                        out.push_back(BRep2d::pointAlong(edge, static_cast<double>(k) / static_cast<double>(steps)));
+                    }
+                }
+            }
+            return out;
+        }
+
+        /// `copper` with each of `bores` filled, as uniting them one at a time
+        /// gives it, but sparing a union over the whole layer for each bore:
+        /// - where a hole of the copper runs along a bore's outline all the way
+        ///   round, holding as much as it (as where a via's land was drilled),
+        ///   that hole is closed, its loop dropped;
+        /// - a bore lying wholly in the copper (as where a zone covers a via),
+        ///   its outline clear of every edge and no loop of the copper within
+        ///   it, changes nothing;
+        /// - the rest are united with it, one at a time.
+        BRep2d withBoresFilled(BRep2d copper, const std::vector<const BRep2d*>& bores) {
+            if (copper.loops.empty() || bores.empty()) {
+                for (const BRep2d* bore : bores) {
+                    copper = copper.united(*bore);
+                }
+                return copper;
+            }
+            std::vector<geo::Box2d> boxes;
+            boxes.reserve(copper.loops.size());
+            for (const auto& loop : copper.loops) {
+                boxes.push_back(loop.boundingBox());
+            }
+            // Each bore's outline sampled finely enough that an edge of the
+            // copper crossing it between two samples comes within half their
+            // spacing of one of them; and how each sample lies, all at once.
+            struct Sampled {
+                std::size_t first = 0;
+                std::size_t count = 0;
+                double clearance = 0.0;
+            };
+            std::vector<std::optional<Sampled>> sampled(bores.size());
+            std::vector<Point2d> points;
+            std::vector<double> clearances;
+            for (std::size_t b = 0; b < bores.size(); ++b) {
+                const BRep2d& bore = *bores[b];
+                if (bore.loops.size() != 1 || !(std::abs(bore.signedArea()) > 0.0)) {
+                    continue;
+                }
+                const geo::Box2d box = bore.boundingBox();
+                const double spacing = 2.0 * (box.size().x() + box.size().y()) / 64.0;
+                if (auto samples = boreSamples(bore, spacing)) {
+                    sampled[b] = Sampled{points.size(), samples->size(), spacing / 2.0 + boreTolerance};
+                    points.insert(points.end(), samples->begin(), samples->end());
+                }
+            }
+            const std::vector<int> windings = copper.windingsAt(points);
+            // Clear of every edge by its bore's clearance: the points of the
+            // bores of each clearance (each size of bore) measured together.
+            std::map<double, std::vector<std::size_t>> byClearance;
+            for (const auto& s : sampled) {
+                if (s) {
+                    for (std::size_t i = s->first; i < s->first + s->count; ++i) {
+                        byClearance[s->clearance].push_back(i);
+                    }
+                }
+            }
+            std::vector<bool> clear(points.size(), false);
+            for (const auto& [clearance, indices] : byClearance) {
+                std::vector<Point2d> these;
+                these.reserve(indices.size());
+                for (const std::size_t i : indices) {
+                    these.push_back(points[i]);
+                }
+                const std::vector<bool> beyond = copper.beyond(these, clearance);
+                for (std::size_t j = 0; j < indices.size(); ++j) {
+                    clear[indices[j]] = beyond[j];
+                }
+            }
+
+            std::vector<bool> dropped(copper.loops.size(), false);
+            std::vector<const BRep2d*> rest;
+            for (std::size_t b = 0; b < bores.size(); ++b) {
+                const BRep2d& bore = *bores[b];
+                if (!sampled[b]) {
+                    rest.push_back(&bore);
+                    continue;
+                }
+                const geo::Box2d box = bore.boundingBox();
+                const auto within = [&](const geo::Box2d& inner) {
+                    return inner.min().x() >= box.min().x() - boreTolerance && inner.min().y() >= box.min().y() - boreTolerance &&
+                           inner.max().x() <= box.max().x() + boreTolerance && inner.max().y() <= box.max().y() + boreTolerance;
+                };
+                // A hole of the copper along its outline.
+                const double area = std::abs(bore.signedArea());
+                const double perimeter = 2.0 * (box.size().x() + box.size().y());
+                bool closed = false;
+                for (std::size_t l = 0; l < copper.loops.size() && !closed; ++l) {
+                    const auto& loop = copper.loops[l];
+                    if (dropped[l] || !within(boxes[l])) {
+                        continue;
+                    }
+                    const double held = loop.signedArea();
+                    if (held >= 0.0 || std::abs(-held - area) > boreTolerance * perimeter) {
+                        continue;
+                    }
+                    const auto along = boreSamples(BRep2d{{loop}}, sampled[b]->clearance);
+                    if (along && std::ranges::all_of(*along, [&](const Point2d& p) { return bore.distanceTo(p) <= boreTolerance; })) {
+                        dropped[l] = true;
+                        closed = true;
+                    }
+                }
+                if (closed) {
+                    continue;
+                }
+                // Wholly in the copper.
+                bool inside = true;
+                for (std::size_t i = sampled[b]->first; i < sampled[b]->first + sampled[b]->count && inside; ++i) {
+                    inside = windings[i] != 0 && clear[i];
+                }
+                for (std::size_t l = 0; l < copper.loops.size() && inside; ++l) {
+                    inside = !within(boxes[l]);
+                }
+                if (!inside) {
+                    rest.push_back(&bore);
+                }
+            }
+            if (std::ranges::find(dropped, true) != dropped.end()) {
+                std::vector<BRep2d::Loop> kept;
+                for (std::size_t l = 0; l < copper.loops.size(); ++l) {
+                    if (!dropped[l]) {
+                        kept.push_back(std::move(copper.loops[l]));
+                    }
+                }
+                copper.loops = std::move(kept);
+            }
+            for (const BRep2d* bore : rest) {
+                copper = copper.united(*bore);
+            }
+            return copper;
+        }
+
         /// A drilled hole.
         struct Hole {
             BRep2d shape;
@@ -655,7 +814,8 @@ namespace qicad {
                 _outline = outline();
                 _final.resize(_stack.size());
                 _finalPads.resize(_stack.size());
-                for (std::size_t k = 0; k < _stack.size(); ++k) {
+                // Each layer on its own: each writes only its own final copper.
+                detail::threadPool().forEach(_stack.size(), [&](std::size_t k) {
                     if (!_exported[k].loops.empty()) {
                         const BRep2d cuts = copperCuts(k);
                         _final[k] = _exported[k].subtracted(cuts).intersected(_outline);
@@ -664,7 +824,7 @@ namespace qicad {
                         }
                         cutPads(k);
                     }
-                }
+                });
                 const BoardMaterials& materials = _environment.stylesheet.materials;
                 for (const auto* material : {&materials.maskFront, &materials.maskBack, &materials.copperSurface, &materials.solder, &materials.silkscreen}) {
                     if (material->thickness && !(*material->thickness > 0.0)) {
@@ -1010,13 +1170,24 @@ namespace qicad {
                 // The caps' copper: the vias' lands there are drilled (copperShapes()),
                 // so each capped via's bore is copper of its net's there too.
                 // All the outer copper, as the finish and paste see it, capped too.
+                // Gathered, each layer's and each net's there, and filled at once.
+                std::vector<std::vector<const BRep2d*>> boresOn(n);
+                std::vector<std::map<std::string, std::vector<const BRep2d*>>> netBoresOn(n);
                 for (const Hole& hole : _holes) {
                     for (const std::size_t k : {hole.first, hole.last}) {
                         if (hole.cappedAt(k) && (k == 0 || k + 1 == n) && !_all[k].loops.empty()) {
-                            _all[k] = _all[k].united(hole.shape);
-                            auto& all = _allNets[k][netLabel(hole.net)];
-                            all = all.united(hole.shape);
+                            boresOn[k].push_back(&hole.shape);
+                            netBoresOn[k][netLabel(hole.net)].push_back(&hole.shape);
                         }
+                    }
+                }
+                for (std::size_t k = 0; k < n; ++k) {
+                    if (!boresOn[k].empty()) {
+                        _all[k] = withBoresFilled(std::move(_all[k]), boresOn[k]);
+                    }
+                    for (auto& [net, bores] : netBoresOn[k]) {
+                        auto& all = _allNets[k][net];
+                        all = withBoresFilled(std::move(all), bores);
                     }
                 }
                 std::vector<std::vector<BRep2d>> caps(n);
@@ -2479,7 +2650,7 @@ namespace qicad {
         std::vector<std::string> textureProblems;
         exportLogger.info("Triangulating model");
         auto data = detail::gltf::write(*model, options.maxError, options.binary, options.estimateMaterials, warnings ? &uncut : nullptr, warnings ? &problems : nullptr,
-                                        melting ? &*melting : nullptr, &unmelted, &textureProblems);
+                                        melting ? &*melting : nullptr, &unmelted, &textureProblems, options.imageCache ? &*options.imageCache : nullptr);
         if (warnings) {
             for (std::string& problem : textureProblems) {
                 warnings->push_back(board::StepWarning{{}, {}, {}, "an image is left unmapped: " + std::move(problem)});

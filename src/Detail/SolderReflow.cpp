@@ -353,6 +353,32 @@ namespace qicad::detail::reflow {
                     std::ranges::sort(list);
                     list.erase(std::unique(list.begin(), list.end()), list.end());
                 }
+                _contactPoints.clear();
+                _contactEnds.clear();
+                std::map<Index, std::size_t> placeOf;
+                const auto place = [&](Index i) {
+                    const auto [found, added] = placeOf.try_emplace(i, _contactPoints.size());
+                    if (added) {
+                        _contactPoints.push_back(i);
+                    }
+                    return found->second;
+                };
+                for (const auto& [i, j, t] : _contact) {
+                    const std::size_t first = place(i);
+                    _contactEnds.emplace_back(first, place(j));
+                }
+            }
+
+            /// Where each contact point's wall comes nearest it at `p`, one
+            /// for each of _contactPoints: each found once, for both the
+            /// contact edges it ends.
+            std::vector<WallHit> wallHits(const std::vector<Vector3d>& p) const {
+                std::vector<WallHit> out;
+                out.reserve(_contactPoints.size());
+                for (const Index i : _contactPoints) {
+                    out.push_back(nearestOn(walls[vertices[i].wall], flat(p[i])));
+                }
+                return out;
             }
 
             /// `p` moved onto what vertex `i` is held to.
@@ -404,8 +430,24 @@ namespace qicad::detail::reflow {
                 double wetted = 0.0;
             };
 
+            /// The volume the surface encloses with the pad and walls.
+            double volumeOf(const std::vector<Vector3d>& p) const {
+                double volume = 0.0;
+                for (const Triangle& t : triangles) {
+                    volume += p[t[0]].dot(p[t[1]].cross(p[t[2]])) / 6.0;
+                }
+                // Under the contact line, down the wall to the pad's plane.
+                for (const auto& [i, j, t] : _contact) {
+                    const Vector3d& a = p[i];
+                    const Vector3d& b = p[j];
+                    volume += (a.z() + b.z()) * (a.x() * b.y() - a.y() * b.x()) / 6.0;
+                }
+                return volume;
+            }
+
             Measure measure(const std::vector<Vector3d>& p) const {
                 Measure m;
+                m.volume = volumeOf(p);
                 double moment = 0.0;
                 for (const Triangle& t : triangles) {
                     const Vector3d& a = p[t[0]];
@@ -413,7 +455,6 @@ namespace qicad::detail::reflow {
                     const Vector3d& c = p[t[2]];
                     const Vector3d n = (b - a).cross(c - a);
                     m.free += n.magnitude() / 2.0;
-                    m.volume += a.dot(b.cross(c)) / 6.0;
                     const double q = a.z() * a.z() + b.z() * b.z() + c.z() * c.z() + a.z() * b.z() + a.z() * c.z() + b.z() * c.z();
                     moment += n.z() * q / 24.0;
                 }
@@ -421,22 +462,44 @@ namespace qicad::detail::reflow {
                 // wall unrolled flat: the run along the wall from b back to a
                 // (the solder on the wall's right, the line running against
                 // it) times the mean height over the wall's foot.
-                for (const auto& [i, j, t] : _contact) {
+                const std::vector<WallHit> hits = wallHits(p);
+                for (std::size_t c = 0; c < _contact.size(); ++c) {
+                    const auto& [i, j, t] = _contact[c];
                     const Vector3d& a = p[i];
                     const Vector3d& b = p[j];
-                    m.volume += (a.z() + b.z()) * (a.x() * b.y() - a.y() * b.x()) / 6.0;
                     const std::size_t w = vertices[i].wall;
-                    const double run = runBetween(walls[w], perimeters[w], nearestOn(walls[w], flat(b)).run, nearestOn(walls[w], flat(a)).run);
+                    const double run = runBetween(walls[w], perimeters[w], hits[_contactEnds[c].second].run, hits[_contactEnds[c].first].run);
                     m.wetted += run * (a.z() + b.z() - 2.0 * walls[w].bottom) / 2.0;
                 }
                 m.energy = m.free - cosAngle * m.wetted + gravity * moment;
                 return m;
             }
 
+            /// The gradient of the volume alone.
+            void volumeGradient(const std::vector<Vector3d>& p, std::vector<Vector3d>& volume) const {
+                volume.assign(p.size(), Vector3d{0.0, 0.0, 0.0});
+                for (const Triangle& t : triangles) {
+                    const Vector3d& a = p[t[0]];
+                    const Vector3d& b = p[t[1]];
+                    const Vector3d& c = p[t[2]];
+                    volume[t[0]] += b.cross(c) / 6.0;
+                    volume[t[1]] += c.cross(a) / 6.0;
+                    volume[t[2]] += a.cross(b) / 6.0;
+                }
+                for (const auto& [i, j, t] : _contact) {
+                    const Vector3d& a = p[i];
+                    const Vector3d& b = p[j];
+                    const double heights = a.z() + b.z();
+                    const double cross = a.x() * b.y() - a.y() * b.x();
+                    volume[i] += Vector3d{heights * b.y(), -heights * b.x(), cross} / 6.0;
+                    volume[j] += Vector3d{-heights * a.y(), heights * a.x(), cross} / 6.0;
+                }
+            }
+
             /// The gradients of the energy and the volume.
             void gradients(const std::vector<Vector3d>& p, std::vector<Vector3d>& energy, std::vector<Vector3d>& volume) const {
+                volumeGradient(p, volume);
                 energy.assign(p.size(), Vector3d{0.0, 0.0, 0.0});
-                volume.assign(p.size(), Vector3d{0.0, 0.0, 0.0});
                 for (const Triangle& t : triangles) {
                     const Vector3d& a = p[t[0]];
                     const Vector3d& b = p[t[1]];
@@ -449,9 +512,6 @@ namespace qicad::detail::reflow {
                         energy[t[1]] += unit.cross(a - c) / 2.0;
                         energy[t[2]] += unit.cross(b - a) / 2.0;
                     }
-                    volume[t[0]] += b.cross(c) / 6.0;
-                    volume[t[1]] += c.cross(a) / 6.0;
-                    volume[t[2]] += a.cross(b) / 6.0;
                     if (gravity != 0.0) {
                         const double q = a.z() * a.z() + b.z() * b.z() + c.z() * c.z() + a.z() * b.z() + a.z() * c.z() + b.z() * c.z();
                         const double k = gravity / 24.0;
@@ -460,16 +520,15 @@ namespace qicad::detail::reflow {
                         energy[t[2]] += Vector3d{(a.y() - b.y()) * q, (b.x() - a.x()) * q, n.z() * (2.0 * c.z() + a.z() + b.z())} * k;
                     }
                 }
-                for (const auto& [i, j, t] : _contact) {
+                const std::vector<WallHit> hits = wallHits(p);
+                for (std::size_t c = 0; c < _contact.size(); ++c) {
+                    const auto& [i, j, t] = _contact[c];
                     const Vector3d& a = p[i];
                     const Vector3d& b = p[j];
                     const double heights = a.z() + b.z();
-                    const double cross = a.x() * b.y() - a.y() * b.x();
-                    volume[i] += Vector3d{heights * b.y(), -heights * b.x(), cross} / 6.0;
-                    volume[j] += Vector3d{-heights * a.y(), heights * a.x(), cross} / 6.0;
                     const std::size_t w = vertices[i].wall;
-                    const WallHit atA = nearestOn(walls[w], flat(a));
-                    const WallHit atB = nearestOn(walls[w], flat(b));
+                    const WallHit& atA = hits[_contactEnds[c].first];
+                    const WallHit& atB = hits[_contactEnds[c].second];
                     const double run = runBetween(walls[w], perimeters[w], atB.run, atA.run);
                     const double rise = (heights - 2.0 * walls[w].bottom) / 2.0;
                     energy[i] -= Vector3d{atA.along.x() * rise, atA.along.y() * rise, run / 2.0} * cosAngle;
@@ -482,14 +541,13 @@ namespace qicad::detail::reflow {
             /// (not those pressed onto the pad, or against a wall's top or
             /// bottom).
             void correctVolume(std::vector<Vector3d>& p) const {
-                std::vector<Vector3d> e;
                 std::vector<Vector3d> v;
                 for (int pass = 0; pass < 8; ++pass) {
-                    const double now = measure(p).volume;
+                    const double now = volumeOf(p);
                     if (std::abs(now - target) <= 1e-13 * std::max(1.0, std::abs(target))) {
                         return;
                     }
-                    gradients(p, e, v);
+                    volumeGradient(p, v);
                     const double sign = target > now ? 1.0 : -1.0;
                     double norm = 0.0;
                     for (Index i = 0; i < p.size(); ++i) {
@@ -1017,6 +1075,11 @@ namespace qicad::detail::reflow {
             std::vector<std::tuple<Index, Index, Index>> _boundary;
             /// Of those, the ones along the wall.
             std::vector<std::tuple<Index, Index, Index>> _contact;
+            /// The points at the ends of those, each once (their wall each
+            /// one's own: both ends of a contact edge lie on one wall), and for
+            /// each of those edges, where its ends are among them.
+            std::vector<Index> _contactPoints;
+            std::vector<std::pair<std::size_t, std::size_t>> _contactEnds;
             std::vector<std::vector<Index>> _neighbours;
             /// For each edge, the triangles either side of it.
             std::map<std::pair<Index, Index>, std::array<int, 2>> _faces;

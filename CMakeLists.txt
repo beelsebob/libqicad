@@ -369,26 +369,32 @@ if(QICAD_BUILD_TESTS)
         add_test(NAME qicad_tool_export_step_bad_origin COMMAND qicad_tool exportStep --user-origin 10by5 ${board_fixture}
                  ${CMAKE_CURRENT_BINARY_DIR}/board.step)
         set_tests_properties(qicad_tool_export_step_bad_origin PROPERTIES WILL_FAIL TRUE)
-        add_test(NAME qicad_tool_export_gltf COMMAND qicad_tool exportGltf --max-error 0.005 --no-fuse-shapes ${board_fixture}
+        add_test(NAME qicad_tool_export_gltf COMMAND qicad_tool exportGltf --image-cache ${CMAKE_CURRENT_BINARY_DIR}/textures
+                 --max-error 0.005 --no-fuse-shapes ${board_fixture}
                  ${CMAKE_CURRENT_BINARY_DIR}/board.glb)
         set_tests_properties(qicad_tool_export_gltf PROPERTIES PASS_REGULAR_EXPRESSION "-> .*board\\.glb")
-        add_test(NAME qicad_tool_export_gltf_json COMMAND qicad_tool exportGltf ${board_fixture} ${CMAKE_CURRENT_BINARY_DIR}/board.gltf)
+        add_test(NAME qicad_tool_export_gltf_json COMMAND qicad_tool exportGltf --image-cache ${CMAKE_CURRENT_BINARY_DIR}/textures
+                 ${board_fixture} ${CMAKE_CURRENT_BINARY_DIR}/board.gltf)
         set_tests_properties(qicad_tool_export_gltf_json PROPERTIES PASS_REGULAR_EXPRESSION "-> .*board\\.gltf")
         # glTF takes footprint models' options as STEP does, warning alike.
-        add_test(NAME qicad_tool_export_gltf_models COMMAND qicad_tool exportGltf --subst-models --var KICAD_3DMODEL_DIR=/nowhere
+        add_test(NAME qicad_tool_export_gltf_models COMMAND qicad_tool exportGltf --image-cache ${CMAKE_CURRENT_BINARY_DIR}/textures
+                 --subst-models --var KICAD_3DMODEL_DIR=/nowhere
                  ${board_fixture} ${CMAKE_CURRENT_BINARY_DIR}/board_models.glb)
         set_tests_properties(qicad_tool_export_gltf_models PROPERTIES PASS_REGULAR_EXPRESSION
                              "R1: the 3D model .*R_0603\\.wrl was not found.*-> .*board_models\\.glb")
-        add_test(NAME qicad_tool_export_gltf_board_only COMMAND qicad_tool exportGltf --board-only --no-dnp --no-unspecified
+        add_test(NAME qicad_tool_export_gltf_board_only COMMAND qicad_tool exportGltf --image-cache ${CMAKE_CURRENT_BINARY_DIR}/textures
+                 --board-only --no-dnp --no-unspecified
                  --component-filter "R*, U1" ${board_fixture} ${CMAKE_CURRENT_BINARY_DIR}/board_only.glb)
         set_tests_properties(qicad_tool_export_gltf_board_only PROPERTIES PASS_REGULAR_EXPRESSION "-> .*board_only\\.glb"
                              FAIL_REGULAR_EXPRESSION "3D model")
-        add_test(NAME qicad_tool_export_gltf_bad_error COMMAND qicad_tool exportGltf --max-error 0 ${board_fixture}
+        add_test(NAME qicad_tool_export_gltf_bad_error COMMAND qicad_tool exportGltf --image-cache ${CMAKE_CURRENT_BINARY_DIR}/textures
+                 --max-error 0 ${board_fixture}
                  ${CMAKE_CURRENT_BINARY_DIR}/board_bad.glb)
         set_tests_properties(qicad_tool_export_gltf_bad_error PROPERTIES WILL_FAIL TRUE)
         # Through-hole solder melted onto the fixture's pins, the pin that stops
         # short inside its hole told of.
-        add_test(NAME qicad_tool_export_gltf_through_hole COMMAND qicad_tool exportGltf --solder-through-hole --max-error 0.005
+        add_test(NAME qicad_tool_export_gltf_through_hole COMMAND qicad_tool exportGltf --image-cache ${CMAKE_CURRENT_BINARY_DIR}/textures
+                 --solder-through-hole --max-error 0.005
                  --var FIXTURES=${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/Step/Models ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/Step/throughHole.kicad_pcb
                  ${CMAKE_CURRENT_BINARY_DIR}/through_hole.glb)
         set_tests_properties(qicad_tool_export_gltf_through_hole PROPERTIES PASS_REGULAR_EXPRESSION

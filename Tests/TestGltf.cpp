@@ -20,6 +20,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "Detail/Gltf.hpp"
 #include "Detail/ImageMean.hpp"
 #include "Detail/ImageResolution.hpp"
 #include "Detail/Icosphere.hpp"
@@ -580,6 +581,71 @@ TEST_CASE("board gltf: a binary file of meshes as the STEP model has them") {
     copper = nodeAt(asset->document, {"PCB", "Nets", "A", "Copper"});
     REQUIRE(copper != nullptr);
     CHECK(meshOf(*asset, *copper).triangles < fine);
+}
+
+TEST_CASE("gltf image cache: an image kept is found again, for its key alone") {
+    namespace fs = std::filesystem;
+    const fs::path cache = fs::temp_directory_path() / "qicad_gltf_image_cache" / "made";
+    fs::remove_all(cache.parent_path());
+    CHECK(!qicad::detail::gltf::cachedImage(cache, "a").has_value());
+    // Kept in a directory made for it, and found again by its key only.
+    REQUIRE(qicad::detail::gltf::keepImage(cache, "a", std::string("first\0image", 11)));
+    CHECK(qicad::detail::gltf::cachedImage(cache, "a") == std::optional<std::string>(std::string("first\0image", 11)));
+    CHECK(!qicad::detail::gltf::cachedImage(cache, "b").has_value());
+    // Kept again, replaced.
+    REQUIRE(qicad::detail::gltf::keepImage(cache, "a", "second"));
+    CHECK(qicad::detail::gltf::cachedImage(cache, "a") == std::optional<std::string>("second"));
+    // An image whose key file names another key (as one kept by another
+    // version would) is not found.
+    std::size_t keys = 0;
+    for (const auto& entry : fs::directory_iterator(cache)) {
+        if (entry.path().extension() == ".key") {
+            ++keys;
+            std::ofstream(entry.path(), std::ios::binary) << "0\na";
+        }
+    }
+    CHECK_EQ(keys, std::size_t{1});
+    CHECK(!qicad::detail::gltf::cachedImage(cache, "a").has_value());
+    fs::remove_all(cache.parent_path());
+}
+
+TEST_CASE("board gltf: the images made from a surface kept in the image cache") {
+    namespace fs = std::filesystem;
+    const fs::path cache = fs::temp_directory_path() / "qicad_gltf_board_image_cache";
+    fs::remove_all(cache);
+    const qicad::Board board = gltfBoard();
+    qicad::Environment environment;
+    // A copper surface of its own, so that no image of it is made earlier in
+    // this process (and so kept only in memory).
+    REQUIRE(environment.stylesheet.materials.copper.surface.has_value());
+    environment.stylesheet.materials.copper.surface->featureSize = 0.0437;
+    auto options = gltfOptions();
+    options.imageCache = cache;
+    const auto data = board.gltfData(environment, options);
+    REQUIRE_OK(data);
+    const auto asset = readGlb(*data);
+    REQUIRE(asset.has_value());
+    // The copper's roughness and normal images, each kept with its key,
+    // each the very bytes of one of the file's images.
+    std::set<std::string> embedded;
+    for (const json& image : asset->document["images"]) {
+        const json& view = asset->document["bufferViews"][image["bufferView"].get<std::size_t>()];
+        const auto* start = reinterpret_cast<const char*>(asset->buffer.data() + view["byteOffset"].get<std::size_t>());
+        embedded.emplace(start, view["byteLength"].get<std::size_t>());
+    }
+    std::size_t images = 0;
+    for (const auto& entry : fs::directory_iterator(cache)) {
+        if (entry.path().extension() != ".png") {
+            continue;
+        }
+        ++images;
+        CHECK(fs::exists(fs::path(entry.path()).replace_extension(".key")));
+        std::ifstream in(entry.path(), std::ios::binary);
+        const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        CHECK(embedded.contains(bytes));
+    }
+    CHECK(images >= 2);
+    fs::remove_all(cache);
 }
 
 TEST_CASE("board gltf: stylesheet materials, a via, JSON, and bad settings") {

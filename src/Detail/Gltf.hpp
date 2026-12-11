@@ -6,6 +6,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -95,12 +97,23 @@ namespace qicad::detail::gltf {
     /// part's, the green of that one image where there is no roughness image,
     /// and its bumps' slopes the normal image where there is no normal or
     /// height image (SurfaceTextures.hpp; each made once, and kept for later
-    /// exports).  A texture's factor is then 1.  An image that cannot be read
+    /// exports, in this process and, where `imageCache` names a directory,
+    /// there for later processes too).  A texture's factor is then 1.  An image that cannot be read
     /// keeps the part's single value for it and adds a message to
     /// `textureProblems`.
     [[nodiscard]] std::vector<std::uint8_t> write(const step::Model& model, double maxError, bool binary, bool estimateMaterials = false,
                                                   std::vector<std::size_t>* uncut = nullptr, std::vector<ComponentProblem>* problems = nullptr,
                                                   const Melting* melting = nullptr, std::vector<Unmelted>* unmelted = nullptr,
-                                                  std::vector<std::string>* textureProblems = nullptr);
+                                                  std::vector<std::string>* textureProblems = nullptr,
+                                                  const std::filesystem::path* imageCache = nullptr);
+
+    /// The image kept in `cache` for `key` by keepImage(), a PNG's bytes:
+    /// none where there is none, or the one there was kept for another key
+    /// or by a version of this library that made such images differently.
+    [[nodiscard]] std::optional<std::string> cachedImage(const std::filesystem::path& cache, const std::string& key);
+
+    /// Keep `png`, the image made for `key`, in `cache` (created if missing),
+    /// for cachedImage() to find; false when it cannot be written.
+    bool keepImage(const std::filesystem::path& cache, const std::string& key, const std::string& png);
 
 }  // namespace qicad::detail::gltf

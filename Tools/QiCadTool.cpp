@@ -49,7 +49,8 @@
 //              [--no-unspecified] [--no-dnp] [--subst-models] [--component-filter LIST]
 //              [--fp-lib-table FILE] [--var NAME=VALUE]... BOARD.kicad_pcb OUTPUT.step|OUTPUT.stpz
 //   exportGltf [the options of exportStep] [--max-error MM] [--estimate-materials]
-//              [--no-melt-solder] [--solder-max-error MM] BOARD.kicad_pcb OUTPUT.glb|OUTPUT.gltf
+//              [--no-melt-solder] [--solder-max-error MM] [--image-cache DIRECTORY]
+//              BOARD.kicad_pcb OUTPUT.glb|OUTPUT.gltf
 //   installLibrary [--to DIRECTORY] URL
 //
 // Progress, warnings and errors are logged on standard error, a line each
@@ -174,7 +175,13 @@
 // (docs/SolderReflow.md, §11), and any paste on that side of the pad.  A pin
 // that ends inside its hole, crosses its edge or runs off its pad, or metal
 // joining another pad's, keeps its washer, with a warning.
-// `--no-melt-solder` leaves all of it as printed.
+// `--no-melt-solder` leaves all of it as printed.  The images it makes from
+// the materials' numbers (surfaces' roughness and bumps) are kept for later
+// runs in `--image-cache`'s directory, else in `Textures` in this library's
+// user storage directory
+// (LibraryManager::storageDirectory(): `~/Library/Application Support/libqicad`
+// on macOS, `%LOCALAPPDATA%\libqicad` on Windows, `$XDG_DATA_HOME/libqicad`
+// (else `~/.local/share/libqicad`) on Linux).
 // `--stylesheet` draws in the styles of a stylesheet file (see
 // Stylesheet.hpp) instead: its pages, layer groups, colours and drawing
 // settings.  Zones it asks to be refilled are refilled as `--refill-zones`
@@ -447,7 +454,7 @@ namespace {
                      "             [--no-unspecified] [--no-dnp] [--subst-models] [--component-filter LIST]\n"
                      "             [--fp-lib-table FILE] [--var NAME=VALUE]... BOARD.kicad_pcb OUTPUT.step|OUTPUT.stpz\n"
                      "  exportGltf [the options of exportStep] [--max-error MM] [--estimate-materials]\n"
-                     "             [--no-melt-solder] [--solder-max-error MM]\n"
+                     "             [--no-melt-solder] [--solder-max-error MM] [--image-cache DIRECTORY]\n"
                      "             BOARD.kicad_pcb OUTPUT.glb|OUTPUT.gltf\n"
                      "  installLibrary [--to DIRECTORY] URL\n";
         return 2;
@@ -1187,6 +1194,9 @@ namespace {
         /// The solder paste melted, to within `solderMaxError`.
         bool meltSolder = true;
         double solderMaxError = 0.005;
+        /// Where the images made from materials' numbers are kept, else in the
+        /// library's user storage.
+        std::optional<fs::path> imageCache;
         std::optional<fs::path> project;
         std::optional<fs::path> stylesheet;
         bool refill = false;
@@ -1260,6 +1270,13 @@ namespace {
                 gltf.estimateMaterials = request.estimateMaterials;
                 gltf.meltSolder = request.meltSolder;
                 gltf.solderMaxError = request.solderMaxError;
+                // The images made from materials' numbers kept for later runs,
+                // by default with the libraries this library installs for the user.
+                if (request.imageCache) {
+                    gltf.imageCache = request.imageCache;
+                } else if (const auto storage = qicad::LibraryManager::storageDirectory(qicad::libraryManager::Owner::LibQiCad, qicad::libraryManager::Scope::User)) {
+                    gltf.imageCache = *storage / "Textures";
+                }
                 return board.exportGltf(output, environment, gltf, &warnings);
             }
             return board.exportStep(output, environment, request.step, &warnings);
@@ -2574,6 +2591,8 @@ int main(int argc, char* argv[]) {
                 const auto value = decimal(args[++i]);
                 ok = value && *value > 0.0;
                 request.solderMaxError = value.value_or(0.0);
+            } else if (args[i] == "--image-cache" && more && request.gltf) {
+                request.imageCache = fs::path(args[++i]);
             } else if (args[i] == "--no-components") {
                 step.components = false;
             } else if (args[i] == "--board-only") {

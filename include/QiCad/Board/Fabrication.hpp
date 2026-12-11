@@ -4,6 +4,7 @@
 #pragma once
 
 #include <chrono>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <vector>
@@ -294,6 +295,12 @@ namespace qicad::board {
         /// found, in millimetres; greater than 0.  Coarser than `maxError`,
         /// as finding the shape costs more than meshing a known one.
         double solderMaxError = 0.005;
+        /// A directory to keep the images the export makes from materials'
+        /// numbers alone (a surface's roughness and bumps), each read back by
+        /// later exports rather than made again; created if missing.  None
+        /// keeps them only while the process runs.  Failing to keep one there
+        /// is not an error.
+        std::optional<std::filesystem::path> imageCache{};
     };
 
 }  // namespace qicad::board

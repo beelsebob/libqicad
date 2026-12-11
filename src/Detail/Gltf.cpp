@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstring>
+#include <filesystem>
 #include <format>
 #include <functional>
 #include <limits>
@@ -19,6 +20,7 @@
 #include <utility>
 #include <variant>
 
+#include "Detail/Files.hpp"
 #include "Detail/ImageMean.hpp"
 #include "Detail/ImageResolution.hpp"
 #include "Detail/ModelMaterials.hpp"
@@ -1438,9 +1440,34 @@ namespace qicad::detail::gltf {
             return EmbeddedImage{std::move(*png), "image/png"};
         }
 
+        /// What the generated images kept in a cache directory are made by:
+        /// change it whenever how they are made changes, so that those kept
+        /// by an earlier version are made again rather than read.
+        constexpr std::string_view generatedImagesVersion = "1";
+
+        /// 64-bit FNV-1a of `text`: names a kept image.
+        std::uint64_t fnv1a(std::string_view text) {
+            std::uint64_t hash = 14695981039346656037ull;
+            for (const char c : text) {
+                hash ^= static_cast<unsigned char>(c);
+                hash *= 1099511628211ull;
+            }
+            return hash;
+        }
+
+        /// Where `key`'s image is kept in `cache`, less the extension: named
+        /// for it and the version that made it, which its key file holds.
+        std::pair<std::filesystem::path, std::string> keptAt(const std::filesystem::path& cache, const std::string& key) {
+            std::string versioned = std::format("{}\n{}", generatedImagesVersion, key);
+            return {cache / std::format("{:016x}", fnv1a(versioned)), std::move(versioned)};
+        }
+
         /// An image made from a surface's numbers alone, by `make`: the same
-        /// every time, so made once for each `key` and kept for later exports.
-        Result<EmbeddedImage> generatedImage(const std::string& key, const std::function<Result<EmbeddedImage>()>& make) {
+        /// every time, so made once for each `key` and kept for later exports,
+        /// in this process and, given a `cache` directory (created if missing),
+        /// there, for later ones.  Failing to keep one there is no error.
+        Result<EmbeddedImage> generatedImage(const std::string& key, const std::function<Result<EmbeddedImage>()>& make,
+                                             const std::filesystem::path* cache) {
             static std::mutex lock;
             static std::map<std::string, EmbeddedImage> made;
             {
@@ -1449,7 +1476,11 @@ namespace qicad::detail::gltf {
                     return found->second;
                 }
             }
-            auto image = make();
+            std::optional<std::string> kept = cache ? cachedImage(*cache, key) : std::nullopt;
+            Result<EmbeddedImage> image = kept ? Result<EmbeddedImage>(EmbeddedImage{std::move(*kept), "image/png"}) : make();
+            if (image && cache && !kept && image->mime == "image/png") {
+                (void)keepImage(*cache, key, image->bytes);
+            }
             if (image) {
                 const std::lock_guard guard(lock);
                 made.emplace(key, *image);
@@ -1549,11 +1580,16 @@ namespace qicad::detail::gltf {
         template <typename T>
         void appendValues(std::vector<std::uint8_t>& out, const std::vector<T>& values) {
             static_assert(sizeof(T) == 4);
-            out.reserve(out.size() + values.size() * 4);
+            // Grown as a vector grows (not reserved to just this much, which
+            // would copy the whole buffer on every call), then written in place.
+            std::size_t at = out.size();
+            out.resize(at + values.size() * 4);
             for (const T value : values) {
                 std::uint32_t bits = 0;
                 std::memcpy(&bits, &value, 4);
-                appendLittle(out, bits);
+                for (int shift = 0; shift < 32; shift += 8) {
+                    out[at++] = static_cast<std::uint8_t>(bits >> shift);
+                }
             }
         }
 
@@ -1906,9 +1942,33 @@ namespace qicad::detail::gltf {
 
     }  // namespace
 
+    std::optional<std::string> cachedImage(const std::filesystem::path& cache, const std::string& key) {
+        const auto [stem, versioned] = keptAt(cache, key);
+        const auto keyText = readFile(stem.string() + ".key");
+        if (!keyText || *keyText != versioned) {
+            return std::nullopt;
+        }
+        auto png = readFile(stem.string() + ".png");
+        if (!png || png->empty()) {
+            return std::nullopt;
+        }
+        return std::move(*png);
+    }
+
+    bool keepImage(const std::filesystem::path& cache, const std::string& key, const std::string& png) {
+        std::error_code ignored;
+        std::filesystem::create_directories(cache, ignored);
+        const auto [stem, versioned] = keptAt(cache, key);
+        // The image before its key, so that a key is never found beside a
+        // partly written image, and the key emptied first, so that none is
+        // found beside the image of another version being replaced.
+        return writeFileAtomically(stem.string() + ".key", "") && writeFileAtomically(stem.string() + ".png", png) &&
+               writeFileAtomically(stem.string() + ".key", versioned);
+    }
+
     std::vector<std::uint8_t> write(const step::Model& model, double maxError, bool binary, bool estimateMaterials, std::vector<std::size_t>* uncut,
                                     std::vector<ComponentProblem>* problems, const Melting* melting, std::vector<Unmelted>* unmelted,
-                                    std::vector<std::string>* textureProblems) {
+                                    std::vector<std::string>* textureProblems, const std::filesystem::path* imageCache) {
         // Components: each one's file meshed once, the files side by side.
         std::vector<ComponentMeshes> meshed(model.components.size());
         threadPool().forEach(model.components.size(), [&](std::size_t i) { meshed[i] = meshedComponent(model.components[i], maxError); });
@@ -2097,7 +2157,7 @@ namespace qicad::detail::gltf {
                     }
                     return metallicRoughnessImage(roughnesses ? &*roughnesses : nullptr, metallics ? &*metallics : nullptr);
                 };
-                out.metallicRoughness = texture(key, [&] { return t.roughness || t.metallic ? make() : generatedImage(key, make); });
+                out.metallicRoughness = texture(key, [&] { return t.roughness || t.metallic ? make() : generatedImage(key, make, imageCache); });
                 out.roughness = out.metallicRoughness && (t.roughness || rough);
                 out.metallic = out.metallicRoughness && t.metallic;
             }
@@ -2117,7 +2177,7 @@ namespace qicad::detail::gltf {
                     }
                     return normalImage(t.normal, heights ? &*heights : nullptr, t.size);
                 };
-                out.normal = texture(key, [&] { return t.normal || t.height ? make() : generatedImage(key, make); });
+                out.normal = texture(key, [&] { return t.normal || t.height ? make() : generatedImage(key, make, imageCache); });
             }
             if (t.specular) {
                 out.specular = texture("colour\n" + t.specular->generic_string(), [&] { return colourImage(*t.specular); });
@@ -2159,7 +2219,9 @@ namespace qicad::detail::gltf {
             return accessors.size() - 1;
         };
 
-        for (std::size_t p = 0; p < model.parts.size(); ++p) {
+        // Each part's mesh, made apart from the rest (the parts meshed side by
+        // side, a batch at a time, and then written in order).
+        const auto partMesh = [&](std::size_t p, std::vector<std::size_t>* uncutHere) {
             const step::Part& part = model.parts[p];
             Mesh mesh;
             if (const auto r = replaced.find(p); r != replaced.end()) {
@@ -2174,7 +2236,7 @@ namespace qicad::detail::gltf {
                 }
                 kept.solids.insert(kept.solids.end(), r->second.prisms.begin(), r->second.prisms.end());
                 if (!kept.solids.empty()) {
-                    mesh = meshOf(kept, model.countersinks, maxError, uncut);
+                    mesh = meshOf(kept, model.countersinks, maxError, uncutHere);
                 }
                 for (const reflow::Surface& surface : r->second.surfaces) {
                     const std::uint32_t first = mesh.vertices();
@@ -2200,7 +2262,24 @@ namespace qicad::detail::gltf {
                     }
                 }
             } else if (!part.solids.empty()) {
-                mesh = meshOf(part, model.countersinks, maxError, uncut);
+                mesh = meshOf(part, model.countersinks, maxError, uncutHere);
+            }
+            return mesh;
+        };
+        const std::size_t batch = std::max<std::size_t>(threadPool().workers() * 4, 16);
+        std::vector<Mesh> batchMeshes;
+        std::vector<std::vector<std::size_t>> batchUncut;
+        for (std::size_t p = 0; p < model.parts.size(); ++p) {
+            if (p % batch == 0) {
+                const std::size_t count = std::min(batch, model.parts.size() - p);
+                batchMeshes.assign(count, Mesh{});
+                batchUncut.assign(count, {});
+                threadPool().forEach(count, [&](std::size_t i) { batchMeshes[i] = partMesh(p + i, uncut ? &batchUncut[i] : nullptr); });
+            }
+            const step::Part& part = model.parts[p];
+            Mesh mesh = std::move(batchMeshes[p % batch]);
+            if (uncut) {
+                uncut->insert(uncut->end(), batchUncut[p % batch].begin(), batchUncut[p % batch].end());
             }
             if (mesh.indices.empty()) {
                 continue;
