@@ -1052,18 +1052,20 @@ TEST_CASE("board step: the paste printed past the layer's openings by the styles
         }
         return out;
     };
-    // By default 0.07 past it all round, 0.12 thick.
+    // By default as the layer has it, 0.12 thick.
     Extent extent = paste();
+    CHECK(near(extent.low[0], 19.5));
+    CHECK(near(extent.high[0], 20.5));
+    CHECK(near(extent.low[1], -11.0));
+    CHECK(near(extent.high[1], -9.0));
+    CHECK(near(extent.high[2], 1.55 + 0.12));
+    // Past it all round, and short of it.
+    environment.stylesheet.materials.pasteMargin = 0.07;
+    extent = paste();
     CHECK(near(extent.low[0], 19.43));
     CHECK(near(extent.high[0], 20.57));
     CHECK(near(extent.low[1], -11.07));
     CHECK(near(extent.high[1], -8.93));
-    CHECK(near(extent.high[2], 1.55 + 0.12));
-    // None, and short of it.
-    environment.stylesheet.materials.pasteMargin = 0.0;
-    extent = paste();
-    CHECK(near(extent.low[0], 19.5));
-    CHECK(near(extent.high[1], -9.0));
     environment.stylesheet.materials.pasteMargin = -0.1;
     extent = paste();
     CHECK(near(extent.low[0], 19.6));

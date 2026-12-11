@@ -127,11 +127,17 @@ last melted upside down while the top side reflows, so they hang (`hanging`).
   stylesheet's solder thickness (`materials.solder`, 0.12 mm by default) as the
   paste's thickness, and should use the same here.
 - **A_aperture**: the paste layer's opening, grown by the stylesheet's
-  `paste_margin` (`3d.paste_margin`, 0.07 mm by default). **(convention)**
-  The stencil's apertures reach that far past the layer's openings in the 3D
-  model only; the board's plots draw the layer as it is. A small overprint
-  gives a joint more solder, as assemblers print for castellated modules and
-  the like, and pulls back onto the pad when melted (below).
+  `paste_margin` (`3d.paste_margin`, none by default). The layer's openings
+  already follow the board's, footprints' and pads' paste margins, where a
+  board says how its stencil prints. A stylesheet's margin reaches past them
+  in the 3D model only (the board's plots draw the layer as it is), for every
+  pad alike: an overprint gives a joint more solder, as assemblers print for
+  castellated modules and the like, and pulls back onto the pad when melted
+  (below). One margin for every pad gives a small pad far more for its size
+  than a large one: 0.07 mm (its corners rounded) adds 57% to a 0.4 by 0.8 mm
+  pad's paste, 10% to a 1.9 by 5.1 mm one's. KiCad drops a margin of 0 set on a footprint or pad (0 meaning
+  none of its own), so a board could not take a stylesheet's back to 0 where
+  it wants.
 - **η_transfer**: printing transfers 70 to 95% of an aperture's volume,
   depending on its area ratio. Make it a setting, default 1, so as not to
   invent a loss.

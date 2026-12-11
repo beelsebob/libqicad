@@ -396,7 +396,7 @@ namespace qicad {
     /// `copper_finish`, for a finish whose layers the export does not know
     /// (Board::stepData() says which it does), and for every finish once
     /// changed from this default; SAC305 solder 0.12 mm thick (the stencil),
-    /// 7.38 g/cm³, printed 0.07 mm past the paste layer's openings; and white
+    /// 7.38 g/cm³, printed as the paste layer's openings are; and white
     /// silkscreen 0.015 mm thick, 1.5 g/cm³.  The dielectrics, masks and
     /// silkscreen take the stackup's colours where it gives them.  Each has a
     /// subtle SurfaceTexture, the surfaces kept near their polish: the
@@ -425,8 +425,12 @@ namespace qicad {
         /// margin prints paste onto the mask round each pad, which melting
         /// pulls back onto the pad (GltfOptions::meltSolder), as an overprint
         /// gives a joint more solder.  Openings it brings together print as
+        /// one.  None by default: the paste layer's openings already follow
+        /// the board's, footprints' and pads' paste margins, which are where
+        /// a board says how its stencil prints, and one margin for every pad
+        /// would give a small pad far more solder, for its size, than a large
         /// one.
-        double pasteMargin = 0.07;
+        double pasteMargin = 0.0;
         /// How the solder paste melts.
         SolderReflow reflow;
 
@@ -589,7 +593,7 @@ namespace qicad {
         //    `3d.paste_margin` is how far the stencil's apertures reach past
         //    the paste layer's openings, in millimetres (-1 to 1):
         //
-        //      "paste_margin": 0.07
+        //      "paste_margin": 0.05
         //
         //    `3d.reflow` says how the solder paste melts (SolderReflow):
         //

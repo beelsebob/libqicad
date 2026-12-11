@@ -510,10 +510,10 @@ TEST_CASE("stylesheet: how the solder paste melts") {
     CHECK(!Stylesheet::parse(R"json({ "3d": { "reflow": { "viscosity": 1 } } })json").has_value());
 }
 
-TEST_CASE("stylesheet: the stencil, 0.12 thick, printing 0.07 past the paste's openings") {
+TEST_CASE("stylesheet: the stencil, 0.12 thick, printing the paste's openings as they are") {
     const qicad::BoardMaterials defaults;
     CHECK(defaults.solder.thickness == std::optional<double>(0.12));
-    CHECK(defaults.pasteMargin == 0.07);
+    CHECK(defaults.pasteMargin == 0.0);
     // Read, written only where it differs, and read back.
     auto read = Stylesheet::parse(R"json({ "version": 2, "3d": { "paste_margin": -0.05 } })json");
     REQUIRE_OK(read);

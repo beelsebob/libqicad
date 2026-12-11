@@ -2103,19 +2103,22 @@ TEST_CASE("board gltf: solder paste melted onto its pads and up the terminations
     CHECK(std::abs(meshOf(*asset, *lean).volume - 0.8 * 0.9 * paste / 2.0) < 2e-5);
 
     // Unmelted, all of it as printed, and nothing to tell but the
-    // footprints naming no model.
+    // footprints naming no model; printed past the openings by a
+    // stylesheet's margin.
     options.meltSolder = false;
     warnings.clear();
-    data = board->gltfData(stepModelEnvironment(), options, &warnings);
+    qicad::Environment overprinting = stepModelEnvironment();
+    overprinting.stylesheet.materials.pasteMargin = 0.07;
+    data = board->gltfData(overprinting, options, &warnings);
     REQUIRE_OK(data);
     CHECK(std::ranges::all_of(warnings, [](const auto& w) { return w.problem.ends_with("has no 3D model"); }));
     asset = readGlb(*data);
     REQUIRE(asset.has_value());
     const json* prism = nodeAt(asset->document, {"PCB", "Components", "R1", "Paste", "Pin 1"});
     REQUIRE(prism != nullptr);
-    // By default printed 0.07 past its 0.8 by 0.9 opening, its corners
-    // rounded, as thick as the 0.12 stencil: to within the corners' arcs'
-    // division into chords.
+    // Printed 0.07 past its 0.8 by 0.9 opening, its corners rounded, as
+    // thick as the 0.12 stencil: to within the corners' arcs' division into
+    // chords.
     const double overprinted = (0.8 + 0.14) * (0.9 + 0.14) - (4.0 - std::numbers::pi) * 0.07 * 0.07;
     CHECK(std::abs(meshOf(*asset, *prism).volume - overprinted * 0.12) < 0.12 * 2.0 * std::numbers::pi * 0.07 * options.maxError);
 
@@ -2255,11 +2258,11 @@ TEST_CASE("board gltf: through-hole solder fills each barrel and climbs the pin 
     CHECK(std::abs(meshOf(*asset, *washer).volume - ring * 0.12) < 0.002);
 
     // Paste printed on the far side adds its solder to the joint, and goes:
-    // printed 0.07 past the pad, round the hole.
+    // printed as the paste layer has it, the pad round the hole.
     const json* pasted = nodeAt(document, {"PCB", "Components", "J5", "Solder", "Pin 1"});
     REQUIRE(pasted != nullptr);
     CHECK(closedMesh(*asset, *pasted));
-    const double printedRing = pi * (0.92 * 0.92 - 0.525 * 0.525);
+    const double printedRing = pi * (0.85 * 0.85 - 0.525 * 0.525);
     CHECK(std::abs(meshOf(*asset, *pasted).volume - (roundFillet + roundBarrel + printedRing * 0.12 * 0.51)) < 0.01);
     const json* paste = nodeAt(document, {"PCB", "Components", "J5", "Paste", "Pin 1"});
     CHECK((paste == nullptr || !paste->contains("mesh")));
