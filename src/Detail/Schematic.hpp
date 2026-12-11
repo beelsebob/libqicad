@@ -9,11 +9,11 @@
 
 #include "Detail/SExpression.hpp"
 #include "Detail/SExpressionBind.hpp"
-#include "KiCad/Common.hpp"
-#include "KiCad/Schematic.hpp"
-#include "KiCad/SymbolLibrary.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/Schematic.hpp"
+#include "QiCad/SymbolLibrary.hpp"
 
-namespace kicad::detail::sch {
+namespace qicad::detail::sch {
 
     /// State shared while binding one schematic.
     struct Ctx : sx::BindContext {
@@ -55,4 +55,4 @@ namespace kicad::detail::sch {
     /// members a current writer emits) that strict writing refuses.
     Result<sexpr::List> encodeSymbolLibrary(const SymbolLibrary& library, std::int64_t version, std::vector<Error>& violations);
 
-}  // namespace kicad::detail::sch
+}  // namespace qicad::detail::sch

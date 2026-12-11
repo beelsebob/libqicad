@@ -11,16 +11,16 @@
 #include <iostream>
 #include <string>
 
-#include "KiCad/Board.hpp"
-#include "KiCad/Clearances.hpp"
-#include "KiCad/CustomRules.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Project.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Clearances.hpp"
+#include "QiCad/CustomRules.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Project.hpp"
 #include "TestFramework.hpp"
 
 namespace {
 
-#if defined(KICAD_RW_OPTIMISED_LIBRARY)
+#if defined(QICAD_OPTIMISED_LIBRARY)
     constexpr double slowdown = 1;
 #else
     constexpr double slowdown = 40;
@@ -46,7 +46,7 @@ namespace {
     /// track, a via and a two-pad footprint on nets of their own (cycling
     /// through 50 nets, a fifth of them power nets).  So each zone has the
     /// same few neighbours however big the board.
-    kicad::Board gridBoard(int count) {
+    qicad::Board gridBoard(int count) {
         std::string nets = "(net 0 \"\") (net 1 \"GND\")";
         for (int n = 0; n < 50; ++n) {
             nets += " (net " + std::to_string(n + 2) + " \"" + (n % 5 == 0 ? "PWR" : "N") + std::to_string(n) + "\")";
@@ -77,31 +77,31 @@ namespace {
                     "  (pad \"2\" thru_hole circle (at 1 0) (size 1 1) (drill 0.5) (layers \"*.Cu\") " +
                     net(3) + "))\n";
         }
-        auto parsed = kicad::Board::parse(
+        auto parsed = qicad::Board::parse(
             "(kicad_pcb (version 20260206)\n"
             "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (37 \"F.SilkS\" user))\n  " +
             nets + "\n" + body + ")");
         if (!parsed) {
             test::fail(__FILE__, __LINE__, "the board does not parse: " + parsed.error().message);
-            return kicad::Board{};
+            return qicad::Board{};
         }
         return std::move(*parsed);
     }
 
-    kicad::Project netClasses() {
-        auto parsed = kicad::Project::parse(R"({"net_settings": {"classes": [{"name": "Default", "clearance": 0.15}, {"name": "Power", "clearance": 0.4}],
+    qicad::Project netClasses() {
+        auto parsed = qicad::Project::parse(R"({"net_settings": {"classes": [{"name": "Default", "clearance": 0.15}, {"name": "Power", "clearance": 0.4}],
                                                 "netclass_patterns": [{"pattern": "PWR*", "netclass": "Power"}]}})");
         if (!parsed) {
             test::fail(__FILE__, __LINE__, "the project does not parse: " + parsed.error().message);
-            return kicad::Project{};
+            return qicad::Project{};
         }
         return std::move(*parsed);
     }
 
     /// Rules of the kinds boards use: by net class, item type, footprint and
     /// layer.
-    kicad::CustomRules typicalRules() {
-        auto parsed = kicad::CustomRules::parse(
+    qicad::CustomRules typicalRules() {
+        auto parsed = qicad::CustomRules::parse(
             "(version 1)\n"
             "(rule \"pads\" (constraint clearance (min 0.3mm)) (condition \"A.Type == 'Pad' && B.Type == 'Zone'\"))\n"
             "(rule \"power\" (constraint clearance (min 0.5mm)) (condition \"A.hasNetclass('Power') && B.Net_Name == 'GND'\"))\n"
@@ -110,15 +110,15 @@ namespace {
             "(rule \"wide\" (constraint clearance (min 0.45mm)) (condition \"A.Line_Width > 0.3mm\"))\n");
         if (!parsed) {
             test::fail(__FILE__, __LINE__, "the rules do not parse: " + parsed.error().message);
-            return kicad::CustomRules{};
+            return qicad::CustomRules{};
         }
         return std::move(*parsed);
     }
 
     /// The number of clearances found for every zone of `b`, resolving them
     /// afresh.
-    std::size_t allClearances(const kicad::Board& b, const kicad::Environment& environment, const kicad::CustomRules* rules) {
-        const kicad::ClearanceResolver resolver(b, environment, rules);
+    std::size_t allClearances(const qicad::Board& b, const qicad::Environment& environment, const qicad::CustomRules* rules) {
+        const qicad::ClearanceResolver resolver(b, environment, rules);
         std::size_t found = 0;
         for (const auto& [zone, clearances] : resolver.zoneClearances()) {
             found += clearances.size();
@@ -126,13 +126,13 @@ namespace {
         return found;
     }
 
-    void measure(const char* what, const kicad::CustomRules* rules, double limit) {
+    void measure(const char* what, const qicad::CustomRules* rules, double limit) {
         const int size = 256;
         const int factor = 4;
-        const kicad::Board small = gridBoard(size);
-        const kicad::Board large = gridBoard(size * factor);
-        const kicad::Project project = netClasses();
-        kicad::Environment environment;
+        const qicad::Board small = gridBoard(size);
+        const qicad::Board large = gridBoard(size * factor);
+        const qicad::Project project = netClasses();
+        qicad::Environment environment;
         environment.project = &project;
         // Per cell: the track, the SMD pad (front only), and the via and the
         // through-hole pad on both layers.
@@ -155,20 +155,20 @@ TEST_CASE("performance: every zone's clearances under net classes") {
 }
 
 TEST_CASE("performance: every zone's clearances under custom rules") {
-    const kicad::CustomRules rules = typicalRules();
+    const qicad::CustomRules rules = typicalRules();
     measure("zone clearances, custom rules", &rules, 0.008);
 }
 
 TEST_CASE("performance: one pair's clearance") {
-    const kicad::Board b = gridBoard(1024);
-    const kicad::Project project = netClasses();
-    kicad::Environment environment;
+    const qicad::Board b = gridBoard(1024);
+    const qicad::Project project = netClasses();
+    qicad::Environment environment;
     environment.project = &project;
-    const kicad::CustomRules rules = typicalRules();
-    const kicad::ClearanceResolver resolver(b, environment, &rules);
+    const qicad::CustomRules rules = typicalRules();
+    const qicad::ClearanceResolver resolver(b, environment, &rules);
     // The first zone and its footprint's through-hole pad, a resistor R0 on N3.
-    const kicad::board::ItemReference zone{0, std::nullopt};
-    const kicad::board::ItemReference pad{3, 2};
+    const qicad::board::ItemReference zone{0, std::nullopt};
+    const qicad::board::ItemReference pad{3, 2};
     REQUIRE(resolver.clearance(zone, pad, "B.Cu"));
     CHECK(resolver.clearance(zone, pad, "F.Cu")->rule == "pads");
     const int lookups = 10000;

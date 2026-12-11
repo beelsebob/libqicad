@@ -12,7 +12,7 @@
 #include "Detail/SolderJoints.hpp"
 #include "Detail/Step.hpp"
 
-namespace kicad::detail::gltf {
+namespace qicad::detail::gltf {
 
     /// Solder paste to melt in place of the parts' prisms that are its paste
     /// (SolderJoints.hpp).
@@ -103,4 +103,4 @@ namespace kicad::detail::gltf {
                                                   const Melting* melting = nullptr, std::vector<Unmelted>* unmelted = nullptr,
                                                   std::vector<std::string>* textureProblems = nullptr);
 
-}  // namespace kicad::detail::gltf
+}  // namespace qicad::detail::gltf

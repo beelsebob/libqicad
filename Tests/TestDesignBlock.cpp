@@ -5,22 +5,22 @@
 #include <string>
 #include <vector>
 
-#include "KiCad/Board.hpp"
-#include "KiCad/Common.hpp"
-#include "KiCad/DesignBlock.hpp"
-#include "KiCad/DesignBlock/Metadata.hpp"
-#include "KiCad/DesignBlock/Reading.hpp"
-#include "KiCad/DesignBlockLibrary.hpp"
-#include "KiCad/Schematic.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/DesignBlock.hpp"
+#include "QiCad/DesignBlock/Metadata.hpp"
+#include "QiCad/DesignBlock/Reading.hpp"
+#include "QiCad/DesignBlockLibrary.hpp"
+#include "QiCad/Schematic.hpp"
 #include "TestFramework.hpp"
 
 namespace {
 
     namespace fs = std::filesystem;
-    using kicad::ErrorCode;
-    using kicad::designBlock::Part;
+    using qicad::ErrorCode;
+    using qicad::designBlock::Part;
 
-    const fs::path fixture = fs::path(KICAD_RW_TEST_DATA_DIR) / "full.kicad_blocks";
+    const fs::path fixture = fs::path(QICAD_TEST_DATA_DIR) / "full.kicad_blocks";
 
     const std::string schematicText = "(kicad_sch (version 20261015) (uuid \"a0000000-0000-4000-8000-0000000000aa\"))";
     const std::string boardText = "(kicad_pcb (version 20260206))";
@@ -29,7 +29,7 @@ namespace {
     class TempLibrary {
     public:
         TempLibrary() {
-            _root = fs::temp_directory_path() / ("kicad_rw_block_test_" + std::to_string(counter()++));
+            _root = fs::temp_directory_path() / ("qicad_block_test_" + std::to_string(counter()++));
             fs::remove_all(_root);
             _path = _root / "Test.kicad_blocks";
             fs::create_directories(_path);
@@ -92,8 +92,8 @@ namespace {
         return result;
     }
 
-    kicad::DesignBlock sampleBlock() {
-        kicad::DesignBlock block;
+    qicad::DesignBlock sampleBlock() {
+        qicad::DesignBlock block;
         {
             auto changed = block.metadata();
             changed.description = "LED with resistor";
@@ -109,8 +109,8 @@ namespace {
             changed.fields = {{"Zeta", "first"}, {"Alpha", "second"}};
             REQUIRE_OK(block.transaction("Edit", [&](auto& m) { m.setMetadata(changed); }));
         }
-        auto schematic = kicad::Schematic::parse(schematicText);
-        auto board = kicad::Board::parse(boardText);
+        auto schematic = qicad::Schematic::parse(schematicText);
+        auto board = qicad::Board::parse(boardText);
         if (schematic && board) {
             REQUIRE_OK(block.transaction("Edit", [&](auto& m) { m.setSchematic(schematic->content()); }));
             REQUIRE_OK(block.transaction("Edit", [&](auto& m) { m.setBoard(board->content()); }));
@@ -119,7 +119,7 @@ namespace {
     }
 
     void expectMetadataError(const std::string& text, ErrorCode code, const std::string& needle) {
-        const auto result = kicad::designBlock::Metadata::parse(text);
+        const auto result = qicad::designBlock::Metadata::parse(text);
         CHECK(!result);
         if (!result) {
             CHECK_EQ(result.error().code, code);
@@ -134,61 +134,61 @@ namespace {
 // --- names -------------------------------------------------------------------------
 
 TEST_CASE("design block names: validity and writability") {
-    CHECK(kicad::isValidDesignBlockName("Divider"));
-    CHECK(kicad::isValidDesignBlockName("Power Supply 3.3V / 5V"));
-    CHECK(kicad::isValidDesignBlockName(".hidden"));
-    CHECK(!kicad::isValidDesignBlockName(""));
+    CHECK(qicad::isValidDesignBlockName("Divider"));
+    CHECK(qicad::isValidDesignBlockName("Power Supply 3.3V / 5V"));
+    CHECK(qicad::isValidDesignBlockName(".hidden"));
+    CHECK(!qicad::isValidDesignBlockName(""));
     for (const char* bad : {"a<b", "a>b", "a\"b", "a\\b", "a:b", "a\tb", "a\nb", "a\rb"}) {
-        CHECK(!kicad::isValidDesignBlockName(bad));
-        CHECK(!kicad::isWritableDesignBlockName(bad));
+        CHECK(!qicad::isValidDesignBlockName(bad));
+        CHECK(!qicad::isWritableDesignBlockName(bad));
     }
-    CHECK(kicad::isWritableDesignBlockName("Divider"));
-    CHECK(kicad::isWritableDesignBlockName("Résistance"));
-    CHECK(kicad::isWritableDesignBlockName("v1.2 (rev B)"));
-    CHECK(kicad::isWritableDesignBlockName("COM0"));
-    CHECK(kicad::isWritableDesignBlockName("CONSOLE"));
-    CHECK(kicad::isWritableDesignBlockName("LPT10"));
-    CHECK(kicad::isWritableDesignBlockName("my.CON"));
+    CHECK(qicad::isWritableDesignBlockName("Divider"));
+    CHECK(qicad::isWritableDesignBlockName("Résistance"));
+    CHECK(qicad::isWritableDesignBlockName("v1.2 (rev B)"));
+    CHECK(qicad::isWritableDesignBlockName("COM0"));
+    CHECK(qicad::isWritableDesignBlockName("CONSOLE"));
+    CHECK(qicad::isWritableDesignBlockName("LPT10"));
+    CHECK(qicad::isWritableDesignBlockName("my.CON"));
     for (const char* bad : {"a/b",       "a?b", "a*b", "a|b",     "a\x01b",  "a\x1f", "a\x7f", "\xff", "\xc3",    "",    "trailing.",
                             "trailing ", "CON", "con", "Nul.txt", "aux.x.y", "PRN",   "COM1",  "com9", "LPT1.v2", "lpt9"}) {
-        if (kicad::isWritableDesignBlockName(bad)) {
+        if (qicad::isWritableDesignBlockName(bad)) {
             test::fail(__FILE__, __LINE__, std::string("\"") + bad + "\" should not be writable");
         }
     }
-    CHECK(!kicad::isWritableDesignBlockName(std::string("a\0b", 3)));
+    CHECK(!qicad::isWritableDesignBlockName(std::string("a\0b", 3)));
     // Read whatever their names (when valid).
-    CHECK(kicad::isValidDesignBlockName("CON"));
-    CHECK(kicad::isValidDesignBlockName("a?b"));
+    CHECK(qicad::isValidDesignBlockName("CON"));
+    CHECK(qicad::isValidDesignBlockName("a?b"));
 }
 
 TEST_CASE("design block names: portability collisions") {
-    CHECK(kicad::designBlockNamesCollide("Led", "Led"));
-    CHECK(kicad::designBlockNamesCollide("Led", "LED"));
-    CHECK(!kicad::designBlockNamesCollide("Led", "Led2"));
+    CHECK(qicad::designBlockNamesCollide("Led", "Led"));
+    CHECK(qicad::designBlockNamesCollide("Led", "LED"));
+    CHECK(!qicad::designBlockNamesCollide("Led", "Led2"));
     // Precomposed U+00E9 versus e + U+0301, and its upper case.
-    CHECK(kicad::designBlockNamesCollide("R\xc3\xa9sistance", "Re\xcc\x81sistance"));
-    CHECK(kicad::designBlockNamesCollide("R\xc3\xa9sistance", "RE\xcc\x81SISTANCE"));
+    CHECK(qicad::designBlockNamesCollide("R\xc3\xa9sistance", "Re\xcc\x81sistance"));
+    CHECK(qicad::designBlockNamesCollide("R\xc3\xa9sistance", "RE\xcc\x81SISTANCE"));
     // Full case folding: German sharp s.
     CHECK(
-        kicad::designBlockNamesCollide("Stra\xc3\x9f"
+        qicad::designBlockNamesCollide("Stra\xc3\x9f"
                                        "e",
                                        "STRASSE"));
     // Combining marks in either canonical order.
-    CHECK(kicad::designBlockNamesCollide("a\xcc\xa3\xcc\x81", "a\xcc\x81\xcc\xa3"));
+    CHECK(qicad::designBlockNamesCollide("a\xcc\xa3\xcc\x81", "a\xcc\x81\xcc\xa3"));
     // Hangul syllable versus its jamo.
-    CHECK(kicad::designBlockNamesCollide("\xea\xb0\x80", "\xe1\x84\x80\xe1\x85\xa1"));
+    CHECK(qicad::designBlockNamesCollide("\xea\xb0\x80", "\xe1\x84\x80\xe1\x85\xa1"));
     // Full case folding expands the ligature fi...
-    CHECK(kicad::designBlockNamesCollide("\xef\xac\x81", "FI"));
+    CHECK(qicad::designBlockNamesCollide("\xef\xac\x81", "FI"));
     // ...but compatibility equivalents are otherwise distinct: circled 1.
-    CHECK(!kicad::designBlockNamesCollide("\xe2\x91\xa0", "1"));
-    CHECK(kicad::designBlockNamesCollide("\xff", "\xff"));
-    CHECK(!kicad::designBlockNamesCollide("\xff", "\xfe"));
+    CHECK(!qicad::designBlockNamesCollide("\xe2\x91\xa0", "1"));
+    CHECK(qicad::designBlockNamesCollide("\xff", "\xff"));
+    CHECK(!qicad::designBlockNamesCollide("\xff", "\xfe"));
 }
 
 // --- metadata ----------------------------------------------------------------------
 
 TEST_CASE("design block metadata: members, field order and unknown members") {
-    const auto metadata = kicad::designBlock::Metadata::parse(R"({"x_note": [1, {"b": 2}], "fields": {"Zeta": "z", "Alpha": "a", "": "empty name"},
+    const auto metadata = qicad::designBlock::Metadata::parse(R"({"x_note": [1, {"b": 2}], "fields": {"Zeta": "z", "Alpha": "a", "": "empty name"},
             "keywords": "k1 k2", "description": "Line\nbreak é", "a_later": {"z": 1, "a": 2}})");
     REQUIRE_OK(metadata);
     CHECK_EQ(metadata->description, std::string("Line\nbreak \xc3\xa9"));
@@ -224,20 +224,20 @@ TEST_CASE("design block metadata: members, field order and unknown members") {
                                 "    \"a\": 2\n"
                                 "  }\n"
                                 "}\n"));
-    const auto reread = kicad::designBlock::Metadata::parse(*text);
+    const auto reread = qicad::designBlock::Metadata::parse(*text);
     REQUIRE_OK(reread);
     CHECK(*reread == *metadata);
 }
 
 TEST_CASE("design block metadata: defaults and canonical empty output") {
-    const auto empty = kicad::designBlock::Metadata::parse("{}");
+    const auto empty = qicad::designBlock::Metadata::parse("{}");
     REQUIRE_OK(empty);
-    CHECK(*empty == kicad::designBlock::Metadata{});
-    const auto text = kicad::designBlock::Metadata{}.serialize({.indent = -1});
+    CHECK(*empty == qicad::designBlock::Metadata{});
+    const auto text = qicad::designBlock::Metadata{}.serialize({.indent = -1});
     REQUIRE_OK(text);
     CHECK_EQ(*text, std::string("{\"description\":\"\",\"keywords\":\"\",\"fields\":{}}\n"));
     // A byte-order mark and surrounding whitespace are accepted.
-    CHECK(kicad::designBlock::Metadata::parse("\xEF\xBB\xBF \n{ }\n").has_value());
+    CHECK(qicad::designBlock::Metadata::parse("\xEF\xBB\xBF \n{ }\n").has_value());
 }
 
 TEST_CASE("design block metadata: strict reading refuses malformed metadata") {
@@ -254,22 +254,22 @@ TEST_CASE("design block metadata: strict reading refuses malformed metadata") {
     expectMetadataError("{\"fields\": {\"A\": \"1\", \"A\": \"2\"}}", ErrorCode::DuplicateKey, "/fields");
     expectMetadataError("{\"description\": \"\xff\"}", ErrorCode::InvalidJson, "");
     // An unknown member of any type is not checked.
-    CHECK(kicad::designBlock::Metadata::parse("{\"x\": null, \"version\": 3}").has_value());
+    CHECK(qicad::designBlock::Metadata::parse("{\"x\": null, \"version\": 3}").has_value());
 }
 
 TEST_CASE("design block metadata: lenient reading keeps wrongly typed members") {
-    const auto result = kicad::designBlock::Metadata::parse(R"({"description": 7, "keywords": "kw", "fields": {"A": "1", "B": false, "C": "3"}})",
-                                                            kicad::ReadOptions{.validation = kicad::Validation::Lenient});
+    const auto result = qicad::designBlock::Metadata::parse(R"({"description": 7, "keywords": "kw", "fields": {"A": "1", "B": false, "C": "3"}})",
+                                                            qicad::ReadOptions{.validation = qicad::Validation::Lenient});
     REQUIRE_OK(result);
     CHECK_EQ(result->diagnostics.size(), std::size_t{2});
     CHECK(result->value.description.empty());
     CHECK_EQ(result->value.keywords, std::string("kw"));
     REQUIRE(result->value.fields.size() == 2);
     CHECK_EQ(result->value.fields[1].name, std::string("C"));
-    CHECK_EQ(result->value.extra, kicad::OrderedJson::parse(R"({"description": 7})"));
+    CHECK_EQ(result->value.extra, qicad::OrderedJson::parse(R"({"description": 7})"));
 
     // Written back as it was, and refused strictly.
-    const auto lenient = result->value.serialize(kicad::WriteOptions{.validation = kicad::Validation::Lenient, .indent = -1});
+    const auto lenient = result->value.serialize(qicad::WriteOptions{.validation = qicad::Validation::Lenient, .indent = -1});
     REQUIRE_OK(lenient);
     CHECK_EQ(*lenient, std::string("{\"description\":7,\"keywords\":\"kw\",\"fields\":{\"A\":\"1\",\"C\":\"3\"}}\n"));
     const auto strict = result->value.serialize();
@@ -286,30 +286,30 @@ TEST_CASE("design block metadata: lenient reading keeps wrongly typed members") 
 }
 
 TEST_CASE("design block metadata: writing refuses unrepresentable metadata") {
-    kicad::designBlock::Metadata duplicates;
+    qicad::designBlock::Metadata duplicates;
     duplicates.fields = {{"A", "1"}, {"B", "2"}, {"A", "3"}};
-    for (const auto validation : {kicad::Validation::Strict, kicad::Validation::Lenient}) {
+    for (const auto validation : {qicad::Validation::Strict, qicad::Validation::Lenient}) {
         const auto text = duplicates.serialize({.validation = validation});
         REQUIRE(!text);
         CHECK_EQ(text.error().code, ErrorCode::DuplicateEntry);
     }
     CHECK_EQ(duplicates.validate().size(), std::size_t{1});
 
-    kicad::designBlock::Metadata badExtra;
-    badExtra.extra = kicad::OrderedJson::array();
+    qicad::designBlock::Metadata badExtra;
+    badExtra.extra = qicad::OrderedJson::array();
     CHECK_EQ(badExtra.serialize().error().code, ErrorCode::TypeMismatch);
 
-    kicad::designBlock::Metadata badText;
+    qicad::designBlock::Metadata badText;
     badText.keywords = "\xff";
     CHECK_EQ(badText.serialize().error().code, ErrorCode::InvalidEncoding);
 
-    CHECK_EQ(kicad::designBlock::Metadata{}.serialize({.indent = 17}).error().code, ErrorCode::InvalidArgument);
+    CHECK_EQ(qicad::designBlock::Metadata{}.serialize({.indent = 17}).error().code, ErrorCode::InvalidArgument);
 }
 
 // --- reading -----------------------------------------------------------------------
 
 TEST_CASE("design block library: the fixture") {
-    const auto members = kicad::DesignBlockLibrary::list(fixture);
+    const auto members = qicad::DesignBlockLibrary::list(fixture);
     REQUIRE_OK(members);
     // Only immediate child directories with the suffix: not the loose file,
     // the readme or the nested block.
@@ -320,7 +320,7 @@ TEST_CASE("design block library: the fixture") {
     CHECK(!(*members)[1].hasSchematic && (*members)[1].hasBoard && !(*members)[1].hasMetadata);
     CHECK_EQ((*members)[1].boardPath(), fixture / "Header_Pins.kicad_block" / "Header_Pins.kicad_pcb");
 
-    const auto library = kicad::DesignBlockLibrary::read(fixture);
+    const auto library = qicad::DesignBlockLibrary::read(fixture);
     REQUIRE_OK(library);
     REQUIRE(library->items().size() == 2);
     CHECK(library->failures().empty());
@@ -338,41 +338,41 @@ TEST_CASE("design block library: the fixture") {
     CHECK(divider->block.metadata.extra.contains("x_future"));
     REQUIRE(divider->block.schematic.has_value());
     REQUIRE(divider->block.board.has_value());
-    CHECK(*divider->block.schematic == kicad::Schematic::read(fixture / "Divider.kicad_block" / "Divider.kicad_sch")->content());
-    CHECK(*divider->block.board == kicad::Board::read(fixture / "Divider.kicad_block" / "Divider.kicad_pcb")->contentWithFills());
+    CHECK(*divider->block.schematic == qicad::Schematic::read(fixture / "Divider.kicad_block" / "Divider.kicad_sch")->content());
+    CHECK(*divider->block.board == qicad::Board::read(fixture / "Divider.kicad_block" / "Divider.kicad_pcb")->contentWithFills());
 
     const auto* header = library->find("Header_Pins");
     REQUIRE(header != nullptr);
-    CHECK(header->block.metadata == kicad::designBlock::Metadata{});
+    CHECK(header->block.metadata == qicad::designBlock::Metadata{});
     CHECK(!header->block.schematic.has_value());
     CHECK(header->block.board.has_value());
     CHECK(!header->hasMetadata);
 }
 
 TEST_CASE("design block: reading one block directory") {
-    const auto block = kicad::DesignBlock::read(fixture / "Divider.kicad_block");
+    const auto block = qicad::DesignBlock::read(fixture / "Divider.kicad_block");
     REQUIRE_OK(block);
     CHECK_EQ(block->name, std::string("Divider"));
     CHECK(block->block.schematic.has_value());
     // A trailing separator is accepted.
-    const auto slashed = kicad::DesignBlock::read(fixture / "Divider.kicad_block" / "");
+    const auto slashed = qicad::DesignBlock::read(fixture / "Divider.kicad_block" / "");
     REQUIRE_OK(slashed);
     CHECK_EQ(slashed->name, std::string("Divider"));
 
-    CHECK_EQ(kicad::DesignBlock::read(fixture).error().code, ErrorCode::InvalidFileName);
-    CHECK_EQ(kicad::DesignBlock::read(fixture / "Missing.kicad_block").error().code, ErrorCode::IoError);
+    CHECK_EQ(qicad::DesignBlock::read(fixture).error().code, ErrorCode::InvalidFileName);
+    CHECK_EQ(qicad::DesignBlock::read(fixture / "Missing.kicad_block").error().code, ErrorCode::IoError);
 
-    const auto item = kicad::DesignBlockLibrary::readItem(fixture, "Header_Pins");
+    const auto item = qicad::DesignBlockLibrary::readItem(fixture, "Header_Pins");
     REQUIRE_OK(item);
     CHECK(item->block.board.has_value());
-    CHECK_EQ(kicad::DesignBlockLibrary::readItem(fixture, "header_pins").error().code, ErrorCode::IoError);
-    CHECK_EQ(kicad::DesignBlockLibrary::readItem(fixture, "Archive/Nested").error().code, ErrorCode::InvalidArgument);
-    CHECK_EQ(kicad::DesignBlockLibrary::readItem(fixture, "").error().code, ErrorCode::InvalidArgument);
+    CHECK_EQ(qicad::DesignBlockLibrary::readItem(fixture, "header_pins").error().code, ErrorCode::IoError);
+    CHECK_EQ(qicad::DesignBlockLibrary::readItem(fixture, "Archive/Nested").error().code, ErrorCode::InvalidArgument);
+    CHECK_EQ(qicad::DesignBlockLibrary::readItem(fixture, "").error().code, ErrorCode::InvalidArgument);
 }
 
 TEST_CASE("design block: reading selected payloads") {
     const auto result =
-        kicad::DesignBlock::read(fixture / "Divider.kicad_block", kicad::ReadOptions{}, kicad::designBlock::Parts{.schematic = false, .board = true});
+        qicad::DesignBlock::read(fixture / "Divider.kicad_block", qicad::ReadOptions{}, qicad::designBlock::Parts{.schematic = false, .board = true});
     REQUIRE_OK(result);
     CHECK(result->value.hasSchematic);
     CHECK(!result->value.block.schematic.has_value());
@@ -382,12 +382,12 @@ TEST_CASE("design block: reading selected payloads") {
     // A broken payload that is not asked for is not read.
     TempLibrary temporaryLibrary;
     temporaryLibrary.block("Broken", {{"Broken.kicad_sch", "(kicad_sch"}, {"Broken.kicad_pcb", boardText}});
-    const auto library = kicad::DesignBlockLibrary::read(temporaryLibrary.path(), kicad::ReadOptions{}, kicad::designBlock::Parts{.schematic = false});
+    const auto library = qicad::DesignBlockLibrary::read(temporaryLibrary.path(), qicad::ReadOptions{}, qicad::designBlock::Parts{.schematic = false});
     REQUIRE_OK(library);
     REQUIRE(library->value.items().size() == 1);
     CHECK(library->value.items()[0].hasSchematic);
     CHECK(library->value.items()[0].block.board.has_value());
-    CHECK(!kicad::DesignBlockLibrary::read(temporaryLibrary.path()).has_value());
+    CHECK(!qicad::DesignBlockLibrary::read(temporaryLibrary.path()).has_value());
 }
 
 TEST_CASE("design block: strict and best-effort reading of bad blocks") {
@@ -399,17 +399,17 @@ TEST_CASE("design block: strict and best-effort reading of bad blocks") {
     temporaryLibrary.block("Bad:Name", {{"Bad:Name.kicad_sch", schematicText}});
     fs::create_directories(temporaryLibrary.path() / ".kicad_block");
 
-    const kicad::ReadOptions lenient{.validation = kicad::Validation::Lenient};
+    const qicad::ReadOptions lenient{.validation = qicad::Validation::Lenient};
     for (const auto* name : {"Empty", "BadMeta", "BadBoard", "Bad:Name"}) {
-        CHECK(!kicad::DesignBlock::read(temporaryLibrary.path() / (std::string(name) + ".kicad_block")).has_value());
+        CHECK(!qicad::DesignBlock::read(temporaryLibrary.path() / (std::string(name) + ".kicad_block")).has_value());
     }
-    CHECK_EQ(kicad::DesignBlock::read(temporaryLibrary.path() / "Empty.kicad_block").error().code, ErrorCode::MissingRequiredField);
-    CHECK_EQ(kicad::DesignBlock::read(temporaryLibrary.path() / "BadMeta.kicad_block").error().code, ErrorCode::TypeMismatch);
-    CHECK(kicad::DesignBlock::read(temporaryLibrary.path() / "BadMeta.kicad_block").error().message.find("BadMeta.json") != std::string::npos);
-    CHECK_EQ(kicad::DesignBlock::read(temporaryLibrary.path() / "Bad:Name.kicad_block").error().code, ErrorCode::InvalidValue);
-    CHECK(!kicad::DesignBlockLibrary::read(temporaryLibrary.path()).has_value());
+    CHECK_EQ(qicad::DesignBlock::read(temporaryLibrary.path() / "Empty.kicad_block").error().code, ErrorCode::MissingRequiredField);
+    CHECK_EQ(qicad::DesignBlock::read(temporaryLibrary.path() / "BadMeta.kicad_block").error().code, ErrorCode::TypeMismatch);
+    CHECK(qicad::DesignBlock::read(temporaryLibrary.path() / "BadMeta.kicad_block").error().message.find("BadMeta.json") != std::string::npos);
+    CHECK_EQ(qicad::DesignBlock::read(temporaryLibrary.path() / "Bad:Name.kicad_block").error().code, ErrorCode::InvalidValue);
+    CHECK(!qicad::DesignBlockLibrary::read(temporaryLibrary.path()).has_value());
 
-    const auto result = kicad::DesignBlockLibrary::read(temporaryLibrary.path(), lenient);
+    const auto result = qicad::DesignBlockLibrary::read(temporaryLibrary.path(), lenient);
     REQUIRE_OK(result);
     const auto& library = result->value;
     REQUIRE(library.failures().size() == 2);
@@ -440,14 +440,14 @@ TEST_CASE("design block: strict and best-effort reading of bad blocks") {
     REQUIRE(badBoard != nullptr);
     REQUIRE(badBoard->problems.size() == 1);
     CHECK_EQ(badBoard->problems[0].part, Part::Board);
-    CHECK_EQ(kicad::designBlock::to_string(badBoard->problems[0].part), std::string_view("board"));
+    CHECK_EQ(qicad::designBlock::to_string(badBoard->problems[0].part), std::string_view("board"));
     CHECK(badBoard->hasBoard);
     CHECK(!badBoard->block.board.has_value());
     CHECK(badBoard->block.schematic.has_value());
 
     // Metadata whose syntax is broken is a problem even leniently.
     temporaryLibrary.block("Unparsable", {{"Unparsable.kicad_pcb", boardText}, {"Unparsable.json", "{"}});
-    const auto unparsable = kicad::DesignBlock::read(temporaryLibrary.path() / "Unparsable.kicad_block", lenient);
+    const auto unparsable = qicad::DesignBlock::read(temporaryLibrary.path() / "Unparsable.kicad_block", lenient);
     REQUIRE_OK(unparsable);
     REQUIRE(unparsable->value.problems.size() == 1);
     CHECK_EQ(unparsable->value.problems[0].part, Part::Metadata);
@@ -458,8 +458,8 @@ TEST_CASE("design block: strict and best-effort reading of bad blocks") {
 TEST_CASE("design block library: lenient payload diagnostics name their file") {
     TempLibrary temporaryLibrary;
     temporaryLibrary.block("Future", {{"Future.kicad_pcb", "(kicad_pcb (version 20990101))"}});
-    CHECK(!kicad::DesignBlockLibrary::read(temporaryLibrary.path()).has_value());
-    const auto result = kicad::DesignBlockLibrary::read(temporaryLibrary.path(), {.validation = kicad::Validation::Lenient});
+    CHECK(!qicad::DesignBlockLibrary::read(temporaryLibrary.path()).has_value());
+    const auto result = qicad::DesignBlockLibrary::read(temporaryLibrary.path(), {.validation = qicad::Validation::Lenient});
     REQUIRE_OK(result);
     REQUIRE(!result->diagnostics.empty());
     CHECK(result->diagnostics[0].message.find("Future.kicad_pcb") != std::string::npos);
@@ -474,48 +474,48 @@ TEST_CASE("design block library: names differing only by case are warned about")
     temporaryLibrary.block("LED", {{"LED.kicad_pcb", boardText}});
     temporaryLibrary.block("Other", {{"Other.kicad_pcb", boardText}});
     // Distinct blocks, with a warning even when reading strictly.
-    const auto strict = kicad::DesignBlockLibrary::read(temporaryLibrary.path());
+    const auto strict = qicad::DesignBlockLibrary::read(temporaryLibrary.path());
     REQUIRE_OK(strict);
     CHECK_EQ(strict->items().size(), std::size_t{3});
     REQUIRE(strict->portabilityWarnings().size() == 1);
     CHECK_EQ(strict->portabilityWarnings()[0].code, ErrorCode::DuplicateEntry);
     CHECK(strict->portabilityWarnings()[0].message.find("\"LED\", \"Led\"") != std::string::npos);
-    const auto lenient = kicad::DesignBlockLibrary::read(temporaryLibrary.path(), {.validation = kicad::Validation::Lenient});
+    const auto lenient = qicad::DesignBlockLibrary::read(temporaryLibrary.path(), {.validation = qicad::Validation::Lenient});
     REQUIRE_OK(lenient);
     CHECK(lenient->diagnostics.empty());
     CHECK_EQ(lenient->value.portabilityWarnings().size(), std::size_t{1});
 }
 
 TEST_CASE("design block metadata: lenient reading of duplicate members uses the last value") {
-    const auto result = kicad::designBlock::Metadata::parse(R"({"description": "first", "fields": {"A": "1", "B": "2", "A": "3"}, "description": "last"})",
-                                                            kicad::ReadOptions{.validation = kicad::Validation::Lenient});
+    const auto result = qicad::designBlock::Metadata::parse(R"({"description": "first", "fields": {"A": "1", "B": "2", "A": "3"}, "description": "last"})",
+                                                            qicad::ReadOptions{.validation = qicad::Validation::Lenient});
     REQUIRE_OK(result);
     CHECK_EQ(result->diagnostics.size(), std::size_t{2});
     CHECK_EQ(result->value.description, std::string("last"));
     REQUIRE(result->value.fields.size() == 2);
-    CHECK_EQ(result->value.fields[0], (kicad::designBlock::Field{"A", "3"}));
-    CHECK_EQ(result->value.fields[1], (kicad::designBlock::Field{"B", "2"}));
+    CHECK_EQ(result->value.fields[0], (qicad::designBlock::Field{"A", "3"}));
+    CHECK_EQ(result->value.fields[1], (qicad::designBlock::Field{"B", "2"}));
 }
 
 TEST_CASE("design block: only regular files are payloads") {
     TempLibrary temporaryLibrary;
-    const kicad::ReadOptions lenient{.validation = kicad::Validation::Lenient};
+    const qicad::ReadOptions lenient{.validation = qicad::Validation::Lenient};
 
     // A directory at a payload name is an error, even when that payload is
     // not asked for.
     const fs::path odd = temporaryLibrary.block("Odd", {{"Odd.kicad_pcb", boardText}});
     fs::create_directories(odd / "Odd.kicad_sch");
-    const auto members = kicad::DesignBlockLibrary::list(temporaryLibrary.path());
+    const auto members = qicad::DesignBlockLibrary::list(temporaryLibrary.path());
     REQUIRE_OK(members);
     REQUIRE(members->size() == 1);
     CHECK(!(*members)[0].hasSchematic);
     CHECK((*members)[0].hasBoard);
-    const auto strict = kicad::DesignBlock::read(odd);
+    const auto strict = qicad::DesignBlock::read(odd);
     REQUIRE(!strict);
     CHECK_EQ(strict.error().code, ErrorCode::IoError);
     CHECK(strict.error().message.find("Odd.kicad_sch") != std::string::npos);
-    CHECK(!kicad::DesignBlock::read(odd, {}, kicad::designBlock::Parts{.schematic = false}).has_value());
-    const auto bestEffort = kicad::DesignBlock::read(odd, lenient);
+    CHECK(!qicad::DesignBlock::read(odd, {}, qicad::designBlock::Parts{.schematic = false}).has_value());
+    const auto bestEffort = qicad::DesignBlock::read(odd, lenient);
     REQUIRE_OK(bestEffort);
     REQUIRE(bestEffort->value.problems.size() == 1);
     CHECK_EQ(bestEffort->value.problems[0].part, Part::Schematic);
@@ -525,7 +525,7 @@ TEST_CASE("design block: only regular files are payloads") {
     // So is a directory at the metadata name.
     const fs::path oddMetadata = temporaryLibrary.block("OddMeta", {{"OddMeta.kicad_pcb", boardText}});
     fs::create_directories(oddMetadata / "OddMeta.json");
-    CHECK_EQ(kicad::DesignBlock::read(oddMetadata).error().code, ErrorCode::IoError);
+    CHECK_EQ(qicad::DesignBlock::read(oddMetadata).error().code, ErrorCode::IoError);
 
     // A dangling link is absent; a link to a file is present.
     const fs::path linked = temporaryLibrary.block("Linked", {{"target.pcb", boardText}});
@@ -534,7 +534,7 @@ TEST_CASE("design block: only regular files are payloads") {
     REQUIRE(!ec);
     fs::create_symlink("missing.sch", linked / "Linked.kicad_sch", ec);
     REQUIRE(!ec);
-    const auto read = kicad::DesignBlock::read(linked);
+    const auto read = qicad::DesignBlock::read(linked);
     REQUIRE_OK(read);
     CHECK(read->hasBoard);
     CHECK(!read->hasSchematic);
@@ -544,8 +544,8 @@ TEST_CASE("design block: only regular files are payloads") {
     const fs::path dangling = temporaryLibrary.block("Dangling", {{"Dangling.json", "{}"}});
     fs::create_symlink("missing.pcb", dangling / "Dangling.kicad_pcb", ec);
     REQUIRE(!ec);
-    CHECK_EQ(kicad::DesignBlock::read(dangling).error().code, ErrorCode::MissingRequiredField);
-    const auto unusable = kicad::DesignBlock::read(dangling, lenient);
+    CHECK_EQ(qicad::DesignBlock::read(dangling).error().code, ErrorCode::MissingRequiredField);
+    const auto unusable = qicad::DesignBlock::read(dangling, lenient);
     REQUIRE_OK(unusable);
     REQUIRE(unusable->value.problems.size() == 1);
     CHECK_EQ(unusable->value.problems[0].part, Part::Directory);
@@ -571,15 +571,15 @@ TEST_CASE("design block: writing a new block") {
                                                            "    \"Alpha\": \"second\"\n"
                                                            "  }\n"
                                                            "}\n"));
-    CHECK_EQ(readFile(directory / "Led.kicad_sch"), *kicad::Schematic(*block.schematic()).serialize());
-    CHECK_EQ(readFile(directory / "Led.kicad_pcb"), *kicad::Board(*block.board()).serialize());
+    CHECK_EQ(readFile(directory / "Led.kicad_sch"), *qicad::Schematic(*block.schematic()).serialize());
+    CHECK_EQ(readFile(directory / "Led.kicad_pcb"), *qicad::Board(*block.board()).serialize());
 
-    const auto reread = kicad::DesignBlockLibrary::readItem(temporaryLibrary.path(), "Led");
+    const auto reread = qicad::DesignBlockLibrary::readItem(temporaryLibrary.path(), "Led");
     REQUIRE_OK(reread);
     CHECK(reread->block == block.content());
 
     // Metadata is written even when empty; a missing payload is not written.
-    kicad::DesignBlock boardOnly;
+    qicad::DesignBlock boardOnly;
     REQUIRE_OK(boardOnly.transaction("Edit", [&](auto& m) { m.setBoard(block.board()); }));
     REQUIRE_OK(boardOnly.writeToLibrary(temporaryLibrary.path(), "Pins"));
     CHECK_EQ(entries(temporaryLibrary.path() / "Pins.kicad_block"), (std::vector<std::string>{"Pins.json", "Pins.kicad_pcb"}));
@@ -592,13 +592,13 @@ TEST_CASE("design block: rewriting an existing block") {
     const fs::path directory = temporaryLibrary.block("Led", {{"Led.kicad_sch", schematicText}, {"Led.kicad_pcb", boardText}, {"notes.txt", "mine"}});
     fs::create_directories(directory / "3d");
 
-    kicad::DesignBlock schematicOnly = sampleBlock();
+    qicad::DesignBlock schematicOnly = sampleBlock();
     REQUIRE_OK(schematicOnly.transaction("Edit", [](auto& m) { m.setBoard(std::nullopt); }));
     REQUIRE_OK(schematicOnly.writeToLibrary(temporaryLibrary.path(), "Led"));
     // The board the new block lacks is removed; unrelated entries remain.
     CHECK_EQ(entries(directory), (std::vector<std::string>{"3d", "Led.json", "Led.kicad_sch", "notes.txt"}));
     CHECK_EQ(readFile(directory / "notes.txt"), std::string("mine"));
-    const auto reread = kicad::DesignBlock::read(directory);
+    const auto reread = qicad::DesignBlock::read(directory);
     REQUIRE_OK(reread);
     CHECK(reread->block == schematicOnly.content());
 }
@@ -607,7 +607,7 @@ TEST_CASE("design block: newer payloads are not overwritten or removed") {
     TempLibrary temporaryLibrary;
     const std::string newer = "(kicad_pcb (version 20990101))";
     const fs::path directory = temporaryLibrary.block("Led", {{"Led.kicad_sch", schematicText}, {"Led.kicad_pcb", newer}});
-    kicad::DesignBlock block = sampleBlock();
+    qicad::DesignBlock block = sampleBlock();
     {
         auto changed = block.metadata();
         changed.description = "changed";
@@ -638,13 +638,13 @@ TEST_CASE("design block: writing refuses invalid blocks before touching the disk
     CHECK_EQ(block.writeToLibrary(temporaryLibrary.root() / "Missing.kicad_blocks", "Led").error().code, ErrorCode::IoError);
 
     // Neither payload: refused strictly, written leniently.
-    kicad::DesignBlock empty;
+    qicad::DesignBlock empty;
     CHECK_EQ(empty.writeToLibrary(temporaryLibrary.path(), "Empty").error().code, ErrorCode::MissingRequiredField);
-    REQUIRE_OK(empty.writeToLibrary(temporaryLibrary.path(), "Empty", {.validation = kicad::Validation::Lenient}));
+    REQUIRE_OK(empty.writeToLibrary(temporaryLibrary.path(), "Empty", {.validation = qicad::Validation::Lenient}));
     CHECK_EQ(entries(temporaryLibrary.path() / "Empty.kicad_block"), std::vector<std::string>{"Empty.json"});
 
     // Invalid metadata fails the whole write.
-    kicad::DesignBlock duplicates{block};
+    qicad::DesignBlock duplicates{block};
     {
         auto changed = duplicates.metadata();
         changed.fields.push_back({"Zeta", "again"});
@@ -671,7 +671,7 @@ TEST_CASE("design block: writing a name differing only by case") {
 
 TEST_CASE("design block: validation") {
     CHECK(sampleBlock().validate().empty());
-    kicad::DesignBlock bad;
+    qicad::DesignBlock bad;
     {
         auto changed = bad.metadata();
         changed.fields = {{"A", "1"}, {"A", "2"}};
@@ -688,14 +688,14 @@ TEST_CASE("design block: validation") {
 
 TEST_CASE("design block library: creating") {
     TempLibrary temporaryLibrary;
-    REQUIRE_OK(kicad::DesignBlockLibrary::create(temporaryLibrary.root() / "a" / "New.kicad_blocks"));
+    REQUIRE_OK(qicad::DesignBlockLibrary::create(temporaryLibrary.root() / "a" / "New.kicad_blocks"));
     CHECK(fs::is_directory(temporaryLibrary.root() / "a" / "New.kicad_blocks"));
-    REQUIRE_OK(kicad::DesignBlockLibrary::create(temporaryLibrary.path()));
-    CHECK_EQ(kicad::DesignBlockLibrary::create(temporaryLibrary.root() / "New.pretty").error().code, ErrorCode::InvalidFileName);
+    REQUIRE_OK(qicad::DesignBlockLibrary::create(temporaryLibrary.path()));
+    CHECK_EQ(qicad::DesignBlockLibrary::create(temporaryLibrary.root() / "New.pretty").error().code, ErrorCode::InvalidFileName);
     // Reading accepts any directory.
     fs::create_directories(temporaryLibrary.root() / "plain");
-    CHECK(kicad::DesignBlockLibrary::read(temporaryLibrary.root() / "plain").has_value());
-    CHECK_EQ(kicad::DesignBlockLibrary::read(temporaryLibrary.root() / "missing").error().code, ErrorCode::IoError);
+    CHECK(qicad::DesignBlockLibrary::read(temporaryLibrary.root() / "plain").has_value());
+    CHECK_EQ(qicad::DesignBlockLibrary::read(temporaryLibrary.root() / "missing").error().code, ErrorCode::IoError);
 }
 
 TEST_CASE("design block: deleting") {
@@ -703,15 +703,15 @@ TEST_CASE("design block: deleting") {
     temporaryLibrary.block("Plain", {{"Plain.kicad_sch", schematicText}, {"Plain.json", "{}"}});
     const fs::path busy = temporaryLibrary.block("Busy", {{"Busy.kicad_pcb", boardText}, {"notes.txt", "mine"}});
 
-    REQUIRE_OK(kicad::DesignBlockLibrary::deleteItem(temporaryLibrary.path(), "Plain"));
+    REQUIRE_OK(qicad::DesignBlockLibrary::deleteItem(temporaryLibrary.path(), "Plain"));
     CHECK(!fs::exists(temporaryLibrary.path() / "Plain.kicad_block"));
-    CHECK_EQ(kicad::DesignBlockLibrary::deleteItem(temporaryLibrary.path(), "Plain").error().code, ErrorCode::IoError);
+    CHECK_EQ(qicad::DesignBlockLibrary::deleteItem(temporaryLibrary.path(), "Plain").error().code, ErrorCode::IoError);
 
-    const auto refused = kicad::DesignBlockLibrary::deleteItem(temporaryLibrary.path(), "Busy");
+    const auto refused = qicad::DesignBlockLibrary::deleteItem(temporaryLibrary.path(), "Busy");
     REQUIRE(!refused);
     CHECK_EQ(refused.error().code, ErrorCode::InvalidArgument);
     CHECK(refused.error().message.find("notes.txt") != std::string::npos);
     CHECK(fs::exists(busy / "Busy.kicad_pcb"));
-    REQUIRE_OK(kicad::DesignBlockLibrary::deleteItem(temporaryLibrary.path(), "Busy", /*removeUnrelated=*/true));
+    REQUIRE_OK(qicad::DesignBlockLibrary::deleteItem(temporaryLibrary.path(), "Busy", /*removeUnrelated=*/true));
     CHECK(entries(temporaryLibrary.path()).empty());
 }

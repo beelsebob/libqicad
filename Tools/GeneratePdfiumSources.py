@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate ThirdParty/PdfiumBuild/PdfiumSources.cmake from PDFium's GN files.
 
-The tests read the PDFs kicad_rw draws back with PDFium (ThirdParty/pdfium, a
+The tests read the PDFs qicad draws back with PDFium (ThirdParty/pdfium, a
 submodule pinned to a release branch), built by ThirdParty/PdfiumBuild with
 CMake rather than with the GN build tools PDFium is usually built with.  This
 lists the sources GN would build for the pdfium library in the configuration

@@ -13,9 +13,9 @@
 
 #include "Detail/Paths.hpp"
 #include "Detail/SExpression.hpp"
-#include "KiCad/Json.hpp"
+#include "QiCad/Json.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     namespace {
 
@@ -103,4 +103,4 @@ namespace kicad::detail {
                                       [head](const std::filesystem::path& p) { return sexprRootVersion(p, head); });
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

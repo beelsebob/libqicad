@@ -13,19 +13,19 @@
 #include <variant>
 #include <vector>
 
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/Items.hpp"
-#include "KiCad/CustomRules.hpp"
-#include "KiCad/DesignRules.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Project.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/Items.hpp"
+#include "QiCad/CustomRules.hpp"
+#include "QiCad/DesignRules.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Project.hpp"
 #include "TestFramework.hpp"
 
 namespace {
 
-    namespace drc = kicad::drc;
+    namespace drc = qicad::drc;
     using drc::Check;
-    using kicad::board::ItemReference;
+    using qicad::board::ItemReference;
 
     const std::string lowUuid = "00000000-0000-0000-0000-00000000000a";
     const std::string highUuid = "00000000-0000-0000-0000-00000000000b";
@@ -34,8 +34,8 @@ namespace {
     const std::string fifthUuid = "00000000-0000-0000-0000-00000000000e";
     const std::string sixthUuid = "00000000-0000-0000-0000-00000000000f";
 
-    kicad::Board parsed(const std::string& body) {
-        auto board = kicad::Board::parse(
+    qicad::Board parsed(const std::string& body) {
+        auto board = qicad::Board::parse(
             "(kicad_pcb (version 20260206)\n"
             "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (1 \"F.Mask\" user) (3 \"B.Mask\" user) (5 \"F.SilkS\" user) (7 \"B.SilkS\" user)"
             " (13 \"F.Paste\" user) (25 \"Edge.Cuts\" user) (27 \"Margin\" user) (29 \"B.CrtYd\" user) (31 \"F.CrtYd\" user) (35 \"F.Fab\" user))\n"
@@ -44,25 +44,25 @@ namespace {
             body + ")");
         if (!board) {
             test::fail(__FILE__, __LINE__, "the board does not parse: " + board.error().message);
-            return kicad::Board{};
+            return qicad::Board{};
         }
         return std::move(*board);
     }
 
-    kicad::Project project(const std::string& text) {
-        auto read = kicad::Project::parse(text);
+    qicad::Project project(const std::string& text) {
+        auto read = qicad::Project::parse(text);
         if (!read) {
             test::fail(__FILE__, __LINE__, "the project does not parse: " + read.error().message);
-            return kicad::Project{};
+            return qicad::Project{};
         }
         return std::move(*read);
     }
 
-    kicad::CustomRules rulesOf(const std::string& text) {
-        auto read = kicad::CustomRules::parse("(version 1)\n" + text);
+    qicad::CustomRules rulesOf(const std::string& text) {
+        auto read = qicad::CustomRules::parse("(version 1)\n" + text);
         if (!read) {
             test::fail(__FILE__, __LINE__, "the rules do not parse: " + read.error().message);
-            return kicad::CustomRules{};
+            return qicad::CustomRules{};
         }
         return std::move(*read);
     }
@@ -110,13 +110,13 @@ namespace {
         return "(gr_text \"" + shown + "\" (at " + number(x) + " " + number(y) + ") (layer \"" + layer + "\") (uuid \"" + uuid + "\") (effects (font (size 1 1) (thickness 0.15))))\n";
     }
 
-    drc::Report checked(const kicad::Board& board, const std::vector<Check>& checks, const kicad::CustomRules* rules = nullptr, const kicad::Project* inProject = nullptr) {
-        kicad::Environment environment;
+    drc::Report checked(const qicad::Board& board, const std::vector<Check>& checks, const qicad::CustomRules* rules = nullptr, const qicad::Project* inProject = nullptr) {
+        qicad::Environment environment;
         environment.project = inProject;
         drc::RuleSet set = board.designRules(environment, rules);
         set.checks.clear();
         for (const Check check : checks) {
-            set.checks.emplace(check, kicad::Severity::Error);
+            set.checks.emplace(check, qicad::Severity::Error);
         }
         auto report = board.checkDesignRulesAndWait(std::move(set), environment);
         REQUIRE_OK(report);
@@ -126,11 +126,11 @@ namespace {
         return std::move(*report);
     }
 
-    drc::Report checked(const kicad::Board& board, Check check, const std::string& rules = "", const kicad::Project* inProject = nullptr) {
+    drc::Report checked(const qicad::Board& board, Check check, const std::string& rules = "", const qicad::Project* inProject = nullptr) {
         if (rules.empty()) {
             return checked(board, std::vector<Check>{check}, nullptr, inProject);
         }
-        const kicad::CustomRules parsedRules = rulesOf(rules);
+        const qicad::CustomRules parsedRules = rulesOf(rules);
         return checked(board, std::vector<Check>{check}, &parsedRules, inProject);
     }
 
@@ -183,10 +183,10 @@ TEST_CASE("courtyards: a footprint with none is missing one, unless it may be") 
     CHECK(near(missing.locations[0].point.x(), 3.0));
     REQUIRE(missing.marker.has_value());
     CHECK(missing.marker->type == drc::MarkerType::MissingCourtyard);
-    CHECK(missing.marker->items == std::vector<kicad::Uuid>{kicad::Uuid(lowUuid)});
+    CHECK(missing.marker->items == std::vector<qicad::Uuid>{qicad::Uuid(lowUuid)});
     CHECK(missing.marker->xNanometres == 3000000);
     CHECK(missing.marker->yNanometres == 4000000);
-    CHECK(drc::defaultSeverity(Check::MissingCourtyard) == kicad::Severity::Ignore);
+    CHECK(drc::defaultSeverity(Check::MissingCourtyard) == qicad::Severity::Ignore);
     CHECK(checked(parsed(footprint(3, 4, lowUuid, surfacePad(), "(attr smd allow_missing_courtyard)")), Check::MissingCourtyard).violations.empty());
     // Text on the layer is no courtyard.
     const std::string onCourtyard = "(fp_text user \"x\" (at 0 0) (layer \"F.CrtYd\") (effects (font (size 1 1))))";
@@ -212,7 +212,7 @@ TEST_CASE("courtyards: a run that does not close is malformed, and not missing a
     CHECK(ends == (std::vector<std::pair<double, double>>{{8.0, 9.0}, {8.0, 11.0}}));
     REQUIRE(malformed.marker.has_value());
     CHECK(malformed.marker->type == drc::MarkerType::MalformedCourtyard);
-    CHECK(malformed.marker->items == std::vector<kicad::Uuid>{kicad::Uuid(lowUuid)});
+    CHECK(malformed.marker->items == std::vector<qicad::Uuid>{qicad::Uuid(lowUuid)});
     CHECK((malformed.detail == drc::Detail{drc::OutlineProblem{drc::OutlineCondition::Open}}));
     // A loop crossing itself is one too.
     const std::string bow = footprintLine(-2, -1, 2, 1, "F.CrtYd") + footprintLine(2, 1, 2, -1, "F.CrtYd") + footprintLine(2, -1, -2, 1, "F.CrtYd") +
@@ -231,8 +231,8 @@ TEST_CASE("courtyards: two overlapping on one side report, a touch passing") {
     CHECK(overlap.check == Check::CourtyardsOverlap);
     // The footprints, UUIDs ascending.
     REQUIRE(overlap.items.size() == 2);
-    CHECK(overlap.items[0].uuid == kicad::Uuid(lowUuid));
-    CHECK(overlap.items[1].uuid == kicad::Uuid(highUuid));
+    CHECK(overlap.items[0].uuid == qicad::Uuid(lowUuid));
+    CHECK(overlap.items[1].uuid == qicad::Uuid(highUuid));
     REQUIRE(overlap.locations.size() == 1);
     CHECK(overlap.locations[0].layer == std::optional<std::string>("F.CrtYd"));
     REQUIRE(overlap.locations[0].region.has_value());
@@ -274,7 +274,7 @@ TEST_CASE("courtyards: a courtyard_clearance rule keeps them apart, exactly") {
     // A rule's severity is the violation's.
     const drc::Violation warned = only(checked(parsed(first + footprint(4.5, 0, lowUuid, courtyard(2, 1))), Check::CourtyardsOverlap,
                                                "(rule \"apart\" (severity warning) (constraint courtyard_clearance (min 1mm)))"));
-    CHECK(warned.severity == kicad::Severity::Warning);
+    CHECK(warned.severity == qicad::Severity::Warning);
     // Nor does one requiring nothing measure anything.
     CHECK(!only(checked(parsed(first + footprint(3, 0, lowUuid, courtyard(2, 1))), Check::CourtyardsOverlap, "(rule \"none\" (constraint courtyard_clearance (min 0mm)))"))
                .measurement.has_value());
@@ -307,7 +307,7 @@ TEST_CASE("courtyards: another footprint's holes inside one are reported") {
     CHECK((plated.items[1].reference == ItemReference{1, std::nullopt}));
     REQUIRE(plated.marker.has_value());
     CHECK(plated.marker->type == drc::MarkerType::PthInCourtyard);
-    CHECK(plated.marker->items == (std::vector<kicad::Uuid>{kicad::Uuid(fifthUuid), kicad::Uuid(highUuid)}));
+    CHECK(plated.marker->items == (std::vector<qicad::Uuid>{qicad::Uuid(fifthUuid), qicad::Uuid(highUuid)}));
     REQUIRE(plated.locations.size() == 1);
     CHECK(plated.locations[0].layer == std::optional<std::string>("F.CrtYd"));
     // At the pad's position.
@@ -337,28 +337,28 @@ TEST_CASE("courtyards: what is drawn on a courtyard layer outside any footprint 
 }
 
 TEST_CASE("courtyards: the legacy settings migrate to their checks") {
-    const kicad::Project old = project(R"({"board": {"design_settings": {"rule_severities": {"legacy_no_courtyard_defined": true, "legacy_courtyards_overlap": false}}}})");
-    kicad::Environment environment;
+    const qicad::Project old = project(R"({"board": {"design_settings": {"rule_severities": {"legacy_no_courtyard_defined": true, "legacy_courtyards_overlap": false}}}})");
+    qicad::Environment environment;
     environment.project = &old;
     const drc::RuleSet set = parsed("").designRules(environment);
-    CHECK(set.checks.at(Check::MissingCourtyard) == kicad::Severity::Error);
-    CHECK(set.checks.at(Check::CourtyardsOverlap) == kicad::Severity::Ignore);
+    CHECK(set.checks.at(Check::MissingCourtyard) == qicad::Severity::Error);
+    CHECK(set.checks.at(Check::CourtyardsOverlap) == qicad::Severity::Ignore);
     // And are gone once read, the checks' own keys written in their place.
     const auto written = old.serialize();
     REQUIRE_OK(written);
     CHECK(written->find("legacy_") == std::string::npos);
     CHECK(written->find("\"missing_courtyard\": \"error\"") != std::string::npos);
     // Migrating writes over a check's own key.
-    const kicad::Project both = project(R"({"board": {"design_settings": {"rule_severities": {"legacy_courtyards_overlap": false, "courtyards_overlap": "warning"}}}})");
+    const qicad::Project both = project(R"({"board": {"design_settings": {"rule_severities": {"legacy_courtyards_overlap": false, "courtyards_overlap": "warning"}}}})");
     environment.project = &both;
-    CHECK(parsed("").designRules(environment).checks.at(Check::CourtyardsOverlap) == kicad::Severity::Ignore);
+    CHECK(parsed("").designRules(environment).checks.at(Check::CourtyardsOverlap) == qicad::Severity::Ignore);
 }
 
 TEST_CASE("courtyards: reports read as what they are") {
-    const kicad::Board board = parsed(footprint(0, 0, highUuid, courtyard(2, 1), "", "F.Cu", "U2") + footprint(3, 0, lowUuid, courtyard(2, 1)));
+    const qicad::Board board = parsed(footprint(0, 0, highUuid, courtyard(2, 1), "", "F.Cu", "U2") + footprint(3, 0, lowUuid, courtyard(2, 1)));
     const drc::Violation overlap = only(checked(board, courtyardChecks));
     CHECK(drc::describe(overlap, board) == "Overlapping courtyards: footprint U1 (no net) and footprint U2 (no net) on F.CrtYd");
-    const kicad::Board holed = parsed(footprint(0, 0, highUuid, courtyard(3, 3), "", "F.Cu", "U2") + footprint(0, 0, lowUuid, throughPad(-1, 0)));
+    const qicad::Board holed = parsed(footprint(0, 0, highUuid, courtyard(3, 3), "", "F.Cu", "U2") + footprint(0, 0, lowUuid, throughPad(-1, 0)));
     CHECK(drc::describe(only(checked(holed, Check::PthInsideCourtyard)), holed) == "Plated hole in a courtyard: hole of pad 1 of U1 (no net) and footprint U2 (no net) on F.CrtYd");
 }
 
@@ -368,8 +368,8 @@ TEST_CASE("silkscreen: silkscreen over silkscreen overlaps, but for one parent's
     const drc::Violation over = only(checked(parsed(line(5, 15, 10) + text(10, 10)), Check::SilkscreenOverlap));
     CHECK(over.check == Check::SilkscreenOverlap);
     REQUIRE(over.items.size() == 2);
-    CHECK(over.items[0].uuid == kicad::Uuid(lowUuid));
-    CHECK(over.items[1].uuid == kicad::Uuid(highUuid));
+    CHECK(over.items[0].uuid == qicad::Uuid(lowUuid));
+    CHECK(over.items[1].uuid == qicad::Uuid(highUuid));
     REQUIRE(over.locations.size() == 1);
     CHECK(over.locations[0].layer == std::optional<std::string>("F.SilkS"));
     CHECK(over.locations[0].region.has_value());
@@ -378,7 +378,7 @@ TEST_CASE("silkscreen: silkscreen over silkscreen overlaps, but for one parent's
     CHECK(!over.measurement.has_value());
     // Nothing required, it says what required nothing.
     CHECK((over.source == drc::RequirementSource{drc::RequirementSource::Kind::BuiltIn, {}}));
-    CHECK(drc::defaultSeverity(Check::SilkscreenOverlap) == kicad::Severity::Warning);
+    CHECK(drc::defaultSeverity(Check::SilkscreenOverlap) == qicad::Severity::Warning);
     // Lines crossing are one drawing, the board's or a footprint's; one of each are two.
     const std::string cross = "(gr_line (start 10 5) (end 10 15) (stroke (width 0.2) (type solid)) (layer \"F.SilkS\") (uuid \"" + highUuid + "\"))\n";
     CHECK(checked(parsed(line(5, 15, 10) + cross), Check::SilkscreenOverlap).violations.empty());
@@ -410,7 +410,7 @@ TEST_CASE("silkscreen: a hidden field is not silkscreen") {
 
 TEST_CASE("silkscreen: the project's limit is the fallback beneath rules") {
     // The text is 1 mm high at y 10, so its foot near 10.5; the line's edge is at 12.9.
-    const kicad::Project limited = project(R"({"board": {"design_settings": {"rules": {"min_silk_clearance": 3}}}})");
+    const qicad::Project limited = project(R"({"board": {"design_settings": {"rules": {"min_silk_clearance": 3}}}})");
     const drc::Violation near_ = only(checked(parsed(line(5, 15, 13) + text(10, 10)), Check::SilkscreenOverlap, "", &limited));
     REQUIRE(near_.measurement.has_value());
     CHECK(near_.measurement->measured > 2.0);
@@ -428,12 +428,12 @@ TEST_CASE("silkscreen: over a pad, its opening in the mask reports, and its copp
     const std::string pad = footprint(10, 10, highestUuid, surfacePad());
     // With no rule, the mask alone, which holds silk to nothing less than not touching.
     CHECK(only(checked(parsed(pad + line(5, 15, 10)), openingChecks)).check == Check::SilkscreenOverCopper);
-    const kicad::CustomRules touch = rulesOf(touchRule);
+    const qicad::CustomRules touch = rulesOf(touchRule);
     const drc::Report over = checked(parsed(pad + line(5, 15, 10)), openingChecks, &touch);
     REQUIRE(over.violations.size() == 2);
     const drc::Violation copper = *std::ranges::find(over.violations, Check::SilkscreenOverlap, &drc::Violation::check);
     REQUIRE(copper.items.size() == 2);
-    CHECK(copper.items[0].uuid == kicad::Uuid(lowUuid));
+    CHECK(copper.items[0].uuid == qicad::Uuid(lowUuid));
     CHECK((copper.items[1].reference == ItemReference{1, 1}));
     CHECK(copper.marker->type == drc::MarkerType::SilkscreenClearance);
     CHECK(copper.locations[0].layer == std::optional<std::string>("F.SilkS"));
@@ -444,10 +444,10 @@ TEST_CASE("silkscreen: over a pad, its opening in the mask reports, and its copp
 
     // Nothing is required apart, but the project's limit can be.
     CHECK(checked(parsed(pad + line(5, 15, 11)), openingChecks).violations.empty());
-    const kicad::Project limited = project(R"({"board": {"design_settings": {"rules": {"min_silk_clearance": 0.5}}}})");
+    const qicad::Project limited = project(R"({"board": {"design_settings": {"rules": {"min_silk_clearance": 0.5}}}})");
     // The project's limit holds of silk against silk alone; a rule reaches the rest.
     CHECK(checked(parsed(pad + line(5, 15, 11)), openingChecks, nullptr, &limited).violations.empty());
-    const kicad::CustomRules wide = rulesOf("(rule \"wide\" (constraint silk_clearance (min 0.5mm)))");
+    const qicad::CustomRules wide = rulesOf("(rule \"wide\" (constraint silk_clearance (min 0.5mm)))");
     const drc::Report near_ = checked(parsed(pad + line(5, 15, 11)), openingChecks, &wide);
     REQUIRE(near_.violations.size() == 2);
     for (const auto& violation : near_.violations) {
@@ -461,7 +461,7 @@ TEST_CASE("silkscreen: over a pad, its opening in the mask reports, and its copp
     CHECK(checked(parsed(pad + line(5, 15, 10.6)), openingChecks).violations.size() == 1);
     CHECK(checked(parsed(pad + line(5, 15, 10.6)), openingChecks, &touch).violations.size() == 2);
     // A negative rule permits anything near copper, but the mask's openings never less than touching.
-    const kicad::CustomRules apart = rulesOf("(rule \"apart\" (constraint silk_clearance (min -1mm)))");
+    const qicad::CustomRules apart = rulesOf("(rule \"apart\" (constraint silk_clearance (min -1mm)))");
     CHECK(only(checked(parsed(pad + line(5, 15, 10)), openingChecks, &apart)).check == Check::SilkscreenOverCopper);
 }
 
@@ -469,7 +469,7 @@ TEST_CASE("silkscreen: a rule is tested on the layer of what silk is compared wi
     // The line's edge is 0.4 from the pad's copper and its opening.
     const std::string board = footprint(10, 10, highestUuid, surfacePad()) + line(5, 15, 11);
     const auto found = [&](const std::string& layer) {
-        const kicad::CustomRules rules = rulesOf("(rule \"wide\" (layer \"" + layer + "\") (constraint silk_clearance (min 0.5mm)))");
+        const qicad::CustomRules rules = rulesOf("(rule \"wide\" (layer \"" + layer + "\") (constraint silk_clearance (min 0.5mm)))");
         return checked(parsed(board), openingChecks, &rules);
     };
     const drc::Report onCopper = found("F.Cu");
@@ -506,7 +506,7 @@ TEST_CASE("silkscreen: a pad's opening grows by its margin") {
     CHECK(opening("(zone (layer \"F.Mask\") (polygon (pts (xy 9 9) (xy 11 9) (xy 11 10.95) (xy 9 10.95))))\n") == 0);
     // A pad on no mask layer opens nothing, though its copper is still there.
     const std::string covered = "(pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\") (uuid \"" + fifthUuid + "\"))";
-    const kicad::CustomRules touch = rulesOf(touchRule);
+    const qicad::CustomRules touch = rulesOf(touchRule);
     const drc::Report under = checked(parsed(footprint(10, 10, highestUuid, covered) + line(5, 15, 10)), openingChecks, &touch);
     CHECK(countOf(under, Check::SilkscreenOverCopper) == 0);
     CHECK(countOf(under, Check::SilkscreenOverlap) == 1);
@@ -566,9 +566,9 @@ TEST_CASE("silkscreen: what crosses or nears the board's edge") {
     CHECK(crossing.check == Check::SilkscreenEdgeClearance);
     // The edge's shape, then the silk.
     REQUIRE(crossing.items.size() == 2);
-    CHECK(crossing.items[0].uuid == kicad::Uuid("00000000-0000-0000-0000-0000000000ff"));
-    CHECK(crossing.items[1].uuid == kicad::Uuid(lowUuid));
-    CHECK(crossing.marker->items == (std::vector<kicad::Uuid>{kicad::Uuid("00000000-0000-0000-0000-0000000000ff"), kicad::Uuid(lowUuid)}));
+    CHECK(crossing.items[0].uuid == qicad::Uuid("00000000-0000-0000-0000-0000000000ff"));
+    CHECK(crossing.items[1].uuid == qicad::Uuid(lowUuid));
+    CHECK(crossing.marker->items == (std::vector<qicad::Uuid>{qicad::Uuid("00000000-0000-0000-0000-0000000000ff"), qicad::Uuid(lowUuid)}));
     // Nothing was required, so nothing is measured.
     CHECK(!crossing.measurement.has_value());
     CHECK(crossing.marker->type == drc::MarkerType::SilkscreenEdgeClearance);
@@ -577,7 +577,7 @@ TEST_CASE("silkscreen: what crosses or nears the board's edge") {
     CHECK(crossing.marker->yNanometres == -100000);
     // Apart, nothing is required, but the project's limit can be.
     CHECK(checked(parsed(line(40, 49, 0)), Check::SilkscreenEdgeClearance).violations.empty());
-    const kicad::Project limited = project(R"({"board": {"design_settings": {"rules": {"min_silk_clearance": 1.5}}}})");
+    const qicad::Project limited = project(R"({"board": {"design_settings": {"rules": {"min_silk_clearance": 1.5}}}})");
     CHECK(checked(parsed(line(40, 49, 0)), Check::SilkscreenEdgeClearance, "", &limited).violations.empty());
     const drc::Violation inside = only(checked(parsed(line(40, 49, 0)), Check::SilkscreenEdgeClearance, "(rule \"wide\" (constraint silk_clearance (min 1.5mm)))"));
     CHECK(near(inside.measurement->measured, 0.9));
@@ -586,8 +586,8 @@ TEST_CASE("silkscreen: what crosses or nears the board's edge") {
 }
 
 TEST_CASE("silkscreen: courtyards and the silkscreen are grouped by no net") {
-    const kicad::Board board = parsed(footprint(10, 10, highestUuid, surfacePad()) + line(5, 15, 10));
-    const kicad::CustomRules touch = rulesOf(touchRule);
+    const qicad::Board board = parsed(footprint(10, 10, highestUuid, surfacePad()) + line(5, 15, 10));
+    const qicad::CustomRules touch = rulesOf(touchRule);
     const auto groups = drc::groupViolations(checked(board, openingChecks, &touch));
     REQUIRE(groups.size() == 2);
     CHECK(groups[0].nets.empty());
@@ -597,11 +597,11 @@ TEST_CASE("silkscreen: courtyards and the silkscreen are grouped by no net") {
 }
 
 TEST_CASE("silkscreen: exclusions match their markers") {
-    const kicad::Board board = parsed(line(5, 15, 10) + text(10, 10));
+    const qicad::Board board = parsed(line(5, 15, 10) + text(10, 10));
     const drc::Violation found = only(checked(board, Check::SilkscreenOverlap));
-    kicad::Environment environment;
+    qicad::Environment environment;
     drc::RuleSet set = board.designRules(environment);
-    set.checks = {{Check::SilkscreenOverlap, kicad::Severity::Warning}};
+    set.checks = {{Check::SilkscreenOverlap, qicad::Severity::Warning}};
     set.exclusions.push_back(*drc::exclusion(found, "known"));
     auto report = board.checkDesignRulesAndWait(std::move(set), environment);
     REQUIRE_OK(report);
@@ -660,7 +660,7 @@ TEST_CASE("footprints: a declared type its pads disagree with") {
     // A test point is an ordinary pad.
     CHECK(typed("(attr through_hole)", "(pad \"1\" smd circle (at 0 0) (size 1 1) (property pad_prop_testpoint) (layers \"F.Cu\" \"F.Mask\") (uuid \"" + fifthUuid + "\"))") ==
           1);
-    CHECK(drc::defaultSeverity(Check::FootprintTypeMismatch) == kicad::Severity::Ignore);
+    CHECK(drc::defaultSeverity(Check::FootprintTypeMismatch) == qicad::Severity::Ignore);
 }
 
 TEST_CASE("footprints: one scaled with pads") {
@@ -691,7 +691,7 @@ TEST_CASE("text: mirrored on the front, or not on the back") {
     CHECK(checked(parsed(shown("Dwgs.User", "(justify mirror)")), both).violations.empty());
     CHECK(checked(parsed(shown("B.Fab", "")), both).violations.empty());
     // A layer the board's table hides is skipped.
-    auto hiding = kicad::Board::parse(
+    auto hiding = qicad::Board::parse(
         "(kicad_pcb (version 20260206) (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (7 \"B.SilkS\" user hide))\n" + shown("B.SilkS", "") + ")");
     REQUIRE_OK(hiding);
     CHECK(checked(*hiding, both).violations.empty());
@@ -759,21 +759,21 @@ TEST_CASE("courtyards: KiCad's inset, reproduced only when asked") {
     CHECK(drc::allKiCadQuirks().size() == 1);
 
     // As checked(), KiCad's courtyard inset reproduced.
-    const auto likeKiCad = [](const kicad::Board& board, const std::vector<Check>& checks) {
-        drc::RuleSet set = board.designRules(kicad::Environment{}, nullptr);
+    const auto likeKiCad = [](const qicad::Board& board, const std::vector<Check>& checks) {
+        drc::RuleSet set = board.designRules(qicad::Environment{}, nullptr);
         set.checks.clear();
         for (const Check check : checks) {
-            set.checks.emplace(check, kicad::Severity::Error);
+            set.checks.emplace(check, qicad::Severity::Error);
         }
         set.kicadQuirks = {drc::KiCadQuirk::CourtyardInset};
-        auto report = board.checkDesignRulesAndWait(std::move(set), kicad::Environment{});
+        auto report = board.checkDesignRulesAndWait(std::move(set), qicad::Environment{});
         REQUIRE_OK(report);
         return std::move(*report);
     };
 
     // Two courtyards overlapping by 0.008 mm: reported, but not as KiCad shrinks each by 0.005 mm.
     const std::string first = footprint(0, 0, highUuid, courtyard(2, 1));
-    const kicad::Board slight = parsed(first + footprint(3.992, 0, lowUuid, courtyard(2, 1)));
+    const qicad::Board slight = parsed(first + footprint(3.992, 0, lowUuid, courtyard(2, 1)));
     CHECK(countOf(checked(slight, courtyardChecks), Check::CourtyardsOverlap) == 1);
     CHECK(countOf(likeKiCad(slight, courtyardChecks), Check::CourtyardsOverlap) == 0);
     // By 0.012 mm, reported either way: as KiCad sees it, 0.002 mm by 1.99 mm.
@@ -782,18 +782,18 @@ TEST_CASE("courtyards: KiCad's inset, reproduced only when asked") {
 
     // A hole of radius 0.4 entering a courtyard by 0.003 mm, and by 0.008 mm.
     const std::string holder = footprint(0, 0, highUuid, courtyard(3, 3));
-    const kicad::Board entering = parsed(holder + footprint(0, 0, lowUuid, throughPad(-3.397, 0)));
+    const qicad::Board entering = parsed(holder + footprint(0, 0, lowUuid, throughPad(-3.397, 0)));
     CHECK(checked(entering, Check::PthInsideCourtyard).violations.size() == 1);
     CHECK(likeKiCad(entering, {Check::PthInsideCourtyard}).violations.empty());
     CHECK(likeKiCad(parsed(holder + footprint(0, 0, lowUuid, throughPad(-3.392, 0))), {Check::PthInsideCourtyard}).violations.size() == 1);
 
     // The DesignRules job reproduces it when its standard inputs ask.
-    kicad::Board board = parsed(first + footprint(3.992, 0, lowUuid, courtyard(2, 1)));
+    qicad::Board board = parsed(first + footprint(3.992, 0, lowUuid, courtyard(2, 1)));
     const auto overlapsFromJob = [&](const std::set<drc::KiCadQuirk>& quirks) {
-        board.setStandardInputs(kicad::Environment{}, nullptr, quirks);
-        board.ensureJob(kicad::board::JobKind::DesignRules);
+        board.setStandardInputs(qicad::Environment{}, nullptr, quirks);
+        board.ensureJob(qicad::board::JobKind::DesignRules);
         board.waitForJobs();
-        REQUIRE(!board.jobError(kicad::board::JobKind::DesignRules));
+        REQUIRE(!board.jobError(qicad::board::JobKind::DesignRules));
         return countOf(*board.designRuleReport(), Check::CourtyardsOverlap);
     };
     CHECK(overlapsFromJob({}) == 1);

@@ -21,18 +21,18 @@
 
 #include "Detail/DesignRules.hpp"
 #include "Detail/FootprintVariables.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/Items.hpp"
-#include "KiCad/Clearances.hpp"
-#include "KiCad/CustomRules.hpp"
-#include "KiCad/CustomRules/Evaluation.hpp"
-#include "KiCad/CustomRules/RuleItem.hpp"
-#include "KiCad/DesignRules.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Geometry/BoxTree.hpp"
-#include "KiCad/Project.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/Items.hpp"
+#include "QiCad/Clearances.hpp"
+#include "QiCad/CustomRules.hpp"
+#include "QiCad/CustomRules/Evaluation.hpp"
+#include "QiCad/CustomRules/RuleItem.hpp"
+#include "QiCad/DesignRules.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Geometry/BoxTree.hpp"
+#include "QiCad/Project.hpp"
 
-namespace kicad {
+namespace qicad {
 
     namespace {
 
@@ -984,9 +984,9 @@ namespace kicad {
             footprint.index = index;
             const board::FootprintVariant* variant = nullptr;
             for (const auto& child : item.footprint.items) {
-                if (const auto* property = kicad::getIf<board::FootprintProperty>(&child)) {
+                if (const auto* property = qicad::getIf<board::FootprintProperty>(&child)) {
                     footprint.fields.emplace(conditionName(property->name), property->attributes.text.text);
-                } else if (const auto* candidate = kicad::getIf<board::FootprintVariant>(&child)) {
+                } else if (const auto* candidate = qicad::getIf<board::FootprintVariant>(&child)) {
                     if (data.environment->variant && candidate->name == *data.environment->variant) {
                         variant = candidate;
                     }
@@ -1023,13 +1023,13 @@ namespace kicad {
 
         void addRules(ClearanceData& data, const CustomRules& rules) {
             for (const auto& item : rules.items()) {
-                if (const auto* unexpanded = kicad::getIf<customRules::UnexpandedRuleItem>(&item)) {
+                if (const auto* unexpanded = qicad::getIf<customRules::UnexpandedRuleItem>(&item)) {
                     data.warnings.push_back(
                         {ErrorCode::InvalidValue,
                          "a rule uses text variables that were not expanded, so is skipped: " + std::string(unexpanded->rule.text().substr(0, 60))});
                     continue;
                 }
-                const auto* rule = kicad::getIf<customRules::RuleItem>(&item);
+                const auto* rule = qicad::getIf<customRules::RuleItem>(&item);
                 if (!rule) {
                     continue;
                 }
@@ -1348,7 +1348,7 @@ namespace kicad {
         }
         if (rules) {
             for (const auto& item : rules->items()) {
-                const auto* rule = kicad::getIf<customRules::RuleItem>(&item);
+                const auto* rule = qicad::getIf<customRules::RuleItem>(&item);
                 data.physicalRules = data.physicalRules || (rule && std::ranges::any_of(rule->constraints, [](const customRules::Constraint& constraint) {
                                                                return constraint.type == customRules::ConstraintType::PhysicalHoleClearance ||
                                                                       constraint.type == customRules::ConstraintType::PhysicalClearance ||
@@ -1367,14 +1367,14 @@ namespace kicad {
         const auto& items = board.items();
         for (std::size_t i = 0; i < items.size(); ++i) {
             const board::ItemReference reference{i, std::nullopt};
-            kicad::visit(
+            qicad::visit(
                 [&](const auto& item) {
                     using T = std::decay_t<decltype(item)>;
                     if constexpr (std::is_same_v<T, board::FootprintInstanceItem>) {
                         const std::size_t footprint = addFootprint(data, i, item);
                         const auto& children = item.footprint.items;
                         for (std::size_t c = 0; c < children.size(); ++c) {
-                            kicad::visit(
+                            qicad::visit(
                                 [&](const auto& child) {
                                     using C = std::decay_t<decltype(child)>;
                                     if constexpr (isCopperItem<C>) {
@@ -1675,7 +1675,7 @@ namespace kicad {
     bool ClearanceResolver::netTied(const board::ItemReference& a, const board::ItemReference& b) const {
         const auto x = _data->entryOf.find(a);
         const auto y = _data->entryOf.find(b);
-        return x != _data->entryOf.end() && y != _data->entryOf.end() && kicad::netTied(*_data, _data->entries[x->second], _data->entries[y->second]);
+        return x != _data->entryOf.end() && y != _data->entryOf.end() && qicad::netTied(*_data, _data->entries[x->second], _data->entries[y->second]);
     }
 
     std::optional<double> ClearanceResolver::ruleValue(customRules::ConstraintType type, const board::ItemReference& a, const board::ItemReference& b,
@@ -1742,4 +1742,4 @@ namespace kicad {
         return out;
     }
 
-}  // namespace kicad
+}  // namespace qicad

@@ -16,12 +16,12 @@
 #include "Detail/Paths.hpp"
 #include "Detail/Reader.hpp"
 #include "Detail/Writer.hpp"
-#include "KiCad/Common.hpp"
-#include "KiCad/DatabaseLibrary.hpp"
-#include "KiCad/DatabaseLibrary/Connection.hpp"
-#include "KiCad/DatabaseLibrary/TableMapping.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/DatabaseLibrary.hpp"
+#include "QiCad/DatabaseLibrary/Connection.hpp"
+#include "QiCad/DatabaseLibrary/TableMapping.hpp"
 
-namespace kicad {
+namespace qicad {
     namespace {
 
         namespace fs = std::filesystem;
@@ -600,4 +600,4 @@ namespace kicad {
         return problems;
     }
 
-}  // namespace kicad
+}  // namespace qicad

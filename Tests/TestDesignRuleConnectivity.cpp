@@ -12,22 +12,22 @@
 #include <variant>
 #include <vector>
 
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/Items.hpp"
-#include "KiCad/CustomRules.hpp"
-#include "KiCad/DesignRules.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Geometry/BRep.hpp"
-#include "KiCad/Geometry/Box.hpp"
-#include "KiCad/Project.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/Items.hpp"
+#include "QiCad/CustomRules.hpp"
+#include "QiCad/DesignRules.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Geometry/BRep.hpp"
+#include "QiCad/Geometry/Box.hpp"
+#include "QiCad/Project.hpp"
 #include "TestFramework.hpp"
 
 namespace {
 
-    namespace drc = kicad::drc;
+    namespace drc = qicad::drc;
     using drc::Check;
-    using kicad::geo::BRep2d;
-    using kicad::geo::Box2d;
+    using qicad::geo::BRep2d;
+    using qicad::geo::Box2d;
 
     const std::string lowUuid = "00000000-0000-0000-0000-00000000000a";
     const std::string highUuid = "00000000-0000-0000-0000-00000000000b";
@@ -37,33 +37,33 @@ namespace {
     /// An Edge.Cuts rectangle far round everything, for the checks that want a board.
     const std::string outline = "(gr_rect (start -100 -100) (end 100 100) (stroke (width 0.1) (type solid)) (fill no) (layer \"Edge.Cuts\") (uuid \"00000000-0000-0000-0000-0000000000ff\"))\n";
 
-    kicad::Board parsed(const std::string& body, const std::string& version = "20260206") {
-        auto board = kicad::Board::parse(
+    qicad::Board parsed(const std::string& body, const std::string& version = "20260206") {
+        auto board = qicad::Board::parse(
             "(kicad_pcb (version " + version + ")\n"
             "  (layers (0 \"F.Cu\" signal) (4 \"In1.Cu\" signal) (2 \"B.Cu\" signal) (5 \"F.SilkS\" user) (25 \"Edge.Cuts\" user))\n"
             "  (net 0 \"\") (net 1 \"GND\") (net 2 \"VCC\")\n" +
             body + outline + ")");
         if (!board) {
             test::fail(__FILE__, __LINE__, "the board does not parse: " + board.error().message);
-            return kicad::Board{};
+            return qicad::Board{};
         }
         return std::move(*board);
     }
 
-    kicad::Project project(const std::string& text) {
-        auto read = kicad::Project::parse(text);
+    qicad::Project project(const std::string& text) {
+        auto read = qicad::Project::parse(text);
         if (!read) {
             test::fail(__FILE__, __LINE__, "the project does not parse: " + read.error().message);
-            return kicad::Project{};
+            return qicad::Project{};
         }
         return std::move(*read);
     }
 
-    kicad::CustomRules rulesOf(const std::string& text) {
-        auto read = kicad::CustomRules::parse("(version 1)\n" + text);
+    qicad::CustomRules rulesOf(const std::string& text) {
+        auto read = qicad::CustomRules::parse("(version 1)\n" + text);
         if (!read) {
             test::fail(__FILE__, __LINE__, "the rules do not parse: " + read.error().message);
-            return kicad::CustomRules{};
+            return qicad::CustomRules{};
         }
         return std::move(*read);
     }
@@ -119,18 +119,18 @@ namespace {
         return out + ")\n";
     }
 
-    drc::Report checked(const kicad::Board& board, Check check, const kicad::CustomRules* rules = nullptr, const kicad::Project* inProject = nullptr) {
-        kicad::Environment environment;
+    drc::Report checked(const qicad::Board& board, Check check, const qicad::CustomRules* rules = nullptr, const qicad::Project* inProject = nullptr) {
+        qicad::Environment environment;
         environment.project = inProject;
         drc::RuleSet set = board.designRules(environment, rules);
-        set.checks = {{check, kicad::Severity::Error}};
+        set.checks = {{check, qicad::Severity::Error}};
         auto report = board.checkDesignRulesAndWait(std::move(set), environment);
         REQUIRE_OK(report);
         return std::move(*report);
     }
 
-    drc::Report checked(const kicad::Board& board, Check check, const std::string& rules) {
-        const kicad::CustomRules parsedRules = rulesOf(rules);
+    drc::Report checked(const qicad::Board& board, Check check, const std::string& rules) {
+        const qicad::CustomRules parsedRules = rulesOf(rules);
         return checked(board, check, &parsedRules);
     }
 
@@ -180,9 +180,9 @@ namespace {
 
     /// A board of a GND zone over (0, 0) to (20, 20), its fill `fill`, and a GND pad at (10, 10)
     /// with `extra`, or else `pad`; and `more`.
-    kicad::Board thermalBoard(const BRep2d& fill, const std::string& extra = "", const std::string& zoneExtra = "", const std::string& more = "",
+    qicad::Board thermalBoard(const BRep2d& fill, const std::string& extra = "", const std::string& zoneExtra = "", const std::string& more = "",
                               const std::string& pad = "") {
-        kicad::Board board =
+        qicad::Board board =
             parsed(zone({{0, 0, 20, 20}}, "GND", "F.Cu", lowUuid, zoneExtra) + (pad.empty() ? padAt(10, 10, "GND", highUuid, "U1", extra) : footprint(10, 10, pad)) + more);
         REQUIRE_OK(board.setZoneFill(*board.zones(), {{"F.Cu", false, fill, {}}}));
         return board;
@@ -196,7 +196,7 @@ namespace {
 TEST_CASE("unconnected items: two pads of a net left apart are a missing connection") {
     const auto violation = only(checked(parsed(padAt(0, 0, "GND", highUuid, "U1") + padAt(10, 0, "GND", lowUuid, "U2")), Check::UnconnectedItems));
     CHECK(violation.check == Check::UnconnectedItems);
-    CHECK(violation.severity == kicad::Severity::Error);
+    CHECK(violation.severity == qicad::Severity::Error);
     CHECK(!violation.measurement);
     // Its items by their UUIDs, the first the source, marked at its anchor on no layer.
     CHECK((itemUuids(violation) == std::vector{lowUuid, highUuid}));
@@ -381,16 +381,16 @@ TEST_CASE("unconnected items: a fill joins what touches it, and fills that meet 
 TEST_CASE("unconnected items: copper of a net with no pad is joined too, and still dangling or isolated") {
     const std::string pads = padAt(5, 5, "GND", lowUuid, "U1") + padAt(15, 5, "GND", highUuid, "U2") + segment(5, 5, 15, 5, "GND", otherUuid);
     // A pour on another layer that nothing reaches.
-    const kicad::Board pour = parsed(pads + zone({{0, 0, 20, 10}}, "GND", "In1.Cu"));
+    const qicad::Board pour = parsed(pads + zone({{0, 0, 20, 10}}, "GND", "In1.Cu"));
     CHECK(checked(pour, Check::UnconnectedItems).violations.size() == 1);
     CHECK(checked(pour, Check::IsolatedCopper).violations.size() == 1);
     // A stub of track, and a via, reaching nothing.
-    const kicad::Board stubs = parsed(pads + segment(30, 0, 40, 0, "GND", "00000000-0000-0000-0000-000000000012") + via(50, 0, "GND", "00000000-0000-0000-0000-000000000013"));
+    const qicad::Board stubs = parsed(pads + segment(30, 0, 40, 0, "GND", "00000000-0000-0000-0000-000000000012") + via(50, 0, "GND", "00000000-0000-0000-0000-000000000013"));
     CHECK(checked(stubs, Check::UnconnectedItems).violations.size() == 2);
     CHECK(checked(stubs, Check::TrackDangling).violations.size() == 1);
 
     // An island of a zone that otherwise reaches its net, joined to the rest of it.
-    const kicad::Board islanded = parsed(padAt(5, 5, "GND", lowUuid, "U1") + zone({{0, 0, 10, 10}, {12, 0, 20, 10}}));
+    const qicad::Board islanded = parsed(padAt(5, 5, "GND", lowUuid, "U1") + zone({{0, 0, 10, 10}, {12, 0, 20, 10}}));
     const auto island = only(checked(islanded, Check::UnconnectedItems));
     CHECK((itemUuids(island) == std::vector{lowUuid, highestUuid}));
     CHECK(near(island.locations[0].point.x(), 5.0));
@@ -427,14 +427,14 @@ TEST_CASE("unconnected items: pads of one jumper group are joined in their footp
 }
 
 TEST_CASE("unconnected items: an exclusion matches on any layer") {
-    const kicad::Board board = parsed(padAt(0, 0, "GND", highUuid, "U1") + padAt(10, 0, "GND", lowUuid, "U2"));
+    const qicad::Board board = parsed(padAt(0, 0, "GND", highUuid, "U1") + padAt(10, 0, "GND", lowUuid, "U2"));
     const auto violation = only(checked(board, Check::UnconnectedItems));
     auto exclusion = drc::exclusion(violation);
     REQUIRE(exclusion.has_value());
     exclusion->marker.layer = "BL_B_Cu";
-    kicad::Environment environment;
+    qicad::Environment environment;
     drc::RuleSet set = board.designRules(environment);
-    set.checks = {{Check::UnconnectedItems, kicad::Severity::Error}};
+    set.checks = {{Check::UnconnectedItems, qicad::Severity::Error}};
     set.exclusions.push_back(*exclusion);
     const auto report = board.checkDesignRulesAndWait(std::move(set), environment);
     REQUIRE_OK(report);
@@ -540,7 +540,7 @@ TEST_CASE("track dangling: a routed arc's ends") {
 
 TEST_CASE("isolated copper: a part of a fill reaching nothing of its net") {
     const auto violation = only(checked(parsed(padAt(5, 5, "GND", lowUuid) + zone({{0, 0, 10, 10}, {12, 0, 20, 10}})), Check::IsolatedCopper));
-    CHECK(violation.severity == kicad::Severity::Error);
+    CHECK(violation.severity == qicad::Severity::Error);
     // The zone alone, at the first point of the island's outline as it is stored.
     REQUIRE(violation.items.size() == 1);
     CHECK(violation.items[0].uuid.str() == highestUuid);
@@ -608,7 +608,7 @@ TEST_CASE("isolated copper: a stored part with no copper as it is drawn is no is
                                ") (filled_polygon (layer \"F.Cu\") (pts (xy 2 -0.0000001) (xy 4 -0.0000001) (xy 2 -0.0000004)))"
                                " (filled_polygon (layer \"F.Cu\") (pts (xy 6 -0.0000001) (xy 8 -0.000001) (xy 6.0001 -0.0000001)))"
                                " (filled_polygon (layer \"F.Cu\") (pts (xy 14 5) (xy 16 5) (xy 14.0001 5.0000003))))\n";
-    const kicad::Board board = parsed(padAt(5, 5, "GND", lowUuid) + spikes);
+    const qicad::Board board = parsed(padAt(5, 5, "GND", lowUuid) + spikes);
     CHECK(checked(board, Check::IsolatedCopper).violations.empty());
     CHECK(checked(board, Check::UnconnectedItems).violations.empty());
     // A part with copper as narrow is still an island.
@@ -624,9 +624,9 @@ TEST_CASE("isolated copper: a graphic of its net connects a part for filling as 
     const auto parts = [&](const std::string& more) {
         const std::string body = "(zone (net \"GND\") (layer \"F.Cu\") (uuid \"" + highestUuid + "\") (polygon " + corners(0, 0, 20, 10) +
                                  ") (fill (island_removal_mode 0)))\n" + padAt(5, 5, "GND", lowUuid) + segment(10, -1, 10, 11, "VCC", otherUuid) + more;
-        kicad::Board board = parsed(body);
-        board.setStandardInputs(kicad::Environment{});
-        board.ensureJob(kicad::board::JobKind::DesignRules);
+        qicad::Board board = parsed(body);
+        board.setStandardInputs(qicad::Environment{});
+        board.ensureJob(qicad::board::JobKind::DesignRules);
         board.waitForJobs();
         REQUIRE(board.designRuleReport() != nullptr);
         CHECK(std::ranges::none_of(board.designRuleReport()->violations, [](const drc::Violation& violation) { return violation.check == Check::IsolatedCopper; }));
@@ -641,9 +641,9 @@ TEST_CASE("isolated copper: what this library's fill keeps as islands, and nothi
     // A GND pour cut in two by a VCC track, keeping its islands: the side without the pad is one.
     const std::string body = "(zone (net \"GND\") (layer \"F.Cu\") (uuid \"" + highestUuid + "\") (polygon " + corners(0, 0, 20, 10) +
                              ") (fill (island_removal_mode 1)))\n" + padAt(5, 5, "GND", lowUuid) + segment(10, -1, 10, 11, "VCC", otherUuid);
-    kicad::Board board = parsed(body);
-    board.setStandardInputs(kicad::Environment{});
-    board.ensureJob(kicad::board::JobKind::DesignRules);
+    qicad::Board board = parsed(body);
+    board.setStandardInputs(qicad::Environment{});
+    board.ensureJob(qicad::board::JobKind::DesignRules);
     board.waitForJobs();
     const auto report = board.designRuleReport();
     REQUIRE(report != nullptr);
@@ -670,7 +670,7 @@ TEST_CASE("starved thermal: a pad with fewer spokes than the two required") {
     CHECK(checked(thermalBoard(spokedFill({0, 1, 2, 3})), Check::StarvedThermal).violations.empty());
     CHECK(checked(thermalBoard(spokedFill({0, 2})), Check::StarvedThermal).violations.empty());
     const auto violation = only(checked(thermalBoard(spokedFill({2})), Check::StarvedThermal));
-    CHECK(violation.severity == kicad::Severity::Error);
+    CHECK(violation.severity == qicad::Severity::Error);
     // Fixed roles: the zone, then the pad, marked at the pad on its layer.
     CHECK((itemUuids(violation) == std::vector{lowUuid, highUuid}));
     CHECK((markerItems(violation) == std::vector{lowUuid, highUuid}));
@@ -688,15 +688,15 @@ TEST_CASE("starved thermal: a pad with fewer spokes than the two required") {
 }
 
 TEST_CASE("starved thermal: the project's count, and a rule's, which replaces it") {
-    const kicad::Project three = project(R"({"board": {"design_settings": {"rules": {"min_resolved_spokes": 3}}}})");
+    const qicad::Project three = project(R"({"board": {"design_settings": {"rules": {"min_resolved_spokes": 3}}}})");
     const auto fromProject = only(checked(thermalBoard(spokedFill({0, 2})), Check::StarvedThermal, nullptr, &three));
     CHECK(fromProject.measurement->required == 3.0);
     CHECK(fromProject.measurement->source.kind == drc::RequirementSource::Kind::Project);
 
-    const kicad::CustomRules one = rulesOf("(rule \"one\" (constraint min_resolved_spokes 1))");
+    const qicad::CustomRules one = rulesOf("(rule \"one\" (constraint min_resolved_spokes 1))");
     CHECK(checked(thermalBoard(spokedFill({2})), Check::StarvedThermal, &one, &three).violations.empty());
     const auto ruled = only(checked(thermalBoard(spokedFill({0, 1, 2})), Check::StarvedThermal, "(rule \"four\" (severity warning) (constraint min_resolved_spokes 4))"));
-    CHECK(ruled.severity == kicad::Severity::Warning);
+    CHECK(ruled.severity == qicad::Severity::Warning);
     CHECK(ruled.measurement->measured == 3.0);
     CHECK(ruled.measurement->source.kind == drc::RequirementSource::Kind::Rule);
     CHECK(ruled.measurement->source.name == "four");
@@ -719,7 +719,7 @@ TEST_CASE("starved thermal: a custom pad's thermal template says how many it nee
     const auto ruled = only(checked(thermalBoard(spokedFill({0, 2}), "", "", "", custom), Check::StarvedThermal,
                                     "(rule \"one\" (severity warning) (constraint min_resolved_spokes 1))"));
     CHECK(ruled.measurement->required == 3.0);
-    CHECK(ruled.severity == kicad::Severity::Warning);
+    CHECK(ruled.severity == qicad::Severity::Warning);
 }
 
 TEST_CASE("starved thermal: tracks and graphics of the net from the pad to the fill are spokes") {
@@ -761,8 +761,8 @@ TEST_CASE("starved thermal: spokes to a part of the fill joined to nothing else 
     const BRep2d island = Box2d{{0, 0}, {8, 20}}.brep().united(Box2d{{0, 9.8}, {9.7, 10.2}}.brep());
     const BRep2d joined = Box2d{{12, 0}, {20, 20}}.brep().united(Box2d{{8.5, 0}, {12.5, 8}}.brep()).united(Box2d{{10.3, 9.8}, {12.5, 10.2}}.brep()).united(Box2d{{9.8, 0}, {10.2, 9.7}}.brep());
     const auto board = [&](const std::vector<BRep2d>& parts) {
-        kicad::Board out = parsed(zone({{0, 0, 20, 20}}, "GND", "F.Cu", lowUuid) + padAt(10, 10, "GND", highUuid) + via(15, 15, "GND", otherUuid));
-        std::vector<kicad::board::FilledPolygon> polygons;
+        qicad::Board out = parsed(zone({{0, 0, 20, 20}}, "GND", "F.Cu", lowUuid) + padAt(10, 10, "GND", highUuid) + via(15, 15, "GND", otherUuid));
+        std::vector<qicad::board::FilledPolygon> polygons;
         for (const BRep2d& part : parts) {
             polygons.push_back({"F.Cu", false, part, {}});
         }
@@ -770,7 +770,7 @@ TEST_CASE("starved thermal: spokes to a part of the fill joined to nothing else 
         return out;
     };
     // The second part's two spokes count, the island's not.
-    const kicad::CustomRules three = rulesOf("(rule \"three\" (constraint min_resolved_spokes 3))");
+    const qicad::CustomRules three = rulesOf("(rule \"three\" (constraint min_resolved_spokes 3))");
     const auto counted = only(checked(board({island, joined}), Check::StarvedThermal, &three));
     CHECK(counted.measurement->measured == 2.0);
     // With only the island, its spoke counts.
@@ -790,9 +790,9 @@ TEST_CASE("starved thermal: only pads connecting by thermal reliefs with a gap")
 }
 
 TEST_CASE("starved thermal: only pads within the zone's outline's box, on a layer it has a fill on") {
-    kicad::Board outside = parsed(zone({{0, 0, 20, 20}}, "GND", "F.Cu", lowUuid) + padAt(30, 10, "GND", highUuid));
+    qicad::Board outside = parsed(zone({{0, 0, 20, 20}}, "GND", "F.Cu", lowUuid) + padAt(30, 10, "GND", highUuid));
     CHECK(checked(outside, Check::StarvedThermal).violations.empty());
-    kicad::Board unfilled = parsed("(zone (net \"GND\") (layer \"F.Cu\") (uuid \"" + lowUuid + "\") (polygon " + corners(0, 0, 20, 20) + "))\n" + padAt(10, 10, "GND", highUuid));
+    qicad::Board unfilled = parsed("(zone (net \"GND\") (layer \"F.Cu\") (uuid \"" + lowUuid + "\") (polygon " + corners(0, 0, 20, 20) + "))\n" + padAt(10, 10, "GND", highUuid));
     CHECK(checked(unfilled, Check::StarvedThermal).violations.empty());
 }
 
@@ -802,9 +802,9 @@ TEST_CASE("starved thermal: spokes this library's fill prunes are not counted") 
                              padAt(10, 10, "GND", highUuid) + segment(8.875, 0, 8.875, 20, "VCC", "00000000-0000-0000-0000-000000000011") +
                              segment(0, 8.875, 20, 8.875, "VCC", "00000000-0000-0000-0000-000000000012") +
                              segment(0, 11.125, 20, 11.125, "VCC", "00000000-0000-0000-0000-000000000013");
-    kicad::Board board = parsed(body);
-    board.setStandardInputs(kicad::Environment{});
-    board.ensureJob(kicad::board::JobKind::DesignRules);
+    qicad::Board board = parsed(body);
+    board.setStandardInputs(qicad::Environment{});
+    board.ensureJob(qicad::board::JobKind::DesignRules);
     board.waitForJobs();
     const auto report = board.designRuleReport();
     REQUIRE(report != nullptr);
@@ -814,9 +814,9 @@ TEST_CASE("starved thermal: spokes this library's fill prunes are not counted") 
     CHECK(starved.front().measurement->measured == 1.0);
 
     // Without them, all four.
-    kicad::Board clear = parsed("(zone (net \"GND\") (layer \"F.Cu\") (uuid \"" + lowUuid + "\") (polygon " + corners(0, 0, 20, 20) + "))\n" + padAt(10, 10, "GND", highUuid));
-    clear.setStandardInputs(kicad::Environment{});
-    clear.ensureJob(kicad::board::JobKind::DesignRules);
+    qicad::Board clear = parsed("(zone (net \"GND\") (layer \"F.Cu\") (uuid \"" + lowUuid + "\") (polygon " + corners(0, 0, 20, 20) + "))\n" + padAt(10, 10, "GND", highUuid));
+    clear.setStandardInputs(qicad::Environment{});
+    clear.ensureJob(qicad::board::JobKind::DesignRules);
     clear.waitForJobs();
     REQUIRE(clear.designRuleReport() != nullptr);
     CHECK(std::ranges::none_of(clear.designRuleReport()->violations, [](const drc::Violation& violation) { return violation.check == Check::StarvedThermal; }));
@@ -825,15 +825,15 @@ TEST_CASE("starved thermal: spokes this library's fill prunes are not counted") 
 // --- reporting -------------------------------------------------------------------------
 
 TEST_CASE("connectivity checks: are named in a report, and give what they found") {
-    const kicad::Board board = parsed(padAt(0, 0, "GND", highUuid, "U1") + padAt(10, 0, "GND", lowUuid, "U2"));
+    const qicad::Board board = parsed(padAt(0, 0, "GND", highUuid, "U1") + padAt(10, 0, "GND", lowUuid, "U2"));
     const auto missing = only(checked(board, Check::UnconnectedItems));
     CHECK(drc::describe(missing, board) == "Missing connection: pad 1 of U2 (net GND) and pad 1 of U1 (net GND)");
     // A track free at its end, and another free at both.
-    const kicad::Board tracks = parsed(padAt(20, 0, "VCC", highUuid, "U1") + segment(20, 0, 30, 0, "VCC", otherUuid) + segment(40, 0, 50, 0, "VCC", lowUuid));
+    const qicad::Board tracks = parsed(padAt(20, 0, "VCC", highUuid, "U1") + segment(20, 0, 30, 0, "VCC", otherUuid) + segment(40, 0, 50, 0, "VCC", lowUuid));
     const auto dangling = checked(tracks, Check::TrackDangling);
     REQUIRE(dangling.violations.size() == 2);
     CHECK(drc::describe(*dangling.violations.begin(), tracks).find("Dangling track: ") == 0);
-    const kicad::Json json = drc::encode(dangling, tracks);
+    const qicad::Json json = drc::encode(dangling, tracks);
     std::vector<std::string> ends;
     for (const auto& violation : json["violations"]) {
         ends.push_back(violation["items"][0]["track_end"].get<std::string>());

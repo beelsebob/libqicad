@@ -4,11 +4,11 @@
 #include <optional>
 #include <string>
 
-#include "KiCad/Board.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Geometry/BRep.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Geometry/BRep.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     /// The board a manufacturing export reads: the board itself, or a copy
     /// with its zones refilled, and the environment to read it in.
@@ -29,4 +29,4 @@ namespace kicad::detail {
     /// must name `board`.
     [[nodiscard]] Result<geo::BRep2d> plotImage(const Board& board, const Environment& environment, const std::string& layer);
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

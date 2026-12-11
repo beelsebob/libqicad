@@ -3,7 +3,7 @@
 // SolderReflow.hpp, checked, and written as a glTF scene with the pads, board
 // and parts it stands on.
 //
-//     kicad_rw_solder_reflow [out.glb]
+//     qicad_solder_reflow [out.glb]
 
 #include <array>
 #include <chrono>
@@ -21,9 +21,9 @@
 
 #include "Detail/SolderReflow.hpp"
 
-using kicad::Point2d;
-using kicad::Vector3d;
-namespace reflow = kicad::detail::reflow;
+using qicad::Point2d;
+using qicad::Vector3d;
+namespace reflow = qicad::detail::reflow;
 
 namespace {
 
@@ -206,7 +206,7 @@ namespace {
                                         materialText.empty() ? "" : ",", material.name, material.colour[0], material.colour[1], material.colour[2],
                                         material.colour[3], material.metallic, material.roughness);
         }
-        std::string json = std::format("{{\"asset\":{{\"version\":\"2.0\",\"generator\":\"kicad_rw_solder_reflow\"}},\"scene\":0,\"scenes\":[{{\"nodes\":[0]}}],"
+        std::string json = std::format("{{\"asset\":{{\"version\":\"2.0\",\"generator\":\"qicad_solder_reflow\"}},\"scene\":0,\"scenes\":[{{\"nodes\":[0]}}],"
                                        "\"nodes\":[{}],\"meshes\":[{}],\"materials\":[{}],\"accessors\":[{}],\"bufferViews\":[{}],\"buffers\":[{{\"byteLength\":{}}}]}}",
                                        nodes, meshText, materialText, accessors, views, buffer.size());
         while (json.size() % 4 != 0) {

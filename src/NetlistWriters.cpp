@@ -16,11 +16,11 @@
 
 #include "Detail/Netlist.hpp"
 #include "Detail/SExpression.hpp"
-#include "KiCad/Indirect.hpp"
-#include "KiCad/Schematic/Items.hpp"
-#include "KiCad/Symbol.hpp"
+#include "QiCad/Indirect.hpp"
+#include "QiCad/Schematic/Items.hpp"
+#include "QiCad/Symbol.hpp"
 
-namespace kicad::netlist {
+namespace qicad::netlist {
 
     namespace {
 
@@ -380,9 +380,9 @@ namespace kicad::netlist {
         return out;
     }
 
-}  // namespace kicad::netlist
+}  // namespace qicad::netlist
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     namespace {
 
@@ -900,4 +900,4 @@ namespace kicad::detail {
         return out;
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

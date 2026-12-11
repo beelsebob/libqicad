@@ -19,16 +19,16 @@
 #include "Detail/Copper.hpp"
 #include "Detail/DesignRules.hpp"
 #include "Detail/ThreadPool.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/Items.hpp"
-#include "KiCad/Board/SpatialIndex.hpp"
-#include "KiCad/Clearances.hpp"
-#include "KiCad/CustomRules/Constraint.hpp"
-#include "KiCad/DesignRules.hpp"
-#include "KiCad/Geometry/BRep.hpp"
-#include "KiCad/Indirect.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/Items.hpp"
+#include "QiCad/Board/SpatialIndex.hpp"
+#include "QiCad/Clearances.hpp"
+#include "QiCad/CustomRules/Constraint.hpp"
+#include "QiCad/DesignRules.hpp"
+#include "QiCad/Geometry/BRep.hpp"
+#include "QiCad/Indirect.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     namespace {
 
@@ -85,8 +85,8 @@ namespace kicad::detail {
             if (!reference.child) {
                 return false;
             }
-            const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&board.items()[reference.item]);
-            const auto* pad = footprint ? kicad::getIf<board::PadItem>(&footprint->footprint.items[*reference.child]) : nullptr;
+            const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&board.items()[reference.item]);
+            const auto* pad = footprint ? qicad::getIf<board::PadItem>(&footprint->footprint.items[*reference.child]) : nullptr;
             return pad && (pad->type == board::PadType::Connect || pad->property == board::PadProperty::Castellated);
         }
 
@@ -198,14 +198,14 @@ namespace kicad::detail {
     Point2d positionOn(const Board& board, const board::ItemReference& reference) {
         const auto of = [](const auto& value) { return storedPosition(value); };
         const board::Item& item = board.items()[reference.item];
-        const auto* footprint = reference.child ? kicad::getIf<board::FootprintInstanceItem>(&item) : nullptr;
+        const auto* footprint = reference.child ? qicad::getIf<board::FootprintInstanceItem>(&item) : nullptr;
         std::optional<Point2d> at;
         if (reference.cell) {
             at = tableAt(board, reference)->cells[*reference.cell].position().position;
         } else if (footprint) {
-            at = kicad::visit(of, footprint->footprint.items[*reference.child]);
+            at = qicad::visit(of, footprint->footprint.items[*reference.child]);
         } else if (!reference.child) {
-            at = kicad::visit(of, item);
+            at = qicad::visit(of, item);
         }
         if (!at) {
             return {};
@@ -216,12 +216,12 @@ namespace kicad::detail {
     std::optional<LayerItem> drillOn(const DrcInputs& inputs, const std::vector<std::string>& stack, const board::ItemReference& reference, const std::string& layer) {
         const board::Item& top = inputs.board.items()[reference.item];
         if (reference.child) {
-            const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&top);
-            const auto* pad = footprint ? kicad::getIf<board::PadItem>(&footprint->footprint.items[*reference.child]) : nullptr;
+            const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&top);
+            const auto* pad = footprint ? qicad::getIf<board::PadItem>(&footprint->footprint.items[*reference.child]) : nullptr;
             if (!pad || pad->type != board::PadType::ThroughHole) {
                 return std::nullopt;
             }
-        } else if (!kicad::holdsAlternative<board::ViaItem>(top)) {
+        } else if (!qicad::holdsAlternative<board::ViaItem>(top)) {
             return std::nullopt;
         }
         for (auto& [child, shape] : drilledHoles(top, layer, stack)) {
@@ -429,16 +429,16 @@ namespace kicad::detail {
             };
             const auto& items = inputs.board.items();
             for (std::size_t i = 0; i < items.size(); ++i) {
-                if (const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&items[i])) {
+                if (const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&items[i])) {
                     const auto& children = footprint->footprint.items;
                     for (std::size_t c = 0; c < children.size(); ++c) {
-                        if (kicad::visit(isText, children[c])) {
+                        if (qicad::visit(isText, children[c])) {
                             report({i, c});
                         }
                         reportCells({i, c});
                     }
                 } else {
-                    if (kicad::visit(isText, items[i])) {
+                    if (qicad::visit(isText, items[i])) {
                         report({i, std::nullopt});
                     }
                     reportCells({i, std::nullopt});
@@ -484,10 +484,10 @@ namespace kicad::detail {
         const auto graphicAt = [&](const board::ItemReference& reference) -> const board::ShapeItem* {
             const board::Item& item = board.items()[reference.item];
             if (!reference.child) {
-                return kicad::getIf<board::ShapeItem>(&item);
+                return qicad::getIf<board::ShapeItem>(&item);
             }
-            const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item);
-            return footprint ? kicad::getIf<board::ShapeItem>(&footprint->footprint.items[*reference.child]) : nullptr;
+            const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&item);
+            return footprint ? qicad::getIf<board::ShapeItem>(&footprint->footprint.items[*reference.child]) : nullptr;
         };
         std::map<board::ItemReference, BRep2d> drawnOnMargin;
         if (std::ranges::find(board.layers(), marginLayer, &board::LayerDefinition::name) != board.layers().end()) {
@@ -508,11 +508,11 @@ namespace kicad::detail {
             };
             for (const std::size_t i : items) {
                 board::Item copy = inputs.shown.of(board.itemIds()[i], board.items()[i]);
-                if (auto* graphic = kicad::getIf<board::ShapeItem>(&copy)) {
+                if (auto* graphic = qicad::getIf<board::ShapeItem>(&copy)) {
                     filledAsObstacle(*graphic);
-                } else if (auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&copy)) {
+                } else if (auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&copy)) {
                     for (auto& child : footprint->footprint.items) {
-                        if (auto* graphic = kicad::getIf<board::ShapeItem>(&child)) {
+                        if (auto* graphic = qicad::getIf<board::ShapeItem>(&child)) {
                             filledAsObstacle(*graphic);
                         }
                     }
@@ -722,4 +722,4 @@ namespace kicad::detail {
         return true;
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

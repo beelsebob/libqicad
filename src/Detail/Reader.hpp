@@ -19,11 +19,11 @@
 #include <vector>
 
 #include "Detail/DocumentAccess.hpp"
-#include "KiCad/Common.hpp"
-#include "KiCad/Geometry/Angle.hpp"
-#include "KiCad/Json.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/Geometry/Angle.hpp"
+#include "QiCad/Json.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     // --- paths and descriptions -------------------------------------------------
 
@@ -354,4 +354,4 @@ namespace kicad::detail {
     /// As parseJsonText, keeping member order.
     Result<OrderedJson> parseOrderedJsonText(std::string_view text, ParseContext& ctx, bool allowComments = true);
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

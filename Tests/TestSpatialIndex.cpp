@@ -13,20 +13,20 @@
 
 #include "Detail/BoardJobs.hpp"
 #include "Detail/Jobs.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/Items.hpp"
-#include "KiCad/Board/SpatialIndex.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Project.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/Items.hpp"
+#include "QiCad/Board/SpatialIndex.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Project.hpp"
 #include "TestFramework.hpp"
 
 namespace {
 
-    using kicad::board::JobKind;
-    using kicad::board::SpatialIndex;
-    using kicad::geo::Box2d;
+    using qicad::board::JobKind;
+    using qicad::board::SpatialIndex;
+    using qicad::geo::Box2d;
 
-    const kicad::Environment environment;
+    const qicad::Environment environment;
 
     const char* const header =
         "(kicad_pcb (version 20260206)\n"
@@ -34,11 +34,11 @@ namespace {
         "          (5 \"F.SilkS\" user) (7 \"B.SilkS\" user) (1 \"F.Mask\" user) (3 \"B.Mask\" user) (25 \"Edge.Cuts\" user))\n"
         "  (net 0 \"\") (net 1 \"GND\") (net 2 \"VCC\")\n";
 
-    kicad::Board board(const std::string& body) {
-        auto parsed = kicad::Board::parse(std::string(header) + body + ")");
+    qicad::Board board(const std::string& body) {
+        auto parsed = qicad::Board::parse(std::string(header) + body + ")");
         if (!parsed) {
             test::fail(__FILE__, __LINE__, "the board does not parse: " + parsed.error().message);
-            return kicad::Board{};
+            return qicad::Board{};
         }
         return std::move(*parsed);
     }
@@ -70,7 +70,7 @@ namespace {
     const std::vector<std::filesystem::path>& fixtures() {
         static const std::vector<std::filesystem::path> paths = [] {
             std::vector<std::filesystem::path> out;
-            for (const auto& entry : std::filesystem::recursive_directory_iterator(KICAD_RW_TEST_DATA_DIR)) {
+            for (const auto& entry : std::filesystem::recursive_directory_iterator(QICAD_TEST_DATA_DIR)) {
                 if (entry.path().extension() == ".kicad_pcb") {
                     out.push_back(entry.path());
                 }
@@ -95,8 +95,8 @@ namespace {
                                      inner.max().x() <= outer.max().x() + rounding && inner.max().y() <= outer.max().y() + rounding);
     }
 
-    std::vector<kicad::board::ItemReference> referencesOf(const std::vector<SpatialIndex::Entry>& entries) {
-        std::vector<kicad::board::ItemReference> out;
+    std::vector<qicad::board::ItemReference> referencesOf(const std::vector<SpatialIndex::Entry>& entries) {
+        std::vector<qicad::board::ItemReference> out;
         for (const auto& entry : entries) {
             out.push_back(entry.reference);
         }
@@ -139,15 +139,15 @@ namespace {
         return sameEntries(a, a.overlappingHoles(everywhere), b, b.overlappingHoles(everywhere)) && a.overlappingItems(everywhere) == b.overlappingItems(everywhere);
     }
 
-    kicad::board::Item track(double y, const std::string& layer, const std::string& net = "GND") {
-        kicad::board::SegmentItem segment{kicad::geo::RigidTransform{{0, y}}, layer};
-        segment.end = kicad::Vector2d{10, 0};
+    qicad::board::Item track(double y, const std::string& layer, const std::string& net = "GND") {
+        qicad::board::SegmentItem segment{qicad::geo::RigidTransform{{0, y}}, layer};
+        segment.end = qicad::Vector2d{10, 0};
         segment.width = 0.2;
-        segment.net = kicad::NetName{net};
+        segment.net = qicad::NetName{net};
         return segment;
     }
 
-    const kicad::board::ZoneItem& zoneNamed(const kicad::Board& b, const std::string& name) {
+    const qicad::board::ZoneItem& zoneNamed(const qicad::Board& b, const std::string& name) {
         for (const auto& zone : b.zones()) {
             if (zone.name == name) {
                 return zone;
@@ -157,17 +157,17 @@ namespace {
     }
 
     /// `b`'s fills found by a refill, as the ZoneFill job should find them.
-    kicad::board::ZoneFills refilled(const kicad::Board& b, const kicad::Environment& under = environment) {
-        kicad::Board copy{b};
+    qicad::board::ZoneFills refilled(const qicad::Board& b, const qicad::Environment& under = environment) {
+        qicad::Board copy{b};
         std::mutex mutex;
         std::condition_variable changed;
-        std::vector<kicad::board::ZoneFillResult> results;
-        std::optional<kicad::Error> failure;
+        std::vector<qicad::board::ZoneFillResult> results;
+        std::optional<qicad::Error> failure;
         std::size_t expected = 0;
         for (const auto& zone : copy.zones()) {
             expected += !zone.keepout && !(zone.placement && zone.placement->enabled) ? 1 : 0;
         }
-        copy.refillZones(under, nullptr, [&](kicad::Result<kicad::board::ZoneFillResult> result) {
+        copy.refillZones(under, nullptr, [&](qicad::Result<qicad::board::ZoneFillResult> result) {
             const std::scoped_lock lock(mutex);
             if (result) {
                 results.push_back(std::move(*result));
@@ -190,7 +190,7 @@ namespace {
 TEST_CASE("spatial index: items are on the layers they name, in board order") {
     const auto b = board(varied);
     const SpatialIndex index(b, environment);
-    using Reference = kicad::board::ItemReference;
+    using Reference = qicad::board::ItemReference;
     const auto on = [&](const std::string& layer) { return referencesOf(index.entries(layer)); };
 
     // Top-level items 0 to 10, and the footprint at 11.
@@ -226,7 +226,7 @@ TEST_CASE("spatial index: entries tell items' nets apart") {
 }
 
 TEST_CASE("spatial index: every part's copper and shapes lie within its box, on every fixture") {
-    std::vector<kicad::Board> boards;
+    std::vector<qicad::Board> boards;
     boards.push_back(board(varied));
     boards.push_back(board(R"(
         (footprint "L:Scaled" (layer "F.Cu") (transform (translate 10 10) (rotate 30) (scale 2 0.5))
@@ -239,7 +239,7 @@ TEST_CASE("spatial index: every part's copper and shapes lie within its box, on 
           (pad "1" smd roundrect (at 1 0) (size 2 1) (roundrect_rratio 0.25) (layers "B.Cu" "B.Mask")))
     )"));
     for (const auto& path : fixtures()) {
-        auto read = kicad::Board::read(path);
+        auto read = qicad::Board::read(path);
         REQUIRE_OK(read);
         boards.push_back(std::move(*read));
     }
@@ -254,11 +254,11 @@ TEST_CASE("spatial index: every part's copper and shapes lie within its box, on 
                     continue;
                 }
                 for (const auto& part : *parts) {
-                    const kicad::board::ItemReference reference{i, part.child};
+                    const qicad::board::ItemReference reference{i, part.child};
                     const auto found = std::ranges::find(entries, reference, &SpatialIndex::Entry::reference);
                     // A zone's stored fill may have been left outside its outline.
-                    const bool zone = part.child ? kicad::holdsAlternative<kicad::board::ZoneItem>(kicad::get<kicad::board::FootprintInstanceItem>(b.items()[i]).footprint.items[*part.child])
-                                                 : kicad::holdsAlternative<kicad::board::ZoneItem>(b.items()[i]);
+                    const bool zone = part.child ? qicad::holdsAlternative<qicad::board::ZoneItem>(qicad::get<qicad::board::FootprintInstanceItem>(b.items()[i]).footprint.items[*part.child])
+                                                 : qicad::holdsAlternative<qicad::board::ZoneItem>(b.items()[i]);
                     if (zone) {
                         continue;
                     }
@@ -275,7 +275,7 @@ TEST_CASE("spatial index: every part's copper and shapes lie within its box, on 
 }
 
 TEST_CASE("spatial index: text's box is around it as it is drawn, its variables expanded") {
-    auto parsed = kicad::Board::parse(std::string(header) + R"(
+    auto parsed = qicad::Board::parse(std::string(header) + R"(
         (title_block (title "A very long title indeed, much longer than its variable"))
         (gr_text "${TITLE}" (at 0 0) (layer "F.Cu") (effects (font (size 1 1)) (justify left)))
         (gr_text "${R1:VALUE}" (at 0 10) (layer "F.Cu") (effects (font (size 1 1)) (justify left)))
@@ -287,7 +287,7 @@ TEST_CASE("spatial index: text's box is around it as it is drawn, its variables 
         ))");
     REQUIRE_OK(parsed);
     auto& b = *parsed;
-    kicad::Environment under;
+    qicad::Environment under;
     under.textVariables.push_back({{"V", "a very long variable, much longer than its name"}});
     const SpatialIndex index(b, under);
     const auto entries = index.entries("F.Cu");
@@ -296,7 +296,7 @@ TEST_CASE("spatial index: text's box is around it as it is drawn, its variables 
         const auto parts = b.copperShapes(b.items()[entry.reference.item], "F.Cu", under);
         REQUIRE_OK(parts);
         REQUIRE(!parts->empty());
-        const auto part = std::ranges::find(*parts, entry.reference.child, &kicad::board::CopperShape::child);
+        const auto part = std::ranges::find(*parts, entry.reference.child, &qicad::board::CopperShape::child);
         REQUIRE(part != parts->end());
         CHECK(inside(part->shape.boundingBox(), entry.box));
         CHECK(part->shape.boundingBox().max().x() > entry.box.min().x() + 20);  // much more than the name
@@ -307,9 +307,9 @@ TEST_CASE("spatial index: text's box is around it as it is drawn, its variables 
     const SpatialIndex before(b, under);
     const std::size_t footprint = b.items().size() - 1;
     auto edited = b.items()[footprint];
-    kicad::get<kicad::board::FootprintProperty>(kicad::get<kicad::board::FootprintInstanceItem>(edited).footprint.items[1]).attributes.text.text = "short";
-    const kicad::ItemId id = b.itemIds()[footprint];
-    REQUIRE_OK(b.transaction("Value", [&](kicad::Mutable<kicad::Board>& change) { return change.replaceItem(id, edited); }));
+    qicad::get<qicad::board::FootprintProperty>(qicad::get<qicad::board::FootprintInstanceItem>(edited).footprint.items[1]).attributes.text.text = "short";
+    const qicad::ItemId id = b.itemIds()[footprint];
+    REQUIRE_OK(b.transaction("Value", [&](qicad::Mutable<qicad::Board>& change) { return change.replaceItem(id, edited); }));
     const SpatialIndex updated(before, b, under);
     CHECK(sameIndex(updated, SpatialIndex(b, under)));
     CHECK(updated.entries("F.Cu")[1].box.max().x() < before.entries("F.Cu")[1].box.max().x());
@@ -320,7 +320,7 @@ TEST_CASE("spatial index: every drilled hole is found, whatever layers it goes t
     const SpatialIndex index(b, environment);
     const Box2d everywhere{{-1e6, -1e6}, {1e6, 1e6}};
     const auto holes = index.overlappingHoles(everywhere);
-    using Reference = kicad::board::ItemReference;
+    using Reference = qicad::board::ItemReference;
     CHECK((referencesOf(holes) == std::vector<Reference>{{3, {}}, {4, {}}, {11, 4}, {11, 5}}));
     // Each around the drill, not the land.
     CHECK(std::abs(holes[0].box.max().x() - 5.2) < 1e-9);
@@ -342,7 +342,7 @@ TEST_CASE("spatial index: looking in a region finds what looking at every box wo
         const double y = at(random);
         const Box2d region{{x, y}, {x + size(random), y + size(random)}};
         for (const auto& layer : index.layers()) {
-            std::vector<kicad::board::ItemReference> expected;
+            std::vector<qicad::board::ItemReference> expected;
             for (const auto& entry : index.entries(layer)) {
                 if (overlaps(entry.box, region)) {
                     expected.push_back(entry.reference);
@@ -364,7 +364,7 @@ TEST_CASE("spatial index: the items near a region are those a look at each box w
         const Box2d region{{x, y}, {x + 5, y + 5}};
         std::vector<std::size_t> expected;
         for (std::size_t k = 0; k < b.items().size(); ++k) {
-            const auto box = kicad::visit(
+            const auto box = qicad::visit(
                 [&](const auto& value) -> std::optional<Box2d> {
                     if constexpr (requires { value.boundingBox(environment); }) {
                         const auto bound = value.boundingBox(environment);
@@ -394,16 +394,16 @@ TEST_CASE("spatial index: candidate pairs are those within the distance, once ea
     for (const double distance : {0.0, 0.5, 5.0, 100.0}) {
         for (const auto& layer : index.layers()) {
             const auto entries = index.entries(layer);
-            std::vector<std::pair<kicad::board::ItemReference, kicad::board::ItemReference>> expected;
+            std::vector<std::pair<qicad::board::ItemReference, qicad::board::ItemReference>> expected;
             for (std::size_t i = 0; i < entries.size(); ++i) {
                 for (std::size_t j = i + 1; j < entries.size(); ++j) {
-                    const Box2d grown{entries[i].box.min() - kicad::Vector2d{distance, distance}, entries[i].box.max() + kicad::Vector2d{distance, distance}};
+                    const Box2d grown{entries[i].box.min() - qicad::Vector2d{distance, distance}, entries[i].box.max() + qicad::Vector2d{distance, distance}};
                     if (overlaps(grown, entries[j].box)) {
                         expected.emplace_back(entries[i].reference, entries[j].reference);
                     }
                 }
             }
-            std::vector<std::pair<kicad::board::ItemReference, kicad::board::ItemReference>> found;
+            std::vector<std::pair<qicad::board::ItemReference, qicad::board::ItemReference>> found;
             index.forEachPair(layer, distance, [&](const SpatialIndex::Entry& a, const SpatialIndex::Entry& c) { found.emplace_back(a.reference, c.reference); });
             CHECK(found == expected);
         }
@@ -419,35 +419,35 @@ TEST_CASE("spatial index: built from an earlier one, it is the index built afres
     for (int step = 0; step < 400; ++step) {
         const std::size_t action = pick(9);
         const double y = 100.0 + static_cast<double>(pick(50));
-        kicad::Result<void> done;
+        qicad::Result<void> done;
         if (action <= 1) {
-            done = b.transaction("Add", [&](kicad::Mutable<kicad::Board>& change) { change.addItem(track(y, layers[pick(layers.size())])); });
+            done = b.transaction("Add", [&](qicad::Mutable<qicad::Board>& change) { change.addItem(track(y, layers[pick(layers.size())])); });
         } else if (action == 2) {
-            done = b.transaction("Insert", [&](kicad::Mutable<kicad::Board>& change) -> kicad::Result<void> {
+            done = b.transaction("Insert", [&](qicad::Mutable<qicad::Board>& change) -> qicad::Result<void> {
                 auto inserted = change.insertItem(pick(b.items().size() + 1), track(y, layers[pick(layers.size())], "VCC"));
-                return inserted ? kicad::Result<void>{} : std::unexpected(inserted.error());
+                return inserted ? qicad::Result<void>{} : std::unexpected(inserted.error());
             });
         } else if (action == 3 && !b.items().empty()) {
-            const kicad::ItemId id = b.itemIds()[pick(b.items().size())];
-            done = b.transaction("Remove", [&](kicad::Mutable<kicad::Board>& change) { return change.removeItem(id); });
+            const qicad::ItemId id = b.itemIds()[pick(b.items().size())];
+            done = b.transaction("Remove", [&](qicad::Mutable<qicad::Board>& change) { return change.removeItem(id); });
         } else if (action == 4 && !b.items().empty()) {
-            const kicad::ItemId id = b.itemIds()[pick(b.items().size())];
-            done = b.transaction("Replace", [&](kicad::Mutable<kicad::Board>& change) { return change.replaceItem(id, track(y, layers[pick(layers.size())])); });
+            const qicad::ItemId id = b.itemIds()[pick(b.items().size())];
+            done = b.transaction("Replace", [&](qicad::Mutable<qicad::Board>& change) { return change.replaceItem(id, track(y, layers[pick(layers.size())])); });
         } else if (action == 5) {
             (void)b.undo();
         } else if (action == 6) {
             (void)b.redo();
         } else if (action == 7 && pick(8) == 0) {
-            done = b.transaction("Reorder", [&](kicad::Mutable<kicad::Board>& change) {
+            done = b.transaction("Reorder", [&](qicad::Mutable<qicad::Board>& change) {
                 auto items = b.items();
                 std::ranges::reverse(items);
                 change.setItems(std::move(items));
             });
         } else if (action == 8 && pick(16) == 0) {
             // What is not an item can change what items are on.
-            done = b.transaction("Layers", [&](kicad::Mutable<kicad::Board>& change) {
+            done = b.transaction("Layers", [&](qicad::Mutable<qicad::Board>& change) {
                 auto table = b.layers();
-                table.push_back({40, "User.1", kicad::board::LayerType::User, false, std::nullopt});
+                table.push_back({40, "User.1", qicad::board::LayerType::User, false, std::nullopt});
                 change.setLayers(std::move(table));
             });
         }
@@ -469,23 +469,23 @@ TEST_CASE("spatial index: only layers where a box changed have their trees built
     CHECK(same.treesSharedWith(before) == all);
 
     // A track on F.Cu changes F.Cu alone.
-    REQUIRE_OK(b.transaction("Add", [&](kicad::Mutable<kicad::Board>& change) { change.addItem(track(100, "F.Cu")); }));
+    REQUIRE_OK(b.transaction("Add", [&](qicad::Mutable<qicad::Board>& change) { change.addItem(track(100, "F.Cu")); }));
     const SpatialIndex added(before, b, environment);
     CHECK(added.treesSharedWith(before) == all - 1);
     CHECK(sameIndex(added, SpatialIndex(b, environment)));
 
     // Changing what no box shows changes nothing.
-    const kicad::ItemId id = b.itemIds().back();
+    const qicad::ItemId id = b.itemIds().back();
     auto renamed = b.items().back();
-    kicad::get<kicad::board::SegmentItem>(renamed).locked() = true;
-    REQUIRE_OK(b.transaction("Lock", [&](kicad::Mutable<kicad::Board>& change) { return change.replaceItem(id, renamed); }));
+    qicad::get<qicad::board::SegmentItem>(renamed).locked() = true;
+    REQUIRE_OK(b.transaction("Lock", [&](qicad::Mutable<qicad::Board>& change) { return change.replaceItem(id, renamed); }));
     const SpatialIndex locked(added, b, environment);
     CHECK(locked.treesSharedWith(added) == all);
 
     // An insertion early on moves later items without changing their layers.
-    REQUIRE_OK(b.transaction("Insert", [&](kicad::Mutable<kicad::Board>& change) -> kicad::Result<void> {
+    REQUIRE_OK(b.transaction("Insert", [&](qicad::Mutable<qicad::Board>& change) -> qicad::Result<void> {
         auto inserted = change.insertItem(0, track(200, "B.Cu"));
-        return inserted ? kicad::Result<void>{} : std::unexpected(inserted.error());
+        return inserted ? qicad::Result<void>{} : std::unexpected(inserted.error());
     }));
     const SpatialIndex inserted(locked, b, environment);
     CHECK(inserted.treesSharedWith(locked) == all - 1);
@@ -494,7 +494,7 @@ TEST_CASE("spatial index: only layers where a box changed have their trees built
     CHECK(locked.entries("F.Cu").front().reference.item == 0);
 
     // A comment changes nothing an index looks at.
-    REQUIRE_OK(b.transaction("Comment", [&](kicad::Mutable<kicad::Board>& change) { change.addLeadingComment(kicad::Comment{"note"}); }));
+    REQUIRE_OK(b.transaction("Comment", [&](qicad::Mutable<qicad::Board>& change) { change.addLeadingComment(qicad::Comment{"note"}); }));
     CHECK(SpatialIndex(inserted, b, environment).treesSharedWith(inserted) == all);
 }
 
@@ -504,7 +504,7 @@ TEST_CASE("spatial index: it outlives its board, and is unmoved by later edits")
         auto b = board(varied);
         index.emplace(b, environment);
         const auto before = referencesOf(index->entries("F.Cu"));
-        REQUIRE_OK(b.transaction("Add", [&](kicad::Mutable<kicad::Board>& change) { change.addItem(track(100, "F.Cu")); }));
+        REQUIRE_OK(b.transaction("Add", [&](qicad::Mutable<qicad::Board>& change) { change.addItem(track(100, "F.Cu")); }));
         CHECK(referencesOf(index->entries("F.Cu")) == before);
     }
     CHECK(!index->entries("F.Cu").empty());
@@ -530,7 +530,7 @@ TEST_CASE("board jobs: the spatial index is made when asked for, for the board a
     CHECK(b.spatialIndex() == first);
 
     // An edit makes it out of date at once, but nothing runs until asked for.
-    REQUIRE_OK(b.transaction("Add", [&](kicad::Mutable<kicad::Board>& change) { change.addItem(track(100, "F.Cu")); }));
+    REQUIRE_OK(b.transaction("Add", [&](qicad::Mutable<qicad::Board>& change) { change.addItem(track(100, "F.Cu")); }));
     CHECK(b.spatialIndex() == nullptr);
     CHECK(!b.jobCurrent(JobKind::SpatialIndex));
     b.commitJobs();
@@ -553,13 +553,13 @@ TEST_CASE("board jobs: a job's copy of a board has what it needs, but no fills u
     const auto b = board(R"(
         (zone (net "GND") (layer "F.Cu") (polygon (pts (xy 0 0) (xy 10 0) (xy 10 10) (xy 0 10)))
           (filled_polygon (layer "F.Cu") (pts (xy 1 1) (xy 9 1) (xy 9 9) (xy 1 9)))))");
-    const auto copy = kicad::detail::BoardAccess::copyForJob(b);
+    const auto copy = qicad::detail::BoardAccess::copyForJob(b);
     CHECK(copy->itemIds() == b.itemIds());
-    CHECK(kicad::detail::BoardAccess::revision(*copy) == kicad::detail::BoardAccess::revision(b));
+    CHECK(qicad::detail::BoardAccess::revision(*copy) == qicad::detail::BoardAccess::revision(b));
     CHECK(!copy->canUndo());
     const auto refused = copy->copperShapes(copy->items().front(), "F.Cu", environment);
     REQUIRE(!refused);
-    CHECK(refused.error().code == kicad::ErrorCode::InvalidArgument);
+    CHECK(refused.error().code == qicad::ErrorCode::InvalidArgument);
     const auto given = copy->copperShapes(copy->items().front(), "F.Cu", environment, b.zoneFills());
     REQUIRE_OK(given);
     CHECK(given->size() == 1);
@@ -568,11 +568,11 @@ TEST_CASE("board jobs: a job's copy of a board has what it needs, but no fills u
 
 TEST_CASE("board jobs: a copy keeps its items' identifiers though earlier ones have gone") {
     auto b = board(varied);
-    const kicad::ItemId first = b.itemIds().front();
-    REQUIRE_OK(b.transaction("Remove", [&](kicad::Mutable<kicad::Board>& change) { return change.removeItem(first); }));
-    const auto copy = kicad::detail::BoardAccess::copyForJob(b);
+    const qicad::ItemId first = b.itemIds().front();
+    REQUIRE_OK(b.transaction("Remove", [&](qicad::Mutable<qicad::Board>& change) { return change.removeItem(first); }));
+    const auto copy = qicad::detail::BoardAccess::copyForJob(b);
     CHECK(copy->itemIds() == b.itemIds());
-    CHECK(copy->itemIds().front() != kicad::ItemId{1});
+    CHECK(copy->itemIds().front() != qicad::ItemId{1});
 }
 
 TEST_CASE("board jobs: the ZoneFill job fills every zone as a refill does, leaving the items alone") {
@@ -620,14 +620,14 @@ TEST_CASE("board jobs: fills are only made again when what they depend on change
         (segment (start 5 15) (end 25 15) (width 0.5) (layer "F.Cu") (net "VCC"))
         (zone (net "GND") (layer "F.Cu") (name "z") (polygon (pts (xy 1 1) (xy 29 1) (xy 29 29) (xy 1 29))))
     )");
-    const kicad::ItemId zone = b.itemIds()[1];
+    const qicad::ItemId zone = b.itemIds()[1];
     b.ensureJob(JobKind::ZoneFill);
     b.waitForJobs();
     const auto* first = b.zoneFills().find(zone);
     REQUIRE(first != nullptr);
 
     // A comment leaves them standing: the very same fill, not one made again.
-    REQUIRE_OK(b.transaction("Comment", [&](kicad::Mutable<kicad::Board>& change) { change.addLeadingComment(kicad::Comment{"note"}); }));
+    REQUIRE_OK(b.transaction("Comment", [&](qicad::Mutable<qicad::Board>& change) { change.addLeadingComment(qicad::Comment{"note"}); }));
     CHECK(!b.jobCurrent(JobKind::ZoneFill));
     b.ensureJob(JobKind::ZoneFill);
     b.waitForJobs();
@@ -635,7 +635,7 @@ TEST_CASE("board jobs: fills are only made again when what they depend on change
     CHECK(b.zoneFills().find(zone) == first);
 
     // A track does not.
-    REQUIRE_OK(b.transaction("Add", [&](kicad::Mutable<kicad::Board>& change) { change.addItem(track(20, "F.Cu", "VCC")); }));
+    REQUIRE_OK(b.transaction("Add", [&](qicad::Mutable<qicad::Board>& change) { change.addItem(track(20, "F.Cu", "VCC")); }));
     b.ensureJob(JobKind::ZoneFill);
     b.waitForJobs();
     CHECK(b.zoneFills().find(zone) != first);
@@ -647,9 +647,9 @@ TEST_CASE("board jobs: an edit while a fill runs gives fills of the board as edi
         (zone (net "GND") (layer "F.Cu") (name "z") (polygon (pts (xy 1 1) (xy 29 1) (xy 29 29) (xy 1 29))))
     )");
     b.ensureJob(JobKind::ZoneFill);
-    REQUIRE_OK(b.transaction("Add", [&](kicad::Mutable<kicad::Board>& change) { change.addItem(track(15, "F.Cu", "VCC")); }));
+    REQUIRE_OK(b.transaction("Add", [&](qicad::Mutable<qicad::Board>& change) { change.addItem(track(15, "F.Cu", "VCC")); }));
     b.commitJobs();
-    REQUIRE_OK(b.transaction("Add", [&](kicad::Mutable<kicad::Board>& change) { change.addItem(track(25, "F.Cu", "VCC")); }));
+    REQUIRE_OK(b.transaction("Add", [&](qicad::Mutable<qicad::Board>& change) { change.addItem(track(25, "F.Cu", "VCC")); }));
     b.waitForJobs();
     CHECK(b.jobCurrent(JobKind::ZoneFill));
     CHECK(b.zoneFills() == refilled(b));
@@ -666,7 +666,7 @@ TEST_CASE("board jobs: a board may be destroyed or moved with jobs running") {
     }
     auto from = board(body);
     from.ensureJob(JobKind::ZoneFill);
-    kicad::Board moved = std::move(from);
+    qicad::Board moved = std::move(from);
     moved.waitForJobs();
     CHECK(moved.jobCurrent(JobKind::ZoneFill));
     CHECK(moved.zoneFills() == refilled(moved));
@@ -699,12 +699,12 @@ TEST_CASE("board jobs: the standard inputs decide what jobs make, and changing t
         (zone (net "GND") (layer "F.Cu") (name "z") (polygon (pts (xy 1 1) (xy 29 1) (xy 29 29) (xy 1 29))))
     )");
     const auto projectWith = [](const std::string& clearance) {
-        auto parsed = kicad::Project::parse(R"({"net_settings": {"classes": [{"name": "Default", "clearance": )" + clearance + "}]}}");
+        auto parsed = qicad::Project::parse(R"({"net_settings": {"classes": [{"name": "Default", "clearance": )" + clearance + "}]}}");
         REQUIRE_OK(parsed);
         return std::move(*parsed);
     };
-    const kicad::Project narrow = projectWith("0.1");
-    kicad::Environment underNarrow;
+    const qicad::Project narrow = projectWith("0.1");
+    qicad::Environment underNarrow;
     underNarrow.project = &narrow;
     b.setStandardInputs(underNarrow);
     b.ensureJob(JobKind::ZoneFill);
@@ -713,15 +713,15 @@ TEST_CASE("board jobs: the standard inputs decide what jobs make, and changing t
     CHECK(narrowFills == refilled(b, underNarrow));
 
     // The same inputs again leave everything current.
-    const kicad::Project same = projectWith("0.1");
-    kicad::Environment underSame;
+    const qicad::Project same = projectWith("0.1");
+    qicad::Environment underSame;
     underSame.project = &same;
     b.setStandardInputs(underSame);
     CHECK(b.jobCurrent(JobKind::ZoneFill));
 
     // Others do not, though nothing runs until asked for.
-    const kicad::Project wide = projectWith("2");
-    kicad::Environment underWide;
+    const qicad::Project wide = projectWith("2");
+    qicad::Environment underWide;
     underWide.project = &wide;
     b.setStandardInputs(underWide);
     CHECK(!b.jobCurrent(JobKind::ZoneFill));
@@ -744,7 +744,7 @@ TEST_CASE("board jobs: fills from a file are readable but not authoritative, and
           (zone (net "GND") (layer "F.Cu") (name "child") (fill yes) (polygon (pts (xy 0 0) (xy 1 0) (xy 1 1) (xy 0 1)))
             (filled_polygon (layer "F.Cu") (pts (xy 5 5) (xy 6 5) (xy 6 6) (xy 5 6)))))
     )" + ")";
-    auto b = kicad::Board::parse(text);
+    auto b = qicad::Board::parse(text);
     REQUIRE_OK(b);
     CHECK(b->filledPolygons(zoneNamed(*b, "z")).size() == 1);
     CHECK(b->zoneFilled(zoneNamed(*b, "z")));
@@ -761,17 +761,17 @@ TEST_CASE("board jobs: fills from a file are readable but not authoritative, and
     const std::string flat = test::flat(*written);
     CHECK(flat.find("(name \"z\") (fill yes") != std::string::npos);
     CHECK(flat.find("(name \"unfilled\") (fill yes") == std::string::npos);
-    auto reread = kicad::Board::parse(*written);
+    auto reread = qicad::Board::parse(*written);
     REQUIRE_OK(reread);
     CHECK(*reread == *b);
 
     // As a value holding all a file has, they make an equal board.
-    const kicad::board::Content content = b->contentWithFills();
+    const qicad::board::Content content = b->contentWithFills();
     CHECK(content.zoneFills.size() == 2);  // "z" and "rule"; a footprint's are its own
-    CHECK(kicad::Board(content) == *b);
+    CHECK(qicad::Board(content) == *b);
 
     // Equality looks at them.
-    auto other = kicad::Board::parse(text);
+    auto other = qicad::Board::parse(text);
     REQUIRE_OK(other);
     REQUIRE_OK(other->setZoneFill(zoneNamed(*other, "z"), {}));
     CHECK(!(*other == *b));
@@ -798,18 +798,18 @@ TEST_CASE("board jobs: a refill's result is the latest fill, but not authoritati
     b.waitForJobs();
     CHECK(!b.filledPolygons(zoneNamed(b, "z")).empty());
     // A reference to no zone of this board is refused.
-    const kicad::board::ZoneItem stranger;
+    const qicad::board::ZoneItem stranger;
     CHECK(!b.setZoneFill(stranger, {}));
     CHECK(b.filledPolygons(stranger).empty());
 }
 
 TEST_CASE("board: a board counts as modified when its fills differ from those read or saved") {
-    const auto path = std::filesystem::temp_directory_path() / "kicad_rw_test_saved_fills.kicad_pcb";
+    const auto path = std::filesystem::temp_directory_path() / "qicad_test_saved_fills.kicad_pcb";
     auto b = board(R"(
         (zone (net "GND") (layer "F.Cu") (name "z") (polygon (pts (xy 1 1) (xy 29 1) (xy 29 29) (xy 1 29))))
     )");
     REQUIRE_OK(b.write(path));
-    auto read = kicad::Board::read(path);
+    auto read = qicad::Board::read(path);
     REQUIRE_OK(read);
     CHECK(!read->documentModificationState());
     read->ensureJob(JobKind::ZoneFill);
@@ -823,27 +823,27 @@ TEST_CASE("board: a board counts as modified when its fills differ from those re
 }
 
 TEST_CASE("board: an item added to a board brings no zone fills with it") {
-    auto file = kicad::Footprint::parse(R"((footprint "L:R" (version 20260206) (layer "F.Cu")
+    auto file = qicad::Footprint::parse(R"((footprint "L:R" (version 20260206) (layer "F.Cu")
         (zone (net "GND") (layer "F.Cu") (name "child") (fill yes) (polygon (pts (xy 0 0) (xy 1 0) (xy 1 1) (xy 0 1)))
           (filled_polygon (layer "F.Cu") (pts (xy 0 0) (xy 1 0) (xy 1 1) (xy 0 1))))))");
     REQUIRE_OK(file);
     CHECK(file->content().zoneFills.size() == 1);
-    kicad::Board b;
-    REQUIRE_OK(b.transaction("Place", [&](kicad::Mutable<kicad::Board>& change) { change.placeFootprint(*file, {}); }));
-    const auto& placed = kicad::get<kicad::board::FootprintInstanceItem>(b.items().front());
+    qicad::Board b;
+    REQUIRE_OK(b.transaction("Place", [&](qicad::Mutable<qicad::Board>& change) { change.placeFootprint(*file, {}); }));
+    const auto& placed = qicad::get<qicad::board::FootprintInstanceItem>(b.items().front());
     CHECK(placed.footprint.zoneFills.empty());
     CHECK(b.zoneFills().size() == 0);
 }
 
 TEST_CASE("footprint: changing which items it has forgets its zones' fills, which go by position") {
-    auto file = kicad::Footprint::parse(R"((footprint "L:R" (version 20260206) (layer "F.Cu")
+    auto file = qicad::Footprint::parse(R"((footprint "L:R" (version 20260206) (layer "F.Cu")
         (zone (net "GND") (layer "F.Cu") (name "child") (polygon (pts (xy 0 0) (xy 1 0) (xy 1 1) (xy 0 1)))
           (filled_polygon (layer "F.Cu") (pts (xy 0 0) (xy 1 0) (xy 1 1) (xy 0 1))))))");
     REQUIRE_OK(file);
     REQUIRE(file->content().zoneFills.size() == 1);
-    REQUIRE_OK(file->transaction("Insert", [&](kicad::Mutable<kicad::Footprint>& change) -> kicad::Result<void> {
-        auto inserted = change.insertItem(0, kicad::Comment{"first"});
-        return inserted ? kicad::Result<void>{} : std::unexpected(inserted.error());
+    REQUIRE_OK(file->transaction("Insert", [&](qicad::Mutable<qicad::Footprint>& change) -> qicad::Result<void> {
+        auto inserted = change.insertItem(0, qicad::Comment{"first"});
+        return inserted ? qicad::Result<void>{} : std::unexpected(inserted.error());
     }));
     CHECK(file->content().zoneFills.empty());
     // Undoing brings them back with the items they were for.
@@ -865,7 +865,7 @@ namespace {
 
 }  // namespace
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     template <>
     struct JobTraits<Checking::Snapshot> {
@@ -913,18 +913,18 @@ namespace kicad::detail {
         }
     };
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail
 
 TEST_CASE("board jobs: a job needing the spatial index gets it, for the board it is checking") {
     const auto b = board(varied);
-    kicad::detail::JobEngine<Checking> engine;
-    const kicad::detail::JobTag now{1, 0};
-    const auto inputs = std::make_shared<kicad::detail::JobInputs>();
+    qicad::detail::JobEngine<Checking> engine;
+    const qicad::detail::JobTag now{1, 0};
+    const auto inputs = std::make_shared<qicad::detail::JobInputs>();
     engine.want(Checking::Checks);
     for (;;) {
         engine.commit(now);
         if (engine.wantsFresh<Checking::Snapshot>()) {
-            engine.store<Checking::Snapshot>(now, std::make_shared<const kicad::detail::BoardSnapshot>(kicad::detail::BoardSnapshot{kicad::detail::BoardAccess::copyForJob(b), inputs}));
+            engine.store<Checking::Snapshot>(now, std::make_shared<const qicad::detail::BoardSnapshot>(qicad::detail::BoardSnapshot{qicad::detail::BoardAccess::copyForJob(b), inputs}));
         }
         engine.startReady();
         if (!engine.pending()) {

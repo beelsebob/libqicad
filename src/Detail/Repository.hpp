@@ -9,7 +9,7 @@
 #include <optional>
 #include <string>
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     /// The Git repository whose working tree holds a directory.
     class Repository {
@@ -64,4 +64,4 @@ namespace kicad::detail {
         Handle* _handle;
     };
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

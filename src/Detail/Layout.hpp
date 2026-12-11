@@ -29,9 +29,9 @@
 
 #include "Detail/Files.hpp"
 #include "Detail/SExpression.hpp"
-#include "KiCad/Common.hpp"
+#include "QiCad/Common.hpp"
 
-namespace kicad::detail::layout {
+namespace qicad::detail::layout {
 
     enum class Kind {
         Scalar,     ///< An atom, string, number or literal.
@@ -157,4 +157,4 @@ namespace kicad::detail::layout {
         return canonical;
     }
 
-}  // namespace kicad::detail::layout
+}  // namespace qicad::detail::layout

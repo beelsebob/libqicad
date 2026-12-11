@@ -11,10 +11,10 @@
 #include <vector>
 
 #include "Detail/Files.hpp"
-#include "KiCad/Common.hpp"
-#include "KiCad/SymbolLibrary.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/SymbolLibrary.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     /// As SymbolLibrary::read.
     Result<ReadResult<SymbolLibrary>> readSymbolLibraryMember(const std::filesystem::path& path, const ReadOptions& options);
@@ -31,4 +31,4 @@ namespace kicad::detail {
     /// As SymbolLibrary::validate.
     std::vector<Error> validateSymbolLibraryMember(const SymbolLibrary& library);
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

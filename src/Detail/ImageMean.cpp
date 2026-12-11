@@ -14,13 +14,13 @@
 #include <vector>
 
 #include <png.h>
-#ifdef KICAD_RW_WITH_JPEG
+#ifdef QICAD_WITH_JPEG
 #include <jpeglib.h>
 #endif
 
 #include "Detail/Files.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     double srgbToLinear(double value) {
         value = std::clamp(value, 0.0, 1.0);
@@ -88,7 +88,7 @@ namespace kicad::detail {
             return means(samples, 65535.0, true);
         }
 
-#ifdef KICAD_RW_WITH_JPEG
+#ifdef QICAD_WITH_JPEG
         struct JpegError {
             jpeg_error_mgr manager;
             std::jmp_buf jump;
@@ -163,7 +163,7 @@ namespace kicad::detail {
         if (starts("\x89PNG")) {
             mean = pngMean(*data, channels);
         }
-#ifdef KICAD_RW_WITH_JPEG
+#ifdef QICAD_WITH_JPEG
         else if (starts("\xFF\xD8")) {
             mean = jpegMean(*data, channels);
         }
@@ -191,7 +191,7 @@ namespace kicad::detail {
         if (text.starts_with("\x89PNG")) {
             return ImageFile{std::move(*data), false};
         }
-#ifdef KICAD_RW_WITH_JPEG
+#ifdef QICAD_WITH_JPEG
         if (text.starts_with("\xFF\xD8")) {
             return ImageFile{std::move(*data), true};
         }
@@ -223,7 +223,7 @@ namespace kicad::detail {
             }
             return out;
         }
-#ifdef KICAD_RW_WITH_JPEG
+#ifdef QICAD_WITH_JPEG
         std::vector<std::uint8_t> rgb;
         jpeg_decompress_struct info{};
         JpegError error{};
@@ -286,4 +286,4 @@ namespace kicad::detail {
         return out;
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

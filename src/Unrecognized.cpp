@@ -1,8 +1,8 @@
-#include "KiCad/Unrecognized.hpp"
+#include "QiCad/Unrecognized.hpp"
 
 #include "Detail/Unrecognized.hpp"
 
-namespace kicad {
+namespace qicad {
 
     const std::string& Unrecognized::name() const noexcept {
         return _form->name;
@@ -23,4 +23,4 @@ namespace kicad {
         return a._form == b._form || a._form->node == b._form->node;
     }
 
-}  // namespace kicad
+}  // namespace qicad

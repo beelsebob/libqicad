@@ -4,7 +4,7 @@
 #include <exception>
 #include <regex>
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     std::optional<Color4f> parseColour(const std::string& text) {
         static const std::regex functional(R"(\s*rgba?\(\s*([0-9.]+)\s*,\s*([0-9.]+)\s*,\s*([0-9.]+)\s*(?:,\s*([0-9.]+)\s*)?\)\s*)");
@@ -30,4 +30,4 @@ namespace kicad::detail {
         return std::nullopt;
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

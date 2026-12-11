@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     // --- paths and descriptions -------------------------------------------------
 
@@ -368,4 +368,4 @@ namespace kicad::detail {
         return parseText<OrderedJson>(text, ctx, allowComments);
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

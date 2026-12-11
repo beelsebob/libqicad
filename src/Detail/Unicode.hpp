@@ -6,7 +6,7 @@
 #include <string>
 #include <string_view>
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     /// NFD(casefold(NFD(text))): two names with the same key differ only in
     /// case or Unicode normalization, and may denote one file on some host
@@ -22,4 +22,4 @@ namespace kicad::detail {
     /// (so text in some other 8-bit encoding comes out changed, but whole).
     [[nodiscard]] std::string validUtf8(std::string_view text);
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

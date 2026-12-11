@@ -19,16 +19,16 @@
 #include "Detail/Paths.hpp"
 #include "Detail/Reader.hpp"
 #include "Detail/SymbolLibraryMember.hpp"
-#include "KiCad/Common.hpp"
-#include "KiCad/Indirect.hpp"
-#include "KiCad/Symbol.hpp"
-#include "KiCad/SymbolLibrary.hpp"
-#include "KiCad/SymbolLibrary/Entry.hpp"
-#include "KiCad/SymbolLibraryDirectory.hpp"
-#include "KiCad/SymbolLibraryDirectory/Members.hpp"
-#include "KiCad/Unrecognized.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/Indirect.hpp"
+#include "QiCad/Symbol.hpp"
+#include "QiCad/SymbolLibrary.hpp"
+#include "QiCad/SymbolLibrary/Entry.hpp"
+#include "QiCad/SymbolLibraryDirectory.hpp"
+#include "QiCad/SymbolLibraryDirectory/Members.hpp"
+#include "QiCad/Unrecognized.hpp"
 
-namespace kicad {
+namespace qicad {
 
     namespace {
 
@@ -75,7 +75,7 @@ namespace kicad {
         /// Whether an entry is kept material: anything but a typed symbol or a
         /// comment.
         bool isKeptMaterial(const symbolLibrary::Entry& entry) {
-            return kicad::holdsAlternative<Unrecognized>(entry);
+            return qicad::holdsAlternative<Unrecognized>(entry);
         }
 
         /// Storage problems of the model itself: unusable or repeated member file
@@ -108,7 +108,7 @@ namespace kicad {
         }
 
         const Symbol* typedSymbol(const symbolLibrary::Entry& entry) {
-            return kicad::getIf<Symbol>(&entry);
+            return qicad::getIf<Symbol>(&entry);
         }
 
         /// The index in `library.symbols` of the typed symbol named `name`.
@@ -607,7 +607,7 @@ namespace kicad {
         }
         if (unpacked.members.empty()) {
             const bool keptMaterial =
-                std::ranges::any_of(pending, [](const symbolLibrary::Entry& entry) { return kicad::holdsAlternative<Unrecognized>(entry); });
+                std::ranges::any_of(pending, [](const symbolLibrary::Entry& entry) { return qicad::holdsAlternative<Unrecognized>(entry); });
             if (keptMaterial) {
                 return std::unexpected(Error{ErrorCode::ConversionRefused, "the library holds kept material but no symbol to store it with"});
             }
@@ -621,4 +621,4 @@ namespace kicad {
         return SymbolLibraryDirectory(std::move(unpacked));
     }
 
-}  // namespace kicad
+}  // namespace qicad

@@ -8,24 +8,24 @@
 
 #include <git2.h>
 
-#include "KiCad/Board.hpp"
-#include "KiCad/Common.hpp"
-#include "KiCad/Drawing.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Footprint.hpp"
-#include "KiCad/LibraryTable.hpp"
-#include "KiCad/LibraryTable/Kind.hpp"
-#include "KiCad/Project.hpp"
-#include "KiCad/Schematic.hpp"
-#include "KiCad/Worksheet.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/Drawing.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Footprint.hpp"
+#include "QiCad/LibraryTable.hpp"
+#include "QiCad/LibraryTable/Kind.hpp"
+#include "QiCad/Project.hpp"
+#include "QiCad/Schematic.hpp"
+#include "QiCad/Worksheet.hpp"
 #include "TestFramework.hpp"
 
-using kicad::Board;
-using kicad::Environment;
-using kicad::Project;
-using kicad::Schematic;
-using kicad::StringMap;
-using kicad::TitleBlock;
+using qicad::Board;
+using qicad::Environment;
+using qicad::Project;
+using qicad::Schematic;
+using qicad::StringMap;
+using qicad::TitleBlock;
 
 namespace {
 
@@ -121,25 +121,25 @@ TEST_CASE("Environment::resolvePath expands variables and finds relative paths f
 TEST_CASE("Environment loaders read the resolved file") {
     namespace fs = std::filesystem;
     Environment environment;
-    environment.projectPath = fs::path(KICAD_RW_TEST_DATA_DIR) / "full.kicad_pro";
+    environment.projectPath = fs::path(QICAD_TEST_DATA_DIR) / "full.kicad_pro";
     REQUIRE_OK(environment.loadBoard("full.kicad_pcb"));
     REQUIRE_OK(environment.loadSchematic("${KIPRJMOD}/full.kicad_sch"));
     REQUIRE_OK(environment.loadFootprint("full.kicad_mod"));
     REQUIRE_OK(environment.loadWorksheet("full.kicad_wks"));
-    REQUIRE_OK(environment.loadLibraryTable("fp-lib-table", kicad::libraryTable::Kind::Footprint));
+    REQUIRE_OK(environment.loadLibraryTable("fp-lib-table", qicad::libraryTable::Kind::Footprint));
     CHECK(!environment.loadBoard("missing.kicad_pcb"));
     // An environment for showing a loaded board knows it and its file.
     const auto board = environment.loadBoard("full.kicad_pcb");
     REQUIRE_OK(board);
     const Environment shown = environment.forBoard(*board, "full.kicad_pcb");
     CHECK(shown.board == &*board);
-    CHECK(shown.boardPath == fs::path(KICAD_RW_TEST_DATA_DIR) / "full.kicad_pcb");
+    CHECK(shown.boardPath == fs::path(QICAD_TEST_DATA_DIR) / "full.kicad_pcb");
     CHECK(board->expandTextVariables("${FILENAME}", shown) == "full.kicad_pcb");
 }
 
 TEST_CASE("Environment::loadImage reads PNG files and rejects others") {
     namespace fs = std::filesystem;
-    const fs::path directory = fs::temp_directory_path() / "kicad_rw_load_image";
+    const fs::path directory = fs::temp_directory_path() / "qicad_load_image";
     fs::create_directories(directory);
     const unsigned char png[] = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0,    0,    0, 13, 'I', 'H', 'D', 'R', 0,   0,    0,    1,    0,    0,    0,
                                  1,    8,   0,   0,   0,    0,    0x3a, 0x7e, 0x9b, 0x55, 0, 0,  0,   10,  'I', 'D', 'A', 'T',  0x78, 0x9c, 0x63, 0x60, 0,
@@ -155,7 +155,7 @@ TEST_CASE("Environment::loadImage reads PNG files and rejects others") {
     CHECK(image->size() == sizeof png);
     const auto bad = environment.loadImage("bad.png");
     REQUIRE(!bad);
-    CHECK(bad.error().code == kicad::ErrorCode::InvalidValue);
+    CHECK(bad.error().code == qicad::ErrorCode::InvalidValue);
     fs::remove_all(directory);
 }
 
@@ -183,7 +183,7 @@ TEST_CASE("Board::expandTextVariables supplies the board's built-in names") {
 }
 
 TEST_CASE("Board::expandTextVariables reads the Git head commit") {
-    const std::filesystem::path root = std::filesystem::temp_directory_path() / "kicad_rw_vcs_test";
+    const std::filesystem::path root = std::filesystem::temp_directory_path() / "qicad_vcs_test";
     std::filesystem::remove_all(root);
     std::filesystem::create_directories(root / ".git" / "refs" / "heads");
     std::filesystem::create_directories(root / ".git" / "objects");
@@ -265,7 +265,7 @@ namespace {
 
 TEST_CASE("Board::expandTextVariables finds the history of a file no longer at the head") {
     git_libgit2_init();
-    const std::filesystem::path root = std::filesystem::temp_directory_path() / "kicad_rw_vcs_removed_test";
+    const std::filesystem::path root = std::filesystem::temp_directory_path() / "qicad_vcs_removed_test";
     std::filesystem::remove_all(root);
     std::filesystem::create_directories(root);
     git_repository* repository = nullptr;
@@ -290,7 +290,7 @@ TEST_CASE("Board::expandTextVariables finds the history of a file no longer at t
 
 TEST_CASE("Board::expandTextVariables reports the repository in arithmetic markup") {
     git_libgit2_init();
-    const std::filesystem::path root = std::filesystem::temp_directory_path() / "kicad_rw_vcs_functions_test";
+    const std::filesystem::path root = std::filesystem::temp_directory_path() / "qicad_vcs_functions_test";
     std::filesystem::remove_all(root);
     std::filesystem::create_directories(root / "board");
     git_repository* repository = nullptr;
@@ -353,7 +353,7 @@ TEST_CASE("Board::expandTextVariables reports the repository in arithmetic marku
     std::ofstream(root / "notes.txt") << "changed\n";
     CHECK(shown("@{vcsdirty()} [@{vcsdirtysuffix()}]") == "1 [-dirty]");
     // Without a repository there is nothing to report.
-    environment.projectPath = std::filesystem::temp_directory_path() / "kicad_rw_no_repository" / "demo.kicad_pro";
+    environment.projectPath = std::filesystem::temp_directory_path() / "qicad_no_repository" / "demo.kicad_pro";
     CHECK(shown("@{vcsauthor()} @{vcsdirty()}") == "<unknown> <unknown>");
     std::filesystem::remove_all(root);
 }
@@ -468,7 +468,7 @@ namespace {
 TEST_CASE("Board::expandTextVariables walks merged history in time order") {
     // A changes nothing yet; B, on the main line, changes y; C, on a newer
     // side branch from A, changes x; M merges them.
-    auto [root, repository] = freshRepository("kicad_rw_vcs_merge_test");
+    auto [root, repository] = freshRepository("qicad_vcs_merge_test");
     std::ofstream(root / "x.txt") << "a\n";
     std::ofstream(root / "y.txt") << "1\n";
     const git_oid a = commitAll(repository, "A", 86400 * 10957);
@@ -522,7 +522,7 @@ TEST_CASE("Board::expandTextVariables walks merged history in time order") {
 
 TEST_CASE("Board::expandTextVariables keeps what history it found before a gap") {
     // Three commits with the same file, its copy unchanged since A.
-    auto [root, repository] = freshRepository("kicad_rw_vcs_shallow_test");
+    auto [root, repository] = freshRepository("qicad_vcs_shallow_test");
     std::ofstream(root / "x.txt") << "a\n";
     const git_oid a = commitAll(repository, "A", 86400 * 10957);
     std::ofstream(root / "y.txt") << "1\n";

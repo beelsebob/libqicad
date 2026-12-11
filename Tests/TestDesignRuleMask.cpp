@@ -11,20 +11,20 @@
 #include <variant>
 #include <vector>
 
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/Items.hpp"
-#include "KiCad/CustomRules.hpp"
-#include "KiCad/DesignRules.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Json.hpp"
-#include "KiCad/Project.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/Items.hpp"
+#include "QiCad/CustomRules.hpp"
+#include "QiCad/DesignRules.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Json.hpp"
+#include "QiCad/Project.hpp"
 #include "TestFramework.hpp"
 
 namespace {
 
-    namespace drc = kicad::drc;
+    namespace drc = qicad::drc;
     using drc::Check;
-    using kicad::board::ItemReference;
+    using qicad::board::ItemReference;
 
     const std::string firstUuid = "00000000-0000-0000-0000-00000000000a";
     const std::string secondUuid = "00000000-0000-0000-0000-00000000000b";
@@ -33,8 +33,8 @@ namespace {
     const std::string fifthUuid = "00000000-0000-0000-0000-00000000000e";
 
     /// A board of `body`, with `setup` as its setup's members.
-    kicad::Board parsed(const std::string& body, const std::string& setup = "(pad_to_mask_clearance 0)") {
-        auto board = kicad::Board::parse(
+    qicad::Board parsed(const std::string& body, const std::string& setup = "(pad_to_mask_clearance 0)") {
+        auto board = qicad::Board::parse(
             "(kicad_pcb (version 20260206)\n"
             "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (1 \"F.Mask\" user) (3 \"B.Mask\" user) (5 \"F.SilkS\" user) (25 \"Edge.Cuts\" user) (35 "
             "\"F.Fab\" user))\n"
@@ -47,25 +47,25 @@ namespace {
             body + ")");
         if (!board) {
             test::fail(__FILE__, __LINE__, "the board does not parse: " + board.error().message);
-            return kicad::Board{};
+            return qicad::Board{};
         }
         return std::move(*board);
     }
 
-    kicad::Project project(const std::string& text) {
-        auto read = kicad::Project::parse(text);
+    qicad::Project project(const std::string& text) {
+        auto read = qicad::Project::parse(text);
         if (!read) {
             test::fail(__FILE__, __LINE__, "the project does not parse: " + read.error().message);
-            return kicad::Project{};
+            return qicad::Project{};
         }
         return std::move(*read);
     }
 
-    kicad::CustomRules rulesOf(const std::string& text) {
-        auto read = kicad::CustomRules::parse("(version 1)\n" + text);
+    qicad::CustomRules rulesOf(const std::string& text) {
+        auto read = qicad::CustomRules::parse("(version 1)\n" + text);
         if (!read) {
             test::fail(__FILE__, __LINE__, "the rules do not parse: " + read.error().message);
-            return kicad::CustomRules{};
+            return qicad::CustomRules{};
         }
         return std::move(*read);
     }
@@ -103,11 +103,11 @@ namespace {
                ") (layer \"F.Cu\") (net \"" + net + "\") (uuid \"" + uuid + "\"))\n";
     }
 
-    drc::Report checked(const kicad::Board& board, const kicad::CustomRules* rules = nullptr, const kicad::Project* inProject = nullptr) {
-        kicad::Environment environment;
+    drc::Report checked(const qicad::Board& board, const qicad::CustomRules* rules = nullptr, const qicad::Project* inProject = nullptr) {
+        qicad::Environment environment;
         environment.project = inProject;
         drc::RuleSet set = board.designRules(environment, rules);
-        set.checks = {{Check::SolderMaskBridge, kicad::Severity::Error}};
+        set.checks = {{Check::SolderMaskBridge, qicad::Severity::Error}};
         auto report = board.checkDesignRulesAndWait(std::move(set), environment);
         REQUIRE_OK(report);
         for (const auto& warning : report->warnings) {
@@ -116,8 +116,8 @@ namespace {
         return std::move(*report);
     }
 
-    drc::Report checked(const kicad::Board& board, const std::string& rules, const kicad::Project* inProject = nullptr) {
-        const kicad::CustomRules parsedRules = rulesOf(rules);
+    drc::Report checked(const qicad::Board& board, const std::string& rules, const qicad::Project* inProject = nullptr) {
+        const qicad::CustomRules parsedRules = rulesOf(rules);
         return checked(board, &parsedRules, inProject);
     }
 
@@ -143,8 +143,8 @@ namespace {
         return nullptr;
     }
 
-    std::vector<kicad::Uuid> uuids(std::initializer_list<std::string> texts) {
-        std::vector<kicad::Uuid> out;
+    std::vector<qicad::Uuid> uuids(std::initializer_list<std::string> texts) {
+        std::vector<qicad::Uuid> out;
         for (const auto& text : texts) {
             out.emplace_back(text);
         }
@@ -160,7 +160,7 @@ TEST_CASE("mask: two pads' openings meeting are compared only under a least web"
     CHECK(checked(parsed(twoPads(), "(pad_to_mask_clearance 0.15)")).violations.empty());
     const drc::Violation bridge = only(checked(parsed(twoPads(), "(pad_to_mask_clearance 0.15) (solder_mask_min_width 0.05)")));
     CHECK(bridge.check == Check::SolderMaskBridge);
-    CHECK(bridge.severity == kicad::Severity::Error);
+    CHECK(bridge.severity == qicad::Severity::Error);
     REQUIRE(bridge.items.size() == 2);
     CHECK((bridge.items[0].reference == ItemReference{1, 1}));
     CHECK(bridge.items[0].net == "GND");
@@ -199,7 +199,7 @@ TEST_CASE("mask: two openings nearer than the board's least web") {
     CHECK(checked(parsed(twoPads(), "(pad_to_mask_clearance 0.05)"), rule).violations.empty());
     CHECK(checked(parsed(twoPads(), "(pad_to_mask_clearance 0.05) (solder_mask_min_width 0.12)"), rule).violations.size() == 1);
     // A legacy project's width was the board's to take on import, and is no fallback.
-    const kicad::Project legacy = project(R"({"board": {"design_settings": {"rules": {"solder_mask_min_width": 0.15}}}})");
+    const qicad::Project legacy = project(R"({"board": {"design_settings": {"rules": {"solder_mask_min_width": 0.15}}}})");
     CHECK(checked(parsed(twoPads(), "(pad_to_mask_clearance 0.05)"), nullptr, &legacy).violations.empty());
 }
 
@@ -267,19 +267,19 @@ TEST_CASE("mask: a net tie's pads, and one pad's parts, may share an opening") {
 }
 
 TEST_CASE("mask: a bridged_mask rule of severity ignore lets a candidate be") {
-    const kicad::Board board = parsed(twoPads(), "(pad_to_mask_clearance 0.15) (solder_mask_min_width 0.05)");
+    const qicad::Board board = parsed(twoPads(), "(pad_to_mask_clearance 0.15) (solder_mask_min_width 0.05)");
     // Two items' openings need both ignored.
     CHECK(only(checked(board, "(rule \"bridged\" (constraint bridged_mask) (severity ignore) (condition \"A.NetName == 'VCC'\"))")).severity ==
-          kicad::Severity::Error);
+          qicad::Severity::Error);
     CHECK(checked(board, "(rule \"bridged\" (constraint bridged_mask) (severity ignore))").violations.empty());
     // It sets no severity otherwise.
-    CHECK(only(checked(board, "(rule \"bridged\" (constraint bridged_mask) (severity warning))")).severity == kicad::Severity::Error);
+    CHECK(only(checked(board, "(rule \"bridged\" (constraint bridged_mask) (severity warning))")).severity == qicad::Severity::Error);
     CHECK(!only(checked(board, "(rule \"bridged\" (constraint bridged_mask) (severity exclusion))")).exclusion.has_value());
     // Two openings are tested on the mask.
     CHECK(checked(board, "(rule \"bridged\" (constraint bridged_mask) (severity ignore) (layer \"F.Mask\"))").violations.empty());
     CHECK(checked(board, "(rule \"bridged\" (constraint bridged_mask) (severity ignore) (layer \"F.Cu\"))").violations.size() == 1);
     // An opening reaching copper: the opening's item on the mask, the copper on the outer layer.
-    const kicad::Board reaching =
+    const qicad::Board reaching =
         parsed(footprint(10, 10, fifthUuid, pad("1", 0, 0, "GND", firstUuid)) + track(8, 10.6, 12, 10.6, "VCC", secondUuid), "(pad_to_mask_clearance 0.1)");
     CHECK(checked(reaching, "(rule \"bridged\" (constraint bridged_mask) (severity ignore))").violations.empty());
     CHECK(checked(reaching, "(rule \"bridged\" (constraint bridged_mask) (severity ignore) (layer \"F.Mask\"))").violations.size() == 1);
@@ -289,7 +289,7 @@ TEST_CASE("mask: a bridged_mask rule of severity ignore lets a candidate be") {
                   "(rule \"track\" (constraint bridged_mask) (severity ignore) (layer \"F.Cu\") (condition \"A.Type == 'Track'\"))")
               .violations.empty());
     // A simple aperture ignored is enough for what it collects.
-    const kicad::Board drawn = parsed(twoPads() + filledRect(9, 9, 11, 11, thirdUuid));
+    const qicad::Board drawn = parsed(twoPads() + filledRect(9, 9, 11, 11, thirdUuid));
     CHECK(checked(drawn, "(rule \"bridged\" (constraint bridged_mask) (severity ignore) (condition \"A.Type == 'Graphic'\"))").violations.empty());
     CHECK(checked(drawn, "(rule \"bridged\" (constraint bridged_mask) (severity ignore) (condition \"A.NetName == 'VCC'\"))").violations.size() == 1);
 }
@@ -332,7 +332,7 @@ TEST_CASE("mask: the board's mask-to-copper clearance reaches further") {
     // Exactly that far is not reached.
     CHECK(checked(parsed(body, "(pad_to_mask_clearance 0.1) (solder_mask_to_copper_clearance 0.05)")).violations.empty());
     // A legacy project's is no fallback.
-    const kicad::Project wide = project(R"({"board": {"design_settings": {"rules": {"solder_mask_to_copper_clearance": 0.06}}}})");
+    const qicad::Project wide = project(R"({"board": {"design_settings": {"rules": {"solder_mask_to_copper_clearance": 0.06}}}})");
     CHECK(checked(parsed(body, "(pad_to_mask_clearance 0.1)"), nullptr, &wide).violations.empty());
 }
 
@@ -450,11 +450,11 @@ TEST_CASE("mask: a run reports no more than 199 bridges") {
         if (violation.locations[0].layer == std::optional<std::string>("B.Mask")) {
             ++backs;
         } else {
-            CHECK(violation.items[0].uuid < kicad::Uuid("00000000-0000-0000-0001-00000000011a"));
+            CHECK(violation.items[0].uuid < qicad::Uuid("00000000-0000-0000-0001-00000000011a"));
         }
     }
     CHECK(backs == 105);
-    CHECK(std::ranges::none_of(report.warnings, [](const kicad::Error& w) { return w.message.find("solder mask bridge") != std::string::npos; }));
+    CHECK(std::ranges::none_of(report.warnings, [](const qicad::Error& w) { return w.message.find("solder mask bridge") != std::string::npos; }));
 }
 
 TEST_CASE("mask: a simple aperture is not compared with other openings") {
@@ -518,7 +518,7 @@ TEST_CASE("mask: a rule's expansion decides a pad's margin") {
     // Then the footprint's, then the board's; a legacy project's is no fallback.
     CHECK(checked(parsed(twoPads("VCC", "", "(solder_mask_margin 0.15)"), setup)).violations.size() == 1);
     CHECK(checked(parsed(twoPads(), "(pad_to_mask_clearance 0.15) (solder_mask_min_width 0.01)")).violations.size() == 1);
-    const kicad::Project legacy = project(R"({"board": {"design_settings": {"rules": {"solder_mask_clearance": 0.15}}}})");
+    const qicad::Project legacy = project(R"({"board": {"design_settings": {"rules": {"solder_mask_clearance": 0.15}}}})");
     CHECK(checked(parsed(twoPads(), "(solder_mask_min_width 0.01)"), nullptr, &legacy).violations.empty());
     // A pad on the mask alone is the shape it stores, grown by nothing: a simple aperture.
     const std::string maskOnly = "(pad \"\" smd rect (at 0 0) (size 1.5 1) (solder_mask_margin 0.3) (layers \"F.Mask\") (uuid \"" + fourthUuid + "\"))";
@@ -532,7 +532,7 @@ TEST_CASE("mask: a rule's expansion decides a pad's margin") {
 // --- reporting -------------------------------------------------------------------------------
 
 TEST_CASE("mask: bridges are grouped by their nets") {
-    const kicad::Board board = parsed(twoPads(), "(pad_to_mask_clearance 0.15) (solder_mask_min_width 0.05)");
+    const qicad::Board board = parsed(twoPads(), "(pad_to_mask_clearance 0.15) (solder_mask_min_width 0.05)");
     const drc::Report report = checked(board);
     const std::vector<drc::ViolationGroup> groups = drc::groupViolations(report);
     REQUIRE(groups.size() == 1);
@@ -541,7 +541,7 @@ TEST_CASE("mask: bridges are grouped by their nets") {
     const std::string described = drc::describe(*report.violations.begin(), board);
     // It measures nothing, so says nothing of a requirement.
     CHECK(described.find("required") == std::string::npos);
-    const kicad::Json json = drc::encode(report, board);
+    const qicad::Json json = drc::encode(report, board);
     CHECK(json["violations"][0]["check"] == "solder_mask_bridge");
     CHECK(!json["violations"][0].contains("mask"));
     CHECK(!json["violations"][0]["marker"].contains("layer"));
@@ -549,20 +549,20 @@ TEST_CASE("mask: bridges are grouped by their nets") {
 
 TEST_CASE("mask: its severity is solder_mask_bridge's, or solder_mask_sliver's, and exclusions match") {
     CHECK(drc::check("solder_mask_sliver") == std::optional(Check::SolderMaskBridge));
-    CHECK(drc::defaultSeverity(Check::SolderMaskBridge) == kicad::Severity::Error);
-    const kicad::Board board = parsed(twoPads(), "(pad_to_mask_clearance 0.15) (solder_mask_min_width 0.05)");
-    const kicad::Project warned = project(R"({"board": {"design_settings": {"rule_severities": {"solder_mask_sliver": "warning"}}}})");
-    kicad::Environment environment;
+    CHECK(drc::defaultSeverity(Check::SolderMaskBridge) == qicad::Severity::Error);
+    const qicad::Board board = parsed(twoPads(), "(pad_to_mask_clearance 0.15) (solder_mask_min_width 0.05)");
+    const qicad::Project warned = project(R"({"board": {"design_settings": {"rule_severities": {"solder_mask_sliver": "warning"}}}})");
+    qicad::Environment environment;
     environment.project = &warned;
     const drc::RuleSet set = board.designRules(environment);
-    CHECK(set.checks.at(Check::SolderMaskBridge) == kicad::Severity::Warning);
+    CHECK(set.checks.at(Check::SolderMaskBridge) == qicad::Severity::Warning);
     const drc::Violation found = only(checked(board));
-    drc::RuleSet excluding = board.designRules(kicad::Environment{});
-    excluding.checks = {{Check::SolderMaskBridge, kicad::Severity::Error}};
+    drc::RuleSet excluding = board.designRules(qicad::Environment{});
+    excluding.checks = {{Check::SolderMaskBridge, qicad::Severity::Error}};
     excluding.exclusions.push_back(*drc::exclusion(found, "known"));
     CHECK(!excluding.exclusions[0].marker.layer.has_value());
     CHECK(drc::decodeExclusion(drc::encode(excluding.exclusions[0])) == std::optional(excluding.exclusions[0]));
-    auto report = board.checkDesignRulesAndWait(std::move(excluding), kicad::Environment{});
+    auto report = board.checkDesignRulesAndWait(std::move(excluding), qicad::Environment{});
     REQUIRE_OK(report);
     REQUIRE(report->violations.size() == 1);
     REQUIRE(report->violations.begin()->exclusion.has_value());

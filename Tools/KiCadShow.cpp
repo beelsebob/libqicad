@@ -32,111 +32,111 @@
 #include <variant>
 #include <vector>
 
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/BarcodeItem.hpp"
-#include "KiCad/Board/BoardMetadata.hpp"
-#include "KiCad/Board/ConstraintItem.hpp"
-#include "KiCad/Board/DimensionItem.hpp"
-#include "KiCad/Board/DrillItems.hpp"
-#include "KiCad/Board/FootprintInstanceItem.hpp"
-#include "KiCad/Board/FootprintText.hpp"
-#include "KiCad/Board/FootprintVariant.hpp"
-#include "KiCad/Board/GeneratedItem.hpp"
-#include "KiCad/Board/GridItem.hpp"
-#include "KiCad/Board/ImageItem.hpp"
-#include "KiCad/Board/Model3D.hpp"
-#include "KiCad/Board/PadItem.hpp"
-#include "KiCad/Board/ReferencePointItem.hpp"
-#include "KiCad/Board/Setup.hpp"
-#include "KiCad/Board/ShapeItem.hpp"
-#include "KiCad/Board/TableItem.hpp"
-#include "KiCad/Board/TargetItem.hpp"
-#include "KiCad/Board/TextItem.hpp"
-#include "KiCad/Board/TrackItems.hpp"
-#include "KiCad/Board/ZoneItem.hpp"
-#include "KiCad/Common.hpp"
-#include "KiCad/CustomRules.hpp"
-#include "KiCad/CustomRules/Constraint.hpp"
-#include "KiCad/CustomRules/Expressions.hpp"
-#include "KiCad/CustomRules/RuleItem.hpp"
-#include "KiCad/DatabaseLibrary.hpp"
-#include "KiCad/DesignBlock.hpp"
-#include "KiCad/DesignBlock/Reading.hpp"
-#include "KiCad/DesignBlockLibrary.hpp"
-#include "KiCad/DesignBlockLibrary/Members.hpp"
-#include "KiCad/Drawing.hpp"
-#include "KiCad/EmbeddedFiles.hpp"
-#include "KiCad/Footprint.hpp"
-#include "KiCad/FootprintLibrary.hpp"
-#include "KiCad/Geometry/Arc.hpp"
-#include "KiCad/Geometry/BRep.hpp"
-#include "KiCad/Geometry/Bezier.hpp"
-#include "KiCad/Geometry/Box.hpp"
-#include "KiCad/Geometry/Circle.hpp"
-#include "KiCad/Geometry/EllipseArc.hpp"
-#include "KiCad/Geometry/Line.hpp"
-#include "KiCad/Geometry/RigidTransform.hpp"
-#include "KiCad/Geometry/RoundBox.hpp"
-#include "KiCad/Indirect.hpp"
-#include "KiCad/Item.hpp"
-#include "KiCad/Jobset.hpp"
-#include "KiCad/Jobset/Job.hpp"
-#include "KiCad/Jobset/KeptRecord.hpp"
-#include "KiCad/Jobset/Output.hpp"
-#include "KiCad/Json.hpp"
-#include "KiCad/LibraryTable.hpp"
-#include "KiCad/LibraryTable/Kind.hpp"
-#include "KiCad/LibraryTable/Options.hpp"
-#include "KiCad/Nets.hpp"
-#include "KiCad/Project.hpp"
-#include "KiCad/Project/BoardDefaults.hpp"
-#include "KiCad/Project/BoardExportSettings.hpp"
-#include "KiCad/Project/BoardSettings.hpp"
-#include "KiCad/Project/ComponentClassSettings.hpp"
-#include "KiCad/Project/DesignSettings.hpp"
-#include "KiCad/Project/ERCSettings.hpp"
-#include "KiCad/Project/LegacyEntry.hpp"
-#include "KiCad/Project/LibrarySettings.hpp"
-#include "KiCad/Project/NetSettings.hpp"
-#include "KiCad/Project/PcbnewSettings.hpp"
-#include "KiCad/Project/SchematicSettings.hpp"
-#include "KiCad/Project/TuningProfiles.hpp"
-#include "KiCad/Schematic.hpp"
-#include "KiCad/Schematic/ConnectivityItems.hpp"
-#include "KiCad/Schematic/ImageItem.hpp"
-#include "KiCad/Schematic/Instances.hpp"
-#include "KiCad/Schematic/LibraryPin.hpp"
-#include "KiCad/Schematic/Property.hpp"
-#include "KiCad/Schematic/RuleAreaItem.hpp"
-#include "KiCad/Schematic/ShapeItem.hpp"
-#include "KiCad/Schematic/SheetItem.hpp"
-#include "KiCad/Schematic/Symbol.hpp"
-#include "KiCad/Schematic/SymbolInstanceItem.hpp"
-#include "KiCad/Schematic/TableItem.hpp"
-#include "KiCad/Schematic/TextItem.hpp"
-#include "KiCad/Symbol.hpp"
-#include "KiCad/SymbolLibrary.hpp"
-#include "KiCad/SymbolLibraryDirectory.hpp"
-#include "KiCad/Unrecognized.hpp"
-#include "KiCad/Worksheet.hpp"
-#include "KiCad/Worksheet/Coordinate.hpp"
-#include "KiCad/Worksheet/GeometryItem.hpp"
-#include "KiCad/Worksheet/ItemBase.hpp"
-#include "KiCad/Worksheet/TextItem.hpp"
-#include "KiCad/Worksheet/Versions.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/BarcodeItem.hpp"
+#include "QiCad/Board/BoardMetadata.hpp"
+#include "QiCad/Board/ConstraintItem.hpp"
+#include "QiCad/Board/DimensionItem.hpp"
+#include "QiCad/Board/DrillItems.hpp"
+#include "QiCad/Board/FootprintInstanceItem.hpp"
+#include "QiCad/Board/FootprintText.hpp"
+#include "QiCad/Board/FootprintVariant.hpp"
+#include "QiCad/Board/GeneratedItem.hpp"
+#include "QiCad/Board/GridItem.hpp"
+#include "QiCad/Board/ImageItem.hpp"
+#include "QiCad/Board/Model3D.hpp"
+#include "QiCad/Board/PadItem.hpp"
+#include "QiCad/Board/ReferencePointItem.hpp"
+#include "QiCad/Board/Setup.hpp"
+#include "QiCad/Board/ShapeItem.hpp"
+#include "QiCad/Board/TableItem.hpp"
+#include "QiCad/Board/TargetItem.hpp"
+#include "QiCad/Board/TextItem.hpp"
+#include "QiCad/Board/TrackItems.hpp"
+#include "QiCad/Board/ZoneItem.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/CustomRules.hpp"
+#include "QiCad/CustomRules/Constraint.hpp"
+#include "QiCad/CustomRules/Expressions.hpp"
+#include "QiCad/CustomRules/RuleItem.hpp"
+#include "QiCad/DatabaseLibrary.hpp"
+#include "QiCad/DesignBlock.hpp"
+#include "QiCad/DesignBlock/Reading.hpp"
+#include "QiCad/DesignBlockLibrary.hpp"
+#include "QiCad/DesignBlockLibrary/Members.hpp"
+#include "QiCad/Drawing.hpp"
+#include "QiCad/EmbeddedFiles.hpp"
+#include "QiCad/Footprint.hpp"
+#include "QiCad/FootprintLibrary.hpp"
+#include "QiCad/Geometry/Arc.hpp"
+#include "QiCad/Geometry/BRep.hpp"
+#include "QiCad/Geometry/Bezier.hpp"
+#include "QiCad/Geometry/Box.hpp"
+#include "QiCad/Geometry/Circle.hpp"
+#include "QiCad/Geometry/EllipseArc.hpp"
+#include "QiCad/Geometry/Line.hpp"
+#include "QiCad/Geometry/RigidTransform.hpp"
+#include "QiCad/Geometry/RoundBox.hpp"
+#include "QiCad/Indirect.hpp"
+#include "QiCad/Item.hpp"
+#include "QiCad/Jobset.hpp"
+#include "QiCad/Jobset/Job.hpp"
+#include "QiCad/Jobset/KeptRecord.hpp"
+#include "QiCad/Jobset/Output.hpp"
+#include "QiCad/Json.hpp"
+#include "QiCad/LibraryTable.hpp"
+#include "QiCad/LibraryTable/Kind.hpp"
+#include "QiCad/LibraryTable/Options.hpp"
+#include "QiCad/Nets.hpp"
+#include "QiCad/Project.hpp"
+#include "QiCad/Project/BoardDefaults.hpp"
+#include "QiCad/Project/BoardExportSettings.hpp"
+#include "QiCad/Project/BoardSettings.hpp"
+#include "QiCad/Project/ComponentClassSettings.hpp"
+#include "QiCad/Project/DesignSettings.hpp"
+#include "QiCad/Project/ERCSettings.hpp"
+#include "QiCad/Project/LegacyEntry.hpp"
+#include "QiCad/Project/LibrarySettings.hpp"
+#include "QiCad/Project/NetSettings.hpp"
+#include "QiCad/Project/PcbnewSettings.hpp"
+#include "QiCad/Project/SchematicSettings.hpp"
+#include "QiCad/Project/TuningProfiles.hpp"
+#include "QiCad/Schematic.hpp"
+#include "QiCad/Schematic/ConnectivityItems.hpp"
+#include "QiCad/Schematic/ImageItem.hpp"
+#include "QiCad/Schematic/Instances.hpp"
+#include "QiCad/Schematic/LibraryPin.hpp"
+#include "QiCad/Schematic/Property.hpp"
+#include "QiCad/Schematic/RuleAreaItem.hpp"
+#include "QiCad/Schematic/ShapeItem.hpp"
+#include "QiCad/Schematic/SheetItem.hpp"
+#include "QiCad/Schematic/Symbol.hpp"
+#include "QiCad/Schematic/SymbolInstanceItem.hpp"
+#include "QiCad/Schematic/TableItem.hpp"
+#include "QiCad/Schematic/TextItem.hpp"
+#include "QiCad/Symbol.hpp"
+#include "QiCad/SymbolLibrary.hpp"
+#include "QiCad/SymbolLibraryDirectory.hpp"
+#include "QiCad/Unrecognized.hpp"
+#include "QiCad/Worksheet.hpp"
+#include "QiCad/Worksheet/Coordinate.hpp"
+#include "QiCad/Worksheet/GeometryItem.hpp"
+#include "QiCad/Worksheet/ItemBase.hpp"
+#include "QiCad/Worksheet/TextItem.hpp"
+#include "QiCad/Worksheet/Versions.hpp"
 
 #include "Detail/Logger.hpp"
 
 namespace {
 
-    using kicad::detail::Logger;
+    using qicad::detail::Logger;
 
     const Logger readLogger("read");
     const Logger writeLogger("write");
 
     // --- value formatting --------------------------------------------------------
 
-    std::string fmt(const kicad::Generator& g) {
+    std::string fmt(const qicad::Generator& g) {
         return std::format("\"{}\"{}", g.name, g.version ? " version \"" + *g.version + "\"" : std::string());
     }
 
@@ -153,54 +153,54 @@ namespace {
     }
 
     std::string fmt(const std::string& v) {
-        return kicad::Json(v).dump();
+        return qicad::Json(v).dump();
     }  // quoted and escaped
 
-    std::string fmt(const kicad::Json& v) {
+    std::string fmt(const qicad::Json& v) {
         return v.dump();
     }
 
-    std::string fmt(const kicad::Uuid& v) {
+    std::string fmt(const qicad::Uuid& v) {
         return fmt(v.str());
     }
 
-    std::string fmt(kicad::Severity v) {
-        return std::string(kicad::to_string(v));
+    std::string fmt(qicad::Severity v) {
+        return std::string(qicad::to_string(v));
     }
 
-    std::string fmt(kicad::project::ConditionsOperator v) {
-        return v == kicad::project::ConditionsOperator::All ? "ALL" : "ANY";
+    std::string fmt(qicad::project::ConditionsOperator v) {
+        return v == qicad::project::ConditionsOperator::All ? "ALL" : "ANY";
     }
 
-    std::string fmt(kicad::project::TuningProfileType v) {
+    std::string fmt(qicad::project::TuningProfileType v) {
         switch (v) {
-            case kicad::project::TuningProfileType::SingleEnded:
+            case qicad::project::TuningProfileType::SingleEnded:
                 return "single-ended";
-            case kicad::project::TuningProfileType::Differential:
+            case qicad::project::TuningProfileType::Differential:
                 return "differential";
         }
         return std::format("{} (undefined)", static_cast<std::int64_t>(v));
     }
 
-    std::string fmt(const kicad::Point2d& p) {
+    std::string fmt(const qicad::Point2d& p) {
         return std::format("({}, {})", fmt(p.x()), fmt(p.y()));
     }
 
     /// In degrees, after the value as held when it is held in another unit.
-    std::string fmt(const kicad::Angled& a) {
+    std::string fmt(const qicad::Angled& a) {
         const std::string degrees = fmt(a.degrees()) + "°";
-        return a.unit() == kicad::AngleUnit::Degrees ? degrees : std::format("{} ({})", kicad::to_string(a), degrees);
+        return a.unit() == qicad::AngleUnit::Degrees ? degrees : std::format("{} ({})", qicad::to_string(a), degrees);
     }
 
-    std::string fmt(const kicad::geo::RigidTransform& p) {
-        return std::format("({}, {}){}", fmt(p.position.x()), fmt(p.position.y()), p.angle != kicad::Angled::degrees(0.0) ? " rotated " + fmt(p.angle) : "");
+    std::string fmt(const qicad::geo::RigidTransform& p) {
+        return std::format("({}, {}){}", fmt(p.position.x()), fmt(p.position.y()), p.angle != qicad::Angled::degrees(0.0) ? " rotated " + fmt(p.angle) : "");
     }
 
-    std::string fmt(const kicad::Vector3d& v) {
+    std::string fmt(const qicad::Vector3d& v) {
         return std::format("({}, {}, {})", v.x(), v.y(), v.z());
     }
 
-    std::string fmt(const kicad::board::ChamferCorners& c) {
+    std::string fmt(const qicad::board::ChamferCorners& c) {
         std::string corners;
         const auto add = [&](bool on, std::string_view name) {
             if (on) {
@@ -214,54 +214,54 @@ namespace {
         return corners.empty() ? std::string("(none)") : corners;
     }
 
-    std::string fmt(const kicad::NetName& n) {
+    std::string fmt(const qicad::NetName& n) {
         return fmt(n.name);
     }
 
-    std::string fmt(const kicad::Margins& m) {
+    std::string fmt(const qicad::Margins& m) {
         return std::format("{} {} {} {}", fmt(m.left), fmt(m.top), fmt(m.right), fmt(m.bottom));
     }
 
-    std::string fmt(const kicad::Color4f& c) {
+    std::string fmt(const qicad::Color4f& c) {
         return std::format("rgba({}, {}, {}, {})", c.r(), c.g(), c.b(), fmt(c.a()));
     }
 
-    std::string fmt(const kicad::Unrecognized& u) {
+    std::string fmt(const qicad::Unrecognized& u) {
         const std::string out = u.text();
         return out.size() > 110 ? out.substr(0, 107) + "..." : out;
     }
 
-    std::string fmt(const kicad::Comment& c) {
+    std::string fmt(const qicad::Comment& c) {
         return "#" + c.text;
     }
 
-    std::string fmt(const kicad::PathArc& a) {
+    std::string fmt(const qicad::PathArc& a) {
         return "arc " + fmt(a.start) + " " + fmt(a.mid) + " " + fmt(a.end);
     }
 
-    std::string fmt(const kicad::ExtraItem& e) {
-        return kicad::visit([](const auto& v) { return fmt(v); }, e);
+    std::string fmt(const qicad::ExtraItem& e) {
+        return qicad::visit([](const auto& v) { return fmt(v); }, e);
     }
 
-    std::string fmt(const kicad::worksheet::Coordinate& c) {
-        return std::format("({}, {}) from {}", fmt(c.x), fmt(c.y), kicad::worksheet::to_string(c.anchor));
+    std::string fmt(const qicad::worksheet::Coordinate& c) {
+        return std::format("({}, {}) from {}", fmt(c.x), fmt(c.y), qicad::worksheet::to_string(c.anchor));
     }
 
-    std::string fmt(const kicad::PathElement& e) {
-        return kicad::visit([](const auto& v) { return fmt(v); }, e);
+    std::string fmt(const qicad::PathElement& e) {
+        return qicad::visit([](const auto& v) { return fmt(v); }, e);
     }
 
-    std::string fmt(const kicad::geo::BRep2d::Edge& e) {
-        return kicad::visit(
+    std::string fmt(const qicad::geo::BRep2d::Edge& e) {
+        return qicad::visit(
             [](const auto& v) {
                 using T = std::decay_t<decltype(v)>;
-                if constexpr (std::is_same_v<T, kicad::geo::Line2d>) {
+                if constexpr (std::is_same_v<T, qicad::geo::Line2d>) {
                     return "line " + fmt(v.start) + " " + fmt(v.end);
-                } else if constexpr (std::is_same_v<T, kicad::geo::Arc2d>) {
+                } else if constexpr (std::is_same_v<T, qicad::geo::Arc2d>) {
                     return "arc " + fmt(v.startPoint()) + " " + fmt(v.midPoint()) + " " + fmt(v.endPoint());
-                } else if constexpr (std::is_same_v<T, kicad::geo::EllipseArc2d>) {
+                } else if constexpr (std::is_same_v<T, qicad::geo::EllipseArc2d>) {
                     return "ellipse arc " + fmt(v.startPoint()) + " " + fmt(v.endPoint());
-                } else if constexpr (std::is_same_v<T, kicad::geo::OffsetCurve2d>) {
+                } else if constexpr (std::is_same_v<T, qicad::geo::OffsetCurve2d>) {
                     return "offset " + std::to_string(v.distance) + " " + fmt(v.startPoint()) + " " + fmt(v.endPoint());
                 } else {
                     return "bezier " + fmt(v.start) + " " + fmt(v.control1) + " " + fmt(v.control2) + " " + fmt(v.end);
@@ -357,7 +357,7 @@ namespace {
         }
 
         /// Members preserved but not interpreted by the library.
-        void unknown(const kicad::Json& extra) {
+        void unknown(const qicad::Json& extra) {
             if (!extra.is_object()) {
                 return;
             }
@@ -366,7 +366,7 @@ namespace {
             }
         }
 
-        void metadata(const std::optional<kicad::Metadata>& m) {
+        void metadata(const std::optional<qicad::Metadata>& m) {
             if (!m) {
                 return;
             }
@@ -382,7 +382,7 @@ namespace {
 
     // --- sections ----------------------------------------------------------------
 
-    void showSchematic(Printer& p, const kicad::project::SchematicSettings& s) {
+    void showSchematic(Printer& p, const qicad::project::SchematicSettings& s) {
         if (s.topLevelSheets) {
             p.section("Top-level sheets", [&] {
                 for (std::size_t i = 0; i < s.topLevelSheets->size(); ++i) {
@@ -396,10 +396,10 @@ namespace {
                 }
             });
         }
-        p.group("Drawing", s.drawing, [&](const kicad::project::SchematicDrawing& d) {
+        p.group("Drawing", s.drawing, [&](const qicad::project::SchematicDrawing& d) {
             if (d.fieldNames) {
-                if (kicad::holdsAlternative<std::string>(*d.fieldNames)) {
-                    p.line(std::format("field_names (legacy form): {}", fmt(kicad::get<std::string>(*d.fieldNames))));
+                if (qicad::holdsAlternative<std::string>(*d.fieldNames)) {
+                    p.line(std::format("field_names (legacy form): {}", fmt(qicad::get<std::string>(*d.fieldNames))));
                 } else {
                     p.section("Field name templates", [&] {
                         for (const auto& f : std::get<0>(*d.fieldNames)) {
@@ -441,14 +441,14 @@ namespace {
         p.field("legacy_lib_dir", s._legacy.libraryDirectory);
         p.field("legacy_lib_list", s._legacy.libraryList);
         p.field("annotate_start_num", s.annotateStartNumber);
-        p.group("Annotation", s.annotationSettings, [&](const kicad::project::AnnotationSettings& a) {
+        p.group("Annotation", s.annotationSettings, [&](const qicad::project::AnnotationSettings& a) {
             p.field("sort_order", a.sortOrder);
             p.field("method", a.method);
             p.unknown(a.extra);
         });
         p.field("subpart_id_separator", s.subpartIdSeparator, "(character code)");
         p.field("subpart_first_id", s.subpartFirstId, "(character code)");
-        p.group("Symbol comparison", s.compareSymbols, [&](const kicad::project::SymbolComparison& c) {
+        p.group("Symbol comparison", s.compareSymbols, [&](const qicad::project::SymbolComparison& c) {
             p.field("missing_fields", c.missingFields);
             p.field("extra_fields", c.extraFields);
             p.field("field_texts", c.fieldTexts);
@@ -474,30 +474,30 @@ namespace {
         p.unknown(s.extra);
     }
 
-    void showPinMap(Printer& p, const kicad::project::PinMap& map) {
-        static constexpr std::array<std::string_view, kicad::project::pinTypeCount> names = {
+    void showPinMap(Printer& p, const qicad::project::PinMap& map) {
+        static constexpr std::array<std::string_view, qicad::project::pinTypeCount> names = {
             "input",       "output",      "bidirectional", "tri-state",      "passive",      "not internally connected",
             "unspecified", "power input", "power output",  "open collector", "open emitter", "not connected"};
         p.section("Pin map (. ok, W warning, E error, U unconnected, digits undefined; columns in row order)", [&] {
             std::string header(27, ' ');
-            for (std::size_t c = 0; c < kicad::project::pinTypeCount; ++c) {
+            for (std::size_t c = 0; c < qicad::project::pinTypeCount; ++c) {
                 header += std::format("{:>3}", c + 1);
             }
             p.line(header);
-            for (std::size_t r = 0; r < kicad::project::pinTypeCount; ++r) {
+            for (std::size_t r = 0; r < qicad::project::pinTypeCount; ++r) {
                 std::string row = std::format("{:>2} {:<24}", r + 1, names[r]);
                 for (const auto cell : map[r]) {
                     switch (cell) {
-                        case kicad::project::PinConflict::Ok:
+                        case qicad::project::PinConflict::Ok:
                             row += "  .";
                             break;
-                        case kicad::project::PinConflict::Warning:
+                        case qicad::project::PinConflict::Warning:
                             row += "  W";
                             break;
-                        case kicad::project::PinConflict::Error:
+                        case qicad::project::PinConflict::Error:
                             row += "  E";
                             break;
-                        case kicad::project::PinConflict::Unconnected:
+                        case qicad::project::PinConflict::Unconnected:
                             row += "  U";
                             break;
                         default:
@@ -510,7 +510,7 @@ namespace {
         });
     }
 
-    void showErc(Printer& p, const kicad::project::ErcSettings& e) {
+    void showErc(Printer& p, const qicad::project::ErcSettings& e) {
         p.metadata(e.metadata);
         p.entries("Rule severities", e.ruleSeverities);
         if (!e.ercExclusions.empty()) {
@@ -526,7 +526,7 @@ namespace {
         p.unknown(e.extra);
     }
 
-    void showNetSettings(Printer& p, const kicad::project::NetSettings& n) {
+    void showNetSettings(Printer& p, const qicad::project::NetSettings& n) {
         p.metadata(n.metadata);
         if (!n.classes.empty()) {
             for (const auto& c : n.classes) {
@@ -573,9 +573,9 @@ namespace {
         p.unknown(n.extra);
     }
 
-    void showComponentClasses(Printer& p, const kicad::project::ComponentClassSettings& c) {
+    void showComponentClasses(Printer& p, const qicad::project::ComponentClassSettings& c) {
         p.metadata(c.metadata);
-        p.group("Sheet component classes", c.sheetComponentClasses, [&](const kicad::project::SheetComponentClasses& s) {
+        p.group("Sheet component classes", c.sheetComponentClasses, [&](const qicad::project::SheetComponentClasses& s) {
             p.field("enabled", s.enabled);
             p.unknown(s.extra);
         });
@@ -597,7 +597,7 @@ namespace {
         p.unknown(c.extra);
     }
 
-    void showTuningProfiles(Printer& p, const kicad::project::TuningProfiles& t) {
+    void showTuningProfiles(Printer& p, const qicad::project::TuningProfiles& t) {
         p.metadata(t.metadata);
         if (!t.tuningProfilesImpedanceGeometric.empty()) {
             for (const auto& profile : t.tuningProfilesImpedanceGeometric) {
@@ -641,7 +641,7 @@ namespace {
         p.unknown(t.extra);
     }
 
-    void showDesignSettings(Printer& p, const kicad::project::DesignSettings& d) {
+    void showDesignSettings(Printer& p, const qicad::project::DesignSettings& d) {
         p.metadata(d.metadata);
         if (!d.trackWidths.empty()) {
             p.line(std::format("track_widths: {} mm", fmt(d.trackWidths)));
@@ -665,7 +665,7 @@ namespace {
         }
         p.field("drc_exclusions", d.drcExclusions);
         p.entries("Rule severities", d.ruleSeverities);
-        p.group("Rules", d.rules, [&](const kicad::project::DesignRules& r) {
+        p.group("Rules", d.rules, [&](const qicad::project::DesignRules& r) {
             for (const auto& [key, limit] : r.minLimits) {
                 p.line(std::format("{}: {} mm", key, fmt(limit)));
             }
@@ -679,15 +679,15 @@ namespace {
             p.field("use_height_for_length_calcs", r.useHeightForLengthCalculations);
             p.unknown(r.extra);
         });
-        p.group("Defaults", d.defaults, [&](const kicad::project::BoardDefaults& b) {
+        p.group("Defaults", d.defaults, [&](const qicad::project::BoardDefaults& b) {
             p.field("board_outline_line_width", b.boardOutlineLineWidth, "mm");
             p.field("copper_line_width", b.copperLineWidth, "mm");
             p.field("courtyard_line_width", b.courtyardLineWidth, "mm");
             p.field("fab_line_width", b.fabricationLineWidth, "mm");
             p.field("other_line_width", b.otherLineWidth, "mm");
             p.field("silk_line_width", b.silkscreenLineWidth, "mm");
-            const auto text = [&](std::string_view layer, const kicad::project::TextDefaults& t) {
-                if (t == kicad::project::TextDefaults{}) {
+            const auto text = [&](std::string_view layer, const qicad::project::TextDefaults& t) {
+                if (t == qicad::project::TextDefaults{}) {
                     return;
                 }
                 p.section(std::format("{} text", layer), [&] {
@@ -707,13 +707,13 @@ namespace {
             p.field("apply_defaults_to_fp_shapes", b.applyDefaultsToFootprintShapes);
             p.field("apply_defaults_to_fp_dimensions", b.applyDefaultsToFootprintDimensions);
             p.field("apply_defaults_to_fp_barcodes", b.applyDefaultsToFootprintBarcodes);
-            p.group("Pads", b.pads, [&](const kicad::project::PadDefaults& pad) {
+            p.group("Pads", b.pads, [&](const qicad::project::PadDefaults& pad) {
                 p.field("width", pad.width, "mm");
                 p.field("height", pad.height, "mm");
                 p.field("drill", pad.drill, "mm");
                 p.unknown(pad.extra);
             });
-            p.group("Zones", b.zones, [&](const kicad::project::ZoneDefaults& z) {
+            p.group("Zones", b.zones, [&](const qicad::project::ZoneDefaults& z) {
                 p.field("min_clearance", z.minClearance, "mm");
                 p.field("min_thickness", z.minThickness, "mm");
                 p.field("fill_mode", z.fillMode);
@@ -733,7 +733,7 @@ namespace {
                 p.field("min_island_area", z.minIslandArea, "mm²");
                 p.unknown(z.extra);
             });
-            p.group("Dimensions", b.dimensions, [&](const kicad::project::DimensionDefaults& dim) {
+            p.group("Dimensions", b.dimensions, [&](const qicad::project::DimensionDefaults& dim) {
                 p.field("units_format", dim.unitsFormat);
                 p.field("text_position", dim.textPosition);
                 p.field("suppress_zeroes", dim.suppressZeroes);
@@ -746,7 +746,7 @@ namespace {
             p.field("dimension_precision", b.dimensionPrecision);
             p.unknown(b.extra);
         });
-        const auto teardrops = [&](std::string_view title, const std::optional<std::vector<kicad::project::TeardropOptions>>& list) {
+        const auto teardrops = [&](std::string_view title, const std::optional<std::vector<qicad::project::TeardropOptions>>& list) {
             if (!list) {
                 return;
             }
@@ -772,8 +772,8 @@ namespace {
         };
         teardrops("Teardrop options", d.teardropOptions);
         teardrops("Teardrop parameters", d.teardropParameters);
-        p.group("Tuning pattern settings", d.tuningPatternSettings, [&](const kicad::project::TuningPatternSettings& s) {
-            const auto defaults = [&](const kicad::project::TuningPatternDefaults& t) {
+        p.group("Tuning pattern settings", d.tuningPatternSettings, [&](const qicad::project::TuningPatternSettings& s) {
+            const auto defaults = [&](const qicad::project::TuningPatternDefaults& t) {
                 p.field("spacing", t.spacing, "mm");
                 p.field("min_amplitude", t.minAmplitude, "mm");
                 p.field("max_amplitude", t.maxAmplitude, "mm");
@@ -790,8 +790,8 @@ namespace {
         p.unknown(d.extra);
     }
 
-    void showBoard(Printer& p, const kicad::project::BoardSettings& b) {
-        p.group("Design settings", b.designSettings, [&](const kicad::project::DesignSettings& d) { showDesignSettings(p, d); });
+    void showBoard(Printer& p, const qicad::project::BoardSettings& b) {
+        p.group("Design settings", b.designSettings, [&](const qicad::project::DesignSettings& d) { showDesignSettings(p, d); });
         p.field("zones_allow_external_fillets", b.zonesAllowExternalFillets);
         if (!b.layerPresets.empty()) {
             for (const auto& l : b.layerPresets) {
@@ -839,7 +839,7 @@ namespace {
                 }
             });
         }
-        p.group("IPC-2581", b.ipc2581Settings, [&](const kicad::project::Ipc2581Settings& i) {
+        p.group("IPC-2581", b.ipc2581Settings, [&](const qicad::project::Ipc2581Settings& i) {
             p.field("internal_id", i.internalId);
             p.field("mpn", i.manufacturerPartNumber);
             p.field("mfg", i.manufacturer);
@@ -854,7 +854,7 @@ namespace {
             p.field("custom_sections", i.customSections);
             p.unknown(i.extra);
         });
-        p.group("IDF export", b.idfExportSettings, [&](const kicad::project::IdfExportSettings& i) {
+        p.group("IDF export", b.idfExportSettings, [&](const qicad::project::IdfExportSettings& i) {
             p.field("units", i.units);
             p.field("origin_mode", i.originMode);
             p.field("user_origin_x", i.userOriginX);
@@ -868,13 +868,13 @@ namespace {
         p.unknown(b.extra);
     }
 
-    void showPcbnew(Printer& p, const kicad::project::PcbnewSettings& s) {
+    void showPcbnew(Printer& p, const qicad::project::PcbnewSettings& s) {
         p.field("page_layout_descr_file", s.pageLayoutDescriptionFile);
-        p.group("Find by properties", s.findByProperties, [&](const kicad::project::FindByProperties& f) {
+        p.group("Find by properties", s.findByProperties, [&](const qicad::project::FindByProperties& f) {
             p.field("recent_queries", f.recentQueries);
             p.unknown(f.extra);
         });
-        p.group("Last paths", s.lastPaths, [&](const kicad::project::PcbnewLastPaths& l) {
+        p.group("Last paths", s.lastPaths, [&](const qicad::project::PcbnewLastPaths& l) {
             p.field("netlist", l.netlist);
             p.field("idf", l.idf);
             p.field("vrml", l.vrml);
@@ -886,10 +886,10 @@ namespace {
         p.unknown(s.extra);
     }
 
-    void showProject(Printer& p, const std::filesystem::path& file, const kicad::Project& project) {
+    void showProject(Printer& p, const std::filesystem::path& file, const qicad::Project& project) {
         p.section(std::format("Project {}", file.filename().string()), [&] {
             p.metadata(project.metadata());
-            const auto legacy = [&](std::string_view title, const std::optional<std::vector<kicad::project::LegacyEntry>>& list) {
+            const auto legacy = [&](std::string_view title, const std::optional<std::vector<qicad::project::LegacyEntry>>& list) {
                 if (list && !list->empty()) {
                     p.section(title, [&] {
                         for (const auto& e : *list) {
@@ -901,25 +901,25 @@ namespace {
             legacy("Legacy sheets", project._legacy().sheets());
             legacy("Legacy boards", project._legacy().boards());
             p.entries("Text variables", project.textVariables());
-            p.group("Libraries", project.librarySettings(), [&](const kicad::project::LibrarySettings& l) {
+            p.group("Libraries", project.librarySettings(), [&](const qicad::project::LibrarySettings& l) {
                 p.field("pinned_symbol_libs", l.pinnedSymbolLibraries);
                 p.field("pinned_footprint_libs", l.pinnedFootprintLibraries);
                 p.field("pinned_design_block_libs", l.pinnedDesignBlockLibraries);
                 p.unknown(l.extra);
             });
-            p.group("CvPcb", project.cvpcbSettings(), [&](const kicad::project::CvpcbSettings& c) {
+            p.group("CvPcb", project.cvpcbSettings(), [&](const qicad::project::CvpcbSettings& c) {
                 p.field("equivalence_files", c.equivalenceFiles);
                 p.unknown(c.extra);
             });
-            p.group("Schematic", project.schematicSettings(), [&](const kicad::project::SchematicSettings& s) { showSchematic(p, s); });
-            p.group("ERC", project.ercSettings(), [&](const kicad::project::ErcSettings& e) { showErc(p, e); });
-            p.group("Net settings", project.netSettings(), [&](const kicad::project::NetSettings& n) { showNetSettings(p, n); });
+            p.group("Schematic", project.schematicSettings(), [&](const qicad::project::SchematicSettings& s) { showSchematic(p, s); });
+            p.group("ERC", project.ercSettings(), [&](const qicad::project::ErcSettings& e) { showErc(p, e); });
+            p.group("Net settings", project.netSettings(), [&](const qicad::project::NetSettings& n) { showNetSettings(p, n); });
             p.group("Component classes", project.componentClassSettings(),
-                    [&](const kicad::project::ComponentClassSettings& c) { showComponentClasses(p, c); });
-            p.group("Tuning profiles", project.tuningProfiles(), [&](const kicad::project::TuningProfiles& t) { showTuningProfiles(p, t); });
+                    [&](const qicad::project::ComponentClassSettings& c) { showComponentClasses(p, c); });
+            p.group("Tuning profiles", project.tuningProfiles(), [&](const qicad::project::TuningProfiles& t) { showTuningProfiles(p, t); });
             p.field("time_domain_parameters (obsolete)", project._legacy().timeDomainParameters());
-            p.group("Board", project.boardSettings(), [&](const kicad::project::BoardSettings& b) { showBoard(p, b); });
-            p.group("PCB editor", project.pcbnewSettings(), [&](const kicad::project::PcbnewSettings& s) { showPcbnew(p, s); });
+            p.group("Board", project.boardSettings(), [&](const qicad::project::BoardSettings& b) { showBoard(p, b); });
+            p.group("PCB editor", project.pcbnewSettings(), [&](const qicad::project::PcbnewSettings& s) { showPcbnew(p, s); });
             p.unknown(project.extra());
         });
     }
@@ -932,7 +932,7 @@ namespace {
         return i < N ? std::string(names[i]) : std::format("(undefined {})", i);
     }
 
-    void showCustom(Printer& p, const kicad::CustomProperties& props) {
+    void showCustom(Printer& p, const qicad::CustomProperties& props) {
         for (const auto& c : props) {
             p.line(std::format("custom property {} = {}", fmt(c.name), fmt(c.value)));
         }
@@ -942,24 +942,24 @@ namespace {
     /// variant, and return whether there was any.
     template <class... Ts>
     bool showKept(Printer& p, const std::variant<Ts...>& v) {
-        if (const auto* c = kicad::getIf<kicad::Comment>(&v)) {
+        if (const auto* c = qicad::getIf<qicad::Comment>(&v)) {
             p.line(fmt(*c));
             return true;
         }
-        if (const auto* u = kicad::getIf<kicad::Unrecognized>(&v)) {
+        if (const auto* u = qicad::getIf<qicad::Unrecognized>(&v)) {
             p.line("[kept verbatim] " + fmt(*u));
             return true;
         }
         return false;
     }
 
-    void showVerbatim(Printer& p, const kicad::Extra& extra) {
+    void showVerbatim(Printer& p, const qicad::Extra& extra) {
         for (const auto& n : extra) {
             p.line("[kept verbatim] " + fmt(n));
         }
     }
 
-    void showStackupSection(Printer& p, const kicad::board::StackupSublayer& s) {
+    void showStackupSection(Printer& p, const qicad::board::StackupSublayer& s) {
         p.field("color", s.color);
         if (s.thickness) {
             p.line(std::format("thickness: {} mm{}", fmt(*s.thickness), s.thicknessLocked ? " (locked)" : ""));
@@ -969,13 +969,13 @@ namespace {
         p.field("loss_tangent", s.lossTangent);
         p.field("spec_frequency", s.specificationFrequency, "Hz");
         if (s.dielectricModel) {
-            p.line(std::string("dielectric model: ") + (*s.dielectricModel == kicad::board::DielectricModel::Constant ? "constant" : "djordjevic_sarkar"));
+            p.line(std::string("dielectric model: ") + (*s.dielectricModel == qicad::board::DielectricModel::Constant ? "constant" : "djordjevic_sarkar"));
         }
         showVerbatim(p, s.extra);
     }
 
-    void showSetup(Printer& p, const kicad::board::Setup& s) {
-        p.group("Stackup", s.stackup, [&](const kicad::board::Stackup& stackup) {
+    void showSetup(Printer& p, const qicad::board::Setup& s) {
+        p.group("Stackup", s.stackup, [&](const qicad::board::Stackup& stackup) {
             for (const auto& layer : stackup.layers) {
                 p.section(fmt(layer.name) + (layer.type ? " (" + *layer.type + ")" : ""), [&] {
                     showStackupSection(p, layer.properties);
@@ -1000,7 +1000,7 @@ namespace {
         p.field("pad to paste clearance", s.padToPasteClearance, "mm");
         p.field("pad to paste clearance ratio", s.padToPasteClearanceRatio);
         p.field("allow soldermask bridges in footprints", s.allowSoldermaskBridgesInFootprints);
-        const auto protection = [&](std::string_view what, const std::optional<kicad::board::ViaProtection>& v) {
+        const auto protection = [&](std::string_view what, const std::optional<qicad::board::ViaProtection>& v) {
             if (v) {
                 p.line(std::format("{}: front {}, back {}", what, v->front ? fmt(*v->front) : "-", v->back ? fmt(*v->back) : "-"));
             }
@@ -1015,7 +1015,7 @@ namespace {
         showVerbatim(p, s.extra);
     }
 
-    void showStroke(Printer& p, const std::optional<kicad::Stroke>& s) {
+    void showStroke(Printer& p, const std::optional<qicad::Stroke>& s) {
         if (!s) {
             return;
         }
@@ -1036,7 +1036,7 @@ namespace {
 
     /// The effects of `t`: its font and justification, and with `schematic` its
     /// `hide` and `href`.
-    void showEffects(Printer& p, const kicad::Text& t, const kicad::Extra& effectsExtra, bool schematic) {
+    void showEffects(Printer& p, const qicad::Text& t, const qicad::Extra& effectsExtra, bool schematic) {
         const auto& f = t.font;
         std::string text = "font:";
         if (f.height || f.width) {
@@ -1069,7 +1069,7 @@ namespace {
         showVerbatim(p, effectsExtra);
     }
 
-    void showTextAttributes(Printer& p, const kicad::geo::RigidTransform& position, const kicad::board::TextAttributes& t) {
+    void showTextAttributes(Printer& p, const qicad::geo::RigidTransform& position, const qicad::board::TextAttributes& t) {
         p.line("at: " + fmt(position));
         p.field("layer", t.layer);
         p.field("hide", t.text.hidden);
@@ -1079,7 +1079,7 @@ namespace {
         showEffects(p, t.text, t.effectsExtra, /*schematic=*/false);
     }
 
-    void showLineEnding(Printer& p, std::string_view label, const std::optional<kicad::LineEnding>& e) {
+    void showLineEnding(Printer& p, std::string_view label, const std::optional<qicad::LineEnding>& e) {
         static constexpr std::array<std::string_view, 5> endings = {"arrow", "circle", "square", "arrow_open", "none"};
         if (e) {
             p.line(std::format("{}: {}{}{}", label, nameOf(endings, e->style), e->length ? std::format(" length {} mm", fmt(*e->length)) : "",
@@ -1087,38 +1087,38 @@ namespace {
         }
     }
 
-    void showGraphic(Printer& p, const kicad::board::ShapeItem& g, std::string_view prefix) {
+    void showGraphic(Printer& p, const qicad::board::ShapeItem& g, std::string_view prefix) {
         static constexpr std::array<std::string_view, 9> kinds = {"line", "rect", "rect", "circle", "arc", "poly", "curve", "ellipse", "ellipse_arc"};
         p.section(std::format("{}{}", prefix, kinds[g.shape.index()]), [&] {
-            kicad::visit(
+            qicad::visit(
                 [&](const auto& shape) {
                     using T = std::decay_t<decltype(shape)>;
-                    if constexpr (std::is_same_v<T, kicad::geo::Line2d> || std::is_same_v<T, kicad::geo::Box2d>) {
+                    if constexpr (std::is_same_v<T, qicad::geo::Line2d> || std::is_same_v<T, qicad::geo::Box2d>) {
                         p.line("start: " + fmt(shape.start));
                         p.line("end: " + fmt(shape.end));
-                    } else if constexpr (std::is_same_v<T, kicad::geo::RoundBox2d>) {
+                    } else if constexpr (std::is_same_v<T, qicad::geo::RoundBox2d>) {
                         p.line("start: " + fmt(shape.box.start));
                         p.line("end: " + fmt(shape.box.end));
                         p.line("radius: " + fmt(shape.radius) + " mm");
-                    } else if constexpr (std::is_same_v<T, kicad::geo::Circle2d>) {
+                    } else if constexpr (std::is_same_v<T, qicad::geo::Circle2d>) {
                         p.line("center: " + fmt(shape.center));
                         p.line("radius: " + fmt(shape.radius) + " mm");
-                    } else if constexpr (std::is_same_v<T, kicad::geo::Arc2d>) {
+                    } else if constexpr (std::is_same_v<T, qicad::geo::Arc2d>) {
                         p.line("start: " + fmt(shape.startPoint()));
                         p.line("mid: " + fmt(shape.midPoint()));
                         p.line("end: " + fmt(shape.endPoint()));
-                    } else if constexpr (std::is_same_v<T, kicad::geo::BRep2d>) {
+                    } else if constexpr (std::is_same_v<T, qicad::geo::BRep2d>) {
                         for (const auto& loop : shape.loops) {
                             p.field("edges", loop.edges);
                         }
-                    } else if constexpr (std::is_same_v<T, kicad::geo::Bezier2d>) {
+                    } else if constexpr (std::is_same_v<T, qicad::geo::Bezier2d>) {
                         p.line("pts: " + fmt(std::vector{shape.start, shape.control1, shape.control2, shape.end}));
                     } else {
                         p.line("center: " + fmt(shape.center));
                         p.line("major_radius: " + fmt(shape.radii.x()) + " mm");
                         p.line("minor_radius: " + fmt(shape.radii.y()) + " mm");
                         p.line("rotation_angle: " + fmt(shape.rotation));
-                        if constexpr (std::is_same_v<T, kicad::geo::EllipseArc2d>) {
+                        if constexpr (std::is_same_v<T, qicad::geo::EllipseArc2d>) {
                             p.line("start_angle: " + fmt(shape.start));
                             p.line("end_angle: " + fmt(shape.end()));
                         }
@@ -1145,10 +1145,10 @@ namespace {
         });
     }
 
-    void showPrimitives(Printer& p, const std::vector<kicad::board::PadPrimitive>& items) {
+    void showPrimitives(Printer& p, const std::vector<qicad::board::PadPrimitive>& items) {
         p.section("Primitives", [&] {
             for (const auto& item : items) {
-                if (const auto* g = kicad::getIf<kicad::board::ShapeItem>(&item)) {
+                if (const auto* g = qicad::getIf<qicad::board::ShapeItem>(&item)) {
                     showGraphic(p, *g, "gr_");
                 } else {
                     showKept(p, item);
@@ -1157,9 +1157,9 @@ namespace {
         });
     }
 
-    void showEmbeddedFiles(Printer& p, const std::vector<kicad::EmbeddedFileEntry>& files);
+    void showEmbeddedFiles(Printer& p, const std::vector<qicad::EmbeddedFileEntry>& files);
 
-    void showBoardText(Printer& p, const kicad::board::TextItem& t) {
+    void showBoardText(Printer& p, const qicad::board::TextItem& t) {
         p.section("Text " + fmt(t.text.text), [&] {
             p.line("at: " + fmt(t.position()));
             p.field("layer", t.layer());
@@ -1182,14 +1182,14 @@ namespace {
         if (!b.points.empty()) {
             p.line("pts: " + fmt(b.points));
         }
-        if (b.position().angle != kicad::Angled::degrees(0.0)) {
+        if (b.position().angle != qicad::Angled::degrees(0.0)) {
             p.field("angle", b.position().angle);
         }
         p.field("margins", b.margins, "mm");
         showEffects(p, b.text, b.effectsExtra, /*schematic=*/false);
     }
 
-    void showPcbTextBox(Printer& p, const kicad::board::TextBoxItem& b) {
+    void showPcbTextBox(Printer& p, const qicad::board::TextBoxItem& b) {
         p.section("Text box " + fmt(b.text.text), [&] {
             showBoxGeometry(p, b);
             p.field("layer", b.layer());
@@ -1204,7 +1204,7 @@ namespace {
         });
     }
 
-    void showPcbTable(Printer& p, const kicad::board::TableItem& t) {
+    void showPcbTable(Printer& p, const qicad::board::TableItem& t) {
         p.section(std::format("Table ({} cells)", t.cells.size()), [&] {
             p.field("column_count", t.columnCount);
             p.field("layer", t.layer);
@@ -1231,7 +1231,7 @@ namespace {
         });
     }
 
-    void showPcbImage(Printer& p, const kicad::board::ImageItem& img) {
+    void showPcbImage(Printer& p, const qicad::board::ImageItem& img) {
         std::size_t chars = 0;
         for (const auto& chunk : img.data) {
             chars += chunk.size();
@@ -1247,7 +1247,7 @@ namespace {
         });
     }
 
-    void showDimension(Printer& p, const kicad::board::DimensionItem& d) {
+    void showDimension(Printer& p, const qicad::board::DimensionItem& d) {
         static constexpr std::array<std::string_view, 5> types = {"aligned", "orthogonal", "leader", "center", "radial"};
         p.section(std::format("Dimension ({})", nameOf(types, d.type)), [&] {
             p.field("layer", d.layer);
@@ -1278,7 +1278,7 @@ namespace {
                     p.field("arrow_length", d.style->arrowLength, "mm");
                     p.field("text_position_mode", d.style->textPositionMode);
                     if (d.style->arrowDirection) {
-                        p.line(std::string("arrow direction: ") + (*d.style->arrowDirection == kicad::board::ArrowDirection::Inward ? "inward" : "outward"));
+                        p.line(std::string("arrow direction: ") + (*d.style->arrowDirection == qicad::board::ArrowDirection::Inward ? "inward" : "outward"));
                     }
                     p.field("extension_height", d.style->extensionHeight, "mm");
                     p.field("text_frame", d.style->textFrame);
@@ -1293,8 +1293,8 @@ namespace {
         });
     }
 
-    void showTarget(Printer& p, const kicad::board::TargetItem& t) {
-        p.section(std::format("Target ({})", t.shape == kicad::board::TargetShape::Plus ? "plus" : "x"), [&] {
+    void showTarget(Printer& p, const qicad::board::TargetItem& t) {
+        p.section(std::format("Target ({})", t.shape == qicad::board::TargetShape::Plus ? "plus" : "x"), [&] {
             p.field("at", t.position().position);
             p.field("size", t.size, "mm");
             p.field("width", t.width, "mm");
@@ -1305,13 +1305,13 @@ namespace {
         });
     }
 
-    void showVector(Printer& p, std::string_view label, const std::optional<kicad::Vector2d>& v, std::string_view unit = "mm") {
+    void showVector(Printer& p, std::string_view label, const std::optional<qicad::Vector2d>& v, std::string_view unit = "mm") {
         if (v) {
             p.line(std::format("{}: {} x {} {}", label, fmt(v->x()), fmt(v->y()), unit));
         }
     }
 
-    void showBarcode(Printer& p, const kicad::board::BarcodeItem& b) {
+    void showBarcode(Printer& p, const qicad::board::BarcodeItem& b) {
         static constexpr std::array<std::string_view, 5> types = {"code39", "code128", "datamatrix", "qr", "microqr"};
         static constexpr std::array<std::string_view, 4> levels = {"L", "M", "Q", "H"};
         p.section(std::format("Barcode ({}) {}", nameOf(types, b.type), b.text ? fmt(*b.text) : std::string()), [&] {
@@ -1330,7 +1330,7 @@ namespace {
         });
     }
 
-    void showConstraint(Printer& p, const kicad::board::ConstraintItem& k) {
+    void showConstraint(Printer& p, const qicad::board::ConstraintItem& k) {
         static constexpr std::array<std::string_view, 19> types = {"undefined",     "coincident",        "horizontal",     "vertical",     "parallel",
                                                                    "perpendicular", "collinear",         "symmetric",      "equal_length", "equal_radius",
                                                                    "point_on_line", "midpoint",          "fixed_position", "fixed_length", "concentric",
@@ -1348,8 +1348,8 @@ namespace {
         });
     }
 
-    void showGridItem(Printer& p, const kicad::board::GridItem& g) {
-        p.section(std::format("Grid item ({})", g.kind == kicad::board::GridKind::Cartesian ? "xy" : "polar"), [&] {
+    void showGridItem(Printer& p, const qicad::board::GridItem& g) {
+        p.section(std::format("Grid item ({})", g.kind == qicad::board::GridKind::Cartesian ? "xy" : "polar"), [&] {
             p.field("at", g.position().position);
             showVector(p, "extent", g.extent, "");
             showVector(p, "spacing", g.spacing, "");
@@ -1368,7 +1368,7 @@ namespace {
         });
     }
 
-    void showDrillMap(Printer& p, const kicad::board::DrillMapItem& d) {
+    void showDrillMap(Printer& p, const qicad::board::DrillMapItem& d) {
         p.section("Drill map", [&] {
             p.field("layer", d.layer());
             p.field("offset", d.position().position);
@@ -1383,7 +1383,7 @@ namespace {
         });
     }
 
-    void showGenerated(Printer& p, const kicad::board::GeneratedItem& g) {
+    void showGenerated(Printer& p, const qicad::board::GeneratedItem& g) {
         p.section("Generated " + fmt(g.type), [&] {
             p.field("name", g.name);
             p.field("layer", g.layer);
@@ -1394,7 +1394,7 @@ namespace {
         });
     }
 
-    void showExtrudedBody(Printer& p, const kicad::board::ExtrudedBody& b) {
+    void showExtrudedBody(Printer& p, const qicad::board::ExtrudedBody& b) {
         static constexpr std::array<std::string_view, 4> materials = {"plastic", "matte", "metal", "copper"};
         p.section("Extruded 3D body", [&] {
             p.field("hide", b.hide);
@@ -1415,7 +1415,7 @@ namespace {
         });
     }
 
-    void showPad(Printer& p, const kicad::board::PadItem& pad) {
+    void showPad(Printer& p, const qicad::board::PadItem& pad) {
         static constexpr std::array<std::string_view, 4> types = {"thru_hole", "smd", "connect", "np_thru_hole"};
         static constexpr std::array<std::string_view, 6> shapes = {"circle", "rect", "oval", "trapezoid", "roundrect", "custom"};
         p.section(std::format("Pad {} ({} {})", fmt(pad.number), nameOf(types, pad.type), nameOf(shapes, pad.shape)), [&] {
@@ -1454,7 +1454,7 @@ namespace {
             p.field("thermal_gap", pad.thermalGap, "mm");
             p.field("remove_unused_layers", pad.removeUnusedLayers);
             p.field("keep_end_layers", pad.keepEndLayers);
-            const auto span = [&](std::string_view name, const std::optional<kicad::board::LayerSpanDrill>& d) {
+            const auto span = [&](std::string_view name, const std::optional<qicad::board::LayerSpanDrill>& d) {
                 if (d) {
                     p.line(std::format("{}: {}{}", name, d->size ? fmt(*d->size) + " mm" : "-",
                                        d->startLayer ? std::format(" {} -> {}", fmt(*d->startLayer), fmt(d->endLayer.value_or(""))) : ""));
@@ -1463,7 +1463,7 @@ namespace {
             };
             span("backdrill", pad.backdrill);
             span("tertiary_drill", pad.tertiaryDrill);
-            const auto machining = [&](std::string_view name, const std::optional<kicad::board::PostMachining>& m) {
+            const auto machining = [&](std::string_view name, const std::optional<qicad::board::PostMachining>& m) {
                 if (m) {
                     static constexpr std::array<std::string_view, 2> kinds = {"counterbore", "countersink"};
                     p.section(std::format("{}: {}", name, nameOf(kinds, m->kind)), [&] {
@@ -1485,12 +1485,12 @@ namespace {
             }
             showCustom(p, pad.customProperties);
             if (pad.simulationElectricalType) {
-                p.line(std::string("simulation type: ") + (*pad.simulationElectricalType == kicad::board::PadSimulationType::Source ? "source" : "sink"));
+                p.line(std::string("simulation type: ") + (*pad.simulationElectricalType == qicad::board::PadSimulationType::Source ? "source" : "sink"));
             }
             if (!pad.primitives.empty()) {
                 showPrimitives(p, pad.primitives);
             }
-            p.group("Padstack", pad.padstack, [&](const kicad::board::Padstack& stack) {
+            p.group("Padstack", pad.padstack, [&](const qicad::board::Padstack& stack) {
                 static constexpr std::array<std::string_view, 3> modes = {"normal", "front_inner_back", "custom"};
                 if (stack.mode) {
                     p.line("mode: " + nameOf(modes, *stack.mode));
@@ -1526,13 +1526,13 @@ namespace {
     }
 
     /// The fill `fills` holds for the item at `index`; null when it has none.
-    const kicad::board::StoredZoneFill* storedFill(const std::vector<kicad::board::StoredZoneFill>& fills, std::size_t index) {
-        const auto found = std::ranges::find(fills, index, &kicad::board::StoredZoneFill::item);
+    const qicad::board::StoredZoneFill* storedFill(const std::vector<qicad::board::StoredZoneFill>& fills, std::size_t index) {
+        const auto found = std::ranges::find(fills, index, &qicad::board::StoredZoneFill::item);
         return found == fills.end() ? nullptr : &*found;
     }
 
     /// `stored`: the zone's fill, if it has one.
-    void showZone(Printer& p, const kicad::board::ZoneItem& z, const kicad::board::StoredZoneFill* stored) {
+    void showZone(Printer& p, const qicad::board::ZoneItem& z, const qicad::board::StoredZoneFill* stored) {
         p.section(std::format("Zone {}", !z.name.empty() ? fmt(z.name) : "(unnamed)"), [&] {
             p.field("net", z.net);
             p.field("layers", z.layers);
@@ -1555,8 +1555,8 @@ namespace {
                 showVerbatim(p, z.fill->extra);
             }
             if (z.keepout) {
-                const auto rule = [](kicad::board::KeepoutRule r) {
-                    return r == kicad::board::KeepoutRule::Allowed ? "allowed" : "not allowed";
+                const auto rule = [](qicad::board::KeepoutRule r) {
+                    return r == qicad::board::KeepoutRule::Allowed ? "allowed" : "not allowed";
                 };
                 p.line(std::format("keepout: tracks {}, vias {}, pads {}, copperpour {}, footprints {}", rule(z.keepout->tracks), rule(z.keepout->vias),
                                    rule(z.keepout->pads), rule(z.keepout->copperpour), rule(z.keepout->footprints)));
@@ -1578,7 +1578,7 @@ namespace {
         });
     }
 
-    void showPoint(Printer& p, const kicad::board::ReferencePointItem& pt) {
+    void showPoint(Printer& p, const qicad::board::ReferencePointItem& pt) {
         p.section(std::format("Point at {}", fmt(pt.position().position)), [&] {
             p.field("size", pt.size, "mm");
             p.field("layer", pt.layer());
@@ -1588,7 +1588,7 @@ namespace {
         });
     }
 
-    void showGroup(Printer& p, const kicad::GroupItem& g) {
+    void showGroup(Printer& p, const qicad::GroupItem& g) {
         p.section(std::format("Group {}", fmt(g.name)), [&] {
             p.field("uuid", g.uuid);
             p.field("locked", g.locked);
@@ -1613,7 +1613,7 @@ namespace {
     }
 
     /// A footprint definition, with its placement when it is on a board.
-    void showFootprint(Printer& p, const kicad::Footprint& f, const kicad::board::FootprintInstanceItem* placed = nullptr) {
+    void showFootprint(Printer& p, const qicad::Footprint& f, const qicad::board::FootprintInstanceItem* placed = nullptr) {
         p.section(std::format("Footprint {}", fmt(f.libraryId())), [&] {
             p.field("version", f.version());
             p.field("generator", f.generator());
@@ -1676,29 +1676,29 @@ namespace {
             showCustom(p, f.customProperties());
             for (std::size_t index = 0; index < f.items().size(); ++index) {
                 const auto& item = f.items()[index];
-                kicad::visit(
+                qicad::visit(
                     [&](const auto& v) {
                         using T = std::decay_t<decltype(v)>;
-                        if constexpr (std::is_same_v<T, kicad::board::FootprintProperty>) {
+                        if constexpr (std::is_same_v<T, qicad::board::FootprintProperty>) {
                             p.section(std::format("Property {} = {}", fmt(v.name), fmt(v.attributes.text.text)), [&] {
                                 showTextAttributes(p, v.position, v.attributes);
                                 showVerbatim(p, v.extra);
                             });
-                        } else if constexpr (std::is_same_v<T, kicad::board::FootprintText>) {
+                        } else if constexpr (std::is_same_v<T, qicad::board::FootprintText>) {
                             static constexpr std::array<std::string_view, 3> roles = {"reference", "value", "user"};
                             p.section(std::format("Text ({}) {}", nameOf(roles, v.role), fmt(v.attributes.text.text)), [&] {
                                 showTextAttributes(p, v.position, v.attributes);
                                 showVerbatim(p, v.extra);
                             });
-                        } else if constexpr (std::is_same_v<T, kicad::board::ShapeItem>) {
+                        } else if constexpr (std::is_same_v<T, qicad::board::ShapeItem>) {
                             showGraphic(p, v, "fp_");
-                        } else if constexpr (std::is_same_v<T, kicad::board::PadItem>) {
+                        } else if constexpr (std::is_same_v<T, qicad::board::PadItem>) {
                             showPad(p, v);
-                        } else if constexpr (std::is_same_v<T, kicad::board::ZoneItem>) {
+                        } else if constexpr (std::is_same_v<T, qicad::board::ZoneItem>) {
                             showZone(p, v, storedFill(f.content().zoneFills, index));
-                        } else if constexpr (std::is_same_v<T, kicad::GroupItem>) {
+                        } else if constexpr (std::is_same_v<T, qicad::GroupItem>) {
                             showGroup(p, v);
-                        } else if constexpr (std::is_same_v<T, kicad::board::Model3D>) {
+                        } else if constexpr (std::is_same_v<T, qicad::board::Model3D>) {
                             p.section(std::format("3D model {}", fmt(v.path)), [&] {
                                 p.field("hide", v.hide);
                                 p.field("opacity", v.opacity);
@@ -1707,23 +1707,23 @@ namespace {
                                 p.field("rotate", v.rotate, "°");
                                 showVerbatim(p, v.extra);
                             });
-                        } else if constexpr (std::is_same_v<T, kicad::board::ReferencePointItem>) {
+                        } else if constexpr (std::is_same_v<T, qicad::board::ReferencePointItem>) {
                             showPoint(p, v);
-                        } else if constexpr (std::is_same_v<T, kicad::board::TextBoxItem>) {
+                        } else if constexpr (std::is_same_v<T, qicad::board::TextBoxItem>) {
                             showPcbTextBox(p, v);
-                        } else if constexpr (std::is_same_v<T, kicad::board::TableItem>) {
+                        } else if constexpr (std::is_same_v<T, qicad::board::TableItem>) {
                             showPcbTable(p, v);
-                        } else if constexpr (std::is_same_v<T, kicad::board::ImageItem>) {
+                        } else if constexpr (std::is_same_v<T, qicad::board::ImageItem>) {
                             showPcbImage(p, v);
-                        } else if constexpr (std::is_same_v<T, kicad::board::DimensionItem>) {
+                        } else if constexpr (std::is_same_v<T, qicad::board::DimensionItem>) {
                             showDimension(p, v);
-                        } else if constexpr (std::is_same_v<T, kicad::board::ExtrudedBody>) {
+                        } else if constexpr (std::is_same_v<T, qicad::board::ExtrudedBody>) {
                             showExtrudedBody(p, v);
-                        } else if constexpr (std::is_same_v<T, kicad::board::BarcodeItem>) {
+                        } else if constexpr (std::is_same_v<T, qicad::board::BarcodeItem>) {
                             showBarcode(p, v);
-                        } else if constexpr (std::is_same_v<T, kicad::board::ConstraintItem>) {
+                        } else if constexpr (std::is_same_v<T, qicad::board::ConstraintItem>) {
                             showConstraint(p, v);
-                        } else if constexpr (std::is_same_v<T, kicad::board::FootprintVariant>) {
+                        } else if constexpr (std::is_same_v<T, qicad::board::FootprintVariant>) {
                             p.section(std::format("Variant {}", fmt(v.name)), [&] {
                                 p.field("dnp", v.dnp);
                                 p.field("exclude_from_bom", v.excludeFromBom);
@@ -1743,52 +1743,52 @@ namespace {
         });
     }
 
-    void showFootprintFile(Printer& p, const std::filesystem::path& file, const kicad::Footprint& f) {
+    void showFootprintFile(Printer& p, const std::filesystem::path& file, const qicad::Footprint& f) {
         for (const auto& c : f.leadingComments()) {
             p.line("#" + c.text);
         }
-        const std::int64_t version = f.version().value_or(kicad::board::footprintVersions::unversioned);
+        const std::int64_t version = f.version().value_or(qicad::board::footprintVersions::unversioned);
         p.line(std::format(
             "Footprint file {}: format version {}{}", file.filename().string(), f.version() ? std::to_string(version) : "none (unversioned legacy)",
-            version != kicad::board::footprintVersions::current ? std::format(" (converted; written as {})", kicad::board::footprintVersions::current) : ""));
+            version != qicad::board::footprintVersions::current ? std::format(" (converted; written as {})", qicad::board::footprintVersions::current) : ""));
         showFootprint(p, f);
         for (const auto& c : f.trailingComments()) {
             p.line("#" + c.text);
         }
     }
 
-    void showFootprintLibrary(Printer& p, const std::filesystem::path& directory, const kicad::FootprintLibrary& library) {
+    void showFootprintLibrary(Printer& p, const std::filesystem::path& directory, const qicad::FootprintLibrary& library) {
         p.section(std::format("Footprint library {}: {} item(s)", directory.string(), library.items().size()), [&] {
             for (const auto& item : library.items()) {
-                p.section(std::format("Item {}", fmt(item.name)), [&] { showFootprintFile(p, item.path, kicad::Footprint(item.file)); });
+                p.section(std::format("Item {}", fmt(item.name)), [&] { showFootprintFile(p, item.path, qicad::Footprint(item.file)); });
             }
             for (const auto& failure : library.failures()) {
-                p.line(std::format("Item {} could not be read: {}: {}", fmt(failure.name), kicad::to_string(failure.error.code), failure.error.message));
+                p.line(std::format("Item {} could not be read: {}: {}", fmt(failure.name), qicad::to_string(failure.error.code), failure.error.message));
             }
         });
     }
 
-    void showBoard(Printer& p, const std::filesystem::path& file, const kicad::Board& b) {
+    void showBoard(Printer& p, const std::filesystem::path& file, const qicad::Board& b) {
         for (const auto& c : b.leadingComments()) {
             p.line("#" + c.text);
         }
         p.section(std::format("Board {}", file.filename().string()), [&] {
             p.line(
                 std::format("format version: {}{}", b.version(),
-                            b.version() != kicad::board::versions::current ? std::format(" (converted; written as {})", kicad::board::versions::current) : ""));
+                            b.version() != qicad::board::versions::current ? std::format(" (converted; written as {})", qicad::board::versions::current) : ""));
             p.field("generator", b.generator());
-            p.group("General", b.generalSettings(), [&](const kicad::board::GeneralSettings& g) {
+            p.group("General", b.generalSettings(), [&](const qicad::board::GeneralSettings& g) {
                 p.field("thickness", g.thickness, "mm");
                 p.field("legacy_teardrops", g.legacyTeardrops);
                 showVerbatim(p, g.extra);
             });
             if (b.pageSetup()) {
-                const auto* size = kicad::getIf<kicad::Vector2d>(&b.pageSetup()->size);
+                const auto* size = qicad::getIf<qicad::Vector2d>(&b.pageSetup()->size);
                 p.line(std::format("paper: {}{}",
-                                   size ? std::format("User {} x {} mm", fmt(size->x()), fmt(size->y())) : fmt(kicad::get<std::string>(b.pageSetup()->size)),
+                                   size ? std::format("User {} x {} mm", fmt(size->x()), fmt(size->y())) : fmt(qicad::get<std::string>(b.pageSetup()->size)),
                                    b.pageSetup()->portrait ? " portrait" : ""));
             }
-            p.group("Title block", b.titleBlock(), [&](const kicad::TitleBlock& t) {
+            p.group("Title block", b.titleBlock(), [&](const qicad::TitleBlock& t) {
                 p.field("title", t.title);
                 p.field("date", t.date);
                 p.field("rev", t.revision);
@@ -1807,7 +1807,7 @@ namespace {
                     }
                 });
             }
-            p.group("Setup", b.setup(), [&](const kicad::board::Setup& setup) { showSetup(p, setup); });
+            p.group("Setup", b.setup(), [&](const qicad::board::Setup& setup) { showSetup(p, setup); });
             if (!b.properties().empty()) {
                 p.section("Properties", [&] {
                     for (const auto& prop : b.properties()) {
@@ -1822,24 +1822,24 @@ namespace {
                     }
                 });
             }
-            const kicad::board::Content withFills = b.contentWithFills();
+            const qicad::board::Content withFills = b.contentWithFills();
             for (std::size_t index = 0; index < withFills.items.size(); ++index) {
                 const auto& item = withFills.items[index];
-                kicad::visit(
+                qicad::visit(
                     [&](const auto& v) {
                         using T = std::decay_t<decltype(v)>;
-                        if constexpr (std::is_same_v<T, kicad::board::FootprintInstanceItem>) {
-                            showFootprint(p, kicad::Footprint(v.footprint), &v);
-                        } else if constexpr (std::is_same_v<T, kicad::board::ShapeItem>) {
+                        if constexpr (std::is_same_v<T, qicad::board::FootprintInstanceItem>) {
+                            showFootprint(p, qicad::Footprint(v.footprint), &v);
+                        } else if constexpr (std::is_same_v<T, qicad::board::ShapeItem>) {
                             showGraphic(p, v, "gr_");
-                        } else if constexpr (std::is_same_v<T, kicad::board::SegmentItem>) {
+                        } else if constexpr (std::is_same_v<T, qicad::board::SegmentItem>) {
                             const auto start = v.position().position;
                             p.section(std::format("Track segment {} -> {}", fmt(start), fmt(start + v.end)), [&] { showTrackTail(p, v); });
-                        } else if constexpr (std::is_same_v<T, kicad::board::TrackArcItem>) {
+                        } else if constexpr (std::is_same_v<T, qicad::board::TrackArcItem>) {
                             const auto mid = v.position().position;
                             p.section(std::format("Track arc {} via {} -> {}", fmt(mid + v.arc.startPoint()), fmt(mid), fmt(mid + v.arc.endPoint())),
                                       [&] { showTrackTail(p, v); });
-                        } else if constexpr (std::is_same_v<T, kicad::board::ViaItem>) {
+                        } else if constexpr (std::is_same_v<T, qicad::board::ViaItem>) {
                             static constexpr std::array<std::string_view, 4> types = {"through", "blind", "buried", "micro"};
                             p.section(std::format("Via ({}) at {}", nameOf(types, v.type), fmt(v.position().position)), [&] {
                                 p.field("size", v.size, "mm");
@@ -1856,36 +1856,36 @@ namespace {
                                 p.field("uuid", v.uuid());
                                 showVerbatim(p, v.extra);
                             });
-                        } else if constexpr (std::is_same_v<T, kicad::board::ZoneItem>) {
+                        } else if constexpr (std::is_same_v<T, qicad::board::ZoneItem>) {
                             showZone(p, v, storedFill(withFills.zoneFills, index));
-                        } else if constexpr (std::is_same_v<T, kicad::GroupItem>) {
+                        } else if constexpr (std::is_same_v<T, qicad::GroupItem>) {
                             showGroup(p, v);
-                        } else if constexpr (std::is_same_v<T, kicad::board::ReferencePointItem>) {
+                        } else if constexpr (std::is_same_v<T, qicad::board::ReferencePointItem>) {
                             showPoint(p, v);
-                        } else if constexpr (std::is_same_v<T, kicad::board::TextItem>) {
+                        } else if constexpr (std::is_same_v<T, qicad::board::TextItem>) {
                             showBoardText(p, v);
-                        } else if constexpr (std::is_same_v<T, kicad::board::TextBoxItem>) {
+                        } else if constexpr (std::is_same_v<T, qicad::board::TextBoxItem>) {
                             showPcbTextBox(p, v);
-                        } else if constexpr (std::is_same_v<T, kicad::board::TableItem>) {
+                        } else if constexpr (std::is_same_v<T, qicad::board::TableItem>) {
                             showPcbTable(p, v);
-                        } else if constexpr (std::is_same_v<T, kicad::board::ImageItem>) {
+                        } else if constexpr (std::is_same_v<T, qicad::board::ImageItem>) {
                             showPcbImage(p, v);
-                        } else if constexpr (std::is_same_v<T, kicad::board::DimensionItem>) {
+                        } else if constexpr (std::is_same_v<T, qicad::board::DimensionItem>) {
                             showDimension(p, v);
-                        } else if constexpr (std::is_same_v<T, kicad::board::TargetItem>) {
+                        } else if constexpr (std::is_same_v<T, qicad::board::TargetItem>) {
                             showTarget(p, v);
-                        } else if constexpr (std::is_same_v<T, kicad::board::GeneratedItem>) {
+                        } else if constexpr (std::is_same_v<T, qicad::board::GeneratedItem>) {
                             showGenerated(p, v);
-                        } else if constexpr (std::is_same_v<T, kicad::board::BarcodeItem>) {
+                        } else if constexpr (std::is_same_v<T, qicad::board::BarcodeItem>) {
                             showBarcode(p, v);
-                        } else if constexpr (std::is_same_v<T, kicad::board::ConstraintItem>) {
+                        } else if constexpr (std::is_same_v<T, qicad::board::ConstraintItem>) {
                             showConstraint(p, v);
-                        } else if constexpr (std::is_same_v<T, kicad::board::GridItem>) {
+                        } else if constexpr (std::is_same_v<T, qicad::board::GridItem>) {
                             showGridItem(p, v);
-                        } else if constexpr (std::is_same_v<T, kicad::board::DrillChartItem>) {
+                        } else if constexpr (std::is_same_v<T, qicad::board::DrillChartItem>) {
                             p.line("Drill chart:");
                             showPcbTable(p, v);
-                        } else if constexpr (std::is_same_v<T, kicad::board::DrillMapItem>) {
+                        } else if constexpr (std::is_same_v<T, qicad::board::DrillMapItem>) {
                             showDrillMap(p, v);
                         } else {
                             p.line("[kept verbatim] " + fmt(v));
@@ -1907,7 +1907,7 @@ namespace {
 
     // --- schematics ----------------------------------------------------------------
 
-    void showSchematicFill(Printer& p, const std::optional<kicad::schematic::Fill>& f) {
+    void showSchematicFill(Printer& p, const std::optional<qicad::schematic::Fill>& f) {
         if (!f) {
             return;
         }
@@ -1916,7 +1916,7 @@ namespace {
         showVerbatim(p, f->extra);
     }
 
-    void showSchematicProperty(Printer& p, const kicad::schematic::Property& prop) {
+    void showSchematicProperty(Printer& p, const qicad::schematic::Property& prop) {
         p.section(std::format("Property {}{} = {}", prop.isPrivate ? "(private) " : "", fmt(prop.name), fmt(prop.text.text)), [&] {
             p.line("at: " + fmt(prop.position));
             p.field("hide", prop.hide);
@@ -1928,38 +1928,38 @@ namespace {
         });
     }
 
-    void showSchematicGraphic(Printer& p, const kicad::schematic::ShapeItem& g) {
+    void showSchematicGraphic(Printer& p, const qicad::schematic::ShapeItem& g) {
         static constexpr std::array<std::string_view, 8> kinds = {"polyline", "arc", "circle", "rectangle", "rectangle", "bezier", "ellipse", "ellipse_arc"};
         p.section(std::string(kinds[g.shape.index()]) + (g.isPrivate ? " (private)" : ""), [&] {
-            kicad::visit(
+            qicad::visit(
                 [&](const auto& shape) {
                     using T = std::decay_t<decltype(shape)>;
-                    if constexpr (std::is_same_v<T, kicad::geo::BRep2d>) {
+                    if constexpr (std::is_same_v<T, qicad::geo::BRep2d>) {
                         for (const auto& loop : shape.loops) {
                             p.field("edges", loop.edges);
                         }
-                    } else if constexpr (std::is_same_v<T, kicad::geo::Arc2d>) {
+                    } else if constexpr (std::is_same_v<T, qicad::geo::Arc2d>) {
                         p.line("start: " + fmt(shape.startPoint()));
                         p.line("mid: " + fmt(shape.midPoint()));
                         p.line("end: " + fmt(shape.endPoint()));
-                    } else if constexpr (std::is_same_v<T, kicad::geo::Circle2d>) {
+                    } else if constexpr (std::is_same_v<T, qicad::geo::Circle2d>) {
                         p.line("center: " + fmt(shape.center));
                         p.line("radius: " + fmt(shape.radius) + " mm");
-                    } else if constexpr (std::is_same_v<T, kicad::geo::Box2d>) {
+                    } else if constexpr (std::is_same_v<T, qicad::geo::Box2d>) {
                         p.line("start: " + fmt(shape.start));
                         p.line("end: " + fmt(shape.end));
-                    } else if constexpr (std::is_same_v<T, kicad::geo::RoundBox2d>) {
+                    } else if constexpr (std::is_same_v<T, qicad::geo::RoundBox2d>) {
                         p.line("start: " + fmt(shape.box.start));
                         p.line("end: " + fmt(shape.box.end));
                         p.line("radius: " + fmt(shape.radius) + " mm");
-                    } else if constexpr (std::is_same_v<T, kicad::geo::Bezier2d>) {
+                    } else if constexpr (std::is_same_v<T, qicad::geo::Bezier2d>) {
                         p.line("pts: " + fmt(std::vector{shape.start, shape.control1, shape.control2, shape.end}));
                     } else {
                         p.line("center: " + fmt(shape.center));
                         p.line("major_radius: " + fmt(shape.radii.x()) + " mm");
                         p.line("minor_radius: " + fmt(shape.radii.y()) + " mm");
                         p.line("rotation_angle: " + fmt(shape.rotation));
-                        if constexpr (std::is_same_v<T, kicad::geo::EllipseArc2d>) {
+                        if constexpr (std::is_same_v<T, qicad::geo::EllipseArc2d>) {
                             p.line("start_angle: " + fmt(shape.start));
                             p.line("end_angle: " + fmt(shape.end()));
                         }
@@ -1980,7 +1980,7 @@ namespace {
     constexpr std::array<std::string_view, 9> labelShapes = {"input", "output", "bidirectional", "tri_state", "passive",
                                                              "dot",   "round",  "diamond",       "rectangle"};
 
-    void showSchematicText(Printer& p, const kicad::schematic::TextItem& t) {
+    void showSchematicText(Printer& p, const qicad::schematic::TextItem& t) {
         static constexpr std::array<std::string_view, 5> kinds = {"Text", "Label", "Global label", "Hierarchical label", "Directive label"};
         const auto& at = t.position();
         p.section(std::format("{}{} {}", nameOf(kinds, t.kind), t.isPrivate ? " (private)" : "", fmt(t.text.text)), [&] {
@@ -2014,7 +2014,7 @@ namespace {
         p.field("uuid", b.uuid());
     }
 
-    void showTextBox(Printer& p, const kicad::schematic::TextBoxItem& b) {
+    void showTextBox(Printer& p, const qicad::schematic::TextBoxItem& b) {
         p.section(std::string("Text box ") + (b.isPrivate ? "(private) " : "") + fmt(b.text.text), [&] {
             showBox(p, b);
             showStroke(p, b.stroke);
@@ -2039,14 +2039,14 @@ namespace {
         }
     }
 
-    void showAssemblyFlags(Printer& p, const kicad::Symbol& s) {
+    void showAssemblyFlags(Printer& p, const qicad::Symbol& s) {
         p.field("exclude_from_sim", s.excludeFromSimulation());
         p.field("in_bom", s.inBom());
         p.field("on_board", s.onBoard());
         p.field("in_pos_files", s.inPositionFiles());
     }
 
-    void showLibraryPin(Printer& p, const kicad::schematic::LibraryPin& pin) {
+    void showLibraryPin(Printer& p, const qicad::schematic::LibraryPin& pin) {
         static constexpr std::array<std::string_view, 12> types = {"input",    "output",    "bidirectional",  "tri_state",    "passive", "unspecified",
                                                                    "power_in", "power_out", "open_collector", "open_emitter", "free",    "no_connect"};
         static constexpr std::array<std::string_view, 9> styles = {"line",      "inverted",   "clock",           "inverted_clock", "input_low",
@@ -2068,34 +2068,34 @@ namespace {
     /// A library symbol's drawing item.
     template <class Item>
     void showLibraryItem(Printer& p, const Item& item) {
-        kicad::visit(
+        qicad::visit(
             [&](const auto& v) {
                 using T = std::decay_t<decltype(v)>;
-                if constexpr (std::is_same_v<T, kicad::schematic::ShapeItem>) {
+                if constexpr (std::is_same_v<T, qicad::schematic::ShapeItem>) {
                     showSchematicGraphic(p, v);
-                } else if constexpr (std::is_same_v<T, kicad::schematic::TextItem>) {
+                } else if constexpr (std::is_same_v<T, qicad::schematic::TextItem>) {
                     showSchematicText(p, v);
-                } else if constexpr (std::is_same_v<T, kicad::schematic::TextBoxItem>) {
+                } else if constexpr (std::is_same_v<T, qicad::schematic::TextBoxItem>) {
                     showTextBox(p, v);
-                } else if constexpr (std::is_same_v<T, kicad::schematic::LibraryPin>) {
+                } else if constexpr (std::is_same_v<T, qicad::schematic::LibraryPin>) {
                     showLibraryPin(p, v);
-                } else if constexpr (std::is_same_v<T, kicad::Unrecognized> || std::is_same_v<T, kicad::Comment>) {
+                } else if constexpr (std::is_same_v<T, qicad::Unrecognized> || std::is_same_v<T, qicad::Comment>) {
                     p.line("[kept verbatim] " + fmt(v));
                 }
             },
             item);
     }
 
-    void showEmbeddedFiles(Printer& p, const std::vector<kicad::EmbeddedFileEntry>& files) {
+    void showEmbeddedFiles(Printer& p, const std::vector<qicad::EmbeddedFileEntry>& files) {
         static constexpr std::array<std::string_view, 5> types = {"datasheet", "font", "model", "worksheet", "other"};
         p.section(std::format("Embedded files ({})", files.size()), [&] {
             for (const auto& entry : files) {
                 if (showKept(p, entry)) {
                     continue;
                 }
-                const auto& f = kicad::get<kicad::EmbeddedFile>(entry);
+                const auto& f = qicad::get<qicad::EmbeddedFile>(entry);
                 std::size_t chars = 0;
-                for (const auto& chunk : f.data.value_or(kicad::StringList{})) {
+                for (const auto& chunk : f.data.value_or(qicad::StringList{})) {
                     chars += chunk.size();
                 }
                 p.section(
@@ -2108,11 +2108,11 @@ namespace {
         });
     }
 
-    void showLibrarySymbol(Printer& p, const kicad::Symbol& library) {
+    void showLibrarySymbol(Printer& p, const qicad::Symbol& library) {
         p.section(std::format("Library symbol {}", fmt(library.libraryId())), [&] {
             p.field("extends", library.extends());
             if (library.power()) {
-                p.line(std::string("power: ") + (*library.power() == kicad::schematic::PowerKind::Local ? "local" : "global"));
+                p.line(std::string("power: ") + (*library.power() == qicad::schematic::PowerKind::Local ? "local" : "global"));
             }
             if (library.pinNames()) {
                 p.line(std::format("pin names:{}{}", library.pinNames()->offset ? std::format(" offset {} mm", fmt(*library.pinNames()->offset)) : "",
@@ -2132,11 +2132,11 @@ namespace {
                 }
             }
             for (const auto& item : library.items()) {
-                if (kicad::holdsAlternative<kicad::schematic::Property>(item)) {
-                    showSchematicProperty(p, kicad::get<kicad::schematic::Property>(item));
-                } else if (kicad::holdsAlternative<kicad::schematic::SymbolBody>(item)) {
-                    const auto& body = kicad::get<kicad::schematic::SymbolBody>(item);
-                    const auto unitStyle = kicad::schematic::bodyUnitAndStyle(library, body);
+                if (qicad::holdsAlternative<qicad::schematic::Property>(item)) {
+                    showSchematicProperty(p, qicad::get<qicad::schematic::Property>(item));
+                } else if (qicad::holdsAlternative<qicad::schematic::SymbolBody>(item)) {
+                    const auto& body = qicad::get<qicad::schematic::SymbolBody>(item);
+                    const auto unitStyle = qicad::schematic::bodyUnitAndStyle(library, body);
                     p.section(
                         std::format("Body {}{}", fmt(body.name), unitStyle ? std::format(" (unit {}, style {})", unitStyle->first, unitStyle->second) : ""),
                         [&] {
@@ -2176,7 +2176,7 @@ namespace {
         });
     }
 
-    void showVariants(Printer& p, const std::vector<kicad::schematic::Variant>& variants) {
+    void showVariants(Printer& p, const std::vector<qicad::schematic::Variant>& variants) {
         for (const auto& v : variants) {
             p.section("Variant " + fmt(v.name), [&] {
                 p.field("dnp", v.dnp);
@@ -2194,7 +2194,7 @@ namespace {
     }
 
     template <class Path, class F>
-    void showInstances(Printer& p, const std::vector<kicad::schematic::InstanceProject<Path>>& projects, F details) {
+    void showInstances(Printer& p, const std::vector<qicad::schematic::InstanceProject<Path>>& projects, F details) {
         for (const auto& project : projects) {
             p.section("Instances for project " + fmt(project.name), [&] {
                 for (const auto& entry : project.paths) {
@@ -2207,24 +2207,24 @@ namespace {
         }
     }
 
-    void showSchematic(Printer& p, const std::filesystem::path& file, const kicad::Schematic& s) {
+    void showSchematic(Printer& p, const std::filesystem::path& file, const qicad::Schematic& s) {
         for (const auto& c : s.leadingComments()) {
             p.line("#" + c.text);
         }
         p.section(std::format("Schematic {}", file.filename().string()), [&] {
             p.line(std::format(
                 "format version: {}{}", s.version(),
-                s.version() < kicad::schematic::versions::current ? std::format(" (converted; written as {})", kicad::schematic::versions::current) : ""));
+                s.version() < qicad::schematic::versions::current ? std::format(" (converted; written as {})", qicad::schematic::versions::current) : ""));
             p.field("generator", s.generator());
             p.field("uuid", s.rootSheetId());
             p.field("embedded_fonts", s.embeddedFonts());
             if (s.pageSetup()) {
-                const auto* size = kicad::getIf<kicad::Vector2d>(&s.pageSetup()->size);
+                const auto* size = qicad::getIf<qicad::Vector2d>(&s.pageSetup()->size);
                 p.line(std::format("paper: {}{}",
-                                   size ? std::format("User {} x {} mm", fmt(size->x()), fmt(size->y())) : fmt(kicad::get<std::string>(s.pageSetup()->size)),
+                                   size ? std::format("User {} x {} mm", fmt(size->x()), fmt(size->y())) : fmt(qicad::get<std::string>(s.pageSetup()->size)),
                                    s.pageSetup()->portrait ? " portrait" : ""));
             }
-            p.group("Title block", s.titleBlock(), [&](const kicad::TitleBlock& t) {
+            p.group("Title block", s.titleBlock(), [&](const qicad::TitleBlock& t) {
                 p.field("title", t.title);
                 p.field("date", t.date);
                 p.field("rev", t.revision);
@@ -2237,8 +2237,8 @@ namespace {
             if (!s.librarySymbols().empty()) {
                 p.section(std::format("Library symbols ({})", s.librarySymbols().size()), [&] {
                     for (const auto& entry : s.librarySymbols()) {
-                        if (kicad::holdsAlternative<kicad::Symbol>(entry)) {
-                            showLibrarySymbol(p, kicad::get<kicad::Symbol>(entry));
+                        if (qicad::holdsAlternative<qicad::Symbol>(entry)) {
+                            showLibrarySymbol(p, qicad::get<qicad::Symbol>(entry));
                         } else {
                             showKept(p, entry);
                         }
@@ -2246,10 +2246,10 @@ namespace {
                 });
             }
             for (const auto& item : s.items()) {
-                kicad::visit(
+                qicad::visit(
                     [&](const auto& v) {
                         using T = std::decay_t<decltype(v)>;
-                        if constexpr (std::is_same_v<T, kicad::schematic::SymbolInstanceItem>) {
+                        if constexpr (std::is_same_v<T, qicad::schematic::SymbolInstanceItem>) {
                             p.section(std::format("Symbol {} at {}", fmt(v.libraryId), fmt(v.position())), [&] {
                                 p.field("lib_name", v.libraryName);
                                 p.field("unit", v.unit);
@@ -2267,14 +2267,14 @@ namespace {
                                     p.line(std::format("pin {} uuid {}{}", fmt(pin.number), pin.uuid ? fmt(*pin.uuid) : "-",
                                                        pin.alternate ? " alternate " + fmt(*pin.alternate) : ""));
                                 }
-                                showInstances(p, v.instances, [](const kicad::schematic::SymbolSheetInstance& e) {
+                                showInstances(p, v.instances, [](const qicad::schematic::SymbolSheetInstance& e) {
                                     return std::format("{}{}", e.reference ? " reference " + fmt(*e.reference) : "",
                                                        e.unit ? std::format(" unit {}", *e.unit) : "");
                                 });
                                 showCustom(p, v.customProperties);
                                 showVerbatim(p, v.extra);
                             });
-                        } else if constexpr (std::is_same_v<T, kicad::schematic::WireItem>) {
+                        } else if constexpr (std::is_same_v<T, qicad::schematic::WireItem>) {
                             p.section(v.bus ? "Bus" : "Wire", [&] {
                                 p.line("pts: " + fmt(v.points));
                                 showStroke(p, v.stroke);
@@ -2283,9 +2283,9 @@ namespace {
                                 showCustom(p, v.customProperties);
                                 showVerbatim(p, v.extra);
                             });
-                        } else if constexpr (std::is_same_v<T, kicad::schematic::ShapeItem>) {
+                        } else if constexpr (std::is_same_v<T, qicad::schematic::ShapeItem>) {
                             showSchematicGraphic(p, v);
-                        } else if constexpr (std::is_same_v<T, kicad::schematic::JunctionItem>) {
+                        } else if constexpr (std::is_same_v<T, qicad::schematic::JunctionItem>) {
                             p.section("Junction at " + fmt(v.position()), [&] {
                                 p.field("diameter", v.diameter, "mm");
                                 p.field("color", v.color);
@@ -2294,14 +2294,14 @@ namespace {
                                 showCustom(p, v.customProperties);
                                 showVerbatim(p, v.extra);
                             });
-                        } else if constexpr (std::is_same_v<T, kicad::schematic::NoConnectItem>) {
+                        } else if constexpr (std::is_same_v<T, qicad::schematic::NoConnectItem>) {
                             p.section("No-connect at " + fmt(v.position()), [&] {
                                 p.field("uuid", v.uuid());
                                 p.field("locked", v.locked());
                                 showCustom(p, v.customProperties);
                                 showVerbatim(p, v.extra);
                             });
-                        } else if constexpr (std::is_same_v<T, kicad::schematic::BusEntryItem>) {
+                        } else if constexpr (std::is_same_v<T, qicad::schematic::BusEntryItem>) {
                             p.section("Bus entry at " + fmt(v.position()), [&] {
                                 p.field("displacement", v.size);
                                 showStroke(p, v.stroke);
@@ -2310,11 +2310,11 @@ namespace {
                                 showCustom(p, v.customProperties);
                                 showVerbatim(p, v.extra);
                             });
-                        } else if constexpr (std::is_same_v<T, kicad::schematic::TextItem>) {
+                        } else if constexpr (std::is_same_v<T, qicad::schematic::TextItem>) {
                             showSchematicText(p, v);
-                        } else if constexpr (std::is_same_v<T, kicad::schematic::TextBoxItem>) {
+                        } else if constexpr (std::is_same_v<T, qicad::schematic::TextBoxItem>) {
                             showTextBox(p, v);
-                        } else if constexpr (std::is_same_v<T, kicad::schematic::TableItem>) {
+                        } else if constexpr (std::is_same_v<T, qicad::schematic::TableItem>) {
                             p.section(std::format("Table ({} cells)", v.cells.size()), [&] {
                                 p.field("column_count", v.columnCount);
                                 if (!v.columnWidths.empty()) {
@@ -2337,7 +2337,7 @@ namespace {
                                 showCustom(p, v.customProperties);
                                 showVerbatim(p, v.extra);
                             });
-                        } else if constexpr (std::is_same_v<T, kicad::schematic::ImageItem>) {
+                        } else if constexpr (std::is_same_v<T, qicad::schematic::ImageItem>) {
                             std::size_t bytes = 0;
                             for (const auto& chunk : v.data) {
                                 bytes += chunk.size();
@@ -2349,17 +2349,17 @@ namespace {
                                 showCustom(p, v.customProperties);
                                 showVerbatim(p, v.extra);
                             });
-                        } else if constexpr (std::is_same_v<T, kicad::schematic::RuleAreaItem>) {
+                        } else if constexpr (std::is_same_v<T, qicad::schematic::RuleAreaItem>) {
                             p.section("Rule area", [&] {
                                 showAssemblyFlags(p, v);
                                 p.field("locked", v.locked);
-                                if (const auto* boundary = kicad::getIf<kicad::geo::BRep2d>(&v.boundary.shape); boundary && !boundary->loops.empty()) {
+                                if (const auto* boundary = qicad::getIf<qicad::geo::BRep2d>(&v.boundary.shape); boundary && !boundary->loops.empty()) {
                                     p.line("boundary: " + fmt(boundary->loops.front().edges));
                                 }
                                 showCustom(p, v.customProperties);
                                 showVerbatim(p, v.extra);
                             });
-                        } else if constexpr (std::is_same_v<T, kicad::schematic::SheetItem>) {
+                        } else if constexpr (std::is_same_v<T, qicad::schematic::SheetItem>) {
                             p.section(
                                 std::format("Sheet {} -> {}", v.sheetName() ? fmt(*v.sheetName()) : "(unnamed)",
                                             v.sheetFile() ? fmt(*v.sheetFile()) : "(no file)"),
@@ -2377,15 +2377,15 @@ namespace {
                                         p.line(std::format("pin {} ({}) at {}", fmt(pin.text.text), nameOf(labelShapes, pin.shape), fmt(pin.position())));
                                     }
                                     showInstances(p, v.instances,
-                                                  [](const kicad::schematic::SheetInstance& e) { return e.page ? " page " + fmt(*e.page) : std::string(); });
+                                                  [](const qicad::schematic::SheetInstance& e) { return e.page ? " page " + fmt(*e.page) : std::string(); });
                                     showCustom(p, v.customProperties);
                                     showVerbatim(p, v.extra);
                                 });
-                        } else if constexpr (std::is_same_v<T, kicad::GroupItem>) {
+                        } else if constexpr (std::is_same_v<T, qicad::GroupItem>) {
                             showGroup(p, v);
-                        } else if constexpr (std::is_same_v<T, kicad::schematic::BusAliasItem>) {
+                        } else if constexpr (std::is_same_v<T, qicad::schematic::BusAliasItem>) {
                             p.line(std::format("Bus alias {} = {}", fmt(v.name), fmt(v.members)));
-                        } else if constexpr (std::is_same_v<T, kicad::schematic::NetChainItem>) {
+                        } else if constexpr (std::is_same_v<T, qicad::schematic::NetChainItem>) {
                             p.line(std::format("Net chain {}{}{}{}", fmt(v.name), v.from ? std::format(" from {}.{}", v.from->reference, v.from->pin) : "",
                                                v.to ? std::format(" to {}.{}", v.to->reference, v.to->pin) : "",
                                                !v.nets.empty() ? " nets " + fmt(v.nets) : ""));
@@ -2421,21 +2421,21 @@ namespace {
 
     // --- symbol libraries ----------------------------------------------------------
 
-    void showSymbolLibrary(Printer& p, const std::filesystem::path& file, const kicad::SymbolLibrary& l) {
+    void showSymbolLibrary(Printer& p, const std::filesystem::path& file, const qicad::SymbolLibrary& l) {
         for (const auto& c : l.leadingComments()) {
             p.line("#" + c.text);
         }
         p.section(std::format("Symbol library {}", file.filename().string()), [&] {
             p.line(std::format("format version: {}{}", l.version(),
-                               l.version() < kicad::symbolLibrary::versions::current
-                                   ? std::format(" (converted; written as {})", kicad::symbolLibrary::versions::current)
+                               l.version() < qicad::symbolLibrary::versions::current
+                                   ? std::format(" (converted; written as {})", qicad::symbolLibrary::versions::current)
                                    : ""));
             p.field("generator", l.generator());
             if (l._legacy().host()) {
                 p.line("host (historical): " + fmt(l._legacy().host()->name) + (l._legacy().host()->version ? " " + fmt(*l._legacy().host()->version) : ""));
             }
             for (const auto& entry : l.symbols()) {
-                if (const auto* s = kicad::getIf<kicad::Symbol>(&entry)) {
+                if (const auto* s = qicad::getIf<qicad::Symbol>(&entry)) {
                     showLibrarySymbol(p, *s);
                 } else {
                     showKept(p, entry);
@@ -2447,15 +2447,15 @@ namespace {
         }
     }
 
-    void showSymbolLibraryDirectory(Printer& p, const std::filesystem::path& directory, const kicad::SymbolLibraryDirectory& library) {
+    void showSymbolLibraryDirectory(Printer& p, const std::filesystem::path& directory, const qicad::SymbolLibraryDirectory& library) {
         p.section(std::format("Symbol library directory {}: {} symbol(s) in {} member(s)", directory.string(), library.symbolNames().size(),
                               library.members().size()),
                   [&] {
                       for (const auto& member : library.members()) {
-                          showSymbolLibrary(p, directory / member.fileName, kicad::SymbolLibrary(member.library));
+                          showSymbolLibrary(p, directory / member.fileName, qicad::SymbolLibrary(member.library));
                       }
                       for (const auto& failure : library.failures()) {
-                          p.line(std::format("Member {} could not be read: {}: {}", fmt(failure.fileName), kicad::to_string(failure.error.code),
+                          p.line(std::format("Member {} could not be read: {}: {}", fmt(failure.fileName), qicad::to_string(failure.error.code),
                                              failure.error.message));
                       }
                   });
@@ -2467,7 +2467,7 @@ namespace {
     /// when the constraint type does not use the clause.
     std::string formatDrcValue(const std::string& text, bool intended) {
         std::string out = text;
-        if (const auto info = kicad::customRules::analyzeValue(text); info && info->value && info->dimension) {
+        if (const auto info = qicad::customRules::analyzeValue(text); info && info->value && info->dimension) {
             static constexpr std::array<std::string_view, 4> units = {"", " mm", " ps", "°"};
             const std::string shown = fmt(*info->value) + std::string(units.at(static_cast<std::size_t>(*info->dimension)));
             std::string compact = shown;
@@ -2479,15 +2479,15 @@ namespace {
         return intended ? out : out + " [ineffective for this constraint]";
     }
 
-    void showConstraint(Printer& p, const kicad::customRules::Constraint& c) {
+    void showConstraint(Printer& p, const qicad::customRules::Constraint& c) {
         for (const auto& comment : c.leadingComments) {
             p.line("#" + comment.text);
         }
-        using T = kicad::customRules::ConstraintType;
-        const std::string type(kicad::customRules::to_string(c.type));
+        using T = qicad::customRules::ConstraintType;
+        const std::string type(qicad::customRules::to_string(c.type));
         std::string text;
-        if (kicad::customRules::isNumeric(c.type)) {
-            const auto intended = kicad::customRules::intendedValueClauses(c.type);
+        if (qicad::customRules::isNumeric(c.type)) {
+            const auto intended = qicad::customRules::intendedValueClauses(c.type);
             const std::array<std::tuple<const char*, const std::optional<std::string>*, bool>, 3> values = {
                 {{"min", &c.min, intended.min}, {"opt", &c.opt, intended.opt}, {"max", &c.max, intended.max}}};
             for (const auto& [name, value, used] : values) {
@@ -2501,10 +2501,10 @@ namespace {
         } else if (c.type == T::MinResolvedSpokes && c.resolvedSpokes) {
             text = std::to_string(*c.resolvedSpokes) + " spoke(s)";
         } else if (c.type == T::ZoneConnection && c.zoneConnection) {
-            text = std::string(kicad::customRules::to_string(*c.zoneConnection));
+            text = std::string(qicad::customRules::to_string(*c.zoneConnection));
         } else if (c.type == T::Disallow) {
             for (const auto kind : c.disallow) {
-                text += std::string(text.empty() ? "" : ", ") + std::string(kicad::customRules::to_string(kind));
+                text += std::string(text.empty() ? "" : ", ") + std::string(qicad::customRules::to_string(kind));
             }
         } else if (c.type == T::Assertion && c.expression) {
             text = *c.expression;
@@ -2520,7 +2520,7 @@ namespace {
         showVerbatim(p, c.extra);
     }
 
-    void showCustomRules(Printer& p, const std::filesystem::path& file, const kicad::CustomRules& rules) {
+    void showCustomRules(Printer& p, const std::filesystem::path& file, const qicad::CustomRules& rules) {
         for (const auto& c : rules.leadingComments()) {
             p.line("#" + c.text);
         }
@@ -2530,7 +2530,7 @@ namespace {
                 if (showKept(p, item)) {
                     continue;
                 }
-                if (const auto* unexpanded = kicad::getIf<kicad::customRules::UnexpandedRuleItem>(&item)) {
+                if (const auto* unexpanded = qicad::getIf<qicad::customRules::UnexpandedRuleItem>(&item)) {
                     std::string names;
                     for (const auto& v : unexpanded->variables) {
                         names += (names.empty() ? "${" : ", ${") + v + "}";
@@ -2538,28 +2538,28 @@ namespace {
                     p.section("Rule using text variables " + names + " (not validated)", [&] { p.line("[kept verbatim] " + fmt(unexpanded->rule)); });
                     continue;
                 }
-                const auto& rule = kicad::get<kicad::customRules::RuleItem>(item);
+                const auto& rule = qicad::get<qicad::customRules::RuleItem>(item);
                 p.section("Rule " + fmt(rule.name), [&] {
                     if (rule.condition) {
-                        const auto info = kicad::customRules::checkExpression(*rule.condition);
+                        const auto info = qicad::customRules::checkExpression(*rule.condition);
                         p.line("condition: " + *rule.condition + (info && (info->refersToB || info->refersToAb) ? " (tests pairs of items)" : ""));
                     } else {
                         p.line("condition: (unconditional)");
                     }
                     if (rule.layer) {
                         switch (rule.layer->kind) {
-                            case kicad::customRules::LayerKind::Outer:
+                            case qicad::customRules::LayerKind::Outer:
                                 p.line("layer: outer copper layers");
                                 break;
-                            case kicad::customRules::LayerKind::Inner:
+                            case qicad::customRules::LayerKind::Inner:
                                 p.line("layer: inner copper layers");
                                 break;
-                            case kicad::customRules::LayerKind::Named:
+                            case qicad::customRules::LayerKind::Named:
                                 p.line("layer: " + fmt(rule.layer->name));
                                 break;
                         }
                     }
-                    p.line(std::format("severity: {}{}", kicad::customRules::to_string(rule.severity.value_or(kicad::customRules::Severity::Error)),
+                    p.line(std::format("severity: {}{}", qicad::customRules::to_string(rule.severity.value_or(qicad::customRules::Severity::Error)),
                                        rule.severity ? "" : " (default)"));
                     for (const auto& c : rule.constraints) {
                         showConstraint(p, c);
@@ -2568,7 +2568,7 @@ namespace {
                 });
             }
             // Findings KiCad accepts but a strict semantic validator may report.
-            if (const auto notes = kicad::diagnoseCustomRules(rules); !notes.empty()) {
+            if (const auto notes = qicad::diagnoseCustomRules(rules); !notes.empty()) {
                 p.section("Notes (accepted by KiCad)", [&] {
                     for (const auto& note : notes) {
                         p.line(note.message);
@@ -2578,8 +2578,8 @@ namespace {
         });
     }
 
-    void showLibraryTable(Printer& p, const std::filesystem::path& file, const kicad::LibraryTable& table) {
-        const bool footprints = table.kind() == kicad::libraryTable::Kind::Footprint;
+    void showLibraryTable(Printer& p, const std::filesystem::path& file, const qicad::LibraryTable& table) {
+        const bool footprints = table.kind() == qicad::libraryTable::Kind::Footprint;
         p.section(std::format("{} library table {}", footprints ? "Footprint" : "Symbol", file.filename().string()), [&] {
             p.line(table.version() ? std::format("version: {}", *table.version()) : "version: (none)");
             p.line(std::format("{} row(s)", table.rows().size()));
@@ -2587,14 +2587,14 @@ namespace {
                 p.section(row.name ? "Library " + fmt(*row.name) : "Library (no name)", [&] {
                     if (row.type) {
                         std::string note;
-                        switch (kicad::libraryTable::backend(table.kind(), *row.type)) {
-                            case kicad::libraryTable::Backend::KiCad:
+                        switch (qicad::libraryTable::backend(table.kind(), *row.type)) {
+                            case qicad::libraryTable::Backend::KiCad:
                                 note = " (native)";
                                 break;
-                            case kicad::libraryTable::Backend::Table:
+                            case qicad::libraryTable::Backend::Table:
                                 note = " (nested table)";
                                 break;
-                            case kicad::libraryTable::Backend::Other:
+                            case qicad::libraryTable::Backend::Other:
                                 note = " (not implemented here)";
                                 break;
                         }
@@ -2603,7 +2603,7 @@ namespace {
                     p.field("uri", row.uri);
                     if (!row.options.empty()) {
                         p.section("options " + fmt(row.options), [&] {
-                            for (const auto& [name, value] : kicad::libraryTable::parseOptions(row.options)) {
+                            for (const auto& [name, value] : qicad::libraryTable::parseOptions(row.options)) {
                                 p.line(std::format("{} = {}", fmt(name), fmt(value)));
                             }
                         });
@@ -2622,25 +2622,25 @@ namespace {
         });
     }
 
-    std::string_view worksheetRootName(kicad::worksheet::Root root) {
+    std::string_view worksheetRootName(qicad::worksheet::Root root) {
         switch (root) {
-            case kicad::worksheet::Root::KicadWorksheet:
+            case qicad::worksheet::Root::KicadWorksheet:
                 return "kicad_wks";
-            case kicad::worksheet::Root::DrawingSheet:
+            case qicad::worksheet::Root::DrawingSheet:
                 return "drawing_sheet (legacy)";
-            case kicad::worksheet::Root::PageLayout:
+            case qicad::worksheet::Root::PageLayout:
                 return "page_layout (legacy, unversioned)";
         }
         return "";
     }
 
-    void showWorksheetCommon(Printer& p, const kicad::worksheet::ItemBase& item) {
+    void showWorksheetCommon(Printer& p, const qicad::worksheet::ItemBase& item) {
         if (!item.name.empty()) {
             p.line("name: " + fmt(item.name));
         }
         p.field("comment", item.comment);
         if (item.pages) {
-            p.line(item.pages == kicad::worksheet::Pages::FirstOnly ? "pages: first only" : "pages: all but the first");
+            p.line(item.pages == qicad::worksheet::Pages::FirstOnly ? "pages: first only" : "pages: all but the first");
         }
         if (item.repeat || item.incrementX || item.incrementY) {
             p.line(std::format("repeat: {} time(s), step ({}, {}) mm", item.repeat.value_or(1), fmt(item.incrementX.value_or(0.0)),
@@ -2648,19 +2648,19 @@ namespace {
         }
     }
 
-    void showWorksheetGeometry(Printer& p, const kicad::worksheet::GeometryItem& item) {
-        const auto at = [](const std::optional<kicad::Vector2d>& position, kicad::worksheet::Anchor anchor) {
-            std::optional<kicad::worksheet::Coordinate> out;
+    void showWorksheetGeometry(Printer& p, const qicad::worksheet::GeometryItem& item) {
+        const auto at = [](const std::optional<qicad::Vector2d>& position, qicad::worksheet::Anchor anchor) {
+            std::optional<qicad::worksheet::Coordinate> out;
             if (position) {
-                out = kicad::worksheet::Coordinate{position->x(), position->y(), anchor};
+                out = qicad::worksheet::Coordinate{position->x(), position->y(), anchor};
             }
             return out;
         };
-        kicad::visit(
+        qicad::visit(
             [&](const auto& g) {
                 using T = std::decay_t<decltype(g)>;
-                if constexpr (std::is_same_v<T, kicad::Line> || std::is_same_v<T, kicad::Rectangle>) {
-                    constexpr bool line = std::is_same_v<T, kicad::Line>;
+                if constexpr (std::is_same_v<T, qicad::Line> || std::is_same_v<T, qicad::Rectangle>) {
+                    constexpr bool line = std::is_same_v<T, qicad::Line>;
                     p.section(line ? "Line" : "Rectangle", [&] {
                         showWorksheetCommon(p, item);
                         const auto& ends = [&]() -> const auto& {
@@ -2675,7 +2675,7 @@ namespace {
                         p.field("line width", g.lineWidth, "mm");
                         showVerbatim(p, item.extra);
                     });
-                } else if constexpr (std::is_same_v<T, kicad::Polygon>) {
+                } else if constexpr (std::is_same_v<T, qicad::Polygon>) {
                     p.section(std::format("Polygon with {} contour(s)", g.contours.size()), [&] {
                         showWorksheetCommon(p, item);
                         if (g.placement) {
@@ -2700,7 +2700,7 @@ namespace {
             item.geometry);
     }
 
-    void showWorksheet(Printer& p, const std::filesystem::path& file, const kicad::Worksheet& w) {
+    void showWorksheet(Printer& p, const std::filesystem::path& file, const qicad::Worksheet& w) {
         p.section(std::format("Worksheet {}", file.filename().string()), [&] {
             p.line(std::format("root: {}", worksheetRootName(w.root())));
             p.line(std::format("format version: {}", w.version()));
@@ -2714,18 +2714,18 @@ namespace {
                 showVerbatim(p, s.extra);
             });
             for (const auto& item : w.items()) {
-                kicad::visit(
+                qicad::visit(
                     [&](const auto& v) {
                         using T = std::decay_t<decltype(v)>;
-                        if constexpr (std::is_same_v<T, kicad::Unrecognized>) {
+                        if constexpr (std::is_same_v<T, qicad::Unrecognized>) {
                             p.line("[kept verbatim] " + fmt(v));
-                        } else if constexpr (std::is_same_v<T, kicad::worksheet::GeometryItem>) {
+                        } else if constexpr (std::is_same_v<T, qicad::worksheet::GeometryItem>) {
                             showWorksheetGeometry(p, v);
                         } else {
                             const auto& text = v.text;
                             p.section("Text " + fmt(text.text), [&] {
                                 showWorksheetCommon(p, v);
-                                p.line("position: " + fmt(kicad::worksheet::Coordinate{v.placement.position.x(), v.placement.position.y(), v.anchor}));
+                                p.line("position: " + fmt(qicad::worksheet::Coordinate{v.placement.position.x(), v.placement.position.y(), v.anchor}));
                                 p.field("font face", text.font.face);
                                 if (text.font.width || text.font.height) {
                                     p.line(std::format("font size: {} x {} mm", text.font.width ? fmt(*text.font.width) : "(setup)",
@@ -2742,7 +2742,7 @@ namespace {
                                 static constexpr std::array<std::string_view, 3> horizontal = {"center", "left", "right"};
                                 static constexpr std::array<std::string_view, 3> vertical = {"center", "top", "bottom"};
                                 const auto justification = text.justification.value_or(
-                                    kicad::Justification{kicad::HorizontalJustification::Left, kicad::VerticalJustification::Center});
+                                    qicad::Justification{qicad::HorizontalJustification::Left, qicad::VerticalJustification::Center});
                                 p.line(std::format("justify: {} {}", horizontal.at(static_cast<std::size_t>(justification.horizontal)),
                                                    vertical.at(static_cast<std::size_t>(justification.vertical))));
                                 p.field("rotation", v.placement.angle);
@@ -2758,21 +2758,21 @@ namespace {
         });
     }
 
-    void showJobset(Printer& p, const std::filesystem::path& file, const kicad::Jobset& j) {
+    void showJobset(Printer& p, const std::filesystem::path& file, const qicad::Jobset& j) {
         p.section(std::format("Jobset {}", file.filename().string()), [&] {
             p.line(std::format("schema version: {}", j.version()));
             p.unknown(j.metadataExtra());
             p.line(std::format("{} job(s), {} output(s)", j.jobs().size(), j.outputs().size()));
             for (const auto& entry : j.jobs()) {
-                if (const auto* kept = kicad::getIf<kicad::jobset::KeptRecord>(&entry)) {
+                if (const auto* kept = qicad::getIf<qicad::jobset::KeptRecord>(&entry)) {
                     p.line("[kept verbatim] job " + fmt(kept->record));
                     continue;
                 }
-                const auto& job = kicad::get<kicad::jobset::Job>(entry);
+                const auto& job = qicad::get<qicad::jobset::Job>(entry);
                 std::string note;
                 if (!job.isRegistered()) {
                     note = " (unavailable: type not registered)";
-                } else if (kicad::jobset::isDeprecatedJobType(job.type)) {
+                } else if (qicad::jobset::isDeprecatedJobType(job.type)) {
                     note = " (deprecated)";
                 }
                 p.section("Job " + fmt(job.type) + note, [&] {
@@ -2789,18 +2789,18 @@ namespace {
                 });
             }
             for (const auto& entry : j.outputs()) {
-                if (const auto* kept = kicad::getIf<kicad::jobset::KeptRecord>(&entry)) {
+                if (const auto* kept = qicad::getIf<qicad::jobset::KeptRecord>(&entry)) {
                     p.line("[kept verbatim] output " + fmt(kept->record));
                     continue;
                 }
-                const auto& output = kicad::get<kicad::jobset::Output>(entry);
+                const auto& output = qicad::get<qicad::jobset::Output>(entry);
                 const std::string path = output.outputPath ? fmt(*output.outputPath) : "(no output path)";
-                p.section(std::format("Output {} {}", kicad::jobset::to_string(output.type), path), [&] {
+                p.section(std::format("Output {} {}", qicad::jobset::to_string(output.type), path), [&] {
                     p.line("id: " + output.id.str() + (output.idAllocated ? " (allocated: the record had none)" : ""));
                     if (!output.description.empty()) {
                         p.line("description: " + fmt(output.description));
                     }
-                    if (output.type == kicad::jobset::OutputType::Archive) {
+                    if (output.type == qicad::jobset::OutputType::Archive) {
                         p.line("format: " + output.archiveFormat() + (output.format ? "" : " (default)"));
                     } else {
                         p.field("format", output.format);
@@ -2808,7 +2808,7 @@ namespace {
                     p.unknown(output.settingsExtra);
                     p.line(output.only.empty() ? "selects: every job" : "selects: " + fmt(output.only));
                     std::string order;
-                    for (const auto* job : kicad::selectedJobs(j, output)) {
+                    for (const auto* job : qicad::selectedJobs(j, output)) {
                         order += (order.empty() ? "" : ", ") + job->type;
                     }
                     p.line("runs: " + (order.empty() ? std::string("(nothing)") : order));
@@ -2819,7 +2819,7 @@ namespace {
         });
     }
 
-    void showDatabaseLibrary(Printer& p, const std::filesystem::path& file, const kicad::DatabaseLibrary& d) {
+    void showDatabaseLibrary(Printer& p, const std::filesystem::path& file, const qicad::DatabaseLibrary& d) {
         p.section(std::format("Database library {}", file.filename().string()), [&] {
             p.line(std::format("schema version: {}{}", d.version(), d.isNewerVersion() ? " (newer than this library understands)" : ""));
             p.field("filename", d.filename());
@@ -2849,7 +2849,7 @@ namespace {
             for (const auto& t : d.libraries()) {
                 p.section(std::format("Table mapping {} (table {})", fmt(t.name), fmt(t.table)), [&] {
                     p.line("key column: " + fmt(t.key));
-                    p.line("symbol names: " + fmt(kicad::databaseSymbolName(d, t, "KEY")) + " (KEY sanitized)");
+                    p.line("symbol names: " + fmt(qicad::databaseSymbolName(d, t, "KEY")) + " (KEY sanitized)");
                     p.line("symbols column: " + fmt(t.symbols));
                     p.line("footprints column: " + fmt(t.footprints));
                     p.field("pins column", t.pins);
@@ -2876,7 +2876,7 @@ namespace {
                     p.unknown(t.extra);
                 });
             }
-            for (const auto& problem : kicad::databaseMappingProblems(d)) {
+            for (const auto& problem : qicad::databaseMappingProblems(d)) {
                 p.line("[mapping problem] " + problem.message);
             }
             p.unknown(d.extra());
@@ -2892,21 +2892,21 @@ namespace {
         return 2;
     }
 
-    void logDiagnostics(const std::vector<kicad::Error>& diagnostics) {
+    void logDiagnostics(const std::vector<qicad::Error>& diagnostics) {
         for (const auto& diagnostic : diagnostics) {
-            readLogger.warning("{}: {}", kicad::to_string(diagnostic.code), diagnostic.message);
+            readLogger.warning("{}: {}", qicad::to_string(diagnostic.code), diagnostic.message);
         }
     }
 
     /// Logs `error` from `logger`, and returns the failing exit status.
-    int fail(const Logger& logger, const kicad::Error& error) {
-        logger.error("{}: {}", kicad::to_string(error.code), error.message);
+    int fail(const Logger& logger, const qicad::Error& error) {
+        logger.error("{}: {}", qicad::to_string(error.code), error.message);
         return EXIT_FAILURE;
     }
 
     // --- design blocks -------------------------------------------------------------
 
-    void showDesignBlock(Printer& p, const kicad::designBlockLibrary::Item& item) {
+    void showDesignBlock(Printer& p, const qicad::designBlockLibrary::Item& item) {
         p.section(std::format("Design block {}", fmt(item.name)), [&] {
             const auto present = [](bool has) {
                 return has ? "present" : "absent";
@@ -2928,42 +2928,42 @@ namespace {
                 p.line(std::format("[unknown] {}: {}", key, value.dump()));
             }
             for (const auto& problem : item.problems) {
-                p.line(std::format("[{} unavailable] {}: {}", kicad::designBlock::to_string(problem.part), kicad::to_string(problem.error.code),
+                p.line(std::format("[{} unavailable] {}: {}", qicad::designBlock::to_string(problem.part), qicad::to_string(problem.error.code),
                                    problem.error.message));
             }
             if (item.block.schematic) {
-                showSchematic(p, item.path / (item.name + ".kicad_sch"), kicad::Schematic(*item.block.schematic));
+                showSchematic(p, item.path / (item.name + ".kicad_sch"), qicad::Schematic(*item.block.schematic));
             }
             if (item.block.board) {
-                showBoard(p, item.path / (item.name + ".kicad_pcb"), kicad::Board(*item.block.board));
+                showBoard(p, item.path / (item.name + ".kicad_pcb"), qicad::Board(*item.block.board));
             }
         });
     }
 
-    void showDesignBlockLibrary(Printer& p, const std::filesystem::path& directory, const kicad::DesignBlockLibrary& library) {
+    void showDesignBlockLibrary(Printer& p, const std::filesystem::path& directory, const qicad::DesignBlockLibrary& library) {
         p.section(std::format("Design block library {}: {} design block(s)", directory.string(), library.items().size()), [&] {
             for (const auto& item : library.items()) {
                 showDesignBlock(p, item);
             }
             for (const auto& failure : library.failures()) {
                 p.line(
-                    std::format("Design block {} could not be read: {}: {}", fmt(failure.name), kicad::to_string(failure.error.code), failure.error.message));
+                    std::format("Design block {} could not be read: {}: {}", fmt(failure.name), qicad::to_string(failure.error.code), failure.error.message));
             }
         });
     }
 
     /// Each file of a block as the library writes it.
-    int printNormalizedDesignBlock(const kicad::designBlockLibrary::Item& item, const kicad::WriteOptions& options) {
+    int printNormalizedDesignBlock(const qicad::designBlockLibrary::Item& item, const qicad::WriteOptions& options) {
         const std::string prefix = "==> " + item.path.filename().string() + "/" + item.name;
         if (item.block.schematic) {
-            const auto text = kicad::Schematic(*item.block.schematic).serialize(options);
+            const auto text = qicad::Schematic(*item.block.schematic).serialize(options);
             if (!text) {
                 return fail(writeLogger, text.error());
             }
             std::cout << prefix << ".kicad_sch <==\n" << *text;
         }
         if (item.block.board) {
-            const auto text = kicad::Board(*item.block.board).serialize(options);
+            const auto text = qicad::Board(*item.block.board).serialize(options);
             if (!text) {
                 return fail(writeLogger, text.error());
             }
@@ -2975,7 +2975,7 @@ namespace {
         }
         std::cout << prefix << ".json <==\n" << *text;
         for (const auto& problem : item.problems) {
-            readLogger.warning("{}: {}", kicad::to_string(problem.error.code), problem.error.message);
+            readLogger.warning("{}: {}", qicad::to_string(problem.error.code), problem.error.message);
         }
         return EXIT_SUCCESS;
     }
@@ -2985,12 +2985,12 @@ namespace {
 int main(int argc, char* argv[]) {
     // argv is the one place a C pointer array is unavoidable; view it safely.
     const std::span<char*> rawArgs(argv, static_cast<std::size_t>(argc));
-    kicad::ReadOptions options;
+    qicad::ReadOptions options;
     bool normalized = false;
     std::optional<std::filesystem::path> file;
     for (const std::string_view arg : rawArgs.subspan(1)) {
         if (arg == "--lenient") {
-            options.validation = kicad::Validation::Lenient;
+            options.validation = qicad::Validation::Lenient;
         } else if (arg == "--normalized" || arg == "--json") {
             normalized = true;
         } else if (arg.starts_with("-") || file) {
@@ -3002,12 +3002,12 @@ int main(int argc, char* argv[]) {
     if (!file) {
         return usage();
     }
-    const kicad::WriteOptions writeOptions{.validation = options.validation};
+    const qicad::WriteOptions writeOptions{.validation = options.validation};
     Printer printer(std::cout);
 
     const auto directoryName = file->has_filename() ? *file : file->parent_path();
-    if (std::filesystem::is_directory(*file) && directoryName.extension() == kicad::designBlockSuffix) {
-        const auto result = kicad::DesignBlock::read(*file, options);
+    if (std::filesystem::is_directory(*file) && directoryName.extension() == qicad::designBlockSuffix) {
+        const auto result = qicad::DesignBlock::read(*file, options);
         if (!result) {
             return fail(readLogger, result.error());
         }
@@ -3018,8 +3018,8 @@ int main(int argc, char* argv[]) {
         showDesignBlock(printer, result->value);
         return EXIT_SUCCESS;
     }
-    if (std::filesystem::is_directory(*file) && directoryName.extension() == kicad::designBlockLibrarySuffix) {
-        const auto result = kicad::DesignBlockLibrary::read(*file, options);
+    if (std::filesystem::is_directory(*file) && directoryName.extension() == qicad::designBlockLibrarySuffix) {
+        const auto result = qicad::DesignBlockLibrary::read(*file, options);
         if (!result) {
             return fail(readLogger, result.error());
         }
@@ -3032,15 +3032,15 @@ int main(int argc, char* argv[]) {
                 }
             }
             for (const auto& failure : result->value.failures()) {
-                readLogger.warning("{}: {}", kicad::to_string(failure.error.code), failure.error.message);
+                readLogger.warning("{}: {}", qicad::to_string(failure.error.code), failure.error.message);
             }
             return EXIT_SUCCESS;
         }
         showDesignBlockLibrary(printer, *file, result->value);
         return EXIT_SUCCESS;
     }
-    if (std::filesystem::is_directory(*file) && directoryName.extension() == kicad::symbolLibraryDirectorySuffix) {
-        const auto result = kicad::SymbolLibraryDirectory::read(*file, options);
+    if (std::filesystem::is_directory(*file) && directoryName.extension() == qicad::symbolLibraryDirectorySuffix) {
+        const auto result = qicad::SymbolLibraryDirectory::read(*file, options);
         if (!result) {
             return fail(readLogger, result.error());
         }
@@ -3048,14 +3048,14 @@ int main(int argc, char* argv[]) {
         if (normalized) {
             // Each member as the library writes it.
             for (const auto& member : result->value.members()) {
-                const auto text = kicad::SymbolLibrary(member.library).serializeAsMember(writeOptions);
+                const auto text = qicad::SymbolLibrary(member.library).serializeAsMember(writeOptions);
                 if (!text) {
                     return fail(writeLogger, text.error());
                 }
                 std::cout << "==> " << member.fileName << " <==\n" << *text;
             }
             for (const auto& failure : result->value.failures()) {
-                readLogger.warning("{}: {}", kicad::to_string(failure.error.code), failure.error.message);
+                readLogger.warning("{}: {}", qicad::to_string(failure.error.code), failure.error.message);
             }
             return EXIT_SUCCESS;
         }
@@ -3064,7 +3064,7 @@ int main(int argc, char* argv[]) {
     }
 
     if (std::filesystem::is_directory(*file)) {
-        const auto result = kicad::FootprintLibrary::read(*file, options);
+        const auto result = qicad::FootprintLibrary::read(*file, options);
         if (!result) {
             return fail(readLogger, result.error());
         }
@@ -3075,14 +3075,14 @@ int main(int argc, char* argv[]) {
             for (const auto& item : result->value.items()) {
                 auto fileCopy = item.file;
                 fileCopy.libraryId = item.name;
-                const auto text = kicad::Footprint(std::move(fileCopy)).serialize(writeOptions);
+                const auto text = qicad::Footprint(std::move(fileCopy)).serialize(writeOptions);
                 if (!text) {
                     return fail(writeLogger, text.error());
                 }
                 std::cout << "==> " << item.path.filename().string() << " <==\n" << *text;
             }
             for (const auto& failure : result->value.failures()) {
-                readLogger.warning("{}: {}", kicad::to_string(failure.error.code), failure.error.message);
+                readLogger.warning("{}: {}", qicad::to_string(failure.error.code), failure.error.message);
             }
             return EXIT_SUCCESS;
         }
@@ -3090,8 +3090,8 @@ int main(int argc, char* argv[]) {
         return EXIT_SUCCESS;
     }
 
-    if (const auto kind = kicad::libraryTable::kindOf(*file)) {
-        const auto result = kicad::LibraryTable::read(*file, *kind, options);
+    if (const auto kind = qicad::libraryTable::kindOf(*file)) {
+        const auto result = qicad::LibraryTable::read(*file, *kind, options);
         if (!result) {
             return fail(readLogger, result.error());
         }
@@ -3109,7 +3109,7 @@ int main(int argc, char* argv[]) {
     }
 
     if (file->extension() == ".kicad_pcb") {
-        const auto result = kicad::Board::read(*file, options);
+        const auto result = qicad::Board::read(*file, options);
         if (!result) {
             return fail(readLogger, result.error());
         }
@@ -3127,7 +3127,7 @@ int main(int argc, char* argv[]) {
     }
 
     if (file->extension() == ".kicad_mod") {
-        const auto result = kicad::Footprint::read(*file, options);
+        const auto result = qicad::Footprint::read(*file, options);
         if (!result) {
             return fail(readLogger, result.error());
         }
@@ -3148,7 +3148,7 @@ int main(int argc, char* argv[]) {
     }
 
     if (file->extension() == ".kicad_sch") {
-        const auto result = kicad::Schematic::read(*file, options);
+        const auto result = qicad::Schematic::read(*file, options);
         if (!result) {
             return fail(readLogger, result.error());
         }
@@ -3166,7 +3166,7 @@ int main(int argc, char* argv[]) {
     }
 
     if (file->extension() == ".kicad_sym") {
-        const auto result = kicad::SymbolLibrary::read(*file, options);
+        const auto result = qicad::SymbolLibrary::read(*file, options);
         if (!result) {
             return fail(readLogger, result.error());
         }
@@ -3184,7 +3184,7 @@ int main(int argc, char* argv[]) {
     }
 
     if (file->extension() == ".kicad_dru") {
-        const auto result = kicad::CustomRules::read(*file, options);
+        const auto result = qicad::CustomRules::read(*file, options);
         if (!result) {
             return fail(readLogger, result.error());
         }
@@ -3202,7 +3202,7 @@ int main(int argc, char* argv[]) {
     }
 
     if (file->extension() == ".kicad_wks") {
-        const auto result = kicad::Worksheet::read(*file, options);
+        const auto result = qicad::Worksheet::read(*file, options);
         if (!result) {
             return fail(readLogger, result.error());
         }
@@ -3220,7 +3220,7 @@ int main(int argc, char* argv[]) {
     }
 
     if (file->extension() == ".kicad_jobset") {
-        const auto result = kicad::Jobset::read(*file, options);
+        const auto result = qicad::Jobset::read(*file, options);
         if (!result) {
             return fail(readLogger, result.error());
         }
@@ -3238,7 +3238,7 @@ int main(int argc, char* argv[]) {
     }
 
     if (file->extension() == ".kicad_dbl") {
-        const auto result = kicad::DatabaseLibrary::read(*file, options);
+        const auto result = qicad::DatabaseLibrary::read(*file, options);
         if (!result) {
             return fail(readLogger, result.error());
         }
@@ -3255,7 +3255,7 @@ int main(int argc, char* argv[]) {
         return EXIT_SUCCESS;
     }
 
-    const auto result = kicad::Project::read(*file, options);
+    const auto result = qicad::Project::read(*file, options);
     if (!result) {
         return fail(readLogger, result.error());
     }

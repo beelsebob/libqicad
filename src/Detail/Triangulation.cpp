@@ -15,7 +15,7 @@
 
 #include "Detail/Logger.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     namespace {
 
@@ -1776,4 +1776,4 @@ namespace kicad::detail {
         return index;
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

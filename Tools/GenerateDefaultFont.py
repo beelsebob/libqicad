@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build kicad_rw's default font, src/Fonts/Inductance.otf, from its BirdFont
+"""Build qicad's default font, src/Fonts/Inductance.otf, from its BirdFont
 design, src/Fonts/Inductance.bf.
 
 The design draws each glyph as stroked paths: centre lines with one stroke
@@ -10,7 +10,7 @@ width and round caps.  The font holds them twice:
   * as an OpenType SVG table of the centre lines themselves: one document per
     glyph, a group with id "glyphN" (N the glyph's index) of open (or, where
     drawn so, closed) paths with no fill and a round-capped, round-joined
-    stroke of the design's width.  kicad_rw strokes these at the text's
+    stroke of the design's width.  qicad strokes these at the text's
     thickness instead of using the outlines.
 
 The design is BirdFont XML.  Each <collection> (by `unicode="U+xx"`, or the

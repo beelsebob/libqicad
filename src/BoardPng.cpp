@@ -12,10 +12,10 @@
 #include "Detail/Drawing.hpp"
 #include "Detail/Files.hpp"
 #include "Detail/Shapes.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Geometry/Transform.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Geometry/Transform.hpp"
 
-namespace kicad {
+namespace qicad {
 
     namespace {
 
@@ -134,4 +134,4 @@ namespace kicad {
         return detail::writeFileAtomically(outPath, std::string(data->begin(), data->end()));
     }
 
-}  // namespace kicad
+}  // namespace qicad

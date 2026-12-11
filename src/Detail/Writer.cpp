@@ -3,7 +3,7 @@
 #include <cmath>
 #include <string>
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     Json encode(WriteContext& ctx, const std::string& path, Severity value) {
         switch (value) {
@@ -132,4 +132,4 @@ namespace kicad::detail {
         }
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

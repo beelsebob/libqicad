@@ -4,7 +4,7 @@
 // What that report shows none of is marked * where it is decided here: the titles of
 // most checks, what most measured bounds are called, how most items are named, and
 // how ignored and excluded violations are listed.
-#include "KiCad/DesignRules.hpp"
+#include "QiCad/DesignRules.hpp"
 
 #include <algorithm>
 #include <array>
@@ -28,10 +28,10 @@
 
 #include "Detail/Copper.hpp"
 #include "Detail/DesignRules.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/Items.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/Items.hpp"
 
-namespace kicad {
+namespace qicad {
 
     namespace {
 
@@ -420,10 +420,10 @@ namespace kicad {
             }
             const board::Item& item = board.items()[reference.item];
             if (!reference.child) {
-                return kicad::getIf<board::ZoneItem>(&item);
+                return qicad::getIf<board::ZoneItem>(&item);
             }
-            const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item);
-            return footprint && *reference.child < footprint->footprint.items.size() ? kicad::getIf<board::ZoneItem>(&footprint->footprint.items[*reference.child])
+            const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&item);
+            return footprint && *reference.child < footprint->footprint.items.size() ? qicad::getIf<board::ZoneItem>(&footprint->footprint.items[*reference.child])
                                                                                     : nullptr;
         }
 
@@ -729,10 +729,10 @@ namespace kicad {
             };
             const board::Item& top = board.items()[reference.item];
             if (!reference.child) {
-                return kicad::visit(shown, top);
+                return qicad::visit(shown, top);
             }
-            const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&top);
-            return footprint && *reference.child < footprint->footprint.items.size() ? kicad::visit(shown, footprint->footprint.items[*reference.child]) : "Item";
+            const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&top);
+            return footprint && *reference.child < footprint->footprint.items.size() ? qicad::visit(shown, footprint->footprint.items[*reference.child]) : "Item";
         }
 
         /// Writes `violation` to `out`.
@@ -751,7 +751,7 @@ namespace kicad {
                     out += " (" + *violation.exclusion->comment + ")";
                 }
             } else {
-                out += "; " + std::string(kicad::to_string(violation.severity));
+                out += "; " + std::string(qicad::to_string(violation.severity));
             }
             out += '\n';
             // A keepout is what the item is not allowed in, which the title has already said.
@@ -825,4 +825,4 @@ namespace kicad {
         return out;
     }
 
-}  // namespace kicad
+}  // namespace qicad

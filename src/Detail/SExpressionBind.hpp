@@ -19,10 +19,10 @@
 #include "Detail/Reader.hpp"
 #include "Detail/SExpression.hpp"
 #include "Detail/Unrecognized.hpp"
-#include "KiCad/Drawing.hpp"
-#include "KiCad/EmbeddedFiles.hpp"
+#include "QiCad/Drawing.hpp"
+#include "QiCad/EmbeddedFiles.hpp"
 
-namespace kicad::detail::sx {
+namespace qicad::detail::sx {
 
     using sexpr::Atom;
     using sexpr::List;
@@ -1197,4 +1197,4 @@ namespace kicad::detail::sx {
         return l;
     }
 
-}  // namespace kicad::detail::sx
+}  // namespace qicad::detail::sx

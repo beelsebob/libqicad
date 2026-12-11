@@ -8,9 +8,9 @@
 #include <cstdint>
 #include <vector>
 
-namespace kicad::detail {
+namespace qicad::detail {
 
-    /// A surface's detail, as kicad::SurfaceTexture describes it.
+    /// A surface's detail, as qicad::SurfaceTexture describes it.
     struct Surface {
         enum class Pattern { Noise, Weave };
         Pattern pattern = Pattern::Noise;
@@ -54,4 +54,4 @@ namespace kicad::detail {
     /// random patches of its feature size (another pattern than its bumps).
     [[nodiscard]] Field surfaceRoughness(const Surface& surface, double size);
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

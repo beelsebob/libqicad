@@ -6,11 +6,11 @@
 #include <vector>
 
 #include "Detail/Step.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Geometry/Matrix.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Geometry/Matrix.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     /// Whether the wildcard `pattern` (`*`, `?`) matches the whole of `text`, case and all.
     [[nodiscard]] bool wildcard(std::string_view pattern, std::string_view text);
@@ -36,4 +36,4 @@ namespace kicad::detail {
     [[nodiscard]] std::vector<step::Component> stepComponents(const Board& board, const Environment& environment, const board::StepOptions& options,
                                                               const StepFrame& frame, std::vector<board::StepWarning>* warnings);
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

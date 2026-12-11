@@ -14,17 +14,17 @@
 #include "Detail/Copper.hpp"
 #include "Detail/DesignRules.hpp"
 #include "Detail/ThreadPool.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/Items.hpp"
-#include "KiCad/Board/SpatialIndex.hpp"
-#include "KiCad/Clearances.hpp"
-#include "KiCad/CustomRules/Constraint.hpp"
-#include "KiCad/DesignRules.hpp"
-#include "KiCad/Geometry/BRep.hpp"
-#include "KiCad/Geometry/BoxTree.hpp"
-#include "KiCad/Indirect.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/Items.hpp"
+#include "QiCad/Board/SpatialIndex.hpp"
+#include "QiCad/Clearances.hpp"
+#include "QiCad/CustomRules/Constraint.hpp"
+#include "QiCad/DesignRules.hpp"
+#include "QiCad/Geometry/BRep.hpp"
+#include "QiCad/Geometry/BoxTree.hpp"
+#include "QiCad/Indirect.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     namespace {
 
@@ -80,8 +80,8 @@ namespace kicad::detail {
             if (!reference.child) {
                 return nullptr;
             }
-            const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&board.items()[reference.item]);
-            return footprint ? kicad::getIf<board::PadItem>(&footprint->footprint.items[*reference.child]) : nullptr;
+            const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&board.items()[reference.item]);
+            return footprint ? qicad::getIf<board::PadItem>(&footprint->footprint.items[*reference.child]) : nullptr;
         }
 
         /// `shape` as one of a pair is measured, with a Measure if it has many edges.
@@ -263,7 +263,7 @@ namespace kicad::detail {
         const auto& items = board.items();
         std::vector<std::size_t> footprints;
         for (std::size_t i = 0; i < items.size(); ++i) {
-            if (kicad::holdsAlternative<board::FootprintInstanceItem>(items[i])) {
+            if (qicad::holdsAlternative<board::FootprintInstanceItem>(items[i])) {
                 footprints.push_back(i);
             }
         }
@@ -273,7 +273,7 @@ namespace kicad::detail {
         };
         std::vector<Found> found(footprints.size());
         threadPool().forEach(footprints.size(), [&](std::size_t k) {
-            const auto& footprint = kicad::get<board::FootprintInstanceItem>(items[footprints[k]]);
+            const auto& footprint = qicad::get<board::FootprintInstanceItem>(items[footprints[k]]);
             for (std::size_t side = 0; side < 2; ++side) {
                 const std::vector<EdgeCut> cuts = courtyardCuts(footprint, footprints[k], courtyardLayers[side]);
                 if (!cuts.empty()) {
@@ -287,7 +287,7 @@ namespace kicad::detail {
         for (std::size_t k = 0; k < footprints.size(); ++k) {
             const board::ItemReference reference{footprints[k], std::nullopt};
             const Uuid uuid = uuidOf(board, reference);
-            const auto& footprint = kicad::get<board::FootprintInstanceItem>(items[footprints[k]]);
+            const auto& footprint = qicad::get<board::FootprintInstanceItem>(items[footprints[k]]);
             // A courtyard with nothing that closes is none, unless it is malformed, which says so instead.
             const auto none = [](const BoardOutline& outline) { return outline.closed.loops.empty() && outline.faults.empty(); };
             if (none(found[k].outlines[0]) && none(found[k].outlines[1]) && !exempt(footprint)) {
@@ -402,4 +402,4 @@ namespace kicad::detail {
         return inBatches(data.inputs, report, data.holes.size(), [&](std::size_t k, std::vector<drc::Violation>& out) { data.compare(data.holes[k], out); }, advanced);
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

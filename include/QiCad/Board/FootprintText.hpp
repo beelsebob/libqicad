@@ -1,0 +1,80 @@
+// Footprint text records and footprint properties.  The conventions of
+// Board.hpp apply.
+#pragma once
+
+#include <cmath>
+#include <optional>
+#include <string>
+
+#include "QiCad/Common.hpp"
+#include "QiCad/Drawing.hpp"
+#include "QiCad/Geometry/RigidTransform.hpp"
+
+namespace qicad::board {
+
+    /// Members shared by footprint text records and footprint properties.
+    /// `text` holds the text (a property's value), its effects and, in
+    /// `hidden`, the sibling `hide` (see qicad::Text); the placement is the
+    /// owner's `position`.
+    struct TextAttributes {
+        qicad::Text text;
+        /// Members of `(effects ...)` other than the typed ones.
+        Extra effectsExtra;
+        std::optional<std::string> layer;
+        /// `knockout` after the layer name: the text is cut out of a filled area.
+        bool knockout = false;
+        std::optional<Uuid> uuid;
+        std::optional<bool> locked;
+        std::optional<bool> unlocked;  ///< Keep-upright control; not the inverse of `locked`.
+
+        friend bool operator==(const TextAttributes&, const TextAttributes&) = default;
+    };
+
+    /// Where footprint text with `attributes` at `position` (in the
+    /// footprint's frame) is drawn in a footprint turned by `footprint`.
+    /// Keep-upright, on unless `(unlocked yes)`, turns it a further 180° when
+    /// its board-frame angle, normalized to [0°, 360°), is above 90° and at
+    /// most 270°.  Justification and the stored angle are unchanged.
+    [[nodiscard]] inline geo::RigidTransform drawnPlacement(const TextAttributes& attributes, const geo::RigidTransform& position, const Angled& footprint) {
+        if (attributes.unlocked.value_or(false)) {
+            return position;
+        }
+        double board = std::fmod(position.angle.degrees() + footprint.degrees(), 360.0);
+        if (board < 0.0) {
+            board += 360.0;
+        }
+        if (board <= 90.0 || board > 270.0) {
+            return position;
+        }
+        return {position.position, Angled::degrees(position.angle.degrees() + 180.0)};
+    }
+
+    enum class TextRole {
+        Reference,
+        Value,
+        User
+    };
+
+    /// `(fp_text ROLE TEXT MEMBER ...)`
+    struct FootprintText {
+        TextRole role = TextRole::User;
+        /// `(at X Y [ANGLE])`: an omitted `at` is (0 0) and is written.
+        geo::RigidTransform position;
+        TextAttributes attributes;
+        Extra extra;
+
+        friend bool operator==(const FootprintText&, const FootprintText&) = default;
+    };
+
+    /// `(property NAME VALUE TEXT-MEMBER ...)` inside a footprint.
+    struct FootprintProperty {
+        std::string name;
+        /// `(at X Y [ANGLE])`: an omitted `at` is (0 0) and is written.
+        geo::RigidTransform position;
+        TextAttributes attributes;
+        Extra extra;
+
+        friend bool operator==(const FootprintProperty&, const FootprintProperty&) = default;
+    };
+
+}  // namespace qicad::board

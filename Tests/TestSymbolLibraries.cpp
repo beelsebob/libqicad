@@ -13,22 +13,22 @@
 #include <vector>
 
 #include "Detail/SymbolParity.hpp"
-#include "KiCad/LibraryPaths.hpp"
-#include "KiCad/LibraryTable.hpp"
-#include "KiCad/Project/SchematicSettings.hpp"
-#include "KiCad/Schematic/Property.hpp"
-#include "KiCad/Schematic/Symbol.hpp"
-#include "KiCad/Symbol.hpp"
-#include "KiCad/SymbolLibraries.hpp"
-#include "KiCad/SymbolLibrary.hpp"
+#include "QiCad/LibraryPaths.hpp"
+#include "QiCad/LibraryTable.hpp"
+#include "QiCad/Project/SchematicSettings.hpp"
+#include "QiCad/Schematic/Property.hpp"
+#include "QiCad/Schematic/Symbol.hpp"
+#include "QiCad/Symbol.hpp"
+#include "QiCad/SymbolLibraries.hpp"
+#include "QiCad/SymbolLibrary.hpp"
 #include "TestFramework.hpp"
 
 namespace {
 
     namespace fs = std::filesystem;
-    namespace paths = kicad::libraryPaths;
-    using kicad::ErrorCode;
-    using kicad::symbolLibraries::Problem;
+    namespace paths = qicad::libraryPaths;
+    using qicad::ErrorCode;
+    using qicad::symbolLibraries::Problem;
 
     constexpr const char* effects = "(effects (font (size 1.27 1.27)))";
 
@@ -40,8 +40,8 @@ namespace {
         return "(kicad_symbol_lib (version 20261015) (generator \"test\")\n" + symbols + "\n)";
     }
 
-    kicad::SymbolLibrary library(const std::string& symbols) {
-        auto parsed = kicad::SymbolLibrary::parse(libraryText(symbols));
+    qicad::SymbolLibrary library(const std::string& symbols) {
+        auto parsed = qicad::SymbolLibrary::parse(libraryText(symbols));
         REQUIRE(parsed.has_value());
         return std::move(*parsed);
     }
@@ -62,38 +62,38 @@ namespace {
                field("Value", "Grand") + ")";
     }
 
-    std::optional<std::string> fieldText(const kicad::Symbol& symbol, std::string_view name) {
+    std::optional<std::string> fieldText(const qicad::Symbol& symbol, std::string_view name) {
         for (const auto& item : symbol.items()) {
-            if (const auto* property = std::get_if<kicad::schematic::Property>(&item); property && property->name == name) {
+            if (const auto* property = std::get_if<qicad::schematic::Property>(&item); property && property->name == name) {
                 return property->text.text;
             }
         }
         return std::nullopt;
     }
 
-    const kicad::schematic::Property* propertyOf(const kicad::Symbol& symbol, std::string_view name) {
+    const qicad::schematic::Property* propertyOf(const qicad::Symbol& symbol, std::string_view name) {
         for (const auto& item : symbol.items()) {
-            if (const auto* property = std::get_if<kicad::schematic::Property>(&item); property && property->name == name) {
+            if (const auto* property = std::get_if<qicad::schematic::Property>(&item); property && property->name == name) {
                 return property;
             }
         }
         return nullptr;
     }
 
-    std::vector<std::string> names(const kicad::Symbol& symbol) {
+    std::vector<std::string> names(const qicad::Symbol& symbol) {
         std::vector<std::string> out;
         for (const auto& item : symbol.items()) {
-            if (const auto* property = std::get_if<kicad::schematic::Property>(&item)) {
+            if (const auto* property = std::get_if<qicad::schematic::Property>(&item)) {
                 out.push_back(property->name);
             }
         }
         return out;
     }
 
-    std::vector<std::string> bodyNames(const kicad::Symbol& symbol) {
+    std::vector<std::string> bodyNames(const qicad::Symbol& symbol) {
         std::vector<std::string> out;
         for (const auto& item : symbol.items()) {
-            if (const auto* body = std::get_if<kicad::schematic::SymbolBody>(&item)) {
+            if (const auto* body = std::get_if<qicad::schematic::SymbolBody>(&item)) {
                 out.push_back(body->name);
             }
         }
@@ -114,12 +114,12 @@ namespace {
     }
 
     /// Why `lookup` failed; none if it did not.
-    std::optional<Problem> problemOf(const kicad::symbolLibraries::Lookup& lookup) {
+    std::optional<Problem> problemOf(const qicad::symbolLibraries::Lookup& lookup) {
         return lookup ? std::nullopt : std::optional<Problem>(lookup.error().problem);
     }
 
     /// The code `result` failed with; none if it did not.
-    std::optional<ErrorCode> codeOf(const kicad::Result<kicad::Symbol>& result) {
+    std::optional<ErrorCode> codeOf(const qicad::Result<qicad::Symbol>& result) {
         return result ? std::nullopt : std::optional<ErrorCode>(result.error().code);
     }
 
@@ -154,16 +154,16 @@ namespace {
                " (symbol \"P_1_1\" " + first + " " + second + "))";
     }
 
-    kicad::Symbol symbolOf(const std::string& text) {
-        auto parsed = kicad::SymbolLibrary::parse(libraryText(text));
+    qicad::Symbol symbolOf(const std::string& text) {
+        auto parsed = qicad::SymbolLibrary::parse(libraryText(text));
         REQUIRE(parsed.has_value());
-        const kicad::Symbol* found = parsed->find("P");
+        const qicad::Symbol* found = parsed->find("P");
         REQUIRE(found != nullptr);
         return *found;
     }
 
-    bool matches(const std::string& libraryPart, const std::string& cachedPart, const kicad::project::SymbolComparison& options = {}) {
-        return kicad::detail::matchesLibrary(symbolOf(libraryPart), symbolOf(cachedPart), options);
+    bool matches(const std::string& libraryPart, const std::string& cachedPart, const qicad::project::SymbolComparison& options = {}) {
+        return qicad::detail::matchesLibrary(symbolOf(libraryPart), symbolOf(cachedPart), options);
     }
 
     std::string pinText(const std::string& at, const std::string& length, const std::string& name, const std::string& number, const std::string& more = "",
@@ -175,13 +175,13 @@ namespace {
 }  // namespace
 
 TEST_CASE("symbol libraries: library identifiers split at their first colon") {
-    using kicad::symbolLibraries::LibraryId;
-    using kicad::symbolLibraries::splitLibraryId;
+    using qicad::symbolLibraries::LibraryId;
+    using qicad::symbolLibraries::splitLibraryId;
     CHECK(splitLibraryId("Device:R") == (LibraryId{"Device", "R"}));
     CHECK(splitLibraryId("R") == (LibraryId{"", "R"}));
     CHECK(splitLibraryId("a:b:c") == (LibraryId{"a", "b:c"}));
-    CHECK(kicad::symbolLibraries::to_string(Problem::NoSymbol) == "no_symbol");
-    CHECK(kicad::symbolLibraries::to_string(Problem::LibraryDisabled) == "library_disabled");
+    CHECK(qicad::symbolLibraries::to_string(Problem::NoSymbol) == "no_symbol");
+    CHECK(qicad::symbolLibraries::to_string(Problem::LibraryDisabled) == "library_disabled");
 }
 
 TEST_CASE("symbol libraries: a derived symbol is flattened onto its root") {
@@ -189,7 +189,7 @@ TEST_CASE("symbol libraries: a derived symbol is flattened onto its root") {
     const auto find = [&](std::string_view name) {
         return lib.find(name);
     };
-    auto flat = kicad::flattenedSymbol("Grand", find);
+    auto flat = qicad::flattenedSymbol("Grand", find);
     REQUIRE(flat.has_value());
     CHECK(flat->libraryId() == "Grand");
     CHECK(!flat->extends().has_value());
@@ -207,9 +207,9 @@ TEST_CASE("symbol libraries: a derived symbol is flattened onto its root") {
     CHECK(bodyNames(*flat) == (std::vector<std::string>{"Grand_0_1", "Grand_1_1"}));
     CHECK(flat->inBom() == std::optional<bool>(false));
     // A root is itself, with the mandatory fields it lacks.
-    auto root = kicad::flattenedSymbol("Base", find);
+    auto root = qicad::flattenedSymbol("Base", find);
     REQUIRE(root.has_value());
-    CHECK(*root == kicad::detail::withEffectiveFields(*lib.find("Base")));
+    CHECK(*root == qicad::detail::withEffectiveFields(*lib.find("Base")));
     CHECK(fieldText(*root, "Datasheet") == std::optional<std::string>(""));
 }
 
@@ -218,24 +218,24 @@ TEST_CASE("symbol libraries: flattening fails without the symbol, its parent, or
     const auto find = [&](std::string_view name) {
         return lib.find(name);
     };
-    CHECK(codeOf(kicad::flattenedSymbol("Nope", find)) == ErrorCode::InvalidArgument);
+    CHECK(codeOf(qicad::flattenedSymbol("Nope", find)) == ErrorCode::InvalidArgument);
 
-    kicad::Symbol orphan = *lib.find("Child");
+    qicad::Symbol orphan = *lib.find("Child");
     orphan.extends() = "Missing";
-    CHECK(codeOf(kicad::flattenedSymbol("Child", [&](std::string_view name) { return name == "Child" ? &orphan : lib.find(name); })) ==
+    CHECK(codeOf(qicad::flattenedSymbol("Child", [&](std::string_view name) { return name == "Child" ? &orphan : lib.find(name); })) ==
           ErrorCode::InvalidValue);
 
-    kicad::Symbol a = *lib.find("Child");
-    kicad::Symbol b = *lib.find("Grand");
+    qicad::Symbol a = *lib.find("Child");
+    qicad::Symbol b = *lib.find("Grand");
     a.extends() = "Grand";  // Grand extends Child, which extends Grand.
-    const auto cyclic = [&](std::string_view name) -> const kicad::Symbol* {
+    const auto cyclic = [&](std::string_view name) -> const qicad::Symbol* {
         return name == "Child" ? &a : name == "Grand" ? &b : lib.find(name);
     };
-    CHECK(codeOf(kicad::flattenedSymbol("Grand", cyclic)) == ErrorCode::InvalidValue);
+    CHECK(codeOf(qicad::flattenedSymbol("Grand", cyclic)) == ErrorCode::InvalidValue);
 }
 
 TEST_CASE("symbol libraries: path variables, from the configuration, defaults and overrides") {
-    const fs::path settings = scratch("kicad_rw_path_variables_test");
+    const fs::path settings = scratch("qicad_path_variables_test");
     writeFile(settings / "kicad_common.json",
               R"({"environment": {"vars": {"KICAD10_SYMBOL_DIR": "/configured/symbols", "MYLIBS": "/my/libs",
                   "KICAD9_FOOTPRINT_DIR": "/old/footprints", "NUMBER": 3}}})");
@@ -244,7 +244,7 @@ TEST_CASE("symbol libraries: path variables, from the configuration, defaults an
     options.stockLibraryRoot = fs::path("/stock");
     options.documentsDirectory = fs::path("/documents/KiCad/10.0");
     options.useProcessEnvironment = false;
-    std::vector<kicad::Error> warnings;
+    std::vector<qicad::Error> warnings;
     const auto variables = paths::pathVariables(options, &warnings);
     CHECK(warnings.empty());
     CHECK(variables.at("KICAD10_SYMBOL_DIR") == "/configured/symbols");
@@ -305,7 +305,7 @@ TEST_CASE("symbol libraries: historical path names fall back on the current ones
     CHECK(!historicalAlias("MYLIBS"));
 
     // Expansion falls back only for a name with no value of its own.
-    namespace table = kicad::libraryTable;
+    namespace table = qicad::libraryTable;
     const std::map<std::string, std::string> variables{{"KICAD10_SYMBOL_DIR", "/s"}, {"KICAD7_SYMBOL_DIR", "/seven"}};
     CHECK(table::expandUri("${KICAD8_SYMBOL_DIR}/a", variables, false, historicalAlias).text == "/s/a");
     CHECK(table::expandUri("${KICAD7_SYMBOL_DIR}/a", variables, false, historicalAlias).text == "/seven/a");
@@ -328,23 +328,23 @@ TEST_CASE("symbol libraries: the documents directory follows KICAD_DOCUMENTS_HOM
 }
 
 TEST_CASE("symbol libraries: the process environment wins only for built-in names") {
-    const fs::path settings = scratch("kicad_rw_path_environment_test");
+    const fs::path settings = scratch("qicad_path_environment_test");
     writeFile(settings / "kicad_common.json",
-              R"({"environment": {"vars": {"KICAD10_RW_TEST_BUILTIN": "/configured", "KICAD_RW_TEST_USER": "/configured",
+              R"({"environment": {"vars": {"KICAD10_RW_TEST_BUILTIN": "/configured", "QICAD_TEST_USER": "/configured",
                   "KICAD10_RW_TEST_EMPTY": "/configured"}}})");
     setVariable("KICAD10_RW_TEST_BUILTIN", "/process");
-    setVariable("KICAD_RW_TEST_USER", "/process");
+    setVariable("QICAD_TEST_USER", "/process");
     setVariable("KICAD10_RW_TEST_EMPTY", "");
     paths::VariableOptions options;
     options.settingsDirectory = settings;
     options.stockLibraryRoot.reset();
     const auto variables = paths::pathVariables(options);
     setVariable("KICAD10_RW_TEST_BUILTIN", nullptr);
-    setVariable("KICAD_RW_TEST_USER", nullptr);
+    setVariable("QICAD_TEST_USER", nullptr);
     setVariable("KICAD10_RW_TEST_EMPTY", nullptr);
     fs::remove_all(settings);
     CHECK(variables.at("KICAD10_RW_TEST_BUILTIN") == "/process");
-    CHECK(variables.at("KICAD_RW_TEST_USER") == "/configured");
+    CHECK(variables.at("QICAD_TEST_USER") == "/configured");
     // An empty value counts as not set.
     CHECK(variables.at("KICAD10_RW_TEST_EMPTY") == "/configured");
 }
@@ -376,24 +376,24 @@ TEST_CASE("symbol libraries: on Linux, the documents directory is in the XDG dat
 #endif
 
 TEST_CASE("symbol libraries: lookups through the tables, and why they fail") {
-    const fs::path directory = scratch("kicad_rw_symbol_libraries_test");
+    const fs::path directory = scratch("qicad_symbol_libraries_test");
     writeFile(directory / "lib.kicad_sym", libraryText(family()));
     const auto row = [](const std::string& name, const std::string& type, const std::string& uri, const std::string& more = "") {
         return "  (lib (name \"" + name + "\")(type \"" + type + "\")(uri \"" + uri + "\")(options \"\")(descr \"\")" + more + ")\n";
     };
     writeFile(directory / "sym-lib-table", "(sym_lib_table (version 7)\n" + row("Good", "KiCad", "${KIPRJMOD}/lib.kicad_sym") +
                                                row("Off", "KiCad", "${KIPRJMOD}/lib.kicad_sym", "(disabled)") + row("Legacy", "Legacy", "${KIPRJMOD}/lib.lib") +
-                                               row("Unset", "KiCad", "${KICAD_RW_NO_SUCH_VARIABLE}/lib.kicad_sym") +
+                                               row("Unset", "KiCad", "${QICAD_NO_SUCH_VARIABLE}/lib.kicad_sym") +
                                                row("Gone", "KiCad", "${KIPRJMOD}/gone.kicad_sym") + row("Unpacked", "KiCad", "${FIXTURES}/full.kicad_symdir") +
                                                ")\n");
     writeFile(directory / "global-table", "(sym_lib_table (version 7)\n" + row("Good", "KiCad", "${KIPRJMOD}/gone.kicad_sym") +
                                               row("GlobalOnly", "KiCad", "${KIPRJMOD}/lib.kicad_sym") + ")\n");
-    kicad::libraryTable::ResolveOptions options;
-    options.validation = kicad::Validation::Lenient;
-    options.variables = {{"FIXTURES", KICAD_RW_TEST_DATA_DIR}};
-    auto opened = kicad::SymbolLibraries::open(directory / "global-table", directory / "sym-lib-table", options);
+    qicad::libraryTable::ResolveOptions options;
+    options.validation = qicad::Validation::Lenient;
+    options.variables = {{"FIXTURES", QICAD_TEST_DATA_DIR}};
+    auto opened = qicad::SymbolLibraries::open(directory / "global-table", directory / "sym-lib-table", options);
     REQUIRE(opened.has_value());
-    const kicad::SymbolLibraries& libraries = *opened->value;
+    const qicad::SymbolLibraries& libraries = *opened->value;
 
     // The project's row wins over the global one of its name.
     const auto good = libraries.find("Good:Grand");
@@ -419,14 +419,14 @@ TEST_CASE("symbol libraries: lookups through the tables, and why they fail") {
     CHECK(gone.error().uri == (directory / "gone.kicad_sym").generic_string());
 
     // A global table that does not exist counts as absent.
-    auto local = kicad::SymbolLibraries::open(directory / "no-such-table", directory / "sym-lib-table", options);
+    auto local = qicad::SymbolLibraries::open(directory / "no-such-table", directory / "sym-lib-table", options);
     REQUIRE(local.has_value());
     CHECK(!local->value->find("GlobalOnly:Base").has_value());
     fs::remove_all(directory);
 }
 
 TEST_CASE("symbol parity: what is compared, and to what tolerance") {
-    using Options = kicad::project::SymbolComparison;
+    using Options = qicad::project::SymbolComparison;
     const std::string base = part();
     CHECK(matches(base, base));
     // Pin names are not compared; their positions, lengths and text sizes are.
@@ -489,7 +489,7 @@ TEST_CASE("symbol parity: what is compared, and to what tolerance") {
 }
 
 TEST_CASE("symbol parity: fields, by name, and the switches") {
-    using Options = kicad::project::SymbolComparison;
+    using Options = qicad::project::SymbolComparison;
     const std::string base = part(field("MPN", "1"));
     // A field only the library has is "extra"; one only the cached copy has, "missing".
     const std::string fewer = part();
@@ -564,13 +564,13 @@ TEST_CASE("symbol libraries: flattening keeps the root's lock, and takes pin map
     const auto find = [&](std::string_view name) {
         return lib.find(name);
     };
-    auto child = kicad::flattenedSymbol("Child", find);
+    auto child = qicad::flattenedSymbol("Child", find);
     REQUIRE(child.has_value());
     CHECK(fieldText(*child, "Description") == std::optional<std::string>("legacy"));
     CHECK(!fieldText(*child, "ki_description").has_value());
     const auto* description = propertyOf(*child, "Description");
     REQUIRE(description != nullptr);
-    CHECK(description->position.position == kicad::Point2d(0, 0));
+    CHECK(description->position.position == qicad::Point2d(0, 0));
     CHECK(description->hide == std::optional<bool>(true));
     // The nearest definition with either collection gives both: the child's
     // footprints, and its (absent) pin maps, not the root's.
@@ -578,22 +578,22 @@ TEST_CASE("symbol libraries: flattening keeps the root's lock, and takes pin map
     CHECK(child->associatedFootprints()->footprints.at(0).footprint == "F:Child");
     CHECK(!child->pinMaps().has_value());
     // Explicitly empty collections do not stop the search.
-    auto grand = kicad::flattenedSymbol("Grand", find);
+    auto grand = qicad::flattenedSymbol("Grand", find);
     REQUIRE(grand.has_value());
     CHECK(grand->associatedFootprints()->footprints.at(0).footprint == "F:Child");
     // With none on the way, the root's.
-    auto plain = kicad::flattenedSymbol("Plain", find);
+    auto plain = qicad::flattenedSymbol("Plain", find);
     REQUIRE(plain.has_value());
     CHECK(plain->pinMaps().has_value());
     CHECK(plain->associatedFootprints()->footprints.at(0).footprint == "F:Root");
     // The lock is the root's: a descendant's ki_locked is not taken.
-    auto open = kicad::flattenedSymbol("Open", find);
+    auto open = qicad::flattenedSymbol("Open", find);
     REQUIRE(open.has_value());
     CHECK(fieldText(*open, "ki_locked") == std::optional<std::string>(""));
 }
 
 TEST_CASE("symbol parity: the unit lock, the legacy description and the mandatory fields") {
-    using Options = kicad::project::SymbolComparison;
+    using Options = qicad::project::SymbolComparison;
     const std::string base = part();
     // Locked by ki_locked's presence, whatever its text; not a field.
     CHECK(!matches(base, part(field("ki_locked", ""))));
@@ -622,21 +622,21 @@ TEST_CASE("symbol parity: the unit lock, the legacy description and the mandator
 }
 
 TEST_CASE("symbol parity: a definition's fields as its format defines them") {
-    using kicad::detail::withEffectiveFields;
+    using qicad::detail::withEffectiveFields;
     // The legacy description after the description gives it its text only;
     // a description after it replaces it whole.
     const auto first = withEffectiveFields(symbolOf(part(field("Description", "d", "1 1 0") + field("ki_description", "legacy", "5 5 0"))));
     const auto* description = propertyOf(first, "Description");
     REQUIRE(description != nullptr);
     CHECK(description->text.text == "legacy");
-    CHECK(description->position.position == kicad::Point2d(1, 1));
+    CHECK(description->position.position == qicad::Point2d(1, 1));
     CHECK(!propertyOf(first, "ki_description"));
     const auto second = withEffectiveFields(symbolOf(part(field("ki_description", "legacy") + field("Description", "d", "1 1 0"))));
     CHECK(propertyOf(second, "Description")->text.text == "d");
     // Alone, it is a default description with its text.
     const auto alone = withEffectiveFields(symbolOf(part(field("ki_description", "legacy", "5 5 0"))));
     CHECK(propertyOf(alone, "Description")->text.text == "legacy");
-    CHECK(propertyOf(alone, "Description")->position.position == kicad::Point2d(0, 0));
+    CHECK(propertyOf(alone, "Description")->position.position == qicad::Point2d(0, 0));
     CHECK(propertyOf(alone, "Description")->hide == std::optional<bool>(true));
     // The mandatory fields it lacks come first, with their defaults; a name
     // in another case is the field, and a later one replaces an earlier.

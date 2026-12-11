@@ -26,24 +26,24 @@
 #include "Detail/Fabrication.hpp"
 #include "Detail/Files.hpp"
 #include "Detail/FootprintVariables.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/Items.hpp"
-#include "KiCad/Clearances.hpp"
-#include "KiCad/CustomRules/Constraint.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Geometry/Arc.hpp"
-#include "KiCad/Geometry/BRep.hpp"
-#include "KiCad/Geometry/Box.hpp"
-#include "KiCad/Geometry/Circle.hpp"
-#include "KiCad/Geometry/Line.hpp"
-#include "KiCad/Geometry/RoundBox.hpp"
-#include "KiCad/Geometry/Transform.hpp"
-#include "KiCad/Gerber.hpp"
-#include "KiCad/Indirect.hpp"
-#include "KiCad/Json.hpp"
-#include "KiCad/Project.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/Items.hpp"
+#include "QiCad/Clearances.hpp"
+#include "QiCad/CustomRules/Constraint.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Geometry/Arc.hpp"
+#include "QiCad/Geometry/BRep.hpp"
+#include "QiCad/Geometry/Box.hpp"
+#include "QiCad/Geometry/Circle.hpp"
+#include "QiCad/Geometry/Line.hpp"
+#include "QiCad/Geometry/RoundBox.hpp"
+#include "QiCad/Geometry/Transform.hpp"
+#include "QiCad/Gerber.hpp"
+#include "QiCad/Indirect.hpp"
+#include "QiCad/Json.hpp"
+#include "QiCad/Project.hpp"
 
-namespace kicad {
+namespace qicad {
 
     namespace {
 
@@ -503,7 +503,7 @@ namespace kicad {
         /// The value of the footprint field `name`, as stored.
         std::optional<std::string> fieldOf(const board::FootprintInstanceItem& footprint, std::string_view name) {
             for (const auto& child : footprint.footprint.items) {
-                if (const auto* field = kicad::getIf<board::FootprintProperty>(&child); field && field->name == name) {
+                if (const auto* field = qicad::getIf<board::FootprintProperty>(&child); field && field->name == name) {
                     return field->attributes.text.text;
                 }
             }
@@ -514,10 +514,10 @@ namespace kicad {
         bool showsField(const board::FootprintItem& child, board::TextRole role) {
             const std::string_view field = role == board::TextRole::Reference ? "Reference" : "Value";
             const std::string_view token = role == board::TextRole::Reference ? "${REFERENCE}" : "${VALUE}";
-            if (const auto* property = kicad::getIf<board::FootprintProperty>(&child)) {
+            if (const auto* property = qicad::getIf<board::FootprintProperty>(&child)) {
                 return property->name == field || property->attributes.text.text.find(token) != std::string::npos;
             }
-            if (const auto* text = kicad::getIf<board::FootprintText>(&child)) {
+            if (const auto* text = qicad::getIf<board::FootprintText>(&child)) {
                 return text->role == role || text->attributes.text.text.find(token) != std::string::npos;
             }
             return false;
@@ -608,9 +608,9 @@ namespace kicad {
                 if (net && !net->name.empty()) {
                     out.push_back({".N", {net->name}});
                 }
-                if (const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item); footprint && child) {
+                if (const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&item); footprint && child) {
                     const std::string reference = fieldOf(*footprint, "Reference").value_or("");
-                    if (const auto* pad = kicad::getIf<board::PadItem>(&footprint->footprint.items[*child])) {
+                    if (const auto* pad = qicad::getIf<board::PadItem>(&footprint->footprint.items[*child])) {
                         out.push_back({".P", {reference, pad->number}});
                     }
                     if (!reference.empty()) {
@@ -694,11 +694,11 @@ namespace kicad {
             /// Calls `visit` with the top-level `item`, or its footprint child `child`.
             template <class F>
             void visitAt(const board::Item& item, std::optional<std::size_t> child, F&& visit) const {
-                if (const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item);
+                if (const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&item);
                     footprint && child && *child < footprint->footprint.items.size()) {
-                    kicad::visit(visit, footprint->footprint.items[*child]);
+                    qicad::visit(visit, footprint->footprint.items[*child]);
                 } else if (!child) {
-                    kicad::visit(visit, item);
+                    qicad::visit(visit, item);
                 }
             }
 
@@ -772,7 +772,7 @@ namespace kicad {
                 const bool fab = isFab(layer);
                 for (std::size_t i = 0; i < items.size(); ++i) {
                     const board::Item& item = items[i];
-                    const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item);
+                    const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&item);
                     const bool sameSide = footprint && isFront(footprint->layer()) == isFront(layer);
                     const bool dnp = fab && footprint && sameSide && notPopulated(*footprint);
                     if (dnp && _options.hideDnpOnFab) {
@@ -963,7 +963,7 @@ namespace kicad {
                 const auto& items = _board.items();
                 for (std::size_t i = 0; i < items.size(); ++i) {
                     const board::Item& item = items[i];
-                    const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item);
+                    const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&item);
                     auto shapes = _board.layerShapes(item, mask, _environment);
                     if (!shapes) {
                         return std::unexpected(shapes.error());
@@ -992,7 +992,7 @@ namespace kicad {
                         continue;
                     }
                     // Vias not tented on this side.
-                    if (const auto* via = kicad::getIf<board::ViaItem>(&item)) {
+                    if (const auto* via = qicad::getIf<board::ViaItem>(&item)) {
                         const board::ViaLayers span = via->layers.value_or(board::ViaLayers{"F.Cu", "B.Cu"});
                         const double diameter = via->diameter(copper).value_or(0.0);
                         if (!detail::tented(*via, _board.setup(), front) && (span.start == copper || span.end == copper) && diameter > 0.0) {
@@ -1015,10 +1015,10 @@ namespace kicad {
                         return std::nullopt;
                     };
                     bool any = false;
-                    kicad::visit([&](const auto& value) { any = any || exposes(value).has_value(); }, item);
+                    qicad::visit([&](const auto& value) { any = any || exposes(value).has_value(); }, item);
                     if (footprint) {
                         for (const auto& child : footprint->footprint.items) {
-                            kicad::visit([&](const auto& value) { any = any || exposes(value).has_value(); }, child);
+                            qicad::visit([&](const auto& value) { any = any || exposes(value).has_value(); }, child);
                         }
                     }
                     if (!any) {
@@ -1160,7 +1160,7 @@ namespace kicad {
             const std::vector<std::string> stack = detail::copperStack(board);
             const std::string& primary = layers.front();
             gerber::Writer writer({.integerDigits = 4, .decimals = options.precision, .x2 = options.x2});
-            const Generator& generator = Generator::currentLibKiCadRw;
+            const Generator& generator = Generator::currentLibQiCad;
             writer.fileAttribute({".GenerationSoftware", {generator.name, generator.name, generator.version.value_or("")}});
             writer.fileAttribute({".CreationDate", {isoTime(options.creationDate.value_or(std::chrono::system_clock::now()))}});
             writer.fileAttribute({".SameCoordinates", {"Original"}});
@@ -1214,7 +1214,7 @@ namespace kicad {
         /// The Gerber job file for the plots `files` (file name, base layer).
         std::string jobFile(const Board& board, const board::GerberOptions& options, const std::vector<std::pair<std::string, std::string>>& files) {
             const std::vector<std::string> stack = detail::copperStack(board);
-            const Generator& generator = Generator::currentLibKiCadRw;
+            const Generator& generator = Generator::currentLibQiCad;
             nlohmann::ordered_json job;
             job["Header"]["GenerationSoftware"] = {{"Vendor", generator.name}, {"Application", generator.name}, {"Version", generator.version.value_or("")}};
             job["Header"]["CreationDate"] = isoTime(options.creationDate.value_or(std::chrono::system_clock::now()));
@@ -1412,4 +1412,4 @@ namespace kicad {
         return detail::writeFileAtomically(path, *data);
     }
 
-}  // namespace kicad
+}  // namespace qicad

@@ -11,13 +11,13 @@
 #include "Detail/Jobs.hpp"
 #include "Detail/SchematicGraph.hpp"
 #include "Detail/SchematicText.hpp"
-#include "KiCad/ElectricalRules.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Project.hpp"
-#include "KiCad/Schematic.hpp"
-#include "KiCad/Schematic/Connectivity.hpp"
+#include "QiCad/ElectricalRules.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Project.hpp"
+#include "QiCad/Schematic.hpp"
+#include "QiCad/Schematic/Connectivity.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     /// What every schematic job reads: the hierarchy as it stood, and the
     /// inputs at the time.  Nothing in it changes once it is made.
@@ -117,4 +117,4 @@ namespace kicad::detail {
         std::uint64_t _generation = 0;
     };
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

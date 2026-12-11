@@ -8,7 +8,7 @@
 #include <string_view>
 #include <vector>
 
-namespace kicad::detail::qr {
+namespace qicad::detail::qr {
 
     /// Error correction level (Table 8).  Micro QR has no H, and its M1
     /// detects errors only, which L stands for here.
@@ -87,4 +87,4 @@ namespace kicad::detail::qr {
     /// it.
     [[nodiscard]] std::optional<Symbol> encode(std::string_view data, Level level, bool micro, std::optional<int> mask = std::nullopt);
 
-}  // namespace kicad::detail::qr
+}  // namespace qicad::detail::qr

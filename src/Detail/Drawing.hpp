@@ -20,15 +20,15 @@
 #include <vector>
 
 #include "Detail/ImageResolution.hpp"
-#include "KiCad/Common.hpp"
-#include "KiCad/Geometry/BRep.hpp"
-#include "KiCad/Geometry/Box.hpp"
-#include "KiCad/Geometry/Matrix.hpp"
-#include "KiCad/Geometry/Path.hpp"
-#include "KiCad/Geometry/StrokeStyle.hpp"
-#include "KiCad/Geometry/Vector.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/Geometry/BRep.hpp"
+#include "QiCad/Geometry/Box.hpp"
+#include "QiCad/Geometry/Matrix.hpp"
+#include "QiCad/Geometry/Path.hpp"
+#include "QiCad/Geometry/StrokeStyle.hpp"
+#include "QiCad/Geometry/Vector.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     /// Maps drawing coordinates (the stylesheet's transform applied to
     /// the document's millimetres, y down) onto page points, y up.
@@ -310,4 +310,4 @@ namespace kicad::detail {
         return std::string(at, buffer + sizeof buffer);
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

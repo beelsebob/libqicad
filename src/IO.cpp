@@ -20,25 +20,25 @@
 #include "Detail/SymbolLibraryMember.hpp"
 #include "Detail/Unrecognized.hpp"
 #include "Detail/Writer.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/FootprintInstanceItem.hpp"
-#include "KiCad/Common.hpp"
-#include "KiCad/CustomRules.hpp"
-#include "KiCad/Document.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Footprint.hpp"
-#include "KiCad/Indirect.hpp"
-#include "KiCad/Json.hpp"
-#include "KiCad/LocalState.hpp"
-#include "KiCad/Project.hpp"
-#include "KiCad/Project/ComponentClassSettings.hpp"
-#include "KiCad/Project/NetSettings.hpp"
-#include "KiCad/Schematic.hpp"
-#include "KiCad/Symbol.hpp"
-#include "KiCad/SymbolLibrary.hpp"
-#include "KiCad/Unrecognized.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/FootprintInstanceItem.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/CustomRules.hpp"
+#include "QiCad/Document.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Footprint.hpp"
+#include "QiCad/Indirect.hpp"
+#include "QiCad/Json.hpp"
+#include "QiCad/LocalState.hpp"
+#include "QiCad/Project.hpp"
+#include "QiCad/Project/ComponentClassSettings.hpp"
+#include "QiCad/Project/NetSettings.hpp"
+#include "QiCad/Schematic.hpp"
+#include "QiCad/Symbol.hpp"
+#include "QiCad/SymbolLibrary.hpp"
+#include "QiCad/Unrecognized.hpp"
 
-namespace kicad {
+namespace qicad {
 
     // --- vocabulary ----------------------------------------------------------------
 
@@ -131,7 +131,7 @@ namespace kicad {
         return out;
     }
 
-    constinit const Generator Generator::currentLibKiCadRw{.name = "kicad_rw", .version = KICAD_RW_VERSION};
+    constinit const Generator Generator::currentLibQiCad{.name = "qicad", .version = QICAD_VERSION};
 
     // The members the specification lists for a minimal interoperable writer.
     Project::Project()
@@ -157,9 +157,9 @@ namespace kicad {
 
     Footprint::Footprint(std::string name)
         : Document(
-              board::FootprintContent{.libraryId = std::move(name), .version = board::footprintVersions::current, .generator = Generator::currentLibKiCadRw}) {}
+              board::FootprintContent{.libraryId = std::move(name), .version = board::footprintVersions::current, .generator = Generator::currentLibQiCad}) {}
 
-    Board::Board() : Document(board::Content{.generator = Generator::currentLibKiCadRw}) {}
+    Board::Board() : Document(board::Content{.generator = Generator::currentLibQiCad}) {}
 
     LocalState::LocalState()
         : Document(localState::Content{.metadata = Metadata{.version = localState::versions::current, .filename = std::nullopt, .extra = Json::object()}}) {}
@@ -202,7 +202,7 @@ namespace kicad {
             fs::path temporary;
             std::error_code existsEc;
             do {
-                temporary = path.parent_path() / (".kicad_rw-" + newUuid().str() + ".tmp");
+                temporary = path.parent_path() / (".qicad-" + newUuid().str() + ".tmp");
             } while (fs::exists(temporary, existsEc));
             {
                 std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
@@ -497,7 +497,7 @@ namespace kicad {
             }
             std::size_t index = 0;
             for (const auto& item : board.items()) {
-                if (const auto* f = kicad::getIf<board::FootprintInstanceItem>(&item)) {
+                if (const auto* f = qicad::getIf<board::FootprintInstanceItem>(&item)) {
                     if (f->footprint.version && *f->footprint.version > board::versions::current) {
                         return std::unexpected(newer(*f->footprint.version, "kicad_pcb/footprint[" + std::to_string(index) + "]/version"));
                     }
@@ -766,7 +766,7 @@ namespace kicad {
 
     // --- .kicad_sch ------------------------------------------------------------------
 
-    Schematic::Schematic() : Document(schematic::Content{.generator = Generator::currentLibKiCadRw, .rootSheetId = newUuid()}) {}
+    Schematic::Schematic() : Document(schematic::Content{.generator = Generator::currentLibQiCad, .rootSheetId = newUuid()}) {}
 
     Result<ReadResult<Schematic>> schematicFromSexpr(const std::vector<sexpr::Node>& document, const ReadOptions& options) {
         const auto root = singleRoot(document, "kicad_sch");
@@ -935,11 +935,11 @@ namespace kicad {
 
     // --- .kicad_sym ------------------------------------------------------------------
 
-    SymbolLibrary::SymbolLibrary() : Document(symbolLibrary::Content{.generator = Generator::currentLibKiCadRw}) {}
+    SymbolLibrary::SymbolLibrary() : Document(symbolLibrary::Content{.generator = Generator::currentLibQiCad}) {}
 
     const Symbol* SymbolLibrary::find(std::string_view name) const {
         for (const auto& entry : symbols()) {
-            if (const auto* s = kicad::getIf<Symbol>(&entry); s && s->libraryId() == name) {
+            if (const auto* s = qicad::getIf<Symbol>(&entry); s && s->libraryId() == name) {
                 return s;
             }
         }
@@ -1374,4 +1374,4 @@ namespace kicad {
         return problems;
     }
 
-}  // namespace kicad
+}  // namespace qicad

@@ -31,7 +31,7 @@
 #include "Detail/Triangulation.hpp"
 #include "Detail/Unicode.hpp"
 
-namespace kicad::detail::gltf {
+namespace qicad::detail::gltf {
 
     namespace {
 
@@ -2418,7 +2418,7 @@ namespace kicad::detail::gltf {
             }
             closedNodes.push_back(node + "}");
         }
-        std::string json = std::format("{{\"asset\":{{\"version\":\"2.0\",\"generator\":\"libkicad_rw\"}},\"scene\":0,\"scenes\":[{{\"name\":{},\"nodes\":[0]}}],\"nodes\":{}",
+        std::string json = std::format("{{\"asset\":{{\"version\":\"2.0\",\"generator\":\"libqicad\"}},\"scene\":0,\"scenes\":[{{\"name\":{},\"nodes\":[0]}}],\"nodes\":{}",
                                        jsonString(model.name), list(closedNodes));
         if (!meshes.empty()) {
             json += std::format(",\"meshes\":{},\"materials\":{},\"accessors\":{},\"bufferViews\":{}", list(meshes), list(materials), list(accessors), list(views));
@@ -2467,4 +2467,4 @@ namespace kicad::detail::gltf {
         return out;
     }
 
-}  // namespace kicad::detail::gltf
+}  // namespace qicad::detail::gltf

@@ -17,16 +17,16 @@
 #include <vector>
 
 #include "Detail/BoardText.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/SpatialIndex.hpp"
-#include "KiCad/Board/ZoneFills.hpp"
-#include "KiCad/Clearances.hpp"
-#include "KiCad/DesignRules.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Geometry/BRep.hpp"
-#include "KiCad/Nets.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/SpatialIndex.hpp"
+#include "QiCad/Board/ZoneFills.hpp"
+#include "QiCad/Clearances.hpp"
+#include "QiCad/DesignRules.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Geometry/BRep.hpp"
+#include "QiCad/Nets.hpp"
 
-namespace kicad {
+namespace qicad {
 
     class Project;
 
@@ -202,7 +202,7 @@ namespace kicad {
 
         /// The text of the item at `reference` of `shown`, the top-level item as it is drawn;
         /// null if it holds none: a text, a text box, a field, a table's cell or a dimension's.
-        [[nodiscard]] const kicad::Text* textOf(const board::Item& shown, const board::ItemReference& reference);
+        [[nodiscard]] const qicad::Text* textOf(const board::Item& shown, const board::ItemReference& reference);
 
         /// The one layer the item at `reference` of `board` is placed on, if it has one.
         [[nodiscard]] std::optional<std::string> soleLayerOf(const Board& board, const board::ItemReference& reference);
@@ -790,4 +790,4 @@ namespace kicad {
 
     }  // namespace detail
 
-}  // namespace kicad
+}  // namespace qicad

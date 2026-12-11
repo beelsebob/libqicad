@@ -7,9 +7,9 @@
 #include <string_view>
 #include <system_error>
 
-#include "KiCad/Common.hpp"
+#include "QiCad/Common.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     /// A path as messages show it: `'PATH'`.
     inline std::string quoted(const std::filesystem::path& path) {
@@ -48,4 +48,4 @@ namespace kicad::detail {
         return std::nullopt;
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

@@ -17,15 +17,15 @@
 #include "Detail/EmbeddedData.hpp"
 #include "Detail/ImageResolution.hpp"
 #include "Detail/Spice.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Schematic.hpp"
-#include "KiCad/Schematic/Netlist.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Schematic.hpp"
+#include "QiCad/Schematic/Netlist.hpp"
 #include "TestFramework.hpp"
 
 namespace {
 
     namespace fs = std::filesystem;
-    using kicad::netlist::Format;
+    using qicad::netlist::Format;
 
     constexpr const char* effects = "(effects (font (size 1.27 1.27)))";
     constexpr const char* rootUuid = "a0000000-0000-4000-8000-000000000001";
@@ -107,8 +107,8 @@ namespace {
         return wire(x, y, x, y - 2.54) + label("label", name, x, y - 2.54);
     }
 
-    kicad::Schematic schematic(const std::string& items) {
-        auto parsed = kicad::Schematic::parse("(kicad_sch (version 20261015) (generator test) (uuid \"" + std::string(rootUuid) + "\") (paper \"A4\")" +
+    qicad::Schematic schematic(const std::string& items) {
+        auto parsed = qicad::Schematic::parse("(kicad_sch (version 20261015) (generator test) (uuid \"" + std::string(rootUuid) + "\") (paper \"A4\")" +
                                               library() + items + "(sheet_instances (path \"/\" (page \"1\"))))");
         REQUIRE_OK(parsed);
         return std::move(*parsed);
@@ -118,7 +118,7 @@ namespace {
     struct Workspace {
         fs::path directory;
         explicit Workspace(const std::string& name, const std::string& project = "p")
-        : directory(fs::absolute(fs::temp_directory_path() / ("kicad_rw_spice_test_" + name)).lexically_normal()), projectName(project) {
+        : directory(fs::absolute(fs::temp_directory_path() / ("qicad_spice_test_" + name)).lexically_normal()), projectName(project) {
             fs::remove_all(directory);
             fs::create_directories(directory);
         }
@@ -129,8 +129,8 @@ namespace {
         void write(const std::string& name, const std::string& contents) const { std::ofstream(directory / name, std::ios::binary) << contents; }
         std::string path(const std::string& name) const { return (directory / name).generic_string(); }
 
-        kicad::Environment environment(const kicad::Schematic& root) const {
-            kicad::Environment out;
+        qicad::Environment environment(const qicad::Schematic& root) const {
+            qicad::Environment out;
             out.projectPath = directory / (projectName + ".kicad_pro");
             out.useProcessEnvironment = false;
             return out.forSchematic(root, (directory / (projectName + ".kicad_sch")).string());
@@ -139,9 +139,9 @@ namespace {
         std::string projectName;
     };
 
-    kicad::netlist::Files spice(const kicad::Schematic& root, const kicad::Environment& environment, Format format = Format::Spice,
-                                const std::function<void(kicad::netlist::SpiceOptions&)>& adjust = {}) {
-        kicad::netlist::Options options;
+    qicad::netlist::Files spice(const qicad::Schematic& root, const qicad::Environment& environment, Format format = Format::Spice,
+                                const std::function<void(qicad::netlist::SpiceOptions&)>& adjust = {}) {
+        qicad::netlist::Options options;
         options.format = format;
         if (adjust) {
             adjust(options.spice);
@@ -151,14 +151,14 @@ namespace {
         return std::move(*files);
     }
 
-    std::string circuit(const std::string& items, const std::function<void(kicad::netlist::SpiceOptions&)>& adjust = {}) {
+    std::string circuit(const std::string& items, const std::function<void(qicad::netlist::SpiceOptions&)>& adjust = {}) {
         const Workspace workspace("circuit");
         const auto root = schematic(items);
         return spice(root, workspace.environment(root), Format::Spice, adjust).text;
     }
 
-    bool mentions(const std::vector<kicad::Error>& warnings, const std::string& text) {
-        return std::ranges::any_of(warnings, [&](const kicad::Error& e) { return e.message.find(text) != std::string::npos; });
+    bool mentions(const std::vector<qicad::Error>& warnings, const std::string& text) {
+        return std::ranges::any_of(warnings, [&](const qicad::Error& e) { return e.message.find(text) != std::string::npos; });
     }
 
     /// FNV-1a, 64 bits, as the document gives it.
@@ -173,7 +173,7 @@ namespace {
 
     std::string base64(const std::string& bytes) {
         const std::vector<unsigned char> data(bytes.begin(), bytes.end());
-        return kicad::detail::encodeBase64(data);
+        return qicad::detail::encodeBase64(data);
     }
 
     bool near(std::optional<double> value, double expected) { return value && std::abs(*value - expected) <= std::abs(expected) * 1e-12; }
@@ -183,7 +183,7 @@ namespace {
 // --- the grammar of fields -------------------------------------------------------------
 
 TEST_CASE("spice: SI numbers in SPICE notation") {
-    using kicad::detail::spiceNumber;
+    using qicad::detail::spiceNumber;
     CHECK(spiceNumber("1M") == "1Meg");
     CHECK(spiceNumber("10K") == "10k");
     CHECK(spiceNumber("2.2u") == "2.2u");
@@ -210,14 +210,14 @@ TEST_CASE("spice: SI numbers in SPICE notation") {
     CHECK(!spiceNumber("1E"));
     CHECK(!spiceNumber("V(out)*2"));
     CHECK(!spiceNumber("{x}"));
-    CHECK(kicad::detail::spiceValue("{x*2}") == "{x*2}");
-    CHECK(kicad::detail::spiceValue("2M") == "2Meg");
-    CHECK(kicad::detail::spiceValue("4k7") == "4k7");
-    CHECK(near(kicad::detail::siParameterValue("1,5k"), 1500));
-    CHECK(!kicad::detail::siParameterValue("4k7"));
+    CHECK(qicad::detail::spiceValue("{x*2}") == "{x*2}");
+    CHECK(qicad::detail::spiceValue("2M") == "2Meg");
+    CHECK(qicad::detail::spiceValue("4k7") == "4k7");
+    CHECK(near(qicad::detail::siParameterValue("1,5k"), 1500));
+    CHECK(!qicad::detail::siParameterValue("4k7"));
 
     // An expression's literals, not the digits of its names.
-    using kicad::detail::spiceExpression;
+    using qicad::detail::spiceExpression;
     CHECK(spiceExpression("{t_start + 1M}") == "{t_start + 1Meg}");
     CHECK(spiceExpression("{t1*2.5e-3+x2}") == "{t1*2.5m+x2}");
     CHECK(spiceExpression("{1Meg + 4k7 + 1E}") == "{1Meg + 4k7 + 1E}");
@@ -227,23 +227,23 @@ TEST_CASE("spice: SI numbers in SPICE notation") {
     CHECK(spiceExpression("{1e3x + 1.5k_a - -1M}") == "{1kx + 1.5k_a - -1Meg}");
     CHECK(spiceExpression("{.5u*_2}") == "{0.5u*_2}");
 
-    CHECK(near(kicad::detail::siNumberValue("4k7"), 4700));
-    CHECK(near(kicad::detail::siNumberValue("1M"), 1e6));
-    CHECK(near(kicad::detail::spiceNumberValue("1.5meg"), 1.5e6));
-    CHECK(near(kicad::detail::spiceNumberValue("2M"), 2e-3));
-    CHECK(near(kicad::detail::spiceNumberValue("10K"), 1e4));
-    CHECK(near(kicad::detail::spiceNumberValue("1e-12"), 1e-12));
-    CHECK(!kicad::detail::spiceNumberValue("abc"));
+    CHECK(near(qicad::detail::siNumberValue("4k7"), 4700));
+    CHECK(near(qicad::detail::siNumberValue("1M"), 1e6));
+    CHECK(near(qicad::detail::spiceNumberValue("1.5meg"), 1.5e6));
+    CHECK(near(qicad::detail::spiceNumberValue("2M"), 2e-3));
+    CHECK(near(qicad::detail::spiceNumberValue("10K"), 1e4));
+    CHECK(near(qicad::detail::spiceNumberValue("1e-12"), 1e-12));
+    CHECK(!qicad::detail::spiceNumberValue("abc"));
     // Letters after the suffix are a unit: `mil` is milli, a lone `a` nothing;
     // a micro sign is no suffix.
-    CHECK(near(kicad::detail::spiceNumberValue("25mil"), 25e-3));
-    CHECK(near(kicad::detail::spiceNumberValue("5a"), 5));
-    CHECK(near(kicad::detail::spiceNumberValue("2megohm"), 2e6));
-    CHECK(!kicad::detail::spiceNumberValue("2.2µ"));
+    CHECK(near(qicad::detail::spiceNumberValue("25mil"), 25e-3));
+    CHECK(near(qicad::detail::spiceNumberValue("5a"), 5));
+    CHECK(near(qicad::detail::spiceNumberValue("2megohm"), 2e6));
+    CHECK(!qicad::detail::spiceNumberValue("2.2µ"));
 }
 
 TEST_CASE("spice: numbers as the fields store them, and when an override keeps a library's value") {
-    using kicad::detail::siText;
+    using qicad::detail::siText;
     CHECK(siText(0.568) == "568m");
     CHECK(siText(2.52e-9) == "2.52n");
     CHECK(siText(1e6) == "1M");
@@ -266,7 +266,7 @@ TEST_CASE("spice: numbers as the fields store them, and when an override keeps a
     CHECK(siText(3e21) == "3e+21");
     CHECK(siText(3e22) == "3e+22");
 
-    using kicad::detail::siFromSpice;
+    using qicad::detail::siFromSpice;
     CHECK(siFromSpice("0.568") == "0.568");
     CHECK(siFromSpice("100") == "100");
     CHECK(siFromSpice("1meg") == "1M");
@@ -290,11 +290,11 @@ TEST_CASE("spice: numbers as the fields store them, and when an override keeps a
     // number.
     CHECK(siFromSpice("0,1,1") == "0,1,1");
     CHECK(siFromSpice("1,50") == "1.5");
-    CHECK(kicad::detail::siFromSi("0,1,1") == "0,1,1");
-    CHECK(kicad::detail::spiceValue("0,1,1") == "0,1,1");
+    CHECK(qicad::detail::siFromSi("0,1,1") == "0,1,1");
+    CHECK(qicad::detail::spiceValue("0,1,1") == "0,1,1");
 
     // SI to SI: prefixes as SI reads them.
-    using kicad::detail::siFromSi;
+    using qicad::detail::siFromSi;
     CHECK(siFromSi("1,5M") == "1.5M");
     CHECK(siFromSi("1,5m") == "1.5m");
     CHECK(siFromSi("2,2µ") == "2,2µ");
@@ -303,10 +303,10 @@ TEST_CASE("spice: numbers as the fields store them, and when an override keeps a
     CHECK(siFromSi("1500,0k") == "1500k");
     CHECK(siFromSi("0,568") == "0.568");
     CHECK(siFromSi("{a,b}") == "{a,b}");
-    CHECK(kicad::detail::siStored("1,5M") == "1.5M");
-    CHECK(kicad::detail::siStored("1.50M") == "1.50M");
+    CHECK(qicad::detail::siStored("1,5M") == "1.5M");
+    CHECK(qicad::detail::siStored("1.50M") == "1.50M");
 
-    using kicad::detail::keepsLibraryValue;
+    using qicad::detail::keepsLibraryValue;
     CHECK(keepsLibraryValue("0.568", "0.568"));
     CHECK(keepsLibraryValue("0.568", "568m"));
     CHECK(keepsLibraryValue("1meg", "1M"));
@@ -324,7 +324,7 @@ TEST_CASE("spice: numbers as the fields store them, and when an override keeps a
 }
 
 TEST_CASE("spice: a displayed Value as an ideal magnitude, its separators normalised") {
-    using kicad::detail::valueMagnitude;
+    using qicad::detail::valueMagnitude;
     CHECK(valueMagnitude("4k7") == "4.7k");
     CHECK(valueMagnitude("100nF") == "100n");
     CHECK(valueMagnitude("3,3uF") == "3.3u");
@@ -346,40 +346,40 @@ TEST_CASE("spice: a displayed Value as an ideal magnitude, its separators normal
 }
 
 TEST_CASE("spice: Sim.Params assignments, quoted values and flags") {
-    using kicad::detail::SimParameter;
-    const auto parsed = kicad::detail::parseSimParameters("r=\"10 k\" temp = 27 off q=\"a \\\"b\\\" \\\\\" e=\"\"");
+    using qicad::detail::SimParameter;
+    const auto parsed = qicad::detail::parseSimParameters("r=\"10 k\" temp = 27 off q=\"a \\\"b\\\" \\\\\" e=\"\"");
     REQUIRE_OK(parsed);
     CHECK((*parsed ==
            std::vector<SimParameter>{{"r", "10 k"}, {"temp", "27"}, {"off", "1"}, {"q", "a \"b\" \\"}, {"e", ""}}));
-    const auto flags = kicad::detail::parseSimParameters("THERMAL xpart");
+    const auto flags = qicad::detail::parseSimParameters("THERMAL xpart");
     REQUIRE_OK(flags);
     CHECK((*flags == std::vector<SimParameter>{{"THERMAL", "1"}, {"xpart", "1"}}));
-    CHECK(!kicad::detail::parseSimParameters("=5").has_value());
-    CHECK(!kicad::detail::parseSimParameters("r=").has_value());
-    CHECK(!kicad::detail::parseSimParameters("bare").has_value());
-    const auto empty = kicad::detail::parseSimParameters("  ");
+    CHECK(!qicad::detail::parseSimParameters("=5").has_value());
+    CHECK(!qicad::detail::parseSimParameters("r=").has_value());
+    CHECK(!qicad::detail::parseSimParameters("bare").has_value());
+    const auto empty = qicad::detail::parseSimParameters("  ");
     REQUIRE_OK(empty);
     CHECK(empty->empty());
 }
 
 TEST_CASE("spice: Sim.Pins assignments and Sim.Enable") {
-    using kicad::detail::SimPinAssignment;
-    const auto pins = kicad::detail::parseSimPins("1=+  2=- A1=nc+");
+    using qicad::detail::SimPinAssignment;
+    const auto pins = qicad::detail::parseSimPins("1=+  2=- A1=nc+");
     REQUIRE_OK(pins);
     CHECK((*pins == std::vector<SimPinAssignment>{{"1", "+"}, {"2", "-"}, {"A1", "nc+"}}));
-    CHECK(!kicad::detail::parseSimPins("1 = +").has_value());
-    CHECK(!kicad::detail::parseSimPins("1").has_value());
+    CHECK(!qicad::detail::parseSimPins("1 = +").has_value());
+    CHECK(!qicad::detail::parseSimPins("1").has_value());
 
-    CHECK(!kicad::detail::simulationDisabled(""));
-    CHECK(!kicad::detail::simulationDisabled("yes"));
-    CHECK(kicad::detail::simulationDisabled("no"));
-    CHECK(kicad::detail::simulationDisabled("False"));
-    CHECK(kicad::detail::simulationDisabled("0"));
+    CHECK(!qicad::detail::simulationDisabled(""));
+    CHECK(!qicad::detail::simulationDisabled("yes"));
+    CHECK(qicad::detail::simulationDisabled("no"));
+    CHECK(qicad::detail::simulationDisabled("False"));
+    CHECK(qicad::detail::simulationDisabled("0"));
 }
 
 TEST_CASE("spice: net names as SPICE spells them") {
-    using kicad::detail::spiceNetName;
-    using kicad::detail::spiceText;
+    using qicad::detail::spiceNetName;
+    using qicad::detail::spiceText;
     CHECK(spiceText("V_{OUT}") == "VOUT");
     CHECK(spiceText("~{RESET}") == "_RESET");
     CHECK(spiceText("a(b),c d[1]<2>%") == "a_b__c_d_1__2__");
@@ -394,8 +394,8 @@ TEST_CASE("spice: net names as SPICE spells them") {
 }
 
 TEST_CASE("spice: directive lines, and which are analyses") {
-    using kicad::detail::spiceAnalysisLine;
-    using kicad::detail::spiceDirectiveLine;
+    using qicad::detail::spiceAnalysisLine;
+    using qicad::detail::spiceDirectiveLine;
     CHECK(spiceDirectiveLine(".tran 1u 1m"));
     CHECK(spiceDirectiveLine(".TRAN 1u 1m"));
     CHECK(spiceDirectiveLine(".op"));
@@ -416,7 +416,7 @@ TEST_CASE("spice: directive lines, and which are analyses") {
 
 TEST_CASE("spice: a model library's models, subcircuits and includes") {
     std::vector<std::string> included;
-    const auto parsed = kicad::detail::parseSpiceLibrary("* a library\n"
+    const auto parsed = qicad::detail::parseSpiceLibrary("* a library\n"
                                                          ".model 1N4148 D(Is=2.52n Rs=0.568 ; a comment\n"
                                                          "+ N=1.752)\n"
                                                          "  .MODEL Q1 npn level=4 bf = 100 $ another\n"
@@ -430,8 +430,8 @@ TEST_CASE("spice: a model library's models, subcircuits and includes") {
                                                          ".ends\n"
                                                          ".include \"other.lib\"\n"
                                                          ".lib section\n",
-                                                         [&](const std::string& path, std::vector<kicad::detail::SpiceLibraryModel>&) { included.push_back(path); });
-    using kicad::detail::SimParameter;
+                                                         [&](const std::string& path, std::vector<qicad::detail::SpiceLibraryModel>&) { included.push_back(path); });
+    using qicad::detail::SimParameter;
     REQUIRE_OK(parsed);
     const auto& models = *parsed;
     REQUIRE(models.size() == 4);
@@ -456,11 +456,11 @@ TEST_CASE("spice: a model library's models, subcircuits and includes") {
     // An empty path after a separator is looked for.  A subcircuit's
     // models, subcircuits and includes are its own.
     included.clear();
-    const auto lenient = kicad::detail::parseSpiceLibrary("+ is=1\n.ends\n.model A D(is=1 rs=2\n.lib typical\n.model B D is=3)\n.endl\n"
+    const auto lenient = qicad::detail::parseSpiceLibrary("+ is=1\n.ends\n.model A D(is=1 rs=2\n.lib typical\n.model B D is=3)\n.endl\n"
                                                           ".endl\n.lib other.lib fast\n.include\n.include \"\"\n.inc \n"
                                                           ".subckt S a b\n.model C D\n.subckt T a\n.ends\n.include \"x.lib\"\n.ends\n"
                                                           ".include \"my models.lib\" ; spaced\n.inc 'a b.lib\n.include plain.lib trailing\n",
-                                                          [&](const std::string& path, std::vector<kicad::detail::SpiceLibraryModel>&) { included.push_back(path); });
+                                                          [&](const std::string& path, std::vector<qicad::detail::SpiceLibraryModel>&) { included.push_back(path); });
     REQUIRE_OK(lenient);
     REQUIRE(lenient->size() == 3);
     CHECK((lenient->at(0).parameters == std::vector<SimParameter>{{"is", "1"}, {"rs", "2"}}));
@@ -473,27 +473,27 @@ TEST_CASE("spice: a model library's models, subcircuits and includes") {
     // A subcircuit with no .ends, or a model with no type, is no library:
     // the line named, no include followed though it came first.
     included.clear();
-    const auto collect = [&](const std::string& path, std::vector<kicad::detail::SpiceLibraryModel>&) { included.push_back(path); };
-    const auto unended = kicad::detail::parseSpiceLibrary(".include \"x.lib\"\n.model A D\n.subckt S a b\n+ c\nR1 a b 1k\n", collect);
+    const auto collect = [&](const std::string& path, std::vector<qicad::detail::SpiceLibraryModel>&) { included.push_back(path); };
+    const auto unended = qicad::detail::parseSpiceLibrary(".include \"x.lib\"\n.model A D\n.subckt S a b\n+ c\nR1 a b 1k\n", collect);
     REQUIRE(!unended.has_value());
-    CHECK(unended.error().code == kicad::ErrorCode::InvalidSyntax);
+    CHECK(unended.error().code == qicad::ErrorCode::InvalidSyntax);
     CHECK(unended.error().message == "line 3: the .subckt S has no .ends");
-    const auto untyped = kicad::detail::parseSpiceLibrary(".include \"x.lib\"\n* note\n.model A\n", collect);
+    const auto untyped = qicad::detail::parseSpiceLibrary(".include \"x.lib\"\n* note\n.model A\n", collect);
     REQUIRE(!untyped.has_value());
     CHECK(untyped.error().message == "line 3: the .model A has no type");
-    CHECK(!kicad::detail::parseSpiceLibrary(".model\n").has_value());
-    const auto unnamed = kicad::detail::parseSpiceLibrary(".subckt\n.ends\n");
+    CHECK(!qicad::detail::parseSpiceLibrary(".model\n").has_value());
+    const auto unnamed = qicad::detail::parseSpiceLibrary(".subckt\n.ends\n");
     REQUIRE(!unnamed.has_value());
     CHECK(unnamed.error().message == "line 1: .subckt names no subcircuit");
     // A malformed declaration in a subcircuit's body fails the whole.
-    const auto inner = kicad::detail::parseSpiceLibrary(".subckt S a b\n.model\n.ends\n");
+    const auto inner = qicad::detail::parseSpiceLibrary(".subckt S a b\n.model\n.ends\n");
     REQUIRE(!inner.has_value());
     CHECK(inner.error().message == "line 2: .model names no model");
-    CHECK(kicad::detail::parseSpiceLibrary(".subckt S a b\n.model C\n.ends\n").error().message == "line 2: the .model C has no type");
+    CHECK(qicad::detail::parseSpiceLibrary(".subckt S a b\n.model C\n.ends\n").error().message == "line 2: the .model C has no type");
     // (A separator, `(` too, before a type: `A (is=1)` has the type `is`.)
-    CHECK(kicad::detail::parseSpiceLibrary(".model A (is=1)\n").error().message == "line 1: the .model A has 1 where a parameter's name should be");
-    CHECK(kicad::detail::parseSpiceLibrary(".subckt S a b\n.subckt\n.ends\n.ends\n").error().message == "line 2: .subckt names no subcircuit");
-    CHECK(kicad::detail::parseSpiceLibrary(".subckt S a b\n.subckt T a\n.ends\n").error().message == "line 1: the .subckt S has no .ends");
+    CHECK(qicad::detail::parseSpiceLibrary(".model A (is=1)\n").error().message == "line 1: the .model A has 1 where a parameter's name should be");
+    CHECK(qicad::detail::parseSpiceLibrary(".subckt S a b\n.subckt\n.ends\n.ends\n").error().message == "line 2: .subckt names no subcircuit");
+    CHECK(qicad::detail::parseSpiceLibrary(".subckt S a b\n.subckt T a\n.ends\n").error().message == "line 1: the .subckt S has no .ends");
     CHECK(included.empty());
 
     // Headers, as the native grammar tokenizes them: no terminals; empty
@@ -503,18 +503,18 @@ TEST_CASE("spice: a model library's models, subcircuits and includes") {
     // (but a value is no model parameter's name); `params:` only before an
     // assignment; a bare word an empty value.
     const auto header = [](std::string_view text) {
-        auto parsed = kicad::detail::parseSpiceLibrary(text);
+        auto parsed = qicad::detail::parseSpiceLibrary(text);
         REQUIRE_OK(parsed);
         REQUIRE(parsed->size() == 1);
         return parsed->front();
     };
     CHECK(header(".subckt S\n.ends\n").pins.empty());
     CHECK((header(".model D1 D(rload=)\n").parameters == std::vector<SimParameter>{{"rload", ""}}));
-    CHECK(kicad::detail::parseSpiceLibrary(".subckt S rload=\n.ends\n").error().message == "line 1: the .subckt S has no .ends");
+    CHECK(qicad::detail::parseSpiceLibrary(".subckt S rload=\n.ends\n").error().message == "line 1: the .subckt S has no .ends");
     CHECK((header(".subckt S rload= ; comment\n.ends\n").parameters == std::vector<SimParameter>{{"rload", ""}}));
     CHECK((header(".subckt S a\n+ rload\n= 5\n.ends\n").parameters == std::vector<SimParameter>{{"rload", "5"}}));
-    CHECK(kicad::detail::parseSpiceLibrary(".model D1 D(= 5)\n").error().message == "line 1: the .model D1 has 5 where a parameter's name should be");
-    CHECK(kicad::detail::parseSpiceLibrary(".model D1 D(is=1 =5)\n").error().message == "line 1: the .model D1 has 5 where a parameter's name should be");
+    CHECK(qicad::detail::parseSpiceLibrary(".model D1 D(= 5)\n").error().message == "line 1: the .model D1 has 5 where a parameter's name should be");
+    CHECK(qicad::detail::parseSpiceLibrary(".model D1 D(is=1 =5)\n").error().message == "line 1: the .model D1 has 5 where a parameter's name should be");
     CHECK((header(".model D1 D(= is 5)\n").parameters == std::vector<SimParameter>{{"is", "5"}}));
     CHECK((header(".model D1 D(is=a=b)\n").parameters == std::vector<SimParameter>{{"is", "a"}, {"b", ""}}));
     CHECK((header(".model D1 D =is 1\n").parameters == std::vector<SimParameter>{{"is", "1"}}));
@@ -525,13 +525,13 @@ TEST_CASE("spice: a model library's models, subcircuits and includes") {
     CHECK(sectionless.parameters.empty());
     CHECK((header(".subckt S a PARAMS: g=1\n.ends\n").parameters == std::vector<SimParameter>{{"g", "1"}}));
     CHECK((header(".model D1 D(is=1 junk)\n").parameters == std::vector<SimParameter>{{"is", "1"}, {"junk", ""}}));
-    CHECK(kicad::detail::parseSpiceLibrary(".model D1 D(rs= is=2)\n").error().message == "line 1: the .model D1 has 2 where a parameter's name should be");
+    CHECK(qicad::detail::parseSpiceLibrary(".model D1 D(rs= is=2)\n").error().message == "line 1: the .model D1 has 2 where a parameter's name should be");
     CHECK(header(".subckt A\n.ends B\n").name == "A");
     // White space alone separates a model's name and value; a bare last
     // word fails only with nothing after it on the line.  A `$` in a word
     // is the word's.  A header's bare word after its parameters fails.
     CHECK((header(".model D1 D(is 1e-14 rs 0.5)\n").parameters == std::vector<SimParameter>{{"is", "1e-14"}, {"rs", "0.5"}}));
-    CHECK(kicad::detail::parseSpiceLibrary(".model D1 D is=1 junk\n").error().message ==
+    CHECK(qicad::detail::parseSpiceLibrary(".model D1 D is=1 junk\n").error().message ==
           "line 1: the .model D1 has a parameter junk with no value at the statement's end");
     CHECK((header(".model D1 D is=1 junk \n").parameters == std::vector<SimParameter>{{"is", "1"}, {"junk", ""}}));
     CHECK((header(".model D1 D is=1 junk ; note\n").parameters == std::vector<SimParameter>{{"is", "1"}, {"junk", ""}}));
@@ -550,12 +550,12 @@ TEST_CASE("spice: a model library's models, subcircuits and includes") {
         CHECK(polarised.parameters.empty());
     }
     // (An `=` after it separates too, leaving the value no name.)
-    CHECK(kicad::detail::parseSpiceLibrary(".model V VDMOS pchan=1\n").error().message == "line 1: the .model V has 1 where a parameter's name should be");
-    CHECK(kicad::detail::parseSpiceLibrary(".model D1 D(off is=1n)\n").error().message == "line 1: the .model D1 has 1n where a parameter's name should be");
-    CHECK(kicad::detail::parseSpiceLibrary(".model D1 D(off is 1n)\n").error().message ==
+    CHECK(qicad::detail::parseSpiceLibrary(".model V VDMOS pchan=1\n").error().message == "line 1: the .model V has 1 where a parameter's name should be");
+    CHECK(qicad::detail::parseSpiceLibrary(".model D1 D(off is=1n)\n").error().message == "line 1: the .model D1 has 1n where a parameter's name should be");
+    CHECK(qicad::detail::parseSpiceLibrary(".model D1 D(off is 1n)\n").error().message ==
           "line 1: the .model D1 has 1n where a parameter's name should be");
     CHECK((header(".model D1 D(off)\n").parameters == std::vector<SimParameter>{{"off", ""}}));
-    CHECK(kicad::detail::parseSpiceLibrary(".model D1 D is=1 junk\n+ rs=2\n").error().message == "line 1: the .model D1 has 2 where a parameter's name should be");
+    CHECK(qicad::detail::parseSpiceLibrary(".model D1 D is=1 junk\n+ rs=2\n").error().message == "line 1: the .model D1 has 2 where a parameter's name should be");
     CHECK((header(".model D1 D is=1 junk\n+ 2\n").parameters == std::vector<SimParameter>{{"is", "1"}, {"junk", "2"}}));
     // A `;` in a word is a name's (a model's, a terminal's), but ends a
     // value; `//` in a word is the word's.
@@ -569,16 +569,16 @@ TEST_CASE("spice: a model library's models, subcircuits and includes") {
     // `//`) where a model's parameter would start comments.  A `;` ends a
     // header's value too, but not inside braces; and a VDMOS's polarity
     // needs nothing after it.
-    CHECK(kicad::detail::parseSpiceLibrary(".model D1 D(foo$bar=1)\n").error().message ==
+    CHECK(qicad::detail::parseSpiceLibrary(".model D1 D(foo$bar=1)\n").error().message ==
           "line 1: the .model D1 has foo$bar where a parameter's name should be");
     // (Among a header's terminals a word that is no assignment is a
     // terminal; once its parameters start, it fails.)
     CHECK((header(".subckt S a r$1=1\n.ends\n").pins == std::vector<std::string>{"a", "r$1=1"}));
-    CHECK(kicad::detail::parseSpiceLibrary(".subckt S a r=1 r$1=2\n.ends\n").error().message ==
+    CHECK(qicad::detail::parseSpiceLibrary(".subckt S a r=1 r$1=2\n.ends\n").error().message ==
           "line 1: the .subckt S has r$1 where a parameter's name should be");
     CHECK((header(".model D1 D(_x1=1,$foo=1)\n").parameters == std::vector<SimParameter>{{"_x1", "1"}}));
     CHECK(header(".model D1 D($foo=1)\n").parameters.empty());
-    CHECK(kicad::detail::parseSpiceLibrary(".model D1 D(is;x=1)\n").error().message ==
+    CHECK(qicad::detail::parseSpiceLibrary(".model D1 D(is;x=1)\n").error().message ==
           "line 1: the .model D1 has a parameter is with no value at the statement's end");
     CHECK((header(".model D1 D(is ;x=1)\n").parameters == std::vector<SimParameter>{{"is", ""}}));
     CHECK((header(".model D1 D(is={a;b} rs=2)\n").parameters == std::vector<SimParameter>{{"is", "{a;b}"}, {"rs", "2"}}));
@@ -591,7 +591,7 @@ TEST_CASE("spice: a model library's models, subcircuits and includes") {
     // value; a nameless `=` starts no parameters.
     CHECK((header(".model D1 D(is='a;b')\n").parameters == std::vector<SimParameter>{{"is", "'a"}}));
     CHECK((header(".subckt S a params: r=\"x;y\"\n.ends\n").parameters == std::vector<SimParameter>{{"r", "\"x"}}));
-    CHECK(kicad::detail::parseSpiceLibrary(".model D1 D(is='a b')\n").error().message == "line 1: the .model D1 has b' where a parameter's name should be");
+    CHECK(qicad::detail::parseSpiceLibrary(".model D1 D(is='a b')\n").error().message == "line 1: the .model D1 has b' where a parameter's name should be");
     CHECK((header(".model D1 D(is=$x rs= $y)\n").parameters == std::vector<SimParameter>{{"is", "$x"}, {"rs", "$y"}}));
     CHECK((header(".model D1 D(is=\n+ $x) $ note\n").parameters == std::vector<SimParameter>{{"is", "$x"}}));
     CHECK((header(".subckt S a params: r= $x\n.ends\n").parameters == std::vector<SimParameter>{{"r", "$x"}}));
@@ -610,21 +610,21 @@ TEST_CASE("spice: a model library's models, subcircuits and includes") {
     // a `}` anywhere after runs to it.  Only a value's brace: among
     // terminals and in names braces are ordinary.  Element lines and
     // `.param` read no braces.
-    const auto unclosed = kicad::detail::parseSpiceLibrary(".model D1 D(is={a\n.model D2 D(rs=1)\n");
+    const auto unclosed = qicad::detail::parseSpiceLibrary(".model D1 D(is={a\n.model D2 D(rs=1)\n");
     REQUIRE_OK(unclosed);
     REQUIRE(unclosed->size() == 2);
     CHECK((unclosed->front().parameters == std::vector<SimParameter>{{"is", "{a"}}));
-    CHECK(kicad::detail::parseSpiceLibrary(".model D1 D is={a b\n").error().message ==
+    CHECK(qicad::detail::parseSpiceLibrary(".model D1 D is={a b\n").error().message ==
           "line 1: the .model D1 has a parameter b with no value at the statement's end");
-    const auto spanning = kicad::detail::parseSpiceLibrary(".model D1 D(is={a\n.model D2 D(rs=1)\n* }\n.model D3 D\n");
+    const auto spanning = qicad::detail::parseSpiceLibrary(".model D1 D(is={a\n.model D2 D(rs=1)\n* }\n.model D3 D\n");
     REQUIRE_OK(spanning);
     REQUIRE(spanning->size() == 2);
     CHECK((spanning->front().parameters == std::vector<SimParameter>{{"is", "{a\n.model D2 D(rs=1)\n* }"}}));
     CHECK((header(".subckt S {a b} c\n.ends\n").pins == std::vector<std::string>{"{a", "b}", "c"}));
     CHECK((header(".subckt S {x}=1 a;b\n.ends\n").pins == std::vector<std::string>{"{x}=1", "a;b"}));
-    CHECK(kicad::detail::parseSpiceLibrary(".model D1 D({x}=1)\n").error().message == "line 1: the .model D1 has {x} where a parameter's name should be");
+    CHECK(qicad::detail::parseSpiceLibrary(".model D1 D({x}=1)\n").error().message == "line 1: the .model D1 has {x} where a parameter's name should be");
     CHECK(header(".subckt S a\nR1 a b {x\n.param y={z\n.ends}\n").name == "S");
-    CHECK(kicad::detail::parseSpiceLibrary(".subckt S a\nR1 a b {x\n.ends\n.ends}\n").has_value());
+    CHECK(qicad::detail::parseSpiceLibrary(".subckt S a\nR1 a b {x\n.ends\n.ends}\n").has_value());
     // A header's trailing white space takes a `.param` on the next line as
     // its parameters, braces and all; without it, the `.param` is the body's.
     CHECK((header(".subckt S a b \n.param x={1;2} y=2;c\n.ends\n").parameters == std::vector<SimParameter>{{"x", "{1;2}"}, {"y", "2"}}));
@@ -655,14 +655,14 @@ TEST_CASE("spice: a model library's models, subcircuits and includes") {
     CHECK((header(".subckt S a \n.param\n+ x=1\n.ends\n").parameters == std::vector<SimParameter>{{"x", "1"}}));
     CHECK(header(".subckt S a \n.param\n.ends\n").parameters.empty());
     CHECK(header(".subckt S a \n.param\n+ junk {a\n.ends\n}\n").parameters.empty());
-    CHECK(kicad::detail::parseSpiceLibrary(".subckt S a \n.param x=2 junk\n.ends\n").error().message ==
+    CHECK(qicad::detail::parseSpiceLibrary(".subckt S a \n.param x=2 junk\n.ends\n").error().message ==
           "line 2: the .subckt S has a bare junk among its parameters");
-    CHECK(kicad::detail::parseSpiceLibrary(".subckt S a \n.param x={a\n.ends\n} bare\n").error().message ==
+    CHECK(qicad::detail::parseSpiceLibrary(".subckt S a \n.param x={a\n.ends\n} bare\n").error().message ==
           "line 2: the .subckt S has a bare bare among its parameters");
-    const auto spanned = kicad::detail::parseSpiceLibrary(".subckt S a \n.param x={a\n.ends\n} bare=1\n.ends\n");
+    const auto spanned = qicad::detail::parseSpiceLibrary(".subckt S a \n.param x={a\n.ends\n} bare=1\n.ends\n");
     REQUIRE_OK(spanned);
     CHECK((spanned->front().parameters == std::vector<SimParameter>{{"x", "{a\n.ends\n}"}, {"bare", "1"}}));
-    CHECK(!kicad::detail::parseSpiceLibrary(".subckt S a \n.param x={a\n.ends\n} bare=1\n").has_value());
+    CHECK(!qicad::detail::parseSpiceLibrary(".subckt S a \n.param x={a\n.ends\n} bare=1\n").has_value());
     // A header's dangling `=` reads on past blank lines; a `*` line then
     // `+` continues it; else whatever comes next starts the value: `;` an
     // empty one and a comment, `$`, `//` or `*` its spelling.
@@ -672,13 +672,13 @@ TEST_CASE("spice: a model library's models, subcircuits and includes") {
     CHECK((header(".subckt S a rload=\n//note\n.ends\n").parameters == std::vector<SimParameter>{{"rload", "//note"}}));
     CHECK((header(".subckt S a rload=\n*note\n.ends\n").parameters == std::vector<SimParameter>{{"rload", "*note"}}));
     CHECK((header(".subckt S a rload=\n* note\n+ 5\n.ends\n").parameters == std::vector<SimParameter>{{"rload", "5"}}));
-    CHECK(kicad::detail::parseSpiceLibrary(".subckt S a rload=\n$ note\n.ends\n").error().message ==
+    CHECK(qicad::detail::parseSpiceLibrary(".subckt S a rload=\n$ note\n.ends\n").error().message ==
           "line 1: the .subckt S has a bare note among its parameters");
-    CHECK(kicad::detail::parseSpiceLibrary(".subckt S a rload=\n* note\n.ends\n").error().message ==
+    CHECK(qicad::detail::parseSpiceLibrary(".subckt S a rload=\n* note\n.ends\n").error().message ==
           "line 1: the .subckt S has a bare note among its parameters");
     // After a dangling `=` a blank line stops a `+` continuing: the `+` is
     // the value.  A model's `=` reads on only through a `+` line.
-    CHECK(kicad::detail::parseSpiceLibrary(".subckt S a rload=\n\n+ 5\n.ends\n").error().message ==
+    CHECK(qicad::detail::parseSpiceLibrary(".subckt S a rload=\n\n+ 5\n.ends\n").error().message ==
           "line 1: the .subckt S has a bare 5 among its parameters");
     CHECK((header(".model D1 D(is=\n5)\n").parameters == std::vector<SimParameter>{{"is", ""}}));
     CHECK((header(".model D1 D(is=\n+ 5)\n").parameters == std::vector<SimParameter>{{"is", "5"}}));
@@ -715,12 +715,12 @@ TEST_CASE("spice: a model library's models, subcircuits and includes") {
     const auto commentLineBefore = header(".subckt S a rload\n; note\n+ = 5\n.ends\n");
     CHECK((commentLineBefore.pins == std::vector<std::string>{"a", "rload"}));
     CHECK(commentLineBefore.parameters.empty());
-    CHECK(kicad::detail::parseSpiceLibrary(".subckt S a r=1 g\n+ = 5\n.ends\n").error().message ==
+    CHECK(qicad::detail::parseSpiceLibrary(".subckt S a r=1 g\n+ = 5\n.ends\n").error().message ==
           "line 1: the .subckt S has a bare g among its parameters");
     CHECK((header(".subckt S a rload =\n+ 5\n.ends\n").parameters == std::vector<SimParameter>{{"rload", "5"}}));
     // The same in a `.param` a header takes; and the line an `=` starts
     // reads as the header's, braces and `+` lines too.
-    CHECK(kicad::detail::parseSpiceLibrary(".subckt S a \n.param r=1 g\n+ = 5\n.ends\n").error().message ==
+    CHECK(qicad::detail::parseSpiceLibrary(".subckt S a \n.param r=1 g\n+ = 5\n.ends\n").error().message ==
           "line 2: the .subckt S has a bare g among its parameters");
     CHECK((header(".subckt S a \n.param r=1 g\n= 5\n.ends\n").parameters == std::vector<SimParameter>{{"r", "1"}, {"g", "5"}}));
     CHECK((header(".subckt S a rload\n\n={a;b}\n.ends\n").parameters == std::vector<SimParameter>{{"rload", "{a;b}"}}));
@@ -732,7 +732,7 @@ TEST_CASE("spice: a model library's models, subcircuits and includes") {
     CHECK(header(".subckt S\n= 5\n.ends\n").pins.empty());
     CHECK(header(".subckt S \n= 5\n.ends\n").pins.empty());
     CHECK((header(".subckt S\n+ = 5\n.ends\n").pins == std::vector<std::string>{"5"}));
-    CHECK(kicad::detail::parseSpiceLibrary(".model D1 D is\n= 5\n").error().message ==
+    CHECK(qicad::detail::parseSpiceLibrary(".model D1 D is\n= 5\n").error().message ==
           "line 1: the .model D1 has a parameter is with no value at the statement's end");
     CHECK((header(".model D1 D is \n= 5\n").parameters == std::vector<SimParameter>{{"is", ""}}));
     CHECK((header(".model D1 D is\n+ = 5\n").parameters == std::vector<SimParameter>{{"is", "5"}}));
@@ -741,12 +741,12 @@ TEST_CASE("spice: a model library's models, subcircuits and includes") {
     // is no `=`: a line of `=` alone leaves it empty.
     CHECK((header(".subckt S a r=1 \n= 5\n.ends\n").parameters == std::vector<SimParameter>{{"r", "1"}}));
     CHECK((header(".subckt S a r = 1\n= 5\n.ends\n").parameters == std::vector<SimParameter>{{"r", "1"}}));
-    CHECK(!kicad::detail::parseSpiceLibrary(".subckt S a r=1\n+ = 5\n.ends\n").has_value());
+    CHECK(!qicad::detail::parseSpiceLibrary(".subckt S a r=1\n+ = 5\n.ends\n").has_value());
     const auto nameOnly = header(".subckt S \n.param x=1\n.ends\n");
     CHECK(nameOnly.pins.empty());
     CHECK((nameOnly.parameters == std::vector<SimParameter>{{"x", "1"}}));
     CHECK(header(".subckt S\n.param x=1\n.ends\n").parameters.empty());
-    CHECK(kicad::detail::parseSpiceLibrary(".subckt S a r=\n= 5\n.ends\n").error().message ==
+    CHECK(qicad::detail::parseSpiceLibrary(".subckt S a r=\n= 5\n.ends\n").error().message ==
           "line 1: the .subckt S has a bare 5 among its parameters");
     CHECK((header(".subckt S a r=\n=\n.ends\n").parameters == std::vector<SimParameter>{{"r", ""}}));
     // A nameless `=` marks no value: `= a` then `= 5` is `a=5`, and a `$`
@@ -762,30 +762,30 @@ TEST_CASE("spice: a model library's models, subcircuits and includes") {
     // value's.  A comma is a terminal's.
     CHECK((header(".subckt S a\t\r\r\n.param x=1\r\r\n.ends\r\r\n").parameters == std::vector<SimParameter>{{"x", "1"}}));
     const std::string among = "line 1: a .subckt header has a form feed, vertical tab or carriage return among its terminals";
-    CHECK(kicad::detail::parseSpiceLibrary(".subckt S a\f\n.param x=1\n.ends\n").error().message == among);
-    CHECK(kicad::detail::parseSpiceLibrary(".subckt S a\v\n.ends\n").error().message == among);
-    CHECK(kicad::detail::parseSpiceLibrary(".subckt S a\fb\n.ends\n").error().message == among);
-    CHECK(kicad::detail::parseSpiceLibrary(".subckt S a\r.ends\n").error().message == among);
+    CHECK(qicad::detail::parseSpiceLibrary(".subckt S a\f\n.param x=1\n.ends\n").error().message == among);
+    CHECK(qicad::detail::parseSpiceLibrary(".subckt S a\v\n.ends\n").error().message == among);
+    CHECK(qicad::detail::parseSpiceLibrary(".subckt S a\fb\n.ends\n").error().message == among);
+    CHECK(qicad::detail::parseSpiceLibrary(".subckt S a\r.ends\n").error().message == among);
     CHECK((header(".subckt S a,\n.param x=1\n.ends\n").pins == std::vector<std::string>{"a,"}));
     CHECK((header(".model D1 D(is=1\f)\n").parameters == std::vector<SimParameter>{{"is", "1\f"}}));
     CHECK((header(".model D1 D(is=1\r").parameters == std::vector<SimParameter>{{"is", "1\r"}}));
-    CHECK(!kicad::detail::parseSpiceLibrary(".model D1 D(is=1)\r").has_value());
+    CHECK(!qicad::detail::parseSpiceLibrary(".model D1 D(is=1)\r").has_value());
     // A byte-order mark hides the first keyword.
-    const auto marked = kicad::detail::parseSpiceLibrary("\xEF\xBB\xBF.model D1 D\n.model D2 D\n");
+    const auto marked = qicad::detail::parseSpiceLibrary("\xEF\xBB\xBF.model D1 D\n.model D2 D\n");
     REQUIRE_OK(marked);
     REQUIRE(marked->size() == 1);
     CHECK(marked->front().name == "D2");
     // `.model` and `.subckt` by prefix, then a separator, else failing;
     // keywords in any case, indented; `.end` stops nothing.
-    CHECK(kicad::detail::parseSpiceLibrary(".modelx D1 D\n").error().message == "line 1: no directive .modelx");
-    CHECK(kicad::detail::parseSpiceLibrary(".subcktx S a\n.ends\n").error().message == "line 1: no directive .subcktx");
-    CHECK(!kicad::detail::parseSpiceLibrary(".subckt\vS a\n.ends\n").has_value());
+    CHECK(qicad::detail::parseSpiceLibrary(".modelx D1 D\n").error().message == "line 1: no directive .modelx");
+    CHECK(qicad::detail::parseSpiceLibrary(".subcktx S a\n.ends\n").error().message == "line 1: no directive .subcktx");
+    CHECK(!qicad::detail::parseSpiceLibrary(".subckt\vS a\n.ends\n").has_value());
     const auto parenthesised = header(".model(D1 D)\n");
     CHECK(parenthesised.name == "D1");
     CHECK(parenthesised.type == "D");
     CHECK((header("  \t.MoDeL D1 D(IS=1)\n").parameters == std::vector<SimParameter>{{"IS", "1"}}));
     CHECK((header(" .SubCkt S a\n\t.ENDS\n").pins == std::vector<std::string>{"a"}));
-    CHECK(kicad::detail::parseSpiceLibrary(".model D1 D\n.end\n.model D2 D\n")->size() == 2);
+    CHECK(qicad::detail::parseSpiceLibrary(".model D1 D\n.end\n.model D2 D\n")->size() == 2);
     // A type runs to a separator; a name, type or polarity may be on a `+`
     // line.
     const auto dashed = header(".model D1 D-1(is=1)\n");
@@ -818,7 +818,7 @@ TEST_CASE("spice: a model library's models, subcircuits and includes") {
     CHECK((commentNamed.pins == std::vector<std::string>{"a"}));
     CHECK(header(".model D\f1 D\fx\n").name == "D\f1");
     CHECK(header(".model D\f1 D\fx\n").type == "D\fx");
-    CHECK(!kicad::detail::parseSpiceLibrary(".model D1 D(is=1 \f rs=2)\n").has_value());
+    CHECK(!qicad::detail::parseSpiceLibrary(".model D1 D(is=1 \f rs=2)\n").has_value());
     const auto parenthesisedHeader = header(".subckt(S a)\n.ends\n");
     CHECK(parenthesisedHeader.name == "S");
     CHECK((parenthesisedHeader.pins == std::vector<std::string>{"a)"}));
@@ -845,13 +845,13 @@ TEST_CASE("spice: a model library's models, subcircuits and includes") {
     // header takes as well; an unbraced call fails.
     CHECK((header(".subckt S(r=1,g=2)\n.ends\n").parameters == std::vector<SimParameter>{{"r", "1"}, {"g", "2"}}));
     CHECK((header(".subckt S a r= 1,g=2\n.ends\n").parameters == std::vector<SimParameter>{{"r", "1"}, {"g", "2"}}));
-    CHECK(kicad::detail::parseSpiceLibrary(".subckt S a r=f(1)\n.ends\n").error().message == "line 1: the .subckt S has a bare 1) among its parameters");
+    CHECK(qicad::detail::parseSpiceLibrary(".subckt S a r=f(1)\n.ends\n").error().message == "line 1: the .subckt S has a bare 1) among its parameters");
     CHECK((header(".subckt S a r={f(1)}\n.ends\n").parameters == std::vector<SimParameter>{{"r", "{f(1)}"}}));
     CHECK((header(".subckt S a \n.param r=1)\n.ends\n").parameters == std::vector<SimParameter>{{"r", "1"}}));
     CHECK((header(".subckt S a \n.param r=1,g=2\n.ends\n").parameters == std::vector<SimParameter>{{"r", "1"}, {"g", "2"}}));
     // The model's whitespace rule is its own: a form feed before `=` fails,
     // after it is the value's.
-    CHECK(!kicad::detail::parseSpiceLibrary(".model D1 D(is\f=1)\n").has_value());
+    CHECK(!qicad::detail::parseSpiceLibrary(".model D1 D(is\f=1)\n").has_value());
     CHECK((header(".model D1 D(is=\f1)\n").parameters == std::vector<SimParameter>{{"is", "\f1"}}));
     for (const char* loose : {"\f", "\v", "\r"}) {
         const std::string l(loose);
@@ -869,7 +869,7 @@ TEST_CASE("spice: a model library's models, subcircuits and includes") {
     // A `*` within a word is the word's, and starts no parameter's name.
     CHECK((header(".model D1 D(is=1*x)\n").parameters == std::vector<SimParameter>{{"is", "1*x"}}));
     CHECK((header(".subckt S a *b\n.ends\n").pins == std::vector<std::string>{"a", "*b"}));
-    CHECK(!kicad::detail::parseSpiceLibrary(".model D1 D(is=1 *x)\n").has_value());
+    CHECK(!qicad::detail::parseSpiceLibrary(".model D1 D(is=1 *x)\n").has_value());
     CHECK((header(".subckt S a\n   * note\n+ b\n.ends\n").pins == std::vector<std::string>{"a", "b"}));
     // A line of a `;`, `$` or `//` comment ends a statement too, indented
     // or not.
@@ -890,7 +890,7 @@ TEST_CASE("spice: a model library's models, subcircuits and includes") {
     // Quotes are a name's characters: `"a b"` two terminals.
     CHECK((header(".subckt S \"a b\"\n.ends\n").pins == std::vector<std::string>{"\"a", "b\""}));
     CHECK(header(".model \"D1\" D\n").name == "\"D1\"");
-    CHECK(!kicad::detail::parseSpiceLibrary(".model \"D 1\" D\n").has_value());
+    CHECK(!qicad::detail::parseSpiceLibrary(".model \"D 1\" D\n").has_value());
     const auto separated = header(".subckt S = 5 a;b r=1;c\n.ends\n");
     CHECK((separated.pins == std::vector<std::string>{"5", "a;b"}));
     CHECK((separated.parameters == std::vector<SimParameter>{{"r", "1"}}));
@@ -898,15 +898,15 @@ TEST_CASE("spice: a model library's models, subcircuits and includes") {
     CHECK(dollars.name == "X$1");
     CHECK((dollars.parameters == std::vector<SimParameter>{{"is", "1$c"}, {"rs", "2"}}));
     CHECK((header(".subckt S a$2 b\n.ends\n").pins == std::vector<std::string>{"a$2", "b"}));
-    CHECK(kicad::detail::parseSpiceLibrary(".subckt S a r=1 b\n.ends\n").error().message == "line 1: the .subckt S has a bare b among its parameters");
-    CHECK(!kicad::detail::parseSpiceLibrary(".subckt S a\n.subckt T a r=1 b\n.ends\n.ends\n").has_value());
+    CHECK(qicad::detail::parseSpiceLibrary(".subckt S a r=1 b\n.ends\n").error().message == "line 1: the .subckt S has a bare b among its parameters");
+    CHECK(!qicad::detail::parseSpiceLibrary(".subckt S a\n.subckt T a r=1 b\n.ends\n.ends\n").has_value());
 
     // Includes: `.inc` and any suffix; comments from `;`, `$` or `//`
     // without a space; a quoted path with a comment character in it, or
     // closed on a later line (those lines its own); and anything after a
     // closing quote, which is then no include at all.
     included.clear();
-    const auto includes = kicad::detail::parseSpiceLibrary(".INCLUDE \"a.lib\" extra\n.incxyz b.lib\n.include c.lib;note\n.include d.lib$note\n"
+    const auto includes = qicad::detail::parseSpiceLibrary(".INCLUDE \"a.lib\" extra\n.incxyz b.lib\n.include c.lib;note\n.include d.lib$note\n"
                                                            ".include e.lib//note\n.include \"f;g.lib\"\n.include \"h\n.model X D\n.lib\"\n.model Y D\n"
                                                            ".include \"i.lib\n.include \"j.lib\"\n.include ${KIPRJMOD}/models.lib\n"
                                                            ".include k\n  + l.lib ; note\n",
@@ -922,14 +922,14 @@ TEST_CASE("spice: a model library's models, subcircuits and includes") {
     // the statement, so the include has more than its path and is none.  A
     // form feed is no separator: it and the quotes after it are the path's.
     included.clear();
-    REQUIRE_OK(kicad::detail::parseSpiceLibrary(".include a\n* c\n+ b\n.include e.lib ; c\n+ f\n.include g.lib $c\r\n  + h//i\r\n"
+    REQUIRE_OK(qicad::detail::parseSpiceLibrary(".include a\n* c\n+ b\n.include e.lib ; c\n+ f\n.include g.lib $c\r\n  + h//i\r\n"
                                                 ".include \f\"a.lib\"\n",
                                                 collect));
     CHECK((included == std::vector<std::string>{"e.lib ; c\n+ f", "g.lib $c\r\n  + h", "\f\"a.lib\""}));
     // A continuation separates `.include` from its path, and a quoted path
     // takes one with nothing on it.
     included.clear();
-    REQUIRE_OK(kicad::detail::parseSpiceLibrary(".include\n+ a.lib\n.include \"b.lib\"\n+\n", collect));
+    REQUIRE_OK(qicad::detail::parseSpiceLibrary(".include\n+ a.lib\n.include \"b.lib\"\n+\n", collect));
     CHECK((included == std::vector<std::string>{"a.lib", "b.lib"}));
 }
 
@@ -940,11 +940,11 @@ TEST_CASE("spice: libraries found beside the project, in SPICE_LIB_DIR and besid
     workspace.write("shared/nested/inner.lib", ".model INNER D(is=1n)\n.include \"../models.lib\"\n");
     workspace.write("local.lib", ".model LOCAL D\n");
 
-    kicad::Environment environment;
+    qicad::Environment environment;
     environment.projectPath = workspace.directory / "p.kicad_pro";
     environment.useProcessEnvironment = false;
     environment.environmentVariables["SPICE_LIB_DIR"] = workspace.path("shared");
-    kicad::detail::SpiceLibraries libraries(environment);
+    qicad::detail::SpiceLibraries libraries(environment);
 
     const auto local = libraries.resolve("local.lib");
     REQUIRE_OK(local);
@@ -957,7 +957,7 @@ TEST_CASE("spice: libraries found beside the project, in SPICE_LIB_DIR and besid
     CHECK(shared->generic_string() == workspace.path("shared/models.lib"));
     const auto missing = libraries.resolve("absent.lib");
     REQUIRE(!missing.has_value());
-    CHECK(missing.error().code == kicad::ErrorCode::IoError);
+    CHECK(missing.error().code == qicad::ErrorCode::IoError);
 
     // The nested library is found beside its includer; the cycle back is
     // a problem, read once.
@@ -998,7 +998,7 @@ TEST_CASE("spice: libraries found beside the project, in SPICE_LIB_DIR and besid
     REQUIRE(partial->models.size() == 2);
     CHECK(partial->find("GOOD") == nullptr);
     REQUIRE(partial->problems.size() == 1);
-    CHECK(partial->problems[0].code == kicad::ErrorCode::InvalidSyntax);
+    CHECK(partial->problems[0].code == qicad::ErrorCode::InvalidSyntax);
     CHECK(partial->problems[0].message == workspace.path("bad.lib") + ": line 2: the .model BAD has no type");
     CHECK(libraries.problems().size() == 2);
     const auto bad = libraries.resolve("bad.lib");
@@ -1029,7 +1029,7 @@ TEST_CASE("spice: libraries found beside the project, in SPICE_LIB_DIR and besid
     CHECK(commentedIncluded->problems[0].message == workspace.path("commented.lib") + ": the SPICE library common.lib  cannot be found");
 
     // A library asked for without reporting keeps its problems to itself.
-    kicad::detail::SpiceLibraries quiet(environment);
+    qicad::detail::SpiceLibraries quiet(environment);
     REQUIRE_OK(quiet.library(*outer, false));
     CHECK(quiet.problems().empty());
     REQUIRE_OK(quiet.library(*outer));
@@ -1153,7 +1153,7 @@ TEST_CASE("spice: missing and optional terminals, unconnected pins and element n
     const auto huge = schematic(part("L:R", "R1", 1, 1, property("Value", "1k") + property("Sim.Device", "R") + property("Sim.Pins", "2=99999999999999999999999")) +
                                 on(1, 0, "a") + on(1, 1, "b"));
     const Workspace workspace("ordinals");
-    kicad::netlist::Options options;
+    qicad::netlist::Options options;
     options.format = Format::Spice;
     const auto refused = huge.netlistFiles(workspace.environment(huge), options);
     REQUIRE(!refused.has_value());
@@ -1221,7 +1221,7 @@ TEST_CASE("spice: semiconductor parameters as ngspice declares them") {
     const auto unknown = schematic(part("L:R", "D1", 1, 1, property("Value", "") + property("Sim.Library", "diodes.lib") + property("Sim.Name", "DX") +
                                                                property("Sim.Params", "bogus=1")) +
                                    on(1, 0, "GND") + on(1, 1, "a"));
-    kicad::netlist::Options options;
+    qicad::netlist::Options options;
     options.format = Format::Spice;
     const auto refused = unknown.netlistFiles(workspace.environment(unknown), options);
     REQUIRE(!refused.has_value());
@@ -1388,7 +1388,7 @@ TEST_CASE("spice: directives, analyses and the save options") {
           "R1 /a GND 1k\n"
           "C2 /a GND 1u\n"
           ".end\n");
-    const auto saved = circuit(items, [](kicad::netlist::SpiceOptions& options) {
+    const auto saved = circuit(items, [](qicad::netlist::SpiceOptions& options) {
         options.simulationCommands = false;
         options.saveAllVoltages = true;
         options.saveAllCurrents = true;
@@ -1501,7 +1501,7 @@ TEST_CASE("spice: library models, derived models and subcircuits") {
           ".end\n");
     // Without adjusting, the path is written as the field gives it; a
     // subcircuit call is probed.
-    const auto asWritten = spice(root, workspace.environment(root), Format::Spice, [](kicad::netlist::SpiceOptions& options) {
+    const auto asWritten = spice(root, workspace.environment(root), Format::Spice, [](qicad::netlist::SpiceOptions& options) {
         options.adjustIncludePaths = false;
         options.saveAllDissipations = true;
     });
@@ -1636,7 +1636,7 @@ TEST_CASE("spice: library cards: their types, levels and versions, and what they
     // assignment is none.
     const auto refusal = [&](const std::string& name, const std::string& params) {
         const auto document = schematic(model("L:R", "D1", 1, name, "1=K 2=A", params) + on(1, 0, "GND") + on(1, 1, "a"));
-        kicad::netlist::Options options;
+        qicad::netlist::Options options;
         options.format = Format::Spice;
         const auto files = document.netlistFiles(workspace.environment(document), options);
         return files.has_value() ? std::string() : files.error().message;
@@ -1673,11 +1673,11 @@ TEST_CASE("spice: model problems fail the export, its partial netlist written") 
         on(9, 0, "a") + on(9, 1, "GND");
     const auto root = schematic(items);
     const auto environment = workspace.environment(root);
-    kicad::netlist::Options options;
+    qicad::netlist::Options options;
     options.format = Format::Spice;
     const auto files = root.netlistFiles(environment, options);
     REQUIRE(!files.has_value());
-    CHECK(files.error().code == kicad::ErrorCode::InvalidValue);
+    CHECK(files.error().code == qicad::ErrorCode::InvalidValue);
     const std::string& message = files.error().message;
     for (const char* reference : {"D1: ", "Q2: ", "R3: ", "Q5: ", "D8: ", "R9: "}) {
         CHECK(message.find(reference) != std::string::npos);
@@ -1721,7 +1721,7 @@ TEST_CASE("spice: a library's missing include fails the export, once, its other 
         on(5, 0, "a") + on(5, 1, "GND");
     const auto root = schematic(items);
     const auto environment = workspace.environment(root);
-    kicad::netlist::Options options;
+    qicad::netlist::Options options;
     options.format = Format::Spice;
     const fs::path out = workspace.directory / "out.cir";
     const auto exported = root.exportNetlist(out, environment, options);
@@ -1919,7 +1919,7 @@ TEST_CASE("spice: legacy simulation fields migrated") {
 }
 
 TEST_CASE("spice: the checksums of embedded files") {
-    using kicad::detail::murmurHash3;
+    using qicad::detail::murmurHash3;
     const auto bytes = [](std::string_view text) { return std::vector<unsigned char>(text.begin(), text.end()); };
     using Digest = std::array<std::uint64_t, 2>;
     CHECK((murmurHash3(bytes(""), 0) == Digest{0, 0}));
@@ -1930,15 +1930,15 @@ TEST_CASE("spice: the checksums of embedded files") {
     CHECK(murmurHash3(block, 0xABBA2345, true) == murmurHash3(block, 0xABBA2345));
     CHECK(murmurHash3(bytes("hello"), 0xABBA2345, true) != murmurHash3(bytes("hello"), 0xABBA2345));
 
-    using kicad::detail::sha256;
+    using qicad::detail::sha256;
     CHECK(sha256(bytes("")) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
     CHECK(sha256(bytes("abc")) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     CHECK(sha256(bytes("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")) ==
           "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");
 
     const auto [first, second] = murmurHash3(bytes("hello"), 0xABBA2345);
-    CHECK(kicad::detail::embeddedChecksum(bytes("hello")) == std::format("{:016X}{:016X}", first, second));
-    using kicad::detail::isEmbeddedChecksum;
+    CHECK(qicad::detail::embeddedChecksum(bytes("hello")) == std::format("{:016X}{:016X}", first, second));
+    using qicad::detail::isEmbeddedChecksum;
     CHECK(isEmbeddedChecksum("0123456789ABCDEF0123456789ABCDEF"));
     CHECK(!isEmbeddedChecksum("0123456789abcdef0123456789abcdef"));
     CHECK(isEmbeddedChecksum(sha256(bytes("abc"))));
@@ -1951,21 +1951,21 @@ TEST_CASE("spice: libraries embedded in the schematic, verified and extracted by
     const std::vector<unsigned char> bytes(library.begin(), library.end());
     // `zstd -15` of the library: one frame, recording its size.
     const std::string frame = "KLUv/SQUoQAALm1vZGVsIEVNQiBEKGlzPTFuKQrg6EY8";
-    const std::string checksum = kicad::detail::embeddedChecksum(bytes);
+    const std::string checksum = qicad::detail::embeddedChecksum(bytes);
     const auto embedded = [&](const std::string& data, const std::string& stored) {
         return schematic(part("L:R", "D1", 1, 1, property("Value", "") + property("Sim.Library", "kicad_embed://diodes.lib") + property("Sim.Name", "EMB") +
                                                      property("Sim.Pins", "1=K 2=A")) +
                          on(1, 0, "GND") + on(1, 1, "a") + "(embedded_files (file (name \"diodes.lib\") (type other) (data | " + data +
                          " |) (checksum \"" + stored + "\")))");
     };
-    kicad::netlist::Options options;
+    qicad::netlist::Options options;
     options.format = Format::Spice;
     options.spice.embeddedFileDirectory = workspace.directory / "embed";
     options.spice.adjustIncludePaths = false;
     // Named by the current checksum, whichever the file was stored with.
     const fs::path materialised = workspace.directory / "embed" / ("kicad_embedded_" + checksum + ".lib");
-    const auto [first, second] = kicad::detail::murmurHash3(bytes, 0xABBA2345, true);
-    for (const std::string& stored : {checksum, kicad::detail::sha256(bytes), std::format("{:016X}{:016X}", first, second)}) {
+    const auto [first, second] = qicad::detail::murmurHash3(bytes, 0xABBA2345, true);
+    for (const std::string& stored : {checksum, qicad::detail::sha256(bytes), std::format("{:016X}{:016X}", first, second)}) {
         fs::remove_all(workspace.directory / "embed");
         const auto root = embedded(frame, stored);
         const auto files = root.netlistFiles(workspace.environment(root), options);
@@ -2011,7 +2011,7 @@ TEST_CASE("spice: embedded libraries of the hierarchy, the first loaded winning"
         const std::vector<unsigned char> bytes(library.begin(), library.end());
         static const char* frames[] = {"", "KLUv/SQUoQAALm1vZGVsIEVNQiBEKGlzPTFuKQrg6EY8", "KLUv/SQUoQAALm1vZGVsIEVNQiBEKGlzPTJuKQoi05O0",
                                        "KLUv/SQUoQAALm1vZGVsIEVNQiBEKGlzPTNuKQpK4hGI"};
-        return std::pair{file(frames[n]) + kicad::detail::embeddedChecksum(bytes) + "\")))", kicad::detail::embeddedChecksum(bytes)};
+        return std::pair{file(frames[n]) + qicad::detail::embeddedChecksum(bytes) + "\")))", qicad::detail::embeddedChecksum(bytes)};
     };
     REQUIRE_OK(schematic(embedded(1).first).write(workspace.directory / "a.kicad_sch"));
     REQUIRE_OK(schematic(embedded(2).first).write(workspace.directory / "b.kicad_sch"));
@@ -2027,10 +2027,10 @@ TEST_CASE("spice: embedded libraries of the hierarchy, the first loaded winning"
     const std::string diode = part("L:R", "D1", 1, 1, property("Value", "") + property("Sim.Library", "kicad_embed://diodes.lib") + property("Sim.Name", "EMB") +
                                                          property("Sim.Pins", "1=K 2=A")) +
                               on(1, 0, "GND") + on(1, 1, "a");
-    kicad::netlist::Options options;
+    qicad::netlist::Options options;
     options.format = Format::Spice;
     options.spice.embeddedFileDirectory = workspace.directory / "embed";
-    const auto included = [&](const kicad::Schematic& root) {
+    const auto included = [&](const qicad::Schematic& root) {
         const auto files = root.netlistFiles(workspace.environment(root), options);
         REQUIRE_OK(files);
         const std::size_t start = files->text.find("kicad_embedded_");
@@ -2100,7 +2100,7 @@ TEST_CASE("spice: multi-unit components, merged and repeated") {
     workspace.write("parts.lib",
                     ".subckt PAIR a y\n.ends\n"
                     ".subckt BUF a y vcc params: g=1\n.ends\n");
-    kicad::netlist::Options options;
+    qicad::netlist::Options options;
     options.format = Format::Spice;
     const auto refused = root.netlistFiles(workspace.environment(root), options);
     REQUIRE(!refused.has_value());
@@ -2122,8 +2122,8 @@ TEST_CASE("spice: multi-unit components, merged and repeated") {
     CHECK(refusal("1=a 1=1 2=y 5=vcc").find("U2: Sim.Decomposition: unit 1 maps the pin 1 to two terminals") != std::string::npos);
     CHECK(refusal("1=1 2=y 5=vcc").find("U2: Sim.Decomposition: unit 1 maps no terminal of BUF named 1") != std::string::npos);
 
-    CHECK(kicad::detail::repeatNode("A-1") == "nA_2D1");
-    CHECK(kicad::detail::repeatWrapperName("my sub", {"n1"}, {{"n1"}}) ==
+    CHECK(qicad::detail::repeatNode("A-1") == "nA_2D1");
+    CHECK(qicad::detail::repeatWrapperName("my sub", {"n1"}, {{"n1"}}) ==
           std::format("kicad_mu_my_20sub_1u_{:016x}", fnv1a("my sub|n1,|n1,;")));
 }
 
@@ -2161,7 +2161,7 @@ TEST_CASE("spice: a subcircuit of the project, its ports its hierarchical labels
                               label("hierarchical_label", "V_{OUT}", pinX(0), 55, "output") + on(3, 1, "GND") +
                               wire(80, 10, 90, 10) + label("hierarchical_label", "VCC", 80, 10, "passive") + text(".tran 1u 1m", 100);
     const auto root = schematic(items);
-    const auto files = spice(root, workspace.environment(root), Format::SpiceModel, [](kicad::netlist::SpiceOptions& options) {
+    const auto files = spice(root, workspace.environment(root), Format::SpiceModel, [](qicad::netlist::SpiceOptions& options) {
         options.saveAllVoltages = true;
     });
     CHECK(files.text ==
@@ -2221,7 +2221,7 @@ TEST_CASE("spice: the current sheet's subtree, and sheets excluded from simulati
           "XU1 /S1/X /OUT PAIR\n"
           "R1 /TOP /S1/Q 1k\n"
           ".end\n");
-    const auto subtree = spice(root, environment, Format::Spice, [&](kicad::netlist::SpiceOptions& options) { options.currentSheet = prefix + s1; });
+    const auto subtree = spice(root, environment, Format::Spice, [&](qicad::netlist::SpiceOptions& options) { options.currentSheet = prefix + s1; });
     // A component's units come from the whole design, outside the subtree too.
     CHECK(subtree.text ==
           ".title KiCad schematic\n" + include +

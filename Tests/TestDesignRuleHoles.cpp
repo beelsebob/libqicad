@@ -12,20 +12,20 @@
 #include <variant>
 #include <vector>
 
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/Items.hpp"
-#include "KiCad/CustomRules.hpp"
-#include "KiCad/DesignRules.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Geometry/Vector.hpp"
-#include "KiCad/Project.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/Items.hpp"
+#include "QiCad/CustomRules.hpp"
+#include "QiCad/DesignRules.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Geometry/Vector.hpp"
+#include "QiCad/Project.hpp"
 #include "TestFramework.hpp"
 
 namespace {
 
-    namespace drc = kicad::drc;
+    namespace drc = qicad::drc;
     using drc::Check;
-    using kicad::board::ItemReference;
+    using qicad::board::ItemReference;
 
     const char* const lowUuid = "00000000-0000-0000-0000-00000000000a";
     const char* const highUuid = "00000000-0000-0000-0000-00000000000b";
@@ -42,56 +42,56 @@ namespace {
         "  (layer \"B.Cu\" (type \"copper\") (thickness 0.035))))\n";
 
     /// Three copper layers.
-    kicad::Board parsed(const std::string& body, const std::string& before = "") {
-        auto board = kicad::Board::parse("(kicad_pcb (version 20260206)\n" + before +
+    qicad::Board parsed(const std::string& body, const std::string& before = "") {
+        auto board = qicad::Board::parse("(kicad_pcb (version 20260206)\n" + before +
                                          "  (layers (0 \"F.Cu\" signal) (4 \"In1.Cu\" signal) (2 \"B.Cu\" signal) (37 \"F.SilkS\" user))\n" + nets + body + ")");
         if (!board) {
             test::fail(__FILE__, __LINE__, "the board does not parse: " + board.error().message);
-            return kicad::Board{};
+            return qicad::Board{};
         }
         return std::move(*board);
     }
 
     /// Four copper layers.
-    kicad::Board parsedFour(const std::string& body, const std::string& before = "") {
-        auto board = kicad::Board::parse(
+    qicad::Board parsedFour(const std::string& body, const std::string& before = "") {
+        auto board = qicad::Board::parse(
             "(kicad_pcb (version 20260206)\n" + before +
             "  (layers (0 \"F.Cu\" signal) (4 \"In1.Cu\" signal) (6 \"In2.Cu\" signal) (2 \"B.Cu\" signal) (37 \"F.SilkS\" user))\n" +
             nets + body + ")");
         if (!board) {
             test::fail(__FILE__, __LINE__, "the board does not parse: " + board.error().message);
-            return kicad::Board{};
+            return qicad::Board{};
         }
         return std::move(*board);
     }
 
     /// Two copper layers, with a mask on each.
-    kicad::Board parsedTwo(const std::string& body) {
-        auto board = kicad::Board::parse(
+    qicad::Board parsedTwo(const std::string& body) {
+        auto board = qicad::Board::parse(
             "(kicad_pcb (version 20260206)\n"
             "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (1 \"F.Mask\" user) (3 \"B.Mask\" user) (37 \"F.SilkS\" user))\n" +
             nets + body + ")");
         if (!board) {
             test::fail(__FILE__, __LINE__, "the board does not parse: " + board.error().message);
-            return kicad::Board{};
+            return qicad::Board{};
         }
         return std::move(*board);
     }
 
-    kicad::Project project(const std::string& text) {
-        auto read = kicad::Project::parse(text);
+    qicad::Project project(const std::string& text) {
+        auto read = qicad::Project::parse(text);
         if (!read) {
             test::fail(__FILE__, __LINE__, "the project does not parse: " + read.error().message);
-            return kicad::Project{};
+            return qicad::Project{};
         }
         return std::move(*read);
     }
 
-    kicad::CustomRules rulesOf(const std::string& text) {
-        auto read = kicad::CustomRules::parse("(version 1)\n" + text);
+    qicad::CustomRules rulesOf(const std::string& text) {
+        auto read = qicad::CustomRules::parse("(version 1)\n" + text);
         if (!read) {
             test::fail(__FILE__, __LINE__, "the rules do not parse: " + read.error().message);
-            return kicad::CustomRules{};
+            return qicad::CustomRules{};
         }
         return std::move(*read);
     }
@@ -145,14 +145,14 @@ namespace {
                ") (fill yes) (filled_polygon (layer \"" + layer + "\") " + corners + "))\n";
     }
 
-    drc::Report checked(const kicad::Board& board, const std::vector<Check>& checks, const kicad::CustomRules* rules = nullptr, const kicad::Project* inProject = nullptr,
+    drc::Report checked(const qicad::Board& board, const std::vector<Check>& checks, const qicad::CustomRules* rules = nullptr, const qicad::Project* inProject = nullptr,
                         double epsilon = 0.0005) {
-        kicad::Environment environment;
+        qicad::Environment environment;
         environment.project = inProject;
         drc::RuleSet set = board.designRules(environment, rules);
         set.checks.clear();
         for (const Check check : checks) {
-            set.checks.emplace(check, kicad::Severity::Error);
+            set.checks.emplace(check, qicad::Severity::Error);
         }
         set.clearanceEpsilon = epsilon;
         auto report = board.checkDesignRulesAndWait(std::move(set), environment);
@@ -163,11 +163,11 @@ namespace {
         return std::move(*report);
     }
 
-    drc::Report checked(const kicad::Board& board, Check check, const std::string& rules = "", const kicad::Project* inProject = nullptr) {
+    drc::Report checked(const qicad::Board& board, Check check, const std::string& rules = "", const qicad::Project* inProject = nullptr) {
         if (rules.empty()) {
             return checked(board, std::vector<Check>{check}, nullptr, inProject);
         }
-        const kicad::CustomRules parsedRules = rulesOf(rules);
+        const qicad::CustomRules parsedRules = rulesOf(rules);
         return checked(board, std::vector<Check>{check}, &parsedRules, inProject);
     }
 
@@ -197,11 +197,11 @@ namespace {
 // --- holes against copper ---------------------------------------------------------
 
 TEST_CASE("hole rules: a hole keeps clear of other nets' copper where it has no land") {
-    const kicad::Board board = parsed(bareVia(0, 0) + track(0.35, "VCC"));
+    const qicad::Board board = parsed(bareVia(0, 0) + track(0.35, "VCC"));
     const drc::Report report = checked(board, Check::HoleClearance);
     const drc::Violation violation = only(report);
     CHECK(violation.check == Check::HoleClearance);
-    CHECK(violation.severity == kicad::Severity::Error);
+    CHECK(violation.severity == qicad::Severity::Error);
 
     REQUIRE(violation.items.size() == 2);
     CHECK(violation.items[0].reference == (ItemReference{0, std::nullopt}));
@@ -232,7 +232,7 @@ TEST_CASE("hole rules: a hole keeps clear of other nets' copper where it has no 
 }
 
 TEST_CASE("hole rules: the marker takes the lower UUID first, whichever is the hole") {
-    const kicad::Board board = parsed(bareVia(0, 0, "GND", highestUuid) + track(0.35, "VCC", "In1.Cu", lowUuid));
+    const qicad::Board board = parsed(bareVia(0, 0, "GND", highestUuid) + track(0.35, "VCC", "In1.Cu", lowUuid));
     const drc::Violation violation = only(checked(board, Check::HoleClearance));
     CHECK(std::holds_alternative<drc::WholeItem>(violation.items[0].part));
     CHECK(std::holds_alternative<drc::Hole>(violation.items[1].part));
@@ -242,14 +242,14 @@ TEST_CASE("hole rules: the marker takes the lower UUID first, whichever is the h
 }
 
 TEST_CASE("hole rules: what sets the hole clearance") {
-    const kicad::Board board = parsed(bareVia(0, 0) + track(0.35, "VCC"));
+    const qicad::Board board = parsed(bareVia(0, 0) + track(0.35, "VCC"));
 
-    const kicad::Project wide = project(R"({"board": {"design_settings": {"rules": {"min_hole_clearance": 0.2}}}})");
+    const qicad::Project wide = project(R"({"board": {"design_settings": {"rules": {"min_hole_clearance": 0.2}}}})");
     const drc::Violation byProject = only(checked(board, Check::HoleClearance, "", &wide));
     CHECK(near(byProject.measurement->required, 0.2));
     CHECK(byProject.measurement->source.kind == drc::RequirementSource::Kind::Project);
 
-    const kicad::Project narrow = project(R"({"board": {"design_settings": {"rules": {"min_hole_clearance": 0.05}}}})");
+    const qicad::Project narrow = project(R"({"board": {"design_settings": {"rules": {"min_hole_clearance": 0.05}}}})");
     CHECK(checked(board, Check::HoleClearance, "", &narrow).violations.empty());
 
     const drc::Report byRule = checked(board, Check::HoleClearance, "(rule \"far\" (severity warning) (constraint hole_clearance (min 0.5mm)))", &narrow);
@@ -257,7 +257,7 @@ TEST_CASE("hole rules: what sets the hole clearance") {
     CHECK(near(ruled.measurement->required, 0.5));
     CHECK(ruled.measurement->source.kind == drc::RequirementSource::Kind::Rule);
     CHECK(ruled.measurement->source.name == "far");
-    CHECK(ruled.severity == kicad::Severity::Warning);
+    CHECK(ruled.severity == qicad::Severity::Warning);
 
     // A rule is no floor's subject, and a negative one permits anything.
     CHECK(checked(board, Check::HoleClearance, "(rule \"near\" (constraint hole_clearance (min 0.05mm)))", &wide).violations.empty());
@@ -362,13 +362,13 @@ TEST_CASE("hole rules: what a shared net excuses") {
     CHECK(checked(parsed(bareVia(0, 0) + filledZone("GND")), Check::PhysicalHoleClearance, physical).violations.size() == 1);
     // And text is its alone, though both are run.
     const std::string text = "(gr_text \"X\" (at 0 0.3) (layer \"In1.Cu\") (effects (font (size 1 1))))\n";
-    const kicad::CustomRules physicalRule = rulesOf(physical);
+    const qicad::CustomRules physicalRule = rulesOf(physical);
     const drc::Violation ofText = only(checked(parsed(bareVia(0, 0) + text), std::vector<Check>{Check::HoleClearance, Check::PhysicalHoleClearance}, &physicalRule));
     CHECK(ofText.check == Check::PhysicalHoleClearance);
 }
 
 TEST_CASE("hole rules: a hole overlapping copper measures nothing, and says where") {
-    const kicad::Board board = parsed(bareVia(0, 0) + track(0, "VCC"));
+    const qicad::Board board = parsed(bareVia(0, 0) + track(0, "VCC"));
     const drc::Violation violation = only(checked(board, Check::HoleClearance));
     CHECK(near(violation.measurement->measured, 0.0));
     CHECK(near(violation.measurement->required, 0.25));
@@ -413,7 +413,7 @@ TEST_CASE("hole rules: a slot is measured as what it is, and the drill's offset 
 }
 
 TEST_CASE("hole rules: a hole through a fill of another net") {
-    const kicad::Board crossed = parsed(bareVia(0, 0) + filledZone("VCC"));
+    const qicad::Board crossed = parsed(bareVia(0, 0) + filledZone("VCC"));
     const drc::Violation violation = only(checked(crossed, Check::HoleClearance));
     CHECK(near(violation.measurement->measured, 0.0));
     CHECK(std::holds_alternative<drc::FillPart>(violation.items[1].part));
@@ -424,13 +424,13 @@ TEST_CASE("hole rules: a hole through a fill of another net") {
 
     // A fill made under the rule keeps clear of it, as filling keeps clear of holes.
     const std::string outline = "(zone (net \"VCC\") (layer \"In1.Cu\") (polygon (pts (xy -10 -10) (xy 10 -10) (xy 10 10) (xy -10 10))))\n";
-    kicad::Board fresh = parsed(bareVia(0, 0) + mountingHole(5, 5) + outline);
-    const kicad::CustomRules rules = rulesOf("(rule \"far\" (constraint hole_clearance (min 1mm)))");
-    kicad::Environment environment;
+    qicad::Board fresh = parsed(bareVia(0, 0) + mountingHole(5, 5) + outline);
+    const qicad::CustomRules rules = rulesOf("(rule \"far\" (constraint hole_clearance (min 1mm)))");
+    qicad::Environment environment;
     fresh.setStandardInputs(environment, &rules);
-    fresh.ensureJob(kicad::board::JobKind::DesignRules);
+    fresh.ensureJob(qicad::board::JobKind::DesignRules);
     fresh.waitForJobs();
-    REQUIRE(!fresh.jobError(kicad::board::JobKind::DesignRules));
+    REQUIRE(!fresh.jobError(qicad::board::JobKind::DesignRules));
     const auto report = fresh.designRuleReport();
     REQUIRE(report != nullptr);
     CHECK(report->measured == drc::MeasuredFills::Authoritative);
@@ -441,12 +441,12 @@ TEST_CASE("hole rules: a hole through a fill of another net") {
 
 TEST_CASE("hole rules: a fill keeps clear of a hole as it is on the layer") {
     const auto refilled = [](const std::string& body, const std::string& before = "") {
-        kicad::Board board = parsed(body, before);
-        const kicad::Environment environment;
+        qicad::Board board = parsed(body, before);
+        const qicad::Environment environment;
         board.setStandardInputs(environment);
-        board.ensureJob(kicad::board::JobKind::DesignRules);
+        board.ensureJob(qicad::board::JobKind::DesignRules);
         board.waitForJobs();
-        REQUIRE(!board.jobError(kicad::board::JobKind::DesignRules));
+        REQUIRE(!board.jobError(qicad::board::JobKind::DesignRules));
         const auto report = board.designRuleReport();
         REQUIRE(report != nullptr);
         return static_cast<std::size_t>(std::ranges::count(report->violations, Check::HoleClearance, &drc::Violation::check));
@@ -467,55 +467,55 @@ TEST_CASE("hole rules: a fill keeps clear of a hole as it is on the layer") {
 
     // On the fill's own net, the primary drill stays connected copper, and the opening goes.
     const auto fillAround = [](const std::string& body, const std::string& before = "") {
-        kicad::Board board = parsed(body, before);
-        const kicad::Environment environment;
+        qicad::Board board = parsed(body, before);
+        const qicad::Environment environment;
         board.setStandardInputs(environment);
-        board.ensureJob(kicad::board::JobKind::ZoneFill);
+        board.ensureJob(qicad::board::JobKind::ZoneFill);
         board.waitForJobs();
-        REQUIRE(!board.jobError(kicad::board::JobKind::ZoneFill));
+        REQUIRE(!board.jobError(qicad::board::JobKind::ZoneFill));
         auto fill = board.copperShape(board.items()[1], "In1.Cu", environment);
         REQUIRE_OK(fill);
         return std::move(*fill);
     };
     const std::string own = "(zone (net \"GND\") (layer \"In1.Cu\") (connect_pads yes) (polygon (pts (xy -10 -10) (xy 10 -10) (xy 10 10) (xy -10 10))))\n";
     const auto whole = fillAround("(via (at 0 0) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net \"GND\"))\n" + own);
-    CHECK(whole.windingAt(kicad::Point2d{0.2, 0.0}) != 0);
+    CHECK(whole.windingAt(qicad::Point2d{0.2, 0.0}) != 0);
     const auto opened = fillAround(backdrilled + own);
-    CHECK(opened.windingAt(kicad::Point2d{0.7, 0.0}) == 0);
-    CHECK(opened.windingAt(kicad::Point2d{0.8, 0.0}) != 0);
+    CHECK(opened.windingAt(qicad::Point2d{0.7, 0.0}) == 0);
+    CHECK(opened.windingAt(qicad::Point2d{0.8, 0.0}) != 0);
     // A physical hole clearance adds to it.
     {
-        kicad::Board board = parsed(backdrilled + own);
-        const kicad::CustomRules rules = rulesOf("(rule \"gap\" (constraint physical_hole_clearance (min 0.5mm)))");
-        const kicad::Environment environment;
+        qicad::Board board = parsed(backdrilled + own);
+        const qicad::CustomRules rules = rulesOf("(rule \"gap\" (constraint physical_hole_clearance (min 0.5mm)))");
+        const qicad::Environment environment;
         board.setStandardInputs(environment, &rules);
-        board.ensureJob(kicad::board::JobKind::ZoneFill);
+        board.ensureJob(qicad::board::JobKind::ZoneFill);
         board.waitForJobs();
-        REQUIRE(!board.jobError(kicad::board::JobKind::ZoneFill));
+        REQUIRE(!board.jobError(qicad::board::JobKind::ZoneFill));
         const auto fill = board.copperShape(board.items()[1], "In1.Cu", environment);
         REQUIRE_OK(fill);
-        CHECK(fill->windingAt(kicad::Point2d{1.2, 0.0}) == 0);
-        CHECK(fill->windingAt(kicad::Point2d{1.3, 0.0}) != 0);
+        CHECK(fill->windingAt(qicad::Point2d{1.2, 0.0}) == 0);
+        CHECK(fill->windingAt(qicad::Point2d{1.3, 0.0}) != 0);
     }
     // A layer it does not reach keeps its primary drill's connection.
     const auto beyond = fillAround("(via (at 0 0) (size 0.6) (drill 0.3) (backdrill (size 1.5) (layers \"B.Cu\" \"B.Cu\")) (layers \"F.Cu\" \"B.Cu\") (net \"GND\"))\n" + own);
-    CHECK(beyond.windingAt(kicad::Point2d{0.2, 0.0}) != 0);
+    CHECK(beyond.windingAt(qicad::Point2d{0.2, 0.0}) != 0);
 
     // Measuring the fill itself: it starts as far off as the opening and its clearance.
-    kicad::Board board = parsed(backdrilled + plane);
-    const kicad::Environment environment;
+    qicad::Board board = parsed(backdrilled + plane);
+    const qicad::Environment environment;
     board.setStandardInputs(environment);
-    board.ensureJob(kicad::board::JobKind::ZoneFill);
+    board.ensureJob(qicad::board::JobKind::ZoneFill);
     board.waitForJobs();
-    REQUIRE(!board.jobError(kicad::board::JobKind::ZoneFill));
+    REQUIRE(!board.jobError(qicad::board::JobKind::ZoneFill));
     const auto fill = board.copperShape(board.items()[1], "In1.Cu", environment);
     REQUIRE_OK(fill);
-    CHECK(fill->windingAt(kicad::Point2d{0.9, 0.0}) == 0);
-    CHECK(fill->windingAt(kicad::Point2d{1.1, 0.0}) != 0);
+    CHECK(fill->windingAt(qicad::Point2d{0.9, 0.0}) == 0);
+    CHECK(fill->windingAt(qicad::Point2d{1.1, 0.0}) != 0);
 }
 
 TEST_CASE("hole rules: a hole clearance is tested a little inside its distance") {
-    const kicad::Board board = parsed(bareVia(0, 0) + track(0.4999, "VCC"));
+    const qicad::Board board = parsed(bareVia(0, 0) + track(0.4999, "VCC"));
     CHECK(checked(board, std::vector<Check>{Check::HoleClearance}).violations.empty());
     CHECK(checked(board, std::vector<Check>{Check::HoleClearance}, nullptr, nullptr, 0.0).violations.size() == 1);
 }
@@ -545,7 +545,7 @@ TEST_CASE("hole rules: a net tie's pads need keep no hole clearance") {
 
 TEST_CASE("hole rules: physical hole clearance holds whatever the net, and only by a rule") {
     const std::string rule = "(rule \"apart\" (constraint physical_hole_clearance (min 0.3mm)))";
-    const kicad::Board sameNet = parsed(bareVia(0, 0) + track(0.35, "GND"));
+    const qicad::Board sameNet = parsed(bareVia(0, 0) + track(0.35, "GND"));
     CHECK(checked(sameNet, Check::PhysicalHoleClearance).violations.empty());
     const drc::Violation violation = only(checked(sameNet, Check::PhysicalHoleClearance, rule));
     CHECK(violation.check == Check::PhysicalHoleClearance);
@@ -562,18 +562,18 @@ TEST_CASE("hole rules: physical hole clearance holds whatever the net, and only 
     CHECK(checked(parsed(bareVia(0, 0) + text), Check::PhysicalHoleClearance, rule).violations.size() == 1);
 
     // Unlike a hole clearance, it is tested at its stated distance.
-    const kicad::Board justInside = parsed(bareVia(0, 0) + track(0.4999, "VCC"));
+    const qicad::Board justInside = parsed(bareVia(0, 0) + track(0.4999, "VCC"));
     CHECK(checked(justInside, Check::HoleClearance).violations.empty());
     CHECK(checked(justInside, Check::PhysicalHoleClearance, "(rule \"apart\" (constraint physical_hole_clearance (min 0.25mm)))").violations.size() == 1);
 
     // It reports apart from a hole clearance broken by the same pair.
-    const kicad::CustomRules rules = rulesOf(rule);
+    const qicad::CustomRules rules = rulesOf(rule);
     const drc::Report both = checked(parsed(bareVia(0, 0) + track(0.35, "VCC")), std::vector<Check>{Check::HoleClearance, Check::PhysicalHoleClearance}, &rules);
     CHECK(both.violations.size() == 2);
 
     // Its severity is that of hole_clearance.
-    const kicad::Project p = project(R"({"board": {"design_settings": {"rule_severities": {"hole_clearance": "warning"}}}})");
-    kicad::Environment environment;
+    const qicad::Project p = project(R"({"board": {"design_settings": {"rule_severities": {"hole_clearance": "warning"}}}})");
+    qicad::Environment environment;
     environment.project = &p;
     auto report = sameNet.checkDesignRulesAndWait(environment, &rules);
     REQUIRE_OK(report);
@@ -581,7 +581,7 @@ TEST_CASE("hole rules: physical hole clearance holds whatever the net, and only 
     for (const auto& found : report->violations) {
         if (found.check == Check::PhysicalHoleClearance) {
             seen = true;
-            CHECK(found.severity == kicad::Severity::Warning);
+            CHECK(found.severity == qicad::Severity::Warning);
         }
     }
     CHECK(seen);
@@ -589,13 +589,13 @@ TEST_CASE("hole rules: physical hole clearance holds whatever the net, and only 
 
 TEST_CASE("hole rules: physical hole clearance against a footprint's enclosed courtyard") {
     const auto board = [](const std::string& body) {
-        auto parsedBoard = kicad::Board::parse(
+        auto parsedBoard = qicad::Board::parse(
             "(kicad_pcb (version 20260206)\n"
             "  (layers (0 \"F.Cu\" signal) (4 \"In1.Cu\" signal) (2 \"B.Cu\" signal) (37 \"F.SilkS\" user) (31 \"F.CrtYd\" user) (30 \"B.CrtYd\" user))\n" +
             nets + body + ")");
         if (!parsedBoard) {
             test::fail(__FILE__, __LINE__, "the board does not parse: " + parsedBoard.error().message);
-            return kicad::Board{};
+            return qicad::Board{};
         }
         return std::move(*parsedBoard);
     };
@@ -610,7 +610,7 @@ TEST_CASE("hole rules: physical hole clearance against a footprint's enclosed co
     };
 
     // Near it from outside, measured to what it encloses, and named by the footprint.
-    const kicad::Board outside = board(via(0, 0) + owning(rect(-5, 0.5, 5, 5)));
+    const qicad::Board outside = board(via(0, 0) + owning(rect(-5, 0.5, 5, 5)));
     const drc::Report nearby = checked(outside, Check::PhysicalHoleClearance, rule);
     const drc::Violation violation = only(nearby);
     CHECK(near(violation.measurement->measured, 0.35));
@@ -662,7 +662,7 @@ TEST_CASE("hole rules: physical hole clearance against a footprint's enclosed co
     CHECK(checked(board(fromBack + owning(rect(-5, 0.5, 5, 5, "B.CrtYd"))), Check::PhysicalHoleClearance, rule).violations.size() == 1);
 
     // To a rule it is a footprint, on that layer.
-    const kicad::Board within = board(via(0, 2.5) + owning(rect(-5, 0.5, 5, 5)));
+    const qicad::Board within = board(via(0, 2.5) + owning(rect(-5, 0.5, 5, 5)));
     CHECK(checked(within, Check::PhysicalHoleClearance, rule).violations.size() == 1);
     CHECK(checked(within, Check::PhysicalHoleClearance, "(rule \"apart\" (constraint physical_hole_clearance (min 0.5mm)) (condition \"A.Type == 'Graphic' || B.Type == 'Graphic'\"))").violations.empty());
     CHECK(checked(within, Check::PhysicalHoleClearance, "(rule \"apart\" (layer \"F.CrtYd\") (constraint physical_hole_clearance (min 0.5mm)))").violations.size() == 1);
@@ -671,13 +671,13 @@ TEST_CASE("hole rules: physical hole clearance against a footprint's enclosed co
 
 TEST_CASE("hole rules: physical hole clearance holds on non-copper layers") {
     const auto board = [](const std::string& body) {
-        auto parsedBoard = kicad::Board::parse(
+        auto parsedBoard = qicad::Board::parse(
             "(kicad_pcb (version 20260206)\n"
             "  (layers (0 \"F.Cu\" signal) (4 \"In1.Cu\" signal) (2 \"B.Cu\" signal) (37 \"F.SilkS\" user) (36 \"B.SilkS\" user) (41 \"Dwgs.User\" user) (31 \"F.CrtYd\" user) (30 \"B.CrtYd\" user))\n" +
             nets + body + ")");
         if (!parsedBoard) {
             test::fail(__FILE__, __LINE__, "the board does not parse: " + parsedBoard.error().message);
-            return kicad::Board{};
+            return qicad::Board{};
         }
         return std::move(*parsedBoard);
     };
@@ -730,13 +730,13 @@ TEST_CASE("hole rules: physical hole clearance holds on non-copper layers") {
     CHECK(checked(board(via(0, 0) + line("F.SilkS")), Check::PhysicalHoleClearance, notGraphics).violations.empty());
 
     // The job's copy of the board can do this too.
-    kicad::Board viaJob = board(via(0, 0) + line("F.SilkS"));
-    const kicad::CustomRules rules = rulesOf(rule);
-    const kicad::Environment environment;
+    qicad::Board viaJob = board(via(0, 0) + line("F.SilkS"));
+    const qicad::CustomRules rules = rulesOf(rule);
+    const qicad::Environment environment;
     viaJob.setStandardInputs(environment, &rules);
-    viaJob.ensureJob(kicad::board::JobKind::DesignRules);
+    viaJob.ensureJob(qicad::board::JobKind::DesignRules);
     viaJob.waitForJobs();
-    REQUIRE(!viaJob.jobError(kicad::board::JobKind::DesignRules));
+    REQUIRE(!viaJob.jobError(qicad::board::JobKind::DesignRules));
     const auto report = viaJob.designRuleReport();
     REQUIRE(report != nullptr);
     CHECK(countOn(*report, "F.SilkS") == 1);
@@ -747,7 +747,7 @@ TEST_CASE("hole rules: physical hole clearance holds on non-copper layers") {
 
 TEST_CASE("hole rules: holes too close") {
     const std::string rule = "(rule \"apart\" (constraint hole_to_hole (min 0.25mm)))";
-    const kicad::Board board = parsed(via(0, 0, "GND", highUuid) + via(0.5, 0, "VCC", lowUuid));
+    const qicad::Board board = parsed(via(0, 0, "GND", highUuid) + via(0.5, 0, "VCC", lowUuid));
     CHECK(checked(board, Check::HoleToHole).violations.empty());
     const drc::Violation violation = only(checked(board, Check::HoleToHole, rule));
     CHECK(violation.check == Check::HoleToHole);
@@ -766,12 +766,12 @@ TEST_CASE("hole rules: holes too close") {
     CHECK(violation.marker->yNanometres == 0);
 
     // At its default severity.
-    const kicad::CustomRules rules = rulesOf(rule);
-    auto report = board.checkDesignRulesAndWait(kicad::Environment{}, &rules);
+    const qicad::CustomRules rules = rulesOf(rule);
+    auto report = board.checkDesignRulesAndWait(qicad::Environment{}, &rules);
     REQUIRE_OK(report);
     const auto found = std::ranges::find(report->violations, Check::HoleToHole, &drc::Violation::check);
     REQUIRE(found != report->violations.end());
-    CHECK(found->severity == kicad::Severity::Warning);
+    CHECK(found->severity == qicad::Severity::Warning);
 
     // Passing at exactly the distance, and with a rule that says less.
     CHECK(checked(board, Check::HoleToHole, "(rule \"apart\" (constraint hole_to_hole (min 0.2mm)))").violations.empty());
@@ -799,8 +799,8 @@ TEST_CASE("hole rules: holes are compared whatever their nets and plating") {
 }
 
 TEST_CASE("hole rules: what sets how far apart holes are") {
-    const kicad::Board board = parsed(via(0, 0) + via(0.5, 0, "VCC", highUuid));
-    const kicad::Project limit = project(R"({"board": {"design_settings": {"rules": {"min_hole_to_hole": 0.25}}}})");
+    const qicad::Board board = parsed(via(0, 0) + via(0.5, 0, "VCC", highUuid));
+    const qicad::Project limit = project(R"({"board": {"design_settings": {"rules": {"min_hole_to_hole": 0.25}}}})");
     const drc::Violation byProject = only(checked(board, Check::HoleToHole, "", &limit));
     CHECK(near(byProject.measurement->required, 0.25));
     CHECK(byProject.measurement->source.kind == drc::RequirementSource::Kind::Project);
@@ -814,7 +814,7 @@ TEST_CASE("hole rules: what sets how far apart holes are") {
 
     // It is tested without a layer, so a rule for one holds of them all if the board has
     // that layer, and is not selected if it does not.
-    const kicad::CustomRules onOne = rulesOf("(rule \"far\" (layer \"F.Cu\") (constraint hole_to_hole (min 1mm)))");
+    const qicad::CustomRules onOne = rulesOf("(rule \"far\" (layer \"F.Cu\") (constraint hole_to_hole (min 1mm)))");
     const drc::Report report = checked(board, std::vector<Check>{Check::HoleToHole}, &onOne, &limit);
     CHECK(near(only(report).measurement->required, 1.0));
     CHECK(report.warnings.empty());
@@ -822,8 +822,8 @@ TEST_CASE("hole rules: what sets how far apart holes are") {
 }
 
 TEST_CASE("hole rules: holes on one centre are co-located, and not too close as well") {
-    const kicad::Board board = parsed(via(1, 1, "GND", highUuid) + via(1, 1, "VCC", lowUuid));
-    const kicad::CustomRules rule = rulesOf("(rule \"apart\" (constraint hole_to_hole (min 0.5mm)))");
+    const qicad::Board board = parsed(via(1, 1, "GND", highUuid) + via(1, 1, "VCC", lowUuid));
+    const qicad::CustomRules rule = rulesOf("(rule \"apart\" (constraint hole_to_hole (min 0.5mm)))");
     const drc::Report report = checked(board, std::vector<Check>{Check::HoleToHole, Check::HolesCoLocated}, &rule);
     const drc::Violation violation = only(report);
     CHECK(violation.check == Check::HolesCoLocated);
@@ -833,20 +833,20 @@ TEST_CASE("hole rules: holes on one centre are co-located, and not too close as 
     CHECK(violation.marker->items[0].str() == lowUuid);
 
     // Reported with no rule, at its default severity.
-    auto defaults = board.checkDesignRulesAndWait(kicad::Environment{}, nullptr);
+    auto defaults = board.checkDesignRulesAndWait(qicad::Environment{}, nullptr);
     REQUIRE_OK(defaults);
     const auto found = std::ranges::find(defaults->violations, Check::HolesCoLocated, &drc::Violation::check);
     REQUIRE(found != defaults->violations.end());
-    CHECK(found->severity == kicad::Severity::Warning);
+    CHECK(found->severity == qicad::Severity::Warning);
 
     // Without that check, they are as close as can be.
     const drc::Violation near = only(checked(board, std::vector<Check>{Check::HoleToHole}, &rule));
     CHECK(near.check == Check::HoleToHole);
 
     // At ignore it is off, so the holes are too close as well, and both are listed.
-    kicad::Environment environment;
+    qicad::Environment environment;
     drc::RuleSet ignoring = board.designRules(environment, &rule);
-    ignoring.checks = {{Check::HolesCoLocated, kicad::Severity::Ignore}, {Check::HoleToHole, kicad::Severity::Error}};
+    ignoring.checks = {{Check::HolesCoLocated, qicad::Severity::Ignore}, {Check::HoleToHole, qicad::Severity::Error}};
     auto both = board.checkDesignRulesAndWait(std::move(ignoring), environment);
     REQUIRE_OK(both);
     CHECK(both->violations.size() == 2);
@@ -860,26 +860,26 @@ TEST_CASE("hole rules: holes on one centre are co-located, and not too close as 
     CHECK(checked(parsed(via(1, 1) + via(1, 1, "VCC", highUuid)), std::vector<Check>{Check::HolesCoLocated}, nullptr, nullptr, 0.0).violations.size() == 1);
     // Two microvias are not compared, so a stack of them reports neither, though another
     // kind of hole is compared with one as with any other.
-    const kicad::Board stacked = parsed(spanningVia("micro", "F.Cu", "In1.Cu", 0, 0) + spanningVia("micro", "In1.Cu", "B.Cu", 0, 0, highUuid));
+    const qicad::Board stacked = parsed(spanningVia("micro", "F.Cu", "In1.Cu", 0, 0) + spanningVia("micro", "In1.Cu", "B.Cu", 0, 0, highUuid));
     CHECK(checked(stacked, Check::HolesCoLocated).violations.empty());
     CHECK(checked(stacked, Check::HoleToHole, "(rule \"apart\" (constraint hole_to_hole (min 0.5mm)))").violations.empty());
     CHECK(checked(parsed(spanningVia("micro", "F.Cu", "In1.Cu", 0, 0) + via(0, 0, "GND", highUuid)), Check::HolesCoLocated).violations.size() == 1);
     CHECK(checked(parsed(spanningVia("micro", "F.Cu", "In1.Cu", 0, 0) + mountingHole(0.7, 0)), Check::HoleToHole, "(rule \"apart\" (constraint hole_to_hole (min 0.5mm)))").violations.size() == 1);
     CHECK(checked(parsed(spanningVia("micro", "F.Cu", "In1.Cu", 0, 0) + spanningVia("micro", "In1.Cu", "B.Cu", 0.2, 0, highUuid)), Check::HoleToHole, "(rule \"apart\" (constraint hole_to_hole (min 0.5mm)))").violations.empty());
     // Blind vias do: with the layer in common that one lands on, and not without one.
-    const kicad::Board blindOnBlind = parsed(spanningVia("blind", "F.Cu", "In1.Cu", 0, 0) + spanningVia("blind", "In1.Cu", "B.Cu", 0, 0, highUuid));
+    const qicad::Board blindOnBlind = parsed(spanningVia("blind", "F.Cu", "In1.Cu", 0, 0) + spanningVia("blind", "In1.Cu", "B.Cu", 0, 0, highUuid));
     CHECK(checked(blindOnBlind, Check::HolesCoLocated).violations.size() == 1);
-    const kicad::Board opposite = parsedFour(spanningVia("blind", "F.Cu", "In1.Cu", 0, 0) + spanningVia("blind", "In2.Cu", "B.Cu", 0, 0, highUuid));
+    const qicad::Board opposite = parsedFour(spanningVia("blind", "F.Cu", "In1.Cu", 0, 0) + spanningVia("blind", "In2.Cu", "B.Cu", 0, 0, highUuid));
     CHECK(checked(opposite, Check::HolesCoLocated).violations.empty());
     // A through via does share a drill with a blind one on its centre.
-    const kicad::Board shared = parsed(spanningVia("blind", "F.Cu", "In1.Cu", 0, 0) + via(0, 0, "GND", highUuid));
+    const qicad::Board shared = parsed(spanningVia("blind", "F.Cu", "In1.Cu", 0, 0) + via(0, 0, "GND", highUuid));
     CHECK(checked(shared, Check::HolesCoLocated).violations.size() == 1);
 }
 
 // --- hole sizes ----------------------------------------------------------------------
 
 TEST_CASE("hole rules: a hole's size") {
-    const kicad::Board board = parsed(via(0, 0));
+    const qicad::Board board = parsed(via(0, 0));
     CHECK(checked(board, Check::DrillOutOfRange).violations.empty());
     const drc::Violation small = only(checked(board, Check::DrillOutOfRange, "(rule \"s\" (constraint hole_size (min 0.4mm)))"));
     CHECK(small.check == Check::DrillOutOfRange);
@@ -903,7 +903,7 @@ TEST_CASE("hole rules: a hole's size") {
     CHECK(checked(board, Check::DrillOutOfRange, "(rule \"s\" (constraint hole_size (min \"0.1mm + 0.2mm\")))").violations.empty());
 
     // A microvia has a check of its own, and only that.
-    const kicad::Board micro = parsed(spanningVia("micro", "F.Cu", "In1.Cu", 0, 0));
+    const qicad::Board micro = parsed(spanningVia("micro", "F.Cu", "In1.Cu", 0, 0));
     const std::string rule = "(rule \"s\" (constraint hole_size (min 0.4mm)))";
     CHECK(checked(micro, Check::DrillOutOfRange, rule).violations.empty());
     const drc::Violation tiny = only(checked(micro, Check::MicroviaDrillOutOfRange, rule));
@@ -913,7 +913,7 @@ TEST_CASE("hole rules: a hole's size") {
 
 TEST_CASE("hole rules: an oval hole is held by its minor and major diameters") {
     const std::string slot = "(pad \"1\" thru_hole oval (at 0 0) (size 3 2) (drill oval 2 1) (layers \"*.Cu\") (net \"GND\"))";
-    const kicad::Board board = parsed(footprint(0, 0, slot));
+    const qicad::Board board = parsed(footprint(0, 0, slot));
     const drc::Violation narrow = only(checked(board, Check::DrillOutOfRange, "(rule \"s\" (constraint hole_size (min 1.5mm)))"));
     CHECK(near(narrow.measurement->measured, 1.0));
     const drc::Violation lengthy = only(checked(board, Check::DrillOutOfRange, "(rule \"s\" (constraint hole_size (max 1.5mm)))"));
@@ -933,23 +933,23 @@ TEST_CASE("hole rules: an oval hole is held by its minor and major diameters") {
     // A mounting hole has a size, and a hole with no copper is held by rules too.
     CHECK(checked(parsed(mountingHole(0, 0)), Check::DrillOutOfRange, "(rule \"s\" (constraint hole_size (max 0.5mm)))").violations.size() == 1);
     const std::string noCopper = "(pad \"\" np_thru_hole circle (at 0 0) (size 1 1) (drill 1) (layers \"*.Mask\"))";
-    const kicad::Board bare = parsed(footprint(0, 0, noCopper));
+    const qicad::Board bare = parsed(footprint(0, 0, noCopper));
     CHECK(checked(bare, Check::DrillOutOfRange, "(rule \"s\" (constraint hole_size (max 0.5mm)))").violations.size() == 1);
     CHECK(checked(bare, Check::DrillOutOfRange, "(rule \"s\" (constraint hole_size (max 0.5mm)) (condition \"A.Pad_Type == 'NPTH, mechanical'\"))").violations.size() == 1);
 }
 
 TEST_CASE("hole rules: what sets a hole's size") {
-    const kicad::Board board = parsed(via(0, 0));
-    const kicad::Board micro = parsed(spanningVia("micro", "F.Cu", "In1.Cu", 0, 0));
+    const qicad::Board board = parsed(via(0, 0));
+    const qicad::Board micro = parsed(spanningVia("micro", "F.Cu", "In1.Cu", 0, 0));
     const std::string pad = "(pad \"1\" thru_hole circle (at 0 0) (size 1 1) (drill 0.3) (layers \"*.Cu\") (net \"GND\"))";
 
     // What a net class gives is what a router aims for: it requires nothing.
-    const kicad::Project classes = project(R"({"net_settings": {"classes": [{"name": "Default", "via_drill": 0.4, "via_diameter": 0.8, "microvia_drill": 0.2, "microvia_diameter": 0.4}]}})");
+    const qicad::Project classes = project(R"({"net_settings": {"classes": [{"name": "Default", "via_drill": 0.4, "via_diameter": 0.8, "microvia_drill": 0.2, "microvia_diameter": 0.4}]}})");
     CHECK(checked(board, Check::DrillOutOfRange, "", &classes).violations.empty());
     CHECK(checked(micro, Check::MicroviaDrillOutOfRange, "", &classes).violations.empty());
 
     // What the project limits is a minimum: a through hole's for a via or any pad.
-    const kicad::Project limits = project(R"({"board": {"design_settings": {"rules": {"min_through_hole_diameter": 0.4, "min_microvia_drill": 0.2}}}})");
+    const qicad::Project limits = project(R"({"board": {"design_settings": {"rules": {"min_through_hole_diameter": 0.4, "min_microvia_drill": 0.2}}}})");
     const drc::Violation byProject = only(checked(board, Check::DrillOutOfRange, "", &limits));
     CHECK(near(byProject.measurement->required, 0.4));
     CHECK(byProject.measurement->source.kind == drc::RequirementSource::Kind::Project);
@@ -959,7 +959,7 @@ TEST_CASE("hole rules: what sets a hole's size") {
     // A microvia's by its own, and a through hole's limit is no business of its.
     const drc::Violation byItsOwn = only(checked(micro, Check::MicroviaDrillOutOfRange, "", &limits));
     CHECK(near(byItsOwn.measurement->required, 0.2));
-    const kicad::Project wideOnly = project(R"({"board": {"design_settings": {"rules": {"min_through_hole_diameter": 0.4}}}})");
+    const qicad::Project wideOnly = project(R"({"board": {"design_settings": {"rules": {"min_through_hole_diameter": 0.4}}}})");
     CHECK(checked(micro, Check::MicroviaDrillOutOfRange, "", &wideOnly).violations.empty());
 
     // A rule replaces the limit whichever of its values it states.
@@ -974,16 +974,16 @@ TEST_CASE("hole rules: what sets a hole's size") {
                                              "(rule \"first\" (severity warning) (constraint hole_size (min 0.4mm) (max 9mm)))\n"
                                              "(rule \"second\" (constraint hole_size (max 5mm)))"));
     CHECK(kept.measurement->source.name == "first");
-    CHECK(kept.severity == kicad::Severity::Warning);
+    CHECK(kept.severity == qicad::Severity::Warning);
     const drc::Violation replaced = only(checked(board, Check::DrillOutOfRange,
                                                  "(rule \"first\" (severity warning) (constraint hole_size (min 0.1mm) (max 9mm)))\n"
                                                  "(rule \"second\" (constraint hole_size (max 0.2mm)))"));
     CHECK(replaced.measurement->source.name == "second");
-    CHECK(replaced.severity == kicad::Severity::Error);
+    CHECK(replaced.severity == qicad::Severity::Error);
 
     // It is tested without a layer: a rule for one the board has holds of every hole, even
     // one that does not reach it, so it cannot set a limit for each layer.
-    const kicad::CustomRules onBack = rulesOf("(rule \"r\" (layer \"B.Cu\") (constraint hole_size (min 0.4mm)))");
+    const qicad::CustomRules onBack = rulesOf("(rule \"r\" (layer \"B.Cu\") (constraint hole_size (min 0.4mm)))");
     const drc::Report restricted = checked(board, std::vector<Check>{Check::DrillOutOfRange}, &onBack);
     CHECK(restricted.violations.size() == 1);
     CHECK(restricted.warnings.empty());
@@ -991,12 +991,12 @@ TEST_CASE("hole rules: what sets a hole's size") {
     CHECK(checked(board, Check::DrillOutOfRange, "(rule \"r\" (layer inner) (constraint hole_size (min 0.4mm)))").violations.size() == 1);
     // A rule for what the board does not have selects nothing, so leaves the limit.
     CHECK(checked(board, Check::DrillOutOfRange, "(rule \"r\" (layer \"In9.Cu\") (constraint hole_size (min 0.1mm)))", &limits).violations.size() == 1);
-    auto twoLayers = kicad::Board::parse("(kicad_pcb (version 20260206) (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal))\n" + nets + via(0, 0) + ")");
+    auto twoLayers = qicad::Board::parse("(kicad_pcb (version 20260206) (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal))\n" + nets + via(0, 0) + ")");
     REQUIRE_OK(twoLayers);
     CHECK(checked(*twoLayers, Check::DrillOutOfRange, "(rule \"r\" (layer inner) (constraint hole_size (min 0.1mm)))", &limits).violations.size() == 1);
 
     // A value that is not fixed is said to be skipped.
-    const kicad::CustomRules notFixed = rulesOf("(rule \"r\" (constraint hole_size (min \"A.Hole_Size_X\")))");
+    const qicad::CustomRules notFixed = rulesOf("(rule \"r\" (constraint hole_size (min \"A.Hole_Size_X\")))");
     const drc::Report skipped = checked(board, std::vector<Check>{Check::DrillOutOfRange}, &notFixed);
     CHECK(skipped.violations.empty());
     REQUIRE(skipped.warnings.size() == 1);
@@ -1008,7 +1008,7 @@ TEST_CASE("hole rules: what sets a hole's size") {
 TEST_CASE("hole rules: a plated hole's aspect ratio") {
     const std::string rule = "(rule \"deep\" (constraint hole_aspect_ratio (max 5)))";
     // By the board's thickness, for a hole all the way through with no stackup.
-    const kicad::Board board = parsed(via(0, 0), thick);
+    const qicad::Board board = parsed(via(0, 0), thick);
     CHECK(checked(board, Check::HoleAspectRatio).violations.empty());
     const drc::Report report = checked(board, Check::HoleAspectRatio, rule);
     const drc::Violation violation = only(report);
@@ -1022,7 +1022,7 @@ TEST_CASE("hole rules: a plated hole's aspect ratio") {
     // By the stackup, where it gives one, and not the board's thickness: for a via, from
     // the outer face of its first foil to the near face of its last, or through that too
     // for a through via.
-    const kicad::Board stacked = parsed(via(0, 0) + spanningVia("blind", "F.Cu", "In1.Cu", 5, 5, highUuid), thick + stackup);
+    const qicad::Board stacked = parsed(via(0, 0) + spanningVia("blind", "F.Cu", "In1.Cu", 5, 5, highUuid), thick + stackup);
     CHECK(checked(stacked, Check::HoleAspectRatio, rule).violations.empty());
     const drc::Violation through = only(checked(parsed(via(0, 0), thick + stackup), Check::HoleAspectRatio, "(rule \"deep\" (constraint hole_aspect_ratio (max 4)))"));
     CHECK(near(through.measurement->measured, 1.305 / 0.3));
@@ -1071,17 +1071,17 @@ TEST_CASE("hole rules: the default stackup, when none is stored") {
 
     // The board's thickness if it has one, and enabled mask taking its share of that.
     const auto withLayers = [&](const std::string& layers, const std::string& before, const std::string& body) {
-        auto board = kicad::Board::parse("(kicad_pcb (version 20260206)\n" + before + "  (layers " + layers + ")\n" + nets + body + ")");
+        auto board = qicad::Board::parse("(kicad_pcb (version 20260206)\n" + before + "  (layers " + layers + ")\n" + nets + body + ")");
         if (!board) {
             test::fail(__FILE__, __LINE__, "the board does not parse: " + board.error().message);
-            return kicad::Board{};
+            return qicad::Board{};
         }
         return std::move(*board);
     };
     const std::string copper = "(0 \"F.Cu\" signal) (4 \"In1.Cu\" signal) (2 \"B.Cu\" signal)";
     const std::string masks = " (1 \"F.Mask\" user) (3 \"B.Mask\" user)";
     const std::string through = via(0, 0);
-    const auto measured = [&](const kicad::Board& board) {
+    const auto measured = [&](const qicad::Board& board) {
         return only(checked(board, Check::HoleAspectRatio, loose)).measurement->measured * 0.3;
     };
     CHECK(near(measured(withLayers(copper, "  (general (thickness 1))\n", through)), 1.0));
@@ -1124,7 +1124,7 @@ TEST_CASE("hole rules: an aspect ratio with a stackup that does not say") {
 
 TEST_CASE("hole rules: a via's annular ring") {
     const std::string rule = "(rule \"ring\" (constraint annular_width (min 0.2mm)))";
-    const kicad::Board board = parsed(via(0, 0));
+    const qicad::Board board = parsed(via(0, 0));
     CHECK(checked(board, Check::AnnularWidth).violations.empty());
     const drc::Violation violation = only(checked(board, Check::AnnularWidth, rule));
     CHECK(near(violation.measurement->measured, 0.15));
@@ -1196,11 +1196,11 @@ TEST_CASE("hole rules: each record of a via's padstack is measured as it is") {
     const drc::Report three = checked(parsed(allNarrow), Check::ViaDiameter, "(rule \"d\" (constraint via_diameter (min 0.5mm)))");
     CHECK(three.violations.size() == 3);
     // Though one exclusion, its marker having no layer, covers them all.
-    kicad::Environment environment;
-    const kicad::Board narrowBoard = parsed(allNarrow);
-    const kicad::CustomRules narrowRule = rulesOf("(rule \"d\" (constraint via_diameter (min 0.5mm)))");
+    qicad::Environment environment;
+    const qicad::Board narrowBoard = parsed(allNarrow);
+    const qicad::CustomRules narrowRule = rulesOf("(rule \"d\" (constraint via_diameter (min 0.5mm)))");
     drc::RuleSet excluding = narrowBoard.designRules(environment, &narrowRule);
-    excluding.checks = {{Check::ViaDiameter, kicad::Severity::Error}};
+    excluding.checks = {{Check::ViaDiameter, qicad::Severity::Error}};
     excluding.exclusions.push_back(*drc::exclusion(*three.violations.begin()));
     auto excluded = narrowBoard.checkDesignRulesAndWait(std::move(excluding), environment);
     REQUIRE_OK(excluded);
@@ -1275,8 +1275,8 @@ TEST_CASE("hole rules: a land is measured whether or not anything connects to it
 }
 
 TEST_CASE("hole rules: what sets a land's bounds") {
-    const kicad::Board board = parsed(via(0, 0));
-    const kicad::Project limits = project(R"({"board": {"design_settings": {"rules": {"min_via_annular_width": 0.2, "min_via_diameter": 0.7, "min_microvia_diameter": 0.4}}}})");
+    const qicad::Board board = parsed(via(0, 0));
+    const qicad::Project limits = project(R"({"board": {"design_settings": {"rules": {"min_via_annular_width": 0.2, "min_via_diameter": 0.7, "min_microvia_diameter": 0.4}}}})");
     const drc::Violation ring = only(checked(board, Check::AnnularWidth, "", &limits));
     CHECK(near(ring.measurement->required, 0.2));
     CHECK(ring.measurement->source.kind == drc::RequirementSource::Kind::Project);
@@ -1295,7 +1295,7 @@ TEST_CASE("hole rules: what sets a land's bounds") {
     CHECK(checked(board, Check::ViaDiameter, "(rule \"r\" (constraint via_diameter (max 9mm)))", &limits).violations.empty());
 
     // A net class's values require nothing, of a land as of a drill.
-    const kicad::Project classes = project(R"({"net_settings": {"classes": [{"name": "Default", "via_diameter": 0.8, "microvia_diameter": 0.4}]}})");
+    const qicad::Project classes = project(R"({"net_settings": {"classes": [{"name": "Default", "via_diameter": 0.8, "microvia_diameter": 0.4}]}})");
     CHECK(checked(board, Check::ViaDiameter, "", &classes).violations.empty());
     CHECK(checked(parsed(spanningVia("micro", "F.Cu", "In1.Cu", 0, 0)), Check::ViaDiameter, "", &classes).violations.empty());
 }
@@ -1502,7 +1502,7 @@ TEST_CASE("hole rules: a plated pad's annular ring") {
 
 TEST_CASE("hole rules: a via's diameter") {
     const std::string rule = "(rule \"d\" (constraint via_diameter (min 0.7mm)))";
-    const kicad::Board board = parsed(via(0, 0));
+    const qicad::Board board = parsed(via(0, 0));
     CHECK(checked(board, Check::ViaDiameter).violations.empty());
     const drc::Violation violation = only(checked(board, Check::ViaDiameter, rule));
     CHECK(violation.check == Check::ViaDiameter);
@@ -1538,7 +1538,7 @@ TEST_CASE("hole rules: microvias stacked too deep") {
     const std::string rule = "(rule \"stack\" (constraint microvia_stack_depth (max 2)))";
     const std::string stack3 = spanningVia("micro", "F.Cu", "In1.Cu", 1, 1, highUuid) + spanningVia("micro", "In1.Cu", "In2.Cu", 1, 1, highestUuid) +
                                spanningVia("micro", "In2.Cu", "B.Cu", 1, 1, lowUuid);
-    const kicad::Board board = parsedFour(stack3);
+    const qicad::Board board = parsedFour(stack3);
     CHECK(checked(board, Check::MicroviaStackDepth).violations.empty());
     const drc::Violation violation = only(checked(board, Check::MicroviaStackDepth, rule));
     CHECK(violation.check == Check::MicroviaStackDepth);
@@ -1580,7 +1580,7 @@ TEST_CASE("hole rules: microvias stacked too deep") {
 
     // The rule is the top microvia's, at its layer.
     const drc::Violation onTop = only(checked(parsedFour(two), Check::MicroviaStackDepth, "(rule \"stack\" (layer \"F.Cu\") (severity warning) (constraint microvia_stack_depth (max 1)))"));
-    CHECK(onTop.severity == kicad::Severity::Warning);
+    CHECK(onTop.severity == qicad::Severity::Warning);
     CHECK(checked(parsedFour(two), Check::MicroviaStackDepth, "(rule \"stack\" (layer \"In1.Cu\") (constraint microvia_stack_depth (max 1)))").violations.empty());
     CHECK(checked(parsedFour(two), Check::MicroviaStackDepth, "(rule \"stack\" (constraint microvia_stack_depth (max 1)) (condition \"A.NetName == 'VCC'\"))").violations.empty());
 
@@ -1659,11 +1659,11 @@ TEST_CASE("hole rules: stacked microvias are to be filled") {
 
     // A via with no flag of its own takes the board's, and its own wins.
     const auto withDefault = [&](const std::string& version, const std::string& body) {
-        auto parsedBoard = kicad::Board::parse("(kicad_pcb (version " + version + ")\n  (layers (0 \"F.Cu\" signal) (4 \"In1.Cu\" signal) (6 \"In2.Cu\" signal) (2 \"B.Cu\" signal))\n"
+        auto parsedBoard = qicad::Board::parse("(kicad_pcb (version " + version + ")\n  (layers (0 \"F.Cu\" signal) (4 \"In1.Cu\" signal) (6 \"In2.Cu\" signal) (2 \"B.Cu\" signal))\n"
                                                "  (setup (filling yes))\n" + nets + body + ")");
         if (!parsedBoard) {
             test::fail(__FILE__, __LINE__, "the board does not parse: " + parsedBoard.error().message);
-            return kicad::Board{};
+            return qicad::Board{};
         }
         return std::move(*parsedBoard);
     };
@@ -1673,11 +1673,11 @@ TEST_CASE("hole rules: stacked microvias are to be filled") {
     CHECK(checked(withDefault("20241229", top("") + next("")), Check::MicroviaStackNotFilled).violations.size() == 2);
 
     // At its default severity, and with no rule to ask for it.
-    auto report = parsedFour(top("") + next("")).checkDesignRulesAndWait(kicad::Environment{}, nullptr);
+    auto report = parsedFour(top("") + next("")).checkDesignRulesAndWait(qicad::Environment{}, nullptr);
     REQUIRE_OK(report);
     const auto found = std::ranges::find(report->violations, Check::MicroviaStackNotFilled, &drc::Violation::check);
     REQUIRE(found != report->violations.end());
-    CHECK(found->severity == kicad::Severity::Warning);
+    CHECK(found->severity == qicad::Severity::Warning);
 }
 
 TEST_CASE("hole rules: a microvia crossing a core") {
@@ -1757,7 +1757,7 @@ TEST_CASE("hole rules: a generated microvia stack has to tile its span") {
     CHECK(malformed(hops).violations.empty());
 
     // A person is told what it is.
-    const kicad::Board board = parsedFour(hops + record("F.Cu", "B.Cu", quoted({hopA, hopC})));
+    const qicad::Board board = parsedFour(hops + record("F.Cu", "B.Cu", quoted({hopA, hopC})));
     const drc::Violation named = only(checked(board, Check::MalformedMicroviaStackSpan));
     CHECK(drc::itemName(named.items[0], board) == "via stack");
 }
@@ -1889,7 +1889,7 @@ TEST_CASE("pad rules: what is questionable") {
     // The pad's own margins are the only ones that count.
     const std::string plain = "(pad \"1\" smd rect (at 0 0) (size 1 2) (layers \"F.Cu\"))";
     CHECK(checked(parsed(footprint(0, 0, plain, "(solder_mask_margin -5) (solder_paste_margin -5)")), std::vector<Check>{Check::Padstack}).violations.empty());
-    const kicad::Project margins = project(R"({"board": {"design_settings": {"rules": {"solder_mask_clearance": -5, "solder_paste_clearance": -5}}}})");
+    const qicad::Project margins = project(R"({"board": {"design_settings": {"rules": {"solder_mask_clearance": -5, "solder_paste_clearance": -5}}}})");
     CHECK(checked(parsed(footprint(0, 0, plain)), Check::Padstack, "", &margins).violations.empty());
     CHECK(padConditions("(pad \"1\" smd roundrect (at 0 0) (size 1 2) (roundrect_rratio 0.51) (layers \"F.Cu\"))") == Conditions{C::ExcessiveRadius});
 
@@ -1932,7 +1932,7 @@ TEST_CASE("pad rules: as reports show them") {
     using C = drc::PadCondition;
     // Several conditions of one pad are not collapsed into one.
     const std::string bad = "(pad \"1\" smd rect (at 1 0) (size 1 1) (clearance -0.1) (layers \"F.Cu\" \"B.Cu\") (uuid \"" + std::string(lowUuid) + "\"))";
-    const kicad::Board board = parsed(footprint(10, 10, bad));
+    const qicad::Board board = parsed(footprint(10, 10, bad));
     const drc::Report report = checked(board, std::vector<Check>{Check::Padstack});
     CHECK(report.violations.size() == 2);
     const drc::Violation& first = *report.violations.begin();
@@ -1947,27 +1947,27 @@ TEST_CASE("pad rules: as reports show them") {
     CHECK(drc::describe(first, board) == "Questionable pad: pad 1 of U7 (no net): negative local clearance");
 
     // One exclusion covers them, having one marker.
-    kicad::Environment environment;
+    qicad::Environment environment;
     drc::RuleSet set = board.designRules(environment);
-    set.checks = {{Check::Padstack, kicad::Severity::Error}};
+    set.checks = {{Check::Padstack, qicad::Severity::Error}};
     set.exclusions.push_back(*drc::exclusion(first));
     auto excluded = board.checkDesignRulesAndWait(std::move(set), environment);
     REQUIRE_OK(excluded);
     CHECK(drc::totals(*excluded).excluded == 2);
 
     // In JSON.
-    const kicad::Json json = drc::encode(report, board);
+    const qicad::Json json = drc::encode(report, board);
     CHECK(json["violations"][0]["condition"] == "negative local clearance");
 
     // At their default severities, with no rule to ask for them.
-    const kicad::Board both = parsed(footprint(0, 0, "(pad \"1\" smd rect (at 0 0) (size 0 1) (clearance -0.1) (layers \"F.Cu\"))"));
-    auto defaults = both.checkDesignRulesAndWait(kicad::Environment{}, nullptr);
+    const qicad::Board both = parsed(footprint(0, 0, "(pad \"1\" smd rect (at 0 0) (size 0 1) (clearance -0.1) (layers \"F.Cu\"))"));
+    auto defaults = both.checkDesignRulesAndWait(qicad::Environment{}, nullptr);
     REQUIRE_OK(defaults);
     const auto severityOf = [&](Check check) {
         return std::ranges::find(defaults->violations, check, &drc::Violation::check)->severity;
     };
-    CHECK(severityOf(Check::Padstack) == kicad::Severity::Warning);
-    CHECK(severityOf(Check::PadstackInvalid) == kicad::Severity::Error);
+    CHECK(severityOf(Check::Padstack) == qicad::Severity::Warning);
+    CHECK(severityOf(Check::PadstackInvalid) == qicad::Severity::Error);
 
     // Asked for one check, only that one's are found.
     CHECK(checked(both, std::vector<Check>{Check::PadstackInvalid}).violations.size() == 1);
@@ -1984,8 +1984,8 @@ TEST_CASE("pad rules: as reports show them") {
 // --- reports -------------------------------------------------------------------------
 
 TEST_CASE("hole rules: as reports show them") {
-    const kicad::Board board = parsed(bareVia(0, 0) + track(0.35, "VCC") + footprint(5, 5, "(pad \"1\" thru_hole circle (at 0 0) (size 1 1) (drill 0.6) (layers \"*.Cu\") (net \"GND\"))"));
-    const kicad::CustomRules rules = rulesOf(
+    const qicad::Board board = parsed(bareVia(0, 0) + track(0.35, "VCC") + footprint(5, 5, "(pad \"1\" thru_hole circle (at 0 0) (size 1 1) (drill 0.6) (layers \"*.Cu\") (net \"GND\"))"));
+    const qicad::CustomRules rules = rulesOf(
         "(rule \"s\" (constraint hole_size (min 0.7mm)))\n"
         "(rule \"r\" (constraint annular_width (min 0.5mm)))\n"
         "(rule \"d\" (constraint via_diameter (min 0.7mm)))");
@@ -2004,7 +2004,7 @@ TEST_CASE("hole rules: as reports show them") {
     CHECK(drc::itemName(holeOfPad->items[0], board) == "hole of pad 1 of U7");
 
     // In JSON.
-    const kicad::Json json = drc::encode(report, board);
+    const qicad::Json json = drc::encode(report, board);
     bool sawHole = false;
     for (const auto& entry : json["violations"]) {
         if (entry["check"] == "hole_clearance") {
@@ -2039,14 +2039,14 @@ TEST_CASE("hole rules: as reports show them") {
 }
 
 TEST_CASE("hole rules: a marker excludes what it marks") {
-    const kicad::Board board = parsed(bareVia(0, 0) + track(0.35, "VCC"));
+    const qicad::Board board = parsed(bareVia(0, 0) + track(0.35, "VCC"));
     const drc::Report first = checked(board, Check::HoleClearance);
     const auto exclusion = drc::exclusion(only(first), "reviewed");
     REQUIRE(exclusion.has_value());
 
-    kicad::Environment environment;
+    qicad::Environment environment;
     drc::RuleSet set = board.designRules(environment);
-    set.checks = {{Check::HoleClearance, kicad::Severity::Error}};
+    set.checks = {{Check::HoleClearance, qicad::Severity::Error}};
     set.exclusions.push_back(*exclusion);
     auto again = board.checkDesignRulesAndWait(std::move(set), environment);
     REQUIRE_OK(again);
@@ -2058,11 +2058,11 @@ TEST_CASE("hole rules: a marker excludes what it marks") {
 }
 
 TEST_CASE("hole rules: progress counts up to what there was to do") {
-    const kicad::Board board = parsed(bareVia(0, 0) + track(0.35, "VCC") + via(3, 3, "VCC", highestUuid));
-    const kicad::CustomRules rules = rulesOf(
+    const qicad::Board board = parsed(bareVia(0, 0) + track(0.35, "VCC") + via(3, 3, "VCC", highestUuid));
+    const qicad::CustomRules rules = rulesOf(
         "(rule \"a\" (constraint hole_to_hole (min 5mm)))\n"
         "(rule \"b\" (constraint annular_width (min 0.1mm)))");
-    kicad::Environment environment;
+    qicad::Environment environment;
     std::size_t last = 0;
     std::size_t total = 0;
     bool steady = true;
@@ -2078,12 +2078,12 @@ TEST_CASE("hole rules: progress counts up to what there was to do") {
 }
 
 TEST_CASE("hole rules: asked for nothing, nothing is done") {
-    const kicad::Board board = parsed(via(0, 0) + track(0.35, "VCC"));
+    const qicad::Board board = parsed(via(0, 0) + track(0.35, "VCC"));
     const drc::Report report = checked(board, std::vector<Check>{});
     CHECK(report.violations.empty());
     CHECK(report.skipped.empty());
     // And on a board with no copper layers to go through.
-    auto none = kicad::Board::parse("(kicad_pcb (version 20260206) (layers (37 \"F.SilkS\" user)))");
+    auto none = qicad::Board::parse("(kicad_pcb (version 20260206) (layers (37 \"F.SilkS\" user)))");
     REQUIRE_OK(none);
     CHECK(checked(*none, std::vector<Check>{Check::HoleClearance, Check::HoleToHole}).violations.empty());
 }
@@ -2100,7 +2100,7 @@ TEST_CASE("hole rules: what another finding already says is not said again") {
 
     // A track of another net across a via's hole is a short; its hole clearance is not said too,
     // though it is when the short is not looked for.
-    const kicad::Board crossing = parsed(via(0, 0) + track(0, "VCC", "F.Cu"));
+    const qicad::Board crossing = parsed(via(0, 0) + track(0, "VCC", "F.Cu"));
     CHECK(checked(crossing, Check::HoleClearance).violations.size() == 1);
     const drc::Report both = checked(crossing, std::vector<Check>{Check::HoleClearance, Check::ShortingItems, Check::Clearance});
     CHECK(both.violations.size() == 1);
@@ -2110,7 +2110,7 @@ TEST_CASE("hole rules: what another finding already says is not said again") {
     CHECK(onLand.violations.size() == 1);
     CHECK(onLand.violations.begin()->check == Check::ShortingItems);
     // Nor near it, where a clearance says it: 0.05 mm from its land, 0.2 mm from its hole.
-    const kicad::CustomRules rules = rulesOf("(rule \"apart\" (constraint clearance (min 0.2mm)))");
+    const qicad::CustomRules rules = rulesOf("(rule \"apart\" (constraint clearance (min 0.2mm)))");
     const drc::Report beside = checked(parsed(via(0, 0) + track(0.45, "VCC", "F.Cu")), std::vector<Check>{Check::HoleClearance, Check::ShortingItems, Check::Clearance}, &rules);
     CHECK(beside.violations.size() == 1);
     CHECK(beside.violations.begin()->check == Check::Clearance);
@@ -2118,12 +2118,12 @@ TEST_CASE("hole rules: what another finding already says is not said again") {
 
 TEST_CASE("hole rules: a via's size is put down to its net class's rule, the board's minimum broken") {
     // GND's own class sets no via sizes, so Default's are its; VCC's class sets its own.
-    const kicad::Project p = project(R"({"board": {"design_settings": {"rules": {"min_via_diameter": 0.7, "min_through_hole_diameter": 0.4}}},
+    const qicad::Project p = project(R"({"board": {"design_settings": {"rules": {"min_via_diameter": 0.7, "min_through_hole_diameter": 0.4}}},
         "net_settings": {"classes": [{"name": "Default", "priority": 2147483647, "via_diameter": 0.8, "via_drill": 0.4},
                                      {"name": "Ground", "priority": 1, "clearance": 0.2},
                                      {"name": "Power", "priority": 1, "via_diameter": 0.9, "via_drill": 0.5}],
                          "netclass_assignments": {"GND": ["Ground"], "VCC": ["Power"]}}})");
-    const auto ruleOf = [&](const std::string& body, Check check, const kicad::CustomRules* rules = nullptr) -> std::optional<drc::RequirementSource> {
+    const auto ruleOf = [&](const std::string& body, Check check, const qicad::CustomRules* rules = nullptr) -> std::optional<drc::RequirementSource> {
         const drc::Violation violation = only(checked(parsed(body), std::vector<Check>{check}, rules, &p));
         REQUIRE(violation.measurement.has_value());
         // The bound broken is the board's, whichever rule is selected.
@@ -2141,15 +2141,15 @@ TEST_CASE("hole rules: a via's size is put down to its net class's rule, the boa
     // With no net, no net-class rule: the board's.
     CHECK(!ruleOf(via(""), Check::ViaDiameter));
     // A custom rule selected is the rule, and set the bound.
-    const kicad::CustomRules custom = rulesOf("(rule \"vias\" (constraint via_diameter (min 0.65mm)))");
+    const qicad::CustomRules custom = rulesOf("(rule \"vias\" (constraint via_diameter (min 0.65mm)))");
     CHECK(!ruleOf(via("GND"), Check::ViaDiameter, &custom));
 
     // As a report says it: the board's minimum in the title, the class's rule below.
-    const kicad::Board board = parsed(via("GND"));
-    kicad::Environment environment;
+    const qicad::Board board = parsed(via("GND"));
+    qicad::Environment environment;
     environment.project = &p;
     drc::RuleSet rules = board.designRules(environment, nullptr);
-    rules.checks = {{Check::ViaDiameter, kicad::Severity::Error}};
+    rules.checks = {{Check::ViaDiameter, qicad::Severity::Error}};
     auto report = board.checkDesignRulesAndWait(rules, environment);
     REQUIRE_OK(report);
     drc::ReportFileOptions options;

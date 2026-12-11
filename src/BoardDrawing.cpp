@@ -22,15 +22,15 @@
 #include "Detail/Colours.hpp"
 #include "Detail/Copper.hpp"
 #include "Detail/WorksheetDrawing.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/FootprintInstanceItem.hpp"
-#include "KiCad/Board/FootprintText.hpp"
-#include "KiCad/Board/PadItem.hpp"
-#include "KiCad/Board/TrackItems.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Project.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/FootprintInstanceItem.hpp"
+#include "QiCad/Board/FootprintText.hpp"
+#include "QiCad/Board/PadItem.hpp"
+#include "QiCad/Board/TrackItems.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Project.hpp"
 
-namespace kicad {
+namespace qicad {
 
     Result<void> detail::refillAllZones(Board& board, const Environment& environment) {
         std::size_t expected = 0;
@@ -82,7 +82,7 @@ namespace kicad {
         /// The value of the footprint field `name`, as stored.
         std::optional<std::string> fieldOf(const board::FootprintInstanceItem& footprint, std::string_view name) {
             for (const auto& child : footprint.footprint.items) {
-                if (const auto* field = kicad::getIf<board::FootprintProperty>(&child); field && field->name == name) {
+                if (const auto* field = qicad::getIf<board::FootprintProperty>(&child); field && field->name == name) {
                     return field->attributes.text.text;
                 }
             }
@@ -93,7 +93,7 @@ namespace kicad {
         bool onlyNonPlatedHoles(const board::FootprintInstanceItem& footprint) {
             bool any = false;
             for (const auto& child : footprint.footprint.items) {
-                if (const auto* pad = kicad::getIf<board::PadItem>(&child)) {
+                if (const auto* pad = qicad::getIf<board::PadItem>(&child)) {
                     if (pad->type == board::PadType::NonPlatedThroughHole) {
                         any = true;
                     } else if (pad->type == board::PadType::ThroughHole) {
@@ -108,11 +108,11 @@ namespace kicad {
         /// silkscreen layer `layer` when `stylesheet` overrides it there.
         const ItemStyle* silkscreenOverride(const Stylesheet& stylesheet, const board::Item& item, const std::optional<std::size_t>& child,
                                             const std::string& layer) {
-            const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item);
+            const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&item);
             if (!footprint || !child || *child >= footprint->footprint.items.size()) {
                 return nullptr;
             }
-            const auto* field = kicad::getIf<board::FootprintProperty>(&footprint->footprint.items[*child]);
+            const auto* field = qicad::getIf<board::FootprintProperty>(&footprint->footprint.items[*child]);
             if (!field) {
                 return nullptr;
             }
@@ -429,7 +429,7 @@ namespace kicad {
         /// glyphs for a child that is no pad.
         Result<PadLabel> padLabel(const board::FootprintInstanceItem& footprint, std::size_t child, const geo::BRep2d& copper,
                                   const geo::Matrix3x3d& view, Glyphs& glyphs) {
-            const auto* pad = child < footprint.footprint.items.size() ? kicad::getIf<board::PadItem>(&footprint.footprint.items[child]) : nullptr;
+            const auto* pad = child < footprint.footprint.items.size() ? qicad::getIf<board::PadItem>(&footprint.footprint.items[child]) : nullptr;
             if (!pad || copper.loops.empty()) {
                 return PadLabel{};
             }
@@ -804,7 +804,7 @@ namespace kicad {
                 // A footprint's zone is stored in the footprint's frame.
                 geo::Matrix3x3d frame = zone.position().matrix();
                 if (it.childIndex()) {
-                    frame = detail::footprintFrame(kicad::get<board::FootprintInstanceItem>(board.items()[it.itemIndex()])) * frame;
+                    frame = detail::footprintFrame(qicad::get<board::FootprintInstanceItem>(board.items()[it.itemIndex()])) * frame;
                 }
                 geo::BRep2d outline = detail::placedShape(detail::zoneOutline(zone), frame);
                 if (outline.loops.empty()) {
@@ -928,8 +928,8 @@ namespace kicad {
                                 padLabels[name].push_back({{&item, 0}, {{}, {}, transformed(std::move(label->viaNet), settings.transform)}});
                             }
                         }
-                        const auto* segment = kicad::getIf<board::SegmentItem>(&item);
-                        const auto* arc = kicad::getIf<board::TrackArcItem>(&item);
+                        const auto* segment = qicad::getIf<board::SegmentItem>(&item);
+                        const auto* arc = qicad::getIf<board::TrackArcItem>(&item);
                         if (segment || arc) {
                             auto label = segment ? trackLabel(*segment, settings.transform, glyphs) : trackLabel(*arc, settings.transform, glyphs);
                             if (!label) {
@@ -940,7 +940,7 @@ namespace kicad {
                             }
                         }
                         if (part.child) {
-                            if (const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item)) {
+                            if (const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&item)) {
                                 auto label = padLabel(*footprint, *part.child, part.shape, settings.transform, glyphs);
                                 if (!label) {
                                     return std::unexpected(label.error());
@@ -959,7 +959,7 @@ namespace kicad {
                         return std::unexpected(hole.error());
                     }
                     if (!hole->loops.empty()) {
-                        const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item);
+                        const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&item);
                         const bool nonPlated = footprint && onlyNonPlatedHoles(*footprint);
                         holes.push_back({nonPlated ? &stylesheet.pcb.nonPlatedHole : &stylesheet.pcb.background, hole->transformed(settings.transform), true});
                     }
@@ -974,7 +974,7 @@ namespace kicad {
         std::vector<DrawnPage::Popup> popups;
         if (footprintPopups.any()) {
             for (const auto& item : board.items()) {
-                const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item);
+                const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&item);
                 if (!footprint) {
                     continue;
                 }
@@ -1060,7 +1060,7 @@ namespace kicad {
                 // has no sheets, so its sheet name is empty and its path the
                 // root's; KICAD_VERSION names this library.
                 Environment pageEnvironment = environment;
-                const Generator& generator = Generator::currentLibKiCadRw;
+                const Generator& generator = Generator::currentLibQiCad;
                 pageEnvironment.textVariables.insert(pageEnvironment.textVariables.begin(),
                                                      StringMap{{"#", std::to_string(index + 1)},
                                                                {"##", std::to_string(groups.size())},
@@ -1146,4 +1146,4 @@ namespace kicad {
     }
 
 
-}  // namespace kicad
+}  // namespace qicad

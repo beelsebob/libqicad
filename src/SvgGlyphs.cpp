@@ -12,9 +12,9 @@
 #include <string>
 #include <utility>
 
-#include "KiCad/Geometry/Matrix.hpp"
+#include "QiCad/Geometry/Matrix.hpp"
 
-namespace kicad::detail::svg {
+namespace qicad::detail::svg {
 
     namespace {
 
@@ -550,4 +550,4 @@ namespace kicad::detail::svg {
         return std::nullopt;
     }
 
-}  // namespace kicad::detail::svg
+}  // namespace qicad::detail::svg

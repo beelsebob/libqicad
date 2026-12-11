@@ -4,9 +4,9 @@
 // volume with nothing left out, and how long it took.  Fails when too few do
 // or it takes too long; exits with 77 (skipped) when no library is found.
 //
-//   kicad_rw_model_coverage [LIBRARY_DIRECTORY]
+//   qicad_model_coverage [LIBRARY_DIRECTORY]
 //
-// The library is the argument, else KICAD_RW_MODEL_LIBRARY, else where KiCad
+// The library is the argument, else QICAD_MODEL_LIBRARY, else where KiCad
 // installs it on macOS, Linux and Windows.
 //
 // Then exports Tests/Data/Step/components.kicad_pcb, a board of footprints
@@ -36,11 +36,11 @@
 #include "Detail/StepMeshing.hpp"
 #include "Detail/StepSource.hpp"
 #include "Detail/ThreadPool.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Environment.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Environment.hpp"
 
 namespace fs = std::filesystem;
-namespace step = kicad::detail::step;
+namespace step = qicad::detail::step;
 
 namespace {
 
@@ -72,7 +72,7 @@ namespace {
         if (argc > 1) {
             candidates.emplace_back(argv[1]);
         } else {
-            if (const char* given = std::getenv("KICAD_RW_MODEL_LIBRARY"); given && *given) {
+            if (const char* given = std::getenv("QICAD_MODEL_LIBRARY"); given && *given) {
                 candidates.emplace_back(given);
             }
             candidates.emplace_back("/Applications/KiCad/KiCad.app/Contents/SharedSupport/3dmodels");
@@ -116,7 +116,7 @@ namespace {
                 std::map<std::array<double, 3>, std::size_t> welded;
                 std::vector<std::size_t> id;
                 id.reserve(triangles.positions.size());
-                for (const kicad::Vector3d& p : triangles.positions) {
+                for (const qicad::Vector3d& p : triangles.positions) {
                     id.push_back(welded.try_emplace({p.x(), p.y(), p.z()}, welded.size()).first->second);
                 }
                 std::map<std::pair<std::size_t, std::size_t>, int> sides;
@@ -150,7 +150,7 @@ namespace {
     /// Exports the board of stock footprints with `library` as its models'
     /// directory; true when every footprint's model is placed, unwarned.
     bool placesComponents(const fs::path& library) {
-        const fs::path path = fs::path(KICAD_RW_TEST_DATA_DIR) / "Step" / "components.kicad_pcb";
+        const fs::path path = fs::path(QICAD_TEST_DATA_DIR) / "Step" / "components.kicad_pcb";
         std::ifstream file(path);
         std::stringstream text;
         text << file.rdbuf();
@@ -158,15 +158,15 @@ namespace {
         for (std::size_t at = text.str().find("(footprint "); at != std::string::npos; at = text.str().find("(footprint ", at + 1)) {
             ++footprints;
         }
-        const auto board = kicad::Board::read(path);
+        const auto board = qicad::Board::read(path);
         if (!board) {
             std::printf("FAIL: %s does not read\n", path.string().c_str());
             return false;
         }
-        kicad::Environment environment;
+        qicad::Environment environment;
         environment.useProcessEnvironment = false;
         environment.environmentVariables["KICAD10_3DMODEL_DIR"] = library.generic_string();
-        std::vector<kicad::board::StepWarning> warnings;
+        std::vector<qicad::board::StepWarning> warnings;
         const auto start = std::chrono::steady_clock::now();
         const auto data = board->gltfData(environment, {}, &warnings);
         const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
@@ -208,7 +208,7 @@ namespace {
 int main(int argc, char** argv) {
     const auto found = library(argc, argv);
     if (!found) {
-        std::printf("skipped: no KiCad 3D model library (give one, or set KICAD_RW_MODEL_LIBRARY)\n");
+        std::printf("skipped: no KiCad 3D model library (give one, or set QICAD_MODEL_LIBRARY)\n");
         return 77;
     }
     std::vector<fs::path> files;
@@ -229,7 +229,7 @@ int main(int argc, char** argv) {
     std::vector<Outcome> outcomes(files.size());
     std::atomic<std::size_t> done = 0;
     std::mutex printing;
-    kicad::detail::threadPool().forEach(files.size(), [&](std::size_t i) {
+    qicad::detail::threadPool().forEach(files.size(), [&](std::size_t i) {
         outcomes[i] = meshed(files[i]);
         if (const std::size_t count = ++done; count % 1000 == 0) {
             const std::scoped_lock lock(printing);

@@ -14,10 +14,10 @@
 #include <vector>
 
 #include "Detail/Drawing.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Worksheet.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Worksheet.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     /// The size, in millimetres (width in x), of the paper `setup` names: A4
     /// landscape when there is none.
@@ -106,7 +106,7 @@ namespace kicad::detail {
         ///    placedImage() places them, centred on their position, scaled
         ///    by their scale.
         ///
-        /// Fails with the text's errors (kicad::Text::brep), and with
+        /// Fails with the text's errors (qicad::Text::brep), and with
         /// ErrorCode::InvalidValue for a bitmap that cannot be decoded.
         [[nodiscard]] Result<std::vector<DrawnPage::Operation>> draw(const WorksheetPage& page);
 
@@ -117,4 +117,4 @@ namespace kicad::detail {
         ImageSet& _images;
     };
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

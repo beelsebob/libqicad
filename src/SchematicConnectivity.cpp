@@ -21,14 +21,14 @@
 #include "Detail/SchematicGraph.hpp"
 #include "Detail/SchematicJobs.hpp"
 #include "Detail/SchematicText.hpp"
-#include "KiCad/Geometry/Transform.hpp"
-#include "KiCad/Indirect.hpp"
-#include "KiCad/Project.hpp"
-#include "KiCad/Schematic.hpp"
-#include "KiCad/Schematic/Items.hpp"
-#include "KiCad/Symbol.hpp"
+#include "QiCad/Geometry/Transform.hpp"
+#include "QiCad/Indirect.hpp"
+#include "QiCad/Project.hpp"
+#include "QiCad/Schematic.hpp"
+#include "QiCad/Schematic/Items.hpp"
+#include "QiCad/Symbol.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     namespace {
 
@@ -338,7 +338,7 @@ namespace kicad::detail {
                     continue;
                 }
                 for (const auto& item : page.document->items()) {
-                    if (const auto* alias = kicad::getIf<schematic::BusAliasItem>(&item)) {
+                    if (const auto* alias = qicad::getIf<schematic::BusAliasItem>(&item)) {
                         add(alias->name, std::vector<std::string>(alias->members.begin(), alias->members.end()));
                     }
                 }
@@ -719,7 +719,7 @@ namespace kicad::detail {
 
             // Wires and buses first, so that bus entries can see them.
             for (std::size_t i = 0; i < items.size(); ++i) {
-                const auto* wire = kicad::getIf<schematic::WireItem>(&items[i]);
+                const auto* wire = qicad::getIf<schematic::WireItem>(&items[i]);
                 if (wire == nullptr) {
                     continue;
                 }
@@ -749,14 +749,14 @@ namespace kicad::detail {
 
             for (std::size_t i = 0; i < items.size(); ++i) {
                 const auto& item = items[i];
-                if (const auto* junction = kicad::getIf<schematic::JunctionItem>(&item)) {
+                if (const auto* junction = qicad::getIf<schematic::JunctionItem>(&item)) {
                     const Point2d at = junction->position().position;
                     const bool onBus = touchesBus(connectionPoint(at));
                     if (onBus) {
                         page.busJunctions.insert(i);
                     }
                     addPort(at, addNode(NodeKind::Junction, i), onBus ? Contact::Bus : Contact::Anchor);
-                } else if (const auto* entry = kicad::getIf<schematic::BusEntryItem>(&item)) {
+                } else if (const auto* entry = qicad::getIf<schematic::BusEntryItem>(&item)) {
                     const Point2d a = entry->position().position;
                     const Point2d b = a + entry->size.value_or(Point2d());
                     const bool busA = touchesBus(connectionPoint(a));
@@ -767,7 +767,7 @@ namespace kicad::detail {
                     // on none joins wires.
                     addPort(a, node, busA ? Contact::Inert : Contact::EntryWire);
                     addPort(b, node, busB ? Contact::Inert : Contact::EntryWire);
-                } else if (const auto* text = kicad::getIf<schematic::TextItem>(&item); text != nullptr && text->kind != TextKind::Text) {
+                } else if (const auto* text = qicad::getIf<schematic::TextItem>(&item); text != nullptr && text->kind != TextKind::Text) {
                     const std::size_t node = addNode(NodeKind::Label, i);
                     addPort(text->position().position, node, Contact::Anchor);
                     const Environment fieldScope = inFieldScope(scope, text->properties);
@@ -810,7 +810,7 @@ namespace kicad::detail {
                             break;
                     }
                     pending.push_back({node, std::move(claim), std::move(joinKeys)});
-                } else if (const auto* sheet = kicad::getIf<schematic::SheetItem>(&item)) {
+                } else if (const auto* sheet = qicad::getIf<schematic::SheetItem>(&item)) {
                     const auto child = childOf.find({index, sheet});
                     const std::optional<Environment> childScope =
                         child != childOf.end() ? std::optional<Environment>(inSheetScope(environment, pages, child->second)) : std::nullopt;
@@ -837,7 +837,7 @@ namespace kicad::detail {
                         }
                         pending.push_back({node, std::move(claim), std::move(joinKeys)});
                     }
-                } else if (const auto* symbol = kicad::getIf<schematic::SymbolInstanceItem>(&item)) {
+                } else if (const auto* symbol = qicad::getIf<schematic::SymbolInstanceItem>(&item)) {
                     auto resolved = resolveSymbol(document, *symbol, sheetPage.sheet.path);
                     if (!resolved) {
                         continue;
@@ -1016,7 +1016,7 @@ namespace kicad::detail {
             }
             constexpr double edgeTolerance = 5.0 / unitsPerMillimetre;
             for (const auto& item : items) {
-                const auto* area = kicad::getIf<schematic::RuleAreaItem>(&item);
+                const auto* area = qicad::getIf<schematic::RuleAreaItem>(&item);
                 if (area == nullptr) {
                     continue;
                 }
@@ -1026,7 +1026,7 @@ namespace kicad::detail {
                 }
                 std::vector<std::string> areaClasses;
                 for (const auto& [node, name] : directives) {
-                    const auto& label = kicad::get<schematic::TextItem>(items[page.nodes[node].item]);
+                    const auto& label = qicad::get<schematic::TextItem>(items[page.nodes[node].item]);
                     if (outline.distance(label.position().position) <= edgeTolerance) {
                         page.attachedDirectives.insert(node);
                         addClass(areaClasses, name);
@@ -1484,4 +1484,4 @@ namespace kicad::detail {
         return std::move(graph->connectivity);
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

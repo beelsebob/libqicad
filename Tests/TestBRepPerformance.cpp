@@ -14,28 +14,28 @@
 #include <string_view>
 #include <vector>
 
-#include "KiCad/Drawing.hpp"
-#include "KiCad/Geometry/BRep.hpp"
-#include "KiCad/Geometry/Circle.hpp"
-#include "KiCad/Geometry/Ellipse.hpp"
-#include "KiCad/Geometry/Line.hpp"
-#include "KiCad/Geometry/Polygon.hpp"
-#include "KiCad/Geometry/RoundBox.hpp"
+#include "QiCad/Drawing.hpp"
+#include "QiCad/Geometry/BRep.hpp"
+#include "QiCad/Geometry/Circle.hpp"
+#include "QiCad/Geometry/Ellipse.hpp"
+#include "QiCad/Geometry/Line.hpp"
+#include "QiCad/Geometry/Polygon.hpp"
+#include "QiCad/Geometry/RoundBox.hpp"
 #include "TestFramework.hpp"
 
-using kicad::geo::Angled;
-using kicad::geo::BRep2d;
-using kicad::geo::Ellipse2d;
-using kicad::geo::Line2d;
-using kicad::geo::Polygon2d;
-using kicad::geo::RoundBox2d;
-using kicad::geo::Vector2d;
+using qicad::geo::Angled;
+using qicad::geo::BRep2d;
+using qicad::geo::Ellipse2d;
+using qicad::geo::Line2d;
+using qicad::geo::Polygon2d;
+using qicad::geo::RoundBox2d;
+using qicad::geo::Vector2d;
 
 namespace {
 
     constexpr double pi = std::numbers::pi;
 
-#if defined(KICAD_RW_OPTIMISED_LIBRARY)
+#if defined(QICAD_OPTIMISED_LIBRARY)
     constexpr double slowdown = 1;
 #else
     constexpr double slowdown = 40;
@@ -298,7 +298,7 @@ TEST_CASE("performance: stroking text") {
     }
     int drawn = 0;
     const auto stroked = [&](const std::string& from, int characters, bool afresh) {
-        kicad::Text text;
+        qicad::Text text;
         text.font.height = 1.0;
         text.font.thickness = afresh ? 0.08 + 1e-9 * ++drawn : 0.08;
         for (int i = 0; i < characters; ++i) {
@@ -392,7 +392,7 @@ TEST_CASE("performance: whether vias meet a zone fill") {
         std::vector<BRep2d> out;
         for (int i = 0; i + 1 < across; ++i) {
             for (int j = 0; j < across; ++j) {
-                out.push_back(kicad::geo::Circle2d{{5 + pitch * i + (pitch + 2) / 2, 5 + pitch * j + 0.5}, 0.2}.brep());
+                out.push_back(qicad::geo::Circle2d{{5 + pitch * i + (pitch + 2) / 2, 5 + pitch * j + 0.5}, 0.2}.brep());
             }
         }
         return out;

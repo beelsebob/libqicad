@@ -350,8 +350,8 @@ meant to be linked freely. Nothing comes from KiCad's source.
     profile gives a chip's terminations; a circle gives a round pin.
   - `axisymmetricFillet()` is the Young–Laplace shooting check.
   - `capHeight()` gives the spherical cap.
-- `Tests/TestSolderReflow.cpp`: unit tests in `kicad_rw_tests`.
-- `Tests/SolderReflowDemo.cpp` builds `kicad_rw_solder_reflow [out.glb]`. It
+- `Tests/TestSolderReflow.cpp`: unit tests in `qicad_tests`.
+- `Tests/SolderReflowDemo.cpp` builds `qicad_solder_reflow [out.glb]`. It
   solves a lone 0603 pad, a round test point, both ends of an 0603 chip
   resistor and a pin. It prints the checks and writes a glTF scene with the
   board, pads and parts.
@@ -981,7 +981,7 @@ gathered from the barrel's far end to 3 mm past the face.
   - With `meltSolder` off: washers. With the option off: nothing.
 - **STEP test** (`Tests/TestStep.cpp`): a washer in each `Pin` part, as
   thick as the stencil, and none for U1 or without the option.
-- **Tool test:** `kicad_rw_tool_export_gltf_through_hole`.
+- **Tool test:** `qicad_export_gltf_through_hole`.
 - **By hand, on a real board** with KiCad's installed models and makers'
   models (renders not in the repository): 45 through-hole pads on 9
   connectors and a radial capacitor, all solder on the underside.

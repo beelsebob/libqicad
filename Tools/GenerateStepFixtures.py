@@ -101,7 +101,7 @@ class Step:
         self.add(f"SHAPE_DEFINITION_REPRESENTATION(#{shape},#{representation})")
         head = f"""ISO-10303-21;
 HEADER;
-FILE_DESCRIPTION(('libkicad_rw test fixture: {description}'),'2;1');
+FILE_DESCRIPTION(('libqicad test fixture: {description}'),'2;1');
 FILE_NAME('{self.name}.step','2026-12-10T00:00:00',(''),(''),'','','');
 FILE_SCHEMA(('AUTOMOTIVE_DESIGN {{ 1 0 10303 214 1 1 1 1 }}'));
 ENDSEC;

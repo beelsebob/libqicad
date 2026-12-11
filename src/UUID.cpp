@@ -6,9 +6,9 @@
 #include <string_view>
 #include <utility>
 
-#include "KiCad/Common.hpp"
+#include "QiCad/Common.hpp"
 
-namespace kicad {
+namespace qicad {
 
     Uuid newUuid() {
         thread_local std::mt19937_64 engine{std::random_device{}()};
@@ -46,4 +46,4 @@ namespace kicad {
         return true;
     }
 
-}  // namespace kicad
+}  // namespace qicad

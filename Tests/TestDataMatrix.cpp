@@ -6,7 +6,7 @@
 #include "Detail/DataMatrix.hpp"
 #include "TestFramework.hpp"
 
-namespace dm = kicad::detail::datamatrix;
+namespace dm = qicad::detail::datamatrix;
 
 namespace {
 

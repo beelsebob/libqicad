@@ -10,16 +10,16 @@
 #include <string_view>
 #include <vector>
 
-#include "KiCad/Common.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Schematic.hpp"
-#include "KiCad/Schematic/Connectivity.hpp"
-#include "KiCad/Schematic/SheetItem.hpp"
-#include "KiCad/Schematic/Property.hpp"
-#include "KiCad/Schematic/SymbolInstanceItem.hpp"
-#include "KiCad/Symbol.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Schematic.hpp"
+#include "QiCad/Schematic/Connectivity.hpp"
+#include "QiCad/Schematic/SheetItem.hpp"
+#include "QiCad/Schematic/Property.hpp"
+#include "QiCad/Schematic/SymbolInstanceItem.hpp"
+#include "QiCad/Symbol.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     /// One use of a sheet in a hierarchy: a page of its plot.
     struct SchematicPage {
@@ -204,4 +204,4 @@ namespace kicad::detail {
     /// sheet, title block or schematic values.
     [[nodiscard]] std::string projectShownText(std::string_view text, const Environment& environment);
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

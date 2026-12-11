@@ -13,10 +13,10 @@
 
 #include "Detail/Step.hpp"
 #include "Detail/StepSource.hpp"
-#include "KiCad/Geometry/Matrix.hpp"
-#include "KiCad/Geometry/Vector.hpp"
+#include "QiCad/Geometry/Matrix.hpp"
+#include "QiCad/Geometry/Vector.hpp"
 
-namespace kicad::detail::step {
+namespace qicad::detail::step {
 
     /// A right-handed frame: an origin and three unit axes at right angles.
     struct Frame {
@@ -232,4 +232,4 @@ namespace kicad::detail::step {
     /// `problems`; a body made of nothing it can follow is no body.
     [[nodiscard]] Geometry geometryOf(const Source& source);
 
-}  // namespace kicad::detail::step
+}  // namespace qicad::detail::step

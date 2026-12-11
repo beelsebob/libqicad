@@ -15,7 +15,7 @@
 #include <set>
 #include <utility>
 
-namespace kicad::detail::step {
+namespace qicad::detail::step {
 
     namespace {
 
@@ -562,4 +562,4 @@ namespace kicad::detail::step {
         return {};
     }
 
-}  // namespace kicad::detail::step
+}  // namespace qicad::detail::step

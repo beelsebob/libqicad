@@ -10,9 +10,9 @@
 #include "Detail/Logger.hpp"
 #include "TestFramework.hpp"
 
-using kicad::detail::Logger;
-using kicad::detail::logging::Level;
-using kicad::detail::logging::Record;
+using qicad::detail::Logger;
+using qicad::detail::logging::Level;
+using qicad::detail::logging::Record;
 
 namespace {
 
@@ -33,9 +33,9 @@ namespace {
     /// then puts the log back as it was found.
     class Capture {
     public:
-        explicit Capture(Level level = Level::Trace) : _previousLevel(kicad::detail::logging::level()) {
-            kicad::detail::logging::setLevel(level);
-            kicad::detail::logging::setSink([this](const Record& record) {
+        explicit Capture(Level level = Level::Trace) : _previousLevel(qicad::detail::logging::level()) {
+            qicad::detail::logging::setLevel(level);
+            qicad::detail::logging::setSink([this](const Record& record) {
                 const std::scoped_lock lock(_mutex);
                 _records.push_back(Captured{record.level, std::string(record.component), record.time, std::string(record.message)});
             });
@@ -43,8 +43,8 @@ namespace {
         Capture(const Capture&) = delete;
         Capture& operator=(const Capture&) = delete;
         ~Capture() {
-            kicad::detail::logging::setSink({});
-            kicad::detail::logging::setLevel(_previousLevel);
+            qicad::detail::logging::setSink({});
+            qicad::detail::logging::setLevel(_previousLevel);
         }
 
         [[nodiscard]] std::vector<Captured> records() const {
@@ -59,7 +59,7 @@ namespace {
     };
 
     std::string formatted(Level level, std::string_view component, std::string_view message, bool colour = false) {
-        return kicad::detail::logging::format(Record{level, component, testTime, message}, colour);
+        return qicad::detail::logging::format(Record{level, component, testTime, message}, colour);
     }
 
 }  // namespace
@@ -112,12 +112,12 @@ TEST_CASE("logging::format colours the time, level and component, padding outsid
 
 TEST_CASE("logging::parseLevel reads to_string's names in any case, and warn") {
     for (const Level level : {Level::Trace, Level::Debug, Level::Info, Level::Warning, Level::Error, Level::Off}) {
-        CHECK(kicad::detail::logging::parseLevel(kicad::detail::logging::to_string(level)) == level);
+        CHECK(qicad::detail::logging::parseLevel(qicad::detail::logging::to_string(level)) == level);
     }
-    CHECK(kicad::detail::logging::parseLevel("WARN") == Level::Warning);
-    CHECK(kicad::detail::logging::parseLevel("Debug") == Level::Debug);
-    CHECK(kicad::detail::logging::parseLevel("verbose") == std::nullopt);
-    CHECK(kicad::detail::logging::parseLevel("") == std::nullopt);
+    CHECK(qicad::detail::logging::parseLevel("WARN") == Level::Warning);
+    CHECK(qicad::detail::logging::parseLevel("Debug") == Level::Debug);
+    CHECK(qicad::detail::logging::parseLevel("verbose") == std::nullopt);
+    CHECK(qicad::detail::logging::parseLevel("") == std::nullopt);
 }
 
 TEST_CASE("Logger formats its messages and logs them from its component, timed now") {
@@ -159,8 +159,8 @@ TEST_CASE("logging drops messages below the minimum level, and every message whe
     const Logger logger("filter");
     {
         const Capture capture(Level::Warning);
-        CHECK(!kicad::detail::logging::enabled(Level::Info));
-        CHECK(kicad::detail::logging::enabled(Level::Warning));
+        CHECK(!qicad::detail::logging::enabled(Level::Info));
+        CHECK(qicad::detail::logging::enabled(Level::Warning));
         logger.debug("dropped");
         logger.info("dropped");
         logger.warning("kept");
@@ -169,12 +169,12 @@ TEST_CASE("logging drops messages below the minimum level, and every message whe
     }
     {
         const Capture capture(Level::Off);
-        CHECK(!kicad::detail::logging::enabled(Level::Error));
+        CHECK(!qicad::detail::logging::enabled(Level::Error));
         logger.error("dropped");
-        kicad::detail::logging::write(Level::Off, "filter", "dropped");
+        qicad::detail::logging::write(Level::Off, "filter", "dropped");
         CHECK(capture.records().empty());
     }
-    CHECK(kicad::detail::logging::level() == Level::Info);
+    CHECK(qicad::detail::logging::level() == Level::Info);
 }
 
 TEST_CASE("logging::write sends whole records from several threads at once") {

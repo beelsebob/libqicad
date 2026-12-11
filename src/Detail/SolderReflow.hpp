@@ -33,9 +33,9 @@
 #include <optional>
 #include <vector>
 
-#include "KiCad/Geometry/Vector.hpp"
+#include "QiCad/Geometry/Vector.hpp"
 
-namespace kicad::detail::reflow {
+namespace qicad::detail::reflow {
 
     /// Triangles: each three corners turning anticlockwise seen from outside
     /// the solder; for each point, where given, the way out of the surface.
@@ -204,4 +204,4 @@ namespace kicad::detail::reflow {
     };
     [[nodiscard]] std::optional<Meridian> axisymmetricFillet(double pin, double ring, double volume, double contactAngle);
 
-}  // namespace kicad::detail::reflow
+}  // namespace qicad::detail::reflow

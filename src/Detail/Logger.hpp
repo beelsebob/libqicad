@@ -19,7 +19,7 @@
 #include <string_view>
 #include <utility>
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     namespace logging {
 
@@ -144,4 +144,4 @@ namespace kicad::detail {
         std::string _component;
     };
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

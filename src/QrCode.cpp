@@ -11,7 +11,7 @@
 
 #include "Detail/QrCode.hpp"
 
-namespace kicad::detail::qr {
+namespace qicad::detail::qr {
 
     namespace {
 
@@ -742,4 +742,4 @@ namespace kicad::detail::qr {
         return symbol;
     }
 
-}  // namespace kicad::detail::qr
+}  // namespace qicad::detail::qr

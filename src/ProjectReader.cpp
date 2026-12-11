@@ -10,25 +10,25 @@
 #include <vector>
 
 #include "Detail/Reader.hpp"
-#include "KiCad/Common.hpp"
-#include "KiCad/DesignRules.hpp"
-#include "KiCad/Indirect.hpp"
-#include "KiCad/Project.hpp"
-#include "KiCad/Project/BoardDefaults.hpp"
-#include "KiCad/Project/BoardExportSettings.hpp"
-#include "KiCad/Project/BoardSettings.hpp"
-#include "KiCad/Project/BoardViewSettings.hpp"
-#include "KiCad/Project/ComponentClassSettings.hpp"
-#include "KiCad/Project/DesignSettings.hpp"
-#include "KiCad/Project/ERCSettings.hpp"
-#include "KiCad/Project/LegacyEntry.hpp"
-#include "KiCad/Project/LibrarySettings.hpp"
-#include "KiCad/Project/NetSettings.hpp"
-#include "KiCad/Project/PcbnewSettings.hpp"
-#include "KiCad/Project/SchematicSettings.hpp"
-#include "KiCad/Project/TuningProfiles.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/DesignRules.hpp"
+#include "QiCad/Indirect.hpp"
+#include "QiCad/Project.hpp"
+#include "QiCad/Project/BoardDefaults.hpp"
+#include "QiCad/Project/BoardExportSettings.hpp"
+#include "QiCad/Project/BoardSettings.hpp"
+#include "QiCad/Project/BoardViewSettings.hpp"
+#include "QiCad/Project/ComponentClassSettings.hpp"
+#include "QiCad/Project/DesignSettings.hpp"
+#include "QiCad/Project/ERCSettings.hpp"
+#include "QiCad/Project/LegacyEntry.hpp"
+#include "QiCad/Project/LibrarySettings.hpp"
+#include "QiCad/Project/NetSettings.hpp"
+#include "QiCad/Project/PcbnewSettings.hpp"
+#include "QiCad/Project/SchematicSettings.hpp"
+#include "QiCad/Project/TuningProfiles.hpp"
 
-namespace kicad {
+namespace qicad {
     namespace {
 
         using namespace detail;
@@ -866,4 +866,4 @@ namespace kicad {
         return ReadResult<Project>{Project(std::move(parsed).value_or(project::Content{})), ctx.takeDiagnostics()};
     }
 
-}  // namespace kicad
+}  // namespace qicad

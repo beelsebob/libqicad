@@ -22,11 +22,11 @@
 #include "Detail/Paths.hpp"
 #include "Detail/Reader.hpp"
 #include "Detail/Shapes.hpp"
-#include "KiCad/Json.hpp"
-#include "KiCad/Stylesheet.hpp"
-#include "KiCad/Worksheet.hpp"
+#include "QiCad/Json.hpp"
+#include "QiCad/Stylesheet.hpp"
+#include "QiCad/Worksheet.hpp"
 
-namespace kicad {
+namespace qicad {
 
     namespace {
 
@@ -1614,4 +1614,4 @@ namespace kicad {
         return detail::writeFileAtomically(path, *text);
     }
 
-}  // namespace kicad
+}  // namespace qicad

@@ -10,13 +10,13 @@
 #include <variant>
 #include <vector>
 
-#include "KiCad/Drawing.hpp"
-#include "KiCad/Geometry/Arc.hpp"
-#include "KiCad/Geometry/BRep.hpp"
-#include "KiCad/Geometry/Line.hpp"
-#include "KiCad/Indirect.hpp"
+#include "QiCad/Drawing.hpp"
+#include "QiCad/Geometry/Arc.hpp"
+#include "QiCad/Geometry/BRep.hpp"
+#include "QiCad/Geometry/Line.hpp"
+#include "QiCad/Indirect.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     /// The outline of each glyph `text` draws in an outline face, in its own frame as brep() places them,
     /// one shape apiece in the order they are laid out; none for the strokes of a stroke font.
@@ -100,9 +100,9 @@ namespace kicad::detail {
             last = next;
         };
         for (const auto& element : path) {
-            if (const auto* point = kicad::getIf<Point2d>(&element)) {
+            if (const auto* point = qicad::getIf<Point2d>(&element)) {
                 lineTo(*point);
-            } else if (const auto* arc = kicad::getIf<PathArc>(&element)) {
+            } else if (const auto* arc = qicad::getIf<PathArc>(&element)) {
                 if (last && *last != arc->start) {
                     lineTo(arc->start);
                 }
@@ -125,7 +125,7 @@ namespace kicad::detail {
         std::vector<PathElement> out;
         std::optional<Point2d> last;
         for (const auto& edge : loop.edges) {
-            if (const auto* arc = kicad::getIf<geo::Arc2d>(&edge)) {
+            if (const auto* arc = qicad::getIf<geo::Arc2d>(&edge)) {
                 const PathArc points = arcPoints(*arc);
                 out.emplace_back(points);
                 last = points.end;
@@ -151,4 +151,4 @@ namespace kicad::detail {
         return out;
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

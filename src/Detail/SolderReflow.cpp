@@ -10,7 +10,7 @@
 #include <set>
 #include <utility>
 
-namespace kicad::detail::reflow {
+namespace qicad::detail::reflow {
 
     namespace {
 
@@ -2000,4 +2000,4 @@ namespace kicad::detail::reflow {
         return out;
     }
 
-}  // namespace kicad::detail::reflow
+}  // namespace qicad::detail::reflow

@@ -6,15 +6,15 @@
 #include <string>
 #include <vector>
 
-#include "KiCad/Board.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Stylesheet.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Stylesheet.hpp"
 #include "TestFramework.hpp"
 
 namespace {
 
-    kicad::Board fullBoard() {
-        auto board = kicad::Board::read(std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "full.kicad_pcb");
+    qicad::Board fullBoard() {
+        auto board = qicad::Board::read(std::filesystem::path(QICAD_TEST_DATA_DIR) / "full.kicad_pcb");
         REQUIRE(board.has_value());
         return std::move(*board);
     }
@@ -34,7 +34,7 @@ namespace {
 }  // namespace
 
 TEST_CASE("board postscript: a DSC page for each copper layer by default") {
-    const kicad::Board board = fullBoard();
+    const qicad::Board board = fullBoard();
     const auto data = board.postScriptData({});
     REQUIRE(data.has_value());
     const std::string ps = text(*data);
@@ -49,8 +49,8 @@ TEST_CASE("board postscript: a DSC page for each copper layer by default") {
 }
 
 TEST_CASE("board postscript: layer groups make the pages, titled by their primary layer") {
-    const kicad::Board board = fullBoard();
-    kicad::Environment environment;
+    const qicad::Board board = fullBoard();
+    qicad::Environment environment;
     environment.stylesheet.pcb.drawing.layers.push_back({{std::string("F.Cu"), std::string("B.Cu")}, 1});
     const auto data = board.postScriptData(environment);
     REQUIRE(data.has_value());
@@ -60,10 +60,10 @@ TEST_CASE("board postscript: layer groups make the pages, titled by their primar
 }
 
 TEST_CASE("board postscript: exportPostScript writes postScriptData") {
-    const kicad::Board board = fullBoard();
+    const qicad::Board board = fullBoard();
     const auto data = board.postScriptData({});
     REQUIRE(data.has_value());
-    const auto path = std::filesystem::temp_directory_path() / "kicad_rw_board_postscript_test.ps";
+    const auto path = std::filesystem::temp_directory_path() / "qicad_board_postscript_test.ps";
     REQUIRE(board.exportPostScript(path, {}).has_value());
     std::ifstream in(path, std::ios::binary);
     const std::vector<std::uint8_t> written{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};

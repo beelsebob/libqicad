@@ -8,8 +8,8 @@
 #include "Detail/SolderReflow.hpp"
 #include "TestFramework.hpp"
 
-using kicad::Point2d;
-namespace reflow = kicad::detail::reflow;
+using qicad::Point2d;
+namespace reflow = qicad::detail::reflow;
 
 namespace {
 
@@ -81,7 +81,7 @@ TEST_CASE("Reflowed solder on a rectangular pad holds its volume and meets the e
     CHECK(r.padAngleLow < r.padAngleMean - 5.0 * degrees);
     CHECK(r.pressure > 0.0);
     // Highest in the middle.
-    kicad::Vector3d top{0.0, 0.0, 0.0};
+    qicad::Vector3d top{0.0, 0.0, 0.0};
     for (const auto& p : joint.surface.points) {
         if (p.z() > top.z()) {
             top = p;
@@ -414,10 +414,10 @@ TEST_CASE("A joint climbs a castellation's plating past the land beside it") {
     // than the land.
     CHECK(r.wallHigh > 0.3);
     CHECK(r.wallHigh <= plating + 1e-9);
-    const auto onLandSide = [&](const kicad::Vector3d& p) {
+    const auto onLandSide = [&](const qicad::Vector3d& p) {
         const Point2d q{p.x(), p.y()};
         const auto near = [&](Point2d a, Point2d b) {
-            const kicad::Vector2d d = b - a;
+            const qicad::Vector2d d = b - a;
             const double t = std::clamp((q - a).dot(d) / d.dot(d), 0.0, 1.0);
             return (q - (a + d * t)).magnitude() < 1e-7;
         };

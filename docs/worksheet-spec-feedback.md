@@ -1,6 +1,6 @@
 # Feedback on the worksheet specification
 
-Covers `Worksheet File Format.md`. kicad_rw implements format version
+Covers `Worksheet File Format.md`. qicad implements format version
 20231118 and the legacy `page_layout` and `drawing_sheet` input, including
 the answers to both rounds of questions.
 
@@ -24,7 +24,7 @@ None at present.
 | Writing images | The encoded bytes are written unchanged as base64 `data`, in both modes, whether they are PNG or JPEG. They are never transcoded. |
 | `pngdata` | Accepted at any version and written as base64 `data`. A later image record replaces an earlier one. |
 | Version-gated features | A font `face` or `generator_version` before its introduction date is accepted. |
-| Generator | The writer always identifies itself: generator `kicad_rw` and the library version. The values read from a file are kept in the model, but they are not written back. |
+| Generator | The writer always identifies itself: generator `qicad` and the library version. The values read from a file are kept in the model, but they are not written back. |
 | Raw line breaks | Refused inside quoted strings. The writer uses `\n`. |
 | Quoted keywords | Anchors, page options, justification words, `bold` and `italic` must be unquoted. A quoted spelling is refused. |
 | Comments | Whole-line `#` comments are discarded on read and never written. |

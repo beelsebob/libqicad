@@ -27,27 +27,27 @@
 #include "Detail/Pads.hpp"
 #include "Detail/ThreadPool.hpp"
 #include "Detail/ZoneSettings.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/BarcodeItem.hpp"
-#include "KiCad/Board/FootprintInstanceItem.hpp"
-#include "KiCad/Board/Items.hpp"
-#include "KiCad/Board/PadItem.hpp"
-#include "KiCad/Board/SpatialIndex.hpp"
-#include "KiCad/Board/TrackItems.hpp"
-#include "KiCad/Board/ZoneFills.hpp"
-#include "KiCad/Board/ZoneItem.hpp"
-#include "KiCad/Clearances.hpp"
-#include "KiCad/CustomRules.hpp"
-#include "KiCad/Geometry/Circle.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Geometry/Arc.hpp"
-#include "KiCad/Geometry/BRep.hpp"
-#include "KiCad/Geometry/Box.hpp"
-#include "KiCad/Geometry/Line.hpp"
-#include "KiCad/Geometry/Transform.hpp"
-#include "KiCad/Project.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/BarcodeItem.hpp"
+#include "QiCad/Board/FootprintInstanceItem.hpp"
+#include "QiCad/Board/Items.hpp"
+#include "QiCad/Board/PadItem.hpp"
+#include "QiCad/Board/SpatialIndex.hpp"
+#include "QiCad/Board/TrackItems.hpp"
+#include "QiCad/Board/ZoneFills.hpp"
+#include "QiCad/Board/ZoneItem.hpp"
+#include "QiCad/Clearances.hpp"
+#include "QiCad/CustomRules.hpp"
+#include "QiCad/Geometry/Circle.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Geometry/Arc.hpp"
+#include "QiCad/Geometry/BRep.hpp"
+#include "QiCad/Geometry/Box.hpp"
+#include "QiCad/Geometry/Line.hpp"
+#include "QiCad/Geometry/Transform.hpp"
+#include "QiCad/Project.hpp"
 
-namespace kicad {
+namespace qicad {
 
     namespace detail {
 
@@ -155,11 +155,11 @@ namespace kicad {
         template <class Item>
         [[nodiscard]] auto* zoneIn(Item& item, std::optional<std::size_t> child) {
             if (!child) {
-                return kicad::getIf<board::ZoneItem>(&item);
+                return qicad::getIf<board::ZoneItem>(&item);
             }
-            auto* instance = kicad::getIf<board::FootprintInstanceItem>(&item);
-            return instance && *child < instance->footprint.items.size() ? kicad::getIf<board::ZoneItem>(&instance->footprint.items[*child])
-                                                                         : decltype(kicad::getIf<board::ZoneItem>(&item)){};
+            auto* instance = qicad::getIf<board::FootprintInstanceItem>(&item);
+            return instance && *child < instance->footprint.items.size() ? qicad::getIf<board::ZoneItem>(&instance->footprint.items[*child])
+                                                                         : decltype(qicad::getIf<board::ZoneItem>(&item)){};
         }
 
         /// The outer loops of `shape`: a land without its drilled hole.
@@ -419,7 +419,7 @@ namespace kicad {
         /// What `value`, a board item or a footprint's child, is.
         template <class Value>
         PartKind kindOf(const Value& value) {
-            return kicad::visit(
+            return qicad::visit(
                 [](const auto& v) {
                     using T = std::decay_t<decltype(v)>;
                     PartKind out;
@@ -828,12 +828,12 @@ namespace kicad {
                 const auto& items = board.items();
                 _layerDepths = detail::layerDepths(board, _stack);
                 for (const auto& item : items) {
-                    if (const auto* via = kicad::getIf<board::ViaItem>(&item)) {
+                    if (const auto* via = qicad::getIf<board::ViaItem>(&item)) {
                         _widestOpening = std::max(_widestOpening, detail::holeOpenings(*via, _stack, _layerDepths).largest);
                     }
-                    if (const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item)) {
+                    if (const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&item)) {
                         for (const auto& child : footprint->footprint.items) {
-                            if (const auto* pad = kicad::getIf<board::PadItem>(&child)) {
+                            if (const auto* pad = qicad::getIf<board::PadItem>(&child)) {
                                 _widestOpening = std::max(_widestOpening, detail::holeOpenings(*pad, *footprint, _stack, _layerDepths).largest);
                                 _largestThermalGap = std::max(_largestThermalGap, pad->thermalGap.value_or(0.0));
                                 if (pad->padstack) {
@@ -1041,7 +1041,7 @@ namespace kicad {
                 const ZoneSettings settings = settingsOf(zone, _environment);
                 Matrix3x3d toBoard = zone.position().matrix();
                 if (slot.child) {
-                    toBoard = detail::footprintFrame(kicad::get<board::FootprintInstanceItem>(item)) * toBoard;
+                    toBoard = detail::footprintFrame(qicad::get<board::FootprintInstanceItem>(item)) * toBoard;
                 }
                 const auto fromBoard = toBoard.inverse();
                 BRep2d outline = detail::zoneOutline(zone);
@@ -1548,7 +1548,7 @@ namespace kicad {
                     };
                     for (const auto& primitive : *outline.primitives) {
                         // A gr_vector read only leniently, kept verbatim, is no vector.
-                        if (const auto* vector = kicad::getIf<board::PadThermalVector>(&primitive)) {
+                        if (const auto* vector = qicad::getIf<board::PadThermalVector>(&primitive)) {
                             out.vectors.push_back({scaled(vector->start), scaled(vector->end), {}});
                             out.templated = true;
                         }
@@ -1603,7 +1603,7 @@ namespace kicad {
                 std::optional<double> out;
                 for (const auto& loop : shape.loops) {
                     for (const auto& edge : loop.edges) {
-                        const auto* line = kicad::getIf<geo::Line2d>(&edge);
+                        const auto* line = qicad::getIf<geo::Line2d>(&edge);
                         if (!line) {
                             continue;
                         }
@@ -1736,7 +1736,7 @@ namespace kicad {
                 std::vector<BRep2d> guarded;  // what a hatch hole may not remove
                 for (const std::size_t index : made.near) {
                     const board::Item& item = _board.items()[index];
-                    const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item);
+                    const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&item);
                     auto parts = copper(work, index, layer);
                     if (!parts) {
                         return std::unexpected(parts.error());
@@ -1864,7 +1864,7 @@ namespace kicad {
                     }
                     Matrix3x3d frame = it->position().matrix();
                     if (it.childIndex()) {
-                        frame = detail::footprintFrame(kicad::get<board::FootprintInstanceItem>(_board.items()[it.itemIndex()])) * frame;
+                        frame = detail::footprintFrame(qicad::get<board::FootprintInstanceItem>(_board.items()[it.itemIndex()])) * frame;
                     }
                     if (BRep2d keepout = upright(detail::placedShape(detail::zoneOutline(*it), frame)); !keepout.loops.empty() && reaches(keepout.boundingBox(), 0.0)) {
                         obstacles.push_back(std::move(keepout));
@@ -2033,7 +2033,7 @@ namespace kicad {
                         break;
                     }
                     const board::Item& item = _board.items()[index];
-                    const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item);
+                    const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&item);
                     auto parts = copper(work, index, layer);
                     if (!parts) {
                         return std::unexpected(parts.error());
@@ -2211,12 +2211,12 @@ namespace kicad {
         /// Whether any via or pad of `board` has post-machining.
         bool hasPostMachining(const Board& board) {
             return std::ranges::any_of(board.items(), [](const board::Item& item) {
-                if (const auto* via = kicad::getIf<board::ViaItem>(&item)) {
+                if (const auto* via = qicad::getIf<board::ViaItem>(&item)) {
                     return via->frontPostMachining || via->backPostMachining;
                 }
-                const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item);
+                const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&item);
                 return footprint && std::ranges::any_of(footprint->footprint.items, [](const auto& child) {
-                    const auto* pad = kicad::getIf<board::PadItem>(&child);
+                    const auto* pad = qicad::getIf<board::PadItem>(&child);
                     return pad && (pad->frontPostMachining || pad->backPostMachining);
                 });
             });
@@ -2247,7 +2247,7 @@ namespace kicad {
                 for (const auto& layer : stack) {
                     for (const auto& entry : index.entries(layer)) {
                         const board::Item& item = board.items()[entry.reference.item];
-                        const PartKind kind = entry.reference.child ? kindOf(kicad::get<board::FootprintInstanceItem>(item).footprint.items[*entry.reference.child]) : kindOf(item);
+                        const PartKind kind = entry.reference.child ? kindOf(qicad::get<board::FootprintInstanceItem>(item).footprint.items[*entry.reference.child]) : kindOf(item);
                         if (!kind.connects && !kind.zone) {
                             out.parts.push_back({layer, entry.box});
                         }
@@ -2262,7 +2262,7 @@ namespace kicad {
                 constexpr double rounding = 1e-6;
                 for (const auto& entry : index.overlapping(layer, grown(box, rounding))) {
                     const board::Item& item = board.items()[entry.reference.item];
-                    const PartKind kind = entry.reference.child ? kindOf(kicad::get<board::FootprintInstanceItem>(item).footprint.items[*entry.reference.child]) : kindOf(item);
+                    const PartKind kind = entry.reference.child ? kindOf(qicad::get<board::FootprintInstanceItem>(item).footprint.items[*entry.reference.child]) : kindOf(item);
                     if (kind.drilled) {
                         out.parts.push_back({layer, entry.box});
                     }
@@ -2270,9 +2270,9 @@ namespace kicad {
             };
             // Adds `item` as `from` has it, or only its child `only`.
             const auto add = [&](const board::SpatialIndex& from, const board::Item& item, ItemId id, std::optional<std::size_t> only) {
-                const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item);
-                if (hasRules && (kicad::holdsAlternative<GroupItem>(item) || (footprint && std::ranges::any_of(footprint->footprint.items, [](const auto& child) {
-                                                                               return kicad::holdsAlternative<GroupItem>(child);
+                const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&item);
+                if (hasRules && (qicad::holdsAlternative<GroupItem>(item) || (footprint && std::ranges::any_of(footprint->footprint.items, [](const auto& child) {
+                                                                               return qicad::holdsAlternative<GroupItem>(child);
                                                                            })))) {
                     everywhere = true;
                 }
@@ -2287,7 +2287,7 @@ namespace kicad {
                     }
                     const PartKind kind = placed.child && footprint ? kindOf(footprint->footprint.items[*placed.child]) : kindOf(item);
                     if (kind.zone) {
-                        const auto* zone = placed.child && footprint ? kicad::getIf<board::ZoneItem>(&footprint->footprint.items[*placed.child]) : kicad::getIf<board::ZoneItem>(&item);
+                        const auto* zone = placed.child && footprint ? qicad::getIf<board::ZoneItem>(&footprint->footprint.items[*placed.child]) : qicad::getIf<board::ZoneItem>(&item);
                         if (zone && !ruleArea(*zone)) {
                             out.zones.emplace(id, placed.child);
                             continue;
@@ -2324,8 +2324,8 @@ namespace kicad {
                 if (then == now) {
                     continue;
                 }
-                const auto* oldFootprint = kicad::getIf<board::FootprintInstanceItem>(&then);
-                const auto* nowFootprint = kicad::getIf<board::FootprintInstanceItem>(&now);
+                const auto* oldFootprint = qicad::getIf<board::FootprintInstanceItem>(&then);
+                const auto* nowFootprint = qicad::getIf<board::FootprintInstanceItem>(&now);
                 bool childByChild = oldFootprint && nowFootprint && oldFootprint->footprint.items.size() == nowFootprint->footprint.items.size();
                 std::vector<std::size_t> differing;
                 if (childByChild) {
@@ -2333,7 +2333,7 @@ namespace kicad {
                         if (!(oldFootprint->footprint.items[c] == nowFootprint->footprint.items[c])) {
                             differing.push_back(c);
                             // A rule can look at any of a footprint's fields from any part of it.
-                            childByChild = childByChild && !(hasRules && kicad::holdsAlternative<board::FootprintProperty>(nowFootprint->footprint.items[c]));
+                            childByChild = childByChild && !(hasRules && qicad::holdsAlternative<board::FootprintProperty>(nowFootprint->footprint.items[c]));
                         }
                     }
                     // All of it matters if what is not one of its children differs.
@@ -2498,7 +2498,7 @@ namespace kicad {
             }
             const PadOutline outline = own ? layerOutline(*own, padOutline(pad)) : padOutline(pad);
             return static_cast<std::size_t>(
-                std::ranges::count_if(*outline.primitives, [](const board::PadPrimitive& primitive) { return kicad::holdsAlternative<board::PadThermalVector>(primitive); }));
+                std::ranges::count_if(*outline.primitives, [](const board::PadPrimitive& primitive) { return qicad::holdsAlternative<board::PadThermalVector>(primitive); }));
         }
 
     }  // namespace detail
@@ -2635,4 +2635,4 @@ namespace kicad {
         return FilledZones{std::move(out), filler.stateFor(std::move(madeFrom), index), filler.filled()};
     }
 
-}  // namespace kicad
+}  // namespace qicad

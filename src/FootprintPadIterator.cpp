@@ -1,12 +1,12 @@
-#include "KiCad/FootprintPadIterator.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/FootprintInstanceItem.hpp"
-#include "KiCad/Footprint.hpp"
+#include "QiCad/FootprintPadIterator.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/FootprintInstanceItem.hpp"
+#include "QiCad/Footprint.hpp"
 
 #include <iterator>
 #include <vector>
 
-namespace kicad {
+namespace qicad {
 
     static_assert(std::forward_iterator<FootprintPadIterator>);
 
@@ -38,4 +38,4 @@ namespace kicad {
         return FootprintPadIterator(items());
     }
 
-}  // namespace kicad
+}  // namespace qicad

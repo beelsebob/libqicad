@@ -23,17 +23,17 @@
 #include "Detail/Reader.hpp"
 #include "Detail/Unicode.hpp"
 #include "Detail/Writer.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Common.hpp"
-#include "KiCad/DesignBlock.hpp"
-#include "KiCad/DesignBlock/Metadata.hpp"
-#include "KiCad/DesignBlock/Reading.hpp"
-#include "KiCad/DesignBlockLibrary.hpp"
-#include "KiCad/DesignBlockLibrary/Members.hpp"
-#include "KiCad/Indirect.hpp"
-#include "KiCad/Schematic.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/DesignBlock.hpp"
+#include "QiCad/DesignBlock/Metadata.hpp"
+#include "QiCad/DesignBlock/Reading.hpp"
+#include "QiCad/DesignBlockLibrary.hpp"
+#include "QiCad/DesignBlockLibrary/Members.hpp"
+#include "QiCad/Indirect.hpp"
+#include "QiCad/Schematic.hpp"
 
-namespace kicad {
+namespace qicad {
     namespace {
 
         namespace fs = std::filesystem;
@@ -908,4 +908,4 @@ namespace kicad {
         return {};
     }
 
-}  // namespace kicad
+}  // namespace qicad

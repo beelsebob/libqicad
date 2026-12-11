@@ -7,23 +7,23 @@
 #include <string>
 #include <variant>
 
-#include "KiCad/Common.hpp"
-#include "KiCad/CustomRules.hpp"
-#include "KiCad/CustomRules/Constraint.hpp"
-#include "KiCad/CustomRules/Expressions.hpp"
-#include "KiCad/CustomRules/RuleItem.hpp"
-#include "KiCad/Indirect.hpp"
-#include "KiCad/Unrecognized.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/CustomRules.hpp"
+#include "QiCad/CustomRules/Constraint.hpp"
+#include "QiCad/CustomRules/Expressions.hpp"
+#include "QiCad/CustomRules/RuleItem.hpp"
+#include "QiCad/Indirect.hpp"
+#include "QiCad/Unrecognized.hpp"
 #include "TestFramework.hpp"
 
 namespace {
 
     namespace fs = std::filesystem;
-    using kicad::ErrorCode;
-    using kicad::customRules::ConstraintType;
+    using qicad::ErrorCode;
+    using qicad::customRules::ConstraintType;
 
     std::string fixture(const std::string& name) {
-        std::ifstream in(std::string(KICAD_RW_TEST_DATA_DIR) + "/" + name, std::ios::binary);
+        std::ifstream in(std::string(QICAD_TEST_DATA_DIR) + "/" + name, std::ios::binary);
         return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
     }
 
@@ -38,7 +38,7 @@ namespace {
     }
 
     void expectError(const std::string& text, ErrorCode code, const std::string& fragment, int line) {
-        const auto result = kicad::CustomRules::parse(text);
+        const auto result = qicad::CustomRules::parse(text);
         if (result) {
             test::fail(__FILE__, line, "expected failure for: " + text);
             return;
@@ -46,22 +46,22 @@ namespace {
         if (result.error().code != code || result.error().message.find(fragment) == std::string::npos) {
             test::fail(
                 __FILE__, line,
-                "unexpected error " + std::string(kicad::to_string(result.error().code)) + ": " + result.error().message + " (wanted \"" + fragment + "\")");
+                "unexpected error " + std::string(qicad::to_string(result.error().code)) + ": " + result.error().message + " (wanted \"" + fragment + "\")");
         }
     }
 
 #define EXPECT_ERROR(text, code, fragment) expectError(text, code, fragment, __LINE__)
 
     /// The only rule of a strictly parsed document.
-    kicad::customRules::RuleItem onlyRule(const std::string& text) {
-        const auto parsed = kicad::CustomRules::parse(text);
+    qicad::customRules::RuleItem onlyRule(const std::string& text) {
+        const auto parsed = qicad::CustomRules::parse(text);
         REQUIRE_OK(parsed);
         const auto rules = parsed->rules();
         REQUIRE(rules.size() == 1);
         return *rules.front();
     }
 
-    const kicad::customRules::Constraint* find(const kicad::customRules::RuleItem& r, ConstraintType type) {
+    const qicad::customRules::Constraint* find(const qicad::customRules::RuleItem& r, ConstraintType type) {
         for (const auto& c : r.constraints) {
             if (c.type == type) {
                 return &c;
@@ -70,8 +70,8 @@ namespace {
         return nullptr;
     }
 
-    kicad::CustomRules onlyRulesDocument(const std::string& text) {
-        auto parsed = kicad::CustomRules::parse(text);
+    qicad::CustomRules onlyRulesDocument(const std::string& text) {
+        auto parsed = qicad::CustomRules::parse(text);
         REQUIRE_OK(parsed);
         return std::move(*parsed);
     }
@@ -79,7 +79,7 @@ namespace {
     /// A fresh, empty directory removed when the test ends.
     class TempDirectory {
     public:
-        TempDirectory() : _path(fs::temp_directory_path() / ("kicad_rw_dru_test_" + std::to_string(counter()++))) {
+        TempDirectory() : _path(fs::temp_directory_path() / ("qicad_dru_test_" + std::to_string(counter()++))) {
             fs::remove_all(_path);
             fs::create_directories(_path);
         }
@@ -108,7 +108,7 @@ namespace {
 // --- reading -------------------------------------------------------------------
 
 TEST_CASE("dru: fixture is read with every clause typed") {
-    const auto parsed = kicad::CustomRules::parse(fixture("full.kicad_dru"));
+    const auto parsed = qicad::CustomRules::parse(fixture("full.kicad_dru"));
     REQUIRE_OK(parsed);
     const auto& doc = *parsed;
     CHECK_EQ(doc.version(), std::int64_t{2});
@@ -122,8 +122,8 @@ TEST_CASE("dru: fixture is read with every clause typed") {
     const auto& hv = *rules[1];
     CHECK_EQ(hv.name, std::string("HV"));
     REQUIRE(hv.layer.has_value());
-    CHECK(hv.layer->kind == kicad::customRules::LayerKind::Outer);
-    CHECK(hv.severity == kicad::customRules::Severity::Warning);
+    CHECK(hv.layer->kind == qicad::customRules::LayerKind::Outer);
+    CHECK(hv.severity == qicad::customRules::Severity::Warning);
     CHECK_EQ(*hv.condition, std::string("A.NetClass == 'HV' && B.NetClass != 'HV'"));
     REQUIRE(hv.constraints.size() == 2);
     CHECK_EQ(*hv.constraints[0].min, std::string("1.5mm + 0.5mm"));
@@ -131,7 +131,7 @@ TEST_CASE("dru: fixture is read with every clause typed") {
     CHECK_EQ(hv.constraints[0].leadingComments[0].text, std::string(" 1.5 mm creepage-driven clearance"));
 
     const auto& tracks = *rules[2];
-    CHECK(tracks.layer == (kicad::customRules::LayerSelector{kicad::customRules::LayerKind::Named, "F.Cu"}));
+    CHECK(tracks.layer == (qicad::customRules::LayerSelector{qicad::customRules::LayerKind::Named, "F.Cu"}));
     const auto* width = find(tracks, ConstraintType::TrackWidth);
     REQUIRE(width != nullptr);
     CHECK_EQ(*width->min, std::string("5mil"));
@@ -144,7 +144,7 @@ TEST_CASE("dru: fixture is read with every clause typed") {
     CHECK(find(*rules[8], ConstraintType::PhysicalHoleClearance) != nullptr);
 
     const auto& thermals = *rules[4];
-    CHECK(find(thermals, ConstraintType::ZoneConnection)->zoneConnection == kicad::customRules::ZoneConnection::ThermalReliefs);
+    CHECK(find(thermals, ConstraintType::ZoneConnection)->zoneConnection == qicad::customRules::ZoneConnection::ThermalReliefs);
     CHECK(find(thermals, ConstraintType::MinResolvedSpokes)->resolvedSpokes == std::int64_t{2});
 
     CHECK(find(*rules[5], ConstraintType::Skew)->withinDifferentialPairs);
@@ -152,9 +152,9 @@ TEST_CASE("dru: fixture is read with every clause typed") {
     CHECK_EQ(*find(*rules[6], ConstraintType::Length)->max, std::string("250ps"));
     CHECK_EQ(*find(*rules[6], ConstraintType::Skew)->max, std::string("(2ps + 500fs) * 2"));
     CHECK((find(*rules[7], ConstraintType::Disallow)->disallow ==
-           std::vector<kicad::customRules::ItemKind>{
-               kicad::customRules::ItemKind::ThroughVia, kicad::customRules::ItemKind::BlindVia, kicad::customRules::ItemKind::MicroVia}));
-    CHECK(rules[10]->severity == kicad::customRules::Severity::Exclusion);
+           std::vector<qicad::customRules::ItemKind>{
+               qicad::customRules::ItemKind::ThroughVia, qicad::customRules::ItemKind::BlindVia, qicad::customRules::ItemKind::MicroVia}));
+    CHECK(rules[10]->severity == qicad::customRules::Severity::Exclusion);
     CHECK_EQ(*find(*rules[11], ConstraintType::Assertion)->expression, std::string("A.Net_Class == 'DDR' || A.Net_Class == null"));
     const auto* ret = find(*rules[12], ConstraintType::ReturnPath);
     CHECK_EQ(*ret->layer, std::string("In1.Cu"));
@@ -164,10 +164,10 @@ TEST_CASE("dru: fixture is read with every clause typed") {
     // Comments between rules stay in place; a rule using project text
     // variables is kept as written.
     std::size_t comments = 0;
-    const kicad::customRules::UnexpandedRuleItem* unexpanded = nullptr;
+    const qicad::customRules::UnexpandedRuleItem* unexpanded = nullptr;
     for (const auto& item : doc.items()) {
-        comments += kicad::holdsAlternative<kicad::Comment>(item) ? std::size_t{1} : std::size_t{0};
-        if (const auto* u = kicad::getIf<kicad::customRules::UnexpandedRuleItem>(&item)) {
+        comments += qicad::holdsAlternative<qicad::Comment>(item) ? std::size_t{1} : std::size_t{0};
+        if (const auto* u = qicad::getIf<qicad::customRules::UnexpandedRuleItem>(&item)) {
             unexpanded = u;
         }
     }
@@ -180,14 +180,14 @@ TEST_CASE("dru: fixture is read with every clause typed") {
 }
 
 TEST_CASE("dru: leading and trailing comments") {
-    const auto doc = kicad::CustomRules::parse(
+    const auto doc = qicad::CustomRules::parse(
         "# before\n(version 1)\n(rule a (constraint clearance (min 1mm)))\n# between\n"
         "(rule b (constraint clearance (min 2mm)))\n# after\n# the end\n");
     REQUIRE_OK(doc);
     REQUIRE(doc->leadingComments().size() == 1U);
     CHECK_EQ(doc->leadingComments()[0].text, std::string(" before"));
     CHECK_EQ(doc->items().size(), std::size_t{3});  // a, the comment between, b
-    CHECK(kicad::holdsAlternative<kicad::Comment>(doc->items()[1]));
+    CHECK(qicad::holdsAlternative<qicad::Comment>(doc->items()[1]));
     REQUIRE(doc->trailingComments().size() == 2U);
     CHECK_EQ(doc->trailingComments()[1].text, std::string(" the end"));
 
@@ -195,19 +195,19 @@ TEST_CASE("dru: leading and trailing comments") {
     REQUIRE_OK(text);
     CHECK(text->starts_with("# before\n(version 2)"));
     CHECK(text->ends_with("# after\n# the end\n"));
-    kicad::CustomRules expected{*doc};
-    REQUIRE_OK(expected.transaction("Edit", [&](auto& m) { m.setVersion(kicad::customRules::versions::current); }));  // always written as current
-    CHECK((kicad::CustomRules::parse(*text).value() == expected));
+    qicad::CustomRules expected{*doc};
+    REQUIRE_OK(expected.transaction("Edit", [&](auto& m) { m.setVersion(qicad::customRules::versions::current); }));  // always written as current
+    CHECK((qicad::CustomRules::parse(*text).value() == expected));
 
     // With no rules, comments after the version are trailing too.
-    const auto empty = kicad::CustomRules::parse("(version 1)\n# nothing yet\n");
+    const auto empty = qicad::CustomRules::parse("(version 1)\n# nothing yet\n");
     REQUIRE_OK(empty);
     CHECK(empty->items().empty());
     CHECK_EQ(empty->trailingComments().size(), std::size_t{1});
 }
 
 TEST_CASE("dru: write then read is lossless and stable") {
-    const auto parsed = kicad::CustomRules::parse(fixture("full.kicad_dru"));
+    const auto parsed = qicad::CustomRules::parse(fixture("full.kicad_dru"));
     REQUIRE_OK(parsed);
     const auto text = parsed->serialize();
     REQUIRE_OK(text);
@@ -225,7 +225,7 @@ TEST_CASE("dru: write then read is lossless and stable") {
     CHECK(text->find("(min ${MIN_POWER_WIDTH})") != std::string::npos);  // unexpanded rules unchanged
     CHECK(text->back() == '\n');
 
-    const auto reread = kicad::CustomRules::parse(*text);
+    const auto reread = qicad::CustomRules::parse(*text);
     REQUIRE_OK(reread);
     CHECK(*reread == *parsed);
     const auto again = reread->serialize();
@@ -234,15 +234,15 @@ TEST_CASE("dru: write then read is lossless and stable") {
 }
 
 TEST_CASE("dru: minimal documents") {
-    const auto empty = kicad::CustomRules::parse("(version 2)");
+    const auto empty = qicad::CustomRules::parse("(version 2)");
     REQUIRE_OK(empty);
     CHECK(empty->items().empty());
-    const auto made = kicad::CustomRules().serialize();
+    const auto made = qicad::CustomRules().serialize();
     REQUIRE_OK(made);
     CHECK_EQ(*made, std::string("(version 2)\n"));
 
     // Any version is retained; the vocabulary is still validated.
-    const auto newer = kicad::CustomRules::parse("(version 3) (rule x (constraint clearance (min 1mm)))");
+    const auto newer = qicad::CustomRules::parse("(version 3) (rule x (constraint clearance (min 1mm)))");
     REQUIRE_OK(newer);
     CHECK_EQ(newer->version(), std::int64_t{3});
     EXPECT_ERROR("(version 3) (rule x (constraint future_thing (min 1mm)))", ErrorCode::InvalidValue, "unknown constraint type \"future_thing\"");
@@ -311,7 +311,7 @@ TEST_CASE("dru: document structure is validated") {
     CHECK_EQ(r.constraints.size(), std::size_t{1});
 
     // Duplicate rule names are labels, not identifiers.
-    const auto twice = kicad::CustomRules::parse(dru("(rule a) (rule a)"));
+    const auto twice = qicad::CustomRules::parse(dru("(rule a) (rule a)"));
     REQUIRE_OK(twice);
     CHECK_EQ(twice->rules().size(), std::size_t{2});
 }
@@ -367,7 +367,7 @@ TEST_CASE("dru: accepted constraint variations") {
     auto r = onlyRule(rule("(constraint clearance (max 3mm) (opt 2mm) (min 1mm))"));
     CHECK_EQ(*r.constraints[0].min, std::string("1mm"));
     CHECK_EQ(*r.constraints[0].max, std::string("3mm"));
-    CHECK(!kicad::customRules::intendedValueClauses(ConstraintType::Clearance).max);
+    CHECK(!qicad::customRules::intendedValueClauses(ConstraintType::Clearance).max);
 
     // Value tokens keep their original whitespace; nested lists are grouping
     // parentheses; units may follow a space.
@@ -384,7 +384,7 @@ TEST_CASE("dru: accepted constraint variations") {
     for (const std::string value :
          {"-1", "\"2 * 3\"", "\"1 + 1\"", "\"1mil + 1\"", "\"2 * 3mm\"", "\"1mm * 1mm\"", "45deg", "\"'1mm'\"", "\"1mm < 2mm\"", "A.Width", "null",
           "\"1mm + 1deg\"", "\"1mm / 0\""}) {
-        const auto parsed = kicad::CustomRules::parse(rule("(constraint clearance (min " + value + "))"));
+        const auto parsed = qicad::CustomRules::parse(rule("(constraint clearance (min " + value + "))"));
         if (!parsed) {
             test::fail(__FILE__, __LINE__, "rejected " + value + ": " + parsed.error().message);
         }
@@ -418,21 +418,21 @@ TEST_CASE("dru: accepted constraint variations") {
 
     // Item kinds and connection styles may be quoted; duplicates are harmless.
     r = onlyRule(rule("(constraint zone_connection \"solid\") (constraint disallow \"via\" track via)"));
-    CHECK(r.constraints[0].zoneConnection == kicad::customRules::ZoneConnection::Solid);
+    CHECK(r.constraints[0].zoneConnection == qicad::customRules::ZoneConnection::Solid);
     CHECK_EQ(r.constraints[1].disallow.size(), std::size_t{3});
 
     // A quoted layer keyword is a layer name.
     r = onlyRule(rule("(layer \"outer\")"));
-    CHECK(r.layer == (kicad::customRules::LayerSelector{kicad::customRules::LayerKind::Named, "outer"}));
+    CHECK(r.layer == (qicad::customRules::LayerSelector{qicad::customRules::LayerKind::Named, "outer"}));
 }
 
 TEST_CASE("dru: conditions are validated") {
     const auto ok = [](const std::string& condition) {
-        const auto result = kicad::customRules::checkExpression(condition);
+        const auto result = qicad::customRules::checkExpression(condition);
         if (!result) {
             test::fail(__FILE__, __LINE__, "rejected \"" + condition + "\": " + result.error().message);
         }
-        return result.value_or(kicad::customRules::ExpressionInfo{});
+        return result.value_or(qicad::customRules::ExpressionInfo{});
     };
     CHECK(!ok("").refersToB);
     CHECK(!ok("   ").refersToB);
@@ -466,7 +466,7 @@ TEST_CASE("dru: conditions are validated") {
     CHECK(ok("A.Net_Name == '${NET}'").hasTextVariables);
 
     const auto bad = [](const std::string& condition, const std::string& fragment) {
-        const auto result = kicad::customRules::checkExpression(condition);
+        const auto result = qicad::customRules::checkExpression(condition);
         if (result) {
             test::fail(__FILE__, __LINE__, "accepted \"" + condition + "\"");
         } else if (result.error().message.find(fragment) == std::string::npos) {
@@ -515,9 +515,9 @@ TEST_CASE("dru: conditions are validated") {
         onlyRule(rule("(condition \"A.NetClass != B.NetClass\") (constraint clearance (min 1mm)) "
                       "(constraint track_width (min 1mm)) (constraint zone_connection solid)"));
     CHECK_EQ(r.constraints.size(), std::size_t{3});
-    CHECK(kicad::customRules::arity(ConstraintType::TrackWidth) == kicad::customRules::Arity::Pair);
-    CHECK(kicad::customRules::arity(ConstraintType::Skew) == kicad::customRules::Arity::SingleItemAllowingAB);
-    CHECK(kicad::customRules::arity(ConstraintType::StubLength) == kicad::customRules::Arity::SingleItem);
+    CHECK(qicad::customRules::arity(ConstraintType::TrackWidth) == qicad::customRules::Arity::Pair);
+    CHECK(qicad::customRules::arity(ConstraintType::Skew) == qicad::customRules::Arity::SingleItemAllowingAB);
+    CHECK(qicad::customRules::arity(ConstraintType::StubLength) == qicad::customRules::Arity::SingleItem);
 }
 
 TEST_CASE("dru: text variables") {
@@ -526,21 +526,21 @@ TEST_CASE("dru: text variables") {
             "(rule \"${NAME}\" (condition \"A.Net_Name == '${NET}' && "
             "A.memberOfFootprint('${Class:Power}')\") (constraint clearance (min ${CLR})))");
     // Without the variables, the rule is kept as written and not validated.
-    auto parsed = kicad::CustomRules::parse(text);
+    auto parsed = qicad::CustomRules::parse(text);
     REQUIRE_OK(parsed);
     REQUIRE(parsed->items().size() == 2);
-    const auto* kept = kicad::getIf<kicad::customRules::UnexpandedRuleItem>(&parsed->items()[1]);
+    const auto* kept = qicad::getIf<qicad::customRules::UnexpandedRuleItem>(&parsed->items()[1]);
     REQUIRE(kept != nullptr);
     CHECK((kept->variables == std::vector<std::string>{"NAME", "NET", "CLR"}));
     const auto written = parsed->serialize();
     REQUIRE_OK(written);
     CHECK(written->find("(min ${CLR})") != std::string::npos);
     // Even an invalid rule is not rejected while it depends on variables.
-    REQUIRE_OK(kicad::CustomRules::parse(rule("(condition \"${COND}\") (bogus)")));
+    REQUIRE_OK(qicad::CustomRules::parse(rule("(condition \"${COND}\") (bogus)")));
 
     // With them, the rule is expanded before parsing and then validated.
-    const kicad::ReadOptions options{.textVariables = std::map<std::string, std::string>{{"NAME", "Power"}, {"NET", "/VCC"}, {"CLR", "0.3mm"}}};
-    auto expanded = kicad::CustomRules::parse(text, options);
+    const qicad::ReadOptions options{.textVariables = std::map<std::string, std::string>{{"NAME", "Power"}, {"NET", "/VCC"}, {"CLR", "0.3mm"}}};
+    auto expanded = qicad::CustomRules::parse(text, options);
     REQUIRE_OK(expanded);
     const auto rules = expanded->value.rules();
     REQUIRE(rules.size() == 1);
@@ -550,21 +550,21 @@ TEST_CASE("dru: text variables") {
     CHECK_EQ(expanded->value.items().size(), std::size_t{2});
 
     // An unresolved variable is an error (a diagnostic when lenient).
-    const kicad::ReadOptions partial{.textVariables = std::map<std::string, std::string>{{"NAME", "x"}}};
-    const auto failed = kicad::CustomRules::parse(text, partial);
+    const qicad::ReadOptions partial{.textVariables = std::map<std::string, std::string>{{"NAME", "x"}}};
+    const auto failed = qicad::CustomRules::parse(text, partial);
     REQUIRE(!failed);
     CHECK(failed.error().message.find("unresolved text variable ${NET}") != std::string::npos);
     auto lenientOptions = partial;
-    lenientOptions.validation = kicad::Validation::Lenient;
-    const auto lenient = kicad::CustomRules::parse(text, lenientOptions);
+    lenientOptions.validation = qicad::Validation::Lenient;
+    const auto lenient = qicad::CustomRules::parse(text, lenientOptions);
     REQUIRE_OK(lenient);
     CHECK_EQ(lenient->diagnostics.size(), std::size_t{2});
-    CHECK(kicad::holdsAlternative<kicad::customRules::UnexpandedRuleItem>(lenient->value.items()[1]));
+    CHECK(qicad::holdsAlternative<qicad::customRules::UnexpandedRuleItem>(lenient->value.items()[1]));
 }
 
 TEST_CASE("dru: text variables are expanded once, on every line") {
-    const kicad::ReadOptions options{.textVariables = std::map<std::string, std::string>{{"PROJECTNAME", "demo"}, {"W", "${W}"}, {"w", "0.1mm"}}};
-    const auto parsed = kicad::CustomRules::parse(
+    const qicad::ReadOptions options{.textVariables = std::map<std::string, std::string>{{"PROJECTNAME", "demo"}, {"W", "${W}"}, {"w", "0.1mm"}}};
+    const auto parsed = qicad::CustomRules::parse(
         "# rules for ${PROJECTNAME}, ${UNKNOWN} is harmless here\n"
         "(version 2)\n(rule \"${PROJECTNAME}\" "
         "(constraint track_width (min ${w})))",
@@ -576,18 +576,18 @@ TEST_CASE("dru: text variables are expanded once, on every line") {
     CHECK_EQ(*parsed->value.rules()[0]->constraints[0].min, std::string("0.1mm"));
     // Names are case-sensitive and results are not expanded again, so this
     // value stays an (unexpanded) variable reference.
-    const auto again = kicad::CustomRules::parse(rule("(constraint track_width (min ${W}))"), options);
+    const auto again = qicad::CustomRules::parse(rule("(constraint track_width (min ${W}))"), options);
     REQUIRE_OK(again);
-    CHECK(kicad::holdsAlternative<kicad::customRules::UnexpandedRuleItem>(again->value.items()[0]));
+    CHECK(qicad::holdsAlternative<qicad::customRules::UnexpandedRuleItem>(again->value.items()[0]));
 }
 
 TEST_CASE("dru: semantic diagnostics") {
-    const auto parsed = kicad::CustomRules::parse(
+    const auto parsed = qicad::CustomRules::parse(
         fixture("full.kicad_dru") +
         "(rule notes (condition \"A.memberOf('g') && A.isPlated(1) && A.existsOnLayer(null)\") (constraint clearance (min 1mm) (max 45deg))"
         " (constraint assertion \"\"))");
     REQUIRE_OK(parsed);
-    const auto notes = kicad::diagnoseCustomRules(*parsed);
+    const auto notes = qicad::diagnoseCustomRules(*parsed);
     const auto has = [&](const std::string& path, const std::string& fragment) {
         for (const auto& n : notes) {
             if (n.message.starts_with(path) && n.message.find(fragment) != std::string::npos) {
@@ -611,17 +611,17 @@ TEST_CASE("dru: semantic diagnostics") {
 
 TEST_CASE("dru: value expressions are analysed with units") {
     const auto value = [](const std::string& text) {
-        const auto v = kicad::customRules::analyzeValue(text);
+        const auto v = qicad::customRules::analyzeValue(text);
         if (!v) {
             test::fail(__FILE__, __LINE__, "rejected " + text + ": " + v.error().message);
-            return kicad::customRules::ValueInfo{};
+            return qicad::customRules::ValueInfo{};
         }
         return *v;
     };
     const auto near = [](std::optional<double> a, double b) {
         return a && std::abs(*a - b) < 1e-12;
     };
-    using D = kicad::customRules::Dimension;
+    using D = qicad::customRules::Dimension;
     CHECK(near(value("5mil").value, 0.127));
     CHECK(value("5mil").dimension == D::Length);
     CHECK(near(value("1in").value, 25.4));
@@ -653,7 +653,7 @@ TEST_CASE("dru: value expressions are analysed with units") {
     CHECK(!value("'text'").numeric);
     CHECK(!value("1mm < 2mm").numeric);
     CHECK(value("'${CLEARANCE}'").hasTextVariables);
-    CHECK(!kicad::customRules::analyzeValue("${CLEARANCE} + 1mm"));
+    CHECK(!qicad::customRules::analyzeValue("${CLEARANCE} + 1mm"));
     const auto compound = value("1mm * 1ps");
     CHECK(compound.numeric);
     CHECK(!compound.dimension);
@@ -662,23 +662,23 @@ TEST_CASE("dru: value expressions are analysed with units") {
     CHECK(mixed.mixesDimensions);
     CHECK(!mixed.dimension);
     CHECK(!value("1mm / 0").value);
-    CHECK(!kicad::customRules::analyzeValue(""));
-    CHECK(!kicad::customRules::analyzeValue("1mm 2mm"));
-    CHECK(!kicad::customRules::analyzeValue("1e3"));
+    CHECK(!qicad::customRules::analyzeValue(""));
+    CHECK(!qicad::customRules::analyzeValue("1mm 2mm"));
+    CHECK(!qicad::customRules::analyzeValue("1e3"));
 
-    CHECK(kicad::customRules::checkValue(ConstraintType::Skew, "10ps"));
-    CHECK(!kicad::customRules::checkValue(ConstraintType::Clearance, "10ps"));
-    CHECK(!kicad::customRules::checkValue(ConstraintType::Clearance, "0"));
-    CHECK(kicad::customRules::checkValue(ConstraintType::Clearance, "-0"));
-    CHECK(kicad::customRules::checkValue(ConstraintType::Clearance, "0mm"));
-    CHECK(kicad::customRules::checkValue(ConstraintType::Clearance, "45deg"));
-    CHECK(kicad::customRules::checkValue(ConstraintType::ViaCount, "3"));
-    CHECK(!kicad::customRules::checkValue(ConstraintType::ViaCount, "3mm / 1mm"));
+    CHECK(qicad::customRules::checkValue(ConstraintType::Skew, "10ps"));
+    CHECK(!qicad::customRules::checkValue(ConstraintType::Clearance, "10ps"));
+    CHECK(!qicad::customRules::checkValue(ConstraintType::Clearance, "0"));
+    CHECK(qicad::customRules::checkValue(ConstraintType::Clearance, "-0"));
+    CHECK(qicad::customRules::checkValue(ConstraintType::Clearance, "0mm"));
+    CHECK(qicad::customRules::checkValue(ConstraintType::Clearance, "45deg"));
+    CHECK(qicad::customRules::checkValue(ConstraintType::ViaCount, "3"));
+    CHECK(!qicad::customRules::checkValue(ConstraintType::ViaCount, "3mm / 1mm"));
 
     // What a strict semantic validator may report about accepted values.
     const auto notes = [](ConstraintType type, const std::string& text) {
-        const auto info = kicad::customRules::analyzeValue(text);
-        return info ? kicad::customRules::valueDiagnostics(type, *info) : std::vector<std::string>{"error"};
+        const auto info = qicad::customRules::analyzeValue(text);
+        return info ? qicad::customRules::valueDiagnostics(type, *info) : std::vector<std::string>{"error"};
     };
     CHECK(notes(ConstraintType::Clearance, "0.2mm").empty());
     CHECK(notes(ConstraintType::Skew, "10ps").empty());
@@ -700,35 +700,35 @@ TEST_CASE("dru: lenient reading keeps what it cannot interpret") {
             "(rule bad_condition (condition \"A.Type = 'Via'\") (constraint clearance (min 1mm)))\n"
             "(rule pair (condition \"B.Type == 'Pad'\") (constraint via_diameter (min 1mm))"
             " (constraint clearance (min 1mm)))");
-    CHECK(!kicad::CustomRules::parse(text));
-    const auto lenient = kicad::CustomRules::parse(text, kicad::ReadOptions{.validation = kicad::Validation::Lenient});
+    CHECK(!qicad::CustomRules::parse(text));
+    const auto lenient = qicad::CustomRules::parse(text, qicad::ReadOptions{.validation = qicad::Validation::Lenient});
     REQUIRE_OK(lenient);
     CHECK_EQ(lenient->diagnostics.size(), std::size_t{5});
     const auto& doc = lenient->value;
     REQUIRE(doc.items().size() == 4);
-    CHECK(kicad::holdsAlternative<kicad::Unrecognized>(doc.items()[0]));
-    const auto& good = kicad::get<kicad::customRules::RuleItem>(doc.items()[1]);
+    CHECK(qicad::holdsAlternative<qicad::Unrecognized>(doc.items()[0]));
+    const auto& good = qicad::get<qicad::customRules::RuleItem>(doc.items()[1]);
     CHECK_EQ(good.constraints.size(), std::size_t{1});
     CHECK_EQ(good.extra.size(), std::size_t{2});
     // A rule whose condition is invalid is not applied unconditionally: it
     // is kept as it is.
-    CHECK(kicad::holdsAlternative<kicad::Unrecognized>(doc.items()[2]));
+    CHECK(qicad::holdsAlternative<qicad::Unrecognized>(doc.items()[2]));
     // A unary constraint under a condition naming B is set aside.
-    const auto& pair = kicad::get<kicad::customRules::RuleItem>(doc.items()[3]);
+    const auto& pair = qicad::get<qicad::customRules::RuleItem>(doc.items()[3]);
     REQUIRE(pair.constraints.size() == 1);
     CHECK(pair.constraints[0].type == ConstraintType::Clearance);
     CHECK_EQ(pair.extra.size(), std::size_t{1});
 
     // Kept material is written back by lenient writing and refused by strict.
     CHECK(!doc.serialize());
-    const auto written = doc.serialize(kicad::WriteOptions{.validation = kicad::Validation::Lenient});
+    const auto written = doc.serialize(qicad::WriteOptions{.validation = qicad::Validation::Lenient});
     REQUIRE_OK(written);
     CHECK(written->find("(future_setting 1)") != std::string::npos);
     CHECK(written->find("(priority 3)") != std::string::npos);
     CHECK(written->find("A.Type = 'Via'") != std::string::npos);
     CHECK(!doc.validate().empty());
 
-    const auto missingVersion = kicad::CustomRules::parse("(rule x)", kicad::ReadOptions{.validation = kicad::Validation::Lenient});
+    const auto missingVersion = qicad::CustomRules::parse("(rule x)", qicad::ReadOptions{.validation = qicad::Validation::Lenient});
     REQUIRE_OK(missingVersion);
     CHECK_EQ(missingVersion->diagnostics.size(), std::size_t{1});
     CHECK_EQ(missingVersion->value.rules().size(), std::size_t{1});
@@ -737,11 +737,11 @@ TEST_CASE("dru: lenient reading keeps what it cannot interpret") {
 // --- writing -------------------------------------------------------------------
 
 TEST_CASE("dru: writer policy") {
-    kicad::CustomRules doc = kicad::CustomRules();
-    kicad::customRules::RuleItem r;
+    qicad::CustomRules doc = qicad::CustomRules();
+    qicad::customRules::RuleItem r;
     r.name = "needs \"quotes\"";
     r.condition = "  ";
-    kicad::customRules::Constraint width;
+    qicad::customRules::Constraint width;
     width.type = ConstraintType::TrackWidth;
     width.min = "0.2mm";
     width.max = "(0.2mm + 1mil) * 2";
@@ -759,14 +759,14 @@ TEST_CASE("dru: writer policy") {
     CHECK(doc.validate().empty());
 
     // Writer-policy violations: refused strictly, listed by validation.
-    kicad::CustomRules bad = kicad::CustomRules();
-    kicad::customRules::RuleItem br;
+    qicad::CustomRules bad = qicad::CustomRules();
+    qicad::customRules::RuleItem br;
     br.name = "bad";
-    kicad::customRules::Constraint spokes;
+    qicad::customRules::Constraint spokes;
     spokes.type = ConstraintType::MinResolvedSpokes;
     spokes.resolvedSpokes = -2;
     spokes.min = "1mm";  // not used by this type
-    kicad::customRules::Constraint path;
+    qicad::customRules::Constraint path;
     path.type = ConstraintType::ReturnPath;
     br.constraints = {spokes, path};
     REQUIRE_OK(bad.transaction("Edit", [&](auto& m) { m.addItem(br); }));
@@ -777,7 +777,7 @@ TEST_CASE("dru: writer policy") {
     CHECK_EQ(problems.size(), std::size_t{3});
 
     // A value relying on an inferred unit is read but not written strictly.
-    const auto inferred = kicad::CustomRules::parse(rule("(constraint clearance (min \"1mm + 1\"))"));
+    const auto inferred = qicad::CustomRules::parse(rule("(constraint clearance (min \"1mm + 1\"))"));
     REQUIRE_OK(inferred);
     const auto notWritten = inferred->serialize();
     REQUIRE(!notWritten);
@@ -785,72 +785,72 @@ TEST_CASE("dru: writer policy") {
     // Nor the negative-literal loophole, for any general-evaluator type.
     for (const std::string body :
          {"(constraint clearance (min -1))", "(constraint solder_paste_rel_margin (opt -0.05))", "(constraint solder_paste_rel_margin (opt \"2 * 0.05\"))"}) {
-        const auto unscaled = kicad::CustomRules::parse(rule(body));
+        const auto unscaled = qicad::CustomRules::parse(rule(body));
         REQUIRE_OK(unscaled);
         const auto strict = unscaled->serialize();
         REQUIRE(!strict);
         CHECK(strict.error().message.find(body.find("rel_margin") != std::string::npos ? "cannot be written portably" : "explicit unit") != std::string::npos);
         // Lenient writing keeps the constraint exactly as it was.
-        const auto kept = unscaled->serialize(kicad::WriteOptions{.validation = kicad::Validation::Lenient});
+        const auto kept = unscaled->serialize(qicad::WriteOptions{.validation = qicad::Validation::Lenient});
         REQUIRE_OK(kept);
-        const auto reread = kicad::CustomRules::parse(*kept);
+        const auto reread = qicad::CustomRules::parse(*kept);
         REQUIRE_OK(reread);
         CHECK(*reread == *unscaled);
-        CHECK(unscaled->serialize(kicad::WriteOptions{.validation = kicad::Validation::Lenient}));
-        CHECK(!kicad::diagnoseCustomRules(*unscaled).empty());
+        CHECK(unscaled->serialize(qicad::WriteOptions{.validation = qicad::Validation::Lenient}));
+        CHECK(!qicad::diagnoseCustomRules(*unscaled).empty());
     }
     // Unitless types take plain numbers.
     REQUIRE_OK(onlyRulesDocument(rule("(constraint via_count (max 3))")).serialize());
-    CHECK(bad.serialize(kicad::WriteOptions{.validation = kicad::Validation::Lenient}));
+    CHECK(bad.serialize(qicad::WriteOptions{.validation = qicad::Validation::Lenient}));
 
     // Invalid expressions in the model are refused strictly.
-    kicad::CustomRules expr = kicad::CustomRules();
-    kicad::customRules::RuleItem er;
+    qicad::CustomRules expr = qicad::CustomRules();
+    qicad::customRules::RuleItem er;
     er.name = "e";
     er.condition = "A.Type = 'x'";
     REQUIRE_OK(expr.transaction("Edit", [&](auto& m) { m.addItem(er); }));
     CHECK(!expr.serialize());
 
     // Versions newer than the supported one are not silently discarded.
-    kicad::CustomRules newer = kicad::CustomRules();
+    qicad::CustomRules newer = qicad::CustomRules();
     REQUIRE_OK(newer.transaction("Edit", [&](auto& m) { m.setVersion(3); }));
     const auto downgrade = newer.serialize();
     REQUIRE(!downgrade);
     CHECK(downgrade.error().code == ErrorCode::UnsupportedVersion);
-    text = newer.serialize(kicad::WriteOptions{.allowVersionDowngrade = true});
+    text = newer.serialize(qicad::WriteOptions{.allowVersionDowngrade = true});
     REQUIRE_OK(text);
     CHECK_EQ(*text, std::string("(version 2)\n"));
 }
 
 TEST_CASE("dru: vocabulary") {
-    CHECK_EQ(kicad::customRules::to_string(ConstraintType::PhysicalHoleClearance), std::string_view("physical_hole_clearance"));
-    CHECK(kicad::customRules::constraintType("mechanical_clearance") == ConstraintType::PhysicalClearance);
-    CHECK(kicad::customRules::constraintType("hole") == ConstraintType::HoleSize);
-    CHECK(!kicad::customRules::constraintType("nonsense"));
-    CHECK(kicad::customRules::isNumeric(ConstraintType::Skew));
-    CHECK(!kicad::customRules::isNumeric(ConstraintType::ReturnPath));
-    CHECK(kicad::customRules::quantityKind(ConstraintType::TrackAngle) == kicad::customRules::QuantityKind::Unitless);
-    CHECK(kicad::customRules::quantityKind(ConstraintType::Skew) == kicad::customRules::QuantityKind::LengthOrTime);
-    CHECK(kicad::customRules::quantityKind(ConstraintType::SolderPasteRelativeMargin) == kicad::customRules::QuantityKind::General);
-    CHECK((kicad::customRules::intendedValueClauses(ConstraintType::HoleSize) == kicad::customRules::ValueClauses{true, true, true}));
-    CHECK_EQ(kicad::customRules::to_string(kicad::customRules::ItemKind::MicroVia), std::string_view("micro_via"));
-    CHECK_EQ(kicad::customRules::to_string(kicad::customRules::Severity::Exclusion), std::string_view("exclusion"));
+    CHECK_EQ(qicad::customRules::to_string(ConstraintType::PhysicalHoleClearance), std::string_view("physical_hole_clearance"));
+    CHECK(qicad::customRules::constraintType("mechanical_clearance") == ConstraintType::PhysicalClearance);
+    CHECK(qicad::customRules::constraintType("hole") == ConstraintType::HoleSize);
+    CHECK(!qicad::customRules::constraintType("nonsense"));
+    CHECK(qicad::customRules::isNumeric(ConstraintType::Skew));
+    CHECK(!qicad::customRules::isNumeric(ConstraintType::ReturnPath));
+    CHECK(qicad::customRules::quantityKind(ConstraintType::TrackAngle) == qicad::customRules::QuantityKind::Unitless);
+    CHECK(qicad::customRules::quantityKind(ConstraintType::Skew) == qicad::customRules::QuantityKind::LengthOrTime);
+    CHECK(qicad::customRules::quantityKind(ConstraintType::SolderPasteRelativeMargin) == qicad::customRules::QuantityKind::General);
+    CHECK((qicad::customRules::intendedValueClauses(ConstraintType::HoleSize) == qicad::customRules::ValueClauses{true, true, true}));
+    CHECK_EQ(qicad::customRules::to_string(qicad::customRules::ItemKind::MicroVia), std::string_view("micro_via"));
+    CHECK_EQ(qicad::customRules::to_string(qicad::customRules::Severity::Exclusion), std::string_view("exclusion"));
 }
 
 // --- files ---------------------------------------------------------------------
 
 TEST_CASE("dru: files") {
     TempDirectory directory;
-    const auto source = kicad::CustomRules::read(fs::path(KICAD_RW_TEST_DATA_DIR) / "full.kicad_dru");
+    const auto source = qicad::CustomRules::read(fs::path(QICAD_TEST_DATA_DIR) / "full.kicad_dru");
     REQUIRE_OK(source);
     const fs::path target = directory.path() / "board.kicad_dru";
     REQUIRE_OK(source->write(target));
     CHECK(std::distance(fs::directory_iterator(directory.path()), fs::directory_iterator()) == 1);  // no temporary left
-    const auto reread = kicad::CustomRules::read(target);
+    const auto reread = qicad::CustomRules::read(target);
     REQUIRE_OK(reread);
     CHECK(*reread == *source);
 
-    const auto wrong = kicad::CustomRules::read(directory.path() / "board.kicad_pcb");
+    const auto wrong = qicad::CustomRules::read(directory.path() / "board.kicad_pcb");
     REQUIRE(!wrong);
     CHECK(wrong.error().code == ErrorCode::InvalidFileName);
 
@@ -860,12 +860,12 @@ TEST_CASE("dru: files") {
     const auto refused = source->write(newer);
     REQUIRE(!refused);
     CHECK(refused.error().code == ErrorCode::UnsupportedVersion);
-    REQUIRE_OK(source->write(newer, kicad::WriteOptions{.allowVersionDowngrade = true}));
+    REQUIRE_OK(source->write(newer, qicad::WriteOptions{.allowVersionDowngrade = true}));
 
     // Errors name the file and the location.
     const fs::path broken = directory.path() / "broken.kicad_dru";
     std::ofstream(broken) << "(version 2)\n(rule x\n  (constraint clearance (min 1qq)))\n";
-    const auto failed = kicad::CustomRules::read(broken);
+    const auto failed = qicad::CustomRules::read(broken);
     REQUIRE(!failed);
     CHECK(failed.error().message.find("broken.kicad_dru") != std::string::npos);
     CHECK(failed.error().message.find("rule[0]/constraint[0] clearance/min (line 3, column 25)") != std::string::npos);

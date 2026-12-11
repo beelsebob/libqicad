@@ -11,7 +11,7 @@
 #include <string>
 #include <string_view>
 
-namespace kicad::detail {
+namespace qicad::detail {
     namespace {
 
         struct Mapping {
@@ -214,4 +214,4 @@ namespace kicad::detail {
         return out;
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

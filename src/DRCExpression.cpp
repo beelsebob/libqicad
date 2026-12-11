@@ -16,11 +16,11 @@
 #include <utility>
 #include <vector>
 
-#include "KiCad/CustomRules.hpp"
-#include "KiCad/CustomRules/Evaluation.hpp"
-#include "KiCad/CustomRules/RuleItem.hpp"
+#include "QiCad/CustomRules.hpp"
+#include "QiCad/CustomRules/Evaluation.hpp"
+#include "QiCad/CustomRules/RuleItem.hpp"
 
-namespace kicad {
+namespace qicad {
 
     namespace {
 
@@ -1285,4 +1285,4 @@ namespace kicad {
         return p == pattern.size();
     }
 
-}  // namespace kicad
+}  // namespace qicad

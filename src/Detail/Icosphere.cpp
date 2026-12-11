@@ -9,7 +9,7 @@
 #include <tuple>
 #include <utility>
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     namespace {
 
@@ -152,4 +152,4 @@ namespace kicad::detail {
         return icosphere(n);
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

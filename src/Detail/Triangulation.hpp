@@ -11,9 +11,9 @@
 #include <utility>
 #include <vector>
 
-#include "KiCad/Geometry/Vector.hpp"
+#include "QiCad/Geometry/Vector.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     /// Triangles covering the region `loops` bound.  Each loop is a closed
     /// polygon, its last point not repeating its first; those turning from the
@@ -160,4 +160,4 @@ namespace kicad::detail {
         std::vector<int> _windings;
     };
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

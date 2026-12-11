@@ -13,17 +13,17 @@
 #include <string>
 #include <utility>
 
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/Items.hpp"
-#include "KiCad/CustomRules.hpp"
-#include "KiCad/DesignRules.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Project.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/Items.hpp"
+#include "QiCad/CustomRules.hpp"
+#include "QiCad/DesignRules.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Project.hpp"
 #include "TestFramework.hpp"
 
 namespace {
 
-#if defined(KICAD_RW_OPTIMISED_LIBRARY)
+#if defined(QICAD_OPTIMISED_LIBRARY)
     constexpr double slowdown = 1;
 #else
     constexpr double slowdown = 40;
@@ -92,9 +92,9 @@ namespace {
     /// Whether `report` says only what is true of any grid board: that its vias, tracks and pads
     /// connect to nothing, nor do its planes reach anything of their net, and its footprints have
     /// no courtyards.
-    bool onlyUnconnected(const kicad::drc::Report& report) {
-        return std::ranges::all_of(report.violations, [](const kicad::drc::Violation& violation) {
-            using kicad::drc::Check;
+    bool onlyUnconnected(const qicad::drc::Report& report) {
+        return std::ranges::all_of(report.violations, [](const qicad::drc::Violation& violation) {
+            using qicad::drc::Check;
             return violation.check == Check::ViaDangling || violation.check == Check::TrackDangling || violation.check == Check::UnconnectedItems ||
                    (violation.check == Check::IsolatedCopper && violation.items[0].net == "GND") || violation.check == Check::MissingCourtyard;
         });
@@ -103,33 +103,33 @@ namespace {
 }  // namespace
 
 TEST_CASE("performance: copper design rules grow in step with the board") {
-    const auto parsedProject = kicad::Project::parse(R"({"net_settings": {"classes": [{"name": "Default", "clearance": 0.2}]}})");
+    const auto parsedProject = qicad::Project::parse(R"({"net_settings": {"classes": [{"name": "Default", "clearance": 0.2}]}})");
     REQUIRE_OK(parsedProject);
-    kicad::Environment environment;
+    qicad::Environment environment;
     environment.project = &*parsedProject;
     double smaller = 0;
     double largest = 0;
     int largestCount = 0;
     for (const int count : {400, 1600}) {
-        auto parsed = kicad::Board::parse(gridBoard(count));
+        auto parsed = qicad::Board::parse(gridBoard(count));
         REQUIRE_OK(parsed);
-        kicad::Board& board = *parsed;
+        qicad::Board& board = *parsed;
 
         // The fills first, as they are no part of what is being timed.
         const auto fillStart = std::chrono::steady_clock::now();
         board.setStandardInputs(environment);
-        board.ensureJob(kicad::board::JobKind::ZoneFill);
+        board.ensureJob(qicad::board::JobKind::ZoneFill);
         board.waitForJobs();
-        REQUIRE(!board.jobError(kicad::board::JobKind::ZoneFill));
+        REQUIRE(!board.jobError(qicad::board::JobKind::ZoneFill));
         const double fillSeconds = secondsSince(fillStart);
 
         const auto start = std::chrono::steady_clock::now();
-        std::promise<kicad::Result<kicad::drc::Report>> promise;
+        std::promise<qicad::Result<qicad::drc::Report>> promise;
         auto arrived = promise.get_future();
         std::size_t pairs = 0;
         board.checkDesignRules(
-            environment, nullptr, [&](kicad::Result<kicad::drc::Report> report) { promise.set_value(std::move(report)); },
-            [&](const kicad::drc::Progress& progress) { pairs = progress.total; });
+            environment, nullptr, [&](qicad::Result<qicad::drc::Report> report) { promise.set_value(std::move(report)); },
+            [&](const qicad::drc::Progress& progress) { pairs = progress.total; });
         auto report = arrived.get();
         const double elapsed = secondsSince(start);
         REQUIRE_OK(report);
@@ -148,10 +148,10 @@ TEST_CASE("performance: copper design rules grow in step with the board") {
 }
 
 TEST_CASE("performance: holes under every rule grow in step with the board") {
-    const auto parsedProject = kicad::Project::parse(
+    const auto parsedProject = qicad::Project::parse(
         R"({"net_settings": {"classes": [{"name": "Default", "clearance": 0.2, "via_diameter": 0.6, "via_drill": 0.3}]}})");
     REQUIRE_OK(parsedProject);
-    const auto rules = kicad::CustomRules::parse(
+    const auto rules = qicad::CustomRules::parse(
         "(version 1)\n"
         "(rule \"apart\" (constraint hole_to_hole (min 0.25mm)))\n"
         "(rule \"away\" (constraint physical_hole_clearance (min 0.1mm)))\n"
@@ -159,18 +159,18 @@ TEST_CASE("performance: holes under every rule grow in step with the board") {
         "(rule \"ringed\" (constraint annular_width (min 0.1mm)))\n"
         "(rule \"stacked\" (constraint microvia_stack_depth (max 2)))\n");
     REQUIRE_OK(rules);
-    kicad::Environment environment;
+    qicad::Environment environment;
     environment.project = &*parsedProject;
     double smaller = 0;
     double largest = 0;
     for (const int count : {400, 1600}) {
-        auto parsed = kicad::Board::parse(gridBoard(count));
+        auto parsed = qicad::Board::parse(gridBoard(count));
         REQUIRE_OK(parsed);
-        kicad::Board& board = *parsed;
+        qicad::Board& board = *parsed;
         board.setStandardInputs(environment, &*rules);
-        board.ensureJob(kicad::board::JobKind::ZoneFill);
+        board.ensureJob(qicad::board::JobKind::ZoneFill);
         board.waitForJobs();
-        REQUIRE(!board.jobError(kicad::board::JobKind::ZoneFill));
+        REQUIRE(!board.jobError(qicad::board::JobKind::ZoneFill));
 
         const auto start = std::chrono::steady_clock::now();
         auto report = board.checkDesignRulesAndWait(environment, &*rules);
@@ -186,13 +186,13 @@ TEST_CASE("performance: holes under every rule grow in step with the board") {
 }
 
 TEST_CASE("performance: the board's edge and physical clearance grow in step with the board") {
-    const auto parsedProject = kicad::Project::parse(R"({"net_settings": {"classes": [{"name": "Default", "clearance": 0.2}]}})");
+    const auto parsedProject = qicad::Project::parse(R"({"net_settings": {"classes": [{"name": "Default", "clearance": 0.2}]}})");
     REQUIRE_OK(parsedProject);
-    const auto rules = kicad::CustomRules::parse(
+    const auto rules = qicad::CustomRules::parse(
         "(version 1)\n"
         "(rule \"away\" (constraint physical_clearance (min 0.05mm)))\n");
     REQUIRE_OK(rules);
-    kicad::Environment environment;
+    qicad::Environment environment;
     environment.project = &*parsedProject;
     double smaller = 0;
     double largest = 0;
@@ -204,13 +204,13 @@ TEST_CASE("performance: the board's edge and physical clearance grow in step wit
         const std::string circle = "(gr_circle (center 500 " + std::to_string(height / 2) + ") (end 1200 " + std::to_string(height / 2) + ") " + edgeStroke + ")\n";
         double slowest = 0;
         for (const std::string& outline : {rectangle, circle}) {
-            auto parsed = kicad::Board::parse(gridBoard(count, outline));
+            auto parsed = qicad::Board::parse(gridBoard(count, outline));
             REQUIRE_OK(parsed);
-            kicad::Board& board = *parsed;
+            qicad::Board& board = *parsed;
             board.setStandardInputs(environment, &*rules);
-            board.ensureJob(kicad::board::JobKind::ZoneFill);
+            board.ensureJob(qicad::board::JobKind::ZoneFill);
             board.waitForJobs();
-            REQUIRE(!board.jobError(kicad::board::JobKind::ZoneFill));
+            REQUIRE(!board.jobError(qicad::board::JobKind::ZoneFill));
 
             const auto start = std::chrono::steady_clock::now();
             auto report = board.checkDesignRulesAndWait(environment, &*rules);
@@ -229,9 +229,9 @@ TEST_CASE("performance: the board's edge and physical clearance grow in step wit
 }
 
 TEST_CASE("performance: single items under every rule grow in step with the board") {
-    const auto parsedProject = kicad::Project::parse(R"({"net_settings": {"classes": [{"name": "Default", "clearance": 0.2}]}})");
+    const auto parsedProject = qicad::Project::parse(R"({"net_settings": {"classes": [{"name": "Default", "clearance": 0.2}]}})");
     REQUIRE_OK(parsedProject);
-    const auto rules = kicad::CustomRules::parse(
+    const auto rules = qicad::CustomRules::parse(
         "(version 1)\n"
         "(rule \"wide\" (constraint track_width (min 0.1mm)))\n"
         "(rule \"long\" (constraint track_segment_length (min 0.1mm)))\n"
@@ -241,7 +241,7 @@ TEST_CASE("performance: single items under every rule grow in step with the boar
         "(rule \"asserted\" (constraint assertion \"A.Type != 'none'\"))\n"
         "(rule \"necks\" (constraint connection_width (min 0.15mm)))\n");
     REQUIRE_OK(rules);
-    kicad::Environment environment;
+    qicad::Environment environment;
     environment.project = &*parsedProject;
     double smaller = 0;
     double largest = 0;
@@ -257,28 +257,28 @@ TEST_CASE("performance: single items under every rule grow in step with the boar
             extra += "(via (at " + std::to_string(x + 8) + " " + std::to_string(y + 6) + ") (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net \"GND\"))\n";
             extra += "(footprint \"L:G\" (layer \"F.Cu\") (at " + std::to_string(x + 2) + " " + std::to_string(y + 6) + ") (pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\") (net \"GND\")))\n";
         }
-        auto parsed = kicad::Board::parse(gridBoard(count, extra));
+        auto parsed = qicad::Board::parse(gridBoard(count, extra));
         REQUIRE_OK(parsed);
-        kicad::Board& board = *parsed;
+        qicad::Board& board = *parsed;
         board.setStandardInputs(environment, &*rules);
-        board.ensureJob(kicad::board::JobKind::ZoneFill);
+        board.ensureJob(qicad::board::JobKind::ZoneFill);
         board.waitForJobs();
-        REQUIRE(!board.jobError(kicad::board::JobKind::ZoneFill));
+        REQUIRE(!board.jobError(qicad::board::JobKind::ZoneFill));
 
         const auto start = std::chrono::steady_clock::now();
         auto report = board.checkDesignRulesAndWait(environment, &*rules);
         const double elapsed = secondsSince(start);
         REQUIRE_OK(report);
         // The back's tracks, in the keepout, and the grid's own vias.
-        const auto counted = [&](kicad::drc::Check check) { return std::ranges::count(report->violations, check, &kicad::drc::Violation::check); };
-        CHECK(counted(kicad::drc::Check::ItemsNotAllowed) == 2 * count);
-        CHECK(counted(kicad::drc::Check::ViaDangling) == count);
+        const auto counted = [&](qicad::drc::Check check) { return std::ranges::count(report->violations, check, &qicad::drc::Violation::check); };
+        CHECK(counted(qicad::drc::Check::ItemsNotAllowed) == 2 * count);
+        CHECK(counted(qicad::drc::Check::ViaDangling) == count);
         // The planes' fills give each pad on them its spokes and leave no island, and the rest is
         // the grid's own nets, their items connecting nothing.
-        CHECK(counted(kicad::drc::Check::StarvedThermal) == 0);
-        CHECK(counted(kicad::drc::Check::IsolatedCopper) == 0);
-        CHECK(std::ranges::all_of(report->violations, [](const kicad::drc::Violation& violation) {
-            using kicad::drc::Check;
+        CHECK(counted(qicad::drc::Check::StarvedThermal) == 0);
+        CHECK(counted(qicad::drc::Check::IsolatedCopper) == 0);
+        CHECK(std::ranges::all_of(report->violations, [](const qicad::drc::Violation& violation) {
+            using qicad::drc::Check;
             return violation.check == Check::ItemsNotAllowed || violation.check == Check::ViaDangling || violation.check == Check::MissingCourtyard ||
                    ((violation.check == Check::TrackDangling || violation.check == Check::UnconnectedItems) && violation.items[0].net.starts_with('N'));
         }));
@@ -291,11 +291,11 @@ TEST_CASE("performance: single items under every rule grow in step with the boar
 }
 
 TEST_CASE("performance: courtyards and silkscreen grow in step with the board") {
-    const auto parsedProject = kicad::Project::parse(R"({"board": {"design_settings": {"rules": {"min_silk_clearance": 0.15}}}})");
+    const auto parsedProject = qicad::Project::parse(R"({"board": {"design_settings": {"rules": {"min_silk_clearance": 0.15}}}})");
     REQUIRE_OK(parsedProject);
-    const auto rules = kicad::CustomRules::parse("(version 1)\n(rule \"apart\" (constraint courtyard_clearance (min 2mm)))\n");
+    const auto rules = qicad::CustomRules::parse("(version 1)\n(rule \"apart\" (constraint courtyard_clearance (min 2mm)))\n");
     REQUIRE_OK(rules);
-    kicad::Environment environment;
+    qicad::Environment environment;
     environment.project = &*parsedProject;
     double smaller = 0;
     double largest = 0;
@@ -315,27 +315,27 @@ TEST_CASE("performance: courtyards and silkscreen grow in step with the board") 
                     "  (pad \"1\" smd rect (at -2 0.9) (size 0.8 0.8) (layers \"F.Cu\" \"F.Mask\"))\n"
                     "  (pad \"2\" smd rect (at 2 0.9) (size 0.8 0.8) (layers \"F.Cu\" \"F.Mask\")))\n";
         }
-        auto parsed = kicad::Board::parse("(kicad_pcb (version 20260206)\n"
+        auto parsed = qicad::Board::parse("(kicad_pcb (version 20260206)\n"
                                           "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (1 \"F.Mask\" user) (5 \"F.SilkS\" user) (25 \"Edge.Cuts\" user) (31 \"F.CrtYd\" user))\n"
                                           "  (net 0 \"\")\n" + body + ")");
         REQUIRE_OK(parsed);
-        const kicad::Board& board = *parsed;
-        kicad::drc::RuleSet set = board.designRules(environment, &*rules);
+        const qicad::Board& board = *parsed;
+        qicad::drc::RuleSet set = board.designRules(environment, &*rules);
         set.checks.clear();
-        for (const auto check : kicad::drc::allChecks()) {
-            if (kicad::drc::constraintTypes(check).size() == 1 && kicad::drc::constraintTypes(check)[0] == kicad::customRules::ConstraintType::SilkscreenClearance) {
-                set.checks.emplace(check, kicad::Severity::Error);
+        for (const auto check : qicad::drc::allChecks()) {
+            if (qicad::drc::constraintTypes(check).size() == 1 && qicad::drc::constraintTypes(check)[0] == qicad::customRules::ConstraintType::SilkscreenClearance) {
+                set.checks.emplace(check, qicad::Severity::Error);
             }
         }
-        for (const auto check : {kicad::drc::Check::CourtyardsOverlap, kicad::drc::Check::MalformedCourtyard, kicad::drc::Check::MissingCourtyard,
-                                 kicad::drc::Check::PthInsideCourtyard, kicad::drc::Check::NpthInsideCourtyard}) {
-            set.checks.emplace(check, kicad::Severity::Error);
+        for (const auto check : {qicad::drc::Check::CourtyardsOverlap, qicad::drc::Check::MalformedCourtyard, qicad::drc::Check::MissingCourtyard,
+                                 qicad::drc::Check::PthInsideCourtyard, qicad::drc::Check::NpthInsideCourtyard}) {
+            set.checks.emplace(check, qicad::Severity::Error);
         }
         REQUIRE(set.checks.size() == 8);
 
         std::size_t compared = 0;
         const auto start = std::chrono::steady_clock::now();
-        auto report = board.checkDesignRulesAndWait(std::move(set), environment, [&](const kicad::drc::Progress& progress) { compared = progress.total; });
+        auto report = board.checkDesignRulesAndWait(std::move(set), environment, [&](const qicad::drc::Progress& progress) { compared = progress.total; });
         const double elapsed = secondsSince(start);
         REQUIRE_OK(report);
         CHECK(report->violations.empty());
@@ -351,9 +351,9 @@ TEST_CASE("performance: courtyards and silkscreen grow in step with the board") 
 }
 
 TEST_CASE("performance: the solder mask grows in step with the board") {
-    const auto parsedProject = kicad::Project::parse(R"({"net_settings": {"classes": [{"name": "Default", "clearance": 0.2}]}})");
+    const auto parsedProject = qicad::Project::parse(R"({"net_settings": {"classes": [{"name": "Default", "clearance": 0.2}]}})");
     REQUIRE_OK(parsedProject);
-    kicad::Environment environment;
+    qicad::Environment environment;
     environment.project = &*parsedProject;
     double smaller = 0;
     double largest = 0;
@@ -389,22 +389,22 @@ TEST_CASE("performance: the solder mask grows in step with the board") {
             }
             body += ")\n";
         }
-        auto parsed = kicad::Board::parse("(kicad_pcb (version 20260206)\n"
+        auto parsed = qicad::Board::parse("(kicad_pcb (version 20260206)\n"
                                           "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (1 \"F.Mask\" user) (3 \"B.Mask\" user) (25 \"Edge.Cuts\" user))\n"
                                           "  (setup (pad_to_mask_clearance 0.05) (solder_mask_min_width 0.1))\n  " +
                                           nets + "\n" + body + ")");
         REQUIRE_OK(parsed);
-        kicad::Board& board = *parsed;
+        qicad::Board& board = *parsed;
         board.setStandardInputs(environment);
-        board.ensureJob(kicad::board::JobKind::ZoneFill);
+        board.ensureJob(qicad::board::JobKind::ZoneFill);
         board.waitForJobs();
-        REQUIRE(!board.jobError(kicad::board::JobKind::ZoneFill));
+        REQUIRE(!board.jobError(qicad::board::JobKind::ZoneFill));
 
-        kicad::drc::RuleSet set = board.designRules(environment);
-        set.checks = {{kicad::drc::Check::SolderMaskBridge, kicad::Severity::Error}};
+        qicad::drc::RuleSet set = board.designRules(environment);
+        set.checks = {{qicad::drc::Check::SolderMaskBridge, qicad::Severity::Error}};
         std::size_t compared = 0;
         const auto start = std::chrono::steady_clock::now();
-        auto report = board.checkDesignRulesAndWait(std::move(set), environment, [&](const kicad::drc::Progress& progress) { compared = progress.total; });
+        auto report = board.checkDesignRulesAndWait(std::move(set), environment, [&](const qicad::drc::Progress& progress) { compared = progress.total; });
         const double elapsed = secondsSince(start);
         REQUIRE_OK(report);
         CHECK(report->violations.empty());
@@ -419,7 +419,7 @@ TEST_CASE("performance: the solder mask grows in step with the board") {
 }
 
 TEST_CASE("performance: routes' lengths and differential pairs grow in step with the board") {
-    auto rules = kicad::CustomRules::parse(
+    auto rules = qicad::CustomRules::parse(
         "(version 1)\n"
         "(rule length (condition \"A.inDiffPair('*')\") (constraint length (max 30mm)))\n"
         "(rule skew (condition \"A.inDiffPair('*')\") (constraint skew (max 1mm) (within_diff_pairs)))\n"
@@ -427,7 +427,7 @@ TEST_CASE("performance: routes' lengths and differential pairs grow in step with
         "(rule apart (condition \"A.inDiffPair('*')\") (constraint diff_pair_uncoupled (max 1mm)))\n"
         "(rule vias (condition \"!A.inDiffPair('*')\") (constraint via_count (max 3)))\n");
     REQUIRE_OK(rules);
-    const kicad::Environment environment;
+    const qicad::Environment environment;
     double smaller = 0;
     double largest = 0;
     for (const int count : {400, 1600}) {
@@ -459,20 +459,20 @@ TEST_CASE("performance: routes' lengths and differential pairs grow in step with
             body += "(via (at " + at(6, 8) + ") (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\")" + single;
             body += "(segment (start " + at(6, 8) + ") (end " + at(9, 8) + ") (width 0.2) (layer \"F.Cu\")" + single;
         }
-        auto parsed = kicad::Board::parse("(kicad_pcb (version 20260206)\n"
+        auto parsed = qicad::Board::parse("(kicad_pcb (version 20260206)\n"
                                           "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user))\n  " +
                                           nets + "\n" + body + ")");
         REQUIRE_OK(parsed);
-        const kicad::Board& board = *parsed;
-        kicad::drc::RuleSet set = board.designRules(environment, &*rules);
-        set.checks = {{kicad::drc::Check::LengthOutOfRange, kicad::Severity::Error},
-                      {kicad::drc::Check::SkewOutOfRange, kicad::Severity::Error},
-                      {kicad::drc::Check::TooManyVias, kicad::Severity::Error},
-                      {kicad::drc::Check::DifferentialPairGapOutOfRange, kicad::Severity::Error},
-                      {kicad::drc::Check::DifferentialPairUncoupledLengthTooLong, kicad::Severity::Error}};
+        const qicad::Board& board = *parsed;
+        qicad::drc::RuleSet set = board.designRules(environment, &*rules);
+        set.checks = {{qicad::drc::Check::LengthOutOfRange, qicad::Severity::Error},
+                      {qicad::drc::Check::SkewOutOfRange, qicad::Severity::Error},
+                      {qicad::drc::Check::TooManyVias, qicad::Severity::Error},
+                      {qicad::drc::Check::DifferentialPairGapOutOfRange, qicad::Severity::Error},
+                      {qicad::drc::Check::DifferentialPairUncoupledLengthTooLong, qicad::Severity::Error}};
         std::size_t checked = 0;
         const auto start = std::chrono::steady_clock::now();
-        auto report = board.checkDesignRulesAndWait(std::move(set), environment, [&](const kicad::drc::Progress& progress) { checked = progress.total; });
+        auto report = board.checkDesignRulesAndWait(std::move(set), environment, [&](const qicad::drc::Progress& progress) { checked = progress.total; });
         const double elapsed = secondsSince(start);
         REQUIRE_OK(report);
         CHECK(report->violations.empty());
@@ -489,39 +489,39 @@ TEST_CASE("performance: routes' lengths and differential pairs grow in step with
 }
 
 TEST_CASE("performance: shorts against a large stale fill") {
-    const auto parsedProject = kicad::Project::parse(R"({"net_settings": {"classes": [{"name": "Default", "clearance": 0.2}]}})");
+    const auto parsedProject = qicad::Project::parse(R"({"net_settings": {"classes": [{"name": "Default", "clearance": 0.2}]}})");
     REQUIRE_OK(parsedProject);
-    kicad::Environment environment;
+    qicad::Environment environment;
     environment.project = &*parsedProject;
-    auto parsed = kicad::Board::parse(gridBoard(1600));
+    auto parsed = qicad::Board::parse(gridBoard(1600));
     REQUIRE_OK(parsed);
-    kicad::Board& board = *parsed;
+    qicad::Board& board = *parsed;
     board.setStandardInputs(environment);
-    board.ensureJob(kicad::board::JobKind::ZoneFill);
+    board.ensureJob(qicad::board::JobKind::ZoneFill);
     board.waitForJobs();
-    REQUIRE(!board.jobError(kicad::board::JobKind::ZoneFill));
+    REQUIRE(!board.jobError(qicad::board::JobKind::ZoneFill));
 
     // Vias of another net put down since, each in the middle of a plane's fill.
     const int added = 200;
-    REQUIRE_OK(board.transaction("Add vias", [&](kicad::Mutable<kicad::Board>& change) {
+    REQUIRE_OK(board.transaction("Add vias", [&](qicad::Mutable<qicad::Board>& change) {
         for (int i = 0; i < added; ++i) {
-            kicad::board::ViaItem via{kicad::geo::RigidTransform{{(i % 100) * 10.0 + 2.5, (i / 100) * 10.0 + 9.5}}};
+            qicad::board::ViaItem via{qicad::geo::RigidTransform{{(i % 100) * 10.0 + 2.5, (i / 100) * 10.0 + 9.5}}};
             via.size = 0.6;
             via.drill = 0.3;
-            via.net = kicad::NetName{"N7"};
+            via.net = qicad::NetName{"N7"};
             change.addItem(via);
         }
     }));
     const auto start = std::chrono::steady_clock::now();
-    std::promise<kicad::Result<kicad::drc::Report>> promise;
+    std::promise<qicad::Result<qicad::drc::Report>> promise;
     auto arrived = promise.get_future();
-    board.checkDesignRules(environment, nullptr, [&](kicad::Result<kicad::drc::Report> report) { promise.set_value(std::move(report)); });
+    board.checkDesignRules(environment, nullptr, [&](qicad::Result<qicad::drc::Report> report) { promise.set_value(std::move(report)); });
     auto report = arrived.get();
     const double elapsed = secondsSince(start);
     REQUIRE_OK(report);
     std::size_t shorts = 0;
     for (const auto& violation : report->violations) {
-        shorts += violation.check == kicad::drc::Check::ShortingItems ? 1 : 0;
+        shorts += violation.check == qicad::drc::Check::ShortingItems ? 1 : 0;
     }
     std::cout << "    " << shorts << " shorts of " << report->violations.size() << " violations: " << std::fixed << std::setprecision(3) << elapsed << " s\n";
     CHECK(shorts >= static_cast<std::size_t>(added));

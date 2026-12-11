@@ -13,20 +13,20 @@
 #include "Detail/DataMatrix.hpp"
 #include "Detail/DimensionText.hpp"
 #include "Detail/QrCode.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/Item.hpp"
-#include "KiCad/Board/Items.hpp"
-#include "KiCad/Common.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Geometry/Arc.hpp"
-#include "KiCad/Geometry/BRep.hpp"
-#include "KiCad/Geometry/Box.hpp"
-#include "KiCad/Indirect.hpp"
-#include "KiCad/Project.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/Item.hpp"
+#include "QiCad/Board/Items.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Geometry/Arc.hpp"
+#include "QiCad/Geometry/BRep.hpp"
+#include "QiCad/Geometry/Box.hpp"
+#include "QiCad/Indirect.hpp"
+#include "QiCad/Project.hpp"
 #include "TestFramework.hpp"
 
-using kicad::geo::BRep2d;
-using kicad::geo::Box2d;
+using qicad::geo::BRep2d;
+using qicad::geo::Box2d;
 
 namespace {
 
@@ -40,25 +40,25 @@ namespace {
         return near(box.start.x(), x0) && near(box.start.y(), y0) && near(box.end.x(), x1) && near(box.end.y(), y1);
     }
 
-    const kicad::Environment environment;
+    const qicad::Environment environment;
 
     /// A board with three copper layers (front, one inner, back), a silk
     /// layer and the net GND, holding `body`.
-    kicad::Board board(const std::string& body) {
-        auto parsed = kicad::Board::parse(
+    qicad::Board board(const std::string& body) {
+        auto parsed = qicad::Board::parse(
             "(kicad_pcb (version 20260206)\n"
             "  (layers (0 \"F.Cu\" signal) (4 \"In1.Cu\" signal) (2 \"B.Cu\" signal) (5 \"F.SilkS\" user))\n"
             "  (net 0 \"\") (net 1 \"GND\")\n" +
             body + ")");
         if (!parsed) {
             test::fail(__FILE__, __LINE__, "the board does not parse: " + parsed.error().message);
-            return kicad::Board{};
+            return qicad::Board{};
         }
         return std::move(*parsed);
     }
 
     /// The copper of the board's only item on `layer`, which must have some.
-    BRep2d copper(const kicad::Board& b, const std::string& layer, const kicad::Environment& env = environment) {
+    BRep2d copper(const qicad::Board& b, const std::string& layer, const qicad::Environment& env = environment) {
         auto shape = b.copperShape(b.items().front(), layer, env);
         if (!shape) {
             test::fail(__FILE__, __LINE__, "no copper: " + shape.error().message);
@@ -71,7 +71,7 @@ namespace {
     bool linesAndArcs(const BRep2d& shape) {
         for (const auto& loop : shape.loops) {
             for (const auto& edge : loop.edges) {
-                if (!std::holds_alternative<kicad::geo::Line2d>(edge) && !std::holds_alternative<kicad::geo::Arc2d>(edge)) {
+                if (!std::holds_alternative<qicad::geo::Line2d>(edge) && !std::holds_alternative<qicad::geo::Arc2d>(edge)) {
                     return false;
                 }
             }
@@ -142,7 +142,7 @@ TEST_CASE("copper: via padstacks size each layer") {
     CHECK(near(copper(fib, "F.Cu").signedArea(), pi * 0.0675));
     CHECK(near(copper(fib, "In1.Cu").signedArea(), pi * 0.0175));
     CHECK(near(copper(fib, "B.Cu").signedArea(), pi * 0.1375));
-    CHECK(near(kicad::get<kicad::board::ViaItem>(fib.items().front()).boundingBox(environment).value(), -0.4, -0.4, 0.4, 0.4));
+    CHECK(near(qicad::get<qicad::board::ViaItem>(fib.items().front()).boundingBox(environment).value(), -0.4, -0.4, 0.4, 0.4));
 
     // A custom layer with no record takes the front diameter, which an F.Cu
     // record overrides.
@@ -160,7 +160,7 @@ TEST_CASE("copper: via padstacks size each layer") {
 
 TEST_CASE("copper: remove_unused_layers drops lands nothing connects to") {
     const std::string via = "(via (at 0 0) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net \"GND\") (remove_unused_layers yes) (keep_end_layers no)";
-    const auto empty = [](const kicad::Board& b, const std::string& layer) {
+    const auto empty = [](const qicad::Board& b, const std::string& layer) {
         return b.copperShape(b.items().front(), layer, environment).value().loops.empty();
     };
 
@@ -256,14 +256,14 @@ TEST_CASE("copper: remove_unused_layers drops lands nothing connects to") {
 
 TEST_CASE("copper: layer removal follows changes to the board") {
     const std::string via = "(via (at 0 0) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net \"GND\") (remove_unused_layers yes) (keep_end_layers no))\n";
-    const auto empty = [](const kicad::Board& b, const std::string& layer) {
+    const auto empty = [](const qicad::Board& b, const std::string& layer) {
         return b.copperShape(b.items().front(), layer, environment).value().loops.empty();
     };
     auto b = board(via + "(segment (start 3 0) (end 5 0) (width 0.2) (layer \"In1.Cu\") (net \"GND\"))");
     CHECK(empty(b, "In1.Cu"));
 
     // A track added to reach the via keeps its land, until it is undone.
-    const kicad::board::Item reaching = board("(segment (start 0 0) (end 0 5) (width 0.2) (layer \"In1.Cu\") (net \"GND\"))").items().front();
+    const qicad::board::Item reaching = board("(segment (start 0 0) (end 0 5) (width 0.2) (layer \"In1.Cu\") (net \"GND\"))").items().front();
     REQUIRE_OK(b.transaction("Route", [&](auto& m) { (void)m.addItem(reaching); }));
     CHECK(!empty(b, "In1.Cu"));
     CHECK(b.undo());
@@ -273,9 +273,9 @@ TEST_CASE("copper: layer removal follows changes to the board") {
 
     // A copy answers as the board does, and changing it changes only its
     // own answer.
-    kicad::Board copy{b};
+    qicad::Board copy{b};
     CHECK(!empty(copy, "In1.Cu"));
-    const kicad::ItemId added = copy.itemIds().back();
+    const qicad::ItemId added = copy.itemIds().back();
     REQUIRE_OK(copy.transaction("Unroute", [&](auto& m) { return m.removeItem(added); }));
     CHECK(empty(copy, "In1.Cu"));
     CHECK(!empty(b, "In1.Cu"));
@@ -283,7 +283,7 @@ TEST_CASE("copper: layer removal follows changes to the board") {
     // The item asked about may be a copy of the board's: it still does not
     // connect to itself.
     const auto alone = board(via);
-    const kicad::board::Item self = alone.items().front();
+    const qicad::board::Item self = alone.items().front();
     CHECK(alone.copperShape(self, "In1.Cu", environment).value().loops.empty());
 
     // A custom pad's primitives connect as far as their strokes reach: here
@@ -414,13 +414,13 @@ TEST_CASE("copper: dashed strokes are their marks, from each edge's start") {
     const auto circle = board("(gr_circle (center 0 0) (end 0 10) (stroke (width 0.1) (type dash)) (fill no) (layer \"F.Cu\"))");
     const BRep2d ring = copper(circle, "F.Cu");
     const auto at = [&](double angle) {
-        const kicad::Point2d p{10 * std::cos(angle), 10 * std::sin(angle)};
+        const qicad::Point2d p{10 * std::cos(angle), 10 * std::sin(angle)};
         return ring.intersected(Box2d{{p.x() - 0.01, p.y() - 0.01}, {p.x() + 0.01, p.y() + 0.01}}.brep()).signedArea() > 1e-6;
     };
     CHECK(at(pi / 2 + 0.05));
     CHECK(!at(pi / 2 + 0.13));
     CHECK(!at(pi / 2 - 0.012));
-    const auto bounds = kicad::get<kicad::board::ShapeItem>(circle.items().front()).boundingBox(environment);
+    const auto bounds = qicad::get<qicad::board::ShapeItem>(circle.items().front()).boundingBox(environment);
     REQUIRE_OK(bounds);
     CHECK(near(*bounds, -10.05, -10.05, 10.05, 10.05));
     const auto written = circle.serialize();
@@ -540,7 +540,7 @@ TEST_CASE("copper: a scaled footprint's strokes are its mean scale wider, its en
 namespace {
 
     /// A footprint at the origin scaled `scale` (as "SX SY") holding `body`.
-    kicad::Board scaledFootprint(const std::string& scale, const std::string& body) {
+    qicad::Board scaledFootprint(const std::string& scale, const std::string& body) {
         return board("(footprint \"X\" (layer \"F.Cu\") (transform (translate 0 0) (rotate 0) (scale " + scale + "))\n  " + body + ")");
     }
 
@@ -634,14 +634,14 @@ TEST_CASE("copper: a scaled footprint's pads scale in their own axes") {
 TEST_CASE("copper: marks along a curve are measured along the curve itself") {
     const std::string curve = "(gr_curve (pts (xy 0 0) (xy 0 10) (xy 10 10) (xy 10 0)) (stroke (width 0.1) (type dash)) (layer \"F.Cu\"))";
     const auto b = board(curve);
-    const auto directory = std::filesystem::temp_directory_path() / "kicad_rw_max_error";
+    const auto directory = std::filesystem::temp_directory_path() / "qicad_max_error";
     std::filesystem::create_directories(directory);
     const auto project = directory / "coarse.kicad_pro";
     {
         std::ofstream file(project);
         file << R"({"board": {"design_settings": {"rules": {"max_error": 1}}}, "meta": {"filename": "coarse.kicad_pro", "version": 3}})";
     }
-    kicad::Environment coarse;
+    qicad::Environment coarse;
     coarse.projectPath = project;
     // However coarse the board's error, which flattens nothing here.
     CHECK(copper(b, "F.Cu", coarse) == copper(b, "F.Cu"));
@@ -676,7 +676,7 @@ TEST_CASE("copper: a non-plated hole as wide as its round or oval land has no co
 TEST_CASE("copper: a footprint zone's cached fill is read from board coordinates") {
     // In the current format the fill is stored on the board, and kept in
     // the footprint's frame; its copper is back where it was stored.
-    const auto parsed = kicad::Board::parse(
+    const auto parsed = qicad::Board::parse(
         "(kicad_pcb (version 20260616)\n"
         "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal))\n"
         "  (footprint \"X\" (layer \"F.Cu\") (transform (translate 5 0) (rotate 90) (scale 1 1))\n"
@@ -685,8 +685,8 @@ TEST_CASE("copper: a footprint zone's cached fill is read from board coordinates
     REQUIRE_OK(parsed);
     CHECK(near(copper(*parsed, "F.Cu").boundingBox(), 5, 0, 6, 1));
     // In the footprint's frame, turned back 90° about (5, 0).
-    const auto& footprint = kicad::get<kicad::board::FootprintInstanceItem>(parsed->items().front());
-    const auto& zone = kicad::get<kicad::board::ZoneItem>(footprint.footprint.items.front());
+    const auto& footprint = qicad::get<qicad::board::FootprintInstanceItem>(parsed->items().front());
+    const auto& zone = qicad::get<qicad::board::ZoneItem>(footprint.footprint.items.front());
     CHECK(near(parsed->filledPolygons(zone).front().shape.boundingBox(), -1, 0, 0, 1));
 }
 
@@ -708,20 +708,20 @@ TEST_CASE("copper: a zone's exact fill is joined where its arcs meet a few nanom
     // leave arcs (neither can move to meet the other), and a square apart.
     const auto rounded = [](double gap) {
         BRep2d shape;
-        shape.loops.push_back(BRep2d::Loop{{kicad::geo::Line2d{{100, 50}, {110, 50}},
-                                            kicad::geo::Arc2d{{110, 51}, 1, kicad::geo::Angled::degrees(-90), kicad::geo::Angled::degrees(90)},
-                                            kicad::geo::Arc2d{{109 + gap, 51}, 2, kicad::geo::Angled::degrees(0), kicad::geo::Angled::degrees(90)},
-                                            kicad::geo::Line2d{{109 + gap, 53}, {100, 53}}, kicad::geo::Line2d{{100, 53}, {100, 50}}}});
+        shape.loops.push_back(BRep2d::Loop{{qicad::geo::Line2d{{100, 50}, {110, 50}},
+                                            qicad::geo::Arc2d{{110, 51}, 1, qicad::geo::Angled::degrees(-90), qicad::geo::Angled::degrees(90)},
+                                            qicad::geo::Arc2d{{109 + gap, 51}, 2, qicad::geo::Angled::degrees(0), qicad::geo::Angled::degrees(90)},
+                                            qicad::geo::Line2d{{109 + gap, 53}, {100, 53}}, qicad::geo::Line2d{{100, 53}, {100, 50}}}});
         return shape;
     };
     const BRep2d square = Box2d{{120, 50}, {123, 53}}.brep();
-    kicad::board::ZoneItem zone;
+    qicad::board::ZoneItem zone;
     zone.layers = {"F.Cu"};
-    zone.net = kicad::NetName{"GND"};
+    zone.net = qicad::NetName{"GND"};
     zone.polygons.push_back({Box2d{{90, 40}, {130, 60}}.brep(), {}});
-    kicad::Board b;
+    qicad::Board b;
     REQUIRE_OK(b.transaction("Fill", [&](auto& m) {
-        m.setLayers({{0, "F.Cu", kicad::board::LayerType::Signal, false, std::nullopt}, {2, "B.Cu", kicad::board::LayerType::Signal, false, std::nullopt}});
+        m.setLayers({{0, "F.Cu", qicad::board::LayerType::Signal, false, std::nullopt}, {2, "B.Cu", qicad::board::LayerType::Signal, false, std::nullopt}});
         m.addItem(zone);
     }));
     REQUIRE_OK(b.setZoneFill(*b.zones(), {{"F.Cu", false, rounded(3e-6), {}}, {"F.Cu", false, square, {}}}));
@@ -739,14 +739,14 @@ TEST_CASE("copper: items with no copper, and layers and items that have none mod
 
     const auto segment = board("(segment (start 0 0) (end 10 0) (width 0.2) (layer \"F.Cu\"))");
     const auto silk = segment.copperShapes(segment.items().front(), "F.SilkS", environment);
-    CHECK(!silk && silk.error().code == kicad::ErrorCode::InvalidArgument);
+    CHECK(!silk && silk.error().code == qicad::ErrorCode::InvalidArgument);
 }
 
 namespace {
 
     /// A dimension of `type` on F.Cu from (0, 0) to `to`, with `members` and
     /// no text.
-    kicad::Board dimension(const std::string& type, const std::string& to, const std::string& members) {
+    qicad::Board dimension(const std::string& type, const std::string& to, const std::string& members) {
         return board("(dimension (type " + type + ") (layer \"F.Cu\") (pts (xy 0 0) (xy " + to + ")) " + members + ")");
     }
 
@@ -809,11 +809,11 @@ TEST_CASE("copper: centre marks, radial dimensions and leaders") {
     CHECK(near(plain.boundingBox(), -1.1, -1.1, 1.1, 1.1));
 }
 
-#if KICAD_RW_TEST_FONTS
+#if QICAD_TEST_FONTS
 
 TEST_CASE("copper: text is its glyphs, or its box less them when knocked out") {
-    const kicad::Environment fonts{{std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "fonts"}, false};
-    const std::string effects = "(effects (font (face \"KiCad RW Test\") (size 2 2)) (justify left top))";
+    const qicad::Environment fonts{{std::filesystem::path(QICAD_TEST_DATA_DIR) / "fonts"}, false};
+    const std::string effects = "(effects (font (face \"QiCad Test\") (size 2 2)) (justify left top))";
     const auto text = board("(gr_text \"A\" (at 10 20) (layer \"F.Cu\") " + effects + ")");
     const BRep2d glyphs = copper(text, "F.Cu", fonts);
     REQUIRE(!glyphs.loops.empty());
@@ -859,19 +859,19 @@ TEST_CASE("copper: text is its glyphs, or its box less them when knocked out") {
 }
 
 TEST_CASE("copper: footprint text keeps upright unless unlocked") {
-    const kicad::Environment fonts{{std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "fonts"}, false};
-    const std::string effects = "(effects (font (face \"KiCad RW Test\") (size 2 2)) (justify left top))";
+    const qicad::Environment fonts{{std::filesystem::path(QICAD_TEST_DATA_DIR) / "fonts"}, false};
+    const std::string effects = "(effects (font (face \"QiCad Test\") (size 2 2)) (justify left top))";
     // The written angle is the board's: 180 here, the text level with its
     // footprint, so it would read upside down.
     const auto turned = [&](const std::string& unlocked) {
         return board("(footprint \"L:F\" (layer \"F.Cu\") (at 0 0 180)\n"
                      "  (fp_text user \"A\" (at 10 20 180) (layer \"F.Cu\") " + unlocked + effects + "))");
     };
-    const auto bounds = [&](const kicad::Board& b) {
-        return kicad::get<kicad::board::FootprintInstanceItemPtr>(b.items().front())->boundingBox(fonts);
+    const auto bounds = [&](const qicad::Board& b) {
+        return qicad::get<qicad::board::FootprintInstanceItemPtr>(b.items().front())->boundingBox(fonts);
     };
-    const auto hits = [&](const kicad::Board& b, double x, double y) {
-        return kicad::get<kicad::board::FootprintInstanceItemPtr>(b.items().front())->hitTest(fonts, kicad::Point3d{x, y, 1.0});
+    const auto hits = [&](const qicad::Board& b, double x, double y) {
+        return qicad::get<qicad::board::FootprintInstanceItemPtr>(b.items().front())->hitTest(fonts, qicad::Point3d{x, y, 1.0});
     };
 
     // Kept upright, it is drawn as board text at its anchor, (-10, -20).
@@ -881,7 +881,7 @@ TEST_CASE("copper: footprint text keeps upright unless unlocked") {
         CHECK(near(copper(kept, "F.Cu", fonts).boundingBox(), -9.86, -19.96, -8.46, -18.0));
         const auto box = bounds(kept);
         const auto plain = upright.items().front();
-        const auto expected = kicad::get<kicad::board::TextItemPtr>(plain)->boundingBox(fonts);
+        const auto expected = qicad::get<qicad::board::TextItemPtr>(plain)->boundingBox(fonts);
         REQUIRE_OK(box);
         REQUIRE_OK(expected);
         CHECK(near(*box, expected->start.x(), expected->start.y(), expected->end.x(), expected->end.y()));
@@ -907,7 +907,7 @@ TEST_CASE("copper: footprint text keeps upright unless unlocked") {
 
 TEST_CASE("copper: text is drawn with its text variables expanded, and stored with them") {
     const std::string effects = "(effects (font (size 1 1)) (justify left top))";
-    const auto area = [&](const kicad::Board& b) { return copper(b, "F.Cu").signedArea(); };
+    const auto area = [&](const qicad::Board& b) { return copper(b, "F.Cu").signedArea(); };
     const auto footprint = [&](const std::string& text) {
         return board("(footprint \"L:F\" (layer \"F.Cu\") (at 5 5)\n"
                      "  (property \"Reference\" \"R7\" (at 0 0) (layer \"F.SilkS\") " + effects + ")\n"
@@ -935,7 +935,7 @@ TEST_CASE("copper: text is drawn with its text variables expanded, and stored wi
     CHECK(near(area(text("\\\\${REVISION}")), area(board("(gr_text \"${REVISION}\" (at 1 2) (layer \"F.Cu\") " + effects + ")"))));
 
     // The environment's variables come first.
-    kicad::Environment withVariables;
+    qicad::Environment withVariables;
     withVariables.textVariables.push_back({{"REVISION", "C3"}});
     CHECK(near(copper(text("Rev ${REVISION}"), "F.Cu", withVariables).signedArea(), area(text("Rev C3"))));
 
@@ -950,7 +950,7 @@ TEST_CASE("copper: text is drawn with its text variables expanded, and stored wi
 
 TEST_CASE("copper: footprint text variables name the footprint, its pads and its variant") {
     const std::string effects = "(effects (font (size 1 1)) (justify left top))";
-    const auto area = [&](const kicad::Board& b, const kicad::Environment& env = environment) { return copper(b, "F.Cu", env).signedArea(); };
+    const auto area = [&](const qicad::Board& b, const qicad::Environment& env = environment) { return copper(b, "F.Cu", env).signedArea(); };
     const auto footprint = [&](const std::string& text, const std::string& id = "Lib:Part") {
         return board("(footprint \"" + id + "\" (layer \"F.Cu\") (at 5 5 90) (attr smd dnp) (clearance 0.25)\n"
                      "  (component_classes (class \"Power\") (class \"Analog\"))\n"
@@ -963,7 +963,7 @@ TEST_CASE("copper: footprint text variables name the footprint, its pads and its
                      "  (pad \"3\" smd rect (at 0 0) (size 0.1 0.1) (layers \"B.Cu\") (net \"/sub/SIG\"))\n"
                      "  (fp_text user \"" + text + "\" (at 1 2) (layer \"F.Cu\") " + effects + "))");
     };
-    const auto same = [&](const std::string& variables, const std::string& literal, const kicad::Environment& env = environment) {
+    const auto same = [&](const std::string& variables, const std::string& literal, const qicad::Environment& env = environment) {
         return near(area(footprint(variables), env), area(footprint(literal), env));
     };
     CHECK(same("${FOOTPRINT_LIBRARY} ${FOOTPRINT_NAME} ${LAYER}", "Lib Part F.Cu"));
@@ -976,16 +976,16 @@ TEST_CASE("copper: footprint text variables name the footprint, its pads and its
     CHECK(same("${DNP}x${EXCLUDE_FROM_BOM}x${EXCLUDE_FROM_BOARD}", "DNPxx"));
 
     // A variant overrides fields and attributes.
-    kicad::Environment lite;
+    qicad::Environment lite;
     lite.variant = "Lite";
     CHECK(same("${VALUE} ${Value}x${DNP}x${EXCLUDE_FROM_BOM}", "22k 22kxxExcluded from BOM", lite));
     CHECK(same("${EXCLUDE_FROM_SIM}", "Excluded from simulation", lite));
     CHECK(same("x${EXCLUDE_FROM_SIM}", "x"));
     const auto read = footprint("");
-    const auto& items = kicad::get<kicad::board::FootprintInstanceItemPtr>(read.items().front())->footprint.items;
-    const auto variant = std::ranges::find_if(items, [](const auto& item) { return kicad::getIf<kicad::board::FootprintVariant>(&item) != nullptr; });
+    const auto& items = qicad::get<qicad::board::FootprintInstanceItemPtr>(read.items().front())->footprint.items;
+    const auto variant = std::ranges::find_if(items, [](const auto& item) { return qicad::getIf<qicad::board::FootprintVariant>(&item) != nullptr; });
     REQUIRE(variant != items.end());
-    CHECK(kicad::get<kicad::board::FootprintVariant>(*variant).excludeFromSimulation == std::optional<bool>(true));
+    CHECK(qicad::get<qicad::board::FootprintVariant>(*variant).excludeFromSimulation == std::optional<bool>(true));
 
     // Display properties, by name without regard to case, underscores for
     // spaces; fields give their stored text, field tokens their shown text.
@@ -999,10 +999,10 @@ TEST_CASE("copper: footprint text variables name the footprint, its pads and its
     CHECK(same("${VALUE}", "10k"));
 
     // A net class needs the project.
-    auto project = kicad::Project::parse(R"({"net_settings": {"classes": [{"name": "Default"}, {"name": "Power"}],
+    auto project = qicad::Project::parse(R"({"net_settings": {"classes": [{"name": "Default"}, {"name": "Power"}],
                                               "netclass_assignments": {"GND": ["Power"]}}})");
     REQUIRE_OK(project);
-    kicad::Environment withProject;
+    qicad::Environment withProject;
     withProject.project = &*project;
     CHECK(same("${NET_CLASS(1)}", "Power", withProject));
     CHECK(same("${NET_CLASS(1)}", "${NET_CLASS(1)}"));
@@ -1010,7 +1010,7 @@ TEST_CASE("copper: footprint text variables name the footprint, its pads and its
 
 TEST_CASE("copper: table cells, barcodes and dimensions are drawn with their text variables expanded") {
     const std::string effects = "(effects (font (size 1 1)))";
-    const auto area = [&](const kicad::Board& b) { return copper(b, "F.Cu").signedArea(); };
+    const auto area = [&](const qicad::Board& b) { return copper(b, "F.Cu").signedArea(); };
     const auto table = [&](const std::string& first, const std::string& second) {
         return board("(table (column_count 2) (layer \"F.Cu\") (border (external no) (header no)) (separators (rows no) (cols no))"
                      " (column_widths 10 10) (row_heights 5) (cells"
@@ -1040,7 +1040,7 @@ TEST_CASE("copper: table cells, barcodes and dimensions are drawn with their tex
 #endif
 
 TEST_CASE("copper: Code 39 characters are three wide elements of nine") {
-    for (const auto& [character, elements] : kicad::detail::code39Characters) {
+    for (const auto& [character, elements] : qicad::detail::code39Characters) {
         int wideBars = 0;
         int wideSpaces = 0;
         for (int element = 0; element < 9; ++element) {
@@ -1050,17 +1050,17 @@ TEST_CASE("copper: Code 39 characters are three wide elements of nine") {
         }
         // Two wide bars and a wide space, or three wide spaces.
         CHECK((wideBars == 2 && wideSpaces == 1) || (wideBars == 0 && wideSpaces == 3));
-        CHECK(std::ranges::count(kicad::detail::code39Characters, elements, &kicad::detail::Code39Character::elements) == 1);
+        CHECK(std::ranges::count(qicad::detail::code39Characters, elements, &qicad::detail::Code39Character::elements) == 1);
     }
 
     // Annex A.1's example: "CODE 39" sums to 113, and 113 mod 43 is 27, R.
-    CHECK(kicad::detail::code39Check("CODE 39") == 'R');
-    CHECK(kicad::detail::code39Check("1A") == 'B');
-    CHECK(kicad::detail::code39Check("%") == '%');
+    CHECK(qicad::detail::code39Check("CODE 39") == 'R');
+    CHECK(qicad::detail::code39Check("1A") == 'B');
+    CHECK(qicad::detail::code39Check("%") == '%');
 
     // The width ISO/IEC 16388 gives, C counting the check character:
     // (C + 2)(3N + 6)X + (C + 1)I, with no quiet zones.
-    const auto symbol = kicad::detail::code39("1A", 2.5);
+    const auto symbol = qicad::detail::code39("1A", 2.5);
     REQUIRE(symbol);
     CHECK(near(symbol->width, 5 * (3 * 2.5 + 6) + 4));
     REQUIRE(symbol->bars.size() == 25u);
@@ -1074,7 +1074,7 @@ TEST_CASE("copper: Code 39 characters are three wide elements of nine") {
     CHECK(near(symbol->bars[5].start, 14.5));
 
     // Text beyond the basic set is encoded in the full ASCII mode (Table A.2).
-    using kicad::detail::code39FullAscii;
+    using qicad::detail::code39FullAscii;
     const std::array<std::pair<unsigned char, const char*>, 18> fullAscii{{
         {0, "%U"},   {1, "$A"},   {26, "$Z"},   {27, "%A"},  {31, "%E"},  {'!', "/A"},  {',', "/L"},  {'/', "/O"},  {':', "/Z"},
         {';', "%F"}, {'?', "%J"}, {'@', "%V"},  {'[', "%K"}, {'_', "%O"}, {'`', "%W"},  {'a', "+A"},  {'{', "%P"},  {127, "%T"},
@@ -1086,10 +1086,10 @@ TEST_CASE("copper: Code 39 characters are three wide elements of nine") {
         CHECK_EQ(code39FullAscii(static_cast<unsigned char>(c)), std::string(1, c));
     }
     // "a*" is +A /J: four characters between start and stop, so as wide as "1AB2".
-    const auto lower = kicad::detail::code39("a*", 2.5);
+    const auto lower = qicad::detail::code39("a*", 2.5);
     REQUIRE(lower);
-    CHECK(near(lower->width, kicad::detail::code39("1AB2", 2.5)->width));
-    CHECK(!kicad::detail::code39("\xC1", 3.0));
+    CHECK(near(lower->width, qicad::detail::code39("1AB2", 2.5)->width));
+    CHECK(!qicad::detail::code39("\xC1", 3.0));
 }
 
 TEST_CASE("copper: Code 128 characters agree with the decoding table") {
@@ -1112,19 +1112,19 @@ TEST_CASE("copper: Code 128 characters agree with the decoding table") {
         {3, 2, 3, 3, 4}, {3, 2, 3, 5, 6},
     }};
     for (std::size_t v = 0; v < table2.size(); ++v) {
-        const auto& w = kicad::detail::code128Characters[v];
+        const auto& w = qicad::detail::code128Characters[v];
         const std::array<int, 5> derived{w[0] + w[1], w[1] + w[2], w[2] + w[3], w[3] + w[4], w[0] + w[2] + w[4]};
         CHECK(derived == table2[v]);
         CHECK(w[0] + w[1] + w[2] + w[3] + w[4] + w[5] == 11);
     }
     // StopA, the Stop's first six elements read forward.
-    const auto& stop = kicad::detail::code128Stop;
+    const auto& stop = qicad::detail::code128Stop;
     CHECK((std::array<int, 5>{stop[0] + stop[1], stop[1] + stop[2], stop[2] + stop[3], stop[3] + stop[4], stop[0] + stop[2] + stop[4]} ==
            std::array<int, 5>{5, 6, 4, 2, 6}));
 }
 
 TEST_CASE("copper: Code 128 code sets and check character") {
-    using kicad::detail::code128Values;
+    using qicad::detail::code128Values;
     // Annex A.1: "AIM1234" is Start B, A, I, M, Code C, 12, 34, and check 87.
     CHECK((code128Values("AIM1234") == std::vector<int>{104, 33, 41, 45, 99, 12, 34, 87}));
     // Rule 1a: two digits start in C; rule 2: an odd run leaves its last digit to B.
@@ -1140,10 +1140,10 @@ TEST_CASE("copper: Code 128 code sets and check character") {
     CHECK((code128Values("\xC1") == std::vector<int>{104, 100, 33, (104 + 100 + 33 * 2) % 103}));
 
     // The symbol is 11 modules a character and 13 for the Stop.
-    const auto symbol = kicad::detail::code128("AIM1234");
+    const auto symbol = qicad::detail::code128("AIM1234");
     REQUIRE(symbol);
     CHECK(near(symbol->width, 11 * 8 + 13));
-    CHECK(!kicad::detail::code128(""));
+    CHECK(!qicad::detail::code128(""));
 
     // On copper, the bars span the symbol rectangle's width and height:
     // 101 modules across 10.1 mm here, 5 mm tall.
@@ -1182,15 +1182,15 @@ TEST_CASE("copper: Code 39 barcodes are their bars") {
 }
 
 TEST_CASE("copper: QR and Micro QR barcodes are their dark modules") {
-    const auto darkModules = [](const std::string& text, kicad::detail::qr::Level level, bool micro) {
-        const auto symbol = kicad::detail::qr::encode(text, level, micro);
+    const auto darkModules = [](const std::string& text, qicad::detail::qr::Level level, bool micro) {
+        const auto symbol = qicad::detail::qr::encode(text, level, micro);
         return symbol ? static_cast<double>(std::ranges::count(symbol->modules, true)) : -1.0;
     };
     // Version 1-M: 21 modules, each 1 mm square.
     const auto plain = board("(barcode (at 0 0) (layer \"F.Cu\") (size 21 21) (text \"01234567\") (text_height 1) (type qr) (ecc_level M) (hide yes) "
                              "(knockout no))");
     const BRep2d drawn = copper(plain, "F.Cu");
-    const double area = darkModules("01234567", kicad::detail::qr::Level::M, false);
+    const double area = darkModules("01234567", qicad::detail::qr::Level::M, false);
     CHECK(near(drawn.signedArea(), area));
     CHECK(near(drawn.boundingBox(), -10.5, -10.5, 10.5, 10.5));
     CHECK(drawn.closed());
@@ -1205,7 +1205,7 @@ TEST_CASE("copper: QR and Micro QR barcodes are their dark modules") {
     // Micro QR, version M2-L: 13 modules across a 6.5 mm square.
     const auto micro = board("(barcode (at 0 0) (layer \"F.Cu\") (size 6.5 6.5) (text \"01234567\") (text_height 1) (type microqr) (ecc_level L) "
                              "(hide yes) (knockout no))");
-    CHECK(near(copper(micro, "F.Cu").signedArea(), darkModules("01234567", kicad::detail::qr::Level::L, true) * 0.25));
+    CHECK(near(copper(micro, "F.Cu").signedArea(), darkModules("01234567", qicad::detail::qr::Level::L, true) * 0.25));
 
     // Text no version holds is taken as the symbol rectangle.
     const auto tooLong = board("(barcode (at 0 0) (layer \"F.Cu\") (size 21 21) (text \"" + std::string(5000, '1') +
@@ -1214,7 +1214,7 @@ TEST_CASE("copper: QR and Micro QR barcodes are their dark modules") {
 }
 
 TEST_CASE("copper: Data Matrix barcodes are their dark modules") {
-    const auto symbol = kicad::detail::datamatrix::encode("123456");
+    const auto symbol = qicad::detail::datamatrix::encode("123456");
     REQUIRE(symbol);
     const double dark = static_cast<double>(std::ranges::count(symbol->modules, true));
     // The 10 x 10 symbol of Annex O, its modules 0.5 mm square.
@@ -1227,7 +1227,7 @@ TEST_CASE("copper: Data Matrix barcodes are their dark modules") {
 }
 
 TEST_CASE("copper: every item of the full fixture") {
-    const auto b = kicad::Board::read(std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "full.kicad_pcb");
+    const auto b = qicad::Board::read(std::filesystem::path(QICAD_TEST_DATA_DIR) / "full.kicad_pcb");
     REQUIRE_OK(b);
     std::size_t parts = 0;
     for (const auto& item : b->items()) {
@@ -1247,13 +1247,13 @@ TEST_CASE("copper: every item of the full fixture") {
     CHECK(parts > 0u);
 }
 
-#if KICAD_RW_TEST_FONTS
+#if QICAD_TEST_FONTS
 
 namespace {
 
     /// A two-by-two table on F.Cu of columns 10 and 20 and rows 5 and 5,
     /// with `border` and `separators`, its first cell spanning `span`.
-    kicad::Board table(const std::string& border, const std::string& separators, const std::string& span = "1 1", const std::string& second = "1 1") {
+    qicad::Board table(const std::string& border, const std::string& separators, const std::string& span = "1 1", const std::string& second = "1 1") {
         const auto cell = [](const char* at, const char* end, const std::string& cellSpan) {
             return std::string("(table_cell \"\" (start ") + at + ") (end " + end + ") (span " + cellSpan + ") (layer \"F.Cu\") (effects (font (size 1 1))))";
         };
@@ -1299,11 +1299,11 @@ TEST_CASE("copper: tables are their border and separators") {
 }
 
 TEST_CASE("copper: table cells' text, knocked out alone") {
-    const kicad::Environment fonts{{std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "fonts"}, false};
+    const qicad::Environment fonts{{std::filesystem::path(QICAD_TEST_DATA_DIR) / "fonts"}, false};
     const auto body = [](const std::string& knockout) {
         return "(table (column_count 1) (layer \"F.Cu\") (border (external no) (header no)) (separators (rows no) (cols no))"
                " (column_widths 10) (row_heights 5) (cells (table_cell \"A\" (start 0 0) (end 10 5) (span 1 1) " +
-               knockout + " (layer \"F.Cu\") (effects (font (face \"KiCad RW Test\") (size 2 2))))))";
+               knockout + " (layer \"F.Cu\") (effects (font (face \"QiCad Test\") (size 2 2))))))";
     };
     const BRep2d text = copper(board(body("")), "F.Cu", fonts);
     // A is 1.4 across and 1.96 high in 2 mm text, its em 2.8 mm, centred in the cell.
@@ -1318,17 +1318,17 @@ TEST_CASE("copper: table cells' text, knocked out alone") {
     const auto cell = [](const char* width) {
         return "(table (column_count 1) (layer \"F.Cu\") (border (external no) (header no)) (separators (rows no) (cols no))"
                " (column_widths " + std::string(width) + ") (row_heights 20) (cells (table_cell \"AB AB AB\" (start 0 0) (end 5 20) (span 1 1)"
-               " (layer \"F.Cu\") (effects (font (face \"KiCad RW Test\") (size 2 2) (thickness 0.2))))))";
+               " (layer \"F.Cu\") (effects (font (face \"QiCad Test\") (size 2 2) (thickness 0.2))))))";
     };
     CHECK(near(copper(board(cell("5")), "F.Cu", fonts).boundingBox().size().y(), 2 * 3.36 + 1.96, 1e-9));
     CHECK(near(copper(board(cell("30")), "F.Cu", fonts).boundingBox().size().y(), 1.96, 1e-9));
 }
 
 TEST_CASE("copper: dimension text is drawn with its lines") {
-    const kicad::Environment fonts{{std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "fonts"}, false};
+    const qicad::Environment fonts{{std::filesystem::path(QICAD_TEST_DATA_DIR) / "fonts"}, false};
     // The text shows the override, placed outside the crossbar (above it,
     // clear of every line) whatever its stored position.
-    const std::string text = "(format (override_value \"A\") (units_format 0)) (gr_text \"A\" (at 50 30) (layer \"F.Cu\") (effects (font (face \"KiCad RW Test\") (size 2 2) (thickness 0.2))))";
+    const std::string text = "(format (override_value \"A\") (units_format 0)) (gr_text \"A\" (at 50 30) (layer \"F.Cu\") (effects (font (face \"QiCad Test\") (size 2 2) (thickness 0.2))))";
     const double bare = copper(dimension("aligned", "10 0", "(height 2) " + linearStyle + ")"), "F.Cu").simplified().signedArea();
     const auto withText = board("(dimension (type aligned) (layer \"F.Cu\") (pts (xy 0 0) (xy 10 0)) (height 2) " + linearStyle + ") " + text + ")");
     const BRep2d drawn = copper(withText, "F.Cu", fonts);
@@ -1341,23 +1341,23 @@ TEST_CASE("copper: dimension text is drawn with its lines") {
 
     // Inline, the crossbar is broken around the text.
     const auto inlined = board("(dimension (type aligned) (layer \"F.Cu\") (pts (xy 0 0) (xy 10 0)) (height 2) " + linearStyle +
-                               " (text_position_mode 1)) (format (override_value \"A\")) (gr_text \"A\" (at 50 20) (layer \"F.Cu\") (effects (font (face \"KiCad RW Test\") (size 2 2) (thickness 0.2)))))");
+                               " (text_position_mode 1)) (format (override_value \"A\")) (gr_text \"A\" (at 50 20) (layer \"F.Cu\") (effects (font (face \"QiCad Test\") (size 2 2) (thickness 0.2)))))");
     CHECK(copper(inlined, "F.Cu", fonts).simplified().signedArea() < bare + 1.4 * 1.96 - 0.1);
 }
 
 #endif
 
-#if KICAD_RW_TEST_FONTS
+#if QICAD_TEST_FONTS
 
 TEST_CASE("copper: leader text is its override, by default Leader") {
-    const kicad::Environment fonts{{std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "fonts"}, false};
+    const qicad::Environment fonts{{std::filesystem::path(QICAD_TEST_DATA_DIR) / "fonts"}, false};
     const auto leader = [](const std::string& format, const std::string& face) {
         return board("(dimension (type leader) (layer \"F.Cu\") (pts (xy 0 0) (xy 5 0)) " + format +
                      " (style (thickness 0.2) (arrow_length 1) (text_frame 0)) (gr_text \"stale\" (at 20 0) (layer \"F.Cu\") (effects (font " + face +
                      " (size 2 2) (thickness 0.2)))))");
     };
     // The override, not the stored literal (which the test font cannot draw).
-    const BRep2d override = copper(leader("(format (override_value \"AB\") (units_format 0))", "(face \"KiCad RW Test\")"), "F.Cu", fonts);
+    const BRep2d override = copper(leader("(format (override_value \"AB\") (units_format 0))", "(face \"QiCad Test\")"), "F.Cu", fonts);
     CHECK(override.simplified().signedArea() > 1.4 + 1.4);
     // With none, "Leader", in the default font.
     const auto plain = leader("", "");
@@ -1367,9 +1367,9 @@ TEST_CASE("copper: leader text is its override, by default Leader") {
 #endif
 
 TEST_CASE("copper: dimension text shows the measured value by its format") {
-    using kicad::board::DimensionFormat;
+    using qicad::board::DimensionFormat;
     const auto shown = [](DimensionFormat format, double measured) {
-        return kicad::detail::dimensionValue(format, measured);
+        return qicad::detail::dimensionValue(format, measured);
     };
     DimensionFormat mm;
     mm.units = 2;
@@ -1407,21 +1407,21 @@ TEST_CASE("copper: dimension text shows the measured value by its format") {
 }
 
 TEST_CASE("copper: dimension text's effective pen width") {
-    kicad::Text text;
+    qicad::Text text;
     text.font.height = 2.0;
     text.font.width = 1.6;
-    CHECK(near(kicad::detail::textPen(text), 0.2, 1e-12));  // an eighth of the width
+    CHECK(near(qicad::detail::textPen(text), 0.2, 1e-12));  // an eighth of the width
     text.font.bold = true;
-    CHECK(near(kicad::detail::textPen(text), 0.32, 1e-12));  // a fifth, bold
+    CHECK(near(qicad::detail::textPen(text), 0.32, 1e-12));  // a fifth, bold
     text.font.thickness = 0.24;
-    CHECK(near(kicad::detail::textPen(text), 0.24, 1e-12));  // as held, not multiplied again
+    CHECK(near(qicad::detail::textPen(text), 0.24, 1e-12));  // as held, not multiplied again
     text.font.thickness = 1e-6;
-    CHECK(near(kicad::detail::textPen(text), 0.32, 1e-12));  // one nanometre counts as none
+    CHECK(near(qicad::detail::textPen(text), 0.32, 1e-12));  // one nanometre counts as none
     text.font.thickness = 1.0;
-    CHECK(near(kicad::detail::textPen(text), 0.4, 1e-12));  // at most a quarter of 1.6
+    CHECK(near(qicad::detail::textPen(text), 0.4, 1e-12));  // at most a quarter of 1.6
 }
 
-#if KICAD_RW_TEST_FONTS
+#if QICAD_TEST_FONTS
 
 TEST_CASE("copper: barcode text is its glyphs below the symbol") {
     const auto qr = [](const std::string& rest) {
@@ -1430,7 +1430,7 @@ TEST_CASE("copper: barcode text is its glyphs below the symbol") {
     const double modules = copper(qr("(hide yes) (knockout no)"), "F.Cu").signedArea();
 
     // The text in the default font, 1 mm tall and wide with a 0.125 pen.
-    kicad::Text text;
+    qicad::Text text;
     text.text = "01234567";
     text.font.height = 1.0;
     text.font.width = 1.0;

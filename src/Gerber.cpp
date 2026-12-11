@@ -1,6 +1,6 @@
 // gerber::Writer: Gerber images with X2 attributes, regions as single
 // contours with cut-ins.
-#include "KiCad/Gerber.hpp"
+#include "QiCad/Gerber.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -11,9 +11,9 @@
 #include <utility>
 #include <variant>
 
-#include "KiCad/Geometry/Box.hpp"
+#include "QiCad/Geometry/Box.hpp"
 
-namespace kicad::gerber {
+namespace qicad::gerber {
 
     namespace {
 
@@ -601,4 +601,4 @@ namespace kicad::gerber {
         return out;
     }
 
-}  // namespace kicad::gerber
+}  // namespace qicad::gerber

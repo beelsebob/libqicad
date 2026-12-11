@@ -3,10 +3,10 @@
 // comparison lib_symbol_mismatch makes.
 #pragma once
 
-#include "KiCad/Project/SchematicSettings.hpp"
-#include "KiCad/Symbol.hpp"
+#include "QiCad/Project/SchematicSettings.hpp"
+#include "QiCad/Symbol.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     /// `definition` with its fields as its format defines them
     /// (Symbol File Format, Fields and ordinary properties): each of the five
@@ -41,4 +41,4 @@ namespace kicad::detail {
     /// paired.
     [[nodiscard]] bool matchesLibrary(const Symbol& library, const Symbol& cached, const project::SymbolComparison& options);
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

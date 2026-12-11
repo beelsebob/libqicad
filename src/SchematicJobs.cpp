@@ -7,12 +7,12 @@
 #include <utility>
 #include <vector>
 
-#include "KiCad/Environment.hpp"
-#include "KiCad/Indirect.hpp"
-#include "KiCad/Schematic.hpp"
-#include "KiCad/Schematic/Items.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Indirect.hpp"
+#include "QiCad/Schematic.hpp"
+#include "QiCad/Schematic/Items.hpp"
 
-namespace kicad {
+namespace qicad {
 
     namespace detail {
 
@@ -113,8 +113,8 @@ namespace kicad {
                 }
                 if (page.parent && !pages[*page.parent].sheet.schematic) {
                     for (std::size_t i = 0; i < ownItems.size(); ++i) {
-                        if (kicad::getIf<schematic::SheetItem>(&ownItems[i]) == page.placing) {
-                            page.placing = kicad::getIf<schematic::SheetItem>(&copiedItems[i]);
+                        if (qicad::getIf<schematic::SheetItem>(&ownItems[i]) == page.placing) {
+                            page.placing = qicad::getIf<schematic::SheetItem>(&copiedItems[i]);
                             break;
                         }
                     }
@@ -203,4 +203,4 @@ namespace kicad {
         return std::shared_ptr<const schematic::Connectivity>(std::move(graph), connectivity);
     }
 
-}  // namespace kicad
+}  // namespace qicad

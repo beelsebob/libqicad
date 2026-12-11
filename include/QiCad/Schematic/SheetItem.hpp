@@ -1,0 +1,79 @@
+// Hierarchical sheets and their pins.  The conventions of Schematic.hpp apply.
+#pragma once
+
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "QiCad/Common.hpp"
+#include "QiCad/Drawing.hpp"
+#include "QiCad/PositionedItem.hpp"
+#include "QiCad/Schematic/Instances.hpp"
+#include "QiCad/Schematic/Property.hpp"
+#include "QiCad/Schematic/ShapeItem.hpp"
+#include "QiCad/Schematic/TextItem.hpp"
+
+namespace qicad::schematic {
+
+    /// `(pin "TEXT" SHAPE (at X Y ANGLE) (uuid U) (effects ...))` on a sheet.
+    /// `text` holds the text and its effects (see qicad::Text); the item's
+    /// position is its placement.
+    struct SheetPin : qicad::PositionedItem {
+    public:
+        explicit SheetPin(const geo::RigidTransform& position = {})
+        : PositionedItem(position)
+        {}
+
+        qicad::Text text;
+        /// Members of `(effects ...)` other than the typed ones.
+        Extra effectsExtra;
+        LabelShape shape = LabelShape::Input;  ///< One of the first five shapes.
+
+        friend bool operator==(const SheetPin&, const SheetPin&) = default;
+
+    private:
+        /// The smallest axis-aligned box containing the text, from
+        /// qicad::Text::measure (which see for the fonts looked up in `environment`
+        /// and the errors), and the stylesheet's prototypes for the pin's shape
+        /// (see SchematicStyles::sheetPins).  The pin is hit in the text's box or
+        /// anywhere inside the shape.
+        [[nodiscard]] Result<geo::Box2d> _localBoundingBox(const Environment& environment) const override;
+        [[nodiscard]] bool _localHitTest(const Environment& environment, const Point3d& point) const override;
+    };
+
+    /// A hierarchical sheet symbol: `(sheet (at X Y) (size W H) ...)`.  The
+    /// assembly flags, stroke and fill are required, so are always written.
+    struct SheetItem : qicad::PositionedItem {
+    public:
+        explicit SheetItem(const geo::RigidTransform& position = {})
+        : PositionedItem(position)
+        {}
+
+        Vector2d size;
+        bool excludeFromSimulation = false;
+        bool inBom = true;
+        bool onBoard = true;
+        bool doNotPopulate = false;
+        bool fieldsAutoplaced = false;
+        Stroke stroke;
+        Fill fill;
+        std::vector<Property> properties;
+        std::vector<SheetPin> pins;
+        std::vector<InstanceProject<SheetInstance>> instances;
+        CustomProperties customProperties;
+
+        /// The `Sheetname` and `Sheetfile` property values, if present.
+        [[nodiscard]] std::optional<std::string> sheetName() const;
+        [[nodiscard]] std::optional<std::string> sheetFile() const;
+
+        friend bool operator==(const SheetItem&, const SheetItem&) = default;
+
+    private:
+        /// The box from the position to the position plus `size`, widened on
+        /// every side by half the stroke width.  Pins and properties are not
+        /// included.
+        [[nodiscard]] Result<geo::Box2d> _localBoundingBox(const Environment& environment) const override;
+        [[nodiscard]] bool _localHitTest(const Environment& environment, const Point3d& point) const override;
+    };
+
+}  // namespace qicad::schematic

@@ -13,12 +13,12 @@
 #include <tuple>
 #include <utility>
 
-#include "KiCad/Indirect.hpp"
-#include "KiCad/Project.hpp"
-#include "KiCad/Schematic/Property.hpp"
-#include "KiCad/Schematic/Symbol.hpp"
+#include "QiCad/Indirect.hpp"
+#include "QiCad/Project.hpp"
+#include "QiCad/Schematic/Property.hpp"
+#include "QiCad/Schematic/Symbol.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     namespace {
 
@@ -169,7 +169,7 @@ namespace kicad::detail {
         /// The sheet symbol whose UUID is `id` in `document`, or null.
         const schematic::SheetItem* sheetItem(const Schematic& document, const Uuid& id) {
             for (const schematic::Item& item : document.items()) {
-                if (const auto* sheet = kicad::getIf<schematic::SheetItem>(&item); sheet && sheet->uuid() == id) {
+                if (const auto* sheet = qicad::getIf<schematic::SheetItem>(&item); sheet && sheet->uuid() == id) {
                     return sheet;
                 }
             }
@@ -322,7 +322,7 @@ namespace kicad::detail {
                 for (std::size_t index = 0; index < pages.size(); ++index) {
                     const SchematicPage& page = pages[index];
                     for (const schematic::Item& item : page.document->items()) {
-                        const auto* symbol = kicad::getIf<schematic::SymbolInstanceItem>(&item);
+                        const auto* symbol = qicad::getIf<schematic::SymbolInstanceItem>(&item);
                         if (!symbol) {
                             continue;
                         }
@@ -656,7 +656,7 @@ namespace kicad::detail {
         std::optional<std::size_t> indexIn(const Schematic& document, const schematic::SymbolInstanceItem& symbol) {
             const auto& items = document.items();
             for (std::size_t i = 0; i < items.size(); ++i) {
-                if (kicad::getIf<schematic::SymbolInstanceItem>(&items[i]) == &symbol) {
+                if (qicad::getIf<schematic::SymbolInstanceItem>(&items[i]) == &symbol) {
                     return i;
                 }
             }
@@ -760,7 +760,7 @@ namespace kicad::detail {
         const auto reference = baseReferenceOf(symbol, pages[page].sheet.path);
         for (std::size_t index = 0; index < pages.size(); ++index) {
             for (const schematic::Item& item : pages[index].document->items()) {
-                const auto* other = kicad::getIf<schematic::SymbolInstanceItem>(&item);
+                const auto* other = qicad::getIf<schematic::SymbolInstanceItem>(&item);
                 if (other && baseReferenceOf(*other, pages[index].sheet.path) == reference &&
                     unitOf(*other, pages[index].sheet.path) == *unit) {
                     return activePinNet(pages, index, *other, name, number, environment).value_or(std::string());
@@ -801,4 +801,4 @@ namespace kicad::detail {
         return out;
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

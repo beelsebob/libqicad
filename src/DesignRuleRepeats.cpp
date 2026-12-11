@@ -14,9 +14,9 @@
 #include <vector>
 
 #include "Detail/DesignRules.hpp"
-#include "KiCad/DesignRules.hpp"
+#include "QiCad/DesignRules.hpp"
 
-namespace kicad {
+namespace qicad {
 
     namespace {
 
@@ -105,4 +105,4 @@ namespace kicad {
         report.violations.insert(std::make_move_iterator(out.begin()), std::make_move_iterator(out.end()));
     }
 
-}  // namespace kicad
+}  // namespace qicad

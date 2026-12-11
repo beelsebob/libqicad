@@ -34,39 +34,39 @@
 #include "Detail/SExpression.hpp"
 #include "Detail/Shapes.hpp"
 #include "Detail/Unrecognized.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/BarcodeItem.hpp"
-#include "KiCad/Board/DimensionItem.hpp"
-#include "KiCad/Board/Footprint.hpp"
-#include "KiCad/Board/FootprintInstanceItem.hpp"
-#include "KiCad/Board/FootprintText.hpp"
-#include "KiCad/Board/Item.hpp"
-#include "KiCad/Board/Items.hpp"
-#include "KiCad/Board/Layers.hpp"
-#include "KiCad/Board/PadItem.hpp"
-#include "KiCad/Board/ShapeItem.hpp"
-#include "KiCad/Board/TableItem.hpp"
-#include "KiCad/Board/TextItem.hpp"
-#include "KiCad/Board/TrackItems.hpp"
-#include "KiCad/Board/ZoneItem.hpp"
-#include "KiCad/Common.hpp"
-#include "KiCad/Drawing.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Geometry/Angle.hpp"
-#include "KiCad/Geometry/Arc.hpp"
-#include "KiCad/Geometry/BRep.hpp"
-#include "KiCad/Geometry/Box.hpp"
-#include "KiCad/Geometry/BoxTree.hpp"
-#include "KiCad/Geometry/Circle.hpp"
-#include "KiCad/Geometry/Line.hpp"
-#include "KiCad/Geometry/OrientedBox.hpp"
-#include "KiCad/Geometry/RoundBox.hpp"
-#include "KiCad/Geometry/Transform.hpp"
-#include "KiCad/Indirect.hpp"
-#include "KiCad/Nets.hpp"
-#include "KiCad/Project.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/BarcodeItem.hpp"
+#include "QiCad/Board/DimensionItem.hpp"
+#include "QiCad/Board/Footprint.hpp"
+#include "QiCad/Board/FootprintInstanceItem.hpp"
+#include "QiCad/Board/FootprintText.hpp"
+#include "QiCad/Board/Item.hpp"
+#include "QiCad/Board/Items.hpp"
+#include "QiCad/Board/Layers.hpp"
+#include "QiCad/Board/PadItem.hpp"
+#include "QiCad/Board/ShapeItem.hpp"
+#include "QiCad/Board/TableItem.hpp"
+#include "QiCad/Board/TextItem.hpp"
+#include "QiCad/Board/TrackItems.hpp"
+#include "QiCad/Board/ZoneItem.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/Drawing.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Geometry/Angle.hpp"
+#include "QiCad/Geometry/Arc.hpp"
+#include "QiCad/Geometry/BRep.hpp"
+#include "QiCad/Geometry/Box.hpp"
+#include "QiCad/Geometry/BoxTree.hpp"
+#include "QiCad/Geometry/Circle.hpp"
+#include "QiCad/Geometry/Line.hpp"
+#include "QiCad/Geometry/OrientedBox.hpp"
+#include "QiCad/Geometry/RoundBox.hpp"
+#include "QiCad/Geometry/Transform.hpp"
+#include "QiCad/Indirect.hpp"
+#include "QiCad/Nets.hpp"
+#include "QiCad/Project.hpp"
 
-namespace kicad {
+namespace qicad {
 
     namespace {
 
@@ -222,7 +222,7 @@ namespace kicad {
         std::string shownText(const std::string& text, const CopperLayer& layer) { return shownText(text, layer, StringMap{{"LAYER", layer.name}}); }
 
         /// `text` with shownText() in place of its string.
-        kicad::Text shown(kicad::Text text, const CopperLayer& layer) {
+        qicad::Text shown(qicad::Text text, const CopperLayer& layer) {
             text.text = shownText(text.text, layer);
             return text;
         }
@@ -319,7 +319,7 @@ namespace kicad {
             const bool mirrored = a.x() * b.y() - a.y() * b.x() < 0.0;
             for (auto& loop : shape.loops) {
                 for (auto& edge : loop.edges) {
-                    edge = kicad::visit(
+                    edge = qicad::visit(
                         [&](const auto& e) -> BRep2d::Edge {
                             if constexpr (std::is_same_v<std::decay_t<decltype(e)>, geo::Arc2d>) {
                                 const Vector2d direction = geo::transformDirection(matrix, Vector2d{e.start.cos(), e.start.sin()});
@@ -436,7 +436,7 @@ namespace kicad {
         class MeasuredEdge {
         public:
             explicit MeasuredEdge(const BRep2d::Edge& edge) : _edge(edge) {
-                if (kicad::holdsAlternative<geo::Bezier2d>(edge) || kicad::holdsAlternative<geo::EllipseArc2d>(edge) || kicad::holdsAlternative<geo::OffsetCurve2d>(edge)) {
+                if (qicad::holdsAlternative<geo::Bezier2d>(edge) || qicad::holdsAlternative<geo::EllipseArc2d>(edge) || qicad::holdsAlternative<geo::OffsetCurve2d>(edge)) {
                     constexpr std::size_t stretches = 16;
                     _parameters.push_back(0.0);
                     _lengths.push_back(0.0);
@@ -450,17 +450,17 @@ namespace kicad {
                 if (!_lengths.empty()) {
                     return _lengths.back();
                 }
-                if (const auto* line = kicad::getIf<geo::Line2d>(&_edge)) {
+                if (const auto* line = qicad::getIf<geo::Line2d>(&_edge)) {
                     return line->length();
                 }
-                return kicad::get<geo::Arc2d>(_edge).length();
+                return qicad::get<geo::Arc2d>(_edge).length();
             }
 
             /// The part of the edge from `from` to `to` along it.
             [[nodiscard]] BRep2d::Edge between(double from, double to) const {
                 const double s0 = parameterAt(from);
                 const double s1 = parameterAt(to);
-                return kicad::visit(
+                return qicad::visit(
                     [&](const auto& e) -> BRep2d::Edge {
                         using E = std::decay_t<decltype(e)>;
                         if constexpr (std::is_same_v<E, geo::Line2d>) {
@@ -597,7 +597,7 @@ namespace kicad {
                     out.emplace_back(dot(point, along), rate > 0.0 ? 1 : -1);
                 }
             };
-            kicad::visit(
+            qicad::visit(
                 [&](const auto& e) {
                     using E = std::decay_t<decltype(e)>;
                     if constexpr (std::is_same_v<E, geo::Line2d>) {
@@ -735,7 +735,7 @@ namespace kicad {
                 const double length = v.magnitude();
                 return length > 0.0 ? v / length : Vector2d{};
             };
-            return kicad::visit(
+            return qicad::visit(
                 [&](const auto& e) -> Vector2d {
                     using E = std::decay_t<decltype(e)>;
                     if constexpr (std::is_same_v<E, geo::Line2d>) {
@@ -877,10 +877,10 @@ namespace kicad {
             }
             // A Bézier faces along its visible part; others along the whole.
             // A line of no length faces along the x axis.
-            const BRep2d::Edge& facing = body && kicad::holdsAlternative<geo::Bezier2d>(edge) ? *body : edge;
+            const BRep2d::Edge& facing = body && qicad::holdsAlternative<geo::Bezier2d>(edge) ? *body : edge;
             const auto direction = [&](bool atEnd) {
                 const Vector2d t = tangent(facing, atEnd);
-                return t.magnitude() == 0.0 && kicad::holdsAlternative<geo::Line2d>(edge) ? Vector2d{1.0, 0.0} : t;
+                return t.magnitude() == 0.0 && qicad::holdsAlternative<geo::Line2d>(edge) ? Vector2d{1.0, 0.0} : t;
             };
             if (graphic.startShape) {
                 parts.push_back(endingCopper(*graphic.startShape, BRep2d::startPoint(edge), direction(false) * -1.0, width));
@@ -898,7 +898,7 @@ namespace kicad {
         /// axis) and an ellipse's from parametric 0°, by increasing angle; a
         /// polygon's with its closing edge.
         BRep2d graphicEdges(const board::GraphicShape& shape) {
-            return kicad::visit(
+            return qicad::visit(
                 [&](const auto& s) -> BRep2d {
                     using S = std::decay_t<decltype(s)>;
                     if constexpr (std::is_same_v<S, BRep2d>) {
@@ -932,15 +932,15 @@ namespace kicad {
                 return {};
             }
             const auto outline = [&] { return dashed ? outlineCopper(edges, pattern, width) : edges.stroked(width); };
-            const bool open = kicad::holdsAlternative<geo::Line2d>(graphic.shape) || kicad::holdsAlternative<geo::Bezier2d>(graphic.shape) ||
-                              kicad::holdsAlternative<geo::Arc2d>(graphic.shape) || kicad::holdsAlternative<geo::EllipseArc2d>(graphic.shape);
+            const bool open = qicad::holdsAlternative<geo::Line2d>(graphic.shape) || qicad::holdsAlternative<geo::Bezier2d>(graphic.shape) ||
+                              qicad::holdsAlternative<geo::Arc2d>(graphic.shape) || qicad::holdsAlternative<geo::EllipseArc2d>(graphic.shape);
             BRep2d out;
             if (open) {
                 const BRep2d::Edge& edge = edges.loops.front().edges.front();
                 // Lines and curves are never filled, and nothing open hatches.
                 // A filled arc encloses what its chord cuts off, and, closed,
                 // has no line endings.
-                const bool arc = !kicad::holdsAlternative<geo::Line2d>(graphic.shape) && !kicad::holdsAlternative<geo::Bezier2d>(graphic.shape);
+                const bool arc = !qicad::holdsAlternative<geo::Line2d>(graphic.shape) && !qicad::holdsAlternative<geo::Bezier2d>(graphic.shape);
                 if (arc && fill == board::FillType::Solid) {
                     out = dashed ? joined({chordRegion(edge, 0.0), outline()}) : chordRegion(edge, width);
                 } else {
@@ -1046,7 +1046,7 @@ namespace kicad {
                         parts.push_back(Box2d{half * -1.0, half}.brep());
                     }
                     for (const auto& primitive : *pad.primitives) {
-                        if (const auto* graphic = kicad::getIf<board::ShapeItem>(&primitive)) {
+                        if (const auto* graphic = qicad::getIf<board::ShapeItem>(&primitive)) {
                             const Matrix3x3d matrix = geo::scaleMatrix(primitiveScale) * graphic->position().matrix();
                             const Matrix3x3d offset = geo::translationMatrix(Vector2d{pad.offset});
                             parts.push_back(placed(primitiveCopper(*graphic, toBoard * offset * matrix), matrix));
@@ -1228,7 +1228,7 @@ namespace kicad {
         /// the mean of the two times as wide, to the nanometre.  Without one
         /// (or with a zero one) its pen stays automatic, from the scaled
         /// width.
-        kicad::Text scaledText(kicad::Text text, const Vector2d& scale) {
+        qicad::Text scaledText(qicad::Text text, const Vector2d& scale) {
             const std::optional<double> height = text.font.height ? text.font.height : text.font.width;
             const std::optional<double> width = text.font.width ? text.font.width : text.font.height;
             if (height) {
@@ -1269,9 +1269,9 @@ namespace kicad {
                 return box;
             }
             for (auto& element : box.points) {
-                if (auto* point = kicad::getIf<Point2d>(&element)) {
+                if (auto* point = qicad::getIf<Point2d>(&element)) {
                     *point = geo::transformPoint(matrix, *point);
-                } else if (auto* arc = kicad::getIf<PathArc>(&element)) {
+                } else if (auto* arc = qicad::getIf<PathArc>(&element)) {
                     *arc = PathArc{geo::transformPoint(matrix, arc->start), geo::transformPoint(matrix, arc->mid), geo::transformPoint(matrix, arc->end)};
                 }
             }
@@ -1291,7 +1291,7 @@ namespace kicad {
         /// The copper of `text`'s glyphs set at `position`, with the knockout
         /// around them when `knockout` is set, its margin from a pen `pen`
         /// wide.
-        Result<BRep2d> textCopper(const kicad::Text& text, const geo::RigidTransform& position, bool knockout, double pen, const Environment& environment) {
+        Result<BRep2d> textCopper(const qicad::Text& text, const geo::RigidTransform& position, bool knockout, double pen, const Environment& environment) {
             auto glyphs = detail::textBRep(text, environment.fontPaths, environment.useSystemFonts, true);
             if (!glyphs) {
                 return glyphs;
@@ -1310,7 +1310,7 @@ namespace kicad {
 
         /// Gathers the lines of `text`, set in `layer`'s frame by `placement`,
         /// on the board, when `layer` gathers them.
-        Result<void> gatherLines(const kicad::Text& text, const Matrix3x3d& placement, const CopperLayer& layer) {
+        Result<void> gatherLines(const qicad::Text& text, const Matrix3x3d& placement, const CopperLayer& layer) {
             if (!layer.lines) {
                 return {};
             }
@@ -1327,8 +1327,8 @@ namespace kicad {
         /// The copper of text placed at `position` in `layer`'s frame.  In a
         /// scaled footprint it is set on the board by scaledText(), its pen
         /// for a knockout's margin the scaled text's.
-        Result<BRep2d> placedTextCopper(const kicad::Text& stored, const geo::RigidTransform& position, bool knockout, const CopperLayer& layer) {
-            const kicad::Text text = shown(stored, layer);
+        Result<BRep2d> placedTextCopper(const qicad::Text& stored, const geo::RigidTransform& position, bool knockout, const CopperLayer& layer) {
+            const qicad::Text text = shown(stored, layer);
             // In a scaled footprint, set as it is set on the board.
             if (auto gathered = layer.scaled() ? gatherLines(scaledText(text, layer.footprint->scale), boardPlacement(position, *layer.footprint).matrix(),
                                                              boardLayer(layer))
@@ -1339,7 +1339,7 @@ namespace kicad {
             if (!layer.scaled()) {
                 return textCopper(text, position, knockout, detail::textPen(text), layer.environment);
             }
-            const kicad::Text scaled = scaledText(text, layer.footprint->scale);
+            const qicad::Text scaled = scaledText(text, layer.footprint->scale);
             return textCopper(scaled, boardPlacement(position, *layer.footprint), knockout, detail::textPen(scaled), layer.environment)
                 .transform([&](BRep2d shape) { return backFromBoard(std::move(shape), layer); });
         }
@@ -1672,13 +1672,13 @@ namespace kicad {
             return *stroke->width > 0.0 ? *stroke->width : outlineWidth;
         }
 
-        double textPen(const kicad::Text& text);
+        double textPen(const qicad::Text& text);
 
         /// `text` wrapped to `usable` across: words separated by spaces are
         /// added to a line until the next would make it wider than `usable`
         /// less the text's pen, explicit line breaks kept, and a word wider
         /// than that left whole.
-        Result<std::string> wrapped(const kicad::Text& text, double usable, const Environment& environment) {
+        Result<std::string> wrapped(const qicad::Text& text, double usable, const Environment& environment) {
             const auto& font = text.font;
             const double limit = usable - textPen(text);
             std::string out;
@@ -1723,7 +1723,7 @@ namespace kicad {
             const Point2d start = cell.position().position;
             if (!cell.points.empty()) {
                 for (const auto& element : cell.points) {
-                    if (const auto* point = kicad::getIf<Point2d>(&element)) {
+                    if (const auto* point = qicad::getIf<Point2d>(&element)) {
                         corners.push_back(geo::transformPoint(inverse, *point));
                     }
                 }
@@ -1918,7 +1918,7 @@ namespace kicad {
                 const double quarter = std::fmod(std::abs((cell.position().angle - grid.angle).degrees()), 180.0);
                 const bool vertical = std::abs(quarter - 90.0) < 45.0;
                 const double usable = vertical ? box.size().y() - margins.top - margins.bottom : box.size().x() - margins.left - margins.right;
-                kicad::Text content = cell.text;
+                qicad::Text content = cell.text;
                 auto lines = wrapped(content, usable, layer.environment);
                 if (!lines) {
                     return std::unexpected(lines.error());
@@ -2101,7 +2101,7 @@ namespace kicad {
             return box;
         }
 
-        double textPen(const kicad::Text& text) { return detail::textPen(text); }
+        double textPen(const qicad::Text& text) { return detail::textPen(text); }
 
         double textPen(const board::TextItem& text) { return detail::textPen(text.text); }
 
@@ -2209,7 +2209,7 @@ namespace kicad {
             board::DimensionItem moved = dimension;
             const Matrix3x3d matrix = layer.footprint->matrix();
             for (auto& element : moved.points) {
-                if (auto* point = kicad::getIf<Point2d>(&element)) {
+                if (auto* point = qicad::getIf<Point2d>(&element)) {
                     *point = geo::transformPoint(matrix, *point);
                 }
             }
@@ -2223,7 +2223,7 @@ namespace kicad {
         Result<BRep2d> dimensionCopper(const board::DimensionItem& dimension, const CopperLayer& layer) {
             std::vector<Point2d> points;
             for (const auto& element : dimension.points) {
-                if (const auto* point = kicad::getIf<Point2d>(&element)) {
+                if (const auto* point = qicad::getIf<Point2d>(&element)) {
                     points.push_back(*point);
                 }
             }
@@ -2689,7 +2689,7 @@ namespace kicad {
     std::optional<board::TextItem> detail::drawnDimensionText(const board::DimensionItem& dimension) {
         std::vector<Point2d> points;
         for (const auto& element : dimension.points) {
-            if (const auto* point = kicad::getIf<Point2d>(&element)) {
+            if (const auto* point = qicad::getIf<Point2d>(&element)) {
                 points.push_back(*point);
             }
         }
@@ -2738,7 +2738,7 @@ namespace kicad {
                 found->second.boxes.push_back(box);
             };
             for (std::size_t i = 0; i < items.size(); ++i) {
-                kicad::visit(
+                qicad::visit(
                     [&](const auto& value) {
                         using T = std::decay_t<decltype(value)>;
                         if constexpr (Track<T>) {
@@ -2746,7 +2746,7 @@ namespace kicad {
                         } else if constexpr (std::is_same_v<T, board::FootprintInstanceItem>) {
                             const Matrix3x3d matrix = value.transform().matrix();
                             for (std::size_t k = 0; k < value.footprint.items.size(); ++k) {
-                                if (const auto* pad = kicad::getIf<board::PadItem>(&value.footprint.items[k])) {
+                                if (const auto* pad = qicad::getIf<board::PadItem>(&value.footprint.items[k])) {
                                     add(pad->net, {i, k}, connectingBox(*pad, environment).transformed(matrix).boundingBox());
                                 }
                             }
@@ -2763,7 +2763,7 @@ namespace kicad {
 
         /// The identifier of `item` in the board's list; zero when it has none.
         ItemId idOf(const board::Item& item) {
-            return kicad::visit(
+            return qicad::visit(
                 [](const auto& value) -> ItemId {
                     if constexpr (requires { requires std::is_same_v<std::remove_cvref_t<decltype(value.id)>, ItemId>; }) {
                         return value.id;
@@ -2803,7 +2803,7 @@ namespace kicad {
                 const auto& part = parts[k];
                 const board::Item& item = items[part.item];
                 const bool same = sameItem(item, self);
-                return kicad::visit(
+                return qicad::visit(
                     [&](const auto& value) {
                         using T = std::decay_t<decltype(value)>;
                         if constexpr (Track<T>) {
@@ -2814,7 +2814,7 @@ namespace kicad {
                             }
                             const CopperLayer within = inFootprint(layer, value);
                             const Matrix3x3d& matrix = within.frame;
-                            const auto& pad = kicad::get<board::PadItem>(value.footprint.items[*part.child]);
+                            const auto& pad = qicad::get<board::PadItem>(value.footprint.items[*part.child]);
                             return !holeMisses(pad, within, near) &&
                                    touches(connectingCopper(pad, within).transform([&](BRep2d s) { return placed(std::move(s), matrix); }));
                         } else {
@@ -2874,7 +2874,7 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
         return format.prefix.value_or("") + number + format.suffix.value_or("");
     }
 
-    double detail::textPen(const kicad::Text& text) {
+    double detail::textPen(const qicad::Text& text) {
         const auto& font = text.font;
         const double width = std::abs(font.width.value_or(font.height.value_or(0.0)));
         const double height = std::abs(font.height.value_or(font.width.value_or(0.0)));
@@ -2893,7 +2893,7 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
         if (b.hide.value_or(false) || content.empty() || !(height > 0.0)) {
             return std::optional<BRep2d>{};
         }
-        kicad::Text text;
+        qicad::Text text;
         text.text = content;
         text.font.height = height * scale.y();
         text.font.width = height * scale.x();
@@ -2975,7 +2975,7 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
     }
 
     Point2d detail::graphicPosition(const board::ShapeItem& graphic) {
-        const std::optional<Point2d> centre = kicad::visit(
+        const std::optional<Point2d> centre = qicad::visit(
             [](const auto& shape) -> std::optional<Point2d> {
                 if constexpr (requires { shape.center; }) {
                     return Point2d(shape.center);
@@ -2988,7 +2988,7 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
         if (centre) {
             return geo::transformPoint(frame, *centre);
         }
-        if (const auto* round = kicad::getIf<geo::RoundBox2d>(&graphic.shape)) {
+        if (const auto* round = qicad::getIf<geo::RoundBox2d>(&graphic.shape)) {
             return geo::transformPoint(frame, round->box.start);
         }
         const BRep2d edges = placed(graphicEdges(graphic.shape), frame);
@@ -3010,7 +3010,7 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
             return out;
         };
         const bool solid = graphic.fill && graphic.fill->type == board::FillType::Solid;
-        return kicad::visit(
+        return qicad::visit(
             [&](const auto& s) -> std::vector<Point2d> {
                 using S = std::decay_t<decltype(s)>;
                 if constexpr (std::is_same_v<S, geo::Line2d> || std::is_same_v<S, geo::Bezier2d>) {
@@ -3056,10 +3056,10 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
 
     bool detail::solidObstacle(const board::ShapeItem& graphic) {
         const board::FillType fill = graphic.fill && graphic.fill->type ? *graphic.fill->type : board::FillType::None;
-        if (kicad::holdsAlternative<geo::Box2d>(graphic.shape) || kicad::holdsAlternative<geo::RoundBox2d>(graphic.shape) || kicad::holdsAlternative<BRep2d>(graphic.shape)) {
+        if (qicad::holdsAlternative<geo::Box2d>(graphic.shape) || qicad::holdsAlternative<geo::RoundBox2d>(graphic.shape) || qicad::holdsAlternative<BRep2d>(graphic.shape)) {
             return fill == board::FillType::Solid;
         }
-        return (kicad::holdsAlternative<geo::Circle2d>(graphic.shape) || kicad::holdsAlternative<geo::Ellipse2d>(graphic.shape)) && fill != board::FillType::None;
+        return (qicad::holdsAlternative<geo::Circle2d>(graphic.shape) || qicad::holdsAlternative<geo::Ellipse2d>(graphic.shape)) && fill != board::FillType::None;
     }
 
     std::vector<detail::EdgeCut> detail::edgeCuts(const Board& board) {
@@ -3072,12 +3072,12 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
         };
         const auto& items = board.items();
         for (std::size_t i = 0; i < items.size(); ++i) {
-            if (const auto* graphic = kicad::getIf<board::ShapeItem>(&items[i])) {
+            if (const auto* graphic = qicad::getIf<board::ShapeItem>(&items[i])) {
                 add(*graphic, Matrix3x3d::identity(), i, std::nullopt);
-            } else if (const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&items[i])) {
+            } else if (const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&items[i])) {
                 const Matrix3x3d frame = footprintFrame(*footprint);
                 for (std::size_t c = 0; c < footprint->footprint.items.size(); ++c) {
-                    if (const auto* drawn = kicad::getIf<board::ShapeItem>(&footprint->footprint.items[c])) {
+                    if (const auto* drawn = qicad::getIf<board::ShapeItem>(&footprint->footprint.items[c])) {
                         add(*drawn, frame, i, c);
                     }
                 }
@@ -3380,7 +3380,7 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
         std::vector<EdgeCut> cuts;
         const auto& children = footprint.footprint.items;
         for (std::size_t c = 0; c < children.size(); ++c) {
-            if (const auto* graphic = kicad::getIf<board::ShapeItem>(&children[c]); graphic && graphic->layer() == layer) {
+            if (const auto* graphic = qicad::getIf<board::ShapeItem>(&children[c]); graphic && graphic->layer() == layer) {
                 cuts.push_back({placed(graphicEdges(graphic->shape), frame * graphic->position().matrix()), 0.0, false, item, c});
             }
         }
@@ -3514,13 +3514,13 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
             return {};
         };
         Result<void> added;
-        kicad::visit(
+        qicad::visit(
             [&](const auto& value) {
                 if constexpr (std::is_same_v<std::decay_t<decltype(value)>, board::FootprintInstanceItem>) {
                     const CopperLayer within = inFootprint(on, value);
                     const std::optional<Matrix3x3d> matrix = within.frame;
                     for (std::size_t i = 0; i < value.footprint.items.size() && added; ++i) {
-                        kicad::visit([&](const auto& child) { added = add(child, i, within, matrix); }, value.footprint.items[i]);
+                        qicad::visit([&](const auto& child) { added = add(child, i, within, matrix); }, value.footprint.items[i]);
                     }
                 } else {
                     added = add(value, std::nullopt, on, std::nullopt);
@@ -3545,11 +3545,11 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
                              1.0, std::nullopt, detail::BoardAccess::isCopyForJob(board) ? nullptr : &board, nullptr};
         const board::BarcodeItem* barcode = nullptr;
         std::optional<CopperLayer> within;
-        if (const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item); footprint && child && *child < footprint->footprint.items.size()) {
-            barcode = kicad::getIf<board::BarcodeItem>(&footprint->footprint.items[*child]);
+        if (const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&item); footprint && child && *child < footprint->footprint.items.size()) {
+            barcode = qicad::getIf<board::BarcodeItem>(&footprint->footprint.items[*child]);
             within.emplace(inFootprint(on, *footprint));
         } else if (!child) {
-            barcode = kicad::getIf<board::BarcodeItem>(&item);
+            barcode = qicad::getIf<board::BarcodeItem>(&item);
         }
         if (barcode == nullptr || barcode->layer() != layer) {
             return std::vector<BRep2d>{};
@@ -3570,12 +3570,12 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
         static const Environment environment;
         const CopperLayer on{layer, stack, environment, {}, Matrix3x3d::identity(), 1.0, std::nullopt, nullptr, nullptr};
         std::vector<std::pair<std::optional<std::size_t>, BRep2d>> out;
-        kicad::visit(
+        qicad::visit(
             [&](const auto& value) {
                 if constexpr (std::is_same_v<std::decay_t<decltype(value)>, board::FootprintInstanceItem>) {
                     const CopperLayer within = inFootprint(on, value);
                     for (std::size_t i = 0; i < value.footprint.items.size(); ++i) {
-                        kicad::visit(
+                        qicad::visit(
                             [&](const auto& part) {
                                 if (BRep2d hole = drilled(part, within); !hole.loops.empty()) {
                                     out.emplace_back(i, placed(std::move(hole), within.frame));
@@ -3784,11 +3784,11 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
     std::vector<detail::EffectiveHole> detail::effectiveHoles(const board::Item& item, const std::string& layer, const std::vector<std::string>& stack, const LayerDepths& depths) {
         std::vector<EffectiveHole> out;
         const auto at = static_cast<std::size_t>(std::ranges::find(stack, layer) - stack.begin());
-        const auto* via = kicad::getIf<board::ViaItem>(&item);
-        const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item);
+        const auto* via = qicad::getIf<board::ViaItem>(&item);
+        const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&item);
         for (auto& [child, hole] : drilledHoles(item, layer, stack)) {
             EffectiveHole effective{child, std::move(hole), false};
-            const auto* pad = footprint && child ? kicad::getIf<board::PadItem>(&footprint->footprint.items[*child]) : nullptr;
+            const auto* pad = footprint && child ? qicad::getIf<board::PadItem>(&footprint->footprint.items[*child]) : nullptr;
             if (via || pad) {
                 const HoleOpenings openings = via ? holeOpenings(*via, stack, depths) : holeOpenings(*pad, *footprint, stack, depths);
                 if (at < openings.onLayer.size() && openings.onLayer[at] > 0.0) {
@@ -3825,4 +3825,4 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
         });
     }
 
-}  // namespace kicad
+}  // namespace qicad

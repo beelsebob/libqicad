@@ -7,35 +7,35 @@
 #include <variant>
 
 #include "Detail/DesignRules.hpp"
-#include "KiCad/Common.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Indirect.hpp"
-#include "KiCad/Json.hpp"
-#include "KiCad/Project.hpp"
-#include "KiCad/Project/ComponentClassSettings.hpp"
-#include "KiCad/Project/ERCSettings.hpp"
-#include "KiCad/Project/NetSettings.hpp"
-#include "KiCad/Project/SchematicSettings.hpp"
-#include "KiCad/Project/TuningProfiles.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Indirect.hpp"
+#include "QiCad/Json.hpp"
+#include "QiCad/Project.hpp"
+#include "QiCad/Project/ComponentClassSettings.hpp"
+#include "QiCad/Project/ERCSettings.hpp"
+#include "QiCad/Project/NetSettings.hpp"
+#include "QiCad/Project/SchematicSettings.hpp"
+#include "QiCad/Project/TuningProfiles.hpp"
 #include "TestFramework.hpp"
 
 namespace {
 
     std::string fixture(const std::string& name) {
-        std::ifstream in(std::string(KICAD_RW_TEST_DATA_DIR) + "/" + name, std::ios::binary);
+        std::ifstream in(std::string(QICAD_TEST_DATA_DIR) + "/" + name, std::ios::binary);
         return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
     }
 
-    kicad::Json parseJson(const std::string& text) {
-        return kicad::Json::parse(text, nullptr, true, true);
+    qicad::Json parseJson(const std::string& text) {
+        return qicad::Json::parse(text, nullptr, true, true);
     }
 
 }  // namespace
 
 TEST_CASE("project: full fixture parses with typed values") {
-    const auto project = kicad::Project::parse(fixture("full.kicad_pro"));
+    const auto project = qicad::Project::parse(fixture("full.kicad_pro"));
     REQUIRE_OK(project);
-    const kicad::Project& p = *project;
+    const qicad::Project& p = *project;
 
     REQUIRE(p.metadata() && p.metadata()->version);
     CHECK_EQ(*p.metadata()->version, 4);
@@ -52,7 +52,7 @@ TEST_CASE("project: full fixture parses with typed values") {
     const auto& drawing = *p.schematicSettings()->drawing;
     CHECK_EQ(*drawing.junctionSizeChoice, 3);
     REQUIRE(drawing.fieldNames);
-    REQUIRE(kicad::holdsAlternative<std::vector<kicad::project::FieldNameTemplate>>(*drawing.fieldNames));
+    REQUIRE(qicad::holdsAlternative<std::vector<qicad::project::FieldNameTemplate>>(*drawing.fieldNames));
     CHECK_EQ(*std::get<0>(*drawing.fieldNames)[0].name, std::string("MPN"));
     CHECK_EQ(*drawing.defaultTextSize, 50.0);
     CHECK_EQ(*drawing.labelSizeRatio, 0.375);
@@ -68,9 +68,9 @@ TEST_CASE("project: full fixture parses with typed values") {
     CHECK_EQ(p.schematicSettings()->busAliases->at("DATA").size(), 3U);
 
     REQUIRE(p.ercSettings() && p.ercSettings()->pinMap);
-    CHECK(p.ercSettings()->conflict(kicad::project::PinType::Output, kicad::project::PinType::Output) == kicad::project::PinConflict::Error);
-    CHECK(p.ercSettings()->conflict(kicad::project::PinType::Input, kicad::project::PinType::Unspecified) == kicad::project::PinConflict::Warning);
-    CHECK(p.ercSettings()->ruleSeverities->at("future_rule") == kicad::Severity::Ignore);
+    CHECK(p.ercSettings()->conflict(qicad::project::PinType::Output, qicad::project::PinType::Output) == qicad::project::PinConflict::Error);
+    CHECK(p.ercSettings()->conflict(qicad::project::PinType::Input, qicad::project::PinType::Unspecified) == qicad::project::PinConflict::Warning);
+    CHECK(p.ercSettings()->ruleSeverities->at("future_rule") == qicad::Severity::Ignore);
     CHECK_EQ(p.ercSettings()->ercExclusions.size(), 3U);
 
     REQUIRE(p.netSettings() && !p.netSettings()->classes.empty());
@@ -88,13 +88,13 @@ TEST_CASE("project: full fixture parses with typed values") {
 
     REQUIRE(p.componentClassSettings() && !p.componentClassSettings()->assignments.empty());
     const auto& assignment = (p.componentClassSettings()->assignments)[0];
-    CHECK(*assignment.conditionsOperator == kicad::project::ConditionsOperator::Any);
+    CHECK(*assignment.conditionsOperator == qicad::project::ConditionsOperator::Any);
     REQUIRE(!assignment.conditions.empty() && assignment.conditions.size() == 3);
     bool foundSuffixed = false;
     for (const auto& condition : assignment.conditions) {
         if (condition.key() == "REFERENCE-1") {
             foundSuffixed = true;
-            CHECK(condition.kind == kicad::project::ConditionKind::Reference);
+            CHECK(condition.kind == qicad::project::ConditionKind::Reference);
             CHECK_EQ(condition.suffix, std::string("1"));
         }
     }
@@ -102,7 +102,7 @@ TEST_CASE("project: full fixture parses with typed values") {
 
     REQUIRE(p.tuningProfiles() && !p.tuningProfiles()->tuningProfilesImpedanceGeometric.empty());
     const auto& profile = (p.tuningProfiles()->tuningProfilesImpedanceGeometric)[0];
-    CHECK(*profile.type == kicad::project::TuningProfileType::SingleEnded);
+    CHECK(*profile.type == qicad::project::TuningProfileType::SingleEnded);
     CHECK_EQ(*profile.frequency, 1e9);
     CHECK_EQ(*(profile.layerEntries)[0].width, 254000);
     CHECK_EQ(*(profile.viaOverrides)[0].viaLayerTo, std::string("B.Cu"));
@@ -128,7 +128,7 @@ TEST_CASE("project: full fixture parses with typed values") {
     const auto& zones = *ds.defaults->zones;
     CHECK_EQ(*zones.minClearance, 0.5);
     CHECK_EQ(*zones.fillMode, 0);
-    CHECK_EQ(*zones.hatchOrientation, kicad::Angled::degrees(45.0));
+    CHECK_EQ(*zones.hatchOrientation, qicad::Angled::degrees(45.0));
     CHECK_EQ(*zones.padConnection, 1);
     CHECK_EQ(*zones.minIslandArea, 10.0);
     CHECK(zones.extra.at("thermal_relief") == true);
@@ -153,7 +153,7 @@ TEST_CASE("project: full fixture parses with typed values") {
     const auto& params = (*ds.teardropParameters)[0];
     CHECK_EQ(*params.targetName, std::string("round"));
     CHECK_EQ(*params.allowUseTwoTracks, true);
-    CHECK(params.extra.at("td_future") == kicad::Json::array({1}));
+    CHECK(params.extra.at("td_future") == qicad::Json::array({1}));
 
     REQUIRE(!p.boardSettings()->viewports3d.empty());
     CHECK_EQ(*(p.boardSettings()->viewports3d)[0].matrix[14], -10.5);
@@ -168,11 +168,11 @@ TEST_CASE("project: full fixture parses with typed values") {
 
 TEST_CASE("project: round trip is lossless") {
     const std::string original = fixture("full.kicad_pro");
-    const auto first = kicad::Project::parse(original);
+    const auto first = qicad::Project::parse(original);
     REQUIRE_OK(first);
     const auto text = first->serialize();
     REQUIRE_OK(text);
-    const auto second = kicad::Project::parse(*text);
+    const auto second = qicad::Project::parse(*text);
     REQUIRE_OK(second);
     CHECK(*first == *second);
 
@@ -185,7 +185,7 @@ TEST_CASE("project: round trip is lossless") {
 }
 
 TEST_CASE("project: unknown members survive and typed members win") {
-    auto project = kicad::Project::parse(R"({
+    auto project = qicad::Project::parse(R"({
         "meta": {"version": 4, "x-meta": 1},
         "net_settings": {"classes": [{"name": "Default", "x-class": {"a": 1}}], "x-net": "kept"},
         "x-root": [1, 2]
@@ -204,11 +204,11 @@ TEST_CASE("project: unknown members survive and typed members win") {
     REQUIRE_OK(json);
     CHECK((*json)["net_settings"]["classes"][0]["name"] == "Default");
     CHECK((*json)["meta"]["x-meta"] == 1);
-    CHECK((*json)["x-root"] == kicad::Json::array({1, 2}));
+    CHECK((*json)["x-root"] == qicad::Json::array({1, 2}));
 }
 
 TEST_CASE("project: comments are accepted, output is plain JSON") {
-    const auto project = kicad::Project::parse(R"({
+    const auto project = qicad::Project::parse(R"({
         // line comment
         "meta": { "version": 4 /* block comment */ }
     })");
@@ -216,34 +216,34 @@ TEST_CASE("project: comments are accepted, output is plain JSON") {
     const auto text = project->serialize();
     REQUIRE_OK(text);
     CHECK(text->find("//") == std::string::npos);
-    CHECK(kicad::Json::accept(*text));
+    CHECK(qicad::Json::accept(*text));
 }
 
 TEST_CASE("project: writer retains an existing version and stamps a missing one") {
-    auto project = kicad::Project::parse(R"({"meta": {"version": 1}})");
+    auto project = qicad::Project::parse(R"({"meta": {"version": 1}})");
     REQUIRE_OK(project);
     const auto json = project->toJson();
     REQUIRE_OK(json);
     CHECK((*json)["meta"]["version"] == 1);
 
-    const auto empty = kicad::Project{}.toJson();
+    const auto empty = qicad::Project{}.toJson();
     REQUIRE_OK(empty);
-    CHECK((*empty)["meta"]["version"] == kicad::project::versions::current);
+    CHECK((*empty)["meta"]["version"] == qicad::project::versions::current);
 }
 
 TEST_CASE("project: a new project emits the minimal interoperable members") {
-    const auto json = kicad::Project().toJson();
+    const auto json = qicad::Project().toJson();
     REQUIRE_OK(json);
-    CHECK((*json)["meta"]["version"] == kicad::project::versions::current);
-    CHECK((*json)["text_variables"] == kicad::Json::object());
-    CHECK((*json)["net_settings"]["meta"]["version"] == kicad::project::versions::netSettings);
+    CHECK((*json)["meta"]["version"] == qicad::project::versions::current);
+    CHECK((*json)["text_variables"] == qicad::Json::object());
+    CHECK((*json)["net_settings"]["meta"]["version"] == qicad::project::versions::netSettings);
     CHECK_EQ(json->size(), 3U);
 }
 
 TEST_CASE("project: null net_settings maps") {
     const std::string text = R"({"net_settings": {"net_colors": null, "netclass_assignments": null,
                                  "net_chain_classes": null, "net_chain_netclasses": null}})";
-    auto project = kicad::Project::parse(text);
+    auto project = qicad::Project::parse(text);
     REQUIRE_OK(project);  // null is valid for these four maps, even strictly
     auto net = *project->netSettings();
     CHECK(net.netclassAssignments.empty());
@@ -256,7 +256,7 @@ TEST_CASE("project: null net_settings maps") {
     CHECK((*unchanged)["net_settings"]["netclass_assignments"].is_null());
 
     // An edited map is written as an object.
-    net.netclassAssignments["/GND"] = kicad::StringList{"Power"};
+    net.netclassAssignments["/GND"] = qicad::StringList{"Power"};
     REQUIRE_OK(project->transaction("Edit", [&](auto& m) { m.setNetSettings(net); }));
     const auto edited = project->toJson();
     REQUIRE_OK(edited);
@@ -268,35 +268,35 @@ TEST_CASE("project: null net_settings maps") {
     REQUIRE_OK(project->transaction("Edit", [&](auto& m) { m.setNetSettings(net); }));
     const auto bad = project->toJson();
     REQUIRE(!bad);
-    CHECK(bad.error().code == kicad::ErrorCode::InvalidValue);
+    CHECK(bad.error().code == qicad::ErrorCode::InvalidValue);
 }
 
 TEST_CASE("project: building a project from code") {
-    kicad::Project project = kicad::Project();
-    kicad::project::NetSettings net;
-    net.metadata = kicad::Metadata{.version = kicad::project::versions::netSettings, .filename = std::nullopt, .extra = kicad::Json::object()};
-    kicad::project::NetClass cls;
+    qicad::Project project = qicad::Project();
+    qicad::project::NetSettings net;
+    net.metadata = qicad::Metadata{.version = qicad::project::versions::netSettings, .filename = std::nullopt, .extra = qicad::Json::object()};
+    qicad::project::NetClass cls;
     cls.name = "Default";
     cls.clearance = 0.2;
     net.classes = std::vector{cls};
-    net.netclassAssignments["/GND"] = kicad::StringList{"Default"};
+    net.netclassAssignments["/GND"] = qicad::StringList{"Default"};
     REQUIRE_OK(project.transaction("Edit", [&](auto& m) { m.setNetSettings(net); }));
 
-    kicad::project::ErcSettings erc;
-    kicad::project::PinMap map{};
-    map[1][1] = kicad::project::PinConflict::Error;
+    qicad::project::ErcSettings erc;
+    qicad::project::PinMap map{};
+    map[1][1] = qicad::project::PinConflict::Error;
     erc.pinMap = map;
     REQUIRE_OK(project.transaction("Edit", [&](auto& m) { m.setErcSettings(erc); }));
 
-    kicad::project::ComponentClassAssignment assignment;
-    assignment.conditionsOperator = kicad::project::ConditionsOperator::All;
-    kicad::project::ComponentClassCondition first;
-    first.kind = kicad::project::ConditionKind::SheetName;
+    qicad::project::ComponentClassAssignment assignment;
+    assignment.conditionsOperator = qicad::project::ConditionsOperator::All;
+    qicad::project::ComponentClassCondition first;
+    first.kind = qicad::project::ConditionKind::SheetName;
     first.primary = "/power/";
-    kicad::project::ComponentClassCondition second = first;
+    qicad::project::ComponentClassCondition second = first;
     second.suffix = "2";
     assignment.conditions = std::vector{first, second};
-    REQUIRE_OK(project.transaction("Edit", [&](auto& m) { m.setComponentClassSettings(kicad::project::ComponentClassSettings{}); }));
+    REQUIRE_OK(project.transaction("Edit", [&](auto& m) { m.setComponentClassSettings(qicad::project::ComponentClassSettings{}); }));
     {
         auto changed = *project.componentClassSettings();
         changed.assignments = std::vector{assignment};
@@ -309,22 +309,22 @@ TEST_CASE("project: building a project from code") {
     CHECK(json["net_settings"]["netclass_assignments"].is_object());
     CHECK(json["erc"]["pin_map"][1][1] == 2);
     CHECK(json["component_class_settings"]["assignments"][0]["conditions"].contains("SHEET_NAME-2"));
-    const auto reread = kicad::Project::parse(*text);
+    const auto reread = qicad::Project::parse(*text);
     REQUIRE_OK(reread);
     CHECK(*reread == project);
 }
 
 TEST_CASE("project: legacy single-string field_names form") {
-    const auto project = kicad::Project::parse(R"({"schematic": {"drawing": {"field_names": "legacy"}}})");
+    const auto project = qicad::Project::parse(R"({"schematic": {"drawing": {"field_names": "legacy"}}})");
     REQUIRE_OK(project);
-    CHECK(kicad::get<std::string>(*project->schematicSettings()->drawing->fieldNames) == "legacy");
+    CHECK(qicad::get<std::string>(*project->schematicSettings()->drawing->fieldNames) == "legacy");
     const auto json = project->toJson();
     REQUIRE_OK(json);
     CHECK((*json)["schematic"]["drawing"]["field_names"] == "legacy");
 }
 
 TEST_CASE("project: net-class accessors are empty without net_settings") {
-    kicad::Project project;
+    qicad::Project project;
     CHECK(project.netClasses().empty());
     CHECK(project.netClassAssignments().empty());
     CHECK(project.netClassPatterns().empty());
@@ -332,13 +332,13 @@ TEST_CASE("project: net-class accessors are empty without net_settings") {
 
 TEST_CASE("project: environment names the project and its file") {
     namespace fs = std::filesystem;
-    const kicad::Project unread;
+    const qicad::Project unread;
     const auto bare = unread.environment();
     CHECK(bare.project == &unread);
     CHECK(!bare.projectPath.has_value());
 
-    const fs::path file = fs::path(KICAD_RW_TEST_DATA_DIR) / "full.kicad_pro";
-    auto project = kicad::Project::read(file);
+    const fs::path file = fs::path(QICAD_TEST_DATA_DIR) / "full.kicad_pro";
+    auto project = qicad::Project::read(file);
     REQUIRE_OK(project);
     CHECK(project->path() == fs::absolute(file).lexically_normal());
     const auto environment = project->environment();
@@ -348,14 +348,14 @@ TEST_CASE("project: environment names the project and its file") {
     CHECK(environment.textVariables[0] == *project->textVariables());
     CHECK(environment.schematicCache != nullptr);
 
-    kicad::Project copy{*project};
+    qicad::Project copy{*project};
     copy.setPath(std::nullopt);
     CHECK(copy == *project);
 }
 
 TEST_CASE("project: a net-class pattern's braces, and the name it is matched against") {
     const auto matches = [](const std::string& pattern, const std::string& net) {
-        return std::regex_match(net, kicad::project::NetClassPattern::compile(pattern));
+        return std::regex_match(net, qicad::project::NetClassPattern::compile(pattern));
     };
     // Braces that are not a numeric repetition count are literal, as the stored name has them,
     // `{slash}` and all.
@@ -385,10 +385,10 @@ TEST_CASE("project: a net-class pattern's braces, and the name it is matched aga
 TEST_CASE("project: net colours and net-class patterns") {
     const std::string text = R"json({"net_settings": {"net_colors": {"GND": "rgba(12, 34, 56, 0.500)"},
                                  "netclass_patterns": [{"pattern": "+*V", "netclass": "Power"}, {"pattern": "D[0-9]+", "netclass": "Data"}]}})json";
-    auto project = kicad::Project::parse(text);
+    auto project = qicad::Project::parse(text);
     REQUIRE_OK(project);
     const auto& net = *project->netSettings();
-    CHECK((net.netColors.at("GND") == kicad::Color4f(12, 34, 56, 0.5f)));
+    CHECK((net.netColors.at("GND") == qicad::Color4f(12, 34, 56, 0.5f)));
     REQUIRE(net.netclassPatterns.size() == 2U);
     CHECK(std::regex_match("+3V3V", net.netclassPatterns[0].pattern));
     CHECK(!std::regex_match("3V3", net.netclassPatterns[0].pattern));
@@ -399,11 +399,11 @@ TEST_CASE("project: net colours and net-class patterns") {
     CHECK((*json)["net_settings"]["net_colors"]["GND"] == "rgba(12, 34, 56, 0.500)");
     CHECK((*json)["net_settings"]["netclass_patterns"][0]["pattern"] == "+*V");
 
-    CHECK(!kicad::Project::parse(R"({"net_settings": {"net_colors": {"GND": "red"}}})").has_value());
+    CHECK(!qicad::Project::parse(R"({"net_settings": {"net_colors": {"GND": "red"}}})").has_value());
 }
 
 TEST_CASE("project: a net in several classes is in their composite") {
-    auto project = kicad::Project::parse(R"json({"net_settings": {
+    auto project = qicad::Project::parse(R"json({"net_settings": {
         "classes": [{"name": "Default", "priority": 2147483647, "clearance": 0.2, "track_width": 0.25, "pcb_color": "rgb(1, 1, 1)"},
                     {"name": "HighSpeed", "priority": 1, "clearance": 0.1, "pcb_color": "rgb(2, 2, 2)"},
                     {"name": "Power", "priority": 2, "clearance": 0.3, "track_width": 0.5, "pcb_color": "rgb(3, 3, 3)"},
@@ -414,7 +414,7 @@ TEST_CASE("project: a net in several classes is in their composite") {
         "netclass_patterns": [{"pattern": "*HS*", "netclass": "HighSpeed"}, {"pattern": "*PWR*", "netclass": "Power"},
                               {"pattern": "Q*", "netclass": "Quiet"}, {"pattern": "BARE", "netclass": "Bare"}]}})json");
     REQUIRE_OK(project);
-    const auto nameOf = [&](const char* net) { return project->netclass(kicad::NetName{net}).name; };
+    const auto nameOf = [&](const char* net) { return project->netclass(qicad::NetName{net}).name; };
     // Its classes in priority order, joined; one class is just its name.
     CHECK_EQ(nameOf("HSPWR"), std::string{"HighSpeed,Power"});
     CHECK_EQ(nameOf("BARE"), std::string{"Bare"});
@@ -428,34 +428,34 @@ TEST_CASE("project: a net in several classes is in their composite") {
     CHECK_EQ(nameOf("OTHER"), std::string{"Default"});
 
     // Each setting from the first of its classes to have it.
-    const auto effective = kicad::detail::effectiveNetClass(*project->netSettings(), kicad::NetName{"HSPWR"});
+    const auto effective = qicad::detail::effectiveNetClass(*project->netSettings(), qicad::NetName{"HSPWR"});
     CHECK(effective.settings.clearance == 0.1);
     CHECK(effective.settings.trackWidth == 0.5);
     CHECK_EQ(effective.from.at("clearance"), std::string{"HighSpeed"});
     CHECK_EQ(effective.from.at("track_width"), std::string{"Power"});
-    CHECK_EQ(kicad::detail::effectiveNetClass(*project->netSettings(), kicad::NetName{"HS1"}).from.at("track_width"), std::string{"Default"});
+    CHECK_EQ(qicad::detail::effectiveNetClass(*project->netSettings(), qicad::NetName{"HS1"}).from.at("track_width"), std::string{"Default"});
 
     // Its own colour, else the first of its classes', Default's only where it is one of them.
-    CHECK(project->netColour(kicad::NetName{"HSPWR_OWN"}) == kicad::Color4f(9, 9, 9, 1));
-    CHECK(project->netColour(kicad::NetName{"HSPWR"}) == kicad::Color4f(2, 2, 2, 1));
-    CHECK(project->netColour(kicad::NetName{"GHOSTLY"}) == kicad::Color4f(1, 1, 1, 1));
-    CHECK(!project->netColour(kicad::NetName{"BARE"}));
+    CHECK(project->netColour(qicad::NetName{"HSPWR_OWN"}) == qicad::Color4f(9, 9, 9, 1));
+    CHECK(project->netColour(qicad::NetName{"HSPWR"}) == qicad::Color4f(2, 2, 2, 1));
+    CHECK(project->netColour(qicad::NetName{"GHOSTLY"}) == qicad::Color4f(1, 1, 1, 1));
+    CHECK(!project->netColour(qicad::NetName{"BARE"}));
 }
 
 TEST_CASE("project: the colour of a net") {
-    auto project = kicad::Project::parse(R"json({"net_settings": {
+    auto project = qicad::Project::parse(R"json({"net_settings": {
         "classes": [{"name": "Default", "pcb_color": "rgb(1, 2, 3)"}, {"name": "Power", "pcb_color": "#C80000"}, {"name": "Clear", "pcb_color": "rgba(9, 9, 9, 0)"}],
         "net_colors": {"OWN": "rgba(10, 20, 30, 1)", "CLEAR": "rgba(10, 20, 30, 0)"},
         "netclass_assignments": {"OWN": ["Power"], "VCC": ["Power"], "CLEAR": ["Power"], "NONE": ["Clear"]}}})json");
     REQUIRE_OK(project);
     // Its own, over its class's.
-    CHECK(project->netColour(kicad::NetName{"OWN"}) == kicad::Color4f(10, 20, 30, 1));
+    CHECK(project->netColour(qicad::NetName{"OWN"}) == qicad::Color4f(10, 20, 30, 1));
     // Its class's, and the Default class's for any other.
-    CHECK(project->netColour(kicad::NetName{"VCC"}) == kicad::Color4f(200, 0, 0, 1));
-    CHECK(project->netColour(kicad::NetName{"SIG"}) == kicad::Color4f(1, 2, 3, 1));
+    CHECK(project->netColour(qicad::NetName{"VCC"}) == qicad::Color4f(200, 0, 0, 1));
+    CHECK(project->netColour(qicad::NetName{"SIG"}) == qicad::Color4f(1, 2, 3, 1));
     // A fully transparent colour counts as none.
-    CHECK(project->netColour(kicad::NetName{"CLEAR"}) == kicad::Color4f(200, 0, 0, 1));
-    CHECK(!project->netColour(kicad::NetName{"NONE"}));
+    CHECK(project->netColour(qicad::NetName{"CLEAR"}) == qicad::Color4f(200, 0, 0, 1));
+    CHECK(!project->netColour(qicad::NetName{"NONE"}));
     // With nothing to say, none.
-    CHECK(!kicad::Project{}.netColour(kicad::NetName{"GND"}));
+    CHECK(!qicad::Project{}.netColour(qicad::NetName{"GND"}));
 }

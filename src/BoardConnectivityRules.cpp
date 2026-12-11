@@ -22,19 +22,19 @@
 #include "Detail/DesignRules.hpp"
 #include "Detail/ThreadPool.hpp"
 #include "Detail/ZoneSettings.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/Items.hpp"
-#include "KiCad/Board/SpatialIndex.hpp"
-#include "KiCad/Clearances.hpp"
-#include "KiCad/CustomRules/Constraint.hpp"
-#include "KiCad/DesignRules.hpp"
-#include "KiCad/Geometry/BRep.hpp"
-#include "KiCad/Geometry/BoxTree.hpp"
-#include "KiCad/Geometry/Circle.hpp"
-#include "KiCad/Indirect.hpp"
-#include "KiCad/ZoneIterator.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/Items.hpp"
+#include "QiCad/Board/SpatialIndex.hpp"
+#include "QiCad/Clearances.hpp"
+#include "QiCad/CustomRules/Constraint.hpp"
+#include "QiCad/DesignRules.hpp"
+#include "QiCad/Geometry/BRep.hpp"
+#include "QiCad/Geometry/BoxTree.hpp"
+#include "QiCad/Geometry/Circle.hpp"
+#include "QiCad/Indirect.hpp"
+#include "QiCad/ZoneIterator.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     namespace {
 
@@ -291,10 +291,10 @@ namespace kicad::detail {
         const board::ZoneItem* zoneAt(const Board& board, const board::ItemReference& reference) {
             const board::Item& top = board.items()[reference.item];
             if (!reference.child) {
-                return kicad::getIf<board::ZoneItem>(&top);
+                return qicad::getIf<board::ZoneItem>(&top);
             }
-            const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&top);
-            return footprint ? kicad::getIf<board::ZoneItem>(&footprint->footprint.items[*reference.child]) : nullptr;
+            const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&top);
+            return footprint ? qicad::getIf<board::ZoneItem>(&footprint->footprint.items[*reference.child]) : nullptr;
         }
 
         /// Whether `zone` lists the copper layer `layer` of `stack`, by name or as `*.Cu` (or
@@ -311,11 +311,11 @@ namespace kicad::detail {
                 return std::nullopt;
             }
             const board::Item& item = board.items()[reference.item];
-            if (const auto* segment = kicad::getIf<board::SegmentItem>(&item)) {
+            if (const auto* segment = qicad::getIf<board::SegmentItem>(&item)) {
                 const Matrix3x3d frame = segment->position().matrix();
                 return std::array{geo::transformPoint(frame, Point2d{}), geo::transformPoint(frame, Point2d{segment->end})};
             }
-            if (const auto* arc = kicad::getIf<board::TrackArcItem>(&item)) {
+            if (const auto* arc = qicad::getIf<board::TrackArcItem>(&item)) {
                 const Matrix3x3d frame = arc->position().matrix();
                 return std::array{geo::transformPoint(frame, arc->arc.startPoint()), geo::transformPoint(frame, arc->arc.endPoint())};
             }
@@ -326,15 +326,15 @@ namespace kicad::detail {
         const board::ShapeItem* shapeAt(const Board& board, const board::ItemReference& reference) {
             const board::Item& top = board.items()[reference.item];
             if (!reference.child) {
-                return kicad::getIf<board::ShapeItem>(&top);
+                return qicad::getIf<board::ShapeItem>(&top);
             }
-            const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&top);
-            return footprint ? kicad::getIf<board::ShapeItem>(&footprint->footprint.items[*reference.child]) : nullptr;
+            const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&top);
+            return footprint ? qicad::getIf<board::ShapeItem>(&footprint->footprint.items[*reference.child]) : nullptr;
         }
 
         /// The anchors of `graphic`, the graphic at `reference`, on the board.
         std::vector<Point2d> graphicAnchorsOn(const Board& board, const board::ItemReference& reference, const board::ShapeItem& graphic) {
-            return graphicAnchors(graphic, reference.child ? footprintFrame(kicad::get<board::FootprintInstanceItem>(board.items()[reference.item])) : Matrix3x3d::identity());
+            return graphicAnchors(graphic, reference.child ? footprintFrame(qicad::get<board::FootprintInstanceItem>(board.items()[reference.item])) : Matrix3x3d::identity());
         }
 
         /// The track, routed arc or graphic at `reference` as a spoke made by hand might be, if it
@@ -607,9 +607,9 @@ namespace kicad::detail {
             if (!at.reference.child) {
                 return {positionOn(board, at.reference)};
             }
-            const auto& footprint = kicad::get<board::FootprintInstanceItem>(board.items()[at.reference.item]);
+            const auto& footprint = qicad::get<board::FootprintInstanceItem>(board.items()[at.reference.item]);
             std::vector<std::pair<std::int64_t, std::int64_t>> centres;
-            for (const Point2d& centre : padLandCentres(kicad::get<board::PadItem>(footprint.footprint.items[*at.reference.child]), footprint, stack)) {
+            for (const Point2d& centre : padLandCentres(qicad::get<board::PadItem>(footprint.footprint.items[*at.reference.child]), footprint, stack)) {
                 centres.emplace_back(std::llround(centre.x() / nanometre), std::llround(centre.y() / nanometre));
             }
             std::ranges::sort(centres);
@@ -746,12 +746,12 @@ namespace kicad::detail {
         };
         for (std::size_t i = 0; i < board.items().size(); ++i) {
             const board::Item& item = board.items()[i];
-            if (kicad::holdsAlternative<board::SegmentItem>(item) || kicad::holdsAlternative<board::TrackArcItem>(item) || kicad::holdsAlternative<board::ViaItem>(item)) {
+            if (qicad::holdsAlternative<board::SegmentItem>(item) || qicad::holdsAlternative<board::TrackArcItem>(item) || qicad::holdsAlternative<board::ViaItem>(item)) {
                 addItem({i, std::nullopt});
-            } else if (const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item)) {
+            } else if (const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&item)) {
                 const auto& children = footprint->footprint.items;
                 for (std::size_t c = 0; c < children.size(); ++c) {
-                    if (kicad::holdsAlternative<board::PadItem>(children[c])) {
+                    if (qicad::holdsAlternative<board::PadItem>(children[c])) {
                         addItem({i, c});
                     }
                 }
@@ -803,7 +803,7 @@ namespace kicad::detail {
         // Pads of one jumper group of a footprint are joined inside it, as are pads with one
         // number where it says duplicates are jumpers, whatever nets they are on.
         for (std::size_t i = 0; i < board.items().size(); ++i) {
-            const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&board.items()[i]);
+            const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&board.items()[i]);
             if (!footprint) {
                 continue;
             }
@@ -815,7 +815,7 @@ namespace kicad::detail {
             if (footprint->footprint.duplicatePadNumbersAreJumpers.value_or(false)) {
                 std::set<std::string> numbers;
                 for (const auto& child : children) {
-                    if (const auto* pad = kicad::getIf<board::PadItem>(&child); pad && !pad->number.empty()) {
+                    if (const auto* pad = qicad::getIf<board::PadItem>(&child); pad && !pad->number.empty()) {
                         numbers.insert(pad->number);
                     }
                 }
@@ -826,7 +826,7 @@ namespace kicad::detail {
             for (const auto& group : jumpers) {
                 std::optional<std::size_t> first;
                 for (std::size_t c = 0; c < children.size(); ++c) {
-                    const auto* pad = kicad::getIf<board::PadItem>(&children[c]);
+                    const auto* pad = qicad::getIf<board::PadItem>(&children[c]);
                     if (!pad || std::ranges::find(group, pad->number) == group.end()) {
                         continue;
                     }
@@ -896,8 +896,8 @@ namespace kicad::detail {
                     }
                     const std::size_t track = data.nodeAt.at(entry.reference);
                     const board::Item& item = board.items()[entry.reference.item];
-                    const auto* segment = kicad::getIf<board::SegmentItem>(&item);
-                    const double width = segment ? segment->width.value_or(0.0) : kicad::get<board::TrackArcItem>(item).width.value_or(0.0);
+                    const auto* segment = qicad::getIf<board::SegmentItem>(&item);
+                    const double width = segment ? segment->width.value_or(0.0) : qicad::get<board::TrackArcItem>(item).width.value_or(0.0);
                     const double radius = std::max(width, 0.0) / 2.0;
                     for (std::size_t e = 0; e < 2; ++e) {
                         End end{track, e == 1, (*points)[e], radius, l, {}};
@@ -951,8 +951,8 @@ namespace kicad::detail {
                         if (!entry.reference.child || index.netName(entry.net) != net) {
                             continue;
                         }
-                        const auto& footprint = kicad::get<board::FootprintInstanceItem>(board.items()[entry.reference.item]);
-                        const auto* pad = kicad::getIf<board::PadItem>(&footprint.footprint.items[*entry.reference.child]);
+                        const auto& footprint = qicad::get<board::FootprintInstanceItem>(board.items()[entry.reference.item]);
+                        const auto* pad = qicad::getIf<board::PadItem>(&footprint.footprint.items[*entry.reference.child]);
                         if (!pad || padConnection(inputs.clearances, stack, *pad, footprint, zone, settings, reference, entry.reference, layer) != Connection::Thermal) {
                             continue;
                         }
@@ -1255,4 +1255,4 @@ namespace kicad::detail {
         return true;
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

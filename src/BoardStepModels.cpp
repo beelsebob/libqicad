@@ -24,16 +24,16 @@
 #include "Detail/Files.hpp"
 #include "Detail/Paths.hpp"
 #include "Detail/StepModels.hpp"
-#include "KiCad/Board/FootprintInstanceItem.hpp"
-#include "KiCad/Geometry/Transform.hpp"
-#include "KiCad/Indirect.hpp"
-#include "KiCad/LibraryManager.hpp"
-#include "KiCad/LibraryPaths.hpp"
-#include "KiCad/LibraryTable/Variables.hpp"
-#include "KiCad/Project.hpp"
-#include "KiCad/FootprintLibraries.hpp"
+#include "QiCad/Board/FootprintInstanceItem.hpp"
+#include "QiCad/Geometry/Transform.hpp"
+#include "QiCad/Indirect.hpp"
+#include "QiCad/LibraryManager.hpp"
+#include "QiCad/LibraryPaths.hpp"
+#include "QiCad/LibraryTable/Variables.hpp"
+#include "QiCad/Project.hpp"
+#include "QiCad/FootprintLibraries.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     namespace fs = std::filesystem;
 
@@ -131,7 +131,7 @@ namespace kicad::detail {
         /// The value of the footprint field `name`, as stored.
         std::optional<std::string> fieldOf(const board::FootprintInstanceItem& footprint, std::string_view name) {
             for (const auto& child : footprint.footprint.items) {
-                if (const auto* field = kicad::getIf<board::FootprintProperty>(&child); field && field->name == name) {
+                if (const auto* field = qicad::getIf<board::FootprintProperty>(&child); field && field->name == name) {
                     return field->attributes.text.text;
                 }
             }
@@ -443,7 +443,7 @@ namespace kicad::detail {
             bool dnp = attribute(footprint, "dnp");
             if (options.variant) {
                 for (const auto& child : footprint.footprint.items) {
-                    if (const auto* variant = kicad::getIf<board::FootprintVariant>(&child); variant && variant->name == *options.variant) {
+                    if (const auto* variant = qicad::getIf<board::FootprintVariant>(&child); variant && variant->name == *options.variant) {
                         dnp = variant->dnp.value_or(dnp);
                     }
                 }
@@ -464,14 +464,14 @@ namespace kicad::detail {
         Models models(board, environment, options, warnings);
         std::map<std::pair<const step::Source*, double>, std::size_t> components;
         for (const board::Item& item : board.items()) {
-            const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item);
+            const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&item);
             if (!footprint || !footprintSelected(*footprint, options)) {
                 continue;
             }
             // A footprint naming no model at all (a hidden one is left out
             // by choice, and says nothing).
             const bool named = std::ranges::any_of(footprint->footprint.items, [](const auto& child) {
-                const auto* model = kicad::getIf<board::Model3D>(&child);
+                const auto* model = qicad::getIf<board::Model3D>(&child);
                 return model && !model->path.empty();
             });
             if (!named && warnings) {
@@ -481,7 +481,7 @@ namespace kicad::detail {
                                                                   : std::format("the footprint {} has no 3D model", id)});
             }
             for (const auto& child : footprint->footprint.items) {
-                const auto* model = kicad::getIf<board::Model3D>(&child);
+                const auto* model = qicad::getIf<board::Model3D>(&child);
                 if (!model || model->hide.value_or(false) || model->path.empty()) {
                     continue;
                 }
@@ -528,4 +528,4 @@ namespace kicad::detail {
         return out;
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

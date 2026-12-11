@@ -6,26 +6,26 @@
 #include <string>
 #include <vector>
 
-#include "KiCad/Common.hpp"
-#include "KiCad/LibraryTable.hpp"
-#include "KiCad/LibraryTable/Kind.hpp"
-#include "KiCad/LibraryTable/Options.hpp"
-#include "KiCad/LibraryTable/Resolution.hpp"
-#include "KiCad/LibraryTable/Row.hpp"
-#include "KiCad/LibraryTable/Variables.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/LibraryTable.hpp"
+#include "QiCad/LibraryTable/Kind.hpp"
+#include "QiCad/LibraryTable/Options.hpp"
+#include "QiCad/LibraryTable/Resolution.hpp"
+#include "QiCad/LibraryTable/Row.hpp"
+#include "QiCad/LibraryTable/Variables.hpp"
 #include "TestFramework.hpp"
 
 namespace {
 
     namespace fs = std::filesystem;
-    using kicad::ErrorCode;
-    using kicad::libraryTable::Kind;
+    using qicad::ErrorCode;
+    using qicad::libraryTable::Kind;
 
     /// A fresh, empty directory removed when the test ends.
     class TempDirectory {
     public:
         TempDirectory() {
-            _path = fs::temp_directory_path() / ("kicad_rw_lib_table_test_" + std::to_string(counter()++));
+            _path = fs::temp_directory_path() / ("qicad_lib_table_test_" + std::to_string(counter()++));
             fs::remove_all(_path);
             fs::create_directories(_path);
         }
@@ -67,8 +67,8 @@ namespace {
         return "(fp_lib_table\n  (version 7)\n" + rows + ")\n";
     }
 
-    kicad::ErrorCode parseError(std::string_view text, Kind kind = Kind::Footprint) {
-        auto result = kicad::LibraryTable::parse(text, kind);
+    qicad::ErrorCode parseError(std::string_view text, Kind kind = Kind::Footprint) {
+        auto result = qicad::LibraryTable::parse(text, kind);
         REQUIRE(!result);
         return result.error().code;
     }
@@ -76,7 +76,7 @@ namespace {
 }  // namespace
 
 TEST_CASE("library table: reads a footprint table") {
-    const auto table = kicad::LibraryTable::parse(
+    const auto table = qicad::LibraryTable::parse(
         "(fp_lib_table\n"
         "  (version 7)\n"
         "  (lib (name \"Resistors\")(type \"KiCad\")(uri \"${KIPRJMOD}/R.pretty\")(options \"\")(descr \"Rs\"))\n"
@@ -103,7 +103,7 @@ TEST_CASE("library table: reads a footprint table") {
 TEST_CASE("library table: lexical rules") {
     // Raw line breaks in strings, the four escapes, and literal backslashes
     // before any other character.
-    const auto table = kicad::LibraryTable::parse(
+    const auto table = qicad::LibraryTable::parse(
         "(sym_lib_table (lib (name \"a\\\"b\")(type KiCad)(uri \"C:\\libs\\x\\ty.kicad_sym\")"
         "(descr \"line1\nline2\\n\\r\\\\\\q\")))",
         Kind::Symbol);
@@ -115,13 +115,13 @@ TEST_CASE("library table: lexical rules") {
     CHECK(table->rows()[0].description == "line1\nline2\n\r\\\\q");
 
     // An empty table, with a byte-order mark and all four whitespace characters.
-    const auto empty = kicad::LibraryTable::parse("\xEF\xBB\xBF\t(fp_lib_table\r\n)\n ", Kind::Footprint);
+    const auto empty = qicad::LibraryTable::parse("\xEF\xBB\xBF\t(fp_lib_table\r\n)\n ", Kind::Footprint);
     REQUIRE_OK(empty);
     CHECK(empty->rows().empty());
 }
 
 TEST_CASE("library table: properties in any order, repeated ones replace") {
-    const auto table = kicad::LibraryTable::parse("(fp_lib_table (lib (hidden)(uri u1)(name A)(type KiCad)(uri u2)(hidden)(descr d)))", Kind::Footprint);
+    const auto table = qicad::LibraryTable::parse("(fp_lib_table (lib (hidden)(uri u1)(name A)(type KiCad)(uri u2)(hidden)(descr d)))", Kind::Footprint);
     REQUIRE_OK(table);
     REQUIRE(table->rows().size() == 1);
     CHECK(table->rows()[0].uri == "u2");
@@ -133,14 +133,14 @@ TEST_CASE("library table: properties in any order, repeated ones replace") {
 TEST_CASE("library table: versions") {
     for (const auto* text :
          {"(fp_lib_table)", "(fp_lib_table (version seven))", "(fp_lib_table (version 7.0))", "(fp_lib_table (version 99999999999999999999))"}) {
-        const auto table = kicad::LibraryTable::parse(text, Kind::Footprint);
+        const auto table = qicad::LibraryTable::parse(text, Kind::Footprint);
         REQUIRE_OK(table);
         CHECK(!table->version());
     }
-    const auto quoted = kicad::LibraryTable::parse("(fp_lib_table (version \"6\"))", Kind::Footprint);
+    const auto quoted = qicad::LibraryTable::parse("(fp_lib_table (version \"6\"))", Kind::Footprint);
     REQUIRE_OK(quoted);
     CHECK(quoted->version() == 6);
-    const auto newer = kicad::LibraryTable::parse("(fp_lib_table (version 8))", Kind::Footprint);
+    const auto newer = qicad::LibraryTable::parse("(fp_lib_table (version 8))", Kind::Footprint);
     REQUIRE_OK(newer);
     CHECK(newer->version() == 8);
 }
@@ -172,26 +172,26 @@ TEST_CASE("library table: syntax errors") {
     CHECK(parseError("(sym_lib_table)", Kind::Footprint) == ErrorCode::InvalidValue);
     CHECK(parseError("(fp_lib_table)", Kind::Symbol) == ErrorCode::InvalidValue);
 
-    const auto located = kicad::LibraryTable::parse("(fp_lib_table\n  (lib (name a)\n (bogus)))", Kind::Footprint);
+    const auto located = qicad::LibraryTable::parse("(fp_lib_table\n  (lib (name a)\n (bogus)))", Kind::Footprint);
     REQUIRE(!located);
     CHECK(located.error().message.starts_with("line 3, column 3:"));
 }
 
 TEST_CASE("library table: semantic checks, strict and lenient") {
     const std::string missing = footprintTable("  (lib (name A)(type KiCad))\n");
-    auto strict = kicad::LibraryTable::parse(missing, Kind::Footprint);
+    auto strict = qicad::LibraryTable::parse(missing, Kind::Footprint);
     REQUIRE(!strict);
     CHECK(strict.error().code == ErrorCode::MissingRequiredField);
-    auto lenient = kicad::LibraryTable::parse(missing, Kind::Footprint, kicad::ReadOptions{.validation = kicad::Validation::Lenient});
+    auto lenient = qicad::LibraryTable::parse(missing, Kind::Footprint, qicad::ReadOptions{.validation = qicad::Validation::Lenient});
     REQUIRE_OK(lenient);
     CHECK(lenient->diagnostics.size() == 1);
     CHECK(!lenient->value.rows()[0].uri);
 
     const std::string duplicate = footprintTable(row("A", "KiCad", "a.pretty") + row("A", "KiCad", "b.pretty"));
-    strict = kicad::LibraryTable::parse(duplicate, Kind::Footprint);
+    strict = qicad::LibraryTable::parse(duplicate, Kind::Footprint);
     REQUIRE(!strict);
     CHECK(strict.error().code == ErrorCode::DuplicateEntry);
-    lenient = kicad::LibraryTable::parse(duplicate, Kind::Footprint, kicad::ReadOptions{.validation = kicad::Validation::Lenient});
+    lenient = qicad::LibraryTable::parse(duplicate, Kind::Footprint, qicad::ReadOptions{.validation = qicad::Validation::Lenient});
     REQUIRE_OK(lenient);
     REQUIRE(lenient->diagnostics.size() == 1);
     CHECK(lenient->diagnostics[0].code == ErrorCode::DuplicateEntry);
@@ -200,13 +200,13 @@ TEST_CASE("library table: semantic checks, strict and lenient") {
 
     // Names differing only by case are distinct; nicknames are not checked
     // for canonical form when read.
-    CHECK(kicad::LibraryTable::parse(footprintTable(row("A", "KiCad", "a") + row("a", "KiCad", "b") + row("x:y", "KiCad", "c")), Kind::Footprint));
+    CHECK(qicad::LibraryTable::parse(footprintTable(row("A", "KiCad", "a") + row("a", "KiCad", "b") + row("x:y", "KiCad", "c")), Kind::Footprint));
 }
 
 TEST_CASE("library table: canonical writing") {
-    auto table = kicad::LibraryTable(Kind::Footprint);
+    auto table = qicad::LibraryTable(Kind::Footprint);
     REQUIRE_OK(table.transaction("Edit", [&](auto& m) {
-        m.addRow(kicad::libraryTable::Row{
+        m.addRow(qicad::libraryTable::Row{
             .name = "R",
             .type = "kicad",
             .uri = "${KIPRJMOD}\\libs\\R.pretty",
@@ -216,9 +216,9 @@ TEST_CASE("library table: canonical writing") {
             .disabled = true});
     }));
     REQUIRE_OK(table.transaction(
-        "Edit", [&](auto& m) { m.addRow(kicad::libraryTable::Row{.name = "Web", .type = "HTTP", .uri = "a\\b", .options = "k=v", .description = ""}); }));
+        "Edit", [&](auto& m) { m.addRow(qicad::libraryTable::Row{.name = "Web", .type = "HTTP", .uri = "a\\b", .options = "k=v", .description = ""}); }));
     REQUIRE_OK(table.transaction("Edit", [&](auto& m) {
-        m.addRow(kicad::libraryTable::Row{.name = "More", .type = "TABLE", .uri = "sub\\fp-lib-table", .options = "", .description = ""});
+        m.addRow(qicad::libraryTable::Row{.name = "More", .type = "TABLE", .uri = "sub\\fp-lib-table", .options = "", .description = ""});
     }));
     const auto text = table.serialize();
     REQUIRE_OK(text);
@@ -249,7 +249,7 @@ TEST_CASE("library table: canonical writing") {
                                 "    (descr \"\")\n"
                                 "  )\n"
                                 ")\n"));
-    const auto reread = kicad::LibraryTable::parse(*text, Kind::Footprint);
+    const auto reread = qicad::LibraryTable::parse(*text, Kind::Footprint);
     REQUIRE_OK(reread);
     REQUIRE(reread->rows().size() == 3);
     CHECK(reread->rows()[0].description == table.rows()[0].description);
@@ -257,9 +257,9 @@ TEST_CASE("library table: canonical writing") {
     CHECK(reread->rows()[2].type == "Table");
 
     // Symbol types are exact: "kicad" is some other backend, kept as is.
-    auto symbols = kicad::LibraryTable(Kind::Symbol);
+    auto symbols = qicad::LibraryTable(Kind::Symbol);
     REQUIRE_OK(symbols.transaction(
-        "Edit", [&](auto& m) { m.addRow(kicad::libraryTable::Row{.name = "S", .type = "kicad", .uri = "x\\y.kicad_sym", .options = "", .description = ""}); }));
+        "Edit", [&](auto& m) { m.addRow(qicad::libraryTable::Row{.name = "S", .type = "kicad", .uri = "x\\y.kicad_sym", .options = "", .description = ""}); }));
     const auto symbolText = symbols.serialize();
     REQUIRE_OK(symbolText);
     CHECK(symbolText->starts_with("(sym_lib_table\n"));
@@ -269,29 +269,29 @@ TEST_CASE("library table: canonical writing") {
 TEST_CASE("library table: round trip keeps rows") {
     const std::string text = footprintTable(row("B", "KiCad", "/b.pretty", "(hidden)") + row("A", "Legacy", "/a.mod") +
                                             "  (lib (name C)(type Database)(uri x)(options \"a\\\\|b=c\")(descr \"d\"))\n");
-    const auto table = kicad::LibraryTable::parse(text, Kind::Footprint);
+    const auto table = qicad::LibraryTable::parse(text, Kind::Footprint);
     REQUIRE_OK(table);
     const auto written = table->serialize();
     REQUIRE_OK(written);
-    const auto reread = kicad::LibraryTable::parse(*written, Kind::Footprint);
+    const auto reread = qicad::LibraryTable::parse(*written, Kind::Footprint);
     REQUIRE_OK(reread);
     CHECK(*reread == *table);
     CHECK(reread->rows()[0].name == "B");  // order is kept
 }
 
 TEST_CASE("library table: strict and lenient writing") {
-    auto table = kicad::LibraryTable(Kind::Footprint);
+    auto table = qicad::LibraryTable(Kind::Footprint);
     REQUIRE_OK(table.transaction(
-        "Edit", [&](auto& m) { m.addRow(kicad::libraryTable::Row{.name = "a:b", .type = "KiCad", .uri = "x", .options = "", .description = ""}); }));
+        "Edit", [&](auto& m) { m.addRow(qicad::libraryTable::Row{.name = "a:b", .type = "KiCad", .uri = "x", .options = "", .description = ""}); }));
     auto strict = table.serialize();
     REQUIRE(!strict);
     CHECK(strict.error().code == ErrorCode::InvalidValue);
-    const kicad::WriteOptions lenient{.validation = kicad::Validation::Lenient};
+    const qicad::WriteOptions lenient{.validation = qicad::Validation::Lenient};
     CHECK(table.serialize(lenient));
 
     {
         auto changed = table.rows()[0];
-        changed = kicad::libraryTable::Row{.name = std::nullopt, .type = "KiCad", .uri = "x", .options = "", .description = ""};
+        changed = qicad::libraryTable::Row{.name = std::nullopt, .type = "KiCad", .uri = "x", .options = "", .description = ""};
         REQUIRE_OK(table.transaction("Edit", [&](auto& m) { return m.replaceRow(table.rowIds()[0], changed); }));
     }
     strict = table.serialize();
@@ -303,7 +303,7 @@ TEST_CASE("library table: strict and lenient writing") {
 
     {
         auto changed = table.rows()[0];
-        changed = kicad::libraryTable::Row{.name = "A", .type = "KiCad", .uri = "x", .options = "", .description = ""};
+        changed = qicad::libraryTable::Row{.name = "A", .type = "KiCad", .uri = "x", .options = "", .description = ""};
         REQUIRE_OK(table.transaction("Edit", [&](auto& m) { return m.replaceRow(table.rowIds()[0], changed); }));
     }
     REQUIRE_OK(table.transaction("Edit", [&](auto& m) { m.addRow(table.rows()[0]); }));
@@ -324,12 +324,12 @@ TEST_CASE("library table: strict and lenient writing") {
 }
 
 TEST_CASE("library table: newer versions are not downgraded silently") {
-    auto table = kicad::LibraryTable(Kind::Symbol);
+    auto table = qicad::LibraryTable(Kind::Symbol);
     REQUIRE_OK(table.transaction("Edit", [&](auto& m) { m.setVersion(8); }));
     auto text = table.serialize();
     REQUIRE(!text);
     CHECK(text.error().code == ErrorCode::UnsupportedVersion);
-    text = table.serialize(kicad::WriteOptions{.allowVersionDowngrade = true});
+    text = table.serialize(qicad::WriteOptions{.allowVersionDowngrade = true});
     REQUIRE_OK(text);
     CHECK(text->find("(version 7)") != std::string::npos);
 
@@ -342,34 +342,34 @@ TEST_CASE("library table: newer versions are not downgraded silently") {
     CHECK(written.error().code == ErrorCode::UnsupportedVersion);
     CHECK_EQ(readFile(path), std::string("(sym_lib_table (version 9))"));
     // The downgrade is an edit of the existing file, which keeps its layout...
-    REQUIRE_OK(table.write(path, kicad::WriteOptions{.allowVersionDowngrade = true}));
+    REQUIRE_OK(table.write(path, qicad::WriteOptions{.allowVersionDowngrade = true}));
     CHECK_EQ(readFile(path), std::string("(sym_lib_table (version 7))"));
     // ...unless a reformat is asked for.
-    REQUIRE_OK(table.write(path, kicad::WriteOptions{.normalize = true}));
+    REQUIRE_OK(table.write(path, qicad::WriteOptions{.normalize = true}));
     CHECK_EQ(readFile(path), std::string("(sym_lib_table\n  (version 7)\n)\n"));
 }
 
 TEST_CASE("library table: files") {
     const TempDirectory directory;
     const auto path = directory.path() / "fp-lib-table";
-    CHECK(kicad::libraryTable::kindOf(path) == Kind::Footprint);
-    CHECK(kicad::libraryTable::kindOf(directory.path() / "sym-lib-table") == Kind::Symbol);
-    CHECK(!kicad::libraryTable::kindOf(directory.path() / "other"));
+    CHECK(qicad::libraryTable::kindOf(path) == Kind::Footprint);
+    CHECK(qicad::libraryTable::kindOf(directory.path() / "sym-lib-table") == Kind::Symbol);
+    CHECK(!qicad::libraryTable::kindOf(directory.path() / "other"));
 
-    auto missing = kicad::LibraryTable::read(path, Kind::Footprint);
+    auto missing = qicad::LibraryTable::read(path, Kind::Footprint);
     REQUIRE(!missing);
     CHECK(missing.error().code == ErrorCode::IoError);
 
-    auto table = kicad::LibraryTable(Kind::Footprint);
+    auto table = qicad::LibraryTable(Kind::Footprint);
     REQUIRE_OK(table.transaction("Edit", [&](auto& m) {
-        m.addRow(kicad::libraryTable::Row{.name = "R", .type = "KiCad", .uri = "${KIPRJMOD}/R.pretty", .options = "", .description = ""});
+        m.addRow(qicad::libraryTable::Row{.name = "R", .type = "KiCad", .uri = "${KIPRJMOD}/R.pretty", .options = "", .description = ""});
     }));
     REQUIRE_OK(table.write(path));
-    const auto reread = kicad::LibraryTable::read(path, Kind::Footprint);
+    const auto reread = qicad::LibraryTable::read(path, Kind::Footprint);
     REQUIRE_OK(reread);
     CHECK(*reread == table);
 
-    const auto wrong = kicad::LibraryTable::read(path, Kind::Symbol);
+    const auto wrong = qicad::LibraryTable::read(path, Kind::Symbol);
     REQUIRE(!wrong);
     CHECK(wrong.error().code == ErrorCode::InvalidValue);
     CHECK(wrong.error().message.find("fp-lib-table") != std::string::npos);
@@ -377,40 +377,40 @@ TEST_CASE("library table: files") {
 
 TEST_CASE("library table: options strings") {
     using Map = std::map<std::string, std::string>;
-    CHECK(kicad::libraryTable::parseOptions("").empty());
-    CHECK(kicad::libraryTable::parseOptions("b=2|a=1") == (Map{{"a", "1"}, {"b", "2"}}));
-    CHECK(kicad::libraryTable::parseOptions("  flag||x=1=2| y=") == (Map{{"flag", ""}, {"x", "1=2"}, {"y", ""}}));
-    CHECK(kicad::libraryTable::parseOptions("a=1|a=2") == (Map{{"a", "2"}}));
-    CHECK(kicad::libraryTable::parseOptions("p=a\\|b|q=c\\d|r= ") == (Map{{"p", "a|b"}, {"q", "c\\d"}, {"r", " "}}));
-    CHECK(kicad::libraryTable::parseOptions("   |\t") == Map{});
+    CHECK(qicad::libraryTable::parseOptions("").empty());
+    CHECK(qicad::libraryTable::parseOptions("b=2|a=1") == (Map{{"a", "1"}, {"b", "2"}}));
+    CHECK(qicad::libraryTable::parseOptions("  flag||x=1=2| y=") == (Map{{"flag", ""}, {"x", "1=2"}, {"y", ""}}));
+    CHECK(qicad::libraryTable::parseOptions("a=1|a=2") == (Map{{"a", "2"}}));
+    CHECK(qicad::libraryTable::parseOptions("p=a\\|b|q=c\\d|r= ") == (Map{{"p", "a|b"}, {"q", "c\\d"}, {"r", " "}}));
+    CHECK(qicad::libraryTable::parseOptions("   |\t") == Map{});
 
-    const auto text = kicad::libraryTable::formatOptions(Map{{"z", ""}, {"a", "x|y"}, {"B", "1"}});
+    const auto text = qicad::libraryTable::formatOptions(Map{{"z", ""}, {"a", "x|y"}, {"B", "1"}});
     REQUIRE_OK(text);
     CHECK_EQ(*text, std::string("B=1|a=x\\|y|z"));
 
     // Formatting then parsing is the identity whenever formatting succeeds.
     const Map samples{{"a", "x\\|y"}, {"b|c", "="}, {"d", "\\"}};
-    const auto sampleText = kicad::libraryTable::formatOptions(samples);
+    const auto sampleText = qicad::libraryTable::formatOptions(samples);
     REQUIRE_OK(sampleText);
-    CHECK(kicad::libraryTable::parseOptions(*sampleText) == samples);
+    CHECK(qicad::libraryTable::parseOptions(*sampleText) == samples);
 
-    CHECK(!kicad::libraryTable::formatOptions(Map{{"", "x"}}));
-    CHECK(!kicad::libraryTable::formatOptions(Map{{" a", "x"}}));
-    CHECK(!kicad::libraryTable::formatOptions(Map{{"a=b", "x"}}));
-    CHECK(!kicad::libraryTable::formatOptions(Map{{"a", "x\\"}, {"b", ""}}));
-    CHECK(!kicad::libraryTable::formatOptions(Map{{"a\\", ""}, {"b", ""}}));
-    CHECK(!kicad::libraryTable::formatOptions(Map{{"a\\", "v"}, {"b", ""}}));
-    CHECK(kicad::libraryTable::formatOptions(Map{{"a", ""}, {"b\\", "x\\"}}));  // the last entry may
-    CHECK(kicad::libraryTable::formatOptions(Map{{"a", "x\\y"}, {"b", ""}}));
+    CHECK(!qicad::libraryTable::formatOptions(Map{{"", "x"}}));
+    CHECK(!qicad::libraryTable::formatOptions(Map{{" a", "x"}}));
+    CHECK(!qicad::libraryTable::formatOptions(Map{{"a=b", "x"}}));
+    CHECK(!qicad::libraryTable::formatOptions(Map{{"a", "x\\"}, {"b", ""}}));
+    CHECK(!qicad::libraryTable::formatOptions(Map{{"a\\", ""}, {"b", ""}}));
+    CHECK(!qicad::libraryTable::formatOptions(Map{{"a\\", "v"}, {"b", ""}}));
+    CHECK(qicad::libraryTable::formatOptions(Map{{"a", ""}, {"b\\", "x\\"}}));  // the last entry may
+    CHECK(qicad::libraryTable::formatOptions(Map{{"a", "x\\y"}, {"b", ""}}));
 }
 
 TEST_CASE("library table: variables") {
     const std::map<std::string, std::string> vars{{"KIPRJMOD", "/proj"}, {"LIB", "/l"}, {"SELF", "${LIB}"}};
-    auto expanded = kicad::libraryTable::expandUri("${KIPRJMOD}/a/$(LIB)/${SELF}", vars);
+    auto expanded = qicad::libraryTable::expandUri("${KIPRJMOD}/a/$(LIB)/${SELF}", vars);
     CHECK_EQ(expanded.text, std::string("/proj/a//l/${LIB}"));
     CHECK(expanded.unresolved.empty());
 
-    expanded = kicad::libraryTable::expandUri("${MISSING}/$(MISSING)/${kiprjmod}/$x/${}/${open", vars);
+    expanded = qicad::libraryTable::expandUri("${MISSING}/$(MISSING)/${kiprjmod}/$x/${}/${open", vars);
     CHECK_EQ(expanded.text, std::string("${MISSING}/$(MISSING)/${kiprjmod}/$x/${}/${open"));
     CHECK(expanded.unresolved == (std::vector<std::string>{"MISSING", "kiprjmod"}));
 }
@@ -429,7 +429,7 @@ TEST_CASE("library table: resolving global and project tables") {
     writeFile(project, footprintTable(row("Local", "KiCad", "${KIPRJMOD}/Local.pretty") + row("Masked", "KiCad", "${NOPE}/p.pretty", "(disabled)") +
                                       row("Unknown", "KiCad", "${NOPE}/u.pretty")));
 
-    const auto result = kicad::LibraryTable::resolve(Kind::Footprint, global, project, kicad::libraryTable::ResolveOptions{.variables = {{"LIBS", "/libs"}}});
+    const auto result = qicad::LibraryTable::resolve(Kind::Footprint, global, project, qicad::libraryTable::ResolveOptions{.variables = {{"LIBS", "/libs"}}});
     REQUIRE_OK(result);
     CHECK(result->diagnostics.empty());
     std::vector<std::string> names;
@@ -439,38 +439,38 @@ TEST_CASE("library table: resolving global and project tables") {
     CHECK(names == (std::vector<std::string>{"Shared", "Masked", "Old", "FromNested", "NestedOff", "QuietLib", "QuietOff", "Local", "Unknown"}));
     const auto& libs = result->value;
     CHECK_EQ(libs.find("Shared")->uri.text, std::string("/libs/Shared.pretty"));
-    CHECK(libs.find("Shared")->availability == kicad::libraryTable::Availability::Available);
-    CHECK(libs.find("Shared")->scope == kicad::libraryTable::Scope::Global);
+    CHECK(libs.find("Shared")->availability == qicad::libraryTable::Availability::Available);
+    CHECK(libs.find("Shared")->scope == qicad::libraryTable::Scope::Global);
     CHECK(libs.find("Shared")->table == global);
     // The project row masks the global one although it is disabled.
-    CHECK(libs.find("Masked")->scope == kicad::libraryTable::Scope::Project);
-    CHECK(libs.find("Masked")->availability == kicad::libraryTable::Availability::Disabled);
-    CHECK(libs.find("Old")->availability == kicad::libraryTable::Availability::UnsupportedType);
+    CHECK(libs.find("Masked")->scope == qicad::libraryTable::Scope::Project);
+    CHECK(libs.find("Masked")->availability == qicad::libraryTable::Availability::Disabled);
+    CHECK(libs.find("Old")->availability == qicad::libraryTable::Availability::UnsupportedType);
     CHECK(libs.find("FromNested")->table == directory.path() / "config" / "extra" / "fp-lib-table");
     CHECK(!libs.find("FromNested")->hidden);
-    CHECK(libs.find("NestedOff")->availability == kicad::libraryTable::Availability::Disabled);
+    CHECK(libs.find("NestedOff")->availability == qicad::libraryTable::Availability::Disabled);
     // A hidden nested table contributes all its rows, hidden.
     CHECK(libs.find("QuietLib")->hidden);
     CHECK(libs.find("QuietOff")->hidden);
-    CHECK(libs.find("QuietOff")->availability == kicad::libraryTable::Availability::Disabled);
+    CHECK(libs.find("QuietOff")->availability == qicad::libraryTable::Availability::Disabled);
     CHECK(libs.find("Nested") == nullptr && libs.find("Quiet") == nullptr);
     const auto kiprjmod = fs::absolute(directory.path() / "project").generic_string();
     CHECK_EQ(libs.find("Local")->uri.text, kiprjmod + "/Local.pretty");
-    CHECK(libs.find("Unknown")->availability == kicad::libraryTable::Availability::UnresolvedVariable);
+    CHECK(libs.find("Unknown")->availability == qicad::libraryTable::Availability::UnresolvedVariable);
     CHECK(libs.find("Unknown")->uri.unresolved == std::vector<std::string>{"NOPE"});
 
     // Either table may be absent.
-    const auto onlyProject = kicad::LibraryTable::resolve(Kind::Footprint, std::nullopt, project);
+    const auto onlyProject = qicad::LibraryTable::resolve(Kind::Footprint, std::nullopt, project);
     REQUIRE_OK(onlyProject);
     CHECK(onlyProject->value.libraries.size() == 3);
-    const auto none = kicad::LibraryTable::resolve(Kind::Footprint, std::nullopt, std::nullopt);
+    const auto none = qicad::LibraryTable::resolve(Kind::Footprint, std::nullopt, std::nullopt);
     REQUIRE_OK(none);
     CHECK(none->value.libraries.empty());
 }
 
 TEST_CASE("library table: resolution problems") {
     const TempDirectory directory;
-    const kicad::libraryTable::ResolveOptions lenient{.validation = kicad::Validation::Lenient};
+    const qicad::libraryTable::ResolveOptions lenient{.validation = qicad::Validation::Lenient};
 
     // A cycle through nested tables.
     const auto a = directory.path() / "a" / "sym-lib-table";
@@ -480,11 +480,11 @@ TEST_CASE("library table: resolution problems") {
     };
     writeFile(a, symTable(row("ToB", "Table", "../b/sym-lib-table") + row("LibA", "KiCad", "/a.kicad_sym")));
     writeFile(b, symTable(row("ToA", "Table", "../a/sym-lib-table") + row("LibB", "KiCad", "/b.kicad_symdir")));
-    auto strict = kicad::LibraryTable::resolve(Kind::Symbol, a, std::nullopt);
+    auto strict = qicad::LibraryTable::resolve(Kind::Symbol, a, std::nullopt);
     REQUIRE(!strict);
     CHECK(strict.error().code == ErrorCode::InvalidValue);
     CHECK(strict.error().message.find("cycle") != std::string::npos);
-    auto relaxed = kicad::LibraryTable::resolve(Kind::Symbol, a, std::nullopt, lenient);
+    auto relaxed = qicad::LibraryTable::resolve(Kind::Symbol, a, std::nullopt, lenient);
     REQUIRE_OK(relaxed);
     CHECK(relaxed->diagnostics.size() == 1);
     CHECK(relaxed->value.libraries.size() == 2);
@@ -493,10 +493,10 @@ TEST_CASE("library table: resolution problems") {
     const auto c = directory.path() / "c" / "sym-lib-table";
     writeFile(c, symTable(row("Dup", "KiCad", "/1.kicad_sym") + row("Sub", "Table", "sub") + row("Other", "KiCad", "/o.kicad_sym")));
     writeFile(directory.path() / "c" / "sub", symTable(row("Dup", "KiCad", "/2.kicad_sym")));
-    strict = kicad::LibraryTable::resolve(Kind::Symbol, c, std::nullopt);
+    strict = qicad::LibraryTable::resolve(Kind::Symbol, c, std::nullopt);
     REQUIRE(!strict);
     CHECK(strict.error().code == ErrorCode::DuplicateEntry);
-    relaxed = kicad::LibraryTable::resolve(Kind::Symbol, c, std::nullopt, lenient);
+    relaxed = qicad::LibraryTable::resolve(Kind::Symbol, c, std::nullopt, lenient);
     REQUIRE_OK(relaxed);
     REQUIRE(relaxed->value.libraries.size() == 2);
     CHECK(relaxed->value.libraries[0].nickname() == "Dup");  // first position, later definition
@@ -505,10 +505,10 @@ TEST_CASE("library table: resolution problems") {
     // A missing nested table, and one named through an undefined variable.
     const auto d = directory.path() / "d" / "sym-lib-table";
     writeFile(d, symTable(row("Gone", "Table", "nowhere") + row("Var", "Table", "${UNDEFINED}/t") + row("Kept", "KiCad", "/k.kicad_sym")));
-    strict = kicad::LibraryTable::resolve(Kind::Symbol, std::nullopt, d);
+    strict = qicad::LibraryTable::resolve(Kind::Symbol, std::nullopt, d);
     REQUIRE(!strict);
     CHECK(strict.error().code == ErrorCode::IoError);
-    relaxed = kicad::LibraryTable::resolve(Kind::Symbol, std::nullopt, d, lenient);
+    relaxed = qicad::LibraryTable::resolve(Kind::Symbol, std::nullopt, d, lenient);
     REQUIRE_OK(relaxed);
     CHECK(relaxed->diagnostics.size() == 2);
     CHECK(relaxed->value.libraries.size() == 1);
@@ -520,18 +520,18 @@ TEST_CASE("library table: resolution problems") {
     writeFile(g, symTable(row("Before", "KiCad", "/b.kicad_sym") + row("G", "KiCad", "/g.kicad_sym")));
     writeFile(p, symTable(row("Child", "Table", "child")));
     writeFile(directory.path() / "p" / "child", symTable(row("G", "KiCad", "/p.kicad_sym", "(disabled)")));
-    const auto masked = kicad::LibraryTable::resolve(Kind::Symbol, g, p);
+    const auto masked = qicad::LibraryTable::resolve(Kind::Symbol, g, p);
     REQUIRE_OK(masked);
     REQUIRE(masked->value.libraries.size() == 2);
     CHECK(masked->value.libraries[1].nickname() == "G");  // in the global row's position
-    CHECK(masked->value.libraries[1].scope == kicad::libraryTable::Scope::Project);
-    CHECK(masked->value.libraries[1].availability == kicad::libraryTable::Availability::Disabled);
+    CHECK(masked->value.libraries[1].scope == qicad::libraryTable::Scope::Project);
+    CHECK(masked->value.libraries[1].availability == qicad::libraryTable::Availability::Disabled);
 
     // A nested table of the wrong kind.
     const auto e = directory.path() / "e" / "sym-lib-table";
     writeFile(e, symTable(row("Fp", "Table", "fp-lib-table")));
     writeFile(directory.path() / "e" / "fp-lib-table", footprintTable(""));
-    strict = kicad::LibraryTable::resolve(Kind::Symbol, e, std::nullopt);
+    strict = qicad::LibraryTable::resolve(Kind::Symbol, e, std::nullopt);
     REQUIRE(!strict);
     CHECK(strict.error().code == ErrorCode::InvalidValue);
 }

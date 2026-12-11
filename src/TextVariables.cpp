@@ -6,15 +6,15 @@
 #include "Detail/SExpression.hpp"
 #include "Detail/Unrecognized.hpp"
 #include "Detail/FootprintVariables.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/FootprintInstanceItem.hpp"
-#include "KiCad/Board/FootprintText.hpp"
-#include "KiCad/Board/BoardMetadata.hpp"
-#include "KiCad/Common.hpp"
-#include "KiCad/Drawing.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Project.hpp"
-#include "KiCad/Schematic.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/FootprintInstanceItem.hpp"
+#include "QiCad/Board/FootprintText.hpp"
+#include "QiCad/Board/BoardMetadata.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/Drawing.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Project.hpp"
+#include "QiCad/Schematic.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -31,7 +31,7 @@
 #include <variant>
 #include <vector>
 
-namespace kicad {
+namespace qicad {
 
     namespace {
 
@@ -67,7 +67,7 @@ namespace kicad {
         /// [(description ...)]) ...)`; empty when it gives none.
         std::string variantDescription(const Board& board, const std::string& name) {
             for (const board::Item& item : board.items()) {
-                const auto* kept = kicad::getIf<Unrecognized>(&item);
+                const auto* kept = qicad::getIf<Unrecognized>(&item);
                 if (!kept || kept->name() != "variants") {
                     continue;
                 }
@@ -496,7 +496,7 @@ namespace kicad {
             const auto found = item(Uuid(target));
             const bool byUuid = found.has_value();
             if (found) {
-                if (const auto* instance = kicad::getIf<board::FootprintInstanceItemPtr>(&*found)) {
+                if (const auto* instance = qicad::getIf<board::FootprintInstanceItemPtr>(&*found)) {
                     footprint = &**instance;
                 }
                 if (!footprint) {
@@ -504,19 +504,19 @@ namespace kicad {
                 }
                 // item() gives a copy: find the board's own.
                 for (const board::Item& candidate : items()) {
-                    if (const auto* instance = kicad::getIf<board::FootprintInstanceItemPtr>(&candidate); instance && (*instance)->uuid() == footprint->uuid()) {
+                    if (const auto* instance = qicad::getIf<board::FootprintInstanceItemPtr>(&candidate); instance && (*instance)->uuid() == footprint->uuid()) {
                         footprint = &**instance;
                         break;
                     }
                 }
             } else {
                 for (const board::Item& candidate : items()) {
-                    const auto* instance = kicad::getIf<board::FootprintInstanceItemPtr>(&candidate);
+                    const auto* instance = qicad::getIf<board::FootprintInstanceItemPtr>(&candidate);
                     if (!instance) {
                         continue;
                     }
                     for (const auto& child : (*instance)->footprint.items) {
-                        const auto* field = kicad::getIf<board::FootprintProperty>(&child);
+                        const auto* field = qicad::getIf<board::FootprintProperty>(&child);
                         if (field && field->name == "Reference" && equalIgnoringCase(field->attributes.text.text, target)) {
                             footprint = &**instance;
                         }
@@ -615,4 +615,4 @@ namespace kicad {
         return std::string(text);
     }
 
-}  // namespace kicad
+}  // namespace qicad

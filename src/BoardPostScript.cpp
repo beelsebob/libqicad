@@ -13,9 +13,9 @@
 #include "Detail/BoardDrawing.hpp"
 #include "Detail/Drawing.hpp"
 #include "Detail/Files.hpp"
-#include "KiCad/Board.hpp"
+#include "QiCad/Board.hpp"
 
-namespace kicad {
+namespace qicad {
 
     namespace {
 
@@ -187,7 +187,7 @@ namespace kicad {
             const auto pageSize = [](const DrawnPage& page) {
                 return "<< /PageSize [" + drawingNumber(page.width) + ' ' + drawingNumber(page.height) + "] >> setpagedevice\n";
             };
-            std::string file = "%!PS-Adobe-3.0\n%%Creator: kicad_rw\n%%LanguageLevel: 2\n%%BoundingBox: 0 0 " +
+            std::string file = "%!PS-Adobe-3.0\n%%Creator: qicad\n%%LanguageLevel: 2\n%%BoundingBox: 0 0 " +
                                std::to_string(static_cast<long>(std::ceil(widest))) + ' ' + std::to_string(static_cast<long>(std::ceil(tallest))) +
                                "\n%%HiResBoundingBox: 0 0 " + drawingNumber(widest) + ' ' + drawingNumber(tallest) + "\n%%Pages: " + std::to_string(drawing.pages.size()) +
                                "\n%%DocumentNeededResources: font Helvetica\n%%EndComments\n%%BeginProlog\n";
@@ -341,4 +341,4 @@ namespace kicad {
         return detail::writeFileAtomically(outPath, std::string(data->begin(), data->end()));
     }
 
-}  // namespace kicad
+}  // namespace qicad

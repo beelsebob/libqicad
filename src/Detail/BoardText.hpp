@@ -10,12 +10,12 @@
 #include <set>
 #include <string>
 
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/Items.hpp"
-#include "KiCad/Common.hpp"
-#include "KiCad/Environment.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/Items.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/Environment.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     /// What expanding a text read of the board, beyond its own item.  The
     /// environment and project are not listed: new ones expand everything.
@@ -87,4 +87,4 @@ namespace kicad::detail {
     /// `keeping` is what the result's `board` is to be.
     [[nodiscard]] ShownText shownText(const Board& board, const Environment& environment, const ShownText* previous, std::shared_ptr<const Board> keeping);
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

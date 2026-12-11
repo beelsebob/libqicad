@@ -13,19 +13,19 @@
 #include <utility>
 #include <vector>
 
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/Items.hpp"
-#include "KiCad/CustomRules.hpp"
-#include "KiCad/DesignRules.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Project.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/Items.hpp"
+#include "QiCad/CustomRules.hpp"
+#include "QiCad/DesignRules.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Project.hpp"
 #include "TestFramework.hpp"
 
 namespace {
 
-    namespace drc = kicad::drc;
+    namespace drc = qicad::drc;
     using drc::Check;
-    using kicad::board::ItemReference;
+    using qicad::board::ItemReference;
 
     /// A UUID ending in `n`, so that they sort as their numbers do.
     std::string uuid(int n) {
@@ -37,37 +37,37 @@ namespace {
     const std::string fourLayers = "(0 \"F.Cu\" signal) (4 \"In1.Cu\" signal) (6 \"In2.Cu\" signal) (2 \"B.Cu\" signal)";
 
     /// A board of `body`, with the nets `nets`, on the copper layers `layers`.
-    kicad::Board parsed(const std::string& body, const std::vector<std::string>& nets, const std::string& layers = twoLayers) {
+    qicad::Board parsed(const std::string& body, const std::vector<std::string>& nets, const std::string& layers = twoLayers) {
         std::string declared = "(net 0 \"\")";
         for (std::size_t i = 0; i < nets.size(); ++i) {
             declared += " (net " + std::to_string(i + 1) + " \"" + nets[i] + "\")";
         }
-        auto board = kicad::Board::parse("(kicad_pcb (version 20260206)\n  (layers " + layers + " (25 \"Edge.Cuts\" user) (35 \"F.Fab\" user))\n  " + declared +
+        auto board = qicad::Board::parse("(kicad_pcb (version 20260206)\n  (layers " + layers + " (25 \"Edge.Cuts\" user) (35 \"F.Fab\" user))\n  " + declared +
                                          "\n"
                                          "  (gr_rect (start -100 -100) (end 100 100) (stroke (width 0.1) (type solid)) (fill no) (layer \"Edge.Cuts\") (uuid "
                                          "\"00000000-0000-0000-0000-0000000000ff\"))\n" +
                                          body + ")");
         if (!board) {
             test::fail(__FILE__, __LINE__, "the board does not parse: " + board.error().message);
-            return kicad::Board{};
+            return qicad::Board{};
         }
         return std::move(*board);
     }
 
-    kicad::Project project(const std::string& text) {
-        auto read = kicad::Project::parse(text);
+    qicad::Project project(const std::string& text) {
+        auto read = qicad::Project::parse(text);
         if (!read) {
             test::fail(__FILE__, __LINE__, "the project does not parse: " + read.error().message);
-            return kicad::Project{};
+            return qicad::Project{};
         }
         return std::move(*read);
     }
 
-    kicad::CustomRules rulesOf(const std::string& text) {
-        auto read = kicad::CustomRules::parse("(version 1)\n" + text);
+    qicad::CustomRules rulesOf(const std::string& text) {
+        auto read = qicad::CustomRules::parse("(version 1)\n" + text);
         if (!read) {
             test::fail(__FILE__, __LINE__, "the rules do not parse: " + read.error().message);
-            return kicad::CustomRules{};
+            return qicad::CustomRules{};
         }
         return std::move(*read);
     }
@@ -103,16 +103,16 @@ namespace {
     }
 
     /// `board` checked for the checks of routes, under `rules`.
-    drc::Report checked(const kicad::Board& board, const std::string& rules, const kicad::Project* inProject = nullptr) {
-        const kicad::CustomRules parsedRules = rulesOf(rules);
-        kicad::Environment environment;
+    drc::Report checked(const qicad::Board& board, const std::string& rules, const qicad::Project* inProject = nullptr) {
+        const qicad::CustomRules parsedRules = rulesOf(rules);
+        qicad::Environment environment;
         environment.project = inProject;
         drc::RuleSet set = board.designRules(environment, &parsedRules);
-        set.checks = {{Check::LengthOutOfRange, kicad::Severity::Error},
-                      {Check::SkewOutOfRange, kicad::Severity::Error},
-                      {Check::TooManyVias, kicad::Severity::Error},
-                      {Check::DifferentialPairGapOutOfRange, kicad::Severity::Error},
-                      {Check::DifferentialPairUncoupledLengthTooLong, kicad::Severity::Error}};
+        set.checks = {{Check::LengthOutOfRange, qicad::Severity::Error},
+                      {Check::SkewOutOfRange, qicad::Severity::Error},
+                      {Check::TooManyVias, qicad::Severity::Error},
+                      {Check::DifferentialPairGapOutOfRange, qicad::Severity::Error},
+                      {Check::DifferentialPairUncoupledLengthTooLong, qicad::Severity::Error}};
         auto report = board.checkDesignRulesAndWait(std::move(set), environment);
         REQUIRE_OK(report);
         return std::move(*report);
@@ -148,10 +148,10 @@ namespace {
     }
 
     bool warned(const drc::Report& report, std::string_view text) {
-        return std::ranges::any_of(report.warnings, [&](const kicad::Error& warning) { return warning.message.find(text) != std::string::npos; });
+        return std::ranges::any_of(report.warnings, [&](const qicad::Error& warning) { return warning.message.find(text) != std::string::npos; });
     }
 
-    const kicad::Project flat = project(R"({"board": {"design_settings": {"rules": {"use_height_for_length_calcs": false}}}})");
+    const qicad::Project flat = project(R"({"board": {"design_settings": {"rules": {"use_height_for_length_calcs": false}}}})");
 
     /// A net "A": a straight track 10 mm long ending in a via 0.6 mm across, so 0.3 mm of it in the via's
     /// land, and a half circle of radius 5, as items 1, 3 and 2.
@@ -161,7 +161,7 @@ namespace {
 }  // namespace
 
 TEST_CASE("design rules: a route's length is its tracks' and arcs' outside its lands, curves measured exactly") {
-    const kicad::Board board = parsed(routeA, {"A"});
+    const qicad::Board board = parsed(routeA, {"A"});
     const drc::Violation violation = only(checked(board, "(rule long (constraint length (max 20mm)))", &flat));
     CHECK(violation.check == Check::LengthOutOfRange);
     REQUIRE(violation.measurement.has_value());
@@ -191,31 +191,31 @@ TEST_CASE("design rules: a route's length is its tracks' and arcs' outside its l
 
 TEST_CASE("design rules: a via adds its height through the board, unless the project says not") {
     // A via a track ends in on one layer only is a stub, adding nothing.
-    const kicad::Board board = parsed(routeA, {"A"});
+    const qicad::Board board = parsed(routeA, {"A"});
     CHECK(near(only(checked(board, "(rule long (constraint length (max 20mm)))")).measurement->measured, lengthA));
     // Ends of tracks in its land on both faces: from face to face of the default 1.6 mm stackup.
-    const kicad::Board through = parsed(routeA + track(10, 0, 15, 0, "A", 4, 0.1, "B.Cu"), {"A"});
+    const qicad::Board through = parsed(routeA + track(10, 0, 15, 0, "A", 4, 0.1, "B.Cu"), {"A"});
     CHECK(near(only(checked(through, "(rule long (constraint length (max 20mm)))")).measurement->measured, lengthA + 4.7 + 1.6));
     // Tracks joining it on F.Cu and In1.Cu: only that far, the default stackup's foils 0.035 mm and its
     // dielectrics sharing the rest.
-    const kicad::Board joined = parsed(track(0, 0, 10, 0, "A", 1) + via(10, 0, "A", 3) + track(10, 0, 20, 0, "A", 4, 0.1, "In1.Cu"), {"A"}, fourLayers);
+    const qicad::Board joined = parsed(track(0, 0, 10, 0, "A", 1) + via(10, 0, "A", 3) + track(10, 0, 20, 0, "A", 4, 0.1, "In1.Cu"), {"A"}, fourLayers);
     const double dielectric = (1.6 - 4 * 0.035) / 3.0;
     CHECK(near(only(checked(joined, "(rule long (constraint length (max 1mm)))")).measurement->measured, 19.4 + 0.035 + dielectric + 0.0175));
 }
 
 TEST_CASE("design rules: a pad selected adds its die length, and keeps its land's part of a track") {
-    const kicad::Board board = parsed(padAt(0, 0, "A", 5, "(die_length 2.5)") + track(0, 0, 10, 0, "A", 1), {"A"});
+    const qicad::Board board = parsed(padAt(0, 0, "A", 5, "(die_length 2.5)") + track(0, 0, 10, 0, "A", 1), {"A"});
     // 0.5 mm of the track is in the pad's land.
     CHECK(near(only(checked(board, "(rule long (constraint length (max 5mm)))")).measurement->measured, 9.5 + 2.5));
     // A net of pads alone is measured too.
-    const kicad::Board pads = parsed(padAt(0, 0, "B", 5, "(die_length 3)"), {"B"});
+    const qicad::Board pads = parsed(padAt(0, 0, "B", 5, "(die_length 3)"), {"B"});
     const drc::Violation violation = only(checked(pads, "(rule long (constraint length (min 5mm)))"));
     CHECK(near(violation.measurement->measured, 3.0));
     CHECK(markerItems(violation) == std::vector{uuid(5)});
 }
 
 TEST_CASE("design rules: each rule measures the part of a net it selects") {
-    const kicad::Board board = parsed(track(0, 0, 10, 0, "A", 1) + track(0, 5, 4, 5, "A", 2, 0.1, "B.Cu"), {"A"});
+    const qicad::Board board = parsed(track(0, 0, 10, 0, "A", 1) + track(0, 5, 4, 5, "A", 2, 0.1, "B.Cu"), {"A"});
     const drc::Violation violation = only(checked(board, "(rule back (constraint length (max 3mm)) (condition \"A.Layer == 'B.Cu'\"))", &flat));
     CHECK(near(violation.measurement->measured, 4.0));
     CHECK(markerItems(violation) == std::vector{uuid(2)});
@@ -228,10 +228,10 @@ TEST_CASE("design rules: each rule measures the part of a net it selects") {
 }
 
 TEST_CASE("design rules: a length in time, by the net class's tuning profile") {
-    const kicad::Project profiled = project(R"({"net_settings": {"classes": [{"name": "Default", "tuning_profile": "fast"}]},
+    const qicad::Project profiled = project(R"({"net_settings": {"classes": [{"name": "Default", "tuning_profile": "fast"}]},
         "tuning_profiles": {"tuning_profiles_impedance_geometric": [{"profile_name": "fast", "layer_entries": [{"signal_layer": "F.Cu", "delay": 6}]}]}})");
     // 9.5 mm of track outside the pad, at 6 ps a millimetre, and the pad's own 5 ps.
-    const kicad::Board board = parsed(padAt(0, 0, "A", 5, "(die_delay 5)") + track(0, 0, 10, 0, "A", 1), {"A"});
+    const qicad::Board board = parsed(padAt(0, 0, "A", 5, "(die_delay 5)") + track(0, 0, 10, 0, "A", 1), {"A"});
     const drc::Violation violation = only(checked(board, "(rule timed (constraint length (max 50ps)))", &profiled));
     CHECK(near(violation.measurement->measured, 62.0));
     CHECK(violation.measurement->unit == drc::Unit::Picoseconds);
@@ -245,7 +245,7 @@ TEST_CASE("design rules: a length in time, by the net class's tuning profile") {
 }
 
 TEST_CASE("design rules: too many vias on a net, or too few") {
-    const kicad::Board board = parsed(via(0, 0, "V", 1) + via(5, 0, "V", 2) + via(10, 0, "V", 3) + track(0, 0, 10, 0, "V", 4), {"V"});
+    const qicad::Board board = parsed(via(0, 0, "V", 1) + via(5, 0, "V", 2) + via(10, 0, "V", 3) + track(0, 0, 10, 0, "V", 4), {"V"});
     const drc::Violation many = only(checked(board, "(rule vias (constraint via_count (max 2)))"));
     CHECK(many.check == Check::TooManyVias);
     CHECK(many.measurement->measured == 3.0);
@@ -260,7 +260,7 @@ TEST_CASE("design rules: too many vias on a net, or too few") {
 }
 
 TEST_CASE("design rules: skew is how far a net is from the longest a rule selects with it") {
-    const kicad::Board board = parsed(track(0, 0, 10, 0, "S1", 1) + track(0, 5, 9, 5, "S2", 2) + track(0, 10, 7, 10, "S3", 3), {"S1", "S2", "S3"});
+    const qicad::Board board = parsed(track(0, 0, 10, 0, "S1", 1) + track(0, 5, 9, 5, "S2", 2) + track(0, 10, 7, 10, "S3", 3), {"S1", "S2", "S3"});
     const drc::Violation violation = only(checked(board, "(rule matched (constraint skew (max 2mm)))"));
     CHECK(violation.check == Check::SkewOutOfRange);
     CHECK(near(violation.measurement->measured, 3.0));
@@ -272,7 +272,7 @@ TEST_CASE("design rules: skew is how far a net is from the longest a rule select
 }
 
 TEST_CASE("design rules: skew within differential pairs takes each pair apart") {
-    const kicad::Board board =
+    const qicad::Board board =
         parsed(track(0, 0, 10, 0, "/E+", 1) + track(0, 5, 9.5, 5, "/E-", 2) + track(0, 10, 7, 10, "/F+", 3) + track(0, 15, 7, 15, "/F-", 4) +
                    track(0, 20, 1, 20, "S", 5),
                {"/E+", "/E-", "/F+", "/F-", "S"});
@@ -286,7 +286,7 @@ TEST_CASE("design rules: skew within differential pairs takes each pair apart") 
 
 TEST_CASE("design rules: which nets are a differential pair") {
     // Digits and underscores after the polarity are kept, and the base is what comes before it.
-    const kicad::Board board = parsed(track(0, 0, 10, 0, "DATA_P1", 1) + track(0, 5, 9.5, 5, "DATA_N1", 2) + track(0, 10, 7, 10, "DATA_P2", 3),
+    const qicad::Board board = parsed(track(0, 0, 10, 0, "DATA_P1", 1) + track(0, 5, 9.5, 5, "DATA_N1", 2) + track(0, 10, 7, 10, "DATA_P2", 3),
                                       {"DATA_P1", "DATA_N1", "DATA_P2"});
     const drc::Violation violation = only(checked(board, "(rule pairs (constraint skew (max 0.2mm)) (condition \"A.inDiffPair('DATA_')\"))"));
     CHECK(near(violation.measurement->measured, 0.5));
@@ -295,7 +295,7 @@ TEST_CASE("design rules: which nets are a differential pair") {
 TEST_CASE("design rules: the gap where a differential pair runs together") {
     // Centre lines 0.3 mm apart, each 0.1 mm wide: a gap of 0.2 mm.
     const std::string pair = track(0, 0, 10, 0, "/D+", 2) + track(0, 0.3, 10, 0.3, "/D-", 1);
-    const kicad::Board board = parsed(pair, {"/D+", "/D-"});
+    const qicad::Board board = parsed(pair, {"/D+", "/D-"});
     const drc::Violation narrow = only(checked(board, "(rule gap (constraint diff_pair_gap (min 0.25mm)) (condition \"A.inDiffPair('/D')\"))"));
     CHECK(narrow.check == Check::DifferentialPairGapOutOfRange);
     CHECK(near(narrow.measurement->measured, 0.2));
@@ -312,12 +312,12 @@ TEST_CASE("design rules: the gap where a differential pair runs together") {
     // There is no limit to how far apart they can be and still run together.
     CHECK(only(checked(board, "(rule gap (constraint diff_pair_gap (max 0.05mm)))")).measurement->maximum);
     // The clearance the two keep is the least gap, with no rule.
-    const kicad::Project cleared = project(R"({"net_settings": {"classes": [{"name": "Default", "clearance": 0.25}]}})");
+    const qicad::Project cleared = project(R"({"net_settings": {"classes": [{"name": "Default", "clearance": 0.25}]}})");
     const drc::Violation clear = only(checked(board, "", &cleared));
     CHECK(clear.measurement->required == 0.25);
     CHECK(clear.measurement->source.kind == drc::RequirementSource::Kind::NetClass);
     // Two nets that are no pair have no gap to keep.
-    const kicad::Board unpaired = parsed(track(0, 0, 10, 0, "/D+", 2) + track(0, 0.3, 10, 0.3, "/X", 1), {"/D+", "/X"});
+    const qicad::Board unpaired = parsed(track(0, 0, 10, 0, "/D+", 2) + track(0, 0.3, 10, 0.3, "/X", 1), {"/D+", "/X"});
     CHECK(checked(unpaired, "(rule gap (constraint diff_pair_gap (min 0.25mm)))").violations.empty());
 }
 
@@ -325,10 +325,10 @@ TEST_CASE("design rules: copper between two tracks of a pair parts them") {
     const std::string pair = track(0, 0, 10, 0, "/D+", 2) + track(0, 2, 10, 2, "/D-", 1);
     CHECK(checked(parsed(pair, {"/D+", "/D-", "GND"}), "(rule gap (constraint diff_pair_gap (max 1mm)))").violations.size() == 1);
     // Across the line joining where they come nearest.
-    const kicad::Board between = parsed(pair + track(-1, 1, 11, 1, "GND", 3), {"/D+", "/D-", "GND"});
+    const qicad::Board between = parsed(pair + track(-1, 1, 11, 1, "GND", 3), {"/D+", "/D-", "GND"});
     CHECK(checked(between, "(rule gap (constraint diff_pair_gap (max 1mm)))").violations.empty());
     // But not route of either net running on from them.
-    const kicad::Board onward = parsed(pair + track(10, 0, 12, -1, "/D+", 4), {"/D+", "/D-"});
+    const qicad::Board onward = parsed(pair + track(10, 0, 12, -1, "/D+", 4), {"/D+", "/D-"});
     CHECK(checked(onward, "(rule gap (constraint diff_pair_gap (max 1mm)))").violations.size() == 1);
 }
 
@@ -407,7 +407,7 @@ TEST_CASE("design rules: what comes between a pair's arcs is not route of the pa
 
 TEST_CASE("design rules: two parallel tracks of a pair too close are kept end to end") {
     // The negative track from x 2 to 8 beside the positive one from 0 to 10: 0.2 mm apart from 2 to 8.
-    const kicad::Board board = parsed(track(0, 0, 10, 0, "/D+", 2) + track(2, 0.3, 8, 0.3, "/D-", 1), {"/D+", "/D-"});
+    const qicad::Board board = parsed(track(0, 0, 10, 0, "/D+", 2) + track(2, 0.3, 8, 0.3, "/D-", 1), {"/D+", "/D-"});
     const drc::Violation narrow = only(checked(board, "(rule gap (constraint diff_pair_gap (min 0.25mm)))"));
     const auto* stretches = std::get_if<drc::ClearanceStretches>(&narrow.detail);
     REQUIRE(stretches != nullptr);
@@ -429,13 +429,13 @@ TEST_CASE("design rules: two parallel tracks of a pair too close are kept end to
 TEST_CASE("design rules: arcs of a pair are measured as arcs") {
     // Half circles about one centre, of radii 5 and 5.3, each 0.1 mm wide: a gap of 0.2 mm all round.
     const std::string arcs = arc(5, 0, 0, 5, -5, 0, "/D+", 1) + arc(5.3, 0, 0, 5.3, -5.3, 0, "/D-", 2);
-    const kicad::Board board = parsed(arcs, {"/D+", "/D-"});
+    const qicad::Board board = parsed(arcs, {"/D+", "/D-"});
     const drc::Violation narrow = only(checked(board, "(rule gap (constraint diff_pair_gap (min 0.25mm)))"));
     CHECK(near(narrow.measurement->measured, 0.2));
     // Where each leaves the other: the positive net straight on 3 mm, the negative off the other way at 45
     // degrees, facing nothing.  What runs together is measured along the negative net's arc, and taken from
     // the longer net's tracks.
-    const kicad::Board fanned = parsed(arcs + track(5, 0, 5, -3, "/D+", 3) + track(5.3, 0, 8.3, 3, "/D-", 4), {"/D+", "/D-"});
+    const qicad::Board fanned = parsed(arcs + track(5, 0, 5, -3, "/D+", 3) + track(5.3, 0, 8.3, 3, "/D-", 4), {"/D+", "/D-"});
     const double apart = 3.0 * std::numbers::sqrt2;
     const drc::Violation violation = only(checked(fanned, "(rule apart (constraint diff_pair_uncoupled (max 4mm)))"));
     CHECK(violation.check == Check::DifferentialPairUncoupledLengthTooLong);
@@ -457,7 +457,7 @@ TEST_CASE("design rules: arcs of a pair are measured where both run, not along t
 
 TEST_CASE("design rules: an uncoupled length that passes hides the pair's gaps") {
     const std::string pair = track(0, 0, 10, 0, "/D+", 2) + track(0, 0.3, 10, 0.3, "/D-", 1);
-    const kicad::Board board = parsed(pair, {"/D+", "/D-"});
+    const qicad::Board board = parsed(pair, {"/D+", "/D-"});
     // A gap outside its bounds runs apart, so all 10 mm are uncoupled.
     const std::string gap = "(rule gap (constraint diff_pair_gap (min 0.25mm)))\n";
     CHECK(checked(board, gap + "(rule apart (constraint diff_pair_uncoupled (max 11mm)))").violations.empty());
@@ -468,10 +468,10 @@ TEST_CASE("design rules: an uncoupled length that passes hides the pair's gaps")
 }
 
 TEST_CASE("design rules: what of routes is not checked") {
-    const kicad::Board board = parsed(routeA, {"A"});
-    const kicad::Environment environment;
+    const qicad::Board board = parsed(routeA, {"A"});
+    const qicad::Environment environment;
     drc::RuleSet set = board.designRules(environment, nullptr);
-    set.checks = {{Check::NetChainTuningProfiles, kicad::Severity::Error}, {Check::Creepage, kicad::Severity::Error}, {Check::LengthOutOfRange, kicad::Severity::Error}};
+    set.checks = {{Check::NetChainTuningProfiles, qicad::Severity::Error}, {Check::Creepage, qicad::Severity::Error}, {Check::LengthOutOfRange, qicad::Severity::Error}};
     auto report = board.checkDesignRulesAndWait(std::move(set), environment);
     REQUIRE_OK(report);
     CHECK(report->skipped.size() == 2);
@@ -504,7 +504,7 @@ namespace {
 }  // namespace
 
 TEST_CASE("design rules: a net chain's trunk runs from terminal to terminal, through its bridges") {
-    const kicad::Board board = parsed(chain(), {"N1", "N2"});
+    const qicad::Board board = parsed(chain(), {"N1", "N2"});
     // 14 mm of each net's track outside the lands, and 2 mm across R1.  The rule selects only the tracks,
     // which its result names, but the trunk runs through the chain's pads all the same.
     const drc::Violation violation =
@@ -515,15 +515,15 @@ TEST_CASE("design rules: a net chain's trunk runs from terminal to terminal, thr
     CHECK(checked(board, "(rule chain (constraint net_chain_length (max 30mm)) (condition \"A.hasNetChain()\"))").violations.empty());
     // A route ends joins a pad only at its centre: N2's track starting off R1's pad's centre, though in its
     // land, leaves the terminals apart, so the chain is measured as a whole.
-    const kicad::Board apart = parsed(chain(true, 17.2), {"N1", "N2"});
+    const qicad::Board apart = parsed(chain(true, 17.2), {"N1", "N2"});
     const drc::Report whole = checked(apart, "(rule chain (constraint net_chain_length (max 25mm)) (condition \"A.inNetChain('C')\"))");
     CHECK(warned(whole, "measured as a whole"));
     CHECK(near(only(whole).measurement->measured, 17.0 + 14.0 + 2.0));
 }
 
 TEST_CASE("design rules: a net chain's class") {
-    const kicad::Project classes = project(R"({"net_settings": {"classes": [{"name": "Default"}], "net_chain_classes": {"C": "Fast"}}})");
-    const kicad::Board board = parsed(chain(), {"N1", "N2"});
+    const qicad::Project classes = project(R"({"net_settings": {"classes": [{"name": "Default"}], "net_chain_classes": {"C": "Fast"}}})");
+    const qicad::Board board = parsed(chain(), {"N1", "N2"});
     CHECK(checked(board, "(rule chain (constraint net_chain_length (max 25mm)) (condition \"A.inNetChainClass('F*')\"))", &classes).violations.size() == 1);
     CHECK(checked(board, "(rule chain (constraint net_chain_length (max 25mm)) (condition \"A.inNetChainClass('Slow')\"))", &classes).violations.empty());
 }
@@ -531,18 +531,18 @@ TEST_CASE("design rules: a net chain's class") {
 TEST_CASE("design rules: a via's rules are those of its declared start layer") {
     const std::string vias = "(via (at 0 0) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net \"V\") (uuid \"" + uuid(1) +
                              "\"))\n(via (at 5 0) (size 0.6) (drill 0.3) (layers \"B.Cu\" \"F.Cu\") (net \"V\") (uuid \"" + uuid(2) + "\"))\n";
-    const kicad::Board board = parsed(vias, {"V"});
+    const qicad::Board board = parsed(vias, {"V"});
     const drc::Violation violation = only(checked(board, "(rule back (layer \"B.Cu\") (constraint via_count (max 0)))"));
     CHECK(violation.measurement->measured == 1.0);
     CHECK(markerItems(violation) == std::vector{uuid(2)});
 }
 
 TEST_CASE("design rules: a net chain's stubs branch off its trunk") {
-    const kicad::Board board = parsed(chain(), {"N1", "N2"});
-    kicad::Environment environment;
-    const kicad::CustomRules rules = rulesOf("(rule stubs (constraint stub_length (max 2mm)) (condition \"A.hasNetChain()\"))");
+    const qicad::Board board = parsed(chain(), {"N1", "N2"});
+    qicad::Environment environment;
+    const qicad::CustomRules rules = rulesOf("(rule stubs (constraint stub_length (max 2mm)) (condition \"A.hasNetChain()\"))");
     drc::RuleSet set = board.designRules(environment, &rules);
-    set.checks = {{Check::NetChainStubLength, kicad::Severity::Error}};
+    set.checks = {{Check::NetChainStubLength, qicad::Severity::Error}};
     const auto report = board.checkDesignRulesAndWait(std::move(set), environment);
     REQUIRE_OK(report);
     const drc::Violation violation = only(*report);
@@ -555,9 +555,9 @@ TEST_CASE("design rules: a net chain's stubs branch off its trunk") {
     CHECK(violation.locations.front().layer == std::optional<std::string>("F.Cu"));
 
     // A stub ending in a pad takes in its land and its die length, but is named by its route alone.
-    const kicad::Board ended = parsed(chain() + padAt(7, 3, "N1", 60, "(die_length 1)"), {"N1", "N2"});
+    const qicad::Board ended = parsed(chain() + padAt(7, 3, "N1", 60, "(die_length 1)"), {"N1", "N2"});
     drc::RuleSet again = ended.designRules(environment, &rules);
-    again.checks = {{Check::NetChainStubLength, kicad::Severity::Error}};
+    again.checks = {{Check::NetChainStubLength, qicad::Severity::Error}};
     const auto withPad = ended.checkDesignRulesAndWait(std::move(again), environment);
     REQUIRE_OK(withPad);
     const drc::Violation padded = only(*withPad);
@@ -566,16 +566,16 @@ TEST_CASE("design rules: a net chain's stubs branch off its trunk") {
 }
 
 TEST_CASE("design rules: a net chain with no trunk to follow is measured as a whole") {
-    const kicad::Board board = parsed(chain(false), {"N1", "N2"});
+    const qicad::Board board = parsed(chain(false), {"N1", "N2"});
     // Each net, 17 mm and 14 mm, and the bridge.
     const drc::Report report = checked(board, "(rule chain (constraint net_chain_length (max 25mm)) (condition \"A.inNetChain('C')\"))");
     CHECK(near(only(report).measurement->measured, 33.0));
     CHECK(warned(report, "measured as a whole"));
     // Each member net with no terminal a stub.
-    kicad::Environment environment;
-    const kicad::CustomRules rules = rulesOf("(rule stubs (constraint stub_length (max 2mm)) (condition \"A.hasNetChain()\"))");
+    qicad::Environment environment;
+    const qicad::CustomRules rules = rulesOf("(rule stubs (constraint stub_length (max 2mm)) (condition \"A.hasNetChain()\"))");
     drc::RuleSet set = board.designRules(environment, &rules);
-    set.checks = {{Check::NetChainStubLength, kicad::Severity::Error}};
+    set.checks = {{Check::NetChainStubLength, qicad::Severity::Error}};
     const auto stubs = board.checkDesignRulesAndWait(std::move(set), environment);
     REQUIRE_OK(stubs);
     CHECK(stubs->violations.size() == 2);
@@ -584,11 +584,11 @@ TEST_CASE("design rules: a net chain with no trunk to follow is measured as a wh
 TEST_CASE("design rules: where a net chain runs off its return path") {
     // A GND zone on B.Cu under all but the end of N2, unfilled, so its outline stands for it.
     const std::string zone = "(zone (net \"GND\") (layer \"B.Cu\") (uuid \"" + uuid(80) + "\") (polygon (pts (xy -5 -5) (xy 20 -5) (xy 20 5) (xy -5 5))))\n";
-    const kicad::Board board = parsed(chain() + zone, {"N1", "N2", "GND"});
-    kicad::Environment environment;
-    const kicad::CustomRules rules = rulesOf("(rule ground (constraint return_path (layer \"B.Cu\") (net \"GND\")) (condition \"A.inNetChain('C')\"))");
+    const qicad::Board board = parsed(chain() + zone, {"N1", "N2", "GND"});
+    qicad::Environment environment;
+    const qicad::CustomRules rules = rulesOf("(rule ground (constraint return_path (layer \"B.Cu\") (net \"GND\")) (condition \"A.inNetChain('C')\"))");
     drc::RuleSet set = board.designRules(environment, &rules);
-    set.checks = {{Check::NetChainReturnPath, kicad::Severity::Error}};
+    set.checks = {{Check::NetChainReturnPath, qicad::Severity::Error}};
     const auto report = board.checkDesignRulesAndWait(std::move(set), environment);
     REQUIRE_OK(report);
     const drc::Violation violation = only(*report);
@@ -600,9 +600,9 @@ TEST_CASE("design rules: where a net chain runs off its return path") {
     CHECK(violation.locations.front().layer == std::optional<std::string>("F.Cu"));
     // A zone of another net is no return path: each net's copper is uncovered, apart, N1's two tracks one
     // place.
-    const kicad::CustomRules other = rulesOf("(rule ground (constraint return_path (layer \"B.Cu\") (net \"VCC\")) (condition \"A.inNetChain('C')\"))");
+    const qicad::CustomRules other = rulesOf("(rule ground (constraint return_path (layer \"B.Cu\") (net \"VCC\")) (condition \"A.inNetChain('C')\"))");
     drc::RuleSet otherSet = board.designRules(environment, &other);
-    otherSet.checks = {{Check::NetChainReturnPath, kicad::Severity::Error}};
+    otherSet.checks = {{Check::NetChainReturnPath, qicad::Severity::Error}};
     const auto whole = board.checkDesignRulesAndWait(std::move(otherSet), environment);
     REQUIRE_OK(whole);
     CHECK(whole->violations.size() == 2);
@@ -610,17 +610,17 @@ TEST_CASE("design rules: where a net chain runs off its return path") {
 }
 
 TEST_CASE("design rules: a net class naming a tuning profile the project has not got") {
-    const kicad::Project project_ = project(R"({"net_settings": {"classes": [{"name": "Default", "tuning_profile": "fast"}, {"name": "HS", "tuning_profile": "faster"}]},
+    const qicad::Project project_ = project(R"({"net_settings": {"classes": [{"name": "Default", "tuning_profile": "fast"}, {"name": "HS", "tuning_profile": "faster"}]},
         "tuning_profiles": {"tuning_profiles_impedance_geometric": [{"profile_name": "fast"}]}})");
-    const kicad::Board board = parsed(routeA, {"A"});
-    kicad::Environment environment;
+    const qicad::Board board = parsed(routeA, {"A"});
+    qicad::Environment environment;
     environment.project = &project_;
     drc::RuleSet set = board.designRules(environment, nullptr);
     set.checks = {{Check::MissingTuningProfile, drc::defaultSeverity(Check::MissingTuningProfile)}};
     const auto report = board.checkDesignRulesAndWait(std::move(set), environment);
     REQUIRE_OK(report);
     const drc::Violation violation = only(*report);
-    CHECK(violation.severity == kicad::Severity::Warning);
+    CHECK(violation.severity == qicad::Severity::Warning);
     CHECK(violation.items.empty());
     CHECK(violation.locations.empty());
     CHECK(!violation.marker.has_value());

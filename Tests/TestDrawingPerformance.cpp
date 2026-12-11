@@ -11,14 +11,14 @@
 #include <iostream>
 #include <string>
 
-#include "KiCad/Board.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Stylesheet.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Stylesheet.hpp"
 #include "TestFramework.hpp"
 
 namespace {
 
-#if defined(KICAD_RW_OPTIMISED_LIBRARY)
+#if defined(QICAD_OPTIMISED_LIBRARY)
     constexpr double slowdown = 1;
 #else
     constexpr double slowdown = 40;
@@ -42,7 +42,7 @@ namespace {
     /// A board of `count` footprints on a 3 mm grid, each with a surface
     /// mount pad open on F.Mask and a silkscreen line across it, so that
     /// trimming the silkscreen to the mask cuts every line.
-    kicad::Board silkBoard(int count) {
+    qicad::Board silkBoard(int count) {
         std::string body;
         for (int i = 0; i < count; ++i) {
             const std::string x = std::to_string(3 * (i % 32));
@@ -52,13 +52,13 @@ namespace {
                     "  (fp_line (start -1 0) (end 1 0) (stroke (width 0.12) (type solid)) (layer \"F.SilkS\"))\n"
                     "  (pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\" \"F.Mask\")))\n";
         }
-        auto parsed = kicad::Board::parse(
+        auto parsed = qicad::Board::parse(
             "(kicad_pcb (version 20260206)\n"
             "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (37 \"F.SilkS\" user) (39 \"F.Mask\" user))\n  (net 0 \"\")\n" +
             body + ")");
         if (!parsed) {
             test::fail(__FILE__, __LINE__, "the board does not parse: " + parsed.error().message);
-            return kicad::Board{};
+            return qicad::Board{};
         }
         return std::move(*parsed);
     }
@@ -66,7 +66,7 @@ namespace {
     /// A board of `count` footprints on a 3 mm grid, each with its
     /// reference in the stroke font on F.Fab and a pad on F.Cu, and beside
     /// each a zone the size of a teardrop, outlined and hatched when drawn.
-    kicad::Board textBoard(int count) {
+    qicad::Board textBoard(int count) {
         std::string body;
         for (int i = 0; i < count; ++i) {
             const double x = 3.0 * (i % 32);
@@ -81,13 +81,13 @@ namespace {
             body += "(zone (net 0) (net_name \"\") (layer \"F.Cu\") (hatch edge 0.5) (polygon (pts " + at(0.6, -0.1) + at(1.4, -0.1) + at(1.4, 0.1) +
                     at(0.6, 0.1) + ")))\n";
         }
-        auto parsed = kicad::Board::parse(
+        auto parsed = qicad::Board::parse(
             "(kicad_pcb (version 20260206)\n"
             "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (49 \"F.Fab\" user))\n  (net 0 \"\")\n" +
             body + ")");
         if (!parsed) {
             test::fail(__FILE__, __LINE__, "the board does not parse: " + parsed.error().message);
-            return kicad::Board{};
+            return qicad::Board{};
         }
         return std::move(*parsed);
     }
@@ -96,17 +96,17 @@ namespace {
 
 TEST_CASE("performance: silkscreen trimmed to the solder mask") {
     // Each line is cut by the openings near it, not by all of them.
-    kicad::Environment environment;
+    qicad::Environment environment;
     environment.stylesheet.pcb.drawing.layers.push_back({{std::string("F.SilkS")}, 0});
     environment.stylesheet.pcb.drawing.trimSilkscreenToSolderMask = true;
     const int size = 128;
     const int factor = 4;
-    const kicad::Board small = silkBoard(size);
-    const kicad::Board large = silkBoard(size * factor);
+    const qicad::Board small = silkBoard(size);
+    const qicad::Board large = silkBoard(size * factor);
     const auto data = large.pdfData(environment);
     REQUIRE_OK(data);
 
-    const auto drawTime = [&](const kicad::Board& b) {
+    const auto drawTime = [&](const qicad::Board& b) {
         return seconds([&] { (void)b.pdfData(environment); });
     };
     const double smallTime = drawTime(small);
@@ -122,16 +122,16 @@ TEST_CASE("performance: silkscreen trimmed to the solder mask") {
 TEST_CASE("performance: footprint text and small zones") {
     // Stroke-font text is not simplified again once its strokes are united,
     // and a zone narrower than its hatched band is not shrunk to find it.
-    kicad::Environment environment;
+    qicad::Environment environment;
     environment.stylesheet.pcb.drawing.layers.push_back({{std::string("F.Cu"), std::string("F.Fab")}, 0});
     const int size = 256;
     const int factor = 4;
-    const kicad::Board small = textBoard(size);
-    const kicad::Board large = textBoard(size * factor);
+    const qicad::Board small = textBoard(size);
+    const qicad::Board large = textBoard(size * factor);
     const auto data = large.pdfData(environment);
     REQUIRE_OK(data);
 
-    const auto drawTime = [&](const kicad::Board& b) {
+    const auto drawTime = [&](const qicad::Board& b) {
         return seconds([&] { (void)b.pdfData(environment); });
     };
     const double smallTime = drawTime(small);

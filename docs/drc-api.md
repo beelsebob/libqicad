@@ -100,7 +100,7 @@ in `Report::skipped` as `NotImplemented`.
 - **`checkDesignRulesAndWait()`** is a blocking form of the request, as anything
   wanting the report at once otherwise needed a promise round the completion.
 - **`totals()`** counts a report's violations, and **`encode(report, board)`** gives
-  it as JSON, so `kicad_rw_tool drc` and any other program report them alike.
+  it as JSON, so `qicad drc` and any other program report them alike.
 - **`ViolationGroup`**, from **`groupViolations()`**, gathers violations of one check
   between the same nets, as two tracks run too close report a violation for each pair
   of their segments. To let it work from a report alone, **`ViolationItem::net`** gives
@@ -121,7 +121,7 @@ in `Report::skipped` as `NotImplemented`.
 
 ## Shape
 
-Three pieces, in one header `KiCad/DesignRules.hpp`, namespace `kicad::drc`:
+Three pieces, in one header `KiCad/DesignRules.hpp`, namespace `qicad::drc`:
 
 1. **`drc::RuleSet`** — a plain value saying what to check and to what
    limits: the checks with their severities, the custom rules, and the
@@ -143,7 +143,7 @@ one into text, so programs and people read the same information.
 ## Rule sets
 
 ```cpp
-namespace kicad::drc {
+namespace qicad::drc {
 
     /// A DRC check, one per `rule_severities` identifier of the
     /// specification's table, in its order, and then the checking identifiers
@@ -220,7 +220,7 @@ severities.
 ### Exclusions
 
 ```cpp
-namespace kicad::drc {
+namespace qicad::drc {
 
     /// A persisted error identifier (`DRCET_CLEARANCE`, ...).  Several
     /// checks share one (clearance and physical_clearance); the compatibility
@@ -305,7 +305,7 @@ reconstructed afterwards from its items, as the specification requires.
 ## Running
 
 ```cpp
-namespace kicad::drc {
+namespace qicad::drc {
 
     /// How far a check has got.  `checked` and `total` count rule/item
     /// combinations: one check applied to one item, or to one candidate
@@ -371,7 +371,7 @@ std::shared_ptr<const drc::Report> report = board.designRuleReport();  // curren
 ## Reports
 
 ```cpp
-namespace kicad::drc {
+namespace qicad::drc {
 
     /// The part of an item a violation concerns, where that is finer than
     /// the item.
@@ -493,7 +493,7 @@ namespace kicad::drc {
         std::flat_set<SkippedCheck> skipped;
         /// Rules that could not be taken into account, and the like.
         std::vector<Error> warnings;
-        std::shared_ptr<const kicad::detail::DrcJob> job;  ///< For Board::isCurrent().
+        std::shared_ptr<const qicad::detail::DrcJob> job;  ///< For Board::isCurrent().
     };
 
     /// Violations of one check between the same nets, whatever their severities,

@@ -11,13 +11,13 @@
 #include <string_view>
 #include <vector>
 
-#include "KiCad/Board/BarcodeItem.hpp"
-#include "KiCad/Drawing.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Geometry/BRep.hpp"
-#include "KiCad/Geometry/Box.hpp"
+#include "QiCad/Board/BarcodeItem.hpp"
+#include "QiCad/Drawing.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Geometry/BRep.hpp"
+#include "QiCad/Geometry/Box.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     /// The parts of a barcode's artwork in its own frame (see
     /// BarcodeItem::_localBoundingBox()).
@@ -31,7 +31,7 @@ namespace kicad::detail {
     /// stroke font, `text_height` tall and wide with a pen an eighth of that
     /// (to the nanometre), its glyphs centred across under the symbol with
     /// their top 1 mm below it.  Nothing when the text is hidden, empty or
-    /// draws no glyphs; text's errors (see kicad::Text::brep) when it cannot
+    /// draws no glyphs; text's errors (see qicad::Text::brep) when it cannot
     /// be laid out.  In a scaled footprint, `scale` stretches the glyphs
     /// across and up, and the pen by the mean of the two.
     [[nodiscard]] Result<std::optional<geo::BRep2d>> barcodeText(const board::BarcodeItem& b, const Environment& environment,
@@ -371,4 +371,4 @@ namespace kicad::detail {
         return out;
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

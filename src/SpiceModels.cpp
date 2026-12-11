@@ -28,11 +28,11 @@
 #include "Detail/Paths.hpp"
 #include "Detail/SchematicText.hpp"
 #include "Detail/Spice.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/LibraryPaths.hpp"
-#include "KiCad/Project.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/LibraryPaths.hpp"
+#include "QiCad/Project.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     namespace {
 
@@ -2736,4 +2736,4 @@ namespace kicad::detail {
         return model;
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

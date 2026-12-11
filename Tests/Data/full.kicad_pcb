@@ -1,4 +1,4 @@
-# Hand-written test board for kicad_rw (format 20260206).
+# Hand-written test board for qicad (format 20260206).
 (kicad_pcb
 	(version 20260206)
 	(generator "pcbnew")

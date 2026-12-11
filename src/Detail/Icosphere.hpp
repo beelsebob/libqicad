@@ -6,9 +6,9 @@
 #include <cstdint>
 #include <vector>
 
-#include "KiCad/Geometry/Vector.hpp"
+#include "QiCad/Geometry/Vector.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     /// A sphere of radius 1 about the origin: each face of an icosahedron cut
     /// into `frequency`² triangles, their corners pushed out onto the sphere.
@@ -36,4 +36,4 @@ namespace kicad::detail {
     /// The finest icosphere there is, of 20 · mostFrequency² triangles.
     constexpr int mostFrequency = 512;
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

@@ -1,6 +1,6 @@
 ACKNOWLEDGEMENTS
 
-kicad_rw is released under the MIT License (see LICENSE).  Parts of it are
+qicad is released under the MIT License (see LICENSE).  Parts of it are
 generated from, or built with, the work of others, released under the licences
 below.  This file reproduces their copyright notices, licence texts and
 acknowledgements, as those licences require.
@@ -8,7 +8,7 @@ acknowledgements, as those licences require.
   1. SPICE device parameter tables, from ngspice
   2. Unicode tables, from the Unicode Character Database
   3. JSON for Modern C++ (nlohmann/json)
-  4. Libraries kicad_rw links
+  4. Libraries qicad links
   5. PDFium, in the tests
   Appendix: Educational Community License, Version 2.0
 
@@ -268,7 +268,7 @@ University and the Semiconductor Technology Academic Research Center (STARC).
 ------------------------------------------------------------------------------
 
 src/Detail/UnicodeTables.inc, the canonical decompositions, canonical
-combining classes and case folding kicad_rw compares names with, is generated
+combining classes and case folding qicad compares names with, is generated
 by Tools/GenerateUnicodeTables.py from the Unicode Character Database, version
 16.0.0 (through Python's unicodedata module), under the Unicode License V3:
 
@@ -316,8 +316,8 @@ by Tools/GenerateUnicodeTables.py from the Unicode Character Database, version
 3. JSON for Modern C++ (nlohmann/json)
 ------------------------------------------------------------------------------
 
-kicad_rw is built with JSON for Modern C++ (https://github.com/nlohmann/json),
-a header-only library compiled into kicad_rw, under the MIT License:
+qicad is built with JSON for Modern C++ (https://github.com/nlohmann/json),
+a header-only library compiled into qicad, under the MIT License:
 
   MIT License
 
@@ -342,10 +342,10 @@ a header-only library compiled into kicad_rw, under the MIT License:
   SOFTWARE.
 
 ------------------------------------------------------------------------------
-4. Libraries kicad_rw links
+4. Libraries qicad links
 ------------------------------------------------------------------------------
 
-kicad_rw links these libraries, as found where it is built; they are not part
+qicad links these libraries, as found where it is built; they are not part
 of this repository.  Each comes with its own copyright notices and licence,
 which go with any distribution that includes the library (a static build, or a
 package that bundles it).
@@ -353,11 +353,11 @@ package that bundles it).
   libpng          PNG Reference Library License version 2
   zlib            zlib License
   libjpeg-turbo   IJG License, Modified (3-clause) BSD License and zlib
-                  License (with KICAD_RW_WITH_JPEG)
+                  License (with QICAD_WITH_JPEG)
   FreeType        FreeType License, or GNU GPL version 2 (with
-                  KICAD_RW_WITH_FONTS)
-  HarfBuzz        "Old MIT" License (with KICAD_RW_WITH_FONTS)
-  Fontconfig      MIT-style licence (with KICAD_RW_WITH_FONTS)
+                  QICAD_WITH_FONTS)
+  HarfBuzz        "Old MIT" License (with QICAD_WITH_FONTS)
+  Fontconfig      MIT-style licence (with QICAD_WITH_FONTS)
   ICU             Unicode License V3
   libgit2         GNU GPL version 2, with a linking exception
   libcurl         curl License
@@ -365,7 +365,7 @@ package that bundles it).
 
 Some of these licences ask for an acknowledgement in documentation:
 
-  FreeType, in a kicad_rw built with KICAD_RW_WITH_FONTS (2026 is the year of
+  FreeType, in a qicad built with QICAD_WITH_FONTS (2026 is the year of
   FreeType 2.15.0; a build against another release takes that release's year):
 
     Portions of this software are copyright © 2026 The FreeType Project
@@ -381,10 +381,10 @@ Some of these licences ask for an acknowledgement in documentation:
 5. PDFium, in the tests
 ------------------------------------------------------------------------------
 
-kicad_rw's tests, which are not installed, read the PDFs it draws back with
+qicad's tests, which are not installed, read the PDFs it draws back with
 PDFium (https://pdfium.googlesource.com/pdfium), built from the submodule
 ThirdParty/pdfium with the submodules ThirdParty/dragonbox and
-ThirdParty/fast_float; kicad_rw itself does not use them.  Their licences, and
+ThirdParty/fast_float; qicad itself does not use them.  Their licences, and
 those of the libraries PDFium carries, are in the submodules, and go with any
 copy of the tests built from them:
 

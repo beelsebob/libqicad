@@ -34,13 +34,13 @@
 #include "Detail/SurfaceTextures.hpp"
 #include "Detail/Triangulation.hpp"
 #include "Detail/Unicode.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Stylesheet.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Stylesheet.hpp"
 #include "TestFramework.hpp"
 
 using nlohmann::json;
-using kicad::Point2d;
+using qicad::Point2d;
 
 namespace {
 
@@ -68,9 +68,9 @@ namespace {
             points.insert(points.end(), loop.begin(), loop.end());
             area += loopArea(loop);
         }
-        const std::size_t fallbacks = kicad::detail::triangulationFallbacks();
-        const auto triangles = kicad::detail::triangulated(loops);
-        CHECK_EQ(kicad::detail::triangulationFallbacks(), fallbacks);
+        const std::size_t fallbacks = qicad::detail::triangulationFallbacks();
+        const auto triangles = qicad::detail::triangulated(loops);
+        CHECK_EQ(qicad::detail::triangulationFallbacks(), fallbacks);
         CHECK_EQ(triangles.size(), expected);
         double covered = 0.0;
         bool turning = true;
@@ -153,7 +153,7 @@ namespace {
         double covered = 0.0;
         double sizes = 0.0;
         bool turning = true;
-        for (const auto& [a, b, c] : kicad::detail::triangulated(loops)) {
+        for (const auto& [a, b, c] : qicad::detail::triangulated(loops)) {
             REQUIRE(a < points.size() && b < points.size() && c < points.size());
             const Point2d& p = points[a];
             const Point2d& q = points[b];
@@ -285,8 +285,8 @@ namespace {
         return out;
     }
 
-    kicad::Board gltfBoard(const std::string& extra = "") {
-        auto parsed = kicad::Board::parse(
+    qicad::Board gltfBoard(const std::string& extra = "") {
+        auto parsed = qicad::Board::parse(
             "(kicad_pcb (version 20260206)\n"
             "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (1 \"F.Mask\" user) (3 \"B.Mask\" user) (25 \"Edge.Cuts\" user))\n"
             "  (setup (stackup (layer \"F.Cu\" (type \"copper\") (thickness 0.035))\n"
@@ -301,13 +301,13 @@ namespace {
             extra + ")\n");
         if (!parsed) {
             test::fail(__FILE__, __LINE__, "the board does not parse: " + parsed.error().message);
-            return kicad::Board{};
+            return qicad::Board{};
         }
         return std::move(*parsed);
     }
 
-    kicad::board::GltfOptions gltfOptions() {
-        kicad::board::GltfOptions options;
+    qicad::board::GltfOptions gltfOptions() {
+        qicad::board::GltfOptions options;
         auto& model = options.model;
         model.tracks = model.pads = model.zones = model.innerCopper = true;
         model.silkscreen = model.solderMask = model.copperFinish = model.solder = true;
@@ -442,7 +442,7 @@ TEST_CASE("triangulation: random regions with holes, touching loops, shared side
     // not falling back on the constrained Delaunay triangulation.
     std::mt19937 random(7);
     std::string missed;
-    const std::size_t fallbacks = kicad::detail::triangulationFallbacks();
+    const std::size_t fallbacks = qicad::detail::triangulationFallbacks();
     for (int trial = 0; trial < 1600; ++trial) {
         const int width = 3 + static_cast<int>(random() % 10);
         const int height = 3 + static_cast<int>(random() % 10);
@@ -503,12 +503,12 @@ TEST_CASE("triangulation: random regions with holes, touching loops, shared side
     if (!missed.empty()) {
         test::fail(__FILE__, __LINE__, "the triangles miss the region, overlap, or are flat, in trials" + missed);
     }
-    CHECK_EQ(kicad::detail::triangulationFallbacks(), fallbacks);
+    CHECK_EQ(qicad::detail::triangulationFallbacks(), fallbacks);
 }
 
 TEST_CASE("board gltf: a binary file of meshes as the STEP model has them") {
-    const kicad::Board board = gltfBoard();
-    kicad::Environment environment;
+    const qicad::Board board = gltfBoard();
+    qicad::Environment environment;
     auto options = gltfOptions();
     auto data = board.gltfData(environment, options);
     REQUIRE_OK(data);
@@ -542,15 +542,15 @@ TEST_CASE("board gltf: a binary file of meshes as the STEP model has them") {
     // The stylesheet's materials: copper metallic as its defaults say, its
     // roughness in its surface's image (strayed about its own: tested
     // below), its colour linear; the mask see-through, so blended.
-    const kicad::BoardMaterials defaults;
-    const auto& copperLook = std::get<kicad::PbrAppearance>(defaults.copper.appearance);
+    const qicad::BoardMaterials defaults;
+    const auto& copperLook = std::get<qicad::PbrAppearance>(defaults.copper.appearance);
     const json& copperMaterial = document["materials"][document["meshes"][(*copper)["mesh"].get<std::size_t>()]["primitives"][0]["material"].get<std::size_t>()];
     CHECK_EQ(copperMaterial["name"].get<std::string>(), std::string("Copper"));
     CHECK(std::abs(copperMaterial["pbrMetallicRoughness"]["metallicFactor"].get<double>() - std::get<double>(copperLook.metallic)) < 1e-12);
     CHECK_EQ(copperMaterial["pbrMetallicRoughness"]["roughnessFactor"].get<double>(), 1.0);
     CHECK(copperMaterial["pbrMetallicRoughness"].contains("metallicRoughnessTexture"));
     CHECK(copperMaterial.contains("normalTexture"));
-    CHECK(std::abs(copperMaterial["pbrMetallicRoughness"]["baseColorFactor"][0].get<double>() - kicad::detail::srgbToLinear(184.0 / 255.0)) < 1e-6);
+    CHECK(std::abs(copperMaterial["pbrMetallicRoughness"]["baseColorFactor"][0].get<double>() - qicad::detail::srgbToLinear(184.0 / 255.0)) < 1e-6);
     CHECK(!copperMaterial.contains("alphaMode"));
     const json* mask = nodeAt(document, {"PCB", "F.Mask", "F.Mask"});
     REQUIRE(mask != nullptr);
@@ -583,14 +583,14 @@ TEST_CASE("board gltf: a binary file of meshes as the STEP model has them") {
 }
 
 TEST_CASE("board gltf: stylesheet materials, a via, JSON, and bad settings") {
-    const kicad::Board board = gltfBoard("(via (at 10 12) (size 0.8) (drill 0.4) (layers \"F.Cu\" \"B.Cu\") (net \"A\"))");
-    kicad::Environment environment;
+    const qicad::Board board = gltfBoard("(via (at 10 12) (size 0.8) (drill 0.4) (layers \"F.Cu\" \"B.Cu\") (net \"A\"))");
+    qicad::Environment environment;
     // A stylesheet's own copper colour, and a Phong mask.
-    auto& copper = std::get<kicad::PbrAppearance>(environment.stylesheet.materials.copper.appearance);
-    copper.albedo = kicad::Color4f(255, 0, 0, 1.0f);
+    auto& copper = std::get<qicad::PbrAppearance>(environment.stylesheet.materials.copper.appearance);
+    copper.albedo = qicad::Color4f(255, 0, 0, 1.0f);
     copper.roughness = 0.7;
-    kicad::PhongAppearance phong;
-    phong.diffuse = kicad::Color4f(0, 0, 255, 1.0f);
+    qicad::PhongAppearance phong;
+    phong.diffuse = qicad::Color4f(0, 0, 255, 1.0f);
     phong.specularPower = 30.0;
     environment.stylesheet.materials.maskFront.appearance = phong;
     environment.stylesheet.materials.maskFront.stackupColour = false;
@@ -606,7 +606,7 @@ TEST_CASE("board gltf: stylesheet materials, a via, JSON, and bad settings") {
     const std::string uri = document["buffers"][0]["uri"].get<std::string>();
     const std::string prefix = "data:application/octet-stream;base64,";
     REQUIRE(uri.starts_with(prefix));
-    const auto decoded = kicad::detail::decodeBase64(std::string_view(uri).substr(prefix.size()));
+    const auto decoded = qicad::detail::decodeBase64(std::string_view(uri).substr(prefix.size()));
     REQUIRE(decoded.has_value());
     CHECK_EQ(decoded->size(), document["buffers"][0]["byteLength"].get<std::size_t>());
     Asset asset{document, std::vector<std::uint8_t>(decoded->begin(), decoded->end())};
@@ -641,8 +641,8 @@ TEST_CASE("board gltf: stylesheet materials, a via, JSON, and bad settings") {
 namespace {
 
     /// The asset of `board` exported with `options`.
-    Asset gltfAsset(const kicad::Board& board, const kicad::board::GltfOptions& options) {
-        kicad::Environment environment;
+    Asset gltfAsset(const qicad::Board& board, const qicad::board::GltfOptions& options) {
+        qicad::Environment environment;
         auto data = board.gltfData(environment, options);
         if (!data) {
             test::fail(__FILE__, __LINE__, "the export fails: " + data.error().message);
@@ -809,7 +809,7 @@ TEST_CASE("board gltf: the countersinks fixture's meshes are closed") {
     // and filled: every part's mesh has each edge (its corners welded where
     // they are the same point) used once each way, and what faces up covers
     // as much of the plane as what faces down.
-    auto board = kicad::Board::read(std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "Step" / "countersinks.kicad_pcb");
+    auto board = qicad::Board::read(std::filesystem::path(QICAD_TEST_DATA_DIR) / "Step" / "countersinks.kicad_pcb");
     REQUIRE_OK(board);
     auto options = gltfOptions();
     options.model.components = false;
@@ -862,7 +862,7 @@ TEST_CASE("board gltf: an 82° countersink opens its hole at the board's face") 
     // core's top at 1.5, F.Cu's face 0.035 above.  Its triangles on the cone
     // face into the hole, and the core's widest is where the cone crosses
     // the core's top: 2.25 less 0.035 tan 41°.
-    const kicad::Board board = gltfBoard("(footprint \"L:S\" (layer \"F.Cu\") (at 20 10) (pad \"\" np_thru_hole circle (at 0 0) (size 3.2 3.2) (drill 3.2) "
+    const qicad::Board board = gltfBoard("(footprint \"L:S\" (layer \"F.Cu\") (at 20 10) (pad \"\" np_thru_hole circle (at 0 0) (size 3.2 3.2) (drill 3.2) "
                                          "(front_post_machining countersink (size 4.5) (angle 82)) (layers \"*.Cu\" \"*.Mask\")))");
     const double semiAngle = 41.0 * std::numbers::pi / 180.0;
     auto options = gltfOptions();
@@ -894,9 +894,9 @@ TEST_CASE("board gltf: two countersinks cut from the same side of the board") {
     for (const bool fused : {true, false}) {
         options.model.fuseShapes = fused;
         const auto volumeOf = [&](const std::string& vias) {
-            const kicad::Board board = gltfBoard(vias);
-            kicad::Environment environment;
-            std::vector<kicad::board::StepWarning> warnings;
+            const qicad::Board board = gltfBoard(vias);
+            qicad::Environment environment;
+            std::vector<qicad::board::StepWarning> warnings;
             auto data = board.gltfData(environment, options, &warnings);
             REQUIRE_OK(data);
             for (const auto& warning : warnings) {
@@ -921,12 +921,12 @@ TEST_CASE("board gltf: two countersinks cut from the same side of the board") {
 
 TEST_CASE("board gltf: a countersink it cannot cut is listed") {
     // Two vias whose cones overlap: the second is left uncut in the body.
-    const kicad::Board board = gltfBoard("(via (at 20 10) (size 0.6) (drill 0.3) (front_post_machining countersink (size 1.2) (depth 0.3) (angle 90)) "
+    const qicad::Board board = gltfBoard("(via (at 20 10) (size 0.6) (drill 0.3) (front_post_machining countersink (size 1.2) (depth 0.3) (angle 90)) "
                                          "(layers \"F.Cu\" \"B.Cu\") (net \"A\"))\n"
                                          "  (via (at 20.8 10) (size 0.6) (drill 0.3) (front_post_machining countersink (size 1.2) (depth 0.3) (angle 90)) "
                                          "(layers \"F.Cu\" \"B.Cu\") (net \"A\"))");
-    kicad::Environment environment;
-    std::vector<kicad::board::StepWarning> warnings;
+    qicad::Environment environment;
+    std::vector<qicad::board::StepWarning> warnings;
     auto data = board.gltfData(environment, gltfOptions(), &warnings);
     REQUIRE_OK(data);
     bool listed = false;
@@ -940,10 +940,10 @@ TEST_CASE("board gltf: a countersink it cannot cut is listed") {
 
 namespace {
 
-    namespace step = kicad::detail::step;
-    using kicad::Vector3d;
+    namespace step = qicad::detail::step;
+    using qicad::Vector3d;
 
-    const std::filesystem::path stepModels = std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "Step" / "Models";
+    const std::filesystem::path stepModels = std::filesystem::path(QICAD_TEST_DATA_DIR) / "Step" / "Models";
 
     std::string fileText(const std::filesystem::path& path) {
         std::ifstream in(path, std::ios::binary);
@@ -1116,8 +1116,8 @@ namespace {
                "\" (at 0 0) (layer \"F.Fab\"))\n    " + rest + ")\n";
     }
 
-    kicad::Board stepModelBoard(const std::string& footprints) {
-        auto parsed = kicad::Board::parse(
+    qicad::Board stepModelBoard(const std::string& footprints) {
+        auto parsed = qicad::Board::parse(
             "(kicad_pcb (version 20260206)\n"
             "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (5 \"F.SilkS\" user) (25 \"Edge.Cuts\" user))\n"
             "  (setup (stackup (layer \"F.Cu\" (type \"copper\") (thickness 0.05))\n"
@@ -1127,13 +1127,13 @@ namespace {
             footprints + ")\n");
         if (!parsed) {
             test::fail(__FILE__, __LINE__, "the board does not parse: " + parsed.error().message);
-            return kicad::Board{};
+            return qicad::Board{};
         }
         return std::move(*parsed);
     }
 
-    kicad::Environment stepModelEnvironment() {
-        kicad::Environment environment;
+    qicad::Environment stepModelEnvironment() {
+        qicad::Environment environment;
         environment.useProcessEnvironment = false;
         environment.environmentVariables["FIXTURES"] = stepModels.generic_string();
         return environment;
@@ -1583,7 +1583,7 @@ TEST_CASE("step meshing: no edge's points all but one where its spline all but s
 
 TEST_CASE("step meshing: icospheres") {
     for (const int n : {1, 2, 3, 7}) {
-        const kicad::detail::Icosphere& ball = kicad::detail::icosphere(n);
+        const qicad::detail::Icosphere& ball = qicad::detail::icosphere(n);
         CHECK(ball.frequency == n);
         CHECK(ball.points.size() == static_cast<std::size_t>(10 * n * n + 2));
         CHECK(ball.triangles.size() == static_cast<std::size_t>(20 * n * n));
@@ -1616,19 +1616,19 @@ TEST_CASE("step meshing: icospheres") {
     }
     // The coarsest within the error, and no coarser.
     for (const auto& [radius, maxError] : {std::pair{3.0, 0.01}, std::pair{0.25, 0.001}, std::pair{40.0, 0.001}}) {
-        const kicad::detail::Icosphere& ball = kicad::detail::icosphereWithin(radius, maxError);
+        const qicad::detail::Icosphere& ball = qicad::detail::icosphereWithin(radius, maxError);
         CHECK(ball.deviation * radius <= maxError);
-        CHECK(kicad::detail::icosphere(ball.frequency - 1).deviation * radius > maxError);
+        CHECK(qicad::detail::icosphere(ball.frequency - 1).deviation * radius > maxError);
     }
     // A sphere no bigger than the error: the icosahedron.
-    CHECK(kicad::detail::icosphereWithin(0.001, 0.01).frequency == 1);
+    CHECK(qicad::detail::icosphereWithin(0.001, 0.01).frequency == 1);
 }
 
 TEST_CASE("step meshing: spheres from icospheres") {
     // A whole sphere is the icosphere for its radius and error.
     const step::Geometry sphere = fixtureGeometry("sphere.step");
     const Meshed whole = meshedBody(sphere, 0, 0.01);
-    const kicad::detail::Icosphere& wholeBall = kicad::detail::icosphereWithin(3.0, 0.01);
+    const qicad::detail::Icosphere& wholeBall = qicad::detail::icosphereWithin(3.0, 0.01);
     CHECK(whole.triangles.triangles.size() == wholeBall.triangles.size());
     double smallest = 1e300;
     double largest = 0.0;
@@ -1645,7 +1645,7 @@ TEST_CASE("step meshing: spheres from icospheres") {
     // way out of the sphere at every point of it.
     const step::Geometry cut = fixtureGeometry("ball.step");
     const Meshed band = meshedBody(cut, 0, 0.01);
-    const kicad::detail::Icosphere& ball = kicad::detail::icosphereWithin(2.0, 0.01);
+    const qicad::detail::Icosphere& ball = qicad::detail::icosphereWithin(2.0, 0.01);
     const double clear = 2.0 * ball.longestSide;
     std::size_t inner = 0;
     for (std::size_t i = 0; i < band.triangles.positions.size(); ++i) {
@@ -1674,7 +1674,7 @@ TEST_CASE("step meshing: an assembly's placements, names and colours") {
     CHECK_EQ(top.children[1].name, "block 2");
     CHECK_EQ(top.children[0].shape, top.children[1].shape);
     // The second block turned a quarter turn about z: its x along y.
-    const kicad::Matrix4x4d& turned = top.children[1].placement;
+    const qicad::Matrix4x4d& turned = top.children[1].placement;
     CHECK(std::abs(turned[0, 1] - 1.0) < 1e-12);
     CHECK(std::abs(turned[3, 0]) < 1e-12);
     CHECK(std::abs(turned[3, 1] - 10.0) < 1e-12);
@@ -1696,7 +1696,7 @@ TEST_CASE("step meshing: an assembly's placements, names and colours") {
 
 TEST_CASE("step meshing: names decoded to UTF-8, whatever the file holds") {
     // Bytes not in UTF-8 sequences become ISO 8859-1; valid UTF-8 stays.
-    using kicad::detail::validUtf8;
+    using qicad::detail::validUtf8;
     CHECK_EQ(validUtf8("plain"), std::string("plain"));
     CHECK_EQ(validUtf8("caf\xC3\xA9 \xF0\x9F\x98\x80"), std::string("caf\xC3\xA9 \xF0\x9F\x98\x80"));
     CHECK_EQ(validUtf8("\xCA\xE4\xC8\xEB" "1"), std::string("\xC3\x8A\xC3\xA4\xC3\x88\xC3\xAB" "1"));
@@ -1731,12 +1731,12 @@ TEST_CASE("step meshing: names decoded to UTF-8, whatever the file holds") {
     CHECK_EQ(geometry.bodies[0].name, std::string("\xF0\x9F\x98\x80's \\ x"));
 
     // In a glTF export: valid UTF-8 JSON (as readGlb() parses it), the names in it.
-    const std::filesystem::path directory = std::filesystem::temp_directory_path() / "kicad_rw_gltf_names";
+    const std::filesystem::path directory = std::filesystem::temp_directory_path() / "qicad_gltf_names";
     std::filesystem::remove_all(directory);
     std::filesystem::create_directories(directory);
     std::ofstream(directory / "named.step", std::ios::binary) << text;
     const auto board = stepModelBoard(stepModelFootprint("R1", "20 10", "(attr smd) (model \"" + (directory / "named.step").generic_string() + "\")"));
-    std::vector<kicad::board::StepWarning> warnings;
+    std::vector<qicad::board::StepWarning> warnings;
     auto data = board.gltfData(stepModelEnvironment(), gltfOptions(), &warnings);
     REQUIRE_OK(data);
     auto asset = readGlb(*data);
@@ -1756,9 +1756,9 @@ TEST_CASE("board gltf: footprints' STEP models meshed once, placed, and coloured
                                       stepModelFootprint("U1", "10 30 90", "(attr smd) (model \"${FIXTURES}/assembly.step\")") +
                                       stepModelFootprint("R3", "50 30", "(attr smd) (model \"${FIXTURES}/inch_box.step\")", "B.Cu") +
                                       stepModelFootprint("R4", "30 30", "(attr smd) (model \"${FIXTURES}/cylinder.step\" (scale (xyz 2 2 2)))"));
-    kicad::board::GltfOptions options = gltfOptions();
+    qicad::board::GltfOptions options = gltfOptions();
     options.maxError = 0.01;
-    std::vector<kicad::board::StepWarning> warnings;
+    std::vector<qicad::board::StepWarning> warnings;
     auto data = board.gltfData(stepModelEnvironment(), options, &warnings);
     REQUIRE_OK(data);
     CHECK(warnings.empty());
@@ -1828,11 +1828,11 @@ TEST_CASE("board gltf: footprints' STEP models meshed once, placed, and coloured
     REQUIRE(redTop != nullptr);
     REQUIRE(clear != nullptr);
     REQUIRE(grey != nullptr);
-    CHECK(std::abs((*blue)["pbrMetallicRoughness"]["baseColorFactor"][2].get<double>() - kicad::detail::srgbToLinear(0.8)) < 1e-9);
+    CHECK(std::abs((*blue)["pbrMetallicRoughness"]["baseColorFactor"][2].get<double>() - qicad::detail::srgbToLinear(0.8)) < 1e-9);
     CHECK(std::abs((*clear)["pbrMetallicRoughness"]["baseColorFactor"][3].get<double>() - 0.4) < 1e-9);
     CHECK_EQ((*clear)["alphaMode"], "BLEND");
     CHECK(!blue->contains("alphaMode"));
-    CHECK(std::abs((*grey)["pbrMetallicRoughness"]["baseColorFactor"][0].get<double>() - kicad::detail::srgbToLinear(0.5)) < 1e-9);
+    CHECK(std::abs((*grey)["pbrMetallicRoughness"]["baseColorFactor"][0].get<double>() - qicad::detail::srgbToLinear(0.5)) < 1e-9);
     const json& blockMesh = document["meshes"][(*block1)["mesh"].get<std::size_t>()];
     REQUIRE(blockMesh["primitives"].size() == std::size_t{2});
     std::size_t redTriangles = 0;
@@ -1910,14 +1910,14 @@ TEST_CASE("board gltf: each flat face of the board's meshes covers its region on
     // Tests/Data/Step/stackedVias.kicad_pcb, whose front mask's underside
     // came out with triangles overlapping (corners a rounding error from
     // level with others).
-    auto board = kicad::Board::read(std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "Step" / "stackedVias.kicad_pcb");
+    auto board = qicad::Board::read(std::filesystem::path(QICAD_TEST_DATA_DIR) / "Step" / "stackedVias.kicad_pcb");
     REQUIRE_OK(board);
-    kicad::Environment environment;
-    const std::size_t fallbacks = kicad::detail::triangulationFallbacks();
+    qicad::Environment environment;
+    const std::size_t fallbacks = qicad::detail::triangulationFallbacks();
     auto data = board->gltfData(environment, gltfOptions());
     REQUIRE_OK(data);
     // Its front mask has holes touching at a corner, which the sweep takes.
-    CHECK_EQ(kicad::detail::triangulationFallbacks(), fallbacks);
+    CHECK_EQ(qicad::detail::triangulationFallbacks(), fallbacks);
     auto asset = readGlb(*data);
     REQUIRE(asset.has_value());
     const json* pcb = nodeAt(asset->document, {"PCB"});
@@ -1945,15 +1945,15 @@ TEST_CASE("board gltf: each flat face of the board's meshes covers its region on
 }
 
 TEST_CASE("board gltf: solder paste melted onto its pads and up the terminations standing on them") {
-    auto board = kicad::Board::read(std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "Step" / "solder.kicad_pcb");
+    auto board = qicad::Board::read(std::filesystem::path(QICAD_TEST_DATA_DIR) / "Step" / "solder.kicad_pcb");
     REQUIRE_OK(board);
-    kicad::board::GltfOptions options = gltfOptions();
+    qicad::board::GltfOptions options = gltfOptions();
     options.maxError = 0.01;
     // The paste printed as the layer has it, for volumes known from its
     // openings' areas; the default stencil.
-    kicad::Environment environment = stepModelEnvironment();
+    qicad::Environment environment = stepModelEnvironment();
     environment.stylesheet.materials.pasteMargin = 0.0;
-    std::vector<kicad::board::StepWarning> warnings;
+    std::vector<qicad::board::StepWarning> warnings;
     auto data = board->gltfData(environment, options, &warnings);
     REQUIRE_OK(data);
     // Paste that would bridge two nets, paste on no metal, and paste a pin
@@ -2009,7 +2009,7 @@ TEST_CASE("board gltf: solder paste melted onto its pads and up the terminations
     const double volume = std::numbers::pi * 0.25 * paste;
     CHECK(std::abs(meshOf(*asset, *dome).volume - volume) < 2e-5);
     CHECK(closedMesh(*asset, *dome));
-    const double cap = kicad::detail::reflow::capHeight(0.5, volume);
+    const double cap = qicad::detail::reflow::capHeight(0.5, volume);
     CHECK(std::abs(heightsOf(*asset, *dome).second - front - cap) < 0.005);
 
     // Window-paned paste melts into one deposit on its pad.
@@ -2026,7 +2026,7 @@ TEST_CASE("board gltf: solder paste melted onto its pads and up the terminations
     CHECK(std::abs(top - bottom - 0.12) < 1e-5);
 
     // Half as much metal in the paste, half as much solder.
-    kicad::Environment leaner = environment;
+    qicad::Environment leaner = environment;
     leaner.stylesheet.materials.reflow.metalFraction = 0.255;
     data = board->gltfData(leaner, options);
     REQUIRE_OK(data);
@@ -2060,7 +2060,7 @@ TEST_CASE("board gltf: solder paste melted onto its pads and up the terminations
 }
 
 TEST_CASE("solder reflow: a through-hole fillet's volume is a quarter circle's spandrel swept round the pin") {
-    using kicad::detail::reflow::filletVolume;
+    using qicad::detail::reflow::filletVolume;
     constexpr double pi = std::numbers::pi;
     // Round a round pin of radius r in a ring w wide: Pappus's theorem with
     // the spandrel's area and centroid worked out afresh.
@@ -2078,12 +2078,12 @@ TEST_CASE("solder reflow: a through-hole fillet's volume is a quarter circle's s
 }
 
 TEST_CASE("board gltf: through-hole solder fills each barrel and climbs the pin poking through") {
-    auto board = kicad::Board::read(std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "Step" / "throughHole.kicad_pcb");
+    auto board = qicad::Board::read(std::filesystem::path(QICAD_TEST_DATA_DIR) / "Step" / "throughHole.kicad_pcb");
     REQUIRE_OK(board);
-    kicad::board::GltfOptions options = gltfOptions();
+    qicad::board::GltfOptions options = gltfOptions();
     options.maxError = 0.002;
     options.model.solderThroughHole = true;
-    std::vector<kicad::board::StepWarning> warnings;
+    std::vector<qicad::board::StepWarning> warnings;
     auto data = board->gltfData(stepModelEnvironment(), options, &warnings);
     REQUIRE_OK(data);
     // The pin that stops inside its hole is told of; the rest melt.
@@ -2101,13 +2101,13 @@ TEST_CASE("board gltf: through-hole solder fills each barrel and climbs the pin 
     const auto pointsOf = [&](const json& node) {
         const json& primitive = document["meshes"][node["mesh"].get<std::size_t>()]["primitives"][0];
         const auto positions = accessorValues<float>(*asset, primitive["attributes"]["POSITION"].get<std::size_t>());
-        std::vector<kicad::Vector3d> out;
+        std::vector<qicad::Vector3d> out;
         for (std::size_t i = 0; i + 2 < positions.size(); i += 3) {
             out.emplace_back(positions[i], positions[i + 1], positions[i + 2]);
         }
         return out;
     };
-    using kicad::detail::reflow::filletVolume;
+    using qicad::detail::reflow::filletVolume;
     constexpr double pi = std::numbers::pi;
     // The solder stands on the finish on the pads (copper 1.545 and -0.035
     // high, the pads 0.005 thicker, the finish 0.005), and fills the barrel
@@ -2135,11 +2135,11 @@ TEST_CASE("board gltf: through-hole solder fills each barrel and climbs the pin 
         CHECK(low < back - 0.2);
         CHECK(low > back - 0.55);
         // Its lowest points on the pin; and it meets the pad at its edge.
-        const kicad::Point2d axis(x, reference == std::string("J6") ? -13.0 : -5.0);
+        const qicad::Point2d axis(x, reference == std::string("J6") ? -13.0 : -5.0);
         double lowest = 0.0;
         double reach = 0.0;
-        for (const kicad::Vector3d& p : pointsOf(*solder)) {
-            const double from = (kicad::Point2d(p.x(), p.y()) - axis).magnitude();
+        for (const qicad::Vector3d& p : pointsOf(*solder)) {
+            const double from = (qicad::Point2d(p.x(), p.y()) - axis).magnitude();
             if (p.z() < low + 1e-5) {
                 lowest = from;
             }
@@ -2177,7 +2177,7 @@ TEST_CASE("board gltf: through-hole solder fills each barrel and climbs the pin 
     CHECK(std::abs(meshOf(*asset, *empty).volume - (dome + pi * 0.25 * depth)) < 0.01);
     const auto [domeLow, domeHigh] = heightsOf(*asset, *empty);
     CHECK(std::abs(domeHigh - front) < 1e-4);
-    CHECK(std::abs(back - domeLow - kicad::detail::reflow::capHeight(0.85, dome)) < 0.005);
+    CHECK(std::abs(back - domeLow - qicad::detail::reflow::capHeight(0.85, dome)) < 0.005);
 
     // Left as printed: the washer, as thick as the stencil, on the pad's ring.
     const json* washer = nodeAt(document, {"PCB", "Components", "J4", "Solder", "Pin 1"});
@@ -2239,10 +2239,10 @@ TEST_CASE("board gltf: through-hole solder fills each barrel and climbs the pin 
 }
 
 TEST_CASE("model materials: guessed from the library's colours") {
-    using kicad::detail::estimatedMaterial;
-    const auto rgb = [](int red, int green, int blue) { return kicad::detail::step::Rgb{red / 255.0, green / 255.0, blue / 255.0}; };
+    using qicad::detail::estimatedMaterial;
+    const auto rgb = [](int red, int green, int blue) { return qicad::detail::step::Rgb{red / 255.0, green / 255.0, blue / 255.0}; };
     // Tinned leads, as the library's files write the colour.
-    auto material = estimatedMaterial(kicad::detail::step::Rgb{0.824000000954, 0.819999992847, 0.78100001812}, 0.0);
+    auto material = estimatedMaterial(qicad::detail::step::Rgb{0.824000000954, 0.819999992847, 0.78100001812}, 0.0);
     CHECK_EQ(material.name, "tin");
     CHECK_EQ(material.metallic, 1.0);
     material = estimatedMaterial(rgb(219, 188, 126), 0.0);
@@ -2255,11 +2255,11 @@ TEST_CASE("model materials: guessed from the library's colours") {
     CHECK(!estimatedMaterial(rgb(109, 109, 109), 0.0).colour);
     // A maker's model's sheet-steel shell, as its file writes the colour,
     // and its gold contacts: each shown in its metal's own colour.
-    material = estimatedMaterial(kicad::detail::step::Rgb{0.7921568627450980005, 0.8196078431372548767, 0.9333333333333333481}, 0.0);
+    material = estimatedMaterial(qicad::detail::step::Rgb{0.7921568627450980005, 0.8196078431372548767, 0.9333333333333333481}, 0.0);
     CHECK_EQ(material.name, "steel");
     REQUIRE(material.colour.has_value());
     CHECK(material.colour->red == material.colour->green && material.colour->green == material.colour->blue);
-    material = estimatedMaterial(kicad::detail::step::Rgb{1.0, 0.8117647058823529438, 0.5019607843137254832}, 0.0);
+    material = estimatedMaterial(qicad::detail::step::Rgb{1.0, 0.8117647058823529438, 0.5019607843137254832}, 0.0);
     CHECK_EQ(material.name, "gold");
     REQUIRE(material.colour.has_value());
     CHECK(std::abs(material.colour->red - 219.0 / 255.0) < 1e-12);
@@ -2299,10 +2299,10 @@ TEST_CASE("model materials: guessed from the library's colours") {
 }
 
 TEST_CASE("model materials: greys up to a mid grey are moulding shown near black, but for two cans' greys") {
-    using kicad::detail::estimatedMaterial;
-    using Rgb = kicad::detail::step::Rgb;
+    using qicad::detail::estimatedMaterial;
+    using Rgb = qicad::detail::step::Rgb;
     const auto rgb = [](int red, int green, int blue) { return Rgb{red / 255.0, green / 255.0, blue / 255.0}; };
-    const auto nearBlack = [](const kicad::detail::EstimatedMaterial& material) {
+    const auto nearBlack = [](const qicad::detail::EstimatedMaterial& material) {
         return material.colour && std::abs(material.colour->red - 38.0 / 255.0) < 1e-12 && std::abs(material.colour->green - 37.0 / 255.0) < 1e-12 &&
                std::abs(material.colour->blue - 37.0 / 255.0) < 1e-12;
     };
@@ -2342,9 +2342,9 @@ TEST_CASE("model materials: greys up to a mid grey are moulding shown near black
 }
 
 TEST_CASE("model materials: thin, folded bodies of a light colour no table knows are sheet metal") {
-    using kicad::detail::BodyShape;
-    using kicad::detail::sheetMetal;
-    const auto rgb = [](int red, int green, int blue) { return kicad::detail::step::Rgb{red / 255.0, green / 255.0, blue / 255.0}; };
+    using qicad::detail::BodyShape;
+    using qicad::detail::sheetMetal;
+    const auto rgb = [](int red, int green, int blue) { return qicad::detail::step::Rgb{red / 255.0, green / 255.0, blue / 255.0}; };
     const auto white = rgb(255, 255, 255);
     // A module's white shield: walls 0.2 mm thick, its box 2.3 mm deep at
     // the least.
@@ -2376,12 +2376,12 @@ TEST_CASE("model materials: thin, folded bodies of a light colour no table knows
     CHECK(!sheetMetal(white, 0.0, {1.0, 1.0 / 3.0, 1.0}));
     // Metallic, a little rough, grained as the metals are, in the model's
     // own colour.
-    const auto material = kicad::detail::sheetMetalMaterial();
+    const auto material = qicad::detail::sheetMetalMaterial();
     CHECK_EQ(material.name, "sheet metal");
     CHECK_EQ(material.metallic, 1.0);
     CHECK_EQ(material.roughness, 0.35);
     CHECK(!material.colour);
-    CHECK(material.surface == kicad::detail::estimatedMaterial(rgb(210, 209, 199), 0.0).surface);
+    CHECK(material.surface == qicad::detail::estimatedMaterial(rgb(210, 209, 199), 0.0).surface);
 }
 
 TEST_CASE("board gltf: footprints' models' materials estimated from their colours") {
@@ -2393,7 +2393,7 @@ TEST_CASE("board gltf: footprints' models' materials estimated from their colour
     const std::string blue = "COLOUR_RGB('',0.1,0.2,0.8)";
     REQUIRE(step.find(blue) != std::string::npos);
     step.replace(step.find(blue), blue.size(), "COLOUR_RGB('',0.824,0.82,0.781)");
-    const std::filesystem::path tinned = std::filesystem::temp_directory_path() / "kicad_rw_gltf_tinned_assembly.step";
+    const std::filesystem::path tinned = std::filesystem::temp_directory_path() / "qicad_gltf_tinned_assembly.step";
     {
         std::ofstream out(tinned, std::ios::binary);
         out << step;
@@ -2401,7 +2401,7 @@ TEST_CASE("board gltf: footprints' models' materials estimated from their colour
     // And in a maker's grey-blue for steel.
     step = text.str();
     step.replace(step.find(blue), blue.size(), "COLOUR_RGB('',0.7921568627450980005,0.8196078431372548767,0.9333333333333333481)");
-    const std::filesystem::path steeled = std::filesystem::temp_directory_path() / "kicad_rw_gltf_steeled_assembly.step";
+    const std::filesystem::path steeled = std::filesystem::temp_directory_path() / "qicad_gltf_steeled_assembly.step";
     {
         std::ofstream out(steeled, std::ios::binary);
         out << step;
@@ -2409,10 +2409,10 @@ TEST_CASE("board gltf: footprints' models' materials estimated from their colour
     const auto board = stepModelBoard(stepModelFootprint("R1", "20 10", "(attr smd) (model \"${FIXTURES}/box.step\")") +
                                       stepModelFootprint("U1", "10 30", std::format("(attr smd) (model \"{}\")", tinned.generic_string())) +
                                       stepModelFootprint("U2", "30 30", std::format("(attr smd) (model \"{}\")", steeled.generic_string())));
-    kicad::board::GltfOptions options = gltfOptions();
+    qicad::board::GltfOptions options = gltfOptions();
     options.maxError = 0.01;
     options.estimateMaterials = true;
-    std::vector<kicad::board::StepWarning> warnings;
+    std::vector<qicad::board::StepWarning> warnings;
     auto data = board.gltfData(stepModelEnvironment(), options, &warnings);
     REQUIRE_OK(data);
     CHECK(warnings.empty());
@@ -2433,7 +2433,7 @@ TEST_CASE("board gltf: footprints' models' materials estimated from their colour
     // Its roughness, 0.3, in its grain's image.
     CHECK_EQ((*tin)["pbrMetallicRoughness"]["roughnessFactor"].get<double>(), 1.0);
     CHECK((*tin)["pbrMetallicRoughness"].contains("metallicRoughnessTexture"));
-    CHECK(std::abs((*tin)["pbrMetallicRoughness"]["baseColorFactor"][0].get<double>() - kicad::detail::srgbToLinear(0.824)) < 1e-9);
+    CHECK(std::abs((*tin)["pbrMetallicRoughness"]["baseColorFactor"][0].get<double>() - qicad::detail::srgbToLinear(0.824)) < 1e-9);
     CHECK_EQ((*red)["pbrMetallicRoughness"]["metallicFactor"].get<double>(), 0.0);
     // Opaque plastic stippled, its roughness and bumps in images; clear
     // plastic and an unstyled face smooth.
@@ -2452,7 +2452,7 @@ TEST_CASE("board gltf: footprints' models' materials estimated from their colour
     REQUIRE(steel != nullptr);
     CHECK_EQ((*steel)["pbrMetallicRoughness"]["metallicFactor"].get<double>(), 1.0);
     for (std::size_t c = 0; c < 3; ++c) {
-        CHECK(std::abs((*steel)["pbrMetallicRoughness"]["baseColorFactor"][c].get<double>() - kicad::detail::srgbToLinear(210.0 / 255.0)) < 1e-9);
+        CHECK(std::abs((*steel)["pbrMetallicRoughness"]["baseColorFactor"][c].get<double>() - qicad::detail::srgbToLinear(210.0 / 255.0)) < 1e-9);
     }
 
     // Unasked, the colour alone.
@@ -2468,7 +2468,7 @@ TEST_CASE("board gltf: footprints' models' materials estimated from their colour
     CHECK(!plain->contains("normalTexture"));
     const json* tinted = materialNamed(asset->document, "#CAD1EE");
     REQUIRE(tinted != nullptr);
-    CHECK(std::abs((*tinted)["pbrMetallicRoughness"]["baseColorFactor"][2].get<double>() - kicad::detail::srgbToLinear(238.0 / 255.0)) < 1e-9);
+    CHECK(std::abs((*tinted)["pbrMetallicRoughness"]["baseColorFactor"][2].get<double>() - qicad::detail::srgbToLinear(238.0 / 255.0)) < 1e-9);
     std::filesystem::remove(tinned);
     std::filesystem::remove(steeled);
 }
@@ -2476,12 +2476,12 @@ TEST_CASE("board gltf: footprints' models' materials estimated from their colour
 namespace {
 
     /// The region inside the polygon through `points`, anticlockwise.
-    kicad::geo::BRep2d polygon(const std::vector<kicad::Point2d>& points) {
-        kicad::geo::BRep2d::Loop loop;
+    qicad::geo::BRep2d polygon(const std::vector<qicad::Point2d>& points) {
+        qicad::geo::BRep2d::Loop loop;
         for (std::size_t i = 0; i < points.size(); ++i) {
-            loop.edges.emplace_back(kicad::geo::Line2d{points[i], points[(i + 1) % points.size()]});
+            loop.edges.emplace_back(qicad::geo::Line2d{points[i], points[(i + 1) % points.size()]});
         }
-        return kicad::geo::BRep2d{{loop}};
+        return qicad::geo::BRep2d{{loop}};
     }
 
     /// The names of the materials of the meshes at and beneath `node`.
@@ -2501,8 +2501,8 @@ namespace {
 }  // namespace
 
 TEST_CASE("board gltf: a model's thin folded bodies of a light colour no table knows are sheet metal, all its faces of the colour, and wettable") {
-    namespace step = kicad::detail::step;
-    const auto part = [](const std::string& name, const kicad::geo::BRep2d& region, double bottom, double top, const step::Rgb& colour) {
+    namespace step = qicad::detail::step;
+    const auto part = [](const std::string& name, const qicad::geo::BRep2d& region, double bottom, double top, const step::Rgb& colour) {
         step::Part out;
         out.name = name;
         out.solids = {step::Prism{region, bottom, top}};
@@ -2522,7 +2522,7 @@ TEST_CASE("board gltf: a model's thin folded bodies of a light colour no table k
                         {-1.5, y + 1.0}});
     };
     const auto rgb = [](int red, int green, int blue) { return step::Rgb{red / 255.0, green / 255.0, blue / 255.0}; };
-    const std::filesystem::path scratch = std::filesystem::temp_directory_path() / "kicad_rw_gltf_sheet_metal";
+    const std::filesystem::path scratch = std::filesystem::temp_directory_path() / "qicad_gltf_sheet_metal";
     std::filesystem::create_directories(scratch);
     const auto write = [&](const std::string& name, const std::vector<step::Part>& parts) {
         step::Model model;
@@ -2551,8 +2551,8 @@ TEST_CASE("board gltf: a model's thin folded bodies of a light colour no table k
                "    (pad \"1\" smd rect (at 0 0) (size 4 3) (layers \"F.Cu\" \"F.Paste\" \"F.Mask\") (net \"A\"))\n    (model \"" +
                model + "\"))\n";
     };
-    auto board = kicad::Board::parse(
-        "(kicad_pcb (version 20260206) (generator \"libkicad_rw test\")\n"
+    auto board = qicad::Board::parse(
+        "(kicad_pcb (version 20260206) (generator \"libqicad test\")\n"
         "  (general (thickness 1.6))\n"
         "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (1 \"F.Mask\" user) (3 \"B.Mask\" user) (13 \"F.Paste\" user) (15 \"B.Paste\" user)\n"
         "    (5 \"F.SilkS\" user) (25 \"Edge.Cuts\" user))\n"
@@ -2566,10 +2566,10 @@ TEST_CASE("board gltf: a model's thin folded bodies of a light colour no table k
         "    (attr smd)\n    (model \"" +
         block + "\")))\n");
     REQUIRE_OK(board);
-    kicad::board::GltfOptions options = gltfOptions();
+    qicad::board::GltfOptions options = gltfOptions();
     options.maxError = 0.01;
     options.estimateMaterials = true;
-    std::vector<kicad::board::StepWarning> warnings;
+    std::vector<qicad::board::StepWarning> warnings;
     auto data = board->gltfData(stepModelEnvironment(), options, &warnings);
     REQUIRE_OK(data);
     CHECK(warnings.empty());
@@ -2629,7 +2629,7 @@ TEST_CASE("board gltf: a model's thin folded bodies of a light colour no table k
 TEST_CASE("board gltf: what a model's file holds that cannot be meshed is left out, and listed once") {
     // The box with its top on a surface this library does not follow.
     const std::string text = fileText(stepModels / "box.step");
-    const std::filesystem::path scratch = std::filesystem::temp_directory_path() / "kicad_rw_gltf_models";
+    const std::filesystem::path scratch = std::filesystem::temp_directory_path() / "qicad_gltf_models";
     std::filesystem::create_directories(scratch);
     {
         // The second face's plane a surface of a kind no file has.
@@ -2642,7 +2642,7 @@ TEST_CASE("board gltf: what a model's file holds that cannot be meshed is left o
     }
     const auto board = stepModelBoard(stepModelFootprint("R1", "20 10", "(attr smd) (model \"" + (scratch / "odd.step").generic_string() + "\")") +
                                       stepModelFootprint("R2", "40 10", "(attr smd) (model \"" + (scratch / "odd.step").generic_string() + "\")"));
-    std::vector<kicad::board::StepWarning> warnings;
+    std::vector<qicad::board::StepWarning> warnings;
     auto data = board.gltfData(stepModelEnvironment(), gltfOptions(), &warnings);
     REQUIRE_OK(data);
     REQUIRE(warnings.size() == std::size_t{1});
@@ -2662,7 +2662,7 @@ TEST_CASE("board gltf: what a model's file holds that cannot be meshed is left o
 TEST_CASE("board gltf: the finish covers vias whose lands overlap") {
     // No mask: all the copper is exposed.  Net A two vias whose lands overlap;
     // net B a via whose land overlaps a pad; net C a via on a track's end.
-    auto parsed = kicad::Board::parse(
+    auto parsed = qicad::Board::parse(
         "(kicad_pcb (version 20260206)\n"
         "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user))\n"
         "  (setup (stackup (layer \"F.Cu\" (type \"copper\") (thickness 0.035))\n"
@@ -2679,7 +2679,7 @@ TEST_CASE("board gltf: the finish covers vias whose lands overlap") {
         "    (property \"Reference\" \"U1\" (at 0 -3) (layer \"F.Fab\"))\n"
         "    (pad \"1\" smd rect (at 0 0) (size 2 2) (layers \"F.Cu\") (net \"B\"))))\n");
     REQUIRE_OK(parsed);
-    kicad::Environment environment;
+    qicad::Environment environment;
     const double t = 0.01;
     environment.stylesheet.materials.copperSurface.thickness = t;
     auto options = gltfOptions();
@@ -2748,9 +2748,9 @@ TEST_CASE("board gltf: the finish covers vias whose lands overlap") {
 
 TEST_CASE("board gltf: copper meeting the board edge is meshed as closed volumes, fused or not") {
     // Tests/Data/Step/edgeLands.kicad_pcb, as the STEP test has it.
-    auto board = kicad::Board::read(std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "Step" / "edgeLands.kicad_pcb");
+    auto board = qicad::Board::read(std::filesystem::path(QICAD_TEST_DATA_DIR) / "Step" / "edgeLands.kicad_pcb");
     REQUIRE_OK(board);
-    kicad::Environment environment;
+    qicad::Environment environment;
     auto options = gltfOptions();
     for (const bool fused : {true, false}) {
         options.model.fuseShapes = fused;
@@ -2778,8 +2778,8 @@ namespace {
 
     /// An image of `width` by `height` pixels, each `pixel(x, y)`'s RGBA.
     template <typename Pixel>
-    kicad::detail::Rgba8 imageOf(std::uint32_t width, std::uint32_t height, const Pixel& pixel) {
-        kicad::detail::Rgba8 out;
+    qicad::detail::Rgba8 imageOf(std::uint32_t width, std::uint32_t height, const Pixel& pixel) {
+        qicad::detail::Rgba8 out;
         out.width = width;
         out.height = height;
         for (std::uint32_t y = 0; y < height; ++y) {
@@ -2791,14 +2791,14 @@ namespace {
         return out;
     }
 
-    void writeImage(const std::filesystem::path& path, const kicad::detail::Rgba8& image) {
-        const auto png = kicad::detail::pngOf(image);
+    void writeImage(const std::filesystem::path& path, const qicad::detail::Rgba8& image) {
+        const auto png = qicad::detail::pngOf(image);
         REQUIRE_OK(png);
         std::ofstream(path, std::ios::binary) << *png;
     }
 
     /// The image `texture` of `asset` stands for, decoded, its MIME type checked.
-    kicad::detail::Rgba8 textureImage(const Asset& asset, std::size_t texture, const std::filesystem::path& scratch) {
+    qicad::detail::Rgba8 textureImage(const Asset& asset, std::size_t texture, const std::filesystem::path& scratch) {
         const json& t = asset.document["textures"][texture];
         CHECK_EQ(t["sampler"].get<std::size_t>(), std::size_t{0});
         const json& image = asset.document["images"][t["source"].get<std::size_t>()];
@@ -2809,7 +2809,7 @@ namespace {
         const std::size_t length = view["byteLength"].get<std::size_t>();
         REQUIRE(offset + length <= asset.buffer.size());
         std::ofstream(scratch, std::ios::binary).write(reinterpret_cast<const char*>(asset.buffer.data() + offset), static_cast<std::streamsize>(length));
-        auto decoded = kicad::detail::decodedImage(scratch);
+        auto decoded = qicad::detail::decodedImage(scratch);
         REQUIRE_OK(decoded);
         return *decoded;
     }
@@ -2822,7 +2822,7 @@ namespace {
 
 TEST_CASE("board gltf: a material's images mapped onto its parts") {
     namespace fs = std::filesystem;
-    const fs::path directory = fs::temp_directory_path() / "kicad_rw_gltf_textures";
+    const fs::path directory = fs::temp_directory_path() / "qicad_gltf_textures";
     fs::remove_all(directory);
     fs::create_directories(directory);
     // A 2x2 albedo; roughness and metallic of the same size, two by one;
@@ -2845,25 +2845,25 @@ TEST_CASE("board gltf: a material's images mapped onto its parts") {
                }));
     writeImage(directory / "specular.png", imageOf(1, 1, [](std::uint32_t, std::uint32_t) { return std::array<std::uint8_t, 4>{90, 90, 90, 255}; }));
 
-    kicad::Environment environment;
-    kicad::PbrAppearance substrate;
-    substrate.albedo = kicad::TextureMap{directory / "albedo.png"};
-    substrate.roughness = kicad::TextureMap{directory / "rough.png"};
-    substrate.metallic = kicad::TextureMap{directory / "metal.png"};
-    substrate.height = kicad::TextureMap{directory / "height.png"};
+    qicad::Environment environment;
+    qicad::PbrAppearance substrate;
+    substrate.albedo = qicad::TextureMap{directory / "albedo.png"};
+    substrate.roughness = qicad::TextureMap{directory / "rough.png"};
+    substrate.metallic = qicad::TextureMap{directory / "metal.png"};
+    substrate.height = qicad::TextureMap{directory / "height.png"};
     environment.stylesheet.materials.substrate.appearance = substrate;
     environment.stylesheet.materials.substrate.textureSize = 5.0;
-    kicad::PhongAppearance mask;
-    mask.diffuse = kicad::Color4f(0, 120, 0, 1.0f);
-    mask.specular = kicad::TextureMap{directory / "specular.png"};
+    qicad::PhongAppearance mask;
+    mask.diffuse = qicad::Color4f(0, 120, 0, 1.0f);
+    mask.specular = qicad::TextureMap{directory / "specular.png"};
     environment.stylesheet.materials.maskFront.appearance = mask;
     environment.stylesheet.materials.maskFront.stackupColour = false;
     environment.stylesheet.materials.copper.surface.reset();
 
-    const kicad::Board board = gltfBoard();
+    const qicad::Board board = gltfBoard();
     auto plain = gltfOptions();
     plain.model.components = false;  // H1 names no model
-    std::vector<kicad::board::StepWarning> warnings;
+    std::vector<qicad::board::StepWarning> warnings;
     auto data = board.gltfData(environment, plain, &warnings);
     REQUIRE_OK(data);
     CHECK(warnings.empty());
@@ -2965,7 +2965,7 @@ TEST_CASE("board gltf: a material's images mapped onto its parts") {
     CHECK_EQ(jsonDocument["images"].size(), document["images"].size());
 
     // A height image that cannot be read: listed, and no normal texture.
-    substrate.height = kicad::TextureMap{directory / "missing.png"};
+    substrate.height = qicad::TextureMap{directory / "missing.png"};
     environment.stylesheet.materials.substrate.appearance = substrate;
     warnings.clear();
     data = board.gltfData(environment, plain, &warnings);
@@ -2986,11 +2986,11 @@ TEST_CASE("board gltf: solder climbs each side of a lead as high as its metal ri
     // 0.275 across whose plating rises 0.87, the edge across the pad's
     // middle.  R1, a termination 0.2 high whose model has no top
     // (openTermination.step), as where a lead's model runs into its body.
-    auto board = kicad::Board::read(std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "Step" / "leads.kicad_pcb");
+    auto board = qicad::Board::read(std::filesystem::path(QICAD_TEST_DATA_DIR) / "Step" / "leads.kicad_pcb");
     REQUIRE_OK(board);
-    kicad::Environment environment = stepModelEnvironment();
+    qicad::Environment environment = stepModelEnvironment();
     environment.stylesheet.materials.pasteMargin = 0.0;
-    std::vector<kicad::board::StepWarning> warnings;
+    std::vector<qicad::board::StepWarning> warnings;
     auto data = board->gltfData(environment, gltfOptions(), &warnings);
     REQUIRE_OK(data);
     CHECK(warnings.empty());
@@ -3008,11 +3008,11 @@ TEST_CASE("board gltf: solder climbs each side of a lead as high as its metal ri
     CHECK(high < low + 0.91 + 1e-5);
     const json& primitive = asset->document["meshes"][(*solder)["mesh"].get<std::size_t>()]["primitives"][0];
     const auto positions = accessorValues<float>(*asset, primitive["attributes"]["POSITION"].get<std::size_t>());
-    const kicad::Point2d hole(5.0, -5.0);
+    const qicad::Point2d hole(5.0, -5.0);
     std::size_t inHole = 0;
     std::size_t onEdge = 0;
     for (std::size_t i = 0; i + 2 < positions.size(); i += 3) {
-        const kicad::Point2d p(positions[i], positions[i + 1]);
+        const qicad::Point2d p(positions[i], positions[i + 1]);
         const double z = positions[i + 2];
         const double across = std::abs(p.y() - hole.y());
         // Into the half-hole, above the land, up its plating.
@@ -3042,16 +3042,16 @@ TEST_CASE("board gltf: solder climbs each side of a lead as high as its metal ri
 TEST_CASE("board gltf: vias in a pad filled and capped, or drawing its solder down their barrels") {
     // Two exposed pads 2 across with paste all over: U1's with four vias
     // 0.3 across, U2's with one 0.2 across (Data/Step/viasInPads.kicad_pcb).
-    auto board = kicad::Board::read(std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "Step" / "viasInPads.kicad_pcb");
+    auto board = qicad::Board::read(std::filesystem::path(QICAD_TEST_DATA_DIR) / "Step" / "viasInPads.kicad_pcb");
     REQUIRE_OK(board);
-    kicad::Environment environment = stepModelEnvironment();
+    qicad::Environment environment = stepModelEnvironment();
     environment.stylesheet.materials.pasteMargin = 0.0;
     constexpr double pi = std::numbers::pi;
     const double paste = 0.12 * 0.51;
     // The pads' faces: the copper 1.545 and -0.035 high, the pads 0.005
     // thicker, the finish 0.005 on them.
     const double face = 1.545 + 0.005 + 0.005;
-    const auto toldOf = [](const std::vector<kicad::board::StepWarning>& warnings) {
+    const auto toldOf = [](const std::vector<qicad::board::StepWarning>& warnings) {
         std::vector<std::string> told;
         for (const auto& warning : warnings) {
             if (!warning.problem.ends_with("has no 3D model")) {
@@ -3063,9 +3063,9 @@ TEST_CASE("board gltf: vias in a pad filled and capped, or drawing its solder do
 
     // Filled, as fill_all_vias has every via: plated over, the paste and
     // its solder running on over them.
-    kicad::board::GltfOptions options = gltfOptions();
+    qicad::board::GltfOptions options = gltfOptions();
     options.model.fillAllVias = true;
-    std::vector<kicad::board::StepWarning> warnings;
+    std::vector<qicad::board::StepWarning> warnings;
     auto data = board->gltfData(environment, options, &warnings);
     REQUIRE_OK(data);
     CHECK(toldOf(warnings).empty());
@@ -3120,11 +3120,11 @@ TEST_CASE("board gltf: a lead lying across its pad leaves the pad's ends one liq
     // C1 in Data/Step/leads.kicad_pcb: a termination 0.4 by 0.8 (box.step)
     // across a pad 0.3 by 1.6, overhanging its sides, the pad bare at both
     // ends: two pieces, once left as printed ("its lead divides it").
-    auto board = kicad::Board::read(std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "Step" / "leads.kicad_pcb");
+    auto board = qicad::Board::read(std::filesystem::path(QICAD_TEST_DATA_DIR) / "Step" / "leads.kicad_pcb");
     REQUIRE_OK(board);
-    kicad::Environment environment = stepModelEnvironment();
+    qicad::Environment environment = stepModelEnvironment();
     environment.stylesheet.materials.pasteMargin = 0.0;
-    std::vector<kicad::board::StepWarning> warnings;
+    std::vector<qicad::board::StepWarning> warnings;
     auto data = board->gltfData(environment, gltfOptions(), &warnings);
     REQUIRE_OK(data);
     CHECK(warnings.empty());
@@ -3149,10 +3149,10 @@ TEST_CASE("board gltf: a lead lying across its pad leaves the pad's ends one liq
     // across its middle 0.8.
     std::array<double, 3> held{0.0, 0.0, 0.0};
     for (std::size_t t = 0; t + 2 < indices.size(); t += 3) {
-        std::array<kicad::Vector3d, 3> c;
+        std::array<qicad::Vector3d, 3> c;
         for (std::size_t k = 0; k < 3; ++k) {
             const std::size_t v = 3 * indices[t + k];
-            c[k] = kicad::Vector3d(positions[v], positions[v + 1], positions[v + 2]);
+            c[k] = qicad::Vector3d(positions[v], positions[v + 1], positions[v + 2]);
         }
         const double cover = ((c[1].x() - c[0].x()) * (c[2].y() - c[0].y()) - (c[2].x() - c[0].x()) * (c[1].y() - c[0].y())) / 2.0;
         const double y = (c[0].y() + c[1].y() + c[2].y()) / 3.0;
@@ -3171,11 +3171,11 @@ TEST_CASE("board gltf: solder climbs every piece of metal standing on its pad, a
     // a case 1 by 2 raised 0.03 off the board, overhanging the pad's corner
     // by 0.1 by 0.1, as a crystal's lid beyond its base; Y3, the same case
     // raised 0.3, too high to be a lead.
-    auto board = kicad::Board::read(std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "Step" / "pieces.kicad_pcb");
+    auto board = qicad::Board::read(std::filesystem::path(QICAD_TEST_DATA_DIR) / "Step" / "pieces.kicad_pcb");
     REQUIRE_OK(board);
-    kicad::Environment environment = stepModelEnvironment();
+    qicad::Environment environment = stepModelEnvironment();
     environment.stylesheet.materials.pasteMargin = 0.0;
-    std::vector<kicad::board::StepWarning> warnings;
+    std::vector<qicad::board::StepWarning> warnings;
     auto data = board->gltfData(environment, gltfOptions(), &warnings);
     REQUIRE_OK(data);
     REQUIRE(warnings.size() == std::size_t{1});
@@ -3191,16 +3191,16 @@ TEST_CASE("board gltf: solder climbs every piece of metal standing on its pad, a
         const auto indices = accessorValues<std::uint32_t>(*asset, primitive["indices"].get<std::size_t>());
         std::vector<double> heights;
         for (std::size_t t = 0; t + 2 < indices.size(); t += 3) {
-            std::array<kicad::Vector3d, 3> c;
+            std::array<qicad::Vector3d, 3> c;
             for (std::size_t k = 0; k < 3; ++k) {
                 const std::size_t v = 3 * indices[t + k];
-                c[k] = kicad::Vector3d(positions[v], positions[v + 1], positions[v + 2]);
+                c[k] = qicad::Vector3d(positions[v], positions[v + 1], positions[v + 2]);
             }
             const double d = (c[1].x() - c[0].x()) * (c[2].y() - c[0].y()) - (c[2].x() - c[0].x()) * (c[1].y() - c[0].y());
             if (std::abs(d) < 1e-12) {
                 continue;
             }
-            const auto weight = [&](const kicad::Vector3d& a, const kicad::Vector3d& b) {
+            const auto weight = [&](const qicad::Vector3d& a, const qicad::Vector3d& b) {
                 return ((b.x() - a.x()) * (-y - a.y()) - (b.y() - a.y()) * (x - a.x())) / d;
             };
             const double u = weight(c[1], c[2]);
@@ -3252,7 +3252,7 @@ TEST_CASE("board gltf: solder climbs every piece of metal standing on its pad, a
 namespace {
 
     /// The mean and standard deviation of channel `c` of `image`.
-    std::pair<double, double> channelStatistics(const kicad::detail::Rgba8& image, std::size_t c) {
+    std::pair<double, double> channelStatistics(const qicad::detail::Rgba8& image, std::size_t c) {
         double sum = 0.0;
         double squares = 0.0;
         const std::size_t count = static_cast<std::size_t>(image.width) * image.height;
@@ -3294,17 +3294,17 @@ namespace {
 }  // namespace
 
 TEST_CASE("surface textures: noise and a weave, tiling, as high and as varied as asked, the same each time") {
-    using kicad::detail::Field;
-    using kicad::detail::Surface;
+    using qicad::detail::Field;
+    using qicad::detail::Surface;
     const Surface grain{Surface::Pattern::Noise, 0.03, 0.0003, 0.04};
     // As many features as are nearest the size over their own, a power of
     // two from 2 to 64 (32 for a weave), eight points each (sixteen).
-    CHECK_EQ(kicad::detail::surfaceCells(grain, 0.96), 32u);
-    CHECK_EQ(kicad::detail::surfaceCells(grain, 100.0), 64u);
-    CHECK_EQ(kicad::detail::surfaceCells(grain, 0.01), 2u);
+    CHECK_EQ(qicad::detail::surfaceCells(grain, 0.96), 32u);
+    CHECK_EQ(qicad::detail::surfaceCells(grain, 100.0), 64u);
+    CHECK_EQ(qicad::detail::surfaceCells(grain, 0.01), 2u);
     const Surface weave{Surface::Pattern::Weave, 0.5, 0.003, 0.05};
-    CHECK_EQ(kicad::detail::surfaceCells(weave, 8.0), 16u);
-    CHECK_EQ(kicad::detail::surfaceCells(weave, 100.0), 32u);
+    CHECK_EQ(qicad::detail::surfaceCells(weave, 8.0), 16u);
+    CHECK_EQ(qicad::detail::surfaceCells(weave, 100.0), 32u);
 
     const auto statistics = [](const Field& field) {
         double sum = 0.0;
@@ -3332,20 +3332,20 @@ TEST_CASE("surface textures: noise and a weave, tiling, as high and as varied as
         return seams <= inside * 1.0001;
     };
 
-    const Field heights = kicad::detail::surfaceHeights(grain, 0.96);
+    const Field heights = qicad::detail::surfaceHeights(grain, 0.96);
     CHECK(heights.width == 256 && heights.height == 256);
     auto [mean, deviation] = statistics(heights);
     CHECK(std::abs(mean) < 1e-15);
     CHECK(std::abs(deviation - 0.0003) < 1e-12);
     CHECK(seamless(heights));
-    CHECK(kicad::detail::surfaceHeights(grain, 0.96).values == heights.values);
+    CHECK(qicad::detail::surfaceHeights(grain, 0.96).values == heights.values);
     // Sampled between its points, as an image is, wrapping round.
     CHECK(std::abs(heights.sample(0.5 / 256.0, 0.5 / 256.0) - heights.at(0, 0)) < 1e-15);
     CHECK(std::abs(heights.sample(1.0 + 0.5 / 256.0, -1.0 + 0.5 / 256.0) - heights.at(0, 0)) < 1e-15);
     CHECK(std::abs(heights.sample(0.0, 0.5 / 256.0) - (heights.at(0, 0) + heights.at(255, 0)) / 2.0) < 1e-15);
 
     // The roughness another pattern than the bumps.
-    const Field roughness = kicad::detail::surfaceRoughness(grain, 0.96);
+    const Field roughness = qicad::detail::surfaceRoughness(grain, 0.96);
     std::tie(mean, deviation) = statistics(roughness);
     CHECK(std::abs(mean) < 1e-15);
     CHECK(std::abs(deviation - 0.04) < 1e-12);
@@ -3357,7 +3357,7 @@ TEST_CASE("surface textures: noise and a weave, tiling, as high and as varied as
     CHECK(std::abs(together / static_cast<double>(heights.values.size()) / (0.0003 * 0.04)) < 0.2);
 
     // The weave repeats every two yarns, over and under: 32 points of the 256.
-    const Field cloth = kicad::detail::surfaceHeights(weave, 8.0);
+    const Field cloth = qicad::detail::surfaceHeights(weave, 8.0);
     CHECK(cloth.width == 256 && cloth.height == 256);
     std::tie(mean, deviation) = statistics(cloth);
     CHECK(std::abs(deviation - 0.003) < 1e-12);
@@ -3372,16 +3372,16 @@ TEST_CASE("surface textures: noise and a weave, tiling, as high and as varied as
 }
 
 TEST_CASE("board gltf: the default materials' surfaces as images: roughness strayed about their own, and bumps") {
-    const kicad::Board board = gltfBoard();
+    const qicad::Board board = gltfBoard();
     auto options = gltfOptions();
     options.model.components = false;
-    auto data = board.gltfData(kicad::Environment{}, options);
+    auto data = board.gltfData(qicad::Environment{}, options);
     REQUIRE_OK(data);
     auto read = readGlb(*data);
     REQUIRE(read.has_value());
     const Asset& asset = *read;
     const json& document = asset.document;
-    const std::filesystem::path scratch = std::filesystem::temp_directory_path() / "kicad_rw_gltf_surfaces.png";
+    const std::filesystem::path scratch = std::filesystem::temp_directory_path() / "qicad_gltf_surfaces.png";
 
     // Copper's roughness, 0.25, strayed ±0.04 in patches 0.03 mm across: 32
     // of them, eight pixels each, to each 0.96 mm copy; its metallic its
@@ -3426,7 +3426,7 @@ TEST_CASE("board gltf: the default materials' surfaces as images: roughness stra
     }
 
     // Made the same in a second export.
-    data = board.gltfData(kicad::Environment{}, options);
+    data = board.gltfData(qicad::Environment{}, options);
     REQUIRE_OK(data);
     read = readGlb(*data);
     REQUIRE(read.has_value());
@@ -3436,7 +3436,7 @@ TEST_CASE("board gltf: the default materials' surfaces as images: roughness stra
     CHECK(same.pixels == mr.pixels);
 
     // A surface of null: none.
-    kicad::Environment smooth;
+    qicad::Environment smooth;
     smooth.stylesheet.materials.copper.surface.reset();
     data = board.gltfData(smooth, options);
     REQUIRE_OK(data);
@@ -3453,7 +3453,7 @@ TEST_CASE("board gltf: the default materials' surfaces as images: roughness stra
 TEST_CASE("board gltf: molten solder and models' faces mapped a triangle at a time, models' metal grained") {
     // Data/Step/pieces.kicad_pcb: solder melted onto pads round boxes in tin
     // (tinnedBox.step, scaled 0.04 and 0.1).
-    auto board = kicad::Board::read(std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "Step" / "pieces.kicad_pcb");
+    auto board = qicad::Board::read(std::filesystem::path(QICAD_TEST_DATA_DIR) / "Step" / "pieces.kicad_pcb");
     REQUIRE_OK(board);
     auto options = gltfOptions();
     options.estimateMaterials = true;
@@ -3489,7 +3489,7 @@ TEST_CASE("board gltf: molten solder and models' faces mapped a triangle at a ti
         }
     }
     CHECK(mapped >= 2);
-    const std::filesystem::path scratch = std::filesystem::temp_directory_path() / "kicad_rw_gltf_grain.png";
+    const std::filesystem::path scratch = std::filesystem::temp_directory_path() / "qicad_gltf_grain.png";
     const auto mr = textureImage(asset, (*tin)["pbrMetallicRoughness"]["metallicRoughnessTexture"]["index"].get<std::size_t>(), scratch);
     const auto [roughness, strayed] = channelStatistics(mr, 1);
     CHECK(std::abs(roughness - 0.3 * 255.0) < 1.0);

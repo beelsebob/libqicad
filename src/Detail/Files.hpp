@@ -8,9 +8,9 @@
 #include <string>
 #include <string_view>
 
-#include "KiCad/Common.hpp"
+#include "QiCad/Common.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     /// The bytes of a regular file (ErrorCode::IoError naming it otherwise).
     Result<std::string> readFile(const std::filesystem::path& path);
@@ -44,4 +44,4 @@ namespace kicad::detail {
     std::optional<Error> existingSexprVersionProblem(const std::filesystem::path& path, std::string_view head, std::int64_t supported, std::string_view what,
                                                      bool allowDowngrade);
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

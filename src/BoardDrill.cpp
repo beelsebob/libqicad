@@ -18,16 +18,16 @@
 #include "Detail/Copper.hpp"
 #include "Detail/Fabrication.hpp"
 #include "Detail/Files.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/Items.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Excellon.hpp"
-#include "KiCad/Geometry/Transform.hpp"
-#include "KiCad/Gerber.hpp"
-#include "KiCad/Indirect.hpp"
-#include "KiCad/Project.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/Items.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Excellon.hpp"
+#include "QiCad/Geometry/Transform.hpp"
+#include "QiCad/Gerber.hpp"
+#include "QiCad/Indirect.hpp"
+#include "QiCad/Project.hpp"
 
-namespace kicad {
+namespace qicad {
 
     namespace {
 
@@ -140,7 +140,7 @@ namespace kicad {
                 out.push_back({false, *drill->size, Purpose::Backdrill, at, std::nullopt, *from, *to});
             };
             for (const board::Item& item : board.items()) {
-                if (const auto* via = kicad::getIf<board::ViaItem>(&item)) {
+                if (const auto* via = qicad::getIf<board::ViaItem>(&item)) {
                     const double stored = via->drill.value_or(0.0);
                     const double drill = stored > 0.0 ? stored : fallbackDrill(*via, project);
                     const Point2d at = via->position().position;
@@ -161,13 +161,13 @@ namespace kicad {
                     backdrill(via->tertiaryDrill, at);
                     continue;
                 }
-                const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item);
+                const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&item);
                 if (!footprint) {
                     continue;
                 }
                 const Matrix3x3d frame = detail::footprintFrame(*footprint);
                 for (const auto& child : footprint->footprint.items) {
-                    const auto* pad = kicad::getIf<board::PadItem>(&child);
+                    const auto* pad = qicad::getIf<board::PadItem>(&child);
                     if (!pad || !pad->drill) {
                         continue;
                     }
@@ -315,7 +315,7 @@ namespace kicad {
         }
 
         std::string excellonFile(const Group& group, std::size_t layers, const Options& options, const Point2d& origin, const std::string& date) {
-            const Generator& generator = Generator::currentLibKiCadRw;
+            const Generator& generator = Generator::currentLibQiCad;
             excellon::Writer::Options settings;
             settings.units = options.units == Options::Units::Millimetres ? excellon::Units::Millimetres : excellon::Units::Inches;
             settings.zeros = static_cast<excellon::ZeroFormat>(options.zeros);
@@ -349,7 +349,7 @@ namespace kicad {
         }
 
         std::string gerberFile(const Group& group, std::size_t layers, const Options& options, const Point2d& origin, const std::string& date) {
-            const Generator& generator = Generator::currentLibKiCadRw;
+            const Generator& generator = Generator::currentLibQiCad;
             gerber::Writer writer({.integerDigits = 4, .decimals = options.gerberPrecision == 6 ? 6 : 5, .x2 = true});
             writer.fileAttribute({".GenerationSoftware", {generator.name, generator.name, generator.version.value_or("")}});
             writer.fileAttribute({".CreationDate", {date}});
@@ -499,4 +499,4 @@ namespace kicad {
         return written;
     }
 
-}  // namespace kicad
+}  // namespace qicad

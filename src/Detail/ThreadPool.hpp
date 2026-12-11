@@ -9,7 +9,7 @@
 #include <mutex>
 #include <vector>
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     class ThreadPool {
     public:
@@ -48,4 +48,4 @@ namespace kicad::detail {
     /// never destroyed, as work may be running when the program exits.
     [[nodiscard]] ThreadPool& threadPool();
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

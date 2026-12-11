@@ -4,12 +4,12 @@
 #include <string>
 
 #include "Detail/ImageResolution.hpp"
-#include "KiCad/Geometry/Transform.hpp"
-#include "KiCad/Indirect.hpp"
-#include "KiCad/Schematic.hpp"
-#include "KiCad/Symbol.hpp"
+#include "QiCad/Geometry/Transform.hpp"
+#include "QiCad/Indirect.hpp"
+#include "QiCad/Schematic.hpp"
+#include "QiCad/Symbol.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     namespace {
 
@@ -59,13 +59,13 @@ namespace kicad::detail {
         resolved.bodyStyle = symbol.bodyStyle.value_or(1);
         const auto selected = [](std::int64_t stored, std::int64_t wanted) { return stored == 0 || wanted == 0 || stored == wanted; };
         for (const auto& child : resolved.artwork->items()) {
-            const auto* body = kicad::getIf<schematic::SymbolBody>(&child);
+            const auto* body = qicad::getIf<schematic::SymbolBody>(&child);
             const auto unitAndStyle = body != nullptr ? schematic::bodyUnitAndStyle(*resolved.artwork, *body) : std::nullopt;
             if (!unitAndStyle || !selected(unitAndStyle->first, resolved.unit) || !selected(unitAndStyle->second, resolved.bodyStyle)) {
                 continue;
             }
             for (const auto& item : body->items) {
-                const auto* pin = kicad::getIf<schematic::LibraryPin>(&item);
+                const auto* pin = qicad::getIf<schematic::LibraryPin>(&item);
                 if (pin == nullptr) {
                     resolved.items.push_back(&item);
                     continue;
@@ -126,4 +126,4 @@ namespace kicad::detail {
         return placed;
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

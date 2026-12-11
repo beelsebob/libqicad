@@ -6,14 +6,14 @@
 #include <iterator>
 #include <vector>
 
-#include "KiCad/Board.hpp"
-#include "KiCad/Environment.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Environment.hpp"
 #include "TestFramework.hpp"
 
 namespace {
 
-    kicad::Board fullBoard() {
-        auto board = kicad::Board::read(std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "full.kicad_pcb");
+    qicad::Board fullBoard() {
+        auto board = qicad::Board::read(std::filesystem::path(QICAD_TEST_DATA_DIR) / "full.kicad_pcb");
         REQUIRE(board.has_value());
         return std::move(*board);
     }
@@ -26,7 +26,7 @@ namespace {
 }  // namespace
 
 TEST_CASE("board png: a PNG whose size follows the resolution") {
-    const kicad::Board board = fullBoard();
+    const qicad::Board board = fullBoard();
     const auto low = board.pngData({}, 0, 50);
     REQUIRE(low.has_value());
     REQUIRE(low->size() > 24);
@@ -44,21 +44,21 @@ TEST_CASE("board png: a PNG whose size follows the resolution") {
 }
 
 TEST_CASE("board png: bad pages and resolutions are refused") {
-    const kicad::Board board = fullBoard();
+    const qicad::Board board = fullBoard();
     const auto pages = board.pngData({}, 2, 50);
     REQUIRE(!pages.has_value());
-    CHECK(pages.error().code == kicad::ErrorCode::InvalidArgument);
+    CHECK(pages.error().code == qicad::ErrorCode::InvalidArgument);
     CHECK(board.pngData({}, 1, 50).has_value());
     const auto resolution = board.pngData({}, 0, 0);
     REQUIRE(!resolution.has_value());
-    CHECK(resolution.error().code == kicad::ErrorCode::InvalidArgument);
+    CHECK(resolution.error().code == qicad::ErrorCode::InvalidArgument);
 }
 
 TEST_CASE("board png: exportPng writes pngData") {
-    const kicad::Board board = fullBoard();
+    const qicad::Board board = fullBoard();
     const auto data = board.pngData({}, 0, 50);
     REQUIRE(data.has_value());
-    const auto path = std::filesystem::temp_directory_path() / "kicad_rw_board_png_test.png";
+    const auto path = std::filesystem::temp_directory_path() / "qicad_board_png_test.png";
     REQUIRE(board.exportPng(path, {}, 0, 50).has_value());
     std::ifstream in(path, std::ios::binary);
     const std::vector<std::uint8_t> written{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};

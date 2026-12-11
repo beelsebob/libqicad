@@ -9,9 +9,9 @@
 #include <vector>
 
 #include "Detail/StepGeometry.hpp"
-#include "KiCad/Geometry/Vector.hpp"
+#include "QiCad/Geometry/Vector.hpp"
 
-namespace kicad::detail::step {
+namespace qicad::detail::step {
 
     /// The parameters a curve runs over, from `low` to `high` (infinite for a
     /// line), repeating with a period of `high - low` when `periodic`.
@@ -108,4 +108,4 @@ namespace kicad::detail::step {
         double _vHigh = 0.0;
     };
 
-}  // namespace kicad::detail::step
+}  // namespace qicad::detail::step

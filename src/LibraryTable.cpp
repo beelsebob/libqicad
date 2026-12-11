@@ -26,16 +26,16 @@
 #include "Detail/Layout.hpp"
 #include "Detail/Paths.hpp"
 #include "Detail/Reader.hpp"
-#include "KiCad/Common.hpp"
-#include "KiCad/Document.hpp"
-#include "KiCad/LibraryTable.hpp"
-#include "KiCad/LibraryTable/Kind.hpp"
-#include "KiCad/LibraryTable/Options.hpp"
-#include "KiCad/LibraryTable/Resolution.hpp"
-#include "KiCad/LibraryTable/Row.hpp"
-#include "KiCad/LibraryTable/Variables.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/Document.hpp"
+#include "QiCad/LibraryTable.hpp"
+#include "QiCad/LibraryTable/Kind.hpp"
+#include "QiCad/LibraryTable/Options.hpp"
+#include "QiCad/LibraryTable/Resolution.hpp"
+#include "QiCad/LibraryTable/Row.hpp"
+#include "QiCad/LibraryTable/Variables.hpp"
 
-namespace kicad {
+namespace qicad {
 
     namespace {
 
@@ -988,9 +988,9 @@ namespace kicad {
         return ReadResult<libraryTable::ResolvedLibraries>{std::move(result), resolver.takeDiagnostics()};
     }
 
-}  // namespace kicad
+}  // namespace qicad
 
-namespace kicad::detail::layout {
+namespace qicad::detail::layout {
 
     std::optional<SpanNode> libraryTableSpans(std::string_view text) {
         if (!isValidUtf8(text)) {
@@ -1061,4 +1061,4 @@ namespace kicad::detail::layout {
         return std::move(stack.front());
     }
 
-}  // namespace kicad::detail::layout
+}  // namespace qicad::detail::layout

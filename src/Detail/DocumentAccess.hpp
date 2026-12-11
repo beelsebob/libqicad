@@ -1,9 +1,9 @@
 // Internal: construction of documents for reading.
 #pragma once
 
-#include "KiCad/Common.hpp"
+#include "QiCad/Common.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     struct DocumentAccess {
         /// A document with every member at its declared default, which a reader
@@ -24,4 +24,4 @@ namespace kicad::detail {
         return DocumentAccess::blank<T>();
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

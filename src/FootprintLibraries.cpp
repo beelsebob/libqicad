@@ -1,14 +1,14 @@
 // The footprint libraries an application sees: see FootprintLibraries.hpp.
-#include "KiCad/FootprintLibraries.hpp"
+#include "QiCad/FootprintLibraries.hpp"
 
 #include <string>
 #include <system_error>
 #include <utility>
 
-#include "KiCad/FootprintLibrary.hpp"
-#include "KiCad/SymbolLibraries.hpp"
+#include "QiCad/FootprintLibrary.hpp"
+#include "QiCad/SymbolLibraries.hpp"
 
-namespace kicad {
+namespace qicad {
 
     namespace footprintLibraries {
 
@@ -106,4 +106,4 @@ namespace kicad {
         return remember(std::make_shared<const Footprint>(std::move(read->value)));
     }
 
-}  // namespace kicad
+}  // namespace qicad

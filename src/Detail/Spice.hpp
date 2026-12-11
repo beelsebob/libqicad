@@ -14,12 +14,12 @@
 #include <string_view>
 #include <vector>
 
-#include "KiCad/Common.hpp"
-#include "KiCad/EmbeddedFiles.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Schematic/Netlist.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/EmbeddedFiles.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Schematic/Netlist.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     class NetlistDesign;
 
@@ -493,4 +493,4 @@ namespace kicad::detail {
     /// A wrapper's node for schematic pin `pin`: `n` and its encoded number.
     [[nodiscard]] std::string repeatNode(std::string_view pin);
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

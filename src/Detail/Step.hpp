@@ -12,10 +12,10 @@
 
 #include "Detail/StepSource.hpp"
 #include "Detail/SurfaceTextures.hpp"
-#include "KiCad/Geometry/BRep.hpp"
-#include "KiCad/Geometry/Matrix.hpp"
+#include "QiCad/Geometry/BRep.hpp"
+#include "QiCad/Geometry/Matrix.hpp"
 
-namespace kicad::detail::step {
+namespace qicad::detail::step {
 
     /// A solid: `region`, one outer loop turning from the x axis toward the y
     /// axis and the holes inside it turning the other way (as a component of
@@ -185,4 +185,4 @@ namespace kicad::detail::step {
     /// and anything beyond printable ASCII as `\X2\`-encoded UTF-16.
     [[nodiscard]] std::string string(std::string_view text);
 
-}  // namespace kicad::detail::step
+}  // namespace qicad::detail::step

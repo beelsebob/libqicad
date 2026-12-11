@@ -13,11 +13,11 @@
 #include <variant>
 #include <vector>
 
-#include "KiCad/LibraryManager.hpp"
-#include "KiCad/SymbolLibrary.hpp"
-#include "KiCad/SymbolLibraryDirectory.hpp"
+#include "QiCad/LibraryManager.hpp"
+#include "QiCad/SymbolLibrary.hpp"
+#include "QiCad/SymbolLibraryDirectory.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     struct InstalledSymbolLibraryState {
         std::string name;
@@ -110,4 +110,4 @@ namespace kicad::detail {
         const std::filesystem::path& destination, bool collapse,
         const std::function<Result<std::filesystem::path>(const std::filesystem::path& staging)>& fetch);
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

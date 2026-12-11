@@ -8,7 +8,7 @@
 #include <thread>
 #include <utility>
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     ThreadPool::ThreadPool(std::size_t workers) {
         for (std::size_t i = 0; i < workers; ++i) {
@@ -95,4 +95,4 @@ namespace kicad::detail {
         return *pool;
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

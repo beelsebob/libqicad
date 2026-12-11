@@ -14,10 +14,10 @@
 #include "Detail/DrillTotals.hpp"
 #include "Detail/FootprintVariables.hpp"
 #include "Detail/ThreadPool.hpp"
-#include "KiCad/Indirect.hpp"
-#include "KiCad/Unrecognized.hpp"
+#include "QiCad/Indirect.hpp"
+#include "QiCad/Unrecognized.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     namespace {
 
@@ -76,11 +76,11 @@ namespace kicad::detail {
         [[nodiscard]] bool showsVariables(const board::Item& item) {
             bool found = false;
             const auto look = [&](const auto& text, const auto& /*local*/) { found = found || mayShowVariables(text); };
-            kicad::visit(
+            qicad::visit(
                 [&](const auto& value) {
                     if constexpr (std::is_same_v<std::decay_t<decltype(value)>, board::FootprintInstanceItem>) {
                         for (const auto& child : value.footprint.items) {
-                            kicad::visit([&](const auto& held) { forEachText(held, value.layer(), look); }, child);
+                            qicad::visit([&](const auto& held) { forEachText(held, value.layer(), look); }, child);
                         }
                     } else {
                         forEachText(value, std::string{}, look);
@@ -94,7 +94,7 @@ namespace kicad::detail {
         [[nodiscard]] std::shared_ptr<const ShownItem> expanded(const board::Item& stored, const Board& board, const Environment& environment) {
             auto made = std::make_shared<ShownItem>(ShownItem{stored, {}});
             const RecordingTextInputs noting(made->inputs);
-            kicad::visit(
+            qicad::visit(
                 [&](auto& value) {
                     if constexpr (std::is_same_v<std::decay_t<decltype(value)>, board::FootprintInstanceItem>) {
                         // What the footprint supplies is worked out once, from the
@@ -103,13 +103,13 @@ namespace kicad::detail {
                         const auto expand = [&](auto& text, const auto& local) {
                             if (mayShowVariables(text)) {
                                 if (!values) {
-                                    values = std::make_shared<const FootprintValues>(footprintValues(kicad::get<board::FootprintInstanceItem>(stored), board, environment));
+                                    values = std::make_shared<const FootprintValues>(footprintValues(qicad::get<board::FootprintInstanceItem>(stored), board, environment));
                                 }
                                 text = board.expandTextVariables(text, inFootprintScope(environment, values, local()));
                             }
                         };
                         for (auto& child : value.footprint.items) {
-                            kicad::visit([&](auto& held) { forEachText(held, value.layer(), expand); }, child);
+                            qicad::visit([&](auto& held) { forEachText(held, value.layer(), expand); }, child);
                         }
                     } else {
                         forEachText(value, std::string{}, [&](auto& text, const auto& local) {
@@ -162,11 +162,11 @@ namespace kicad::detail {
                 if (const Uuid* uuid = uuidOf(item)) {
                     targets.insert(lowered(uuid->str()));
                 }
-                unrecognized = unrecognized || kicad::holdsAlternative<Unrecognized>(item);
-                if (const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item)) {
+                unrecognized = unrecognized || qicad::holdsAlternative<Unrecognized>(item);
+                if (const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&item)) {
                     anyFootprint = true;
                     for (const auto& child : footprint->footprint.items) {
-                        const auto* field = kicad::getIf<board::FootprintProperty>(&child);
+                        const auto* field = qicad::getIf<board::FootprintProperty>(&child);
                         if (field && field->name == "Reference") {
                             targets.insert(lowered(field->attributes.text.text));
                         }
@@ -285,4 +285,4 @@ namespace kicad::detail {
         return shownText(*snapshot.board, snapshot.inputs->environment, previous, snapshot.board);
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

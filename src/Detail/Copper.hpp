@@ -8,14 +8,14 @@
 #include <utility>
 #include <vector>
 
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/FootprintInstanceItem.hpp"
-#include "KiCad/Board/ZoneItem.hpp"
-#include "KiCad/DesignRules.hpp"
-#include "KiCad/Geometry/BRep.hpp"
-#include "KiCad/Geometry/Matrix.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/FootprintInstanceItem.hpp"
+#include "QiCad/Board/ZoneItem.hpp"
+#include "QiCad/DesignRules.hpp"
+#include "QiCad/Geometry/BRep.hpp"
+#include "QiCad/Geometry/Matrix.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     /// `shape` moved by `matrix`, circular arcs kept circular where the
     /// matrix keeps circles round.
@@ -240,4 +240,4 @@ namespace kicad::detail {
     /// crossing itself, or two loops crossing.
     [[nodiscard]] geo::BRep2d boardRegion(const Board& board);
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

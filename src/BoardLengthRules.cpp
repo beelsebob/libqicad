@@ -30,15 +30,15 @@
 #include "Detail/DesignRules.hpp"
 #include "Detail/ThreadPool.hpp"
 #include "Detail/Unrecognized.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/Items.hpp"
-#include "KiCad/Clearances.hpp"
-#include "KiCad/CustomRules/Evaluation.hpp"
-#include "KiCad/DesignRules.hpp"
-#include "KiCad/Indirect.hpp"
-#include "KiCad/ZoneIterator.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/Items.hpp"
+#include "QiCad/Clearances.hpp"
+#include "QiCad/CustomRules/Evaluation.hpp"
+#include "QiCad/DesignRules.hpp"
+#include "QiCad/Indirect.hpp"
+#include "QiCad/ZoneIterator.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     std::optional<PairName> pairName(std::string_view net) {
         // Past any digits and underscores it ends with, which the other net's name has too.
@@ -1451,7 +1451,7 @@ namespace kicad::detail {
         // What tuning patterns made.
         std::set<std::string> tuned;
         for (const auto& item : board.items()) {
-            if (const auto* generated = kicad::getIf<board::GeneratedItem>(&item); generated && generated->type == "tuning_pattern") {
+            if (const auto* generated = qicad::getIf<board::GeneratedItem>(&item); generated && generated->type == "tuning_pattern") {
                 for (const auto& member : generated->members) {
                     tuned.insert(member.str());
                 }
@@ -1482,7 +1482,7 @@ namespace kicad::detail {
             piece.uuid = uuidOf(board, reference);
             piece.position = positionOn(board, reference);
             piece.focus = piece.position;
-            if (const auto* segment = kicad::getIf<board::SegmentItem>(&item)) {
+            if (const auto* segment = qicad::getIf<board::SegmentItem>(&item)) {
                 const auto layer = inStack(segment->layer());
                 if (!layer) {
                     continue;
@@ -1496,7 +1496,7 @@ namespace kicad::detail {
                 piece.width = segment->width.value_or(0.0);
                 piece.length = line.length();
                 add(std::move(piece), segment->net);
-            } else if (const auto* arc = kicad::getIf<board::TrackArcItem>(&item)) {
+            } else if (const auto* arc = qicad::getIf<board::TrackArcItem>(&item)) {
                 const auto layer = inStack(arc->layer());
                 if (!layer) {
                     continue;
@@ -1514,7 +1514,7 @@ namespace kicad::detail {
                 piece.width = arc->width.value_or(0.0);
                 piece.length = static_cast<double>(arc->arc.length());
                 add(std::move(piece), arc->net);
-            } else if (const auto* via = kicad::getIf<board::ViaItem>(&item)) {
+            } else if (const auto* via = qicad::getIf<board::ViaItem>(&item)) {
                 const auto top = via->layers ? inStack(via->layers->start) : std::optional<std::size_t>(0);
                 const auto bottom = via->layers ? inStack(via->layers->end) : std::optional(stack.size() - 1);
                 if (!top || !bottom) {
@@ -1525,10 +1525,10 @@ namespace kicad::detail {
                 piece.bottom = std::max(*top, *bottom);
                 piece.representative = stack[*top];
                 add(std::move(piece), via->net);
-            } else if (const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item)) {
+            } else if (const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&item)) {
                 const auto& children = footprint->footprint.items;
                 for (std::size_t c = 0; c < children.size(); ++c) {
-                    const auto* pad = kicad::getIf<board::PadItem>(&children[c]);
+                    const auto* pad = qicad::getIf<board::PadItem>(&children[c]);
                     if (!pad || data.padLayers(*pad).empty()) {
                         continue;
                     }
@@ -1822,8 +1822,8 @@ namespace kicad::detail {
                 const Piece* piece = at == data.pieceAt.end() ? nullptr : &data.pieces[at->second];
                 // Route by what it is, netless or not.
                 const board::Item& top = data.inputs.board.items()[reference.item];
-                const bool route = !reference.child && (kicad::holdsAlternative<board::SegmentItem>(top) || kicad::holdsAlternative<board::TrackArcItem>(top) ||
-                                                        kicad::holdsAlternative<board::ViaItem>(top));
+                const bool route = !reference.child && (qicad::holdsAlternative<board::SegmentItem>(top) || qicad::holdsAlternative<board::TrackArcItem>(top) ||
+                                                        qicad::holdsAlternative<board::ViaItem>(top));
                 if (route) {
                     const bool excused = arcs ? piece && (piece->net == members[0]->net || piece->net == members[1]->net)
                                               : std::ranges::any_of(span.clippedEnds, [&](const Point2d& end) { return holds(other, end); });
@@ -1923,4 +1923,4 @@ namespace kicad::detail {
         return inBatches(data.inputs, report, data.pairs.size(), [&](std::size_t k, std::vector<drc::Violation>& found) { data.checkPair(k, found); }, advanced);
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

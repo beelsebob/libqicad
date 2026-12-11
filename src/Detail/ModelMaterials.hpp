@@ -8,7 +8,7 @@
 #include "Detail/Step.hpp"
 #include "Detail/SurfaceTextures.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     /// A material guessed for a surface: what it is called, and how it takes
     /// light as glTF's metallic-roughness model has it.
@@ -92,4 +92,4 @@ namespace kicad::detail {
     /// shield's white a bright silver).
     [[nodiscard]] EstimatedMaterial sheetMetalMaterial();
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

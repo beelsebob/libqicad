@@ -29,16 +29,16 @@
 #include "Detail/SymbolParity.hpp"
 #include "Detail/ThreadPool.hpp"
 #include "Detail/WorksheetDrawing.hpp"
-#include "KiCad/ElectricalRules.hpp"
-#include "KiCad/FootprintLibraries.hpp"
-#include "KiCad/FootprintPadIterator.hpp"
-#include "KiCad/Indirect.hpp"
-#include "KiCad/Project.hpp"
-#include "KiCad/Schematic.hpp"
-#include "KiCad/Schematic/Items.hpp"
-#include "KiCad/SymbolLibraries.hpp"
+#include "QiCad/ElectricalRules.hpp"
+#include "QiCad/FootprintLibraries.hpp"
+#include "QiCad/FootprintPadIterator.hpp"
+#include "QiCad/Indirect.hpp"
+#include "QiCad/Project.hpp"
+#include "QiCad/Schematic.hpp"
+#include "QiCad/Schematic/Items.hpp"
+#include "QiCad/SymbolLibraries.hpp"
 
-namespace kicad {
+namespace qicad {
 
     namespace detail {
 
@@ -736,7 +736,7 @@ namespace kicad {
                     if (found != _values.end()) {
                         return found->second;
                     }
-                    const auto& symbol = kicad::get<schematic::SymbolInstanceItem>(itemsOf(page)[item]);
+                    const auto& symbol = qicad::get<schematic::SymbolInstanceItem>(itemsOf(page)[item]);
                     return _values.emplace(std::pair{page, item}, symbolValues(document(page), symbol, pathOf(page), _scopes[page], _status[page]))
                         .first->second;
                 }
@@ -749,7 +749,7 @@ namespace kicad {
 
                 /// The scope of a placed symbol's text.
                 Environment symbolScope(std::size_t page, std::size_t item) const {
-                    const auto& symbol = kicad::get<schematic::SymbolInstanceItem>(itemsOf(page)[item]);
+                    const auto& symbol = qicad::get<schematic::SymbolInstanceItem>(itemsOf(page)[item]);
                     const TextResolver pinNets = [this, page, symbol = &symbol](const std::string& name) {
                         return symbolPinNet(_pages, page, *symbol, name, _scopes[page]);
                     };
@@ -758,7 +758,7 @@ namespace kicad {
 
                 /// A field of a placed symbol, as its symbol shows it; empty without one.
                 std::string symbolField(std::size_t page, std::size_t item, std::string_view name) const {
-                    const auto& symbol = kicad::get<schematic::SymbolInstanceItem>(itemsOf(page)[item]);
+                    const auto& symbol = qicad::get<schematic::SymbolInstanceItem>(itemsOf(page)[item]);
                     for (const auto& property : symbol.properties) {
                         if (property.name == name) {
                             return symbolScope(page, item).shownText(property.text.text);
@@ -769,7 +769,7 @@ namespace kicad {
 
                 /// The scope of a label's text and fields.
                 Environment labelScope(std::size_t page, std::size_t item) const {
-                    const auto& label = kicad::get<schematic::TextItem>(itemsOf(page)[item]);
+                    const auto& label = qicad::get<schematic::TextItem>(itemsOf(page)[item]);
                     const schematic::SheetConnections* connections = _graph.connectivity.sheet(pathOf(page));
                     const schematic::ConnectedNet* net = nullptr;
                     std::string local;
@@ -799,20 +799,20 @@ namespace kicad {
                     out.item = index;
                     out.uuid = Uuid(schematicItemUuid(item));
                     out.position = itemPosition(item);
-                    if (const auto* wire = kicad::getIf<schematic::WireItem>(&item)) {
+                    if (const auto* wire = qicad::getIf<schematic::WireItem>(&item)) {
                         out.kind = wire->bus ? erc::ItemKind::Bus : erc::ItemKind::Wire;
                         for (const auto& element : wire->points) {
                             if (const auto* point = std::get_if<Point2d>(&element)) {
                                 out.end = *point;
                             }
                         }
-                    } else if (kicad::getIf<schematic::JunctionItem>(&item)) {
+                    } else if (qicad::getIf<schematic::JunctionItem>(&item)) {
                         out.kind = erc::ItemKind::Junction;
-                    } else if (kicad::getIf<schematic::NoConnectItem>(&item)) {
+                    } else if (qicad::getIf<schematic::NoConnectItem>(&item)) {
                         out.kind = erc::ItemKind::NoConnect;
-                    } else if (kicad::getIf<schematic::BusEntryItem>(&item)) {
+                    } else if (qicad::getIf<schematic::BusEntryItem>(&item)) {
                         out.kind = erc::ItemKind::BusEntry;
-                    } else if (const auto* text = kicad::getIf<schematic::TextItem>(&item)) {
+                    } else if (const auto* text = qicad::getIf<schematic::TextItem>(&item)) {
                         switch (text->kind) {
                             case TextKind::Text:
                                 out.kind = erc::ItemKind::Text;
@@ -835,15 +835,15 @@ namespace kicad {
                             const auto& field = text->properties.front();
                             out.firstField = std::pair(field.name, labelScope(page, index).shownText(field.text.text));
                         }
-                    } else if (const auto* box = kicad::getIf<schematic::TextBoxItem>(&item)) {
+                    } else if (const auto* box = qicad::getIf<schematic::TextBoxItem>(&item)) {
                         out.kind = erc::ItemKind::TextBox;
                         out.text = box->text.text;
-                    } else if (const auto* symbol = kicad::getIf<schematic::SymbolInstanceItem>(&item)) {
+                    } else if (const auto* symbol = qicad::getIf<schematic::SymbolInstanceItem>(&item)) {
                         out.kind = erc::ItemKind::Symbol;
                         out.reference = valueOf(page, index, "Reference");
                         out.baseReference = valueOf(page, index, "SHORT_REFERENCE");
                         out.libraryItem = symbolLibraries::splitLibraryId(symbol->libraryId).item;
-                    } else if (const auto* sheet = kicad::getIf<schematic::SheetItem>(&item)) {
+                    } else if (const auto* sheet = qicad::getIf<schematic::SheetItem>(&item)) {
                         out.kind = erc::ItemKind::Sheet;
                         out.reference = sheet->sheetName().value_or(std::string());
                     }
@@ -879,7 +879,7 @@ namespace kicad {
                 }
 
                 erc::ViolationItem sheetPinAt(std::size_t page, std::size_t item, std::size_t index) {
-                    const auto& sheet = kicad::get<schematic::SheetItem>(itemsOf(page)[item]);
+                    const auto& sheet = qicad::get<schematic::SheetItem>(itemsOf(page)[item]);
                     const auto& pin = sheet.pins[index];
                     erc::ViolationItem out;
                     out.kind = erc::ItemKind::SheetPin;
@@ -996,7 +996,7 @@ namespace kicad {
                         if (const auto parent = _pages[page].parent) {
                             const auto& items = itemsOf(*parent);
                             for (std::size_t i = 0; i < items.size(); ++i) {
-                                if (kicad::getIf<schematic::SheetItem>(&items[i]) == _pages[page].placing) {
+                                if (qicad::getIf<schematic::SheetItem>(&items[i]) == _pages[page].placing) {
                                     _placingItem[page] = i;
                                     _children[*parent][i] = page;
                                     break;
@@ -1047,7 +1047,7 @@ namespace kicad {
                         auto& flags = _flags.emplace_back();
                         const auto& items = itemsOf(page);
                         for (std::size_t i = 0; i < items.size(); ++i) {
-                            if (const auto* flag = kicad::getIf<schematic::NoConnectItem>(&items[i])) {
+                            if (const auto* flag = qicad::getIf<schematic::NoConnectItem>(&items[i])) {
                                 const ConnectionPoint point = connectionPoint(flag->position().position);
                                 flags.emplace_back(i, point);
                                 for (const std::size_t island : islandsAt(page, point)) {
@@ -1057,7 +1057,7 @@ namespace kicad {
                         }
                         // Symbols whose definition the cache has not got.
                         for (std::size_t i = 0; i < items.size(); ++i) {
-                            if (const auto* symbol = kicad::getIf<schematic::SymbolInstanceItem>(&items[i]);
+                            if (const auto* symbol = qicad::getIf<schematic::SymbolInstanceItem>(&items[i]);
                                 symbol && !graph.symbols.contains(i) && _firstUse[page]) {
                                 _report.warnings.push_back(
                                     {ErrorCode::InvalidValue, "the symbol " + valueOf(page, i, "Reference") + " (" + symbol->libraryId + ") on " +
@@ -1215,7 +1215,7 @@ namespace kicad {
                 static bool annotated(const std::string& base) { return !base.empty() && !base.ends_with('?'); }
 
                 erc::Location symbolLocation(std::size_t page, std::size_t item) const {
-                    return at(page, kicad::get<schematic::SymbolInstanceItem>(itemsOf(page)[item]).position().position);
+                    return at(page, qicad::get<schematic::SymbolInstanceItem>(itemsOf(page)[item]).position().position);
                 }
 
                 void annotation() {
@@ -1264,7 +1264,7 @@ namespace kicad {
                         const auto& items = itemsOf(page);
                         std::vector<std::pair<std::size_t, std::string>> names;
                         for (std::size_t i = 0; i < items.size(); ++i) {
-                            if (const auto* sheet = kicad::getIf<schematic::SheetItem>(&items[i])) {
+                            if (const auto* sheet = qicad::getIf<schematic::SheetItem>(&items[i])) {
                                 const std::string shown = inFieldScope(_scopes[page], sheet->properties).shownText(sheet->sheetName().value_or(std::string()));
                                 names.emplace_back(i, lowered(shown));
                             }
@@ -1272,7 +1272,7 @@ namespace kicad {
                         for (std::size_t a = 0; a < names.size(); ++a) {
                             for (std::size_t b = a + 1; b < names.size(); ++b) {
                                 if (names[a].second == names[b].second) {
-                                    const auto& first = kicad::get<schematic::SheetItem>(items[names[a].first]);
+                                    const auto& first = qicad::get<schematic::SheetItem>(items[names[a].first]);
                                     emit(Check::DuplicateSheetNames, {itemAt(page, names[a].first), itemAt(page, names[b].first)},
                                          {at(page, first.position().position)});
                                 }
@@ -1333,7 +1333,7 @@ namespace kicad {
                             if (resolved.definition == nullptr) {
                                 continue;
                             }
-                            const std::string& id = kicad::get<schematic::SymbolInstanceItem>(itemsOf(page)[item]).libraryId;
+                            const std::string& id = qicad::get<schematic::SymbolInstanceItem>(itemsOf(page)[item]).libraryId;
                             const auto named = symbolLibraries::splitLibraryId(id);
                             const symbolLibraries::Lookup lookup = libraries.find(id);
                             if (!lookup) {
@@ -1429,7 +1429,7 @@ namespace kicad {
                 /// delegation: the active variant's, if the instance has a record
                 /// for it (its own, else the base's), else the base's.
                 schematic::PinMapOverride ownOverride(std::size_t page, std::size_t item) const {
-                    const auto& symbol = kicad::get<schematic::SymbolInstanceItem>(itemsOf(page)[item]);
+                    const auto& symbol = qicad::get<schematic::SymbolInstanceItem>(itemsOf(page)[item]);
                     schematic::PinMapOverride out = symbol.pinMapOverride.value_or(schematic::PinMapOverride{});
                     const auto& variant = _in.environment.variant;
                     if (const auto* instance = instanceAt(symbol, pathOf(page)); instance && variant) {
@@ -1514,7 +1514,7 @@ namespace kicad {
                     for (std::size_t page = 0; page < _pages.size(); ++page) {
                         const auto& items = itemsOf(page);
                         for (std::size_t item = 0; item < items.size(); ++item) {
-                            if (!kicad::getIf<schematic::SymbolInstanceItem>(&items[item])) {
+                            if (!qicad::getIf<schematic::SymbolInstanceItem>(&items[item])) {
                                 continue;
                             }
                             const std::string id = assignedFootprint(page, item);
@@ -1855,7 +1855,7 @@ namespace kicad {
                     for (std::size_t page = 0; page < _pages.size(); ++page) {
                         const auto& items = itemsOf(page);
                         for (std::size_t item = 0; item < items.size(); ++item) {
-                            const auto* symbol = kicad::getIf<schematic::SymbolInstanceItem>(&items[item]);
+                            const auto* symbol = qicad::getIf<schematic::SymbolInstanceItem>(&items[item]);
                             if (symbol == nullptr) {
                                 continue;
                             }
@@ -2060,7 +2060,7 @@ namespace kicad {
                                                 std::ranges::any_of(_claimsOfNet[scalar],
                                                                     [&](std::size_t c) { return std::ranges::find(members, claim(c).full) != members.end(); });
                             if (!member) {
-                                const auto& entry = kicad::get<schematic::BusEntryItem>(itemsOf(page)[graph.nodes[n].item]);
+                                const auto& entry = qicad::get<schematic::BusEntryItem>(itemsOf(page)[graph.nodes[n].item]);
                                 emit(Check::NetNotBusMember, {nodeAt(page, n), nodeAt(page, *busNode)}, {at(page, entry.position().position)},
                                      erc::Names{{netName(scalar), netName(bus)}});
                             }
@@ -2100,7 +2100,7 @@ namespace kicad {
                     for (std::size_t page = 0; page < _pages.size(); ++page) {
                         const GraphPage& graph = graphOf(page);
                         for (const auto& [item, point] : _flags[page]) {
-                            const auto& flag = kicad::get<schematic::NoConnectItem>(itemsOf(page)[item]);
+                            const auto& flag = qicad::get<schematic::NoConnectItem>(itemsOf(page)[item]);
                             std::vector<std::size_t> touching;
                             if (const auto found = _portsAt[page].find(point); found != _portsAt[page].end()) {
                                 for (const std::size_t p : found->second) {
@@ -2122,7 +2122,7 @@ namespace kicad {
                                 const GraphNode& node = graph.nodes[n];
                                 return node.kind == NodeKind::SheetPin ||
                                        (node.kind == NodeKind::Label &&
-                                        kicad::get<schematic::TextItem>(itemsOf(page)[node.item]).kind == TextKind::HierarchicalLabel);
+                                        qicad::get<schematic::TextItem>(itemsOf(page)[node.item]).kind == TextKind::HierarchicalLabel);
                             };
                             // On an electrical no-connect pin, a hierarchical label or a sheet
                             // pin: as it should be.
@@ -2204,7 +2204,7 @@ namespace kicad {
                                 } else if (kind == NodeKind::SheetPin) {
                                     sheetPin = true;
                                 } else if (kind == NodeKind::Label &&
-                                           kicad::get<schematic::TextItem>(items[graph.nodes[n].item]).kind != TextKind::DirectiveLabel) {
+                                           qicad::get<schematic::TextItem>(items[graph.nodes[n].item]).kind != TextKind::DirectiveLabel) {
                                     label = true;
                                 }
                             }
@@ -2228,7 +2228,7 @@ namespace kicad {
                                         const GraphNode& node = nodeOf(otherPage, n);
                                         counterpart =
                                             counterpart || (node.kind == NodeKind::Label &&
-                                                            kicad::get<schematic::TextItem>(itemsOf(otherPage)[node.item]).kind != TextKind::DirectiveLabel);
+                                                            qicad::get<schematic::TextItem>(itemsOf(otherPage)[node.item]).kind != TextKind::DirectiveLabel);
                                     }
                                 }
                                 if (!contact || !counterpart) {
@@ -2286,7 +2286,7 @@ namespace kicad {
                         if (!_pages[page].parent) {
                             for (std::size_t n = 0; n < graph.nodes.size(); ++n) {
                                 const GraphNode& node = graph.nodes[n];
-                                if (node.kind == NodeKind::Label && kicad::get<schematic::TextItem>(items[node.item]).kind == TextKind::HierarchicalLabel) {
+                                if (node.kind == NodeKind::Label && qicad::get<schematic::TextItem>(items[node.item]).kind == TextKind::HierarchicalLabel) {
                                     emit(Check::PinNotConnected, {nodeAt(page, n)}, {at(page, portOf(page, n).where)}, erc::NoDetail{}, {.paths = Paths::None});
                                 }
                             }
@@ -2357,7 +2357,7 @@ namespace kicad {
                             if (graph.nodes[n].kind != NodeKind::Label) {
                                 continue;
                             }
-                            const auto& label = kicad::get<schematic::TextItem>(items[graph.nodes[n].item]);
+                            const auto& label = qicad::get<schematic::TextItem>(items[graph.nodes[n].item]);
                             const std::size_t island = islandOf(page, n);
                             const bool open = _nodesOf[island].size() == 1;
                             if (label.kind == TextKind::DirectiveLabel) {
@@ -2390,7 +2390,7 @@ namespace kicad {
                                         ++count;
                                         portsHere += otherPage == page ? 1 : 0;
                                     } else if (node.kind == NodeKind::Label && _pages[otherPage].parent &&
-                                               kicad::get<schematic::TextItem>(itemsOf(otherPage)[node.item]).kind == TextKind::HierarchicalLabel) {
+                                               qicad::get<schematic::TextItem>(itemsOf(otherPage)[node.item]).kind == TextKind::HierarchicalLabel) {
                                         const auto found = _claimOfNode[otherPage].find(m);
                                         if (ports.insert({otherPage, found != _claimOfNode[otherPage].end() ? claim(found->second).name : std::string()})
                                                 .second) {
@@ -2714,7 +2714,7 @@ namespace kicad {
                             continue;
                         }
                         for (const auto& item : itemsOf(page)) {
-                            if (const auto* chain = kicad::getIf<schematic::NetChainItem>(&item)) {
+                            if (const auto* chain = qicad::getIf<schematic::NetChainItem>(&item)) {
                                 out.push_back(chain);
                             }
                         }
@@ -3089,7 +3089,7 @@ namespace kicad {
                         const Environment& scope = _scopes[page];
                         for (std::size_t i = 0; i < items.size(); ++i) {
                             const auto& item = items[i];
-                            if (const auto* text = kicad::getIf<schematic::TextItem>(&item)) {
+                            if (const auto* text = qicad::getIf<schematic::TextItem>(&item)) {
                                 const erc::Location where = at(page, text->position().position);
                                 if (text->kind == TextKind::Text) {
                                     checkText(text->text.text, scope, [&] { return itemAt(page, i); }, where, std::nullopt);
@@ -3106,9 +3106,9 @@ namespace kicad {
                                         field.text.text, label, [&] { return fieldAt(page, i, k, field, field.text.text); }, at(page, field.position.position),
                                         field.text.text);
                                 }
-                            } else if (const auto* box = kicad::getIf<schematic::TextBoxItem>(&item)) {
+                            } else if (const auto* box = qicad::getIf<schematic::TextBoxItem>(&item)) {
                                 checkText(box->text.text, scope, [&] { return itemAt(page, i); }, at(page, box->position().position), std::nullopt);
-                            } else if (const auto* table = kicad::getIf<schematic::TableItem>(&item)) {
+                            } else if (const auto* table = qicad::getIf<schematic::TableItem>(&item)) {
                                 for (std::size_t k = 0; k < table->cells.size(); ++k) {
                                     const auto& cell = table->cells[k];
                                     const auto named = [&] {
@@ -3130,7 +3130,7 @@ namespace kicad {
                                     };
                                     checkText(cell.text.text, scope, named, at(page, cell.position().position), std::nullopt);
                                 }
-                            } else if (const auto* symbol = kicad::getIf<schematic::SymbolInstanceItem>(&item)) {
+                            } else if (const auto* symbol = qicad::getIf<schematic::SymbolInstanceItem>(&item)) {
                                 const Environment own = symbolScope(page, i);
                                 for (std::size_t k = 0; k < symbol->properties.size(); ++k) {
                                     const auto& field = symbol->properties[k];
@@ -3141,7 +3141,7 @@ namespace kicad {
                                 if (const auto found = graphOf(page).symbols.find(i); found != graphOf(page).symbols.end()) {
                                     const ResolvedSymbol& resolved = found->second;
                                     for (std::size_t k = 0; k < resolved.items.size(); ++k) {
-                                        const auto* bodyText = kicad::getIf<schematic::TextItem>(resolved.items[k]);
+                                        const auto* bodyText = qicad::getIf<schematic::TextItem>(resolved.items[k]);
                                         if (bodyText == nullptr) {
                                             continue;
                                         }
@@ -3158,7 +3158,7 @@ namespace kicad {
                                         checkText(bodyText->text.text, own, named, at(page, placed), std::nullopt);
                                     }
                                 }
-                            } else if (const auto* sheet = kicad::getIf<schematic::SheetItem>(&item)) {
+                            } else if (const auto* sheet = qicad::getIf<schematic::SheetItem>(&item)) {
                                 const Environment fields = inFieldScope(scope, sheet->properties);
                                 for (std::size_t k = 0; k < sheet->properties.size(); ++k) {
                                     const auto& field = sheet->properties[k];
@@ -3231,9 +3231,9 @@ namespace kicad {
                         const auto& items = itemsOf(page);
                         for (std::size_t i = 0; i < items.size(); ++i) {
                             const std::vector<schematic::Property>* fields = nullptr;
-                            if (const auto* symbol = kicad::getIf<schematic::SymbolInstanceItem>(&items[i])) {
+                            if (const auto* symbol = qicad::getIf<schematic::SymbolInstanceItem>(&items[i])) {
                                 fields = &symbol->properties;
-                            } else if (const auto* sheet = kicad::getIf<schematic::SheetItem>(&items[i])) {
+                            } else if (const auto* sheet = qicad::getIf<schematic::SheetItem>(&items[i])) {
                                 fields = &sheet->properties;
                             }
                             if (fields == nullptr) {
@@ -3256,7 +3256,7 @@ namespace kicad {
                                 std::ranges::none_of(resolved.pins, [](const ResolvedPin& pin) { return pin.type == PinElectricalType::PowerIn; })) {
                                 continue;
                             }
-                            const auto& symbol = kicad::get<schematic::SymbolInstanceItem>(itemsOf(page)[item]);
+                            const auto& symbol = qicad::get<schematic::SymbolInstanceItem>(itemsOf(page)[item]);
                             std::string value;
                             for (const auto& property : symbol.properties) {
                                 if (property.name == "Value") {
@@ -3275,7 +3275,7 @@ namespace kicad {
                     for (std::size_t page = 0; page < _pages.size(); ++page) {
                         const auto& items = itemsOf(page);
                         for (std::size_t i = 0; i < items.size(); ++i) {
-                            const auto* label = kicad::getIf<schematic::TextItem>(&items[i]);
+                            const auto* label = qicad::getIf<schematic::TextItem>(&items[i]);
                             if (label &&
                                 (label->kind == TextKind::Label || label->kind == TextKind::GlobalLabel || label->kind == TextKind::HierarchicalLabel) &&
                                 trimmed(label->text.text).empty()) {
@@ -3521,13 +3521,13 @@ namespace kicad {
                         for (std::size_t i = 0; i < items.size(); ++i) {
                             const std::vector<schematic::Property>* fields = nullptr;
                             std::optional<Environment> scope;
-                            if (const auto* label = kicad::getIf<schematic::TextItem>(&items[i]); label && label->kind != TextKind::Text) {
+                            if (const auto* label = qicad::getIf<schematic::TextItem>(&items[i]); label && label->kind != TextKind::Text) {
                                 fields = &label->properties;
                                 scope = inFieldScope(_scopes[page], label->properties);
-                            } else if (const auto* symbol = kicad::getIf<schematic::SymbolInstanceItem>(&items[i])) {
+                            } else if (const auto* symbol = qicad::getIf<schematic::SymbolInstanceItem>(&items[i])) {
                                 fields = &symbol->properties;
                                 scope = symbolScope(page, i);
-                            } else if (const auto* sheet = kicad::getIf<schematic::SheetItem>(&items[i])) {
+                            } else if (const auto* sheet = qicad::getIf<schematic::SheetItem>(&items[i])) {
                                 fields = &sheet->properties;
                                 scope = inFieldScope(_scopes[page], sheet->properties);
                             }
@@ -3687,4 +3687,4 @@ namespace kicad {
         return held.error ? nullptr : held.value;
     }
 
-}  // namespace kicad
+}  // namespace qicad

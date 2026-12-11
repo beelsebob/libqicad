@@ -24,7 +24,7 @@
 #include "Detail/StepCuts.hpp"
 #include "Detail/StepFusion.hpp"
 
-namespace kicad::detail::step {
+namespace qicad::detail::step {
 
     namespace {
 
@@ -1081,12 +1081,12 @@ namespace kicad::detail::step {
 
         std::string out = "ISO-10303-21;\nHEADER;\n";
         out += std::format("FILE_DESCRIPTION(({}),'2;1');\n", string("Printed circuit board"));
-        out += std::format("FILE_NAME({},{},(''),(''),{},{},'');\n", string(model.fileName), string(model.timeStamp), string("libkicad_rw"),
-                           string("libkicad_rw"));
+        out += std::format("FILE_NAME({},{},(''),(''),{},{},'');\n", string(model.fileName), string(model.timeStamp), string("libqicad"),
+                           string("libqicad"));
         out += "FILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF { 1 0 10303 442 1 1 4 }'));\nENDSEC;\nDATA;\n";
         out += w.data();
         out += "ENDSEC;\nEND-ISO-10303-21;\n";
         return out;
     }
 
-}  // namespace kicad::detail::step
+}  // namespace qicad::detail::step

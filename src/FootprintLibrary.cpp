@@ -14,12 +14,12 @@
 
 #include "Detail/Paths.hpp"
 #include "Detail/Reader.hpp"
-#include "KiCad/Common.hpp"
-#include "KiCad/Footprint.hpp"
-#include "KiCad/FootprintLibrary.hpp"
-#include "KiCad/FootprintLibrary/Members.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/Footprint.hpp"
+#include "QiCad/FootprintLibrary.hpp"
+#include "QiCad/FootprintLibrary/Members.hpp"
 
-namespace kicad {
+namespace qicad {
 
     namespace {
 
@@ -307,4 +307,4 @@ namespace kicad {
         return {};
     }
 
-}  // namespace kicad
+}  // namespace qicad

@@ -1,7 +1,7 @@
 // Electrical rule checking's vocabulary: its checks and marker types, its
 // exclusions, and its reports as text and JSON.  The checks themselves are in
 // SchematicElectricalRules.cpp.
-#include "KiCad/ElectricalRules.hpp"
+#include "QiCad/ElectricalRules.hpp"
 
 #include <algorithm>
 #include <array>
@@ -19,7 +19,7 @@
 
 #include "Detail/SchematicText.hpp"
 
-namespace kicad {
+namespace qicad {
 
     namespace {
 
@@ -981,7 +981,7 @@ namespace kicad {
             for (const auto& violation : report.violations) {
                 Json entry = Json::object();
                 entry["check"] = std::string(to_string(violation.check));
-                entry["severity"] = std::string(kicad::to_string(violation.severity));
+                entry["severity"] = std::string(qicad::to_string(violation.severity));
                 entry["description"] = describe(violation);
                 Json items = Json::array();
                 for (const auto& item : violation.items) {
@@ -1090,7 +1090,7 @@ namespace kicad {
                     }
                     ++(violation.severity == Severity::Error ? errors : warnings);
                     out += "[" + std::string(to_string(violation.check)) + "]: " + message(violation) + "\n";
-                    out += "    ; " + std::string(kicad::to_string(violation.severity)) + (violation.exclusion ? " (excluded)" : "") + "\n";
+                    out += "    ; " + std::string(qicad::to_string(violation.severity)) + (violation.exclusion ? " (excluded)" : "") + "\n";
                     if (violation.exclusion && violation.exclusion->comment && !violation.exclusion->comment->empty()) {
                         out += "    " + *violation.exclusion->comment + "\n";
                     }
@@ -1117,7 +1117,7 @@ namespace kicad {
             out["$schema"] = "https://schemas.kicad.org/erc.v1.json";
             out["source"] = options.schematicName;
             out["date"] = options.created;
-            out["kicad_version"] = !options.version.empty() ? options.version : Generator::currentLibKiCadRw.version.value_or("");
+            out["kicad_version"] = !options.version.empty() ? options.version : Generator::currentLibQiCad.version.value_or("");
             out["coordinate_units"] = std::string(to_string(options.units));
             OrderedJson severities = OrderedJson::array();
             severities.push_back("error");
@@ -1149,7 +1149,7 @@ namespace kicad {
                     OrderedJson shown = OrderedJson::object();
                     shown["type"] = std::string(to_string(violation.check));
                     shown["description"] = message(violation);
-                    shown["severity"] = std::string(kicad::to_string(violation.severity));
+                    shown["severity"] = std::string(qicad::to_string(violation.severity));
                     OrderedJson items = OrderedJson::array();
                     for (const ViolationItem* item : shownItems(violation)) {
                         OrderedJson named = OrderedJson::object();
@@ -1185,4 +1185,4 @@ namespace kicad {
 
     }  // namespace erc
 
-}  // namespace kicad
+}  // namespace qicad

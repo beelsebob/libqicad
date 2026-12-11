@@ -7,15 +7,15 @@
 #include <variant>
 #include <vector>
 
-#include "KiCad/Indirect.hpp"
-#include "KiCad/Nets.hpp"
-#include "KiCad/Schematic.hpp"
-#include "KiCad/Schematic/Symbol.hpp"
-#include "KiCad/Schematic/SymbolInstanceItem.hpp"
-#include "KiCad/Schematic/TextItem.hpp"
-#include "KiCad/Symbol.hpp"
+#include "QiCad/Indirect.hpp"
+#include "QiCad/Nets.hpp"
+#include "QiCad/Schematic.hpp"
+#include "QiCad/Schematic/Symbol.hpp"
+#include "QiCad/Schematic/SymbolInstanceItem.hpp"
+#include "QiCad/Schematic/TextItem.hpp"
+#include "QiCad/Symbol.hpp"
 
-namespace kicad {
+namespace qicad {
 
     namespace {
 
@@ -41,7 +41,7 @@ namespace kicad {
 
     const Symbol* Schematic::librarySymbol(std::string_view id) const {
         for (const auto& entry : librarySymbols()) {
-            const auto* definition = kicad::getIf<Symbol>(&entry);
+            const auto* definition = qicad::getIf<Symbol>(&entry);
             if (definition != nullptr && definition->libraryId() == id) {
                 return definition;
             }
@@ -57,7 +57,7 @@ namespace kicad {
         return _nets.get(revision(), [this] {
             NetCollector collector;
             for (const auto& item : items()) {
-                const auto* text = kicad::getIf<schematic::TextItem>(&item);
+                const auto* text = qicad::getIf<schematic::TextItem>(&item);
                 if (text != nullptr && text->kind != schematic::TextKind::Text && text->kind != schematic::TextKind::DirectiveLabel) {
                     collector.note(text->text.text);
                 }
@@ -76,7 +76,7 @@ namespace kicad {
                 }
             };
             for (const auto& item : items()) {
-                if (const auto* text = kicad::getIf<schematic::TextItem>(&item)) {
+                if (const auto* text = qicad::getIf<schematic::TextItem>(&item)) {
                     switch (text->kind) {
                         case schematic::TextKind::GlobalLabel:
                             note(text->text.text, false);
@@ -89,7 +89,7 @@ namespace kicad {
                         case schematic::TextKind::DirectiveLabel:
                             break;
                     }
-                } else if (const auto* symbol = kicad::getIf<schematic::SymbolInstanceItem>(&item)) {
+                } else if (const auto* symbol = qicad::getIf<schematic::SymbolInstanceItem>(&item)) {
                     const auto* definition = librarySymbol(*symbol);
                     if (definition == nullptr || !definition->power()) {
                         continue;
@@ -128,4 +128,4 @@ namespace kicad {
         return std::move(collector.nets);
     }
 
-}  // namespace kicad
+}  // namespace qicad

@@ -7,9 +7,9 @@
 #include <string_view>
 #include <vector>
 
-#include "KiCad/Geometry/BRep.hpp"
+#include "QiCad/Geometry/BRep.hpp"
 
-namespace kicad::detail::svg {
+namespace qicad::detail::svg {
 
     /// SVG path data (the `d` attribute) as runs of edges, in its own
     /// coordinates: one run per subpath, closed ones ending where they start.
@@ -35,4 +35,4 @@ namespace kicad::detail::svg {
     /// be read, or it is drawn some other way (filled, as in colour fonts).
     [[nodiscard]] std::optional<CentreLines> centreLines(std::span<const unsigned char> table, unsigned glyph);
 
-}  // namespace kicad::detail::svg
+}  // namespace qicad::detail::svg

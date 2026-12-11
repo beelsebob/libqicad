@@ -16,16 +16,16 @@
 
 #include "Detail/DesignRules.hpp"
 #include "Detail/ThreadPool.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/Items.hpp"
-#include "KiCad/Board/SpatialIndex.hpp"
-#include "KiCad/Clearances.hpp"
-#include "KiCad/CustomRules/Constraint.hpp"
-#include "KiCad/DesignRules.hpp"
-#include "KiCad/Geometry/BRep.hpp"
-#include "KiCad/Geometry/BoxTree.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/Items.hpp"
+#include "QiCad/Board/SpatialIndex.hpp"
+#include "QiCad/Clearances.hpp"
+#include "QiCad/CustomRules/Constraint.hpp"
+#include "QiCad/DesignRules.hpp"
+#include "QiCad/Geometry/BRep.hpp"
+#include "QiCad/Geometry/BoxTree.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     namespace {
 
@@ -213,8 +213,8 @@ namespace kicad::detail {
 
             [[nodiscard]] static Side sideOf(const BRep2d::Edge& edge, LayerItem body) {
                 Side out{edge, std::move(body)};
-                out.curved = !kicad::holdsAlternative<geo::Line2d>(edge);
-                if (const auto* arc = kicad::getIf<geo::Arc2d>(&edge)) {
+                out.curved = !qicad::holdsAlternative<geo::Line2d>(edge);
+                if (const auto* arc = qicad::getIf<geo::Arc2d>(&edge)) {
                     out.total = arc->sweep.radians();
                 } else if (out.curved) {
                     out.turned.push_back(0.0);
@@ -233,7 +233,7 @@ namespace kicad::detail {
 
             /// How far `side` has turned by the place `at`.
             [[nodiscard]] static double turnedBy(const Side& side, double at) {
-                if (const auto* arc = kicad::getIf<geo::Arc2d>(&side.edge)) {
+                if (const auto* arc = qicad::getIf<geo::Arc2d>(&side.edge)) {
                     return arc->sweep.radians() * at;
                 }
                 if (side.turned.empty()) {
@@ -250,7 +250,7 @@ namespace kicad::detail {
                     return std::nullopt;
                 }
                 const double going = leave > enter ? 1.0 : -1.0;
-                if (const auto* arc = kicad::getIf<geo::Arc2d>(&side.edge)) {
+                if (const auto* arc = qicad::getIf<geo::Arc2d>(&side.edge)) {
                     const double rate = arc->sweep.radians() * going;
                     const double further = (std::copysign(_limit, rate) - entered) / rate;
                     return further <= std::abs(leave - enter) ? std::optional(enter + going * further) : std::nullopt;
@@ -349,11 +349,11 @@ namespace kicad::detail {
                     }
                 };
                 consider(to);
-                if (const auto* line = kicad::getIf<geo::Line2d>(&side.edge)) {
+                if (const auto* line = qicad::getIf<geo::Line2d>(&side.edge)) {
                     const Vector2d along = line->end - line->start;
                     const Vector2d off = point - line->start;
                     consider(std::clamp((off.x() * along.x() + off.y() * along.y()) / (along.x() * along.x() + along.y() * along.y()), from, to));
-                } else if (const auto* arc = kicad::getIf<geo::Arc2d>(&side.edge)) {
+                } else if (const auto* arc = qicad::getIf<geo::Arc2d>(&side.edge)) {
                     const double whole = 2.0 * std::numbers::pi;
                     const double round = std::atan2(point.y() - arc->center.y(), point.x() - arc->center.x()) - arc->start.radians();
                     const double swept = std::abs(arc->sweep.radians());
@@ -492,7 +492,7 @@ namespace kicad::detail {
                 if (!side.curved && !curves(side.onward) && !curves(side.back)) {
                     return;
                 }
-                const auto* arc = kicad::getIf<geo::Arc2d>(&side.edge);
+                const auto* arc = qicad::getIf<geo::Arc2d>(&side.edge);
                 const std::size_t steps = arc ? static_cast<std::size_t>(std::ceil(std::abs(arc->sweep.radians()) / arcStep)) : side.curved ? turningSteps : 1;
                 const auto placeAt = [&](std::size_t step) { return static_cast<double>(step) / static_cast<double>(steps); };
                 // Nothing can come nearer between two steps than the length of a step would let it.
@@ -831,4 +831,4 @@ namespace kicad::detail {
         return true;
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

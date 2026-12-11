@@ -34,10 +34,10 @@
 #include "Detail/Reader.hpp"
 #include "Detail/Shapes.hpp"
 #include "Detail/SvgGlyphs.hpp"
-#include "KiCad/Drawing.hpp"
-#include "KiCad/Geometry/BRep.hpp"
+#include "QiCad/Drawing.hpp"
+#include "QiCad/Geometry/BRep.hpp"
 
-#if KICAD_RW_WITH_FONTS
+#if QICAD_WITH_FONTS
 #include <fontconfig/fontconfig.h>
 #include <ft2build.h>
 #include FT_FREETYPE_H
@@ -49,9 +49,9 @@
 #include <hb.h>
 #endif
 
-namespace kicad {
+namespace qicad {
 
-#if KICAD_RW_WITH_FONTS
+#if QICAD_WITH_FONTS
     namespace detail {
         // The default font's file, generated from src/Fonts/Inductance.otf.
         extern const unsigned char defaultFont[];
@@ -178,7 +178,7 @@ namespace kicad {
             }
         }
 
-#if KICAD_RW_WITH_FONTS
+#if QICAD_WITH_FONTS
 
         struct LibraryDeleter {
             void operator()(FT_Library library) const noexcept { FT_Done_FreeType(library); }
@@ -1149,7 +1149,7 @@ namespace kicad {
             if (!detail::isValidUtf8(text)) {
                 return failure(ErrorCode::InvalidEncoding, "the text to measure is not valid UTF-8");
             }
-#if KICAD_RW_WITH_FONTS
+#if QICAD_WITH_FONTS
             FT_Library rawLibrary = nullptr;
             if (FT_Init_FreeType(&rawLibrary) != 0) {
                 return failure(ErrorCode::RenderingFailed, "FreeType could not be initialized");
@@ -1210,7 +1210,7 @@ namespace kicad {
             (void)fontPaths;
             (void)useSystemFonts;
             (void)outlines;
-            return failure(ErrorCode::RenderingFailed, "this build of kicad_rw has no font support");
+            return failure(ErrorCode::RenderingFailed, "this build of qicad has no font support");
 #endif
         }
 
@@ -1684,4 +1684,4 @@ namespace kicad {
         return simplify && outlines ? out.simplified() : out;
     }
 
-}  // namespace kicad
+}  // namespace qicad

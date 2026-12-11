@@ -1,4 +1,4 @@
-# kicad_rw
+# qicad
 
 A clean-room C++23 library for reading, validating and writing KiCad files,
 implemented solely from the format specification in
@@ -8,39 +8,39 @@ Supported formats (the only ones currently specified):
 
 | File | Model | Format version |
 | --- | --- | --- |
-| `*.kicad_pro` (portable project settings, JSON) | `kicad::Project` | schema 4 |
-| `*.kicad_prl` (per-user local state, JSON) | `kicad::LocalState` | schema 7 |
-| `*.kicad_pcb` (board, S-expression) | `kicad::Board` | writes 20260206, reads ≤ 20261018 |
-| `*.kicad_mod` (footprint library item, S-expression) | `kicad::Footprint` | writes 20260206, reads ≤ 20261018 |
-| `*.pretty` (footprint library directory of `.kicad_mod` items) | `kicad::FootprintLibrary` | none (each item has its own) |
-| `*.kicad_sch` (schematic, S-expression) | `kicad::Schematic` | reads ≤ 20261015 |
-| `*.kicad_sym` (symbol library, S-expression) | `kicad::SymbolLibrary` | writes 20261015, reads ≤ 20261015 |
-| `*.kicad_symdir` (symbol library directory of `.kicad_sym` members) | `kicad::SymbolLibraryDirectory` | none (each member has its own) |
-| `*.kicad_dru` (custom design rules) | `kicad::CustomRules` | version 2 |
-| `fp-lib-table`, `sym-lib-table` (library tables) | `kicad::LibraryTable` | writes 7, reads any |
-| `*.kicad_wks` (worksheet / drawing sheet, S-expression) | `kicad::Worksheet` | writes 20231118, reads ≤ 20231118 and legacy `page_layout` |
-| `*.kicad_jobset` (jobset, JSON) | `kicad::Jobset` | schema 1 |
-| `*.kicad_dbl` (database library descriptor, JSON) | `kicad::DatabaseLibrary` | writes 1, reads 0 and 1 (newer read as 1) |
-| `*.kicad_block` (design block directory: schematic, board, JSON metadata) | `kicad::DesignBlock` | none (each payload has its own) |
-| `*.kicad_blocks` (design-block library directory of `.kicad_block` blocks) | `kicad::DesignBlockLibrary` | none |
+| `*.kicad_pro` (portable project settings, JSON) | `qicad::Project` | schema 4 |
+| `*.kicad_prl` (per-user local state, JSON) | `qicad::LocalState` | schema 7 |
+| `*.kicad_pcb` (board, S-expression) | `qicad::Board` | writes 20260206, reads ≤ 20261018 |
+| `*.kicad_mod` (footprint library item, S-expression) | `qicad::Footprint` | writes 20260206, reads ≤ 20261018 |
+| `*.pretty` (footprint library directory of `.kicad_mod` items) | `qicad::FootprintLibrary` | none (each item has its own) |
+| `*.kicad_sch` (schematic, S-expression) | `qicad::Schematic` | reads ≤ 20261015 |
+| `*.kicad_sym` (symbol library, S-expression) | `qicad::SymbolLibrary` | writes 20261015, reads ≤ 20261015 |
+| `*.kicad_symdir` (symbol library directory of `.kicad_sym` members) | `qicad::SymbolLibraryDirectory` | none (each member has its own) |
+| `*.kicad_dru` (custom design rules) | `qicad::CustomRules` | version 2 |
+| `fp-lib-table`, `sym-lib-table` (library tables) | `qicad::LibraryTable` | writes 7, reads any |
+| `*.kicad_wks` (worksheet / drawing sheet, S-expression) | `qicad::Worksheet` | writes 20231118, reads ≤ 20231118 and legacy `page_layout` |
+| `*.kicad_jobset` (jobset, JSON) | `qicad::Jobset` | schema 1 |
+| `*.kicad_dbl` (database library descriptor, JSON) | `qicad::DatabaseLibrary` | writes 1, reads 0 and 1 (newer read as 1) |
+| `*.kicad_block` (design block directory: schematic, board, JSON metadata) | `qicad::DesignBlock` | none (each payload has its own) |
+| `*.kicad_blocks` (design-block library directory of `.kicad_block` blocks) | `qicad::DesignBlockLibrary` | none |
 
 Each file type provides a strongly typed API. Value types shared by these
 formats (text, strokes, drawn shapes, paper, title blocks, groups, tables,
 embedded files) are in `KiCad/Drawing.hpp` and `KiCad/EmbeddedFiles.hpp`, and
-the `kicad::geo` vectors, lines, boxes and polygons they are built on (and
+the `qicad::geo` vectors, lines, boxes and polygons they are built on (and
 matrices to transform them with) in `KiCad/Geometry/`.
 
 There are currently no known parts of any format that the parser cannot
-handle. `kicad::Unrecognized` (`KiCad/Unrecognized.hpp`) is there just in case:
+handle. `qicad::Unrecognized` (`KiCad/Unrecognized.hpp`) is there just in case:
 if a file turns out to contain something the library does not understand, that
-part is held as an opaque `kicad::Unrecognized` (its keyword and its text are
+part is held as an opaque `qicad::Unrecognized` (its keyword and its text are
 readable) and written back exactly as it was read, so it is preserved. A `#`
-comment line is kept the same way, as a `kicad::Comment`.
+comment line is kept the same way, as a `qicad::Comment`.
 
 ## Building
 
 Requires CMake ≥ 3.25, a C++23 compiler with `<expected>`, nlohmann_json ≥ 3.11
-(found with `find_package`, or downloaded when `KICAD_RW_FETCH_JSON=ON`), libpng
+(found with `find_package`, or downloaded when `QICAD_FETCH_JSON=ON`), libpng
 (reading and writing PNG images), libjpeg (used only to read image resolution
 when old schematics are upgraded), FreeType, HarfBuzz and Fontconfig (used only by
 `Font::measureText`), ICU's common library (Unicode case mapping in
@@ -63,11 +63,11 @@ submodules `ThirdParty/pdfium`, `ThirdParty/dragonbox` and `ThirdParty/fast_floa
 with abseil, Highway, HarfBuzz's subsetter, ICU, FreeType, libjpeg and zlib, and Clang or
 GCC. Without them those checks are left out; the library does not use PDFium.
 
-Options: `KICAD_RW_BUILD_TESTS`, `KICAD_RW_BUILD_TOOLS`, `KICAD_RW_WARNINGS_AS_ERRORS`,
-`KICAD_RW_FETCH_JSON`, `KICAD_RW_WITH_JPEG` (default on; when off, JPEG images in
-old schematics keep their stored scale), `KICAD_RW_WITH_FONTS` (default on; when
+Options: `QICAD_BUILD_TESTS`, `QICAD_BUILD_TOOLS`, `QICAD_WARNINGS_AS_ERRORS`,
+`QICAD_FETCH_JSON`, `QICAD_WITH_JPEG` (default on; when off, JPEG images in
+old schematics keep their stored scale), `QICAD_WITH_FONTS` (default on; when
 off, `Font::measureText` fails with `RenderingFailed`). The library installs a CMake package:
-`find_package(kicad_rw)` → `kicad_rw::kicad_rw`.
+`find_package(qicad)` → `qicad::qicad`.
 
 ## Usage
 
@@ -82,9 +82,9 @@ read or saved.  A project file, for example, is read, inspected, edited and
 written back like this:
 
 ```cpp
-#include <KiCad/KiCad.hpp>
+#include <QiCad/KiCad.hpp>
 
-using namespace kicad;
+using namespace qicad;
 
 Result<Project> project = Project::read("board.kicad_pro");
 if (!project) {
@@ -114,14 +114,14 @@ Boards work the same way:
 ```cpp
 Result<Board> board = Board::read("board.kicad_pcb");
 for (const board::Item& item : board->items()) {
-    if (const board::ViaItem* via = kicad::getIf<board::ViaItem>(&item)) {  // typed objects...
+    if (const board::ViaItem* via = qicad::getIf<board::ViaItem>(&item)) {  // typed objects...
         std::println("via at {} {}", via->at.x(), via->at.y());
     }
 }
-// ...and forms the library does not type are kicad::Unrecognized items.
-// Typed items are held by pointer (kicad::Indirect), so Board.hpp need only
-// declare them: kicad::getIf, kicad::get, kicad::holdsAlternative and
-// kicad::visit see through the pointer, and KiCad/Board/Items.hpp (included by
+// ...and forms the library does not type are qicad::Unrecognized items.
+// Typed items are held by pointer (qicad::Indirect), so Board.hpp need only
+// declare them: qicad::getIf, qicad::get, qicad::holdsAlternative and
+// qicad::visit see through the pointer, and KiCad/Board/Items.hpp (included by
 // KiCad/KiCad.hpp) defines every item.
 
 // Each element of a list has an ItemId; items with a UUID can be found by it.
@@ -214,12 +214,12 @@ their URIs use as KiCad would (the process environment, `kicad_common.json`, the
 library defaults), and `libraryPaths::userSettingsDirectory()` finds the global table:
 
 ```cpp
-const auto settings = kicad::libraryPaths::userSettingsDirectory();
-kicad::libraryTable::ResolveOptions options{.validation = kicad::Validation::Lenient,
-                                            .variables = kicad::libraryPaths::pathVariables(),
+const auto settings = qicad::libraryPaths::userSettingsDirectory();
+qicad::libraryTable::ResolveOptions options{.validation = qicad::Validation::Lenient,
+                                            .variables = qicad::libraryPaths::pathVariables(),
                                             .useEnvironment = true,
-                                            .fallbackName = kicad::libraryPaths::historicalAlias};
-auto libraries = kicad::SymbolLibraries::open(*settings / "sym-lib-table", projectDirectory / "sym-lib-table", options);
+                                            .fallbackName = qicad::libraryPaths::historicalAlias};
+auto libraries = qicad::SymbolLibraries::open(*settings / "sym-lib-table", projectDirectory / "sym-lib-table", options);
 environment.symbolLibraries = libraries->value;
 ```
 
@@ -393,17 +393,17 @@ naming each by its file name as KiCad's stock tables do. Make one and keep it: i
 each library the first time its contents are wanted.
 
 ```cpp
-kicad::LibraryManager libraries;  // LibraryManager::defaultSearchPaths()
+qicad::LibraryManager libraries;  // LibraryManager::defaultSearchPaths()
 for (const auto& symbol : libraries.findSymbols("Device:R")) {  // or "R", in any library
     std::println("{} in {}", symbol.libraryId(), symbol.libraryPath().string());
 }
-std::span<const kicad::InstalledFootprint> all = libraries.footprints();
+std::span<const qicad::InstalledFootprint> all = libraries.footprints();
 ```
 
 `kicadDirectories()` names where KiCad keeps libraries (its installations' `symbols`
 and `footprints`, each version's `3rdparty`, and what its configuration says), and
-`storageDirectory()` where libkicad_rw and the running application keep their own:
-`~/Library/Application Support/libkicad_rw` or `…/<bundle identifier>` (and
+`storageDirectory()` where libqicad and the running application keep their own:
+`~/Library/Application Support/libqicad` or `…/<bundle identifier>` (and
 `/Library/Application Support/…`) on macOS, `$XDG_DATA_HOME/…` (and
 `/usr/local/share/…`) on Linux, and `%LOCALAPPDATA%\…` (and `%ProgramData%\…`) on
 Windows. `LibraryManager::install()` downloads an archive (`http`, `https` or `ftp`:
@@ -414,9 +414,9 @@ to the manager, which finds it at once (spans it gave before are no longer valid
 ```cpp
 const std::string url = "https://example.com/MyLibraries.zip";
 auto installed = libraries.install(
-    url, *kicad::LibraryManager::storageDirectory(kicad::libraryManager::Owner::LibKiCadRw,
-                                                   kicad::libraryManager::Scope::User) /
-             kicad::LibraryManager::installationName(url));
+    url, *qicad::LibraryManager::storageDirectory(qicad::libraryManager::Owner::LibQiCad,
+                                                   qicad::libraryManager::Scope::User) /
+             qicad::LibraryManager::installationName(url));
 ```
 
 A clone that must authenticate tries the SSH agent's keys, then asks
@@ -442,7 +442,7 @@ values (they are reported as warnings on stderr).
 ./build/kicad_show path/to/project.kicad_pro
 ```
 
-`kicad_rw_tool` validates or round-trips any of the ten file types (footprints
+`qicad` validates or round-trips any of the ten file types (footprints
 keep their pads' net assignments and their children's UUIDs), library tables, footprint library directories (whose items
 are written in library context into the output directory) and symbol library
 directories (any directory named `*.kicad_symdir`; written member by member
@@ -451,14 +451,14 @@ into the output directory, leaving its other files alone), design blocks
 could only be read in part are reported and not written):
 
 ```bash
-./build/kicad_rw_tool validate path/to/project.kicad_pro path/to/project.kicad_prl
+./build/qicad validate path/to/project.kicad_pro path/to/project.kicad_prl
 ```
 
 ```bash
-./build/kicad_rw_tool roundtrip --lenient in.kicad_pro out.kicad_pro
+./build/qicad roundtrip --lenient in.kicad_pro out.kicad_pro
 ```
 
-`kicad_rw_tool erc` checks a schematic hierarchy's electrical rules, under the project
+`qicad erc` checks a schematic hierarchy's electrical rules, under the project
 beside it (or the one `--project` names), listing errors and then warnings by sheet;
 `--json` writes the whole report, and `--rpt` or `--rpt-json` a report file in KiCad's
 text or JSON form (positions in `--units mm|in|mils`). It compares placed symbols with
@@ -468,25 +468,25 @@ project's, with KiCad's path variables, the project's text variables and any
 `--var NAME=VALUE`; `--no-libraries` leaves them out. Its exit status is as `drc`'s:
 
 ```bash
-./build/kicad_rw_tool erc path/to/root.kicad_sch
+./build/qicad erc path/to/root.kicad_sch
 ```
 
-`kicad_rw_tool installLibrary` installs a library, or collection of them, from a URL as
-`LibraryManager::install()` does, in libkicad_rw's directory for the user (or the one
+`qicad installLibrary` installs a library, or collection of them, from a URL as
+`LibraryManager::install()` does, in libqicad's directory for the user (or the one
 `--to` names), asking on the terminal for any credentials a clone needs, and whether to
 trust an SSH host it does not know. On a terminal it shows a clone's progress as git does,
 and a download's as a progress bar:
 
 ```bash
-./build/kicad_rw_tool installLibrary https://github.com/example/kicad-libraries.git
+./build/qicad installLibrary https://github.com/example/kicad-libraries.git
 ```
 
-`kicad_rw_tool drc` checks a board's design rules, under the project and custom rules
+`qicad drc` checks a board's design rules, under the project and custom rules
 beside it (or those named by `--project` and `--rules`), and exits with 0 if it has no
 errors, 1 if it has, and 2 if it could not be checked:
 
 ```bash
-./build/kicad_rw_tool drc path/to/board.kicad_pcb
+./build/qicad drc path/to/board.kicad_pcb
 ```
 
 It lists errors, then warnings, and ends with a summary saying how many of the checks
@@ -530,7 +530,7 @@ KiCad writes one (`drc::reportFile()`), for what reads those; `--all` adds the i
 and excluded violations there too:
 
 ```bash
-./build/kicad_rw_tool drc --rpt path/to/board.kicad_pcb > board.rpt
+./build/qicad drc --rpt path/to/board.kicad_pcb > board.rpt
 ```
 
 ```
@@ -561,7 +561,7 @@ stored fills.
 
 ## Design
 
-* **Errors.** Every fallible call returns `std::expected<T, kicad::Error>`.
+* **Errors.** Every fallible call returns `std::expected<T, qicad::Error>`.
   `Error` holds an `ErrorCode` enumerator and a message that begins with the JSON
   Pointer of the offending value, e.g.
   `/net_settings/classes/0/clearance: number -0.1 is out of range (must be >= 0)`.
@@ -627,7 +627,7 @@ The library was written in three steps, keeping KiCad's source code out of it:
 
 ## License
 
-kicad_rw is released under the MIT License; see [LICENSE](LICENSE).
+qicad is released under the MIT License; see [LICENSE](LICENSE).
 [ACKNOWLEDGEMENTS](ACKNOWLEDGEMENTS) holds the notices of the work it is
 generated from or built with: ngspice's device tables, Unicode's data,
 nlohmann/json and the libraries it links.

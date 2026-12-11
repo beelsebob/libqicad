@@ -12,37 +12,37 @@
 #include "Detail/Board.hpp"
 #include "Detail/SExpressionEncode.hpp"
 #include "Detail/Shapes.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/BarcodeItem.hpp"
-#include "KiCad/Board/ConstraintItem.hpp"
-#include "KiCad/Board/DimensionItem.hpp"
-#include "KiCad/Board/DrillItems.hpp"
-#include "KiCad/Board/Footprint.hpp"
-#include "KiCad/Board/FootprintInstanceItem.hpp"
-#include "KiCad/Board/FootprintText.hpp"
-#include "KiCad/Board/FootprintVariant.hpp"
-#include "KiCad/Board/GeneratedItem.hpp"
-#include "KiCad/Board/GridItem.hpp"
-#include "KiCad/Board/ImageItem.hpp"
-#include "KiCad/Board/Model3D.hpp"
-#include "KiCad/Board/PadItem.hpp"
-#include "KiCad/Board/ReferencePointItem.hpp"
-#include "KiCad/Board/Setup.hpp"
-#include "KiCad/Board/ShapeItem.hpp"
-#include "KiCad/Board/TableItem.hpp"
-#include "KiCad/Board/TargetItem.hpp"
-#include "KiCad/Board/TextItem.hpp"
-#include "KiCad/Board/TrackItems.hpp"
-#include "KiCad/Board/ZoneItem.hpp"
-#include "KiCad/Common.hpp"
-#include "KiCad/Drawing.hpp"
-#include "KiCad/Footprint.hpp"
-#include "KiCad/Geometry/RigidTransform.hpp"
-#include "KiCad/Indirect.hpp"
-#include "KiCad/Nets.hpp"
-#include "KiCad/Unrecognized.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/BarcodeItem.hpp"
+#include "QiCad/Board/ConstraintItem.hpp"
+#include "QiCad/Board/DimensionItem.hpp"
+#include "QiCad/Board/DrillItems.hpp"
+#include "QiCad/Board/Footprint.hpp"
+#include "QiCad/Board/FootprintInstanceItem.hpp"
+#include "QiCad/Board/FootprintText.hpp"
+#include "QiCad/Board/FootprintVariant.hpp"
+#include "QiCad/Board/GeneratedItem.hpp"
+#include "QiCad/Board/GridItem.hpp"
+#include "QiCad/Board/ImageItem.hpp"
+#include "QiCad/Board/Model3D.hpp"
+#include "QiCad/Board/PadItem.hpp"
+#include "QiCad/Board/ReferencePointItem.hpp"
+#include "QiCad/Board/Setup.hpp"
+#include "QiCad/Board/ShapeItem.hpp"
+#include "QiCad/Board/TableItem.hpp"
+#include "QiCad/Board/TargetItem.hpp"
+#include "QiCad/Board/TextItem.hpp"
+#include "QiCad/Board/TrackItems.hpp"
+#include "QiCad/Board/ZoneItem.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/Drawing.hpp"
+#include "QiCad/Footprint.hpp"
+#include "QiCad/Geometry/RigidTransform.hpp"
+#include "QiCad/Indirect.hpp"
+#include "QiCad/Nets.hpp"
+#include "QiCad/Unrecognized.hpp"
 
-namespace kicad::detail::pcb {
+namespace qicad::detail::pcb {
 
     using sexpr::Atom;
     using sexpr::List;
@@ -138,7 +138,7 @@ namespace kicad::detail::pcb {
             List graphic(const board::ShapeItem& g, std::string_view prefix, bool primitive = false) {
                 static constexpr std::array<std::string_view, 9> kinds = {"line", "rect", "rect", "circle", "arc", "poly", "curve", "ellipse", "ellipse_arc"};
                 List l(std::string(prefix) + std::string(kinds[g.shape.index()]));
-                kicad::visit(
+                qicad::visit(
                     [&](const auto& shape) {
                         using T = std::decay_t<decltype(shape)>;
                         if constexpr (std::is_same_v<T, geo::Line2d> || std::is_same_v<T, geo::Box2d>) {
@@ -220,9 +220,9 @@ namespace kicad::detail::pcb {
             List primitives(const std::vector<board::PadPrimitive>& items) {
                 List l("primitives");
                 for (const auto& item : items) {
-                    if (const auto* g = kicad::getIf<board::ShapeItem>(&item)) {
+                    if (const auto* g = qicad::getIf<board::ShapeItem>(&item)) {
                         l.add(graphic(*g, "gr_", /*primitive=*/true));
-                    } else if (const auto* v = kicad::getIf<board::PadThermalVector>(&item)) {
+                    } else if (const auto* v = qicad::getIf<board::PadThermalVector>(&item)) {
                         List vector("gr_vector");
                         vector.add(pointForm("start", v->start));
                         vector.add(pointForm("end", v->end));
@@ -728,9 +728,9 @@ namespace kicad::detail::pcb {
                     for (auto& loop : shape.loops) {
                         std::vector<PathElement> points = detail::loopPath(loop);
                         for (auto& e : points) {
-                            if (auto* p = kicad::getIf<Point2d>(&e)) {
+                            if (auto* p = qicad::getIf<Point2d>(&e)) {
                                 *p = boardPoint(*p);
-                            } else if (auto* arc = kicad::getIf<PathArc>(&e)) {
+                            } else if (auto* arc = qicad::getIf<PathArc>(&e)) {
                                 *arc = PathArc{boardPoint(arc->start), boardPoint(arc->mid), boardPoint(arc->end)};
                             }
                         }
@@ -743,21 +743,21 @@ namespace kicad::detail::pcb {
                     }
                 };
                 for (auto& item : f.items) {
-                    if (auto* text = kicad::getIf<board::FootprintText>(&item)) {
+                    if (auto* text = qicad::getIf<board::FootprintText>(&item)) {
                         absolute(text->position);
-                    } else if (auto* property = kicad::getIf<board::FootprintProperty>(&item)) {
+                    } else if (auto* property = qicad::getIf<board::FootprintProperty>(&item)) {
                         absolute(property->position);
-                    } else if (auto* pad = kicad::getIf<board::PadItem>(&item)) {
+                    } else if (auto* pad = qicad::getIf<board::PadItem>(&item)) {
                         geo::RigidTransform position = pad->position();
                         absolute(position);
                         pad->setPosition(position);
-                    } else if (auto* zone = kicad::getIf<board::ZoneItem>(&item)) {
+                    } else if (auto* zone = qicad::getIf<board::ZoneItem>(&item)) {
                         for (auto& polygon : zone->polygons) {
                             toBoard(polygon.shape);
                         }
-                    } else if (auto* point = kicad::getIf<board::ReferencePointItem>(&item)) {
+                    } else if (auto* point = qicad::getIf<board::ReferencePointItem>(&item)) {
                         point->setPosition(geo::RigidTransform{boardPoint(point->position().position), point->position().angle});
-                    } else if (kicad::holdsAlternative<board::TextBoxItem>(item) && !keptFrame) {
+                    } else if (qicad::holdsAlternative<board::TextBoxItem>(item) && !keptFrame) {
                         fail(ErrorCode::ConversionRefused, what + " contains (fp_text_box ...), whose frame under (at ...) placement is not specified");
                     }
                 }
@@ -857,7 +857,7 @@ namespace kicad::detail::pcb {
                 custom(l, f.customProperties);
                 for (std::size_t index = 0; index < f.items.size(); ++index) {
                     const auto& item = f.items[index];
-                    kicad::visit(
+                    qicad::visit(
                         [&](const auto& v) {
                             using T = std::decay_t<decltype(v)>;
                             if constexpr (std::is_same_v<T, board::FootprintProperty>) {
@@ -1551,7 +1551,7 @@ namespace kicad::detail::pcb {
             }
             std::set<Uuid> referenced;
             for (const auto& item : f.items) {
-                if (const auto* group = kicad::getIf<GroupItem>(&item)) {
+                if (const auto* group = qicad::getIf<GroupItem>(&item)) {
                     referenced.insert(group->members.begin(), group->members.end());
                 }
             }
@@ -1561,20 +1561,20 @@ namespace kicad::detail::pcb {
                 }
             };
             for (auto& item : f.items) {
-                if (auto* pad = kicad::getIf<board::PadItem>(&item)) {
+                if (auto* pad = qicad::getIf<board::PadItem>(&item)) {
                     pad->net.reset();
                     pad->pinFunction.reset();
                     pad->pinType.reset();
                     strip(pad->uuid());
-                } else if (auto* graphic = kicad::getIf<board::ShapeItem>(&item)) {
+                } else if (auto* graphic = qicad::getIf<board::ShapeItem>(&item)) {
                     graphic->net.reset();
                     strip(graphic->uuid());
-                } else if (auto* zone = kicad::getIf<board::ZoneItem>(&item)) {
+                } else if (auto* zone = qicad::getIf<board::ZoneItem>(&item)) {
                     zone->net.reset();
                     strip(zone->uuid());
-                } else if (auto* property = kicad::getIf<board::FootprintProperty>(&item)) {
+                } else if (auto* property = qicad::getIf<board::FootprintProperty>(&item)) {
                     strip(property->attributes.uuid);
-                } else if (auto* text = kicad::getIf<board::FootprintText>(&item)) {
+                } else if (auto* text = qicad::getIf<board::FootprintText>(&item)) {
                     strip(text->attributes.uuid);
                 }
             }
@@ -1595,7 +1595,7 @@ namespace kicad::detail::pcb {
         file.footprint = boardInstanceData ? footprint : withoutBoardInstanceData(footprint);
         file.footprint.version = version;
         if (!file.footprint.generator) {
-            file.footprint.generator = Generator::currentLibKiCadRw;
+            file.footprint.generator = Generator::currentLibQiCad;
         }
         Encoder e(maxError);
         List root = e.footprint(file, /*standalone=*/true);
@@ -1665,7 +1665,7 @@ namespace kicad::detail::pcb {
         const board::Content content = board.contentWithFills();
         for (std::size_t index = 0; index < content.items.size(); ++index) {
             const auto& item = content.items[index];
-            kicad::visit(
+            qicad::visit(
                 [&](const auto& v) {
                     using T = std::decay_t<decltype(v)>;
                     if constexpr (std::is_same_v<T, board::FootprintInstanceItem>) {
@@ -1724,4 +1724,4 @@ namespace kicad::detail::pcb {
         return finish(std::move(root));
     }
 
-}  // namespace kicad::detail::pcb
+}  // namespace qicad::detail::pcb

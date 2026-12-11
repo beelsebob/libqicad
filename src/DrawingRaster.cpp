@@ -15,9 +15,9 @@
 #include <vector>
 
 #include "Detail/Drawing.hpp"
-#include "KiCad/Geometry/Transform.hpp"
+#include "QiCad/Geometry/Transform.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     namespace {
 
@@ -563,4 +563,4 @@ namespace kicad::detail {
         return canvas.image();
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

@@ -9,9 +9,9 @@
 #include <string>
 #include <vector>
 
-#include "KiCad/Common.hpp"
+#include "QiCad/Common.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     /// How an image's channels are read.
     enum class ImageChannels {
@@ -61,4 +61,4 @@ namespace kicad::detail {
     [[nodiscard]] double linearToSrgb(double value);
     [[nodiscard]] double srgbToLinear(double value);
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

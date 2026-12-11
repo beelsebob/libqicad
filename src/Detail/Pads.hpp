@@ -8,11 +8,11 @@
 
 #include "Detail/SExpression.hpp"
 #include "Detail/Unrecognized.hpp"
-#include "KiCad/Board/PadItem.hpp"
-#include "KiCad/Drawing.hpp"
-#include "KiCad/Indirect.hpp"
+#include "QiCad/Board/PadItem.hpp"
+#include "QiCad/Drawing.hpp"
+#include "QiCad/Indirect.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     /// The simple shape a custom pad's primitives are added to, from its
     /// `(options ... (anchor rect|circle))`.
@@ -39,7 +39,7 @@ namespace kicad::detail {
     /// atom `value`, as `(anchor circle)` or `(clearance convexhull)`.
     inline bool padOption(const Extra& extra, std::string_view name, std::string_view value) {
         for (const auto& kept : extra) {
-            const auto* form = kicad::getIf<Unrecognized>(&kept);
+            const auto* form = qicad::getIf<Unrecognized>(&kept);
             if (!form || form->name() != "options" || !nodeOf(*form).isList()) {
                 continue;
             }
@@ -107,4 +107,4 @@ namespace kicad::detail {
                                                 : Vector2d{scale.x() * c + scale.y() * s, scale.x() * s + scale.y() * c};
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

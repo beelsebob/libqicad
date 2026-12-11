@@ -7,21 +7,21 @@
 #include <string_view>
 #include <system_error>
 
-#include "KiCad/Common.hpp"
-#include "KiCad/DatabaseLibrary.hpp"
-#include "KiCad/DatabaseLibrary/Connection.hpp"
-#include "KiCad/DatabaseLibrary/TableMapping.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/DatabaseLibrary.hpp"
+#include "QiCad/DatabaseLibrary/Connection.hpp"
+#include "QiCad/DatabaseLibrary/TableMapping.hpp"
 #include "TestFramework.hpp"
 
 namespace {
 
     namespace fs = std::filesystem;
-    using kicad::ErrorCode;
-    using kicad::Json;
-    using kicad::Validation;
+    using qicad::ErrorCode;
+    using qicad::Json;
+    using qicad::Validation;
 
     std::string fixture(const std::string& name) {
-        std::ifstream in(std::string(KICAD_RW_TEST_DATA_DIR) + "/" + name, std::ios::binary);
+        std::ifstream in(std::string(QICAD_TEST_DATA_DIR) + "/" + name, std::ios::binary);
         return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
     }
 
@@ -39,12 +39,12 @@ namespace {
     })");
     }
 
-    kicad::Result<kicad::DatabaseLibrary> strict(const Json& document) {
-        return kicad::DatabaseLibrary::parse(document.dump());
+    qicad::Result<qicad::DatabaseLibrary> strict(const Json& document) {
+        return qicad::DatabaseLibrary::parse(document.dump());
     }
 
-    kicad::ReadResult<kicad::DatabaseLibrary> lenient(const Json& document) {
-        auto result = kicad::DatabaseLibrary::parse(document.dump(), kicad::ReadOptions{.validation = Validation::Lenient});
+    qicad::ReadResult<qicad::DatabaseLibrary> lenient(const Json& document) {
+        auto result = qicad::DatabaseLibrary::parse(document.dump(), qicad::ReadOptions{.validation = Validation::Lenient});
         REQUIRE_OK(result);
         return std::move(*result);
     }
@@ -58,7 +58,7 @@ namespace {
         }
     }
 
-    void checkWriteRefused(const kicad::DatabaseLibrary& library, ErrorCode code, std::string_view location) {
+    void checkWriteRefused(const qicad::DatabaseLibrary& library, ErrorCode code, std::string_view location) {
         const auto result = library.toJson();
         REQUIRE(!result);
         CHECK(result.error().code == code);
@@ -67,7 +67,7 @@ namespace {
         }
     }
 
-    kicad::Json written(const kicad::DatabaseLibrary& library, const kicad::WriteOptions& options = {}) {
+    qicad::Json written(const qicad::DatabaseLibrary& library, const qicad::WriteOptions& options = {}) {
         auto document = library.toJson(options);
         REQUIRE_OK(document);
         return std::move(*document);
@@ -76,7 +76,7 @@ namespace {
     class TempDirectory {
     public:
         TempDirectory() {
-            _path = fs::temp_directory_path() / ("kicad_rw_dbl_test_" + std::to_string(counter()++));
+            _path = fs::temp_directory_path() / ("qicad_dbl_test_" + std::to_string(counter()++));
             fs::remove_all(_path);
             fs::create_directories(_path);
         }
@@ -105,7 +105,7 @@ namespace {
 // --- reading ---------------------------------------------------------------------
 
 TEST_CASE("database library: full fixture is read") {
-    const auto library = kicad::DatabaseLibrary::parse(fixture("full.kicad_dbl"));
+    const auto library = qicad::DatabaseLibrary::parse(fixture("full.kicad_dbl"));
     REQUIRE_OK(library);
     CHECK_EQ(library->version(), 1);
     CHECK_EQ(library->filename(), std::string("parts.kicad_dbl"));
@@ -152,7 +152,7 @@ TEST_CASE("database library: full fixture is read") {
     // A table without optional members.
     const auto& capacitors = library->libraries()[1];
     CHECK(!capacitors.pins);
-    CHECK(capacitors.properties == kicad::databaseLibrary::Properties{});
+    CHECK(capacitors.properties == qicad::databaseLibrary::Properties{});
     CHECK(capacitors.fields.empty());
     CHECK(library->findTable("Capacitors") == &capacitors);
     CHECK(library->findTable("capacitors") == nullptr);
@@ -163,13 +163,13 @@ TEST_CASE("database library: full fixture is read") {
     CHECK_EQ(library->cache().maxAgeOrDefault(), 120);
     CHECK_EQ(library->globallyUniqueKeys(), false);
     CHECK(library->extra().at("vendor_extension").at("anything") == Json::array({1, 2, 3}));
-    CHECK(kicad::databaseMappingProblems(*library).empty());
+    CHECK(qicad::databaseMappingProblems(*library).empty());
 }
 
 TEST_CASE("database library: missing members take their defaults") {
     const auto library = strict(Json::parse(R"({"meta": {"version": 1}, "libraries": [{"fields": [{}]}]})"));
     REQUIRE_OK(library);
-    CHECK_EQ(library->version(), kicad::databaseLibrary::versions::current);
+    CHECK_EQ(library->version(), qicad::databaseLibrary::versions::current);
     CHECK(!library->name());
     CHECK_EQ(library->source().typeOrDefault(), std::string("odbc"));
     CHECK_EQ(library->source().timeoutOrDefault(), 2);
@@ -195,7 +195,7 @@ TEST_CASE("database library: mapping problems are reported separately from parsi
          "fields": [{"column": "x"}]}
     ]})"));
     REQUIRE_OK(library);
-    const auto problems = kicad::databaseMappingProblems(*library);
+    const auto problems = qicad::databaseMappingProblems(*library);
     REQUIRE(problems.size() == 3U);
     CHECK(problems[0].message.starts_with("/libraries/0/table:"));
     CHECK(problems[1].message.starts_with("/libraries/0/footprints:"));
@@ -206,9 +206,9 @@ TEST_CASE("database library: mapping problems are reported separately from parsi
 }
 
 TEST_CASE("database library: strict reading refuses structural and type errors") {
-    CHECK(!kicad::DatabaseLibrary::parse("[]"));
-    CHECK(!kicad::DatabaseLibrary::parse("{"));
-    CHECK(kicad::DatabaseLibrary::parse(R"({"name": "a", "name": "b"})").error().code == ErrorCode::DuplicateKey);
+    CHECK(!qicad::DatabaseLibrary::parse("[]"));
+    CHECK(!qicad::DatabaseLibrary::parse("{"));
+    CHECK(qicad::DatabaseLibrary::parse(R"({"name": "a", "name": "b"})").error().code == ErrorCode::DuplicateKey);
 
     auto doc = minimal();
     doc["libraries"] = Json::object();
@@ -262,11 +262,11 @@ TEST_CASE("database library: strict reading refuses structural and type errors")
     checkRefused(doc, ErrorCode::MissingRequiredField, "/meta");
     const auto relaxed = lenient(doc);
     REQUIRE(relaxed.diagnostics.size() == 1U);
-    CHECK_EQ(relaxed.value.version(), kicad::databaseLibrary::versions::current);
+    CHECK_EQ(relaxed.value.version(), qicad::databaseLibrary::versions::current);
 }
 
 TEST_CASE("database library: comments are accepted but never written") {
-    const auto library = kicad::DatabaseLibrary::parse(R"(// leading comment
+    const auto library = qicad::DatabaseLibrary::parse(R"(// leading comment
         {
             "meta": {"version": 1 /* block */},
             // line comment
@@ -291,8 +291,8 @@ TEST_CASE("database library: duplicate sub-library names") {
     REQUIRE(result.diagnostics.size() == 1U);
     CHECK(result.diagnostics[0].code == ErrorCode::DuplicateEntry);
     CHECK_EQ(result.value.libraries().size(), 4U);
-    const auto problems = kicad::databaseMappingProblems(result.value);
-    CHECK(std::ranges::count_if(problems, [](const kicad::Error& e) { return e.code == ErrorCode::DuplicateEntry; }) == 1);
+    const auto problems = qicad::databaseMappingProblems(result.value);
+    CHECK(std::ranges::count_if(problems, [](const qicad::Error& e) { return e.code == ErrorCode::DuplicateEntry; }) == 1);
     // Names compare exactly.
     doc["libraries"][1]["name"] = "resistors";
     CHECK(strict(doc).has_value());
@@ -328,7 +328,7 @@ TEST_CASE("database library: lenient reading keeps wrongly typed members") {
     CHECK(library.extra().at("cache") == "big");
 
     // Lenient writing gives the rejected values back verbatim...
-    const auto document = written(library, kicad::WriteOptions{.validation = Validation::Lenient});
+    const auto document = written(library, qicad::WriteOptions{.validation = Validation::Lenient});
     CHECK(document.at("source").at("timeout_seconds") == "soon");
     CHECK(document.at("libraries")[0].at("table") == 42);
     CHECK(document.at("libraries")[0].at("fields")[0].at("visible_on_add") == "yes");
@@ -338,13 +338,13 @@ TEST_CASE("database library: lenient reading keeps wrongly typed members") {
     CHECK(library.validate().size() == 4U);
 
     // A typed value set later replaces the kept one.
-    kicad::DatabaseLibrary repaired{library};
+    qicad::DatabaseLibrary repaired{library};
     {
         auto changed = repaired.libraries()[0];
         changed.table = "resistors";
         REQUIRE_OK(repaired.transaction("Edit", [&](auto& m) { return m.replaceLibrary(repaired.libraryIds()[0], changed); }));
     }
-    CHECK(written(repaired, kicad::WriteOptions{.validation = Validation::Lenient}).at("libraries")[0].at("table") == "resistors");
+    CHECK(written(repaired, qicad::WriteOptions{.validation = Validation::Lenient}).at("libraries")[0].at("table") == "resistors");
 }
 
 // --- versions --------------------------------------------------------------------
@@ -418,32 +418,32 @@ TEST_CASE("database library: a newer version is read but not rewritten") {
     // A downgrade needs the caller's permission and a provably lossless result:
     // material this library does not interpret makes that unprovable.
     checkWriteRefused(*library, ErrorCode::UnsupportedVersion, "/meta/version");
-    const auto unprovable = library->toJson(kicad::WriteOptions{.allowVersionDowngrade = true});
+    const auto unprovable = library->toJson(qicad::WriteOptions{.allowVersionDowngrade = true});
     REQUIRE(!unprovable);
     CHECK(unprovable.error().code == ErrorCode::ConversionRefused);
-    kicad::DatabaseLibrary plain{*library};
+    qicad::DatabaseLibrary plain{*library};
     {
         auto changed = plain.libraries()[0];
         changed.extra = Json::object();
         REQUIRE_OK(plain.transaction("Edit", [&](auto& m) { return m.replaceLibrary(plain.libraryIds()[0], changed); }));
     }
-    const auto downgraded = written(plain, kicad::WriteOptions{.allowVersionDowngrade = true});
+    const auto downgraded = written(plain, qicad::WriteOptions{.allowVersionDowngrade = true});
     CHECK(downgraded.at("meta").at("version") == 1);
     CHECK(downgraded.at("libraries")[0].at("name") == "Resistors");
-    kicad::DatabaseLibrary metadataExtension{plain};
+    qicad::DatabaseLibrary metadataExtension{plain};
     {
         auto changed = metadataExtension.metadataExtra();
         changed["schema_hint"] = 2;
         REQUIRE_OK(metadataExtension.transaction("Edit", [&](auto& m) { m.setMetadataExtra(changed); }));
     }
-    CHECK(!metadataExtension.toJson(kicad::WriteOptions{.allowVersionDowngrade = true}));
+    CHECK(!metadataExtension.toJson(qicad::WriteOptions{.allowVersionDowngrade = true}));
     // A known member without a version-1 value type (kept by lenient reading)
     // also defeats the proof.
     auto retyped = minimal();
     retyped["meta"]["version"] = 2;
     retyped["cache"]["max_age"] = "1 minute";
     const auto kept = lenient(retyped);
-    const auto retypedWrite = kept.value.toJson(kicad::WriteOptions{.validation = Validation::Lenient, .allowVersionDowngrade = true});
+    const auto retypedWrite = kept.value.toJson(qicad::WriteOptions{.validation = Validation::Lenient, .allowVersionDowngrade = true});
     REQUIRE(!retypedWrite);
     CHECK(retypedWrite.error().code == ErrorCode::ConversionRefused);
 
@@ -451,20 +451,20 @@ TEST_CASE("database library: a newer version is read but not rewritten") {
     TempDirectory directory;
     const auto path = directory.path() / "future.kicad_dbl";
     std::ofstream(path) << doc.dump();
-    const auto refused = kicad::DatabaseLibrary().write(path);
+    const auto refused = qicad::DatabaseLibrary().write(path);
     REQUIRE(!refused);
     CHECK(refused.error().code == ErrorCode::UnsupportedVersion);
-    REQUIRE_OK(kicad::DatabaseLibrary().write(path, kicad::WriteOptions{.allowVersionDowngrade = true}));
+    REQUIRE_OK(qicad::DatabaseLibrary().write(path, qicad::WriteOptions{.allowVersionDowngrade = true}));
 }
 
 // --- writing ---------------------------------------------------------------------
 
 TEST_CASE("database library: the fixture round-trips") {
-    const auto library = kicad::DatabaseLibrary::parse(fixture("full.kicad_dbl"));
+    const auto library = qicad::DatabaseLibrary::parse(fixture("full.kicad_dbl"));
     REQUIRE_OK(library);
     const auto text = library->serialize();
     REQUIRE_OK(text);
-    const auto reread = kicad::DatabaseLibrary::parse(*text);
+    const auto reread = qicad::DatabaseLibrary::parse(*text);
     REQUIRE_OK(reread);
     CHECK(*reread == *library);
     // What was present is written, unknown members included; a table's
@@ -477,12 +477,12 @@ TEST_CASE("database library: the fixture round-trips") {
 }
 
 TEST_CASE("database library: canonical output") {
-    const auto document = written(kicad::DatabaseLibrary());
+    const auto document = written(qicad::DatabaseLibrary());
     CHECK(document == Json::parse(R"({"meta": {"version": 1}, "source": {}, "libraries": [], "cache": {}})"));
 
     // Required table and field members are written even when empty.
-    kicad::DatabaseLibrary library;
-    kicad::databaseLibrary::TableMapping empty;
+    qicad::DatabaseLibrary library;
+    qicad::databaseLibrary::TableMapping empty;
     empty.fields.emplace_back();
     REQUIRE_OK(library.transaction("Edit", [&](auto& m) { m.addLibrary(empty); }));
     const auto table = written(library).at("libraries")[0];
@@ -495,7 +495,7 @@ TEST_CASE("database library: canonical output") {
         changed.name = "B";
         REQUIRE_OK(library.transaction("Edit", [&](auto& m) { return m.replaceLibrary(library.libraryIds()[0], changed); }));
     }
-    kicad::databaseLibrary::TableMapping a;
+    qicad::databaseLibrary::TableMapping a;
     a.name = "A";
     REQUIRE_OK(library.transaction("Edit", [&](auto& m) { m.addLibrary(a); }));
     {
@@ -512,16 +512,16 @@ TEST_CASE("database library: canonical output") {
 TEST_CASE("database library: strict writing refuses non-canonical values") {
     auto library = strict(minimal());
     REQUIRE_OK(library);
-    kicad::DatabaseLibrary slash{*library};
+    qicad::DatabaseLibrary slash{*library};
     {
         auto changed = slash.libraries()[0];
         changed.name = "Passives/Resistors";
         REQUIRE_OK(slash.transaction("Edit", [&](auto& m) { return m.replaceLibrary(slash.libraryIds()[0], changed); }));
     }
     checkWriteRefused(slash, ErrorCode::InvalidValue, "/libraries/0/name");
-    CHECK(written(slash, kicad::WriteOptions{.validation = Validation::Lenient}).at("libraries")[0].at("name") == "Passives/Resistors");
+    CHECK(written(slash, qicad::WriteOptions{.validation = Validation::Lenient}).at("libraries")[0].at("name") == "Passives/Resistors");
 
-    kicad::DatabaseLibrary negative{*library};
+    qicad::DatabaseLibrary negative{*library};
     {
         auto changed = negative.cache();
         changed.maxSize = -1;
@@ -535,14 +535,14 @@ TEST_CASE("database library: strict writing refuses non-canonical values") {
     }
     CHECK(negative.toJson().has_value());
 
-    kicad::DatabaseLibrary badExtra{*library};
+    qicad::DatabaseLibrary badExtra{*library};
     {
         auto changed = badExtra.source();
         changed.extra = Json::array();
         REQUIRE_OK(badExtra.transaction("Edit", [&](auto& m) { m.setSource(changed); }));
     }
     CHECK(!badExtra.toJson());
-    CHECK(!library->toJson(kicad::WriteOptions{.indent = 40}));
+    CHECK(!library->toJson(qicad::WriteOptions{.indent = 40}));
 }
 
 TEST_CASE("database library: the password is written unless omitted") {
@@ -553,7 +553,7 @@ TEST_CASE("database library: the password is written unless omitted") {
     REQUIRE_OK(library);
     CHECK_EQ(library->source().password, std::string("secret"));
     CHECK(written(*library).at("source").at("password") == "secret");
-    const auto omitted = written(*library, kicad::WriteOptions{.omitDatabasePassword = true});
+    const auto omitted = written(*library, qicad::WriteOptions{.omitDatabasePassword = true});
     CHECK(!omitted.at("source").contains("password"));
     CHECK(omitted.at("source").at("username") == "user");
 }
@@ -562,15 +562,15 @@ TEST_CASE("database library: the password is written unless omitted") {
 
 TEST_CASE("database library: list values are split on their separators") {
     using List = std::vector<std::string>;
-    CHECK(kicad::databaseLibrary::splitList("") == List{});
-    CHECK(kicad::databaseLibrary::splitList("Device:R") == List{"Device:R"});
-    CHECK(kicad::databaseLibrary::splitList("A:x;B:y\tC:z\r\nD:w") == (List{"A:x", "B:y", "C:z", "D:w"}));
-    CHECK(kicad::databaseLibrary::splitList(";;A:x;") == List{"A:x"});
-    CHECK(kicad::databaseLibrary::splitList("A:x; B:y") == (List{"A:x", " B:y"}));
+    CHECK(qicad::databaseLibrary::splitList("") == List{});
+    CHECK(qicad::databaseLibrary::splitList("Device:R") == List{"Device:R"});
+    CHECK(qicad::databaseLibrary::splitList("A:x;B:y\tC:z\r\nD:w") == (List{"A:x", "B:y", "C:z", "D:w"}));
+    CHECK(qicad::databaseLibrary::splitList(";;A:x;") == List{"A:x"});
+    CHECK(qicad::databaseLibrary::splitList("A:x; B:y") == (List{"A:x", " B:y"}));
 }
 
 TEST_CASE("database library: ${CWD} is the descriptor's directory") {
-    kicad::databaseLibrary::Source source;
+    qicad::databaseLibrary::Source source;
     const auto empty = source.resolvedConnectionString("/libs/parts.kicad_dbl");
     REQUIRE_OK(empty);
     CHECK(empty->empty());
@@ -585,30 +585,30 @@ TEST_CASE("database library: ${CWD} is the descriptor's directory") {
 }
 
 TEST_CASE("database library: symbol names") {
-    CHECK_EQ(kicad::databaseLibrary::sanitizeKey("R-10k 0603/1%"), std::string("R-10k 0603/1%"));
-    CHECK_EQ(kicad::databaseLibrary::sanitizeKey("a<b>c\"d\\e:f\tg\nh\ri"), std::string("a_b_c_d_e_f_g_h_i"));
-    CHECK_EQ(kicad::databaseLibrary::sanitizeKey("Ω::µ"), std::string("Ω__µ"));
+    CHECK_EQ(qicad::databaseLibrary::sanitizeKey("R-10k 0603/1%"), std::string("R-10k 0603/1%"));
+    CHECK_EQ(qicad::databaseLibrary::sanitizeKey("a<b>c\"d\\e:f\tg\nh\ri"), std::string("a_b_c_d_e_f_g_h_i"));
+    CHECK_EQ(qicad::databaseLibrary::sanitizeKey("Ω::µ"), std::string("Ω__µ"));
     auto library = strict(minimal());
     REQUIRE_OK(library);
     const auto& table = library->libraries()[0];
-    CHECK_EQ(kicad::databaseSymbolName(*library, table, "R:1"), std::string("Resistors/R_1"));
+    CHECK_EQ(qicad::databaseSymbolName(*library, table, "R:1"), std::string("Resistors/R_1"));
     REQUIRE_OK(library->transaction("Edit", [&](auto& m) { m.setGloballyUniqueKeys(true); }));
-    CHECK_EQ(kicad::databaseSymbolName(*library, table, "R:1"), std::string("R_1"));
+    CHECK_EQ(qicad::databaseSymbolName(*library, table, "R:1"), std::string("R_1"));
 }
 
 TEST_CASE("database library: files") {
     TempDirectory directory;
     const auto path = directory.path() / "parts.kicad_dbl";
-    auto library = kicad::DatabaseLibrary();
+    auto library = qicad::DatabaseLibrary();
     REQUIRE_OK(library.transaction("Edit", [&](auto& m) { m.setName("Parts"); }));
     REQUIRE_OK(library.write(path));
-    const auto reread = kicad::DatabaseLibrary::read(path);
+    const auto reread = qicad::DatabaseLibrary::read(path);
     REQUIRE_OK(reread);
     CHECK(*reread == library);
 
     const auto wrong = library.write(directory.path() / "parts.json");
     REQUIRE(!wrong);
     CHECK(wrong.error().code == ErrorCode::InvalidFileName);
-    CHECK(kicad::DatabaseLibrary::read(directory.path() / "parts.json").error().code == ErrorCode::InvalidFileName);
-    CHECK(kicad::DatabaseLibrary::read(directory.path() / "missing.kicad_dbl").error().code == ErrorCode::IoError);
+    CHECK(qicad::DatabaseLibrary::read(directory.path() / "parts.json").error().code == ErrorCode::InvalidFileName);
+    CHECK(qicad::DatabaseLibrary::read(directory.path() / "missing.kicad_dbl").error().code == ErrorCode::IoError);
 }

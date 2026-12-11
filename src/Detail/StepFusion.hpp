@@ -14,9 +14,9 @@
 #include <vector>
 
 #include "Detail/Step.hpp"
-#include "KiCad/Geometry/BRep.hpp"
+#include "QiCad/Geometry/BRep.hpp"
 
-namespace kicad::detail::step {
+namespace qicad::detail::step {
 
     /// A closed shell: its vertices, edges and faces.
     struct Shell {
@@ -88,4 +88,4 @@ namespace kicad::detail::step {
     /// them, an offset retrimmed to where it passes them, an arc as it is.
     [[nodiscard]] geo::BRep2d::Edge throughVertices(const geo::BRep2d::Edge& edge, const geo::Point2d& from, const geo::Point2d& to);
 
-}  // namespace kicad::detail::step
+}  // namespace qicad::detail::step

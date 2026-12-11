@@ -15,17 +15,17 @@
 
 #include "Detail/BoardText.hpp"
 #include "Detail/Jobs.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/Jobs.hpp"
-#include "KiCad/Board/SpatialIndex.hpp"
-#include "KiCad/Board/ZoneFills.hpp"
-#include "KiCad/Clearances.hpp"
-#include "KiCad/CustomRules.hpp"
-#include "KiCad/DesignRules.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Project.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/Jobs.hpp"
+#include "QiCad/Board/SpatialIndex.hpp"
+#include "QiCad/Board/ZoneFills.hpp"
+#include "QiCad/Clearances.hpp"
+#include "QiCad/CustomRules.hpp"
+#include "QiCad/DesignRules.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Project.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     /// What Board's internal jobs read of it that Board does not make public.
     struct FilledZones;
@@ -180,4 +180,4 @@ namespace kicad::detail {
         std::uint64_t _generation = 0;
     };
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

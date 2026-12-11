@@ -22,7 +22,7 @@
 #include <variant>
 #include <vector>
 
-namespace kicad {
+namespace qicad {
 
     namespace {
 
@@ -864,4 +864,4 @@ namespace kicad {
         }
     }
 
-}  // namespace kicad
+}  // namespace qicad

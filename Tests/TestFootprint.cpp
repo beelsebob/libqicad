@@ -8,30 +8,30 @@
 #include <variant>
 
 #include "Detail/Shapes.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/FootprintInstanceItem.hpp"
-#include "KiCad/Board/FootprintText.hpp"
-#include "KiCad/Board/FootprintVariant.hpp"
-#include "KiCad/Board/Model3D.hpp"
-#include "KiCad/Board/PadItem.hpp"
-#include "KiCad/Board/ShapeItem.hpp"
-#include "KiCad/Board/TextItem.hpp"
-#include "KiCad/Board/ZoneItem.hpp"
-#include "KiCad/Common.hpp"
-#include "KiCad/Drawing.hpp"
-#include "KiCad/EmbeddedFiles.hpp"
-#include "KiCad/Footprint.hpp"
-#include "KiCad/FootprintPadIterator.hpp"
-#include "KiCad/Indirect.hpp"
-#include "KiCad/Unrecognized.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/FootprintInstanceItem.hpp"
+#include "QiCad/Board/FootprintText.hpp"
+#include "QiCad/Board/FootprintVariant.hpp"
+#include "QiCad/Board/Model3D.hpp"
+#include "QiCad/Board/PadItem.hpp"
+#include "QiCad/Board/ShapeItem.hpp"
+#include "QiCad/Board/TextItem.hpp"
+#include "QiCad/Board/ZoneItem.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/Drawing.hpp"
+#include "QiCad/EmbeddedFiles.hpp"
+#include "QiCad/Footprint.hpp"
+#include "QiCad/FootprintPadIterator.hpp"
+#include "QiCad/Indirect.hpp"
+#include "QiCad/Unrecognized.hpp"
 #include "TestFramework.hpp"
 
 namespace {
 
-    using kicad::ErrorCode;
+    using qicad::ErrorCode;
 
     std::string fixture(const std::string& name) {
-        std::ifstream in(std::string(KICAD_RW_TEST_DATA_DIR) + "/" + name, std::ios::binary);
+        std::ifstream in(std::string(QICAD_TEST_DATA_DIR) + "/" + name, std::ios::binary);
         return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
     }
 
@@ -39,8 +39,8 @@ namespace {
     std::vector<T> all_of(const Items& items) {
         std::vector<T> out;
         for (const auto& item : items) {
-            if (kicad::holdsAlternative<T>(item)) {
-                out.push_back(kicad::get<T>(item));
+            if (qicad::holdsAlternative<T>(item)) {
+                out.push_back(qicad::get<T>(item));
             }
         }
         return out;
@@ -48,10 +48,10 @@ namespace {
 
     /// Unrecognized (kept) items with the given name.
     template <class Items>
-    std::vector<kicad::Unrecognized> rawLists(const Items& items, const std::string& head) {
-        std::vector<kicad::Unrecognized> out;
+    std::vector<qicad::Unrecognized> rawLists(const Items& items, const std::string& head) {
+        std::vector<qicad::Unrecognized> out;
         for (const auto& item : items) {
-            if (const auto* kept = kicad::getIf<kicad::Unrecognized>(&item); kept && kept->name() == head) {
+            if (const auto* kept = qicad::getIf<qicad::Unrecognized>(&item); kept && kept->name() == head) {
                 out.push_back(*kept);
             }
         }
@@ -64,7 +64,7 @@ namespace {
     }
 
     void expectError(const std::string& text, ErrorCode code, const std::string& fragment) {
-        const auto result = kicad::Footprint::parse(text);
+        const auto result = qicad::Footprint::parse(text);
         if (result) {
             test::fail(__FILE__, __LINE__, "expected failure for: " + text);
             return;
@@ -72,18 +72,18 @@ namespace {
         if (result.error().code != code || result.error().message.find(fragment) == std::string::npos) {
             test::fail(
                 __FILE__, __LINE__,
-                "unexpected error " + std::string(kicad::to_string(result.error().code)) + ": " + result.error().message + " (wanted \"" + fragment + "\")");
+                "unexpected error " + std::string(qicad::to_string(result.error().code)) + ": " + result.error().message + " (wanted \"" + fragment + "\")");
         }
     }
 
-    const kicad::WriteOptions keepInstance{.keepBoardInstanceData = true};
-    const kicad::ReadOptions lenientRead{.validation = kicad::Validation::Lenient};
-    const std::string currentVersion = "(version " + std::to_string(kicad::board::footprintVersions::current) + ")";
+    const qicad::WriteOptions keepInstance{.keepBoardInstanceData = true};
+    const qicad::ReadOptions lenientRead{.validation = qicad::Validation::Lenient};
+    const std::string currentVersion = "(version " + std::to_string(qicad::board::footprintVersions::current) + ")";
 
 }  // namespace
 
 TEST_CASE("footprint: full fixture parses with typed values") {
-    const auto file = kicad::Footprint::parse(fixture("full.kicad_mod"));
+    const auto file = qicad::Footprint::parse(fixture("full.kicad_mod"));
     REQUIRE_OK(file);
     REQUIRE(file->leadingComments().size() == 1U);
     REQUIRE(file->trailingComments().size() == 1U);
@@ -92,80 +92,80 @@ TEST_CASE("footprint: full fixture parses with typed values") {
     CHECK_EQ(*footprint.version(), std::int64_t{20260206});
     CHECK_EQ(footprint.generator()->name, std::string("pcbnew"));
     CHECK_EQ(*footprint.description(), std::string("SOIC, 8 pins, \"test\" footprint"));
-    CHECK((footprint.attributes() == kicad::StringList{"smd", "exclude_from_bom"}));
-    CHECK((footprint.privateLayers() == kicad::StringList{"User.1"}));
-    CHECK((footprint.netTiePadGroups() == kicad::StringList{"1,2"}));
+    CHECK((footprint.attributes() == qicad::StringList{"smd", "exclude_from_bom"}));
+    CHECK((footprint.privateLayers() == qicad::StringList{"User.1"}));
+    CHECK((footprint.netTiePadGroups() == qicad::StringList{"1,2"}));
     CHECK_EQ(*footprint.duplicatePadNumbersAreJumpers(), false);
     REQUIRE(!footprint.jumperPadGroups().empty());
     REQUIRE(footprint.jumperPadGroups().size() == 2U);
-    CHECK(((footprint.jumperPadGroups())[0] == kicad::StringList{"3", "4"}));
-    CHECK(((footprint.jumperPadGroups())[1] == kicad::StringList{"A", "B"}));
+    CHECK(((footprint.jumperPadGroups())[0] == qicad::StringList{"3", "4"}));
+    CHECK(((footprint.jumperPadGroups())[1] == qicad::StringList{"A", "B"}));
     CHECK_EQ(*footprint.solderMaskMargin(), 0.05);
     CHECK_EQ(*footprint.solderPasteMargin(), -0.02);
     CHECK_EQ(*footprint.solderPasteMarginRatio(), -0.1);
     CHECK_EQ(*footprint.clearance(), 0.2);
     CHECK_EQ(*footprint.zoneConnect(), std::int64_t{1});
-    CHECK((footprint.componentClasses() == kicad::StringList{"Analog", "Power"}));
+    CHECK((footprint.componentClasses() == qicad::StringList{"Analog", "Power"}));
     CHECK_EQ(*footprint.embeddedFonts(), false);
-    CHECK((footprint.stackup() == kicad::StringList{"F.Cu", "B.Cu"}));
+    CHECK((footprint.stackup() == qicad::StringList{"F.Cu", "B.Cu"}));
     REQUIRE(!footprint.units().empty() && footprint.units().size() == 2U);
     CHECK_EQ((footprint.units())[1].name, std::string("B"));
-    CHECK(((footprint.units())[1].pins == kicad::StringList{"5", "6", "7"}));
+    CHECK(((footprint.units())[1].pins == qicad::StringList{"5", "6", "7"}));
 
-    const auto props = all_of<kicad::board::FootprintProperty>(footprint.items());
+    const auto props = all_of<qicad::board::FootprintProperty>(footprint.items());
     REQUIRE(props.size() == 3U);
     CHECK_EQ(props[0].attributes.text.text, std::string("REF**"));
     CHECK_EQ(*props[1].attributes.unlocked, true);
     CHECK_EQ(*props[2].attributes.text.hidden, true);
-    const auto texts = all_of<kicad::board::FootprintText>(footprint.items());
+    const auto texts = all_of<qicad::board::FootprintText>(footprint.items());
     REQUIRE(texts.size() == 1U);
-    CHECK_EQ(texts[0].position.angle, kicad::Angled::degrees(90.0));
+    CHECK_EQ(texts[0].position.angle, qicad::Angled::degrees(90.0));
     CHECK_EQ(texts[0].attributes.text.font.color->b(), std::int64_t{30});
     CHECK_EQ(*texts[0].attributes.text.hidden, true);  // read from inside effects
     CHECK(texts[0].attributes.effectsExtra.empty());
 
-    const auto graphics = all_of<kicad::board::ShapeItem>(footprint.items());
+    const auto graphics = all_of<qicad::board::ShapeItem>(footprint.items());
     REQUIRE(graphics.size() == 6U);
-    CHECK_EQ(kicad::get<kicad::geo::RoundBox2d>(graphics[1].shape).radius, 0.1);
-    CHECK(graphics[2].fill->type == kicad::board::FillType::Solid);
-    CHECK_EQ(kicad::detail::arcPoints(kicad::get<kicad::geo::Arc2d>(graphics[3].shape)).mid.y(), -1.45);
-    CHECK(kicad::holdsAlternative<kicad::geo::Bezier2d>(graphics[5].shape));
+    CHECK_EQ(qicad::get<qicad::geo::RoundBox2d>(graphics[1].shape).radius, 0.1);
+    CHECK(graphics[2].fill->type == qicad::board::FillType::Solid);
+    CHECK_EQ(qicad::detail::arcPoints(qicad::get<qicad::geo::Arc2d>(graphics[3].shape)).mid.y(), -1.45);
+    CHECK(qicad::holdsAlternative<qicad::geo::Bezier2d>(graphics[5].shape));
 
-    const auto pads = all_of<kicad::board::PadItem>(footprint.items());
+    const auto pads = all_of<qicad::board::PadItem>(footprint.items());
     REQUIRE(pads.size() == 4U);
-    CHECK(pads[0].shape == kicad::board::PadShape::RoundRectangle);
+    CHECK(pads[0].shape == qicad::board::PadShape::RoundRectangle);
     CHECK(pads[0].chamfer->topLeft && pads[0].chamfer->bottomLeft && !pads[0].chamfer->topRight);
     CHECK_EQ(*pads[0].pinFunction, std::string("IN"));
     CHECK_EQ(pads[1].net->name, std::string("GND"));
-    CHECK(pads[1].shape == kicad::board::PadShape::Trapezoid);
-    CHECK((*pads[1].rectangleDelta == kicad::Point2d{0.1, 0}));
+    CHECK(pads[1].shape == qicad::board::PadShape::Trapezoid);
+    CHECK((*pads[1].rectangleDelta == qicad::Point2d{0.1, 0}));
     CHECK_EQ(*pads[1].dieDelay, 12.5);
     CHECK(!pads[1]._legacy.dieDelayLength);
-    CHECK(pads[2].type == kicad::board::PadType::ThroughHole);
-    CHECK(*pads[2].property == kicad::board::PadProperty::Heatsink);
+    CHECK(pads[2].type == qicad::board::PadType::ThroughHole);
+    CHECK(*pads[2].property == qicad::board::PadProperty::Heatsink);
     CHECK_EQ(pads[2].extra.size(), 1U);  // an unknown member, kept verbatim
     CHECK_EQ(*pads[2].zoneConnect, std::int64_t{2});
-    CHECK((pads[2].zoneLayerConnections == kicad::StringList{"F.Cu", "In1.Cu"}));
+    CHECK((pads[2].zoneLayerConnections == qicad::StringList{"F.Cu", "In1.Cu"}));
     CHECK_EQ(*pads[2].thermalBridgeWidth, 0.5);  // legacy thermal_width spelling
-    CHECK_EQ(*pads[2].thermalBridgeAngle, kicad::Angled::degrees(45.0));
+    CHECK_EQ(*pads[2].thermalBridgeAngle, qicad::Angled::degrees(45.0));
     CHECK_EQ(*pads[2].backdrill->size, 1.0);
     CHECK_EQ(*pads[2].backdrill->endLayer, std::string("In2.Cu"));
-    CHECK(pads[2].frontPostMachining->kind == kicad::board::PostMachiningKind::Countersink);
-    CHECK_EQ(*pads[2].frontPostMachining->angle, kicad::Angled::degrees(90.0));
+    CHECK(pads[2].frontPostMachining->kind == qicad::board::PostMachiningKind::Countersink);
+    CHECK_EQ(*pads[2].frontPostMachining->angle, qicad::Angled::degrees(90.0));
     CHECK(!pads[2].frontPostMachining->depth);
     CHECK_EQ(pads[2].drill->offset->y(), 0.1);
-    CHECK(pads[3].type == kicad::board::PadType::NonPlatedThroughHole);
+    CHECK(pads[3].type == qicad::board::PadType::NonPlatedThroughHole);
     CHECK(pads[3].drill->oval);
     CHECK_EQ(pads[3].number, std::string(""));
 
-    CHECK_EQ(all_of<kicad::board::ZoneItem>(footprint.items()).size(), 1U);
-    CHECK_EQ(all_of<kicad::GroupItem>(footprint.items()).size(), 1U);
-    const auto models = all_of<kicad::board::Model3D>(footprint.items());
+    CHECK_EQ(all_of<qicad::board::ZoneItem>(footprint.items()).size(), 1U);
+    CHECK_EQ(all_of<qicad::GroupItem>(footprint.items()).size(), 1U);
+    const auto models = all_of<qicad::board::Model3D>(footprint.items());
     REQUIRE(models.size() == 1U);
     CHECK_EQ(*models[0].hide, false);
     CHECK_EQ(*models[0].opacity, 0.8);
-    CHECK((*models[0].rotate == kicad::Vector3d{0, 0, -90}));
-    const auto variants = all_of<kicad::board::FootprintVariant>(footprint.items());
+    CHECK((*models[0].rotate == qicad::Vector3d{0, 0, -90}));
+    const auto variants = all_of<qicad::board::FootprintVariant>(footprint.items());
     REQUIRE(variants.size() == 1U);
     CHECK_EQ(variants[0].name, std::string("Lite"));
     CHECK_EQ(*variants[0].dnp, true);
@@ -173,20 +173,20 @@ TEST_CASE("footprint: full fixture parses with typed values") {
     REQUIRE(variants[0].fields.size() == 1U);
     CHECK_EQ(variants[0].fields[0].value, std::string("SOIC-8_Lite"));
 
-    const auto box = all_of<kicad::board::TextBoxItem>(footprint.items()).at(0);
+    const auto box = all_of<qicad::board::TextBoxItem>(footprint.items()).at(0);
     CHECK_EQ(box.text.text, std::string("box"));
-    CHECK((*box.end == kicad::Point2d{1, 1}));
+    CHECK((*box.end == qicad::Point2d{1, 1}));
     CHECK_EQ(box.layer(), std::string("Cmts.User"));
     REQUIRE(!footprint.embeddedFiles().empty() && footprint.embeddedFiles().size() == 1U);
-    const auto& model = kicad::get<kicad::EmbeddedFile>(footprint.embeddedFiles().at(0));
+    const auto& model = qicad::get<qicad::EmbeddedFile>(footprint.embeddedFiles().at(0));
     CHECK_EQ(model.name, std::string("x.step"));
-    CHECK(model.type == kicad::EmbeddedFileType::Model);
-    CHECK((*model.data == kicad::StringList{"KLUv/QBY"}));
+    CHECK(model.type == qicad::EmbeddedFileType::Model);
+    CHECK((*model.data == qicad::StringList{"KLUv/QBY"}));
     CHECK_EQ(rawLists(footprint.items(), "future_extension").size(), 1U);
 }
 
 TEST_CASE("footprint: lossless round trip") {
-    const auto file = kicad::Footprint::parse(fixture("full.kicad_mod"));
+    const auto file = qicad::Footprint::parse(fixture("full.kicad_mod"));
     REQUIRE_OK(file);
     const auto text = file->serialize(keepInstance);
     REQUIRE_OK(text);
@@ -198,7 +198,7 @@ TEST_CASE("footprint: lossless round trip") {
     CHECK(text->find("thermal_width") == std::string::npos);
     CHECK(test::flat(*text).find("(front_post_machining countersink (size 2) (angle 90))") != std::string::npos);
     CHECK(text->find("(data | KLUv/QBY |)") != std::string::npos);
-    const auto reread = kicad::Footprint::parse(*text);
+    const auto reread = qicad::Footprint::parse(*text);
     REQUIRE_OK(reread);
     CHECK(*reread == *file);
     // Writing is stable.
@@ -217,11 +217,11 @@ TEST_CASE("footprint: library writing omits board-instance data") {
         (group "g" (uuid "g1") (members "pad2"))
         (zone (net "GND") (layer "F.Cu") (polygon (pts (xy 0 0) (xy 1 0) (xy 1 1))))
         (fp_line (start 0 0) (end 1 0) (stroke (width 0.1) (type solid)) (layer "F.Cu") (net "GND"))))";
-    const auto file = kicad::Footprint::parse(text);
+    const auto file = qicad::Footprint::parse(text);
     REQUIRE_OK(file);
     // A footprint file has no placement: the members that place a footprint on
     // a board are dropped, with a diagnostic when reading leniently.
-    const auto noted = kicad::Footprint::parse(text, lenientRead);
+    const auto noted = qicad::Footprint::parse(text, lenientRead);
     REQUIRE_OK(noted);
     REQUIRE(noted->diagnostics.size() == 1U);
     CHECK(noted->diagnostics[0].message.find("(uuid, placement, placed, path, sheetname, sheetfile)") != std::string::npos);
@@ -243,23 +243,23 @@ TEST_CASE("footprint: library writing omits board-instance data") {
 
     const auto instance = file->serialize(keepInstance);
     REQUIRE_OK(instance);
-    const auto reread = kicad::Footprint::parse(*instance);
+    const auto reread = qicad::Footprint::parse(*instance);
     REQUIRE_OK(reread);
-    kicad::Footprint expected{*file};
+    qicad::Footprint expected{*file};
     REQUIRE_OK(expected.transaction(
-        "Edit", [&](auto& m) { m.setGenerator(kicad::Generator::currentLibKiCadRw); }));  // the writer names itself when no generator is given
+        "Edit", [&](auto& m) { m.setGenerator(qicad::Generator::currentLibQiCad); }));  // the writer names itself when no generator is given
     CHECK(*reread == expected);
 }
 
 TEST_CASE("footprint: writer declares the current version and a generator") {
-    auto file = kicad::Footprint("New");
+    auto file = qicad::Footprint("New");
     REQUIRE_OK(file.transaction("Edit", [&](auto& m) { m.setGenerator(std::nullopt); }));
     REQUIRE_OK(file.transaction("Edit", [&](auto& m) { m.setVersion(20200101); }));
     const auto text = file.serialize();
     REQUIRE_OK(text);
     CHECK(text->find("(footprint \"New\"") != std::string::npos);
     CHECK(text->find(currentVersion) != std::string::npos);
-    CHECK(text->find("(generator \"kicad_rw\")") != std::string::npos);
+    CHECK(text->find("(generator \"qicad\")") != std::string::npos);
     CHECK(text->ends_with(")\n") || text->ends_with(")"));
 
     REQUIRE_OK(file.transaction("Edit", [&](auto& m) { m.setVersion(20990101); }));
@@ -267,7 +267,7 @@ TEST_CASE("footprint: writer declares the current version and a generator") {
     REQUIRE(!newer);
     CHECK(newer.error().code == ErrorCode::UnsupportedVersion);
     CHECK_EQ(file.validate().size(), 1U);
-    CHECK(file.serialize(kicad::WriteOptions{.allowVersionDowngrade = true}).has_value());
+    CHECK(file.serialize(qicad::WriteOptions{.allowVersionDowngrade = true}).has_value());
 }
 
 TEST_CASE("footprint: legacy forms are converted") {
@@ -280,28 +280,28 @@ TEST_CASE("footprint: legacy forms are converted") {
         (fp_arc (start 0 0) (end 1 0) (angle 90) (layer F.SilkS) (width 0.1))
         (pad 1 smd rect (at 0 0) (size 1 1) (layers F.Cu) (net 1 "GND") (locked))
     ))";
-    const auto file = kicad::Footprint::parse(text);
+    const auto file = qicad::Footprint::parse(text);
     REQUIRE_OK(file);
     const auto& footprint = *file;
     CHECK_EQ(*footprint.version(), std::int64_t{20200101});
     // Its board identity (the tstamp) and its identity placement are dropped.
-    CHECK((footprint.attributes() == kicad::StringList{"exclude_from_pos_files", "exclude_from_bom", "smd"}));
-    const auto texts = all_of<kicad::board::FootprintText>(footprint.items());
+    CHECK((footprint.attributes() == qicad::StringList{"exclude_from_pos_files", "exclude_from_bom", "smd"}));
+    const auto texts = all_of<qicad::board::FootprintText>(footprint.items());
     REQUIRE(texts.size() == 2U);
-    CHECK(texts[0].role == kicad::board::TextRole::Reference);
+    CHECK(texts[0].role == qicad::board::TextRole::Reference);
     CHECK_EQ(*texts[0].attributes.text.hidden, true);
     CHECK_EQ(*texts[0].attributes.text.font.bold, true);
-    CHECK(texts[1].role == kicad::board::TextRole::Value);
-    const auto graphics = all_of<kicad::board::ShapeItem>(footprint.items());
+    CHECK(texts[1].role == qicad::board::TextRole::Value);
+    const auto graphics = all_of<qicad::board::ShapeItem>(footprint.items());
     REQUIRE(graphics.size() == 2U);
     CHECK_EQ(*graphics[0].stroke->width, 0.12);
-    CHECK(*graphics[0].stroke->type == kicad::StrokeType::Solid);
+    CHECK(*graphics[0].stroke->type == qicad::StrokeType::Solid);
     // Legacy arc: centre (0 0), start (1 0), 90 degrees.
-    const auto arc = kicad::detail::arcPoints(kicad::get<kicad::geo::Arc2d>(graphics[1].shape));
-    CHECK((arc.start == kicad::Point2d{1, 0}));
-    CHECK((arc.end == kicad::Point2d{0, 1}));
+    const auto arc = qicad::detail::arcPoints(qicad::get<qicad::geo::Arc2d>(graphics[1].shape));
+    CHECK((arc.start == qicad::Point2d{1, 0}));
+    CHECK((arc.end == qicad::Point2d{0, 1}));
     CHECK(std::abs(arc.mid.x() - 0.707107) < 1e-9);
-    const auto pads = all_of<kicad::board::PadItem>(footprint.items());
+    const auto pads = all_of<qicad::board::PadItem>(footprint.items());
     REQUIRE(pads.size() == 1U);
     CHECK_EQ(pads[0].net->name, std::string("GND"));  // the name, never the code
     CHECK_EQ(pads[0].locked(), true);
@@ -315,7 +315,7 @@ TEST_CASE("footprint: legacy forms are converted") {
     CHECK(file->serialize(keepInstance).value_or("").find("5F0C3B1E") == std::string::npos);  // dropped on read
     CHECK(written->find("(locked yes)") != std::string::npos);
     CHECK(written->find("(transform") == std::string::npos);  // board-instance data, omitted
-    CHECK(kicad::Footprint::parse(*written).has_value());
+    CHECK(qicad::Footprint::parse(*written).has_value());
 }
 
 TEST_CASE("footprint: legacy placement and net references without a board") {
@@ -323,17 +323,17 @@ TEST_CASE("footprint: legacy placement and net references without a board") {
     // to resolve it, and a footprint file's net assignments are board-instance
     // data: it is dropped.
     const std::string zone = R"((zone (net 3) (layer "F.Cu") (polygon (pts (xy 0 0) (xy 1 0) (xy 1 1)))))";
-    const auto coded = kicad::Footprint::parse(footprint(zone, "20240101"));
+    const auto coded = qicad::Footprint::parse(footprint(zone, "20240101"));
     REQUIRE_OK(coded);
-    const auto zones = all_of<kicad::board::ZoneItem>(coded->items());
+    const auto zones = all_of<qicad::board::ZoneItem>(coded->items());
     REQUIRE(zones.size() == 1U);
     CHECK(!zones[0].net);
     const auto instance = coded->serialize(keepInstance);
     REQUIRE_OK(instance);
     CHECK(instance->find("(net") == std::string::npos);
     // In a current file (net 3) is a name.
-    CHECK_EQ(all_of<kicad::board::ZoneItem>(kicad::Footprint::parse(footprint(zone))->items()).at(0).net->name, std::string("3"));
-    auto lenient = kicad::Footprint::parse(footprint(zone, "20240101"), lenientRead);
+    CHECK_EQ(all_of<qicad::board::ZoneItem>(qicad::Footprint::parse(footprint(zone))->items()).at(0).net->name, std::string("3"));
+    auto lenient = qicad::Footprint::parse(footprint(zone, "20240101"), lenientRead);
     REQUIRE_OK(lenient);
     CHECK(lenient->diagnostics.empty());  // nothing is wrong with the input
 
@@ -342,32 +342,32 @@ TEST_CASE("footprint: legacy placement and net references without a board") {
     // under: such a file is refused, in either mode.
     const std::string boxed = R"((at 5 5 90) (fp_text_box "t" (start 0 0) (end 1 1)))";
     expectError(footprint(boxed, "20250101"), ErrorCode::ConversionRefused, "legacy frame");
-    const auto boxedLenient = kicad::Footprint::parse(footprint(boxed, "20250101"), lenientRead);
+    const auto boxedLenient = qicad::Footprint::parse(footprint(boxed, "20250101"), lenientRead);
     REQUIRE(!boxedLenient);
     CHECK(boxedLenient.error().code == ErrorCode::ConversionRefused);
     // A zone's unknown outline record is dropped, so it does not stop the zone
     // being mapped.
     const std::string oddZone = R"((at 5 5 90) (zone (layer "F.Cu") (polygon (pts (xy 0 0) (bezier (xy 1 1))))))";
-    REQUIRE_OK(kicad::Footprint::parse(footprint(oddZone, "20250101")));
+    REQUIRE_OK(qicad::Footprint::parse(footprint(oddZone, "20250101")));
     // Under an identity placement the frames coincide, so both are read.
-    REQUIRE_OK(kicad::Footprint::parse(footprint(R"((at 0 0) (fp_text_box "t" (start 0 0) (end 1 1)))", "20250101")));
+    REQUIRE_OK(qicad::Footprint::parse(footprint(R"((at 0 0) (fp_text_box "t" (start 0 0) (end 1 1)))", "20250101")));
 
     // A non-identity placement converts as a board footprint does.
     const std::string text = R"((fp_text user "t" (at 1 0 90) (layer "F.Fab") (effects (font (size 1 1)))))";
-    const auto placed = kicad::Footprint::parse(footprint("(at 5 5 90) " + text, "20250101"));
+    const auto placed = qicad::Footprint::parse(footprint("(at 5 5 90) " + text, "20250101"));
     REQUIRE_OK(placed);
-    const auto texts = all_of<kicad::board::FootprintText>(placed->items());
+    const auto texts = all_of<qicad::board::FootprintText>(placed->items());
     REQUIRE(texts.size() == 1U);
-    CHECK_EQ(texts[0].position.angle, kicad::Angled::degrees(0.0));  // absolute 90 relative to a 90 footprint
+    CHECK_EQ(texts[0].position.angle, qicad::Angled::degrees(0.0));  // absolute 90 relative to a 90 footprint
     // From 20260616 the children are already footprint-relative, whichever
     // placement form is used.
-    const auto current = kicad::Footprint::parse(footprint("(at 5 5 90) " + text, "20260616"));
+    const auto current = qicad::Footprint::parse(footprint("(at 5 5 90) " + text, "20260616"));
     REQUIRE_OK(current);
-    CHECK_EQ(all_of<kicad::board::FootprintText>(current->items()).at(0).position.angle, kicad::Angled::degrees(90.0));
+    CHECK_EQ(all_of<qicad::board::FootprintText>(current->items()).at(0).position.angle, qicad::Angled::degrees(90.0));
     // Before it, a transform is read as the equivalent legacy placement.
-    const auto recovered = kicad::Footprint::parse(footprint("(transform (translate 5 5) (rotate 90) (scale 1 1)) " + text, "20250101"));
+    const auto recovered = qicad::Footprint::parse(footprint("(transform (translate 5 5) (rotate 90) (scale 1 1)) " + text, "20250101"));
     REQUIRE_OK(recovered);
-    CHECK_EQ(all_of<kicad::board::FootprintText>(recovered->items()).at(0).position.angle, kicad::Angled::degrees(0.0));
+    CHECK_EQ(all_of<qicad::board::FootprintText>(recovered->items()).at(0).position.angle, qicad::Angled::degrees(0.0));
 
     expectError(footprint("(at 0 0) (transform (translate 0 0) (rotate 0) (scale 1 1))"), ErrorCode::DuplicateEntry, "not both");
 }
@@ -393,14 +393,14 @@ TEST_CASE("footprint: reader rejects malformed documents") {
     expectError(footprint("(pad \"1\" smd rect (thermal_width 1) (thermal_bridge_width 2))"), ErrorCode::DuplicateEntry, "different values");
     expectError(footprint("(model \"m\" (at (xyz 0 0 0)) (offset (xyz 1 0 0)))"), ErrorCode::DuplicateEntry, "different values");
     // Agreeing duplicates are accepted (judged in millimetres for models).
-    CHECK(kicad::Footprint::parse(footprint("(pad \"1\" smd rect (thermal_width 1) (thermal_bridge_width 1))")));
-    CHECK(kicad::Footprint::parse(footprint("(model \"m\" (at (xyz 0.1 0 0)) (offset (xyz 2.54 0 0)))")));
+    CHECK(qicad::Footprint::parse(footprint("(pad \"1\" smd rect (thermal_width 1) (thermal_bridge_width 1))")));
+    CHECK(qicad::Footprint::parse(footprint("(model \"m\" (at (xyz 0.1 0 0)) (offset (xyz 2.54 0 0)))")));
     // Exactly: values that differ in any decimal place conflict.
     expectError(footprint("(model \"m\" (at (xyz 0.1 0 0)) (offset (xyz 2.5400000001 0 0)))"), ErrorCode::DuplicateEntry, "different values");
     // The converted offset is the double nearest the exact product.
-    const auto inches = kicad::Footprint::parse(footprint("(model \"m\" (at (xyz 0.1 1e-1 -.3)))"));
+    const auto inches = qicad::Footprint::parse(footprint("(model \"m\" (at (xyz 0.1 1e-1 -.3)))"));
     REQUIRE_OK(inches);
-    CHECK((*all_of<kicad::board::Model3D>(inches->items()).at(0).offset == kicad::Vector3d{2.54, 2.54, -7.62}));
+    CHECK((*all_of<qicad::board::Model3D>(inches->items()).at(0).offset == qicad::Vector3d{2.54, 2.54, -7.62}));
     expectError(footprint("(descr (\"headless\"))"), ErrorCode::InvalidSyntax, "head atom");
     expectError(footprint("(model \"m\" (offset (xyz 0 0)))"), ErrorCode::InvalidDimensions, "3");
     expectError(footprint("(variant (dnp yes))"), ErrorCode::MissingRequiredField, "(name ...)");
@@ -409,7 +409,7 @@ TEST_CASE("footprint: reader rejects malformed documents") {
     expectError(footprint("") + "\n(footprint \"Y\" (version 20260206))", ErrorCode::InvalidSyntax, "exactly one");
 
     // Leniently, an invalid child is kept verbatim and reported.
-    const auto lenient = kicad::Footprint::parse(footprint("(pad \"1\" smd round-rect) (height x)"), lenientRead);
+    const auto lenient = qicad::Footprint::parse(footprint("(pad \"1\" smd round-rect) (height x)"), lenientRead);
     REQUIRE_OK(lenient);
     CHECK_EQ(lenient->diagnostics.size(), 2U);
     CHECK_EQ(rawLists(lenient->value.items(), "pad").size(), 1U);
@@ -417,12 +417,12 @@ TEST_CASE("footprint: reader rejects malformed documents") {
 }
 
 TEST_CASE("footprint: a missing version means 20201115") {
-    const auto file = kicad::Footprint::parse(R"((footprint "Old" (layer F.Cu) (tags a|b)
+    const auto file = qicad::Footprint::parse(R"((footprint "Old" (layer F.Cu) (tags a|b)
         (fp_line (start 0 0) (end 1 0) (layer F.SilkS) (width 0.1))))");
     REQUIRE_OK(file);
     CHECK(!file->version());                      // absent stays absent in the model
     CHECK_EQ(*file->tags(), std::string("a|b"));  // '|' is an atom character before 20240706
-    const auto lines = all_of<kicad::board::ShapeItem>(file->items());
+    const auto lines = all_of<qicad::board::ShapeItem>(file->items());
     REQUIRE(lines.size() == 1U);
     CHECK_EQ(*lines[0].stroke->width, 0.1);  // legacy width, before 20211229
     const auto text = file->serialize();
@@ -433,33 +433,33 @@ TEST_CASE("footprint: a missing version means 20201115") {
 
 TEST_CASE("footprint: die_delay is a length before 20250927") {
     const std::string pad = R"((pad "1" smd rect (die_delay 3)))";
-    const auto old = kicad::Footprint::parse(footprint(pad, "20250101"));
+    const auto old = qicad::Footprint::parse(footprint(pad, "20250101"));
     REQUIRE_OK(old);
-    const auto pads = all_of<kicad::board::PadItem>(old->items());
+    const auto pads = all_of<qicad::board::PadItem>(old->items());
     REQUIRE(pads.size() == 1U);
     CHECK(!pads[0].dieDelay);
     CHECK_EQ(*pads[0]._legacy.dieDelayLength, 3.0);
     // There is no current representation of a length, even leniently.
-    const auto refused = old->serialize(kicad::WriteOptions{.validation = kicad::Validation::Lenient});
+    const auto refused = old->serialize(qicad::WriteOptions{.validation = qicad::Validation::Lenient});
     REQUIRE(!refused);
     CHECK(refused.error().code == ErrorCode::ConversionRefused);
     CHECK_EQ(old->validate().size(), 1U);
 
-    const auto current = kicad::Footprint::parse(footprint(pad, "20250927"));
+    const auto current = qicad::Footprint::parse(footprint(pad, "20250927"));
     REQUIRE_OK(current);
-    CHECK_EQ(*all_of<kicad::board::PadItem>(current->items()).at(0).dieDelay, 3.0);
+    CHECK_EQ(*all_of<qicad::board::PadItem>(current->items()).at(0).dieDelay, 3.0);
 }
 
 TEST_CASE("footprint: cached fills map arc records too") {
-    const auto file = kicad::Footprint::parse(footprint(R"((at 5 5 90) (zone (layer "F.Cu")
+    const auto file = qicad::Footprint::parse(footprint(R"((at 5 5 90) (zone (layer "F.Cu")
         (polygon (pts (xy 6 5) (xy 5 6) (xy 4 5)))
         (filled_polygon (layer "F.Cu") (pts (xy 6 5) (arc (start 6 5) (mid 5 6) (end 4 5))))))",
                                                         "20250101"));
     REQUIRE_OK(file);
-    const auto& arc = kicad::get<kicad::geo::Arc2d>(file->content().zoneFills.at(0).polygons.at(0).shape.loops.at(0).edges.at(0));
-    CHECK(((arc.startPoint() - kicad::Point2d{0, 1}).magnitude() < 1e-9));
-    CHECK(((arc.midPoint() - kicad::Point2d{-1, 0}).magnitude() < 1e-9));
-    CHECK(((arc.endPoint() - kicad::Point2d{0, -1}).magnitude() < 1e-9));
+    const auto& arc = qicad::get<qicad::geo::Arc2d>(file->content().zoneFills.at(0).polygons.at(0).shape.loops.at(0).edges.at(0));
+    CHECK(((arc.startPoint() - qicad::Point2d{0, 1}).magnitude() < 1e-9));
+    CHECK(((arc.midPoint() - qicad::Point2d{-1, 0}).magnitude() < 1e-9));
+    CHECK(((arc.endPoint() - qicad::Point2d{0, -1}).magnitude() < 1e-9));
     // Written in the footprint's own frame (a footprint file has no
     // placement), the arc flattened to points on it.
     const auto text = file->serialize(keepInstance);
@@ -468,27 +468,27 @@ TEST_CASE("footprint: cached fills map arc records too") {
     const auto filled = flat.find("(filled_polygon");
     REQUIRE(filled != std::string::npos);
     CHECK(flat.find("(arc", filled) == std::string::npos);
-    const auto reread = kicad::Footprint::parse(*text);
+    const auto reread = qicad::Footprint::parse(*text);
     REQUIRE_OK(reread);
     const auto loop = reread->content().zoneFills.at(0).polygons.at(0).shape.loops.at(0);
     REQUIRE(loop.edges.size() > 3);
     for (const auto& edge : loop.edges) {
-        const kicad::Point2d start = kicad::geo::BRep2d::startPoint(edge);
+        const qicad::Point2d start = qicad::geo::BRep2d::startPoint(edge);
         CHECK(std::abs(start.magnitude() - 1.0) < 1e-5);  // to the nanometre
         CHECK(start.x() < 1e-6);
     }
-    CHECK(((kicad::geo::BRep2d::startPoint(loop.edges.front()) - kicad::Point2d{0, 1}).magnitude() < 1e-6));
+    CHECK(((qicad::geo::BRep2d::startPoint(loop.edges.front()) - qicad::Point2d{0, 1}).magnitude() < 1e-6));
 }
 
 TEST_CASE("footprint: typed 3D bodies are read and refused on output") {
     for (const std::string type : {"extruded", "future_body"}) {
-        const auto file = kicad::Footprint::parse(footprint("(model (type " + type + ") (hide no) (offset (xyz 0 0 0)))", "20261018"));
+        const auto file = qicad::Footprint::parse(footprint("(model (type " + type + ") (hide no) (offset (xyz 0 0 0)))", "20261018"));
         REQUIRE_OK(file);
-        CHECK(all_of<kicad::board::Model3D>(file->items()).empty());
+        CHECK(all_of<qicad::board::Model3D>(file->items()).empty());
         if (type == "extruded") {
-            const auto body = all_of<kicad::board::ExtrudedBody>(file->items()).at(0);
+            const auto body = all_of<qicad::board::ExtrudedBody>(file->items()).at(0);
             CHECK(!*body.hide);
-            CHECK((*body.offset == kicad::Vector3d{0, 0, 0}));
+            CHECK((*body.offset == qicad::Vector3d{0, 0, 0}));
         } else {
             CHECK_EQ(rawLists(file->items(), "model").size(), 1U);  // an unknown type is kept
         }
@@ -504,7 +504,7 @@ TEST_CASE("footprint: images use the footprint's effective version") {
     // 37.8 px/cm: corrected PPI 96, legacy PPI 94.
     const std::string png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC";
     const std::string image = "(image (at 0 0) (layer \"F.Fab\") (scale 2) (data |" + png + "|))";
-    const auto newer = kicad::Footprint::parse(footprint(image, "20260623"));
+    const auto newer = qicad::Footprint::parse(footprint(image, "20260623"));
     REQUIRE_OK(newer);
     auto options = keepInstance;
     options.allowVersionDowngrade = true;
@@ -512,19 +512,19 @@ TEST_CASE("footprint: images use the footprint's effective version") {
     REQUIRE_OK(text);
     CHECK(text->find("(scale 1.9583333333333333)") != std::string::npos);  // 2 x 94 / 96, shortest round trip
     // A board footprint whose own version is newer than the board's.
-    const auto b = kicad::Board::parse("(kicad_pcb (version 20260206) (footprint \"L:F\" (version 20260623) " + image + "))");
+    const auto b = qicad::Board::parse("(kicad_pcb (version 20260206) (footprint \"L:F\" (version 20260623) " + image + "))");
     REQUIRE_OK(b);
-    const auto out = b->serialize(kicad::WriteOptions{.allowVersionDowngrade = true});
+    const auto out = b->serialize(qicad::WriteOptions{.allowVersionDowngrade = true});
     REQUIRE_OK(out);
     CHECK(out->find("(scale 1.9583333333333333)") != std::string::npos);
 }
 
 TEST_CASE("footprint: legacy model offsets are inches") {
-    const auto file = kicad::Footprint::parse(footprint(R"((model "m.wrl" (at (xyz 1 0 -0.5)) (hide)))"));
+    const auto file = qicad::Footprint::parse(footprint(R"((model "m.wrl" (at (xyz 1 0 -0.5)) (hide)))"));
     REQUIRE_OK(file);
-    const auto models = all_of<kicad::board::Model3D>(file->items());
+    const auto models = all_of<qicad::board::Model3D>(file->items());
     REQUIRE(models.size() == 1U);
-    CHECK((*models[0].offset == kicad::Vector3d{25.4, 0, -12.7}));
+    CHECK((*models[0].offset == qicad::Vector3d{25.4, 0, -12.7}));
     CHECK_EQ(*models[0].hide, true);
     CHECK(!models[0].scale);
     const auto text = file->serialize();
@@ -534,11 +534,11 @@ TEST_CASE("footprint: legacy model offsets are inches") {
 }
 
 TEST_CASE("footprint: hide inside effects moves to the text") {
-    const auto file = kicad::Footprint::parse(footprint(R"(
+    const auto file = qicad::Footprint::parse(footprint(R"(
         (fp_text reference "R1" (at 0 0) (layer "F.SilkS") (effects (font (size 1 1)) hide))
         (fp_text value "1k" (at 0 0) (layer "F.Fab") (hide yes) (effects (font (size 1 1)) (hide yes))))"));
     REQUIRE_OK(file);
-    const auto texts = all_of<kicad::board::FootprintText>(file->items());
+    const auto texts = all_of<qicad::board::FootprintText>(file->items());
     REQUIRE(texts.size() == 2U);
     CHECK_EQ(*texts[0].attributes.text.hidden, true);
     CHECK_EQ(*texts[1].attributes.text.hidden, true);  // agreeing duplicates are fine
@@ -552,32 +552,32 @@ TEST_CASE("footprint: hide inside effects moves to the text") {
     const std::string laterEffects = R"((fp_text value "1k" (layer "F.Fab") (hide no) (effects (font (size 1 1)) (hide yes))))";
     const std::string laterSibling = R"((fp_text value "1k" (layer "F.Fab") (effects (font (size 1 1)) (hide yes)) (hide no)))";
     expectError(footprint(laterEffects), ErrorCode::DuplicateEntry, "different values");
-    const auto first = kicad::Footprint::parse(footprint(laterEffects), lenientRead);
+    const auto first = qicad::Footprint::parse(footprint(laterEffects), lenientRead);
     REQUIRE_OK(first);
     CHECK_EQ(first->diagnostics.size(), 1U);
-    CHECK_EQ(*all_of<kicad::board::FootprintText>(first->value.items()).at(0).attributes.text.hidden, true);
-    const auto second = kicad::Footprint::parse(footprint(laterSibling), lenientRead);
+    CHECK_EQ(*all_of<qicad::board::FootprintText>(first->value.items()).at(0).attributes.text.hidden, true);
+    const auto second = qicad::Footprint::parse(footprint(laterSibling), lenientRead);
     REQUIRE_OK(second);
-    CHECK_EQ(*all_of<kicad::board::FootprintText>(second->value.items()).at(0).attributes.text.hidden, false);
+    CHECK_EQ(*all_of<qicad::board::FootprintText>(second->value.items()).at(0).attributes.text.hidden, false);
 }
 
 TEST_CASE("footprint: legacy spellings given twice - the later one wins") {
     expectError(footprint("(pad \"1\" smd rect (thermal_width 1) (thermal_bridge_width 2))"), ErrorCode::DuplicateEntry, "legacy spelling");
-    auto lenient = kicad::Footprint::parse(footprint("(pad \"1\" smd rect (thermal_bridge_width 2) (thermal_width 1))"), lenientRead);
+    auto lenient = qicad::Footprint::parse(footprint("(pad \"1\" smd rect (thermal_bridge_width 2) (thermal_width 1))"), lenientRead);
     REQUIRE_OK(lenient);
     CHECK_EQ(lenient->diagnostics.size(), 1U);
-    CHECK_EQ(*all_of<kicad::board::PadItem>(lenient->value.items()).at(0).thermalBridgeWidth, 1.0);
+    CHECK_EQ(*all_of<qicad::board::PadItem>(lenient->value.items()).at(0).thermalBridgeWidth, 1.0);
 
-    lenient = kicad::Footprint::parse(footprint("(model \"m\" (offset (xyz 1 2 3)) (at (xyz 1 0 0)))"), lenientRead);
+    lenient = qicad::Footprint::parse(footprint("(model \"m\" (offset (xyz 1 2 3)) (at (xyz 1 0 0)))"), lenientRead);
     REQUIRE_OK(lenient);
-    CHECK((*all_of<kicad::board::Model3D>(lenient->value.items()).at(0).offset == kicad::Vector3d{25.4, 0, 0}));
-    lenient = kicad::Footprint::parse(footprint("(model \"m\" (at (xyz 1 0 0)) (offset (xyz 1 2 3)))"), lenientRead);
+    CHECK((*all_of<qicad::board::Model3D>(lenient->value.items()).at(0).offset == qicad::Vector3d{25.4, 0, 0}));
+    lenient = qicad::Footprint::parse(footprint("(model \"m\" (at (xyz 1 0 0)) (offset (xyz 1 2 3)))"), lenientRead);
     REQUIRE_OK(lenient);
-    CHECK((*all_of<kicad::board::Model3D>(lenient->value.items()).at(0).offset == kicad::Vector3d{1, 2, 3}));
+    CHECK((*all_of<qicad::board::Model3D>(lenient->value.items()).at(0).offset == qicad::Vector3d{1, 2, 3}));
 }
 
 TEST_CASE("footprint: zone_connect values") {
-    const auto file = kicad::Footprint::parse(footprint(R"((zone_connect -1) (pad "1" smd rect (zone_connect 3)))"));
+    const auto file = qicad::Footprint::parse(footprint(R"((zone_connect -1) (pad "1" smd rect (zone_connect 3)))"));
     REQUIRE_OK(file);
     CHECK_EQ(*file->zoneConnect(), std::int64_t{-1});
     const auto text = file->serialize();
@@ -588,7 +588,7 @@ TEST_CASE("footprint: zone_connect values") {
     expectError(footprint("(zone_connect 4)"), ErrorCode::OutOfRange, "zone_connect 4");
     expectError(footprint("(pad \"1\" smd rect (zone_connect -2))"), ErrorCode::OutOfRange, "zone_connect -2");
     // Leniently another integer is kept verbatim, and strict writing refuses it.
-    const auto lenient = kicad::Footprint::parse(footprint("(zone_connect 7)"), lenientRead);
+    const auto lenient = qicad::Footprint::parse(footprint("(zone_connect 7)"), lenientRead);
     REQUIRE_OK(lenient);
     CHECK(!lenient->value.zoneConnect());
     REQUIRE(!lenient->value.serialize());
@@ -596,15 +596,15 @@ TEST_CASE("footprint: zone_connect values") {
 
 TEST_CASE("footprint: versions") {
     // Unversioned: before every date gate, so a centre/start/angle arc is legacy.
-    const auto old = kicad::Footprint::parse(R"((module "Old" (layer F.Cu)
+    const auto old = qicad::Footprint::parse(R"((module "Old" (layer F.Cu)
         (fp_arc (start 0 0) (end 1 0) (angle 90) (layer F.SilkS) (width 0.1))))");
     REQUIRE_OK(old);
     CHECK(
-        (kicad::detail::arcPoints(kicad::get<kicad::geo::Arc2d>(all_of<kicad::board::ShapeItem>(old->items()).at(0).shape)).end == kicad::Point2d{0, 1}));
+        (qicad::detail::arcPoints(qicad::get<qicad::geo::Arc2d>(all_of<qicad::board::ShapeItem>(old->items()).at(0).shape)).end == qicad::Point2d{0, 1}));
 
     // The transform milestone is read, but writing it is a downgrade.
     const auto newer =
-        kicad::Footprint::parse(footprint(R"((transform (translate 1 2) (rotate 90) (scale 1 1)) (fp_text user "t" (at 0 0 30) (layer "F.Fab")))", "20260616"));
+        qicad::Footprint::parse(footprint(R"((transform (translate 1 2) (rotate 90) (scale 1 1)) (fp_text user "t" (at 0 0 30) (layer "F.Fab")))", "20260616"));
     REQUIRE_OK(newer);
     const auto refused = newer->serialize();
     REQUIRE(!refused);
@@ -620,44 +620,44 @@ TEST_CASE("footprint: versions") {
     expectError(footprint("", "20261019"), ErrorCode::UnsupportedVersion, "20261018");
     // A group in the unversioned baseline, before groups began, is still
     // accepted with `id` as its identity.
-    const auto early = kicad::Footprint::parse(R"((footprint "X" (group "g" (id "1") (members))))");
+    const auto early = qicad::Footprint::parse(R"((footprint "X" (group "g" (id "1") (members))))");
     REQUIRE_OK(early);
-    CHECK_EQ(*all_of<kicad::GroupItem>(early->items()).at(0).uuid, kicad::Uuid("1"));
+    CHECK_EQ(*all_of<qicad::GroupItem>(early->items()).at(0).uuid, qicad::Uuid("1"));
 
     // The item name cannot contain a colon after the library separator.
-    auto colon = kicad::Footprint("Lib:Bad:Name");
-    const auto bad = colon.serialize(kicad::WriteOptions{.validation = kicad::Validation::Lenient});
+    auto colon = qicad::Footprint("Lib:Bad:Name");
+    const auto bad = colon.serialize(qicad::WriteOptions{.validation = qicad::Validation::Lenient});
     REQUIRE(!bad);
     CHECK(bad.error().code == ErrorCode::InvalidValue);
 }
 
 TEST_CASE("footprint: board footprints share the new members") {
-    const auto board = kicad::Board::parse(R"((kicad_pcb (version 20260206)
+    const auto board = qicad::Board::parse(R"((kicad_pcb (version 20260206)
         (footprint "Lib:J" (layer "F.Cu") (transform (translate 0 0) (rotate 0) (scale 1 1))
             (duplicate_pad_numbers_are_jumpers yes) (jumper_pad_groups ("1" "2"))
             (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (property pad_prop_testpoint)))))");
     REQUIRE_OK(board);
-    const auto footprints = all_of<kicad::board::FootprintInstanceItem>(board->items());
+    const auto footprints = all_of<qicad::board::FootprintInstanceItem>(board->items());
     REQUIRE(footprints.size() == 1U);
-    CHECK(((footprints[0].footprint.jumperPadGroups)[0] == kicad::StringList{"1", "2"}));
+    CHECK(((footprints[0].footprint.jumperPadGroups)[0] == qicad::StringList{"1", "2"}));
     const auto text = board->serialize();
     REQUIRE_OK(text);
     CHECK(test::flat(*text).find("(jumper_pad_groups (\"1\" \"2\"))") != std::string::npos);
 }
 
 TEST_CASE("footprint: files") {
-    const auto directory = std::filesystem::temp_directory_path() / "kicad_rw_footprint_test";
+    const auto directory = std::filesystem::temp_directory_path() / "qicad_footprint_test";
     std::filesystem::create_directories(directory);
     const auto path = directory / "Part.kicad_mod";
     std::filesystem::remove(path);
 
-    auto file = kicad::Footprint("Part");
+    auto file = qicad::Footprint("Part");
     REQUIRE_OK(file.write(path));
-    const auto read = kicad::Footprint::read(path);
+    const auto read = qicad::Footprint::read(path);
     REQUIRE_OK(read);
     CHECK(*read == file);
 
-    const auto wrong = kicad::Footprint::read(directory / "Part.kicad_pcb");
+    const auto wrong = qicad::Footprint::read(directory / "Part.kicad_pcb");
     REQUIRE(!wrong);
     CHECK(wrong.error().code == ErrorCode::InvalidFileName);
 
@@ -668,37 +668,37 @@ TEST_CASE("footprint: files") {
     const auto refused = file.write(path);
     REQUIRE(!refused);
     CHECK(refused.error().code == ErrorCode::UnsupportedVersion);
-    CHECK(file.write(path, kicad::WriteOptions{.allowVersionDowngrade = true}).has_value());
+    CHECK(file.write(path, qicad::WriteOptions{.allowVersionDowngrade = true}).has_value());
     std::filesystem::remove_all(directory);
 }
 
 TEST_CASE("footprint: pad iterator walks the pads of each footprint in turn") {
-    std::vector<kicad::Footprint> footprints;
+    std::vector<qicad::Footprint> footprints;
     for (const auto& text :
          {fixture("full.kicad_mod"), footprint("(fp_line (start 0 0) (end 1 1) (layer \"F.SilkS\"))"),
           footprint("(pad \"A\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\"))")}) {
-        auto file = kicad::Footprint::parse(text);
+        auto file = qicad::Footprint::parse(text);
         REQUIRE_OK(file);
         footprints.push_back(*file);
     }
     std::vector<std::string> numbers;
     std::vector<std::string> owners;
-    for (auto it = kicad::FootprintPadIterator(footprints); it != kicad::FootprintPadIterator(); ++it) {
+    for (auto it = qicad::FootprintPadIterator(footprints); it != qicad::FootprintPadIterator(); ++it) {
         numbers.push_back(it->number);
         owners.push_back(it.footprint().libraryId);
     }
     CHECK(numbers == (std::vector<std::string>{"1", "2", "9", "", "A"}));
     CHECK(owners == (std::vector<std::string>{"SOIC-8_Test", "SOIC-8_Test", "SOIC-8_Test", "SOIC-8_Test", "X"}));
     std::size_t count = 0;
-    for ([[maybe_unused]] const auto& pad : kicad::FootprintPadIterator(footprints)) {
+    for ([[maybe_unused]] const auto& pad : qicad::FootprintPadIterator(footprints)) {
         ++count;
     }
     CHECK_EQ(count, std::size_t{5});
-    CHECK(kicad::FootprintPadIterator(std::vector<kicad::Footprint>{}) == kicad::FootprintPadIterator());
+    CHECK(qicad::FootprintPadIterator(std::vector<qicad::Footprint>{}) == qicad::FootprintPadIterator());
 }
 
 TEST_CASE("footprint: pads() iterates the footprint's pads") {
-    const auto file = kicad::Footprint::parse(fixture("full.kicad_mod"));
+    const auto file = qicad::Footprint::parse(fixture("full.kicad_mod"));
     REQUIRE_OK(file);
     std::vector<std::string> numbers;
     for (const auto& pad : file->pads()) {

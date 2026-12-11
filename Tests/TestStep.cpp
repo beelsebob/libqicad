@@ -17,22 +17,22 @@
 #include "Detail/EmbeddedData.hpp"
 #include "Detail/ImageResolution.hpp"
 #include "Detail/Step.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/FootprintLibraries.hpp"
-#include "KiCad/LibraryManager.hpp"
-#include "KiCad/Geometry/Arc.hpp"
-#include "KiCad/Geometry/BRep.hpp"
-#include "KiCad/Geometry/Bezier.hpp"
-#include "KiCad/Geometry/Circle.hpp"
-#include "KiCad/Geometry/EllipseArc.hpp"
-#include "KiCad/Geometry/Line.hpp"
-#include "KiCad/Stylesheet.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/FootprintLibraries.hpp"
+#include "QiCad/LibraryManager.hpp"
+#include "QiCad/Geometry/Arc.hpp"
+#include "QiCad/Geometry/BRep.hpp"
+#include "QiCad/Geometry/Bezier.hpp"
+#include "QiCad/Geometry/Circle.hpp"
+#include "QiCad/Geometry/EllipseArc.hpp"
+#include "QiCad/Geometry/Line.hpp"
+#include "QiCad/Stylesheet.hpp"
 #include "TestFramework.hpp"
 
 namespace fs = std::filesystem;
-using kicad::geo::BRep2d;
-namespace step = kicad::detail::step;
+using qicad::geo::BRep2d;
+namespace step = qicad::detail::step;
 
 namespace {
 
@@ -179,8 +179,8 @@ namespace {
     /// A two-layer board 40 × 20 mm, 1.5 mm of core between 0.05 mm foils, a
     /// red front mask: a track, a via, and a footprint with an SMD pad and a
     /// plated through-hole pad.
-    kicad::Board stepBoard() {
-        auto parsed = kicad::Board::parse(
+    qicad::Board stepBoard() {
+        auto parsed = qicad::Board::parse(
             "(kicad_pcb (version 20260206)\n"
             "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (1 \"F.Mask\" user) (3 \"B.Mask\" user) (13 \"F.Paste\" user)\n"
             "    (5 \"F.SilkS\" user) (25 \"Edge.Cuts\" user))\n"
@@ -198,19 +198,19 @@ namespace {
             "    (pad \"2\" thru_hole circle (at 3 0) (size 1.5 1.5) (drill 0.8) (layers \"*.Cu\" \"*.Mask\") (net \"GND\"))))\n");
         if (!parsed) {
             test::fail(__FILE__, __LINE__, "the board does not parse: " + parsed.error().message);
-            return kicad::Board{};
+            return qicad::Board{};
         }
         return std::move(*parsed);
     }
 
-    kicad::board::StepOptions stepOptions() {
-        kicad::board::StepOptions options;
+    qicad::board::StepOptions stepOptions() {
+        qicad::board::StepOptions options;
         options.name = "board";
         options.creationDate = std::chrono::system_clock::time_point{};
         return options;
     }
 
-    kicad::board::StepOptions everything() {
+    qicad::board::StepOptions everything() {
         auto options = stepOptions();
         options.tracks = options.pads = options.zones = options.innerCopper = true;
         options.silkscreen = options.solderMask = options.copperFinish = options.solder = true;
@@ -286,8 +286,8 @@ TEST_CASE("step writer: a square prism is a closed shell of six planar faces") {
     model.name = "box";
     step::Part part;
     part.name = "block";
-    part.solids.push_back({BRep2d{{BRep2d::Loop{{kicad::geo::Line2d{{0, 0}, {2, 0}}, kicad::geo::Line2d{{2, 0}, {2, 1}},
-                                                  kicad::geo::Line2d{{2, 1}, {0, 1}}, kicad::geo::Line2d{{0, 1}, {0, 0}}}}}},
+    part.solids.push_back({BRep2d{{BRep2d::Loop{{qicad::geo::Line2d{{0, 0}, {2, 0}}, qicad::geo::Line2d{{2, 0}, {2, 1}},
+                                                  qicad::geo::Line2d{{2, 1}, {0, 1}}, qicad::geo::Line2d{{0, 1}, {0, 0}}}}}},
                            0.0, 3.0});
     model.parts.push_back(part);
     const std::string file = step::write(model);
@@ -305,7 +305,7 @@ TEST_CASE("step writer: a square prism is a closed shell of six planar faces") {
 }
 
 TEST_CASE("step writer: circles, ellipses and Béziers stay exact") {
-    using namespace kicad::geo;
+    using namespace qicad::geo;
     step::Model model;
     step::Part part;
     part.name = "curves";
@@ -331,7 +331,7 @@ TEST_CASE("step writer: circles, ellipses and Béziers stay exact") {
 }
 
 TEST_CASE("step writer: no edge is shorter than the file's uncertainty") {
-    using namespace kicad::geo;
+    using namespace qicad::geo;
     // A circle closed by a line shorter than the uncertainty: a cylinder in
     // two halves, as a whole circle is, its radius kept.
     const Arc2d nearlyRound{{0, 0}, 1, Angled::radians(0), Angled::radians(2 * std::numbers::pi - 3e-7)};
@@ -387,7 +387,7 @@ namespace {
 
     /// The rectangle from (`x0`, `y0`) to (`x1`, `y1`), turning anticlockwise.
     BRep2d rectangle(double x0, double y0, double x1, double y1) {
-        using kicad::geo::Line2d;
+        using qicad::geo::Line2d;
         return BRep2d{{BRep2d::Loop{{Line2d{{x0, y0}, {x1, y0}}, Line2d{{x1, y0}, {x1, y1}}, Line2d{{x1, y1}, {x0, y1}}, Line2d{{x0, y1}, {x0, y0}}}}}};
     }
 
@@ -435,7 +435,7 @@ TEST_CASE("step writer: fused, prisms sharing area are one solid") {
 
     // A ring under a plate, as a barrel meets the cap of a stacked via: they
     // share the ring's area.
-    using kicad::geo::Circle2d;
+    using qicad::geo::Circle2d;
     const BRep2d ring{{Circle2d{{0, 0}, 0.5}.brep().loops.front(), Circle2d{{0, 0}, 0.4}.brep().loops.front().reversed()}};
     file = fusedFile({{ring, 0.0, 1.0}, {rectangle(-1, -1, 1, 1), 1.0, 1.1}});
     CHECK_EQ(count(file, "=MANIFOLD_SOLID_BREP("), std::size_t{1});
@@ -453,7 +453,7 @@ TEST_CASE("step writer: fused, prisms meeting only along an edge stay apart") {
 }
 
 TEST_CASE("step writer: fused, prisms touching at a point or a line are one solid only where joined elsewhere") {
-    using namespace kicad::geo;
+    using namespace qicad::geo;
     // A manifold solid cannot hold two pieces that meet only where they have
     // no area in common: each edge of its shell bounds two faces, and its
     // faces hang together.  So these are two solids each; joined elsewhere,
@@ -488,7 +488,7 @@ TEST_CASE("step writer: fused, prisms touching at a point or a line are one soli
 }
 
 TEST_CASE("step writer: fused, what is narrower than the uncertainty is no part of the shell") {
-    using namespace kicad::geo;
+    using namespace qicad::geo;
     // Copper a nanometre from copper, as a pad over a zone's clearance
     // leaves it: the booleans keep slits, spikes and knots that thin, whose
     // two sides become one where their points are made one vertex.  Each is
@@ -524,7 +524,7 @@ TEST_CASE("step writer: fused, what is narrower than the uncertainty is no part 
 }
 
 TEST_CASE("step writer: fused, circles, ellipses and Béziers stay exact") {
-    using namespace kicad::geo;
+    using namespace qicad::geo;
     // A disc on a wider one: the cylinders' halves, and a ring between them.
     std::string file = fusedFile({{Circle2d{{0, 0}, 2}.brep(), 0.0, 1.0}, {Circle2d{{0, 0}, 1}.brep(), 1.0, 2.0}});
     CHECK_EQ(count(file, "=MANIFOLD_SOLID_BREP("), std::size_t{1});
@@ -570,7 +570,7 @@ TEST_CASE("step writer: appearance and material") {
     step::Model model;
     step::Part part;
     part.name = "core";
-    part.solids.push_back({kicad::geo::Circle2d{{0, 0}, 1}.brep(), 0.0, 1.0});
+    part.solids.push_back({qicad::geo::Circle2d{{0, 0}, 1}.brep(), 0.0, 1.0});
     part.appearance.colour = {0.5, 0.25, 1.0};
     part.appearance.transparency = 0.1;
     part.material = "Nan Ya NP-140F";
@@ -594,8 +594,8 @@ namespace {
 }  // namespace
 
 TEST_CASE("board step: by default the dielectric alone, board y turned up") {
-    const kicad::Board board = stepBoard();
-    kicad::Environment environment;
+    const qicad::Board board = stepBoard();
+    qicad::Environment environment;
     const auto data = board.stepData(environment, stepOptions());
     REQUIRE_OK(data);
     const std::string file = text(*data);
@@ -618,8 +618,8 @@ TEST_CASE("board step: by default the dielectric alone, board y turned up") {
 }
 
 TEST_CASE("board step: every part, with thickness") {
-    const kicad::Board board = stepBoard();
-    kicad::Environment environment;
+    const qicad::Board board = stepBoard();
+    qicad::Environment environment;
     auto options = everything();
     const auto data = board.stepData(environment, options);
     REQUIRE_OK(data);
@@ -656,9 +656,9 @@ TEST_CASE("board step: every part, with thickness") {
 }
 
 TEST_CASE("board step: through-hole solder as a washer on each pad's far side") {
-    auto board = kicad::Board::read(std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "Step" / "throughHole.kicad_pcb");
+    auto board = qicad::Board::read(std::filesystem::path(QICAD_TEST_DATA_DIR) / "Step" / "throughHole.kicad_pcb");
     REQUIRE_OK(board);
-    kicad::Environment environment;
+    qicad::Environment environment;
     auto options = everything();
     options.components = false;
     options.solderThroughHole = true;
@@ -734,8 +734,8 @@ namespace {
     /// A two-layer board 30 × 20 mm: an F.Cu track through a via to a B.Cu
     /// track; a track on its own; an SMD pad with a track from it; and a
     /// plated pad; and `extra`.
-    kicad::Board joinedBoard(const std::string& extra = "") {
-        auto parsed = kicad::Board::parse(
+    qicad::Board joinedBoard(const std::string& extra = "") {
+        auto parsed = qicad::Board::parse(
             "(kicad_pcb (version 20260206)\n"
             "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (1 \"F.Mask\" user) (3 \"B.Mask\" user) (25 \"Edge.Cuts\" user))\n"
             "  (net 0 \"\") (net 1 \"A\") (net 2 \"B\")\n"
@@ -751,7 +751,7 @@ namespace {
             extra + ")\n");
         if (!parsed) {
             test::fail(__FILE__, __LINE__, "the board does not parse: " + parsed.error().message);
-            return kicad::Board{};
+            return qicad::Board{};
         }
         return std::move(*parsed);
     }
@@ -759,7 +759,7 @@ namespace {
 }  // namespace
 
 TEST_CASE("board step: each connected piece of copper is one solid") {
-    kicad::Environment environment;
+    qicad::Environment environment;
     auto options = everything();
     options.boardBody = false;
     auto data = joinedBoard().stepData(environment, options);
@@ -809,8 +809,8 @@ namespace {
     /// A four-layer board 30 × 20 mm, each inner foil sunk into 0.1 mm of
     /// prepreg on a 1.2 mm core: B.Cu from z = -0.035 to 0, In2.Cu 0.065 to
     /// 0.1, In1.Cu 1.3 to 1.335, F.Cu 1.4 to 1.435; and `items`.
-    kicad::Board layeredBoard(const std::string& items) {
-        auto parsed = kicad::Board::parse(
+    qicad::Board layeredBoard(const std::string& items) {
+        auto parsed = qicad::Board::parse(
             "(kicad_pcb (version 20260206)\n"
             "  (layers (0 \"F.Cu\" signal) (4 \"In1.Cu\" signal) (6 \"In2.Cu\" signal) (2 \"B.Cu\" signal) (1 \"F.Mask\" user) (3 \"B.Mask\" user)\n"
             "    (25 \"Edge.Cuts\" user))\n"
@@ -826,13 +826,13 @@ namespace {
             items + ")\n");
         if (!parsed) {
             test::fail(__FILE__, __LINE__, "the board does not parse: " + parsed.error().message);
-            return kicad::Board{};
+            return qicad::Board{};
         }
         return std::move(*parsed);
     }
 
     /// The copper of every layer, pads and barrels, without the body.
-    kicad::board::StepOptions copperOnly() {
+    qicad::board::StepOptions copperOnly() {
         auto options = stepOptions();
         options.boardBody = false;
         options.tracks = options.pads = options.zones = options.innerCopper = true;
@@ -844,7 +844,7 @@ namespace {
 
 TEST_CASE("board step: copper on every layer is one solid through its barrels, a slot's too") {
     // A track on each layer from a through via, and a plated slot.
-    const kicad::Board board = layeredBoard(
+    const qicad::Board board = layeredBoard(
         "(segment (start 2 2) (end 6 2) (width 0.3) (layer \"F.Cu\") (net \"A\"))\n"
         "  (via (at 6 2) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net \"A\"))\n"
         "  (segment (start 6 2) (end 6 6) (width 0.3) (layer \"In1.Cu\") (net \"A\"))\n"
@@ -852,7 +852,7 @@ TEST_CASE("board step: copper on every layer is one solid through its barrels, a
         "  (segment (start 6 2) (end 6 1) (width 0.3) (layer \"B.Cu\") (net \"A\"))\n"
         "  (footprint \"L:S\" (layer \"F.Cu\") (at 15 10)\n"
         "    (pad \"1\" thru_hole oval (at 0 0) (size 1.2 2) (drill oval 0.6 1.2) (layers \"*.Cu\" \"*.Mask\") (net \"A\")))");
-    kicad::Environment environment;
+    qicad::Environment environment;
     auto options = copperOnly();
     for (const bool raised : {true, false}) {
         options.extraPadThickness = raised;
@@ -886,7 +886,7 @@ TEST_CASE("board step: stacked vias meet at a solid land, one solid") {
         "(via micro (at 10 10) (size 0.3) (drill 0.1) (layers \"F.Cu\" \"In1.Cu\") (net \"A\"))\n"
         "  (via buried (at 10 10) (size 0.6) (drill 0.3) (layers \"In1.Cu\" \"In2.Cu\") (net \"A\"))\n"
         "  (via micro (at 10 10) (size 0.3) (drill 0.1) (layers \"In2.Cu\" \"B.Cu\") (net \"A\"))\n";
-    kicad::Environment environment;
+    qicad::Environment environment;
     const auto exported = [&](const std::string& items, bool fused, bool filled) {
         auto options = copperOnly();
         options.fuseShapes = fused;
@@ -937,7 +937,7 @@ TEST_CASE("board step: stacked vias meet at a solid land, one solid") {
 TEST_CASE("board step: a via ending at a foil sunk into a dielectric it does not span is cut through the foil") {
     // In1.Cu is sunk into the prepreg above it and In2.Cu into the one below;
     // a buried via between them, its holes through both foils, spans neither.
-    kicad::Environment environment;
+    qicad::Environment environment;
     const auto bodies = [&](const std::string& items, bool fused, bool filled) {
         auto options = copperOnly();
         options.boardBody = true;
@@ -978,13 +978,13 @@ TEST_CASE("board step: what a backdrill leaves of a barrel is one solid with the
     // on each layer: its stub joins the In2.Cu and B.Cu tracks; the F.Cu
     // track and land and the In1.Cu track and land, the barrel gone between,
     // are each a solid of their own.
-    const kicad::Board board = layeredBoard(
+    const qicad::Board board = layeredBoard(
         "(via (at 10 10) (size 0.6) (drill 0.3) (backdrill (size 0.5) (layers \"F.Cu\" \"In1.Cu\")) (layers \"F.Cu\" \"B.Cu\") (net \"A\"))\n"
         "  (segment (start 10 10) (end 14 10) (width 0.3) (layer \"F.Cu\") (net \"A\"))\n"
         "  (segment (start 10 10) (end 10 14) (width 0.3) (layer \"In1.Cu\") (net \"A\"))\n"
         "  (segment (start 10 10) (end 6 10) (width 0.3) (layer \"In2.Cu\") (net \"A\"))\n"
         "  (segment (start 10 10) (end 10 6) (width 0.3) (layer \"B.Cu\") (net \"A\"))");
-    kicad::Environment environment;
+    qicad::Environment environment;
     auto options = copperOnly();
     for (const bool filled : {false, true}) {
         options.fillAllVias = filled;
@@ -1005,7 +1005,7 @@ TEST_CASE("board step: unfused, round ends touching a ring leave no edge shorter
     // which makes the plane booleans' tolerance (in proportion to the
     // layer's extent) one at which they leave slivers 54 nm long where the
     // via's land crosses the ring, in the copper and the mask over it.
-    auto parsed = kicad::Board::parse(
+    auto parsed = qicad::Board::parse(
         "(kicad_pcb (version 20260206)\n"
         "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (1 \"F.Mask\" user) (3 \"B.Mask\" user) (25 \"Edge.Cuts\" user))\n"
         "  (net 0 \"\") (net 1 \"A\") (net 2 \"B\")\n"
@@ -1015,7 +1015,7 @@ TEST_CASE("board step: unfused, round ends touching a ring leave no edge shorter
         "  (segment (start 25 28) (end 30 28) (width 0.3) (layer \"B.Cu\") (net \"B\"))\n"
         "  (via (at 16 20) (size 0.8) (drill 0.4) (layers \"F.Cu\" \"B.Cu\") (net \"A\")))\n");
     REQUIRE_OK(parsed);
-    kicad::Environment environment;
+    qicad::Environment environment;
     auto options = everything();
     options.boardBody = false;
     options.fuseShapes = false;
@@ -1031,10 +1031,10 @@ TEST_CASE("board step: unfused, round ends touching a ring leave no edge shorter
 TEST_CASE("board step: the paste printed past the layer's openings by the stylesheet's margin") {
     // The 1 by 2 pad at (20, 10), its paste from the copper's face at 1.55
     // (its top face's vertices, the rest of the board lying lower).
-    const kicad::Board board = stepBoard();
+    const qicad::Board board = stepBoard();
     auto options = stepOptions();
     options.solder = true;
-    kicad::Environment environment;
+    qicad::Environment environment;
     const auto paste = [&]() {
         const auto data = board.stepData(environment, options);
         Extent out;
@@ -1071,10 +1071,10 @@ TEST_CASE("board step: the paste printed past the layer's openings by the styles
 }
 
 TEST_CASE("board step: the stylesheet sets the mask's thickness") {
-    const kicad::Board board = stepBoard();
+    const qicad::Board board = stepBoard();
     auto options = stepOptions();
     options.solderMask = true;
-    kicad::Environment environment;
+    qicad::Environment environment;
     auto data = board.stepData(environment, options);
     REQUIRE_OK(data);
     CHECK(near(extentOf(text(*data)).high[2], 1.55 + 0.02));
@@ -1084,12 +1084,12 @@ TEST_CASE("board step: the stylesheet sets the mask's thickness") {
     CHECK(near(extentOf(text(*data)).high[2], 1.55 + 0.05));
     CHECK(closedShells(text(*data)));
     environment.stylesheet.materials.maskFront.thickness = 0.0;
-    CHECK(board.stepData(environment, options).error().code == kicad::ErrorCode::InvalidArgument);
+    CHECK(board.stepData(environment, options).error().code == qicad::ErrorCode::InvalidArgument);
 }
 
 TEST_CASE("board step: the stackup sets the mask's thickness, unless the stylesheet does") {
     const auto boardWith = [](const std::string& setup) {
-        auto parsed = kicad::Board::parse(
+        auto parsed = qicad::Board::parse(
             "(kicad_pcb (version 20260206)\n"
             "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (1 \"F.Mask\" user) (3 \"B.Mask\" user) (25 \"Edge.Cuts\" user))\n" +
             setup +
@@ -1097,16 +1097,16 @@ TEST_CASE("board step: the stackup sets the mask's thickness, unless the stylesh
             "  (gr_rect (start 0 0) (end 40 20) (stroke (width 0.05) (type solid)) (fill no) (layer \"Edge.Cuts\")))\n");
         if (!parsed) {
             test::fail(__FILE__, __LINE__, "the board does not parse: " + parsed.error().message);
-            return kicad::Board{};
+            return qicad::Board{};
         }
         return std::move(*parsed);
     };
     auto options = stepOptions();
     options.solderMask = true;
-    kicad::Environment environment;
+    qicad::Environment environment;
 
     // The stackup's own thicknesses, a zero one passed over.
-    const kicad::Board stacked = boardWith(
+    const qicad::Board stacked = boardWith(
         "  (setup (stackup (layer \"F.Mask\" (type \"Top Solder Mask\") (thickness 0.03))\n"
         "      (layer \"F.Cu\" (type \"copper\") (thickness 0.05))\n"
         "      (layer \"dielectric 1\" (type \"core\") (thickness 1.5))\n"
@@ -1144,10 +1144,10 @@ namespace {
     /// 0.5 mm from F.Cu to In2.Cu; a plated pad at (20, 10), drill 0.8,
     /// backdrilled 1 mm from B.Cu to In1.Cu with a 1.2 mm tertiary drill of
     /// F.Cu alone; and `extra`.
-    kicad::Board backdrilledBoard(const std::string& via = "(via (at 10 10) (size 0.6) (drill 0.3) (backdrill (size 0.5) (layers \"F.Cu\" \"In2.Cu\")) "
+    qicad::Board backdrilledBoard(const std::string& via = "(via (at 10 10) (size 0.6) (drill 0.3) (backdrill (size 0.5) (layers \"F.Cu\" \"In2.Cu\")) "
                                                            "(layers \"F.Cu\" \"B.Cu\") (tenting (front yes) (back yes)) (filling yes) (net \"GND\"))",
                                   const std::string& extra = "") {
-        auto parsed = kicad::Board::parse(
+        auto parsed = qicad::Board::parse(
             "(kicad_pcb (version 20260206)\n"
             "  (layers (0 \"F.Cu\" signal) (4 \"In1.Cu\" signal) (6 \"In2.Cu\" signal) (2 \"B.Cu\" signal) (1 \"F.Mask\" user) (3 \"B.Mask\" user)\n"
             "    (25 \"Edge.Cuts\" user))\n"
@@ -1168,7 +1168,7 @@ namespace {
             extra + ")\n");
         if (!parsed) {
             test::fail(__FILE__, __LINE__, "the board does not parse: " + parsed.error().message);
-            return kicad::Board{};
+            return qicad::Board{};
         }
         return std::move(*parsed);
     }
@@ -1177,8 +1177,8 @@ namespace {
 }  // namespace
 
 TEST_CASE("board step: backdrills cut the body through their named foils") {
-    const kicad::Board board = backdrilledBoard();
-    kicad::Environment environment;
+    const qicad::Board board = backdrilledBoard();
+    qicad::Environment environment;
     auto options = stepOptions();
     options.cutViasInBody = true;
     // Unfused, each slab of the body a solid of its own, edged where it ends.
@@ -1245,8 +1245,8 @@ TEST_CASE("board step: backdrills cut the body through their named foils") {
 }
 
 TEST_CASE("board step: backdrills take away copper, plating and fill") {
-    const kicad::Board board = backdrilledBoard();
-    kicad::Environment environment;
+    const qicad::Board board = backdrilledBoard();
+    qicad::Environment environment;
     auto options = everything();
     auto data = board.stepData(environment, options);
     REQUIRE_OK(data);
@@ -1311,7 +1311,7 @@ TEST_CASE("board step: a backdrill knocks out track copper only on its host's la
     auto options = stepOptions();
     options.boardBody = false;
     options.tracks = options.pads = options.innerCopper = true;
-    kicad::Environment environment;
+    qicad::Environment environment;
     auto data = backdrilledBoard(blind, "(segment (start 8 10) (end 12 10) (width 1) (layer \"In2.Cu\") (net \"GND\"))").stepData(environment, options);
     REQUIRE_OK(data);
     std::string file = text(*data);
@@ -1336,7 +1336,7 @@ TEST_CASE("board step: a Bézier pad's mask and finish keep the edges of its out
     // together: once, with the sides fitted with Béziers whose polylines met
     // at every corner, the finish's outline was some 1,400 pieces, and raised
     // pads, cut from it again, made it 22,000.
-    auto parsed = kicad::Board::parse(
+    auto parsed = qicad::Board::parse(
         "(kicad_pcb (version 20260206)\n"
         "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (1 \"F.Mask\" user) (3 \"B.Mask\" user) (25 \"Edge.Cuts\" user))\n"
         "  (net 0 \"\") (net 1 \"B\")\n"
@@ -1346,7 +1346,7 @@ TEST_CASE("board step: a Bézier pad's mask and finish keep the edges of its out
         "      (primitives (gr_circle (center 0 0) (end 1.2 0) (width 0.2) (fill yes))\n"
         "        (gr_curve (pts (xy 0 0) (xy 2 2) (xy 3 -2) (xy 4 0)) (width 0.3))))))\n");
     REQUIRE_OK(parsed);
-    kicad::Environment environment;
+    qicad::Environment environment;
     // The edges of the pad's outline.
     std::size_t outline = 0;
     std::size_t offsets = 0;
@@ -1355,7 +1355,7 @@ TEST_CASE("board step: a Bézier pad's mask and finish keep the edges of its out
         REQUIRE_OK(copper);
         for (const auto& loop : copper->loops) {
             outline = std::max(outline, loop.edges.size());
-            offsets += static_cast<std::size_t>(std::ranges::count_if(loop.edges, [](const auto& e) { return std::holds_alternative<kicad::geo::OffsetCurve2d>(e); }));
+            offsets += static_cast<std::size_t>(std::ranges::count_if(loop.edges, [](const auto& e) { return std::holds_alternative<qicad::geo::OffsetCurve2d>(e); }));
         }
     }
     REQUIRE(offsets >= 2);
@@ -1390,7 +1390,7 @@ TEST_CASE("board step: a Bézier pad's mask and finish keep the edges of its out
 }
 
 TEST_CASE("board step: offset sides are written over the stretch of their curve they run along") {
-    using kicad::Vector2d;
+    using qicad::Vector2d;
     // Strokes whose sides cross themselves: along a Bézier looping round
     // across itself, and along arcs round the tight ends of ellipses, where
     // the inner sides fold and are trimmed where they cross back.  Over the
@@ -1401,7 +1401,7 @@ TEST_CASE("board step: offset sides are written over the stretch of their curve 
     // Bézier cut there exactly, an ellipse trimmed there by its parameter,
     // its first semi-axis its longer, as readers may take it, even when
     // the board gives the longer as its minor radius.
-    auto parsed = kicad::Board::parse(
+    auto parsed = qicad::Board::parse(
         "(kicad_pcb (version 20260508)\n"
         "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (1 \"F.Mask\" user) (3 \"B.Mask\" user) (25 \"Edge.Cuts\" user))\n"
         "  (gr_rect (start 0 0) (end 60 40) (stroke (width 0.05) (type solid)) (fill no) (layer \"Edge.Cuts\"))\n"
@@ -1411,7 +1411,7 @@ TEST_CASE("board step: offset sides are written over the stretch of their curve 
         "  (gr_ellipse_arc (center 45 28) (major_radius 1.5) (minor_radius 6) (rotation_angle 20) (start_angle 30) (end_angle 150)\n"
         "    (stroke (width 1.2) (type solid)) (layer \"F.Cu\")))\n");
     REQUIRE_OK(parsed);
-    kicad::Environment environment;
+    qicad::Environment environment;
     for (const bool fused : {false, true}) {
         auto options = everything();
         options.boardBody = false;
@@ -1538,8 +1538,8 @@ TEST_CASE("board step: offset sides are written over the stretch of their curve 
 }
 
 TEST_CASE("board step: the net filter and origins") {
-    const kicad::Board board = stepBoard();
-    kicad::Environment environment;
+    const qicad::Board board = stepBoard();
+    qicad::Environment environment;
     auto options = stepOptions();
     options.tracks = true;
     options.fuseShapes = false;
@@ -1556,7 +1556,7 @@ TEST_CASE("board step: the net filter and origins") {
     CHECK(!has(text(*data), "PRODUCT('VCC',"));
 
     options = stepOptions();
-    options.userOrigin = kicad::Point2d(10, 5);
+    options.userOrigin = qicad::Point2d(10, 5);
     data = board.stepData(environment, options);
     REQUIRE_OK(data);
     const Extent extent = extentOf(text(*data));
@@ -1565,10 +1565,10 @@ TEST_CASE("board step: the net filter and origins") {
 }
 
 TEST_CASE("board step: compressed") {
-    const kicad::Board board = stepBoard();
+    const qicad::Board board = stepBoard();
     auto options = stepOptions();
     options.compressed = true;
-    const auto data = board.stepData(kicad::Environment{}, options);
+    const auto data = board.stepData(qicad::Environment{}, options);
     REQUIRE_OK(data);
     REQUIRE(data->size() > 2);
     CHECK((*data)[0] == 0x1f);
@@ -1576,35 +1576,35 @@ TEST_CASE("board step: compressed") {
 }
 
 TEST_CASE("board step: an albedo texture is taken as its mean colour") {
-    const fs::path directory = fs::temp_directory_path() / "kicad_rw_step_texture";
+    const fs::path directory = fs::temp_directory_path() / "qicad_step_texture";
     fs::remove_all(directory);
     fs::create_directories(directory);
     writePng(directory / "albedo.png", {{255, 0, 0}, {0, 0, 255}});
-    auto parsed = kicad::Stylesheet::parse(std::format(R"({{"version": 2, "3d": {{"substrate": {{"albedo": "{}"}}}}}})",
+    auto parsed = qicad::Stylesheet::parse(std::format(R"({{"version": 2, "3d": {{"substrate": {{"albedo": "{}"}}}}}})",
                                                        (directory / "albedo.png").generic_string()));
     REQUIRE_OK(parsed);
-    kicad::Environment environment;
+    qicad::Environment environment;
     environment.stylesheet = std::move(*parsed);
-    const auto data = kicad::Board(stepBoard()).stepData(environment, stepOptions());
+    const auto data = qicad::Board(stepBoard()).stepData(environment, stepOptions());
     REQUIRE_OK(data);
     // Half red and half blue, averaged in linear light.
     const double half = 1.055 * std::pow(0.5, 1.0 / 2.4) - 0.055;
     CHECK(has(text(*data), std::format("COLOUR_RGB('',{},0.,{})", step::real(half), step::real(half))));
 
-    kicad::PbrAppearance missing;
-    missing.albedo = kicad::TextureMap{directory / "missing.png"};
+    qicad::PbrAppearance missing;
+    missing.albedo = qicad::TextureMap{directory / "missing.png"};
     environment.stylesheet.materials.substrate.appearance = missing;
-    CHECK(!kicad::Board(stepBoard()).stepData(environment, stepOptions()));
+    CHECK(!qicad::Board(stepBoard()).stepData(environment, stepOptions()));
     fs::remove_all(directory);
 }
 
 TEST_CASE("board step: exportStep names the product after the file") {
-    const fs::path directory = fs::temp_directory_path() / "kicad_rw_step_export";
+    const fs::path directory = fs::temp_directory_path() / "qicad_step_export";
     fs::remove_all(directory);
     fs::create_directories(directory);
     auto options = stepOptions();
     options.name.reset();
-    REQUIRE_OK(stepBoard().exportStep(directory / "widget.step", kicad::Environment{}, options));
+    REQUIRE_OK(stepBoard().exportStep(directory / "widget.step", qicad::Environment{}, options));
     std::ifstream in(directory / "widget.step", std::ios::binary);
     const std::string file{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
     CHECK(has(file, "PRODUCT('widget','widget'"));
@@ -1743,7 +1743,7 @@ namespace {
         const std::vector<unsigned char> raw(bytes.begin(), bytes.end());
         const std::vector<unsigned char> compressed(frame.begin(), frame.end());
         return std::format("(embedded_files (file (name \"{}\") (type model) (data | {} |) (checksum \"{}\")))", name,
-                           kicad::detail::encodeBase64(compressed), kicad::detail::embeddedChecksum(raw));
+                           qicad::detail::encodeBase64(compressed), qicad::detail::embeddedChecksum(raw));
     }
 
     /// A footprint `reference` at `at` on `layer` with `rest` (attributes, models, ...).
@@ -1753,8 +1753,8 @@ namespace {
     }
 
     /// stepBoard()'s stackup and outline with `footprints`.
-    kicad::Board modelBoard(const std::string& footprints, const std::string& extra = "") {
-        auto parsed = kicad::Board::parse(
+    qicad::Board modelBoard(const std::string& footprints, const std::string& extra = "") {
+        auto parsed = qicad::Board::parse(
             "(kicad_pcb (version 20260206)\n"
             "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (5 \"F.SilkS\" user) (25 \"Edge.Cuts\" user))\n"
             "  (setup (stackup (layer \"F.Cu\" (type \"copper\") (thickness 0.05))\n"
@@ -1764,7 +1764,7 @@ namespace {
             footprints + extra + ")\n");
         if (!parsed) {
             test::fail(__FILE__, __LINE__, "the board does not parse: " + parsed.error().message);
-            return kicad::Board{};
+            return qicad::Board{};
         }
         return std::move(*parsed);
     }
@@ -1772,7 +1772,7 @@ namespace {
     /// A scratch directory, removed afterwards.
     struct Scratch {
         fs::path directory;
-        explicit Scratch(const std::string& name) : directory(fs::absolute(fs::temp_directory_path() / ("kicad_rw_step_" + name)).lexically_normal()) {
+        explicit Scratch(const std::string& name) : directory(fs::absolute(fs::temp_directory_path() / ("qicad_step_" + name)).lexically_normal()) {
             fs::remove_all(directory);
             fs::create_directories(directory);
         }
@@ -1786,8 +1786,8 @@ namespace {
         }
 
         /// An environment whose project lies here, without the process environment.
-        kicad::Environment environment() const {
-            kicad::Environment out;
+        qicad::Environment environment() const {
+            qicad::Environment out;
             out.projectPath = directory / "p.kicad_pro";
             out.useProcessEnvironment = false;
             return out;
@@ -1877,8 +1877,8 @@ namespace {
         return out;
     }
 
-    bool warned(const std::vector<kicad::board::StepWarning>& warnings, const std::string& text) {
-        return std::ranges::any_of(warnings, [&](const kicad::board::StepWarning& w) { return has(w.message(), text); });
+    bool warned(const std::vector<qicad::board::StepWarning>& warnings, const std::string& text) {
+        return std::ranges::any_of(warnings, [&](const qicad::board::StepWarning& w) { return has(w.message(), text); });
     }
 
 }  // namespace
@@ -1913,10 +1913,10 @@ TEST_CASE("step source: instances, comments, strings and complex instances") {
 
     const std::string header = "ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\n";
     CHECK(step::Source::parse("hello").error().message == "not an ISO 10303-21 file");
-    CHECK(step::Source::parse(header + "#1=FOO(#2);\nENDSEC;\nEND-ISO-10303-21;\n").error().code == kicad::ErrorCode::InvalidSyntax);
-    CHECK(step::Source::parse(header + "#1=FOO('a);\n").error().code == kicad::ErrorCode::InvalidSyntax);
-    CHECK(step::Source::parse(header + "#1=FOO(1);\n#1=FOO(2);\nENDSEC;\n").error().code == kicad::ErrorCode::InvalidSyntax);
-    CHECK(step::Source::parse(header + "#1=FOO(1);\nENDSEC;\nEND-ISO-10303-21;\n").error().code == kicad::ErrorCode::InvalidValue);
+    CHECK(step::Source::parse(header + "#1=FOO(#2);\nENDSEC;\nEND-ISO-10303-21;\n").error().code == qicad::ErrorCode::InvalidSyntax);
+    CHECK(step::Source::parse(header + "#1=FOO('a);\n").error().code == qicad::ErrorCode::InvalidSyntax);
+    CHECK(step::Source::parse(header + "#1=FOO(1);\n#1=FOO(2);\nENDSEC;\n").error().code == qicad::ErrorCode::InvalidSyntax);
+    CHECK(step::Source::parse(header + "#1=FOO(1);\nENDSEC;\nEND-ISO-10303-21;\n").error().code == qicad::ErrorCode::InvalidValue);
 }
 
 TEST_CASE("board step: a model is copied once and placed at each footprint") {
@@ -1926,7 +1926,7 @@ TEST_CASE("board step: a model is copied once and placed at each footprint") {
         modelFootprint("R1", "20 10", "(attr smd) (model \"tetra.step\" (offset (xyz 1 2 3)))") +
         modelFootprint("R2", "30 10 90", "(attr smd) (model \"tetra.step\" (rotate (xyz 0 0 90)))") +
         modelFootprint("R3", "10 5", "(attr smd) (model \"tetra.step\" (offset (xyz 1 2 3)))", "B.Cu"));
-    std::vector<kicad::board::StepWarning> warnings;
+    std::vector<qicad::board::StepWarning> warnings;
     const auto data = board.stepData(scratch.environment(), stepOptions(), &warnings);
     REQUIRE_OK(data);
     CHECK(warnings.empty());
@@ -1991,7 +1991,7 @@ TEST_CASE("board step: which footprints' models are exported") {
                                   modelFootprint("R4", "20 5", "(attr smd) " + model + " (variant (name \"Lite\") (dnp yes))") +
                                   modelFootprint("R5", "25 5", "(attr smd) (model \"tetra.step\" (hide yes)) (model \"\")") +
                                   modelFootprint("R6", "30 5", "(attr smd board_only exclude_from_bom) " + model));
-    const auto exported = [&](const kicad::board::StepOptions& options) {
+    const auto exported = [&](const qicad::board::StepOptions& options) {
         const auto data = board.stepData(scratch.environment(), options);
         REQUIRE_OK(data);
         return namesOf(placedComponents(text(*data)));
@@ -2027,7 +2027,7 @@ TEST_CASE("board step: a footprint with no 3D model is listed") {
                                   modelFootprint("R3", "15 5", "(attr smd) (model \"tetra.step\" (hide yes))") +
                                   modelFootprint("R4", "20 5", "(attr smd dnp)") + modelFootprint("R5", "25 5", "(attr smd) (model \"\")") +
                                   modelFootprint("R6", "30 5", ""));
-    std::vector<kicad::board::StepWarning> warnings;
+    std::vector<qicad::board::StepWarning> warnings;
     REQUIRE_OK(board.stepData(scratch.environment(), stepOptions(), &warnings));
     // R2 and R5 name none; R3's is hidden by choice; R4 (DNP) and R6
     // (neither SMD nor through-hole) are exported, and named none.
@@ -2049,7 +2049,7 @@ TEST_CASE("board step: a footprint with no 3D model is listed") {
         listed.insert(w.reference);
     }
     CHECK((listed == std::set<std::string>{"R2", "R5"}));
-    CHECK(warnings.front().position == kicad::Point2d(10.0, 5.0));
+    CHECK(warnings.front().position == qicad::Point2d(10.0, 5.0));
     // None without footprints' models.
     options.components = false;
     warnings.clear();
@@ -2071,14 +2071,14 @@ TEST_CASE("board step: where models are found") {
                                   modelFootprint("R6", "30 5", "(model \"shapes/tetra.step\")") +
                                   modelFootprint("R7", "35 5", "(model \"${NOWHERE}/missing.step\")") +
                                   modelFootprint("R8", "35 15", "(model \"${NOWHERE}/missing.step\")"));
-    kicad::Environment environment = scratch.environment();
+    qicad::Environment environment = scratch.environment();
     environment.environmentVariables["KICAD10_3DMODEL_DIR"] = (scratch.directory / "models/kicad").generic_string();
-    kicad::libraryTable::ResolveOptions resolving;
+    qicad::libraryTable::ResolveOptions resolving;
     resolving.variables["KIPRJMOD"] = scratch.directory.generic_string();
-    auto libraries = kicad::FootprintLibraries::open(std::nullopt, scratch.directory / "fp-lib-table", resolving);
+    auto libraries = qicad::FootprintLibraries::open(std::nullopt, scratch.directory / "fp-lib-table", resolving);
     REQUIRE_OK(libraries);
     environment.footprintLibraries = libraries->value;
-    std::vector<kicad::board::StepWarning> warnings;
+    std::vector<qicad::board::StepWarning> warnings;
     const auto data = board.stepData(environment, stepOptions(), &warnings);
     REQUIRE_OK(data);
     const std::string file = text(*data);
@@ -2112,8 +2112,8 @@ TEST_CASE("board step: models found in installed 3D model libraries") {
                                   modelFootprint("R2", "10 5", "(model \"${KICAD10_3DMODEL_DIR}/Shapes.3dshapes/stand.wrl\")") +
                                   modelFootprint("R3", "15 5", "(model \"${KICAD10_3DMODEL_DIR}/Other.3dshapes/tetra.step\")") +
                                   modelFootprint("R4", "20 5", "(model \"${KICAD10_3DMODEL_DIR}/tetra.step\")"));
-    kicad::Environment environment = scratch.environment();
-    std::vector<kicad::board::StepWarning> warnings;
+    qicad::Environment environment = scratch.environment();
+    std::vector<qicad::board::StepWarning> warnings;
     auto options = stepOptions();
     options.substituteModels = true;
 
@@ -2123,7 +2123,7 @@ TEST_CASE("board step: models found in installed 3D model libraries") {
 
     // With them, a model is found by the library its directory names; a VRML
     // one gives way to the STEP file beside it.
-    environment.installedLibraries = std::make_shared<const kicad::LibraryManager>(std::vector<fs::path>{scratch.directory / "installed"});
+    environment.installedLibraries = std::make_shared<const qicad::LibraryManager>(std::vector<fs::path>{scratch.directory / "installed"});
     warnings.clear();
     auto data = board.stepData(environment, options, &warnings);
     REQUIRE_OK(data);
@@ -2152,7 +2152,7 @@ TEST_CASE("board step: VRML stand-ins, gzipped, embedded and IGES models") {
         embeddedFiles("Board.step", tetrahedron()));
     auto options = stepOptions();
     options.substituteModels = false;
-    std::vector<kicad::board::StepWarning> warnings;
+    std::vector<qicad::board::StepWarning> warnings;
     auto data = board.stepData(scratch.environment(), options, &warnings);
     REQUIRE_OK(data);
     CHECK((namesOf(placedComponents(text(*data))) == std::set<std::string>{"R2", "R4", "R5"}));
@@ -2202,7 +2202,7 @@ TEST_CASE("board step: a uniform scale is a scaled length unit; an uneven one is
                                   modelFootprint("R4", "20 5", "(model \"inch.step\" (scale (xyz 2 2 2)))") +
                                   modelFootprint("R5", "25 5", "(model \"inch.step\" (scale (xyz 1 2 1)))") +
                                   modelFootprint("R6", "30 5", "(model \"inch.step\" (scale (xyz -1 -1 -1)))"));
-    std::vector<kicad::board::StepWarning> warnings;
+    std::vector<qicad::board::StepWarning> warnings;
     const auto data = board.stepData(scratch.environment(), stepOptions(), &warnings);
     REQUIRE_OK(data);
     const std::string file = text(*data);
@@ -2223,7 +2223,7 @@ TEST_CASE("board step: a filled via is capped: the copper, finish and paste run 
     // foils, its barrel and fill stopping under them, and the finish and paste
     // on the pad have no hole; open, it cuts them all.
     const auto board = [](const std::string& filling) {
-        auto parsed = kicad::Board::parse(
+        auto parsed = qicad::Board::parse(
             "(kicad_pcb (version 20260206)\n"
             "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (1 \"F.Mask\" user) (3 \"B.Mask\" user) (13 \"F.Paste\" user) (25 \"Edge.Cuts\" user))\n"
             "  (setup (stackup (layer \"F.Cu\" (type \"copper\") (thickness 0.05))\n"
@@ -2238,7 +2238,7 @@ TEST_CASE("board step: a filled via is capped: the copper, finish and paste run 
         REQUIRE_OK(parsed);
         return std::move(*parsed);
     };
-    kicad::Environment environment;
+    qicad::Environment environment;
     auto options = everything();
     options.boardBody = false;
     for (const bool fused : {true, false}) {
@@ -2272,7 +2272,7 @@ TEST_CASE("board step: a filled via is capped: the copper, finish and paste run 
 TEST_CASE("board step: a copper finish is the layers it is made of") {
     // An SMD pad with paste, no mask, its finish named by the stackup.
     const auto board = [](const std::string& finish) {
-        auto parsed = kicad::Board::parse(
+        auto parsed = qicad::Board::parse(
             "(kicad_pcb (version 20260206)\n"
             "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (13 \"F.Paste\" user) (25 \"Edge.Cuts\" user))\n"
             "  (setup (stackup (layer \"F.Cu\" (type \"copper\") (thickness 0.05))\n"
@@ -2288,7 +2288,7 @@ TEST_CASE("board step: a copper finish is the layers it is made of") {
         REQUIRE_OK(parsed);
         return std::move(*parsed);
     };
-    kicad::Environment environment;
+    qicad::Environment environment;
     auto options = everything();
     options.boardBody = false;
     options.extraPadThickness = false;
@@ -2344,7 +2344,7 @@ TEST_CASE("board step: a copper finish is the layers it is made of") {
 }
 
 TEST_CASE("board step: counterbores cut the body, copper and surfaces from their face") {
-    kicad::Environment environment;
+    qicad::Environment environment;
     auto options = everything();
     options.fuseShapes = false;
     options.fillAllVias = false;
@@ -2431,7 +2431,7 @@ namespace {
 }  // namespace
 
 TEST_CASE("board step: countersinks cut cones from their face") {
-    kicad::Environment environment;
+    qicad::Environment environment;
     auto options = everything();
     options.fillAllVias = false;
     options.components = false;  // the footprints name no models
@@ -2439,7 +2439,7 @@ TEST_CASE("board step: countersinks cut cones from their face") {
         std::string file;
         std::vector<CircleAt> circles;
         std::vector<ConeAt> cones;
-        std::vector<kicad::board::StepWarning> warnings;
+        std::vector<qicad::board::StepWarning> warnings;
     };
     const auto exported = [&](const std::string& machining, const std::string& extra = "") {
         const std::string via = "(via (at 10 10) (size 0.6) (drill 0.3) " + machining + " (layers \"F.Cu\" \"B.Cu\") (net \"GND\"))";
@@ -2590,7 +2590,7 @@ TEST_CASE("board step: countersinks cut cones from their face") {
 TEST_CASE("board step: the finish covers vias whose lands overlap") {
     // No mask: all the copper is exposed.  Net A two vias whose lands overlap;
     // net B a via whose land overlaps a pad; net C a via on a track's end.
-    auto parsed = kicad::Board::parse(
+    auto parsed = qicad::Board::parse(
         "(kicad_pcb (version 20260206)\n"
         "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user))\n"
         "  (setup (stackup (layer \"F.Cu\" (type \"copper\") (thickness 0.035))\n"
@@ -2607,7 +2607,7 @@ TEST_CASE("board step: the finish covers vias whose lands overlap") {
         "    (property \"Reference\" \"U1\" (at 0 -3) (layer \"F.Fab\"))\n"
         "    (pad \"1\" smd rect (at 0 0) (size 2 2) (layers \"F.Cu\") (net \"B\"))))\n");
     REQUIRE_OK(parsed);
-    kicad::Environment environment;
+    qicad::Environment environment;
     auto options = everything();
     options.boardBody = false;
     for (const bool filled : {false, true}) {
@@ -2631,9 +2631,9 @@ TEST_CASE("board step: copper meeting the board edge is clipped to closed solids
     // Tests/Data/Step/edgeLands.kicad_pcb: pads tangent to the edge, inside
     // and out, over it, castellated half-holes, a via on it, and round
     // lands tangent to and crossing an arc of the edge.
-    auto board = kicad::Board::read(fs::path(KICAD_RW_TEST_DATA_DIR) / "Step" / "edgeLands.kicad_pcb");
+    auto board = qicad::Board::read(fs::path(QICAD_TEST_DATA_DIR) / "Step" / "edgeLands.kicad_pcb");
     REQUIRE_OK(board);
-    kicad::Environment environment;
+    qicad::Environment environment;
     auto options = everything();
     for (const bool raised : {true, false}) {
         options.extraPadThickness = raised;

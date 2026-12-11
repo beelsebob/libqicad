@@ -16,17 +16,17 @@
 #include "Detail/Copper.hpp"
 #include "Detail/DesignRules.hpp"
 #include "Detail/ThreadPool.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/Items.hpp"
-#include "KiCad/Board/SpatialIndex.hpp"
-#include "KiCad/Clearances.hpp"
-#include "KiCad/CustomRules/Constraint.hpp"
-#include "KiCad/DesignRules.hpp"
-#include "KiCad/Geometry/BRep.hpp"
-#include "KiCad/Geometry/BoxTree.hpp"
-#include "KiCad/Indirect.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/Items.hpp"
+#include "QiCad/Board/SpatialIndex.hpp"
+#include "QiCad/Clearances.hpp"
+#include "QiCad/CustomRules/Constraint.hpp"
+#include "QiCad/DesignRules.hpp"
+#include "QiCad/Geometry/BRep.hpp"
+#include "QiCad/Geometry/BoxTree.hpp"
+#include "QiCad/Indirect.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     namespace {
 
@@ -137,10 +137,10 @@ namespace kicad::detail {
         bool shapeAt(const Board& board, const board::ItemReference& reference) {
             const board::Item& item = board.items()[reference.item];
             if (!reference.child) {
-                return kicad::holdsAlternative<board::ShapeItem>(item);
+                return qicad::holdsAlternative<board::ShapeItem>(item);
             }
-            const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item);
-            return footprint && kicad::holdsAlternative<board::ShapeItem>(footprint->footprint.items[*reference.child]);
+            const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&item);
+            return footprint && qicad::holdsAlternative<board::ShapeItem>(footprint->footprint.items[*reference.child]);
         }
 
         /// Whether `a` and `b` are both graphic shapes with one parent, one footprint or both the
@@ -643,4 +643,4 @@ namespace kicad::detail {
         return true;
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

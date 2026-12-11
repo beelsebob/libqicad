@@ -26,25 +26,25 @@
 #include "Detail/SExpressionIO.hpp"
 #include "Detail/Unrecognized.hpp"
 #include "Detail/Writer.hpp"
-#include "KiCad/Common.hpp"
-#include "KiCad/Document.hpp"
-#include "KiCad/Drawing.hpp"
-#include "KiCad/Geometry/Box.hpp"
-#include "KiCad/Geometry/Line.hpp"
-#include "KiCad/Geometry/Polygon.hpp"
-#include "KiCad/Geometry/RigidTransform.hpp"
-#include "KiCad/Indirect.hpp"
-#include "KiCad/Unrecognized.hpp"
-#include "KiCad/Worksheet.hpp"
-#include "KiCad/Worksheet/Coordinate.hpp"
-#include "KiCad/Worksheet/GeometryItem.hpp"
-#include "KiCad/Worksheet/Item.hpp"
-#include "KiCad/Worksheet/ItemBase.hpp"
-#include "KiCad/Worksheet/Setup.hpp"
-#include "KiCad/Worksheet/TextItem.hpp"
-#include "KiCad/Worksheet/Versions.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/Document.hpp"
+#include "QiCad/Drawing.hpp"
+#include "QiCad/Geometry/Box.hpp"
+#include "QiCad/Geometry/Line.hpp"
+#include "QiCad/Geometry/Polygon.hpp"
+#include "QiCad/Geometry/RigidTransform.hpp"
+#include "QiCad/Indirect.hpp"
+#include "QiCad/Unrecognized.hpp"
+#include "QiCad/Worksheet.hpp"
+#include "QiCad/Worksheet/Coordinate.hpp"
+#include "QiCad/Worksheet/GeometryItem.hpp"
+#include "QiCad/Worksheet/Item.hpp"
+#include "QiCad/Worksheet/ItemBase.hpp"
+#include "QiCad/Worksheet/Setup.hpp"
+#include "QiCad/Worksheet/TextItem.hpp"
+#include "QiCad/Worksheet/Versions.hpp"
 
-namespace kicad {
+namespace qicad {
 
     namespace {
 
@@ -96,7 +96,7 @@ namespace kicad {
         return spellingOf(pageOptions, pages);
     }
 
-    Worksheet::Worksheet() : Document(worksheet::Content{.generator = Generator::currentLibKiCadRw}) {}
+    Worksheet::Worksheet() : Document(worksheet::Content{.generator = Generator::currentLibQiCad}) {}
 
     Point2d worksheet::resolveCoordinate(const worksheet::Coordinate& coordinate, const worksheet::Setup& setup, const Vector2d& page, std::int64_t copy,
                                          double incrementX, double incrementY) {
@@ -938,11 +938,11 @@ namespace kicad {
                 List root("kicad_wks");
                 root.add(List("version").integer(worksheet::versions::current));
                 // A writer identifies itself, whoever produced the file read.
-                Encoder::generator(root, Generator::currentLibKiCadRw);
+                Encoder::generator(root, Generator::currentLibQiCad);
                 root.add(setup(w.setup()));
                 std::size_t index = 0;
                 for (const auto& item : w.items()) {
-                    kicad::visit(
+                    qicad::visit(
                         [&](const auto& v) {
                             using T = std::decay_t<decltype(v)>;
                             if constexpr (std::is_same_v<T, Unrecognized>) {
@@ -974,7 +974,7 @@ namespace kicad {
             /// worksheet writer must not create.
             void extras(List& l, const Extra& extra, const std::string& path) {
                 for (const auto& n : extra) {
-                    if (kicad::holdsAlternative<Comment>(n)) {
+                    if (qicad::holdsAlternative<Comment>(n)) {
                         fail(ErrorCode::InvalidValue, path + ": a comment cannot be written to a worksheet");
                     }
                     l.add(nodeOf(n));
@@ -1046,7 +1046,7 @@ namespace kicad {
             }
 
             List geometry(const worksheet::GeometryItem& item, const std::string& path) {
-                return kicad::visit(
+                return qicad::visit(
                     [&](const auto& g) {
                         using T = std::decay_t<decltype(g)>;
                         if constexpr (std::is_same_v<T, Line>) {
@@ -1300,4 +1300,4 @@ namespace kicad {
         return problems;
     }
 
-}  // namespace kicad
+}  // namespace qicad

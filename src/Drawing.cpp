@@ -3,7 +3,7 @@
 
 #include <utility>
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     Result<std::size_t> ImageSet::add(std::span<const std::uint8_t> bytes, bool bmp) {
         std::vector<std::uint8_t> key(bytes.begin(), bytes.end());
@@ -62,4 +62,4 @@ namespace kicad::detail {
         return {index, geo::translationMatrix(center - size / 2.0) * geo::scaleMatrix(size)};
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

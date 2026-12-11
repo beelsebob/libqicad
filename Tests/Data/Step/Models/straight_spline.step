@@ -1,6 +1,6 @@
 ISO-10303-21;
 HEADER;
-FILE_DESCRIPTION(('libkicad_rw test fixture: a box one of whose edges is a straight spline starting a hair before a knot'),'2;1');
+FILE_DESCRIPTION(('libqicad test fixture: a box one of whose edges is a straight spline starting a hair before a knot'),'2;1');
 FILE_NAME('straight_spline.step','2026-12-10T00:00:00',(''),(''),'','','');
 FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));
 ENDSEC;

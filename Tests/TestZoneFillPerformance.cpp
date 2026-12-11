@@ -17,16 +17,16 @@
 #include <vector>
 
 #include "Detail/BoardJobs.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/Items.hpp"
-#include "KiCad/Board/ZoneItem.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Project.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/Items.hpp"
+#include "QiCad/Board/ZoneItem.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Project.hpp"
 #include "TestFramework.hpp"
 
 namespace {
 
-#if defined(KICAD_RW_OPTIMISED_LIBRARY)
+#if defined(QICAD_OPTIMISED_LIBRARY)
     constexpr double slowdown = 1;
 #else
     constexpr double slowdown = 40;
@@ -53,7 +53,7 @@ namespace {
     /// holds a footprint with a through-hole pad on GND (reached by thermal
     /// reliefs), a through-hole pad and an SMD pad on a net of its own
     /// joined by a track (cleared), and a GND via (joined solidly).
-    kicad::Board keyboard(int count, const std::string& zoneLayers = "\"F.Cu\" \"B.Cu\"") {
+    qicad::Board keyboard(int count, const std::string& zoneLayers = "\"F.Cu\" \"B.Cu\"") {
         const int rows = (count + 7) / 8;
         const auto n = [](double v) { return std::to_string(v); };
         std::string nets = "(net 0 \"\") (net 1 \"GND\")";
@@ -82,13 +82,13 @@ namespace {
         body += "(zone (net \"GND\") (layers " + zoneLayers + ") (name \"GND\") (connect_pads (clearance 0.3)) (min_thickness 0.25) "
                 "(fill yes (thermal_gap 0.5) (thermal_bridge_width 0.5)) (polygon (pts (xy -1 -1) (xy " +
                 n(41.0) + " -1) (xy " + n(41.0) + " " + n(5.0 * rows + 1) + ") (xy -1 " + n(5.0 * rows + 1) + "))))\n";
-        auto parsed = kicad::Board::parse(
+        auto parsed = qicad::Board::parse(
             "(kicad_pcb (version 20260206)\n"
             "  (layers (0 \"F.Cu\" signal) (4 \"In1.Cu\" signal) (6 \"In2.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user) (37 \"F.SilkS\" user))\n  " +
             nets + "\n" + body + ")");
         if (!parsed) {
             test::fail(__FILE__, __LINE__, "the board does not parse: " + parsed.error().message);
-            return kicad::Board{};
+            return qicad::Board{};
         }
         return std::move(*parsed);
     }
@@ -97,7 +97,7 @@ namespace {
     /// zones 3 mm apart in rows of 16, each on a net of its own and ranked
     /// above the next, as a board's teardrops are, over a GND zone under
     /// them all, with a GND through-hole pad between each two.
-    kicad::Board teardrops(int count) {
+    qicad::Board teardrops(int count) {
         const auto n = [](double v) { return std::to_string(v); };
         std::string nets = "(net 0 \"\") (net 1 \"GND\")";
         std::string body;
@@ -115,37 +115,37 @@ namespace {
         }
         body += "(zone (net \"GND\") (layer \"F.Cu\") (name \"GND\") (min_thickness 0) (polygon (pts (xy -1 -1) (xy 48 -1) (xy 48 " + n(3.0 * rows) +
                 ") (xy -1 " + n(3.0 * rows) + "))))\n";
-        auto parsed = kicad::Board::parse(
+        auto parsed = qicad::Board::parse(
             "(kicad_pcb (version 20260206)\n"
             "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal))\n  " +
             nets + "\n" + body + ")");
         if (!parsed) {
             test::fail(__FILE__, __LINE__, "the board does not parse: " + parsed.error().message);
-            return kicad::Board{};
+            return qicad::Board{};
         }
         return std::move(*parsed);
     }
 
     /// Net classes by pattern, as a keyboard's rows and columns are given
     /// theirs.
-    kicad::Project netClasses() {
-        auto parsed = kicad::Project::parse(R"({"net_settings": {"classes": [{"name": "Default", "clearance": 0.2}, {"name": "Matrix", "clearance": 0.25}],
+    qicad::Project netClasses() {
+        auto parsed = qicad::Project::parse(R"({"net_settings": {"classes": [{"name": "Default", "clearance": 0.2}, {"name": "Matrix", "clearance": 0.25}],
                                                 "netclass_patterns": [{"pattern": "COL*", "netclass": "Matrix"}, {"pattern": "ROW*", "netclass": "Matrix"}]}})");
         if (!parsed) {
             test::fail(__FILE__, __LINE__, "the project does not parse: " + parsed.error().message);
-            return kicad::Project{};
+            return qicad::Project{};
         }
         return std::move(*parsed);
     }
 
     /// The `zones` zones of `b` refilled under `environment`, waiting for
     /// the results: the fills, or none if the refill failed.
-    std::vector<kicad::board::ZoneFillResult> refilled(const kicad::Board& b, const kicad::Environment& environment, std::size_t zones = 1) {
+    std::vector<qicad::board::ZoneFillResult> refilled(const qicad::Board& b, const qicad::Environment& environment, std::size_t zones = 1) {
         std::mutex mutex;
         std::condition_variable changed;
-        std::vector<kicad::board::ZoneFillResult> results;
+        std::vector<qicad::board::ZoneFillResult> results;
         bool failed = false;
-        b.refillZones(environment, nullptr, [&](kicad::Result<kicad::board::ZoneFillResult> result) {
+        b.refillZones(environment, nullptr, [&](qicad::Result<qicad::board::ZoneFillResult> result) {
             const std::lock_guard lock(mutex);
             if (result) {
                 results.push_back(std::move(*result));
@@ -156,7 +156,7 @@ namespace {
         });
         std::unique_lock lock(mutex);
         changed.wait(lock, [&] { return failed || results.size() >= zones; });
-        return failed ? std::vector<kicad::board::ZoneFillResult>{} : std::move(results);
+        return failed ? std::vector<qicad::board::ZoneFillResult>{} : std::move(results);
     }
 
 }  // namespace
@@ -169,10 +169,10 @@ TEST_CASE("performance: refilling a zone round a grid of footprints") {
     // footprints' copper, take little.
     const int size = 32;
     const int factor = 4;
-    const kicad::Board small = keyboard(size);
-    const kicad::Board large = keyboard(size * factor);
-    const kicad::Project project = netClasses();
-    kicad::Environment environment;
+    const qicad::Board small = keyboard(size);
+    const qicad::Board large = keyboard(size * factor);
+    const qicad::Project project = netClasses();
+    qicad::Environment environment;
     environment.project = &project;
 
     // On each layer one piece, reaching every GND pad and via.
@@ -205,17 +205,17 @@ TEST_CASE("performance: refilling a zone on several layers at once") {
     // four layers takes little longer than one on the front alone, where
     // the SMD pads and tracks are.
     const int count = 64;
-    const kicad::Board front = keyboard(count, "\"F.Cu\"");
-    const kicad::Board all = keyboard(count, "\"F.Cu\" \"In1.Cu\" \"In2.Cu\" \"B.Cu\"");
-    const kicad::Project project = netClasses();
-    kicad::Environment environment;
+    const qicad::Board front = keyboard(count, "\"F.Cu\"");
+    const qicad::Board all = keyboard(count, "\"F.Cu\" \"In1.Cu\" \"In2.Cu\" \"B.Cu\"");
+    const qicad::Project project = netClasses();
+    qicad::Environment environment;
     environment.project = &project;
 
     // On each layer one piece, reaching every GND pad and via.
     const auto fills = refilled(all, environment);
     REQUIRE(fills.size() == 1);
     for (const char* layer : {"F.Cu", "In1.Cu", "In2.Cu", "B.Cu"}) {
-        CHECK(std::ranges::count_if(fills.front().filledPolygons, [&](const kicad::board::FilledPolygon& polygon) {
+        CHECK(std::ranges::count_if(fills.front().filledPolygons, [&](const qicad::board::FilledPolygon& polygon) {
                   return polygon.layer == layer && !polygon.island;
               }) == 1);
     }
@@ -237,9 +237,9 @@ TEST_CASE("performance: refilling many small zones ranked above one another") {
     // with its square, however many there are above it.
     const int size = 64;
     const int factor = 4;
-    const kicad::Board small = teardrops(size);
-    const kicad::Board large = teardrops(size * factor);
-    const kicad::Environment environment;
+    const qicad::Board small = teardrops(size);
+    const qicad::Board large = teardrops(size * factor);
+    const qicad::Environment environment;
     const std::size_t zones = static_cast<std::size_t>(size * factor + 1);
 
     // Each square fills whole, and the GND zone round them all.
@@ -274,34 +274,34 @@ TEST_CASE("zone fill performance: an edit costs what it touches, however big the
                 body += "(via (at " + at(3.0 + 3.0 * t, 18) + ") (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net \"GND\"))\n";
             }
         }
-        auto parsed = kicad::Board::parse("(kicad_pcb (version 20260206)\n  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal))\n  (net 0 \"\") (net 1 \"GND\") (net 2 \"VCC\")\n" + body + ")");
+        auto parsed = qicad::Board::parse("(kicad_pcb (version 20260206)\n  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal))\n  (net 0 \"\") (net 1 \"GND\") (net 2 \"VCC\")\n" + body + ")");
         REQUIRE_OK(parsed);
         return std::move(*parsed);
     };
-    const auto oneEdit = [](kicad::Board& board) {
-        board.ensureJob(kicad::board::JobKind::ZoneFill);
+    const auto oneEdit = [](qicad::Board& board) {
+        board.ensureJob(qicad::board::JobKind::ZoneFill);
         board.waitForJobs();
         const auto start = std::chrono::steady_clock::now();
-        kicad::board::SegmentItem track{kicad::geo::RigidTransform{{3, 17.2}}, "F.Cu"};
-        track.end = kicad::Vector2d{34, 0};
+        qicad::board::SegmentItem track{qicad::geo::RigidTransform{{3, 17.2}}, "F.Cu"};
+        track.end = qicad::Vector2d{34, 0};
         track.width = 0.2;
-        track.net = kicad::NetName{"VCC"};
-        REQUIRE_OK(board.transaction("Add", [&](kicad::Mutable<kicad::Board>& change) { change.addItem(track); }));
-        board.ensureJob(kicad::board::JobKind::ZoneFill);
+        track.net = qicad::NetName{"VCC"};
+        REQUIRE_OK(board.transaction("Add", [&](qicad::Mutable<qicad::Board>& change) { change.addItem(track); }));
+        board.ensureJob(qicad::board::JobKind::ZoneFill);
         board.waitForJobs();
         return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     };
     constexpr int size = 16;
     constexpr int factor = 8;
-    kicad::Board small = zonedBoard(size);
-    kicad::Board large = zonedBoard(size * factor);
+    qicad::Board small = zonedBoard(size);
+    qicad::Board large = zonedBoard(size * factor);
     const auto wholeStart = std::chrono::steady_clock::now();
-    large.ensureJob(kicad::board::JobKind::ZoneFill);
+    large.ensureJob(qicad::board::JobKind::ZoneFill);
     large.waitForJobs();
     const double whole = std::chrono::duration<double>(std::chrono::steady_clock::now() - wholeStart).count();
     const double smallTime = oneEdit(small);
     const double largeTime = oneEdit(large);
-    CHECK(kicad::detail::BoardAccess::lastFill(large)->filled.size() == 1);
+    CHECK(qicad::detail::BoardAccess::lastFill(large)->filled.size() == 1);
     std::cout << "    one track among " << large.items().size() << " items: " << std::fixed << std::setprecision(1) << largeTime * 1000 << " ms (" << smallTime * 1000 << " ms among "
               << small.items().size() << ", " << whole * 1000 << " ms filling the whole board)\n";
     CHECK(largeTime < whole / 4);

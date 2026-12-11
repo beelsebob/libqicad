@@ -8,17 +8,17 @@
 
 #include "Detail/SchematicDrawing.hpp"
 #include "Detail/SchematicJobs.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Project.hpp"
-#include "KiCad/Schematic.hpp"
-#include "KiCad/Schematic/Connectivity.hpp"
-#include "KiCad/Stylesheet.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Project.hpp"
+#include "QiCad/Schematic.hpp"
+#include "QiCad/Schematic/Connectivity.hpp"
+#include "QiCad/Stylesheet.hpp"
 #include "TestFramework.hpp"
 
 namespace {
 
     namespace fs = std::filesystem;
-    using kicad::schematic::Connectivity;
+    using qicad::schematic::Connectivity;
 
     constexpr const char* effects = "(effects (font (size 1.27 1.27)))";
     constexpr const char* rootUuid = "a0000000-0000-4000-8000-000000000001";
@@ -99,15 +99,15 @@ namespace {
 
     /// The values the root's symbols show, in document order, drawn with
     /// their connectivity.
-    std::vector<std::string> shownValues(const kicad::Schematic& root) {
-        kicad::Environment environment;
+    std::vector<std::string> shownValues(const qicad::Schematic& root) {
+        qicad::Environment environment;
         environment = environment.forSchematic(root, "root.kicad_sch");
-        const auto pages = kicad::detail::schematicPages(root, environment);
-        auto c = kicad::detail::schematicConnectivity(pages, environment);
+        const auto pages = qicad::detail::schematicPages(root, environment);
+        auto c = qicad::detail::schematicConnectivity(pages, environment);
         REQUIRE(c.has_value());
-        kicad::detail::ImageSet images;
-        kicad::detail::PageMarks marks;
-        REQUIRE(kicad::detail::drawSchematicItems(pages, 0, environment, images, &marks, &*c).has_value());
+        qicad::detail::ImageSet images;
+        qicad::detail::PageMarks marks;
+        REQUIRE(qicad::detail::drawSchematicItems(pages, 0, environment, images, &marks, &*c).has_value());
         std::vector<std::string> out;
         for (const auto& mark : marks.symbols) {
             out.push_back(mark.value);
@@ -115,17 +115,17 @@ namespace {
         return out;
     }
 
-    kicad::Schematic schematic(const std::string& items) {
-        auto parsed = kicad::Schematic::parse("(kicad_sch (version 20261015) (generator test) (uuid \"" + std::string(rootUuid) + "\") (paper \"A4\")" + library() +
+    qicad::Schematic schematic(const std::string& items) {
+        auto parsed = qicad::Schematic::parse("(kicad_sch (version 20261015) (generator test) (uuid \"" + std::string(rootUuid) + "\") (paper \"A4\")" + library() +
                                               items + "(sheet_instances (path \"/\" (page \"1\"))))");
         REQUIRE(parsed.has_value());
         return std::move(*parsed);
     }
 
-    Connectivity connect(const kicad::Schematic& root, kicad::Environment environment = {}) {
+    Connectivity connect(const qicad::Schematic& root, qicad::Environment environment = {}) {
         environment = environment.forSchematic(root, "root.kicad_sch");
-        const auto pages = kicad::detail::schematicPages(root, environment);
-        auto made = kicad::detail::schematicConnectivity(pages, environment);
+        const auto pages = qicad::detail::schematicPages(root, environment);
+        auto made = qicad::detail::schematicConnectivity(pages, environment);
         REQUIRE(made.has_value());
         return std::move(*made);
     }
@@ -144,8 +144,8 @@ namespace {
         return found->second;
     }
 
-    kicad::Project projectWith(const std::string& json) {
-        auto parsed = kicad::Project::parse(json);
+    qicad::Project projectWith(const std::string& json) {
+        auto parsed = qicad::Project::parse(json);
         REQUIRE(parsed.has_value());
         return std::move(*parsed);
     }
@@ -207,11 +207,11 @@ TEST_CASE("schematic connectivity: a bus's members take its classes") {
 TEST_CASE("schematic connectivity: Netclass fields and rule areas give classes") {
     const std::string area = "(rule_area (polyline (pts (xy 40 0) (xy 60 0) (xy 60 20) (xy 40 20)) (stroke (width 0) (type dash)) (fill (type none)) " + uuid() + "))";
     const std::string directive = "(directive_label \"\" (at 40 10 0) (shape round) (length 2.54) " + std::string(effects) + " " + uuid() + field("Netclass", "Power") + ")";
-    const kicad::Project project = projectWith(R"json({"meta": {"filename": "p.kicad_pro", "version": 3}, "net_settings": {"classes": [
+    const qicad::Project project = projectWith(R"json({"meta": {"filename": "p.kicad_pro", "version": 3}, "net_settings": {"classes": [
         {"name": "Default", "priority": 2147483647, "wire_width": 6, "bus_width": 12, "schematic_color": "rgba(0, 0, 0, 0.000)"},
         {"name": "Power", "priority": 1, "wire_width": 20, "schematic_color": "rgb(255, 0, 0)", "line_style": 1},
         {"name": "Signal", "priority": 2, "wire_width": 10}]}})json");
-    kicad::Environment environment;
+    qicad::Environment environment;
     environment.project = &project;
     const auto root = schematic(wire(0, 0, 20, 0) + label("label", "X", 0, 0, field("Netclass", "Signal")) + area + directive + wire(45, 5, 55, 5) +
                                 label("label", "P", 45, 5));
@@ -226,14 +226,14 @@ TEST_CASE("schematic connectivity: Netclass fields and rule areas give classes")
 
     // The painter strokes them as their classes say.
     environment = environment.forSchematic(root, "root.kicad_sch");
-    const auto pages = kicad::detail::schematicPages(root, environment);
-    kicad::detail::ImageSet images;
-    auto operations = kicad::detail::drawSchematicItems(pages, 0, environment, images, nullptr, &c);
+    const auto pages = qicad::detail::schematicPages(root, environment);
+    qicad::detail::ImageSet images;
+    auto operations = qicad::detail::drawSchematicItems(pages, 0, environment, images, nullptr, &c);
     REQUIRE(operations.has_value());
     bool sawPower = false;
     bool sawSignal = false;
     for (const auto& operation : *operations) {
-        if (const auto* stroke = std::get_if<kicad::detail::DrawnPage::Stroke>(&operation)) {
+        if (const auto* stroke = std::get_if<qicad::detail::DrawnPage::Stroke>(&operation)) {
             if (std::abs(stroke->width - 20.0 * 0.0254) < 1e-9) {
                 sawPower = !stroke->style.dashes.empty();
             }
@@ -252,9 +252,9 @@ namespace {
     /// a wire labelled TOP; the child's hierarchical label IN on a wire, and a
     /// local label Q on another.
     struct Hierarchy {
-        fs::path directory = fs::temp_directory_path() / "kicad_rw_connectivity_test";
-        kicad::Schematic root;
-        kicad::Environment environment;
+        fs::path directory = fs::temp_directory_path() / "qicad_connectivity_test";
+        qicad::Schematic root;
+        qicad::Environment environment;
 
         explicit Hierarchy(const std::string& rootMore = "", const std::string& childMore = "") {
             fs::remove_all(directory);
@@ -280,9 +280,9 @@ namespace {
 
 TEST_CASE("schematic connectivity: sheet pins join their sheet's hierarchical labels, each use apart") {
     Hierarchy hierarchy;
-    const auto pages = kicad::detail::schematicPages(hierarchy.root, hierarchy.environment);
+    const auto pages = qicad::detail::schematicPages(hierarchy.root, hierarchy.environment);
     REQUIRE(pages.size() == 3);
-    auto made = kicad::detail::schematicConnectivity(pages, hierarchy.environment);
+    auto made = qicad::detail::schematicConnectivity(pages, hierarchy.environment);
     REQUIRE(made.has_value());
     const auto& c = *made;
     REQUIRE(c.sheets.size() == 3);
@@ -302,21 +302,21 @@ TEST_CASE("schematic connectivity: sheet pins join their sheet's hierarchical la
 
 TEST_CASE("schematic connectivity: the job derives it in the background") {
     auto root = schematic(wire(0, 0, 20, 0) + label("label", "A", 0, 0));
-    root.setStandardInputs(kicad::Environment{});
+    root.setStandardInputs(qicad::Environment{});
     CHECK(root.connectivity() == nullptr);
-    root.ensureJob(kicad::schematic::JobKind::Connectivity);
+    root.ensureJob(qicad::schematic::JobKind::Connectivity);
     root.waitForJobs();
-    REQUIRE(root.jobCurrent(kicad::schematic::JobKind::Connectivity));
+    REQUIRE(root.jobCurrent(qicad::schematic::JobKind::Connectivity));
     const auto c = root.connectivity();
     REQUIRE(c != nullptr);
     CHECK(c->netOf(c->sheets[0].path, 0)->name == "/A");
 
     // An edit makes it stale until the job runs again.
-    const kicad::ItemId labelId = root.itemIds()[1];
+    const qicad::ItemId labelId = root.itemIds()[1];
     REQUIRE_OK(root.transaction("Edit", [&](auto& m) { REQUIRE_OK(m.removeItem(labelId)); }));
-    CHECK(!root.jobCurrent(kicad::schematic::JobKind::Connectivity));
+    CHECK(!root.jobCurrent(qicad::schematic::JobKind::Connectivity));
     CHECK(root.connectivity() == nullptr);
-    root.ensureJob(kicad::schematic::JobKind::Connectivity);
+    root.ensureJob(qicad::schematic::JobKind::Connectivity);
     root.waitForJobs();
     REQUIRE(root.connectivity() != nullptr);
     CHECK(root.connectivity()->netOf(root.connectivity()->sheets[0].path, 0)->name.empty());
@@ -343,9 +343,9 @@ TEST_CASE("schematic connectivity: colliding automatic names keep one plain") {
 }
 
 TEST_CASE("schematic connectivity: aliases expand only in groups, and vector markup") {
-    const kicad::Project project = projectWith(R"json({"meta": {"filename": "p.kicad_pro", "version": 3},
+    const qicad::Project project = projectWith(R"json({"meta": {"filename": "p.kicad_pro", "version": 3},
         "schematic": {"bus_aliases": {"ADDR": ["A0", "A1"]}}})json");
-    kicad::Environment environment;
+    qicad::Environment environment;
     environment.project = &project;
     const auto c = connect(schematic(wire(0, 0, 20, 0, true) + label("label", "ADDR", 0, 0) + wire(0, 10, 20, 10, true) + label("label", "{ADDR}", 0, 10) +
                                      wire(0, 20, 20, 20, true) + label("label", "~{D[0..1]}", 0, 20) + wire(0, 30, 20, 30, true) +
@@ -390,29 +390,29 @@ TEST_CASE("schematic connectivity: rule areas reach wires by their stored width"
 }
 
 TEST_CASE("schematic connectivity: junctions take their class's minimum size and the bus junction colour") {
-    const kicad::Project project = projectWith(R"json({"meta": {"filename": "p.kicad_pro", "version": 3}, "net_settings": {"classes": [
+    const qicad::Project project = projectWith(R"json({"meta": {"filename": "p.kicad_pro", "version": 3}, "net_settings": {"classes": [
         {"name": "Default", "priority": 2147483647, "wire_width": 6, "bus_width": 12},
         {"name": "Power", "priority": 1, "wire_width": 30}],
         "netclass_assignments": {"/P": ["Power"]}}})json");
-    kicad::Environment environment;
+    qicad::Environment environment;
     environment.project = &project;
     const auto root = schematic(wire(0, 0, 20, 0) + wire(10, 0, 10, 10) + junction(10, 0) + label("label", "P", 0, 0) + wire(0, 40, 20, 40, true) +
                                 wire(10, 40, 10, 50, true) + junction(10, 40));
     environment = environment.forSchematic(root, "root.kicad_sch");
-    const auto pages = kicad::detail::schematicPages(root, environment);
-    auto c = kicad::detail::schematicConnectivity(pages, environment);
+    const auto pages = qicad::detail::schematicPages(root, environment);
+    auto c = qicad::detail::schematicConnectivity(pages, environment);
     REQUIRE(c.has_value());
-    kicad::detail::ImageSet images;
-    auto operations = kicad::detail::drawSchematicItems(pages, 0, environment, images, nullptr, &*c);
+    qicad::detail::ImageSet images;
+    auto operations = qicad::detail::drawSchematicItems(pages, 0, environment, images, nullptr, &*c);
     REQUIRE(operations.has_value());
     const auto& styles = environment.stylesheet.schematic;
-    std::optional<kicad::Color4f> current;
+    std::optional<qicad::Color4f> current;
     double powerWidth = 0.0;
     bool busColoured = false;
     for (const auto& operation : *operations) {
-        if (const auto* set = std::get_if<kicad::detail::DrawnPage::SetColour>(&operation)) {
+        if (const auto* set = std::get_if<qicad::detail::DrawnPage::SetColour>(&operation)) {
             current = set->color;
-        } else if (const auto* fill = std::get_if<kicad::detail::DrawnPage::Fill>(&operation)) {
+        } else if (const auto* fill = std::get_if<qicad::detail::DrawnPage::Fill>(&operation)) {
             const auto box = fill->shape.boundingBox();
             if (std::abs(box.min().y() + box.max().y()) < 1e-6) {
                 powerWidth = box.max().x() - box.min().x();
@@ -436,8 +436,8 @@ TEST_CASE("schematic connectivity: bus member names match only on their bus labe
     // A global bus on the root; a wire labelled G0 there and in each child.
     Hierarchy hierarchy(wire(0, 60, 20, 60, true) + label("global_label", "G[0..1]", 0, 60) + wire(0, 70, 10, 70) + label("label", "G0", 0, 70),
                         wire(0, 40, 10, 40) + label("label", "G0", 0, 40));
-    const auto pages = kicad::detail::schematicPages(hierarchy.root, hierarchy.environment);
-    auto made = kicad::detail::schematicConnectivity(pages, hierarchy.environment);
+    const auto pages = qicad::detail::schematicPages(hierarchy.root, hierarchy.environment);
+    auto made = qicad::detail::schematicConnectivity(pages, hierarchy.environment);
     REQUIRE(made.has_value());
     const auto& c = *made;
     // Root items: 2 sheets, 3 wires/labels, then the bus (5), its label, the wire (7).
@@ -446,9 +446,9 @@ TEST_CASE("schematic connectivity: bus member names match only on their bus labe
 }
 
 TEST_CASE("schematic connectivity: a cyclic alias leaves a scalar label") {
-    const kicad::Project project = projectWith(R"json({"meta": {"filename": "p.kicad_pro", "version": 3},
+    const qicad::Project project = projectWith(R"json({"meta": {"filename": "p.kicad_pro", "version": 3},
         "schematic": {"bus_aliases": {"LOOP": ["X", "{LOOP}"], "OK": ["A", "MISSING_ALIAS"]}}})json");
-    kicad::Environment environment;
+    qicad::Environment environment;
     environment.project = &project;
     const auto c = connect(schematic(wire(0, 0, 20, 0, true) + label("label", "{LOOP}", 0, 0) + wire(0, 10, 20, 10, true) + label("label", "{OK}", 0, 10)),
                            environment);
@@ -462,20 +462,20 @@ TEST_CASE("schematic connectivity: labels and symbols show their nets' names") {
     // label on it show its names; R1's value shows its pins' nets.
     std::string r1 = resistor("R1", 10, 10);
     r1.replace(r1.find("\"1k\""), 4, "\"${NET_NAME(2)}|${SHORT_NET_NAME(1)}|${NET_CLASS(2)}\"");
-    kicad::Environment environment;
+    qicad::Environment environment;
     std::string r2 = resistor("R2", 60, 60);
     r2.replace(r2.find("\"1k\""), 4, "\"${R1:NET_NAME(2)}|${R1:NET_NAME(9)}\"");
     const auto root = schematic(r1 + wire(12.54, 10, 30, 10) + label("label", "A{slash}B", 20, 10) + label("label", "X${SHORT_NET_NAME}", 30, 10) +
                                 label("global_label", "G${CONNECTION_TYPE}", 25, 10) + label("label", "Y${NET_NAME}", 15, 10, field("NET_NAME", "zz")) + r2);
     environment = environment.forSchematic(root, "root.kicad_sch");
-    const auto pages = kicad::detail::schematicPages(root, environment);
-    auto c = kicad::detail::schematicConnectivity(pages, environment);
+    const auto pages = qicad::detail::schematicPages(root, environment);
+    auto c = qicad::detail::schematicConnectivity(pages, environment);
     REQUIRE(c.has_value());
     // Worked out with the net values empty; the connection type is known.
     CHECK(netName(*c, 1) == "GInput");
-    kicad::detail::ImageSet images;
-    kicad::detail::PageMarks marks;
-    REQUIRE(kicad::detail::drawSchematicItems(pages, 0, environment, images, &marks, &*c).has_value());
+    qicad::detail::ImageSet images;
+    qicad::detail::PageMarks marks;
+    REQUIRE(qicad::detail::drawSchematicItems(pages, 0, environment, images, &marks, &*c).has_value());
     REQUIRE(marks.symbols.size() == 2);
     CHECK(marks.symbols[0].value == "GInput|NC|Default");
     // Across symbols; a pin no unit has.
@@ -505,8 +505,8 @@ TEST_CASE("schematic connectivity: islands joined only through the hierarchy kee
     // The child's IN is global G, so both uses' sheet pins are one net: the
     // root's TOP wire and its S2 wire, with no name shared on the root.
     Hierarchy hierarchy("", label("global_label", "G", 20, 0));
-    const auto pages = kicad::detail::schematicPages(hierarchy.root, hierarchy.environment);
-    auto made = kicad::detail::schematicConnectivity(pages, hierarchy.environment);
+    const auto pages = qicad::detail::schematicPages(hierarchy.root, hierarchy.environment);
+    auto made = qicad::detail::schematicConnectivity(pages, hierarchy.environment);
     REQUIRE(made.has_value());
     const auto& c = *made;
     CHECK(c.sheets[0].items.at(2) == c.sheets[0].items.at(4));

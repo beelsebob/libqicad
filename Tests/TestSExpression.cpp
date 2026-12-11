@@ -4,13 +4,13 @@
 #include <vector>
 
 #include "Detail/SExpression.hpp"
-#include "KiCad/Common.hpp"
+#include "QiCad/Common.hpp"
 #include "TestFramework.hpp"
 
 namespace {
 
-    kicad::sexpr::List onlyList(const std::string& text) {
-        auto nodes = kicad::sexpr::parse(text);
+    qicad::sexpr::List onlyList(const std::string& text) {
+        auto nodes = qicad::sexpr::parse(text);
         if (!nodes) {
             test::fail(__FILE__, __LINE__, "parse failed: " + nodes.error().message);
             throw test::Abort{};
@@ -24,8 +24,8 @@ namespace {
         throw test::Abort{};
     }
 
-    void expectSyntaxError(const std::string& text, kicad::ErrorCode code, const std::string& fragment) {
-        const auto result = kicad::sexpr::parse(text);
+    void expectSyntaxError(const std::string& text, qicad::ErrorCode code, const std::string& fragment) {
+        const auto result = qicad::sexpr::parse(text);
         if (result) {
             test::fail(__FILE__, __LINE__, "expected a syntax error for: " + text);
             return;
@@ -33,7 +33,7 @@ namespace {
         if (result.error().code != code || result.error().message.find(fragment) == std::string::npos) {
             test::fail(
                 __FILE__, __LINE__,
-                "unexpected error " + std::string(kicad::to_string(result.error().code)) + ": " + result.error().message + " (wanted \"" + fragment + "\")");
+                "unexpected error " + std::string(qicad::to_string(result.error().code)) + ": " + result.error().message + " (wanted \"" + fragment + "\")");
         }
     }
 
@@ -60,13 +60,13 @@ TEST_CASE("sexpr: escapes are decoded") {
 
 TEST_CASE("sexpr: the lexical variations are off by default") {
     // The custom design-rules format turns these on; other formats keep them off.
-    CHECK(!kicad::sexpr::parse("(a \"\\q\")"));
-    CHECK(!kicad::sexpr::parse("(a \"\\501\")"));
-    CHECK(!kicad::sexpr::parse("(a (\"x\"))"));
+    CHECK(!qicad::sexpr::parse("(a \"\\q\")"));
+    CHECK(!qicad::sexpr::parse("(a \"\\501\")"));
+    CHECK(!qicad::sexpr::parse("(a (\"x\"))"));
 }
 
 TEST_CASE("sexpr: comments are whole lines only") {
-    const auto nodes = kicad::sexpr::parse("# top\n(a\n  # inside\n  b #not-a-comment)\n");
+    const auto nodes = qicad::sexpr::parse("# top\n(a\n  # inside\n  b #not-a-comment)\n");
     REQUIRE(nodes.has_value());
     REQUIRE(nodes->size() == 2U);
     CHECK_EQ(nodes->at(0).comment().text, std::string(" top"));
@@ -77,23 +77,23 @@ TEST_CASE("sexpr: comments are whole lines only") {
 }
 
 TEST_CASE("sexpr: number grammar") {
-    using kicad::sexpr::isNumber;
+    using qicad::sexpr::isNumber;
     for (const std::string_view ok : std::initializer_list<std::string_view>{"1", "+1", "-.5", ".5", "1.", "1e-3", "2E+10", "-0"}) {
         CHECK(isNumber(ok));
     }
     for (const std::string_view bad : std::initializer_list<std::string_view>{"", ".", "+", "1e", "e5", "1.2.3", "0x10", "inf", "nan", "1,5", "--1"}) {
         CHECK(!isNumber(bad));
     }
-    CHECK(kicad::sexpr::is_integer("-42"));
-    CHECK(!kicad::sexpr::is_integer("4.0"));
-    CHECK_EQ(kicad::sexpr::formatNumber(0.1), std::string("0.1"));
-    CHECK_EQ(kicad::sexpr::formatNumber(1e-7), std::string("0.0000001"));
-    CHECK_EQ(kicad::sexpr::formatNumber(-0.0), std::string("0"));
-    CHECK_EQ(kicad::sexpr::formatNumber(100.0), std::string("100"));
+    CHECK(qicad::sexpr::is_integer("-42"));
+    CHECK(!qicad::sexpr::is_integer("4.0"));
+    CHECK_EQ(qicad::sexpr::formatNumber(0.1), std::string("0.1"));
+    CHECK_EQ(qicad::sexpr::formatNumber(1e-7), std::string("0.0000001"));
+    CHECK_EQ(qicad::sexpr::formatNumber(-0.0), std::string("0"));
+    CHECK_EQ(qicad::sexpr::formatNumber(100.0), std::string("100"));
 }
 
 TEST_CASE("sexpr: syntax errors") {
-    using kicad::ErrorCode;
+    using qicad::ErrorCode;
     expectSyntaxError("(a \"open", ErrorCode::InvalidSyntax, "unterminated string");
     expectSyntaxError("(a \"x\ny\")", ErrorCode::InvalidSyntax, "raw line break");
     expectSyntaxError("(a \"\\u0041\")", ErrorCode::InvalidSyntax, "unknown escape");
@@ -111,16 +111,16 @@ TEST_CASE("sexpr: syntax errors") {
 }
 
 TEST_CASE("sexpr: write escapes and round-trips") {
-    kicad::sexpr::List l("s");
+    qicad::sexpr::List l("s");
     l.string("q\" \\ \n \r \t Ω");
     l.string(std::string("bad\xFFutf8"));
     l.symbol("sym");
     l.number(0.25);
-    const auto text = kicad::sexpr::write({kicad::sexpr::Node(l)});
+    const auto text = qicad::sexpr::write({qicad::sexpr::Node(l)});
     REQUIRE_OK(text);
     CHECK(text->find("\"q\\\" \\\\ \\n \\r \t Ω\"") != std::string::npos);
     CHECK(text->find("bad\\xffutf8") != std::string::npos);
-    const auto reread = kicad::sexpr::parse(*text);
+    const auto reread = qicad::sexpr::parse(*text);
     REQUIRE_OK(reread);
     CHECK(reread->at(0).list() == l);
 }
@@ -129,11 +129,11 @@ TEST_CASE("sexpr: writer layout keeps comments and never starts a line with an a
     const std::string source =
         "# c1\n(root (a 1 2) (b (c (d \"a long string that forces wrapping of this list onto lines\")) #x)\n"
         "  # c2\n  tail)\n";
-    const auto nodes = kicad::sexpr::parse(source);
+    const auto nodes = qicad::sexpr::parse(source);
     REQUIRE_OK(nodes);
-    const auto text = kicad::sexpr::write(*nodes, kicad::sexpr::WriteStyle{.indent = 2, .lineWidth = 40});
+    const auto text = qicad::sexpr::write(*nodes, qicad::sexpr::WriteStyle{.indent = 2, .lineWidth = 40});
     REQUIRE_OK(text);
-    const auto reread = kicad::sexpr::parse(*text);
+    const auto reread = qicad::sexpr::parse(*text);
     REQUIRE_OK(reread);
     CHECK(*reread == *nodes);
     CHECK(text->find("\n  # c2\n") != std::string::npos);
@@ -143,12 +143,12 @@ TEST_CASE("sexpr: writer layout keeps comments and never starts a line with an a
 }
 
 TEST_CASE("sexpr: writer layout is structurally readable") {
-    const auto write = [](std::string_view source, kicad::sexpr::WriteStyle style = {}) {
-        const auto nodes = kicad::sexpr::parse(source);
+    const auto write = [](std::string_view source, qicad::sexpr::WriteStyle style = {}) {
+        const auto nodes = qicad::sexpr::parse(source);
         REQUIRE_OK(nodes);
-        const auto text = kicad::sexpr::write(*nodes, style);
+        const auto text = qicad::sexpr::write(*nodes, style);
         REQUIRE_OK(text);
-        const auto reread = kicad::sexpr::parse(*text);
+        const auto reread = qicad::sexpr::parse(*text);
         REQUIRE_OK(reread);
         CHECK(*reread == *nodes);
         return *text;
@@ -175,16 +175,16 @@ TEST_CASE("sexpr: writer layout is structurally readable") {
     const std::string longText(120, 'x');
     CHECK_EQ(write("(text \"" + longText + "\")"), "(text \"" + longText + "\")\n");
     // Compact output is still one line per top-level node.
-    CHECK_EQ(write("(a (b 1) (c (d 2)))", kicad::sexpr::WriteStyle{.indent = -1}), std::string("(a (b 1) (c (d 2)))\n"));
+    CHECK_EQ(write("(a (b 1) (c (d 2)))", qicad::sexpr::WriteStyle{.indent = -1}), std::string("(a (b 1) (c (d 2)))\n"));
 }
 
 TEST_CASE("sexpr: writer rejects unrepresentable atoms") {
-    kicad::sexpr::List l("s");
+    qicad::sexpr::List l("s");
     l.symbol("has space");
-    const auto text = kicad::sexpr::write({kicad::sexpr::Node(l)});
+    const auto text = qicad::sexpr::write({qicad::sexpr::Node(l)});
     REQUIRE(!text);
-    CHECK(text.error().code == kicad::ErrorCode::InvalidValue);
-    kicad::sexpr::List badComment("s");
-    badComment.add(kicad::sexpr::Comment{"two\nlines", {}});
-    CHECK(!kicad::sexpr::write({kicad::sexpr::Node(badComment)}).has_value());
+    CHECK(text.error().code == qicad::ErrorCode::InvalidValue);
+    qicad::sexpr::List badComment("s");
+    badComment.add(qicad::sexpr::Comment{"two\nlines", {}});
+    CHECK(!qicad::sexpr::write({qicad::sexpr::Node(badComment)}).has_value());
 }

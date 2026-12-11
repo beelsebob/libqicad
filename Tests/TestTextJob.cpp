@@ -11,28 +11,28 @@
 
 #include "Detail/BoardJobs.hpp"
 #include "Detail/BoardText.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/Items.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Project.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/Items.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Project.hpp"
 #include "TestFramework.hpp"
 
 namespace {
 
-    using kicad::detail::ShownText;
+    using qicad::detail::ShownText;
 
-    const kicad::Environment environment;
+    const qicad::Environment environment;
 
     const char* const header =
         "(kicad_pcb (version 20260206)\n"
         "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (5 \"F.SilkS\" user))\n"
         "  (net 0 \"\") (net 1 \"GND\")\n";
 
-    kicad::Board parsed(const std::string& body) {
-        auto board = kicad::Board::parse(std::string(header) + body + ")");
+    qicad::Board parsed(const std::string& body) {
+        auto board = qicad::Board::parse(std::string(header) + body + ")");
         if (!board) {
             test::fail(__FILE__, __LINE__, "the board does not parse: " + board.error().message);
-            return kicad::Board{};
+            return qicad::Board{};
         }
         return std::move(*board);
     }
@@ -49,38 +49,38 @@ namespace {
     }
 
     /// Runs after `b` the way the job does: from `previous`, keeping a copy to compare with.
-    ShownText run(const kicad::Board& b, const ShownText* previous) {
-        return kicad::detail::shownText(b, environment, previous, kicad::detail::BoardAccess::copyForJob(b));
+    ShownText run(const qicad::Board& b, const ShownText* previous) {
+        return qicad::detail::shownText(b, environment, previous, qicad::detail::BoardAccess::copyForJob(b));
     }
 
-    std::string shownOf(const ShownText& shown, const kicad::Board& b, std::size_t index) {
+    std::string shownOf(const ShownText& shown, const qicad::Board& b, std::size_t index) {
         const auto& item = shown.of(b.itemIds()[index], b.items()[index]);
-        if (const auto* placed = kicad::getIf<kicad::board::TextItem>(&item)) {
+        if (const auto* placed = qicad::getIf<qicad::board::TextItem>(&item)) {
             return placed->text.text;
         }
         return {};
     }
 
-    void edit(kicad::Board& b, std::size_t index, const std::function<void(kicad::board::Item&)>& change) {
+    void edit(qicad::Board& b, std::size_t index, const std::function<void(qicad::board::Item&)>& change) {
         auto edited = b.items()[index];
         change(edited);
-        const kicad::ItemId id = b.itemIds()[index];
-        REQUIRE_OK(b.transaction("Edit", [&](kicad::Mutable<kicad::Board>& to) { return to.replaceItem(id, edited); }));
+        const qicad::ItemId id = b.itemIds()[index];
+        REQUIRE_OK(b.transaction("Edit", [&](qicad::Mutable<qicad::Board>& to) { return to.replaceItem(id, edited); }));
     }
 
-    void setValue(kicad::board::Item& item, const std::string& value) {
-        kicad::get<kicad::board::FootprintProperty>(kicad::get<kicad::board::FootprintInstanceItem>(item).footprint.items[1]).attributes.text.text = value;
+    void setValue(qicad::board::Item& item, const std::string& value) {
+        qicad::get<qicad::board::FootprintProperty>(qicad::get<qicad::board::FootprintInstanceItem>(item).footprint.items[1]).attributes.text.text = value;
     }
 
-    kicad::board::Item track(double y) {
-        kicad::board::SegmentItem segment{kicad::geo::RigidTransform{{0, y}}, "F.Cu"};
-        segment.end = kicad::Vector2d{10, 0};
+    qicad::board::Item track(double y) {
+        qicad::board::SegmentItem segment{qicad::geo::RigidTransform{{0, y}}, "F.Cu"};
+        segment.end = qicad::Vector2d{10, 0};
         segment.width = 0.2;
         return segment;
     }
 
-    kicad::board::Item via(double y) {
-        kicad::board::ViaItem made{kicad::geo::RigidTransform{{0, y}}};
+    qicad::board::Item via(double y) {
+        qicad::board::ViaItem made{qicad::geo::RigidTransform{{0, y}}};
         made.size = 0.8;
         made.drill = 0.4;
         return made;
@@ -96,11 +96,11 @@ TEST_CASE("text job: the first run expands what shows variables, and nothing els
     CHECK(!shown.held(b.itemIds()[0]));
     CHECK(shown.held(b.itemIds()[2]) != nullptr);
     // A footprint's own text shows its own reference.
-    const auto& placed = kicad::get<kicad::board::FootprintInstanceItem>(shown.of(b.itemIds()[2], b.items()[2]));
-    CHECK_EQ(kicad::get<kicad::board::FootprintText>(placed.footprint.items[2]).attributes.text.text, std::string("R1"));
+    const auto& placed = qicad::get<qicad::board::FootprintInstanceItem>(shown.of(b.itemIds()[2], b.items()[2]));
+    CHECK_EQ(qicad::get<qicad::board::FootprintText>(placed.footprint.items[2]).attributes.text.text, std::string("R1"));
     // The board's own items are left as they are.
-    const auto& stored = kicad::get<kicad::board::FootprintInstanceItem>(b.items()[2]);
-    CHECK_EQ(kicad::get<kicad::board::FootprintText>(stored.footprint.items[2]).attributes.text.text, std::string("${REFERENCE}"));
+    const auto& stored = qicad::get<qicad::board::FootprintInstanceItem>(b.items()[2]);
+    CHECK_EQ(qicad::get<qicad::board::FootprintText>(stored.footprint.items[2]).attributes.text.text, std::string("${REFERENCE}"));
 }
 
 TEST_CASE("text job: an edit expands only what it could change") {
@@ -110,29 +110,29 @@ TEST_CASE("text job: an edit expands only what it could change") {
     const auto ids = b.itemIds();
 
     // A track: nothing shows anything of it.
-    REQUIRE_OK(b.transaction("Add", [&](kicad::Mutable<kicad::Board>& to) { to.addItem(track(5)); }));
+    REQUIRE_OK(b.transaction("Add", [&](qicad::Mutable<qicad::Board>& to) { to.addItem(track(5)); }));
     shown = run(b, &shown);
     CHECK(shown.expanded.empty());
 
     // R1's value: R1 itself, and the text that names it.
-    edit(b, 3, [](kicad::board::Item& item) { setValue(item, "47k"); });
+    edit(b, 3, [](qicad::board::Item& item) { setValue(item, "47k"); });
     const auto r2 = shown.held(ids[4]);
     const auto second = shown.held(ids[1]);
     shown = run(b, &shown);
-    CHECK((shown.expanded == std::set<kicad::ItemId>{ids[0], ids[3]}));
+    CHECK((shown.expanded == std::set<qicad::ItemId>{ids[0], ids[3]}));
     CHECK_EQ(shownOf(shown, b, 0), std::string("47k"));
     CHECK(shown.held(ids[4]) == r2);
     CHECK(shown.held(ids[1]) == second);
 
     // R3, which nothing names: itself alone.
-    edit(b, 5, [](kicad::board::Item& item) { setValue(item, "33k"); });
+    edit(b, 5, [](qicad::board::Item& item) { setValue(item, "33k"); });
     shown = run(b, &shown);
-    CHECK((shown.expanded == std::set<kicad::ItemId>{ids[5]}));
+    CHECK((shown.expanded == std::set<qicad::ItemId>{ids[5]}));
 
     // The title block: what shows it.
-    REQUIRE_OK(b.transaction("Title", [](kicad::Mutable<kicad::Board>& to) { to.setTitleBlock(kicad::TitleBlock{.title = "New"}); }));
+    REQUIRE_OK(b.transaction("Title", [](qicad::Mutable<qicad::Board>& to) { to.setTitleBlock(qicad::TitleBlock{.title = "New"}); }));
     shown = run(b, &shown);
-    CHECK((shown.expanded == std::set<kicad::ItemId>{ids[2]}));
+    CHECK((shown.expanded == std::set<qicad::ItemId>{ids[2]}));
     CHECK_EQ(shownOf(shown, b, 2), std::string("New"));
 }
 
@@ -141,8 +141,8 @@ TEST_CASE("text job: what comes out the same changes nothing after it") {
     ShownText shown = run(b, nullptr);
     const auto before = shown.held(b.itemIds()[0]);
     // R1 moved: the text naming it is expanded again, to the same thing.
-    edit(b, 1, [](kicad::board::Item& item) {
-        kicad::get<kicad::board::FootprintInstanceItem>(item).setPosition(kicad::geo::RigidTransform{{60, 60}});
+    edit(b, 1, [](qicad::board::Item& item) {
+        qicad::get<qicad::board::FootprintInstanceItem>(item).setPosition(qicad::geo::RigidTransform{{60, 60}});
     });
     shown = run(b, &shown);
     CHECK(shown.expanded.contains(b.itemIds()[0]));
@@ -153,14 +153,14 @@ TEST_CASE("text job: a reference naming no footprint is expanded again when one 
     auto b = parsed(text("${R9:VALUE}"));
     ShownText shown = run(b, nullptr);
     CHECK_EQ(shownOf(shown, b, 0), std::string("<Unresolved: R9:VALUE>"));
-    const auto added = kicad::Board::parse(std::string(header) + footprint("r9", "99k") + ")");
+    const auto added = qicad::Board::parse(std::string(header) + footprint("r9", "99k") + ")");
     REQUIRE_OK(added);
-    REQUIRE_OK(b.transaction("Add", [&](kicad::Mutable<kicad::Board>& to) { to.addItem(added->items().front()); }));
+    REQUIRE_OK(b.transaction("Add", [&](qicad::Mutable<qicad::Board>& to) { to.addItem(added->items().front()); }));
     shown = run(b, &shown);
     CHECK_EQ(shownOf(shown, b, 0), std::string("99k"));
     // And again when it goes.
-    const kicad::ItemId id = b.itemIds().back();
-    REQUIRE_OK(b.transaction("Remove", [&](kicad::Mutable<kicad::Board>& to) { return to.removeItem(id); }));
+    const qicad::ItemId id = b.itemIds().back();
+    REQUIRE_OK(b.transaction("Remove", [&](qicad::Mutable<qicad::Board>& to) { return to.removeItem(id); }));
     shown = run(b, &shown);
     CHECK_EQ(shownOf(shown, b, 0), std::string("<Unresolved: R9:VALUE>"));
 }
@@ -169,7 +169,7 @@ TEST_CASE("text job: a reference through another is seen through") {
     auto b = parsed(text("${R1:VALUE}") + footprint("R1", "${R2:VALUE}") + footprint("R2", "10k"));
     ShownText shown = run(b, nullptr);
     CHECK_EQ(shownOf(shown, b, 0), std::string("10k"));
-    edit(b, 2, [](kicad::board::Item& item) { setValue(item, "22k"); });
+    edit(b, 2, [](qicad::board::Item& item) { setValue(item, "22k"); });
     shown = run(b, &shown);
     CHECK_EQ(shownOf(shown, b, 0), std::string("22k"));
 }
@@ -178,7 +178,7 @@ TEST_CASE("text job: a name found nowhere is expanded again when it could be fou
     auto b = parsed(text("${MINE}"));
     ShownText shown = run(b, nullptr);
     CHECK_EQ(shownOf(shown, b, 0), std::string("${MINE}"));
-    REQUIRE_OK(b.transaction("Properties", [](kicad::Mutable<kicad::Board>& to) { to.setProperties({{"MINE", "found"}}); }));
+    REQUIRE_OK(b.transaction("Properties", [](qicad::Mutable<qicad::Board>& to) { to.setProperties({{"MINE", "found"}}); }));
     shown = run(b, &shown);
     CHECK_EQ(shownOf(shown, b, 0), std::string("found"));
 }
@@ -188,12 +188,12 @@ TEST_CASE("text job: the drill totals count only when they change") {
     ShownText shown = run(b, nullptr);
     CHECK_EQ(shownOf(shown, b, 0), std::string("0"));
     const auto ids = b.itemIds();
-    REQUIRE_OK(b.transaction("Track", [&](kicad::Mutable<kicad::Board>& to) { to.addItem(track(1)); }));
+    REQUIRE_OK(b.transaction("Track", [&](qicad::Mutable<qicad::Board>& to) { to.addItem(track(1)); }));
     shown = run(b, &shown);
     CHECK(shown.expanded.empty());
-    REQUIRE_OK(b.transaction("Via", [&](kicad::Mutable<kicad::Board>& to) { to.addItem(via(1)); }));
+    REQUIRE_OK(b.transaction("Via", [&](qicad::Mutable<qicad::Board>& to) { to.addItem(via(1)); }));
     shown = run(b, &shown);
-    CHECK((shown.expanded == std::set<kicad::ItemId>{ids[0]}));
+    CHECK((shown.expanded == std::set<qicad::ItemId>{ids[0]}));
     CHECK_EQ(shownOf(shown, b, 0), std::string("1"));
 }
 
@@ -201,9 +201,9 @@ TEST_CASE("text job: the clock is looked at every run, and changes nothing unles
     auto b = parsed(text("${CURRENT_DATE}") + text("plain"));
     ShownText shown = run(b, nullptr);
     const auto was = shown.held(b.itemIds()[0]);
-    REQUIRE_OK(b.transaction("Track", [&](kicad::Mutable<kicad::Board>& to) { to.addItem(track(1)); }));
+    REQUIRE_OK(b.transaction("Track", [&](qicad::Mutable<qicad::Board>& to) { to.addItem(track(1)); }));
     shown = run(b, &shown);
-    CHECK((shown.expanded == std::set<kicad::ItemId>{b.itemIds()[0]}));
+    CHECK((shown.expanded == std::set<qicad::ItemId>{b.itemIds()[0]}));
     (void)was;
 }
 
@@ -211,13 +211,13 @@ TEST_CASE("text job: an item that stops showing variables is forgotten") {
     auto b = parsed(text("${TITLE}"));
     ShownText shown = run(b, nullptr);
     REQUIRE(shown.held(b.itemIds()[0]) != nullptr);
-    edit(b, 0, [](kicad::board::Item& item) { kicad::get<kicad::board::TextItem>(item).text.text = "plain"; });
+    edit(b, 0, [](qicad::board::Item& item) { qicad::get<qicad::board::TextItem>(item).text.text = "plain"; });
     shown = run(b, &shown);
     CHECK(!shown.held(b.itemIds()[0]));
 }
 
 TEST_CASE("text job: a job's copy draws what the live board draws, for every kind of text") {
-    auto parsedBoard = kicad::Board::parse(std::string(header) + R"(
+    auto parsedBoard = qicad::Board::parse(std::string(header) + R"(
         (title_block (title "Title") (company "Co"))
         (gr_text "${TITLE}" (at 0 0) (layer "F.Cu") (effects (font (size 1 1))))
         (gr_text "on ${LAYER}" (at 0 5) (layer "F.Cu") (effects (font (size 1 1))))
@@ -237,10 +237,10 @@ TEST_CASE("text job: a job's copy draws what the live board draws, for every kin
           (fp_text user "${REFERENCE} ${VALUE}" (at 0 4) (layer "F.Cu") (effects (font (size 1 1)))))
     )" + ")");
     REQUIRE_OK(parsedBoard);
-    const kicad::Board& b = *parsedBoard;
+    const qicad::Board& b = *parsedBoard;
     const ShownText shown = run(b, nullptr);
     CHECK(shown.items.size() >= 6);
-    const auto copy = kicad::detail::BoardAccess::copyForJob(b);
+    const auto copy = qicad::detail::BoardAccess::copyForJob(b);
     std::size_t compared = 0;
     for (std::size_t i = 0; i < b.items().size(); ++i) {
         const auto live = b.copperShapes(b.items()[i], "F.Cu", environment);
@@ -264,7 +264,7 @@ TEST_CASE("text job: a footprint with expanded text is still itself to layer rem
           (fp_text user "${REFERENCE}" (at 0 4) (layer "F.SilkS") (effects (font (size 1 1))))
           (pad "1" thru_hole circle (at 0 0) (size 2 2) (drill 1) (layers "*.Cu") (remove_unused_layers yes) (keep_end_layers no) (net "GND"))))");
     const ShownText shown = run(b, nullptr);
-    const auto copy = kicad::detail::BoardAccess::copyForJob(b);
+    const auto copy = qicad::detail::BoardAccess::copyForJob(b);
     const auto live = b.copperShapes(b.items()[0], "F.Cu", environment);
     const auto drawn = copy->copperShapes(shown.of(b.itemIds()[0], b.items()[0]), "F.Cu", environment, b.zoneFills());
     REQUIRE_OK(live);
@@ -284,45 +284,45 @@ TEST_CASE("text job: through any edits, what it keeps is what expanding everythi
         for (int step = 0; step < 200; ++step) {
             std::vector<std::size_t> footprints;
             for (std::size_t i = 0; i < b.items().size(); ++i) {
-                if (kicad::holdsAlternative<kicad::board::FootprintInstanceItem>(b.items()[i])) {
+                if (qicad::holdsAlternative<qicad::board::FootprintInstanceItem>(b.items()[i])) {
                     footprints.push_back(i);
                 }
             }
-            kicad::Result<void> done;
+            qicad::Result<void> done;
             switch (pick(10)) {
                 case 0:
                     if (!footprints.empty()) {
                         const std::size_t at = footprints[pick(footprints.size())];
                         auto edited = b.items()[at];
                         setValue(edited, "v" + std::to_string(pick(5)));
-                        const kicad::ItemId id = b.itemIds()[at];
-                        done = b.transaction("Value", [&](kicad::Mutable<kicad::Board>& to) { return to.replaceItem(id, edited); });
+                        const qicad::ItemId id = b.itemIds()[at];
+                        done = b.transaction("Value", [&](qicad::Mutable<qicad::Board>& to) { return to.replaceItem(id, edited); });
                     }
                     break;
                 case 1:
-                    done = b.transaction("Title", [&](kicad::Mutable<kicad::Board>& to) { to.setTitleBlock(kicad::TitleBlock{.title = "t" + std::to_string(pick(3))}); });
+                    done = b.transaction("Title", [&](qicad::Mutable<qicad::Board>& to) { to.setTitleBlock(qicad::TitleBlock{.title = "t" + std::to_string(pick(3))}); });
                     break;
                 case 2:
-                    done = b.transaction("Properties", [&](kicad::Mutable<kicad::Board>& to) { to.setProperties(pick(2) == 0 ? std::vector<kicad::board::Property>{} : std::vector<kicad::board::Property>{{"MINE", "p"}}); });
+                    done = b.transaction("Properties", [&](qicad::Mutable<qicad::Board>& to) { to.setProperties(pick(2) == 0 ? std::vector<qicad::board::Property>{} : std::vector<qicad::board::Property>{{"MINE", "p"}}); });
                     break;
                 case 3:
-                    done = b.transaction("Via", [&](kicad::Mutable<kicad::Board>& to) { to.addItem(via(static_cast<double>(step))); });
+                    done = b.transaction("Via", [&](qicad::Mutable<qicad::Board>& to) { to.addItem(via(static_cast<double>(step))); });
                     break;
                 case 4:
-                    done = b.transaction("Track", [&](kicad::Mutable<kicad::Board>& to) { to.addItem(track(static_cast<double>(step))); });
+                    done = b.transaction("Track", [&](qicad::Mutable<qicad::Board>& to) { to.addItem(track(static_cast<double>(step))); });
                     break;
                 case 5:
                     if (!footprints.empty()) {
-                        const kicad::ItemId id = b.itemIds()[footprints[pick(footprints.size())]];
-                        done = b.transaction("Remove", [&](kicad::Mutable<kicad::Board>& to) { return to.removeItem(id); });
+                        const qicad::ItemId id = b.itemIds()[footprints[pick(footprints.size())]];
+                        done = b.transaction("Remove", [&](qicad::Mutable<qicad::Board>& to) { return to.removeItem(id); });
                     }
                     break;
                 case 6: {
-                    const auto added = kicad::Board::parse(std::string(header) + footprint("R" + std::to_string(pick(4)), "added") + ")");
+                    const auto added = qicad::Board::parse(std::string(header) + footprint("R" + std::to_string(pick(4)), "added") + ")");
                     REQUIRE_OK(added);
-                    done = b.transaction("Add", [&](kicad::Mutable<kicad::Board>& to) -> kicad::Result<void> {
+                    done = b.transaction("Add", [&](qicad::Mutable<qicad::Board>& to) -> qicad::Result<void> {
                         auto inserted = to.insertItem(pick(b.items().size() + 1), added->items().front());
-                        return inserted ? kicad::Result<void>{} : std::unexpected(inserted.error());
+                        return inserted ? qicad::Result<void>{} : std::unexpected(inserted.error());
                     });
                     break;
                 }
@@ -352,18 +352,18 @@ TEST_CASE("text job: through any edits, what it keeps is what expanding everythi
 
 TEST_CASE("text job: a job on a board, in its place among the others") {
     auto b = parsed(text("${TITLE}") + footprint("R1", "10k"));
-    b.ensureJob(kicad::board::JobKind::TextSubstitution);
+    b.ensureJob(qicad::board::JobKind::TextSubstitution);
     b.waitForJobs();
-    CHECK(b.jobCurrent(kicad::board::JobKind::TextSubstitution));
-    CHECK(!b.jobError(kicad::board::JobKind::TextSubstitution).has_value());
+    CHECK(b.jobCurrent(qicad::board::JobKind::TextSubstitution));
+    CHECK(!b.jobError(qicad::board::JobKind::TextSubstitution).has_value());
     // What the index shows of it follows the text, though the text's item is not edited.
-    b.ensureJob(kicad::board::JobKind::SpatialIndex);
+    b.ensureJob(qicad::board::JobKind::SpatialIndex);
     b.waitForJobs();
     const auto index = b.spatialIndex();
     REQUIRE(index != nullptr);
     const double before = index->entries("F.Cu").front().box.max().x();
-    REQUIRE_OK(b.transaction("Title", [](kicad::Mutable<kicad::Board>& to) { to.setTitleBlock(kicad::TitleBlock{.title = "A very long title, much longer than it was"}); }));
-    b.ensureJob(kicad::board::JobKind::SpatialIndex);
+    REQUIRE_OK(b.transaction("Title", [](qicad::Mutable<qicad::Board>& to) { to.setTitleBlock(qicad::TitleBlock{.title = "A very long title, much longer than it was"}); }));
+    b.ensureJob(qicad::board::JobKind::SpatialIndex);
     b.waitForJobs();
     const auto after = b.spatialIndex();
     REQUIRE(after != nullptr);

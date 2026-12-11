@@ -11,7 +11,7 @@
 #include <string_view>
 #include <system_error>
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     namespace {
 
@@ -253,4 +253,4 @@ namespace kicad::detail {
         return git_status_list_entrycount(list.get()) > 0;
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

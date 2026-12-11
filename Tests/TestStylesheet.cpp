@@ -8,15 +8,15 @@
 
 #include <variant>
 
-#include "KiCad/Geometry/Bezier.hpp"
-#include "KiCad/Stylesheet.hpp"
-#include "KiCad/Worksheet/Items.hpp"
+#include "QiCad/Geometry/Bezier.hpp"
+#include "QiCad/Stylesheet.hpp"
+#include "QiCad/Worksheet/Items.hpp"
 #include "TestFramework.hpp"
 
-using kicad::Color4f;
-using kicad::ItemStyle;
-using kicad::Stylesheet;
-using kicad::board::FillType;
+using qicad::Color4f;
+using qicad::ItemStyle;
+using qicad::Stylesheet;
+using qicad::board::FillType;
 
 namespace {
 
@@ -107,19 +107,19 @@ TEST_CASE("stylesheet: default DNP marker spans the footprint's box") {
     CHECK(sheet.pcb.dnpMarker.size() == 2);
     for (const auto& shape : sheet.pcb.dnpMarker) {
         const auto box = shape.boundingBox();
-        CHECK((box.min() == kicad::Point2d(-0.5, -0.5)));
-        CHECK((box.max() == kicad::Point2d(0.5, 0.5)));
+        CHECK((box.min() == qicad::Point2d(-0.5, -0.5)));
+        CHECK((box.max() == qicad::Point2d(0.5, 0.5)));
     }
 }
 
 TEST_CASE("stylesheet: default worksheet is valid and drawn in the page") {
     const Stylesheet sheet;
     CHECK(!sheet.worksheet.items.empty());
-    const kicad::Worksheet document{sheet.worksheet};
+    const qicad::Worksheet document{sheet.worksheet};
     CHECK(document.validate().empty());
-    const kicad::Vector2d a4(297, 210);
+    const qicad::Vector2d a4(297, 210);
     for (const auto& item : sheet.worksheet.items) {
-        if (const auto* geometry = std::get_if<kicad::worksheet::GeometryItemPtr>(&item)) {
+        if (const auto* geometry = std::get_if<qicad::worksheet::GeometryItemPtr>(&item)) {
             const auto box = (*geometry)->boundingBox(sheet.worksheet.setup, a4);
             CHECK(box.has_value());
             CHECK(box->min().x() >= 0.0);
@@ -128,7 +128,7 @@ TEST_CASE("stylesheet: default worksheet is valid and drawn in the page") {
             CHECK(box->max().y() <= a4.y());
         }
     }
-    const auto again = kicad::Worksheet::parse(*document.serialize());
+    const auto again = qicad::Worksheet::parse(*document.serialize());
     CHECK(again.has_value());
     CHECK((again->items() == document.items()));
 }
@@ -141,7 +141,7 @@ TEST_CASE("stylesheet: default drawing settings") {
     CHECK(sheet.pcb.drawing.layers.empty());
     CHECK(!sheet.pcb.drawing.variant);
     CHECK(sheet.schematic.drawing.font == "Lucida Grande");
-    CHECK((sheet.pcb.drawing.transform == kicad::geo::Matrix3x3d::identity()));
+    CHECK((sheet.pcb.drawing.transform == qicad::geo::Matrix3x3d::identity()));
 
     const Stylesheet before;
     sheet.pcb.drawing.layers.push_back({{std::size_t{0}, std::string("F.Mask")}, 1});
@@ -225,19 +225,19 @@ TEST_CASE("stylesheet file: everything round-trips") {
     sheet.pcb.drawing.refillZones = true;
     sheet.pcb.drawing.layers.push_back({{std::string("F.Cu"), std::size_t{31}, std::string("F.Mask")}, 2});
     sheet.pcb.drawing.layers.push_back({{std::size_t{0}}, 0});
-    sheet.pcb.drawing.transform = kicad::geo::Matrix3x3d{{-1, 0, 0}, {0, 1, 0}, {250.5, 0, 1}};
+    sheet.pcb.drawing.transform = qicad::geo::Matrix3x3d{{-1, 0, 0}, {0, 1, 0}, {250.5, 0, 1}};
     sheet.pcb.drawing.variant = "Lite";
     sheet.pcb.drawing.trimSilkscreenToSolderMask = true;
     sheet.pcb.drawing.netColours = true;
-    sheet.pcb.dnpMarker = {kicad::geo::BRep2d{{{{kicad::geo::Line2d{kicad::Point2d(-0.5, 0), kicad::Point2d(0.5, 0)}}}}}};
+    sheet.pcb.dnpMarker = {qicad::geo::BRep2d{{{{qicad::geo::Line2d{qicad::Point2d(-0.5, 0), qicad::Point2d(0.5, 0)}}}}}};
     sheet.worksheet.items.clear();
     sheet.schematic.wire = ItemStyle{Color4f(0, 100, 0, 1.0f), 0.2, FillType::None};
     sheet.schematic.ercExclusion.color = Color4f(1, 2, 3, 0.5f);
     sheet.schematic.drawing.itemColours = false;
-    sheet.schematic.drawing.transform = kicad::geo::Matrix3x3d{{1, 0, 0}, {0, -1, 0}, {0, 297, 1}};
+    sheet.schematic.drawing.transform = qicad::geo::Matrix3x3d{{1, 0, 0}, {0, -1, 0}, {0, 297, 1}};
     sheet.schematic.drawing.variant = "Full";
     sheet.schematic.drawing.font = "Helvetica";
-    sheet.schematic.sheetPins.erase(kicad::schematic::LabelShape::Passive);
+    sheet.schematic.sheetPins.erase(qicad::schematic::LabelShape::Passive);
     CHECK((roundTripped(sheet) == sheet));
 }
 
@@ -252,19 +252,19 @@ TEST_CASE("stylesheet file: prototype paths with arcs") {
         } }
     })json");
     REQUIRE(sheet.schematic.noConnect.size() == 1);
-    const auto& shape = std::get<kicad::geo::BRep2d>(sheet.schematic.noConnect[0].shape);
+    const auto& shape = std::get<qicad::geo::BRep2d>(sheet.schematic.noConnect[0].shape);
     REQUIRE(shape.loops.size() == 1);
     REQUIRE(shape.loops[0].edges.size() == 2);
-    CHECK(std::holds_alternative<kicad::geo::Arc2d>(shape.loops[0].edges[0]));
-    CHECK(sheet.schematic.noConnect[0].fill->type == kicad::schematic::FillType::Color);
-    CHECK(sheet.schematic.sheetPins.at(kicad::schematic::LabelShape::Input).size() == 1);
+    CHECK(std::holds_alternative<qicad::geo::Arc2d>(shape.loops[0].edges[0]));
+    CHECK(sheet.schematic.noConnect[0].fill->type == qicad::schematic::FillType::Color);
+    CHECK(sheet.schematic.sheetPins.at(qicad::schematic::LabelShape::Input).size() == 1);
     CHECK(sheet.schematic.sheetPins.size() == Stylesheet{}.schematic.sheetPins.size());
     REQUIRE(sheet.pcb.dnpMarker.size() == 1);
     CHECK(sheet.pcb.dnpMarker[0].loops.size() == 2);
 
     // Written and read again, the arc comes back through its midpoint.
     const Stylesheet again = roundTripped(sheet);
-    const auto& arc = std::get<kicad::geo::Arc2d>(std::get<kicad::geo::BRep2d>(again.schematic.noConnect[0].shape).loops[0].edges[0]);
+    const auto& arc = std::get<qicad::geo::Arc2d>(std::get<qicad::geo::BRep2d>(again.schematic.noConnect[0].shape).loops[0].edges[0]);
     CHECK(std::abs(arc.radius - 1.0) < 1e-9);
     CHECK(again.pcb.dnpMarker == sheet.pcb.dnpMarker);
 }
@@ -285,12 +285,12 @@ TEST_CASE("stylesheet file: mistakes are reported") {
     for (const char* text : {R"json({ "version": 1 })json", R"json({ "version": 3 })json"}) {
         const auto other = Stylesheet::parse(text);
         REQUIRE(!other.has_value());
-        CHECK(other.error().code == kicad::ErrorCode::UnsupportedVersion);
+        CHECK(other.error().code == qicad::ErrorCode::UnsupportedVersion);
     }
 
     // Lenient reading skips them, keeping the rest.
     const auto lenient = Stylesheet::parse(R"json({ "pcb": { "stlyes": {}, "styles": { "via": "red", "grid": "#010203" } } })json",
-                                           kicad::ReadOptions{.validation = kicad::Validation::Lenient});
+                                           qicad::ReadOptions{.validation = qicad::Validation::Lenient});
     REQUIRE(lenient.has_value());
     CHECK(lenient->diagnostics.size() == 2);
     CHECK((lenient->value.pcb.grid.color == Color4f(1, 2, 3, 1.0f)));
@@ -298,12 +298,12 @@ TEST_CASE("stylesheet file: mistakes are reported") {
 }
 
 TEST_CASE("stylesheet file: worksheets inline and from a file beside it") {
-    const auto directory = std::filesystem::temp_directory_path() / "kicad_rw_stylesheet_test";
+    const auto directory = std::filesystem::temp_directory_path() / "qicad_stylesheet_test";
     std::filesystem::create_directories(directory);
     Stylesheet sheet;
     sheet.worksheet.items.resize(1);
     const auto worksheetPath = directory / "frame.kicad_wks";
-    REQUIRE(kicad::Worksheet(sheet.worksheet).write(worksheetPath).has_value());
+    REQUIRE(qicad::Worksheet(sheet.worksheet).write(worksheetPath).has_value());
     {
         std::ofstream out(directory / "style.json");
         out << R"json({ "worksheet": { "file": "frame.kicad_wks" } })json";
@@ -321,10 +321,10 @@ TEST_CASE("stylesheet file: worksheets inline and from a file beside it") {
 
 TEST_CASE("stylesheet file: shapes the format cannot hold are refused") {
     Stylesheet sheet;
-    sheet.pcb.dnpMarker = {kicad::geo::BRep2d{{{{kicad::geo::Bezier2d{}}}}}};
+    sheet.pcb.dnpMarker = {qicad::geo::BRep2d{{{{qicad::geo::Bezier2d{}}}}}};
     const auto text = sheet.serialize();
     REQUIRE(!text.has_value());
-    CHECK(text.error().code == kicad::ErrorCode::InvalidArgument);
+    CHECK(text.error().code == qicad::ErrorCode::InvalidArgument);
 }
 
 TEST_CASE("stylesheet file: a schematic style's fill is refused") {
@@ -332,7 +332,7 @@ TEST_CASE("stylesheet file: a schematic style's fill is refused") {
     sheet.schematic.bodyFill.fill = FillType::Solid;
     const auto text = sheet.serialize();
     REQUIRE(!text.has_value());
-    CHECK(text.error().code == kicad::ErrorCode::InvalidArgument);
+    CHECK(text.error().code == qicad::ErrorCode::InvalidArgument);
 }
 
 TEST_CASE("stylesheet file: schematic styles change only what they give") {
@@ -354,7 +354,7 @@ TEST_CASE("stylesheet file: schematic styles change only what they give") {
 
 TEST_CASE("stylesheet: schematic defaults are dark on pale and in range") {
     const Stylesheet defaults;
-    const kicad::SchematicStyles& sch = defaults.schematic;
+    const qicad::SchematicStyles& sch = defaults.schematic;
     for (const ItemStyle* style : {&sch.background, &sch.worksheetLines, &sch.pageBorder, &sch.grid, &sch.wire, &sch.bus, &sch.busEntry,
                                    &sch.junction, &sch.noConnectFlag, &sch.text, &sch.localLabel, &sch.globalLabel, &sch.hierarchicalLabel,
                                    &sch.directiveLabel, &sch.bodyOutline, &sch.bodyFill, &sch.pin, &sch.pinName, &sch.pinNumber,
@@ -374,7 +374,7 @@ TEST_CASE("stylesheet: schematic defaults are dark on pale and in range") {
 }
 
 TEST_CASE("stylesheet: an item's own colour wins unless unset or turned off") {
-    kicad::SchematicStyles sch = Stylesheet{}.schematic;
+    qicad::SchematicStyles sch = Stylesheet{}.schematic;
     const Color4f own(10, 20, 30, 1.0f);
     CHECK((sch.colour(own, sch.wire) == own));
     CHECK((sch.colour(std::nullopt, sch.wire) == sch.wire.color));
@@ -400,7 +400,7 @@ TEST_CASE("stylesheet file: schematic hop-overs") {
 // --- 3D materials -------------------------------------------------------------------
 
 TEST_CASE("stylesheet: 3d materials, PBR and Blinn-Phong") {
-    const std::filesystem::path directory = std::filesystem::temp_directory_path() / "kicad_rw_stylesheet_3d";
+    const std::filesystem::path directory = std::filesystem::temp_directory_path() / "qicad_stylesheet_3d";
     std::filesystem::remove_all(directory);
     std::filesystem::create_directories(directory);
     {
@@ -429,31 +429,31 @@ TEST_CASE("stylesheet: 3d materials, PBR and Blinn-Phong") {
     }
     auto read = Stylesheet::read(directory / "board.json");
     REQUIRE_OK(read);
-    const kicad::BoardMaterials& materials = read->materials;
+    const qicad::BoardMaterials& materials = read->materials;
 
-    const auto* substrate = std::get_if<kicad::PbrAppearance>(&materials.substrate.appearance);
+    const auto* substrate = std::get_if<qicad::PbrAppearance>(&materials.substrate.appearance);
     REQUIRE(substrate != nullptr);
-    CHECK(substrate->albedo == kicad::ColourSource(Color4f(0xaa, 0xbb, 0xcc, 0xdd / 255.0f)));
-    CHECK(substrate->normal == kicad::TextureMap{directory / "normal_map.png"});
-    CHECK(substrate->height == kicad::ValueSource(kicad::TextureMap{directory / "height_map.png"}));
-    CHECK(substrate->roughness == kicad::ValueSource(kicad::TextureMap{directory / "roughness_map.png"}));
-    CHECK(substrate->metallic == kicad::ValueSource(kicad::TextureMap{directory / "metalic_map.png"}));
+    CHECK(substrate->albedo == qicad::ColourSource(Color4f(0xaa, 0xbb, 0xcc, 0xdd / 255.0f)));
+    CHECK(substrate->normal == qicad::TextureMap{directory / "normal_map.png"});
+    CHECK(substrate->height == qicad::ValueSource(qicad::TextureMap{directory / "height_map.png"}));
+    CHECK(substrate->roughness == qicad::ValueSource(qicad::TextureMap{directory / "roughness_map.png"}));
+    CHECK(substrate->metallic == qicad::ValueSource(qicad::TextureMap{directory / "metalic_map.png"}));
     CHECK(materials.substrate.material == std::optional<std::string>("Nan Ya NP-140F"));
     CHECK(materials.substrate.density == std::optional<double>(1.85));
     CHECK(!materials.substrate.stackupColour);
 
-    const auto* copper = std::get_if<kicad::PbrAppearance>(&materials.copper.appearance);
+    const auto* copper = std::get_if<qicad::PbrAppearance>(&materials.copper.appearance);
     REQUIRE(copper != nullptr);
-    CHECK(copper->albedo == kicad::ColourSource(kicad::TextureMap{directory / "texture_map.jpg"}));
-    CHECK(copper->roughness == kicad::ValueSource(0.1));
-    CHECK(copper->metallic == kicad::ValueSource(1.0));
+    CHECK(copper->albedo == qicad::ColourSource(qicad::TextureMap{directory / "texture_map.jpg"}));
+    CHECK(copper->roughness == qicad::ValueSource(0.1));
+    CHECK(copper->metallic == qicad::ValueSource(1.0));
     CHECK(materials.copper.material == std::optional<std::string>("Copper"));
 
-    const auto* prepreg = std::get_if<kicad::PhongAppearance>(&materials.prepreg.appearance);
+    const auto* prepreg = std::get_if<qicad::PhongAppearance>(&materials.prepreg.appearance);
     REQUIRE(prepreg != nullptr);
-    CHECK(prepreg->ambient == kicad::ColourSource(Color4f(0x11, 0x11, 0x11, 1.0f)));
-    CHECK(prepreg->diffuse == kicad::ColourSource(kicad::TextureMap{directory / "texture.jpg"}));
-    CHECK(prepreg->normal == kicad::TextureMap{directory / "normal.jpg"});
+    CHECK(prepreg->ambient == qicad::ColourSource(Color4f(0x11, 0x11, 0x11, 1.0f)));
+    CHECK(prepreg->diffuse == qicad::ColourSource(qicad::TextureMap{directory / "texture.jpg"}));
+    CHECK(prepreg->normal == qicad::TextureMap{directory / "normal.jpg"});
     CHECK(prepreg->specularPower == 1.3);
     CHECK(!materials.prepreg.stackupColour);
 
@@ -480,7 +480,7 @@ TEST_CASE("stylesheet: how the solder paste melts") {
       "3d": { "reflow": { "metal_fraction": 0.5, "transfer": 0.8, "surface_tension": 0.5, "liquid_density": 7.2, "contact_angle": 25 } }
     })json");
     REQUIRE_OK(read);
-    const kicad::SolderReflow& reflow = read->materials.reflow;
+    const qicad::SolderReflow& reflow = read->materials.reflow;
     CHECK(reflow.metalFraction == 0.5);
     CHECK(reflow.transfer == 0.8);
     CHECK(reflow.surfaceTension == 0.5);
@@ -490,7 +490,7 @@ TEST_CASE("stylesheet: how the solder paste melts") {
     auto some = Stylesheet::parse(R"json({ "3d": { "reflow": { "transfer": 0.9 } } })json");
     REQUIRE_OK(some);
     CHECK(some->materials.reflow.transfer == 0.9);
-    CHECK(some->materials.reflow.metalFraction == kicad::SolderReflow{}.metalFraction);
+    CHECK(some->materials.reflow.metalFraction == qicad::SolderReflow{}.metalFraction);
     // Written and read back, the same; only what differs is written.
     auto text = read->serialize();
     REQUIRE_OK(text);
@@ -511,7 +511,7 @@ TEST_CASE("stylesheet: how the solder paste melts") {
 }
 
 TEST_CASE("stylesheet: the stencil, 0.12 thick, printing 0.07 past the paste's openings") {
-    const kicad::BoardMaterials defaults;
+    const qicad::BoardMaterials defaults;
     CHECK(defaults.solder.thickness == std::optional<double>(0.12));
     CHECK(defaults.pasteMargin == 0.07);
     // Read, written only where it differs, and read back.
@@ -533,11 +533,11 @@ TEST_CASE("stylesheet: the stencil, 0.12 thick, printing 0.07 past the paste's o
 }
 
 TEST_CASE("stylesheet: surfaces' fine detail, by default and as a file sets it") {
-    using Pattern = kicad::SurfaceTexture::Pattern;
-    const kicad::BoardMaterials defaults;
+    using Pattern = qicad::SurfaceTexture::Pattern;
+    const qicad::BoardMaterials defaults;
     // Every board material has one, each repeating at its own size: the
     // dielectrics their glass cloth's weave, copper a fine grain.
-    for (const kicad::Material3d* material : {&defaults.substrate, &defaults.prepreg, &defaults.copper, &defaults.viaFill, &defaults.maskFront, &defaults.maskBack,
+    for (const qicad::Material3d* material : {&defaults.substrate, &defaults.prepreg, &defaults.copper, &defaults.viaFill, &defaults.maskFront, &defaults.maskBack,
                                               &defaults.copperSurface, &defaults.solder, &defaults.silkscreen}) {
         CHECK(material->surface.has_value());
         CHECK(material->textureSize.has_value());
@@ -556,7 +556,7 @@ TEST_CASE("stylesheet: surfaces' fine detail, by default and as a file sets it")
         "mask_front": { "surface": { "pattern": "weave", "feature_size": 0.4, "roughness_variation": 0.1 } },
         "solder": { "surface": null } } })json");
     REQUIRE_OK(read);
-    const kicad::BoardMaterials& materials = read->materials;
+    const qicad::BoardMaterials& materials = read->materials;
     REQUIRE(materials.copper.surface.has_value());
     CHECK(materials.copper.surface->bumpHeight == 0.002);
     CHECK(materials.copper.surface->featureSize == 0.03);
@@ -603,8 +603,8 @@ TEST_CASE("stylesheet: 3d materials refuse what they cannot be") {
     CHECK(!Stylesheet::parse(R"json({ "3d": { "core": {} } })json").has_value());
     CHECK(!Stylesheet::parse(R"json({ "3d": { "copper": { "shininess": 3 } } })json").has_value());
     // Leniently, the rest is read.
-    kicad::ReadOptions lenient;
-    lenient.validation = kicad::Validation::Lenient;
+    qicad::ReadOptions lenient;
+    lenient.validation = qicad::Validation::Lenient;
     auto read = Stylesheet::parse(R"json({ "3d": { "substrate": { "thickness": 1.6, "density": 2.0 } } })json", lenient);
     REQUIRE_OK(read);
     CHECK(read->value.materials.substrate.density == std::optional<double>(2.0));

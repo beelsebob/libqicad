@@ -37,16 +37,16 @@
 #include "Detail/SolderJoints.hpp"
 #include "Detail/Step.hpp"
 #include "Detail/StepModels.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/Items.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Geometry/BRep.hpp"
-#include "KiCad/Geometry/Circle.hpp"
-#include "KiCad/Geometry/Transform.hpp"
-#include "KiCad/Indirect.hpp"
-#include "KiCad/Stylesheet.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/Items.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Geometry/BRep.hpp"
+#include "QiCad/Geometry/Circle.hpp"
+#include "QiCad/Geometry/Transform.hpp"
+#include "QiCad/Indirect.hpp"
+#include "QiCad/Stylesheet.hpp"
 
-namespace kicad {
+namespace qicad {
 
     namespace {
 
@@ -562,7 +562,7 @@ namespace kicad {
         /// The value of the footprint field `name`, as stored.
         std::string fieldOf(const board::FootprintInstanceItem& footprint, std::string_view name) {
             for (const auto& child : footprint.footprint.items) {
-                if (const auto* field = kicad::getIf<board::FootprintProperty>(&child); field && field->name == name) {
+                if (const auto* field = qicad::getIf<board::FootprintProperty>(&child); field && field->name == name) {
                     return field->attributes.text.text;
                 }
             }
@@ -788,7 +788,7 @@ namespace kicad {
                 }
                 std::set<std::string> surface;
                 for (const board::FootprintItem& child : footprint.footprint.items) {
-                    if (const auto* pad = kicad::getIf<board::PadItem>(&child); pad && pad->type == board::PadType::Smd) {
+                    if (const auto* pad = qicad::getIf<board::PadItem>(&child); pad && pad->type == board::PadType::Smd) {
                         surface.insert(pad->number);
                     }
                 }
@@ -805,7 +805,7 @@ namespace kicad {
                 }
                 std::set<std::string> surface;
                 for (const board::FootprintItem& child : footprint.footprint.items) {
-                    if (const auto* pad = kicad::getIf<board::PadItem>(&child); pad && pad->type == board::PadType::Smd) {
+                    if (const auto* pad = qicad::getIf<board::PadItem>(&child); pad && pad->type == board::PadType::Smd) {
                         surface.insert(pad->number);
                     }
                 }
@@ -815,10 +815,10 @@ namespace kicad {
             /// A footprint's pad's land, with its number and reference.
             static Land landOf(const board::Item& item, std::optional<std::size_t> child, const BRep2d& shape) {
                 Land out{shape, {}, {}};
-                if (const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item)) {
+                if (const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&item)) {
                     out.reference = fieldOf(*footprint, "Reference");
                     if (child && *child < footprint->footprint.items.size()) {
-                        if (const auto* pad = kicad::getIf<board::PadItem>(&footprint->footprint.items[*child])) {
+                        if (const auto* pad = qicad::getIf<board::PadItem>(&footprint->footprint.items[*child])) {
                             out.number = pad->number;
                         }
                     }
@@ -830,12 +830,12 @@ namespace kicad {
             static std::string labelOf(const board::Item& item, std::optional<std::size_t> child) {
                 std::string out = "Graphic";
                 const auto name = [&](const auto& value) { out = graphicLabel(value); };
-                if (const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item)) {
+                if (const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&item)) {
                     if (child && *child < footprint->footprint.items.size()) {
-                        kicad::visit(name, footprint->footprint.items[*child]);
+                        qicad::visit(name, footprint->footprint.items[*child]);
                     }
                 } else {
-                    kicad::visit(name, item);
+                    qicad::visit(name, item);
                 }
                 return out;
             }
@@ -850,12 +850,12 @@ namespace kicad {
                         kind = CopperKind::Zone;
                     }
                 };
-                if (const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item); footprint && child) {
+                if (const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&item); footprint && child) {
                     if (*child < footprint->footprint.items.size()) {
-                        kicad::visit(classify, footprint->footprint.items[*child]);
+                        qicad::visit(classify, footprint->footprint.items[*child]);
                     }
                 } else {
-                    kicad::visit(classify, item);
+                    qicad::visit(classify, item);
                 }
                 return kind;
             }
@@ -875,7 +875,7 @@ namespace kicad {
             void readHoles() {
                 const auto& setup = _board.setup();
                 for (const board::Item& item : _board.items()) {
-                    if (const auto* via = kicad::getIf<board::ViaItem>(&item)) {
+                    if (const auto* via = qicad::getIf<board::ViaItem>(&item)) {
                         const board::ViaLayers span = via->layers.value_or(board::ViaLayers{"F.Cu", "B.Cu"});
                         std::size_t first = positionOf(span.start, 0);
                         std::size_t last = positionOf(span.end, _stack.size() - 1);
@@ -905,7 +905,7 @@ namespace kicad {
                         _holes.push_back(std::move(hole));
                         continue;
                     }
-                    const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item);
+                    const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&item);
                     if (!footprint) {
                         continue;
                     }
@@ -915,7 +915,7 @@ namespace kicad {
                         if (!child || *child >= footprint->footprint.items.size() || shape.loops.empty()) {
                             continue;
                         }
-                        const auto* pad = kicad::getIf<board::PadItem>(&footprint->footprint.items[*child]);
+                        const auto* pad = qicad::getIf<board::PadItem>(&footprint->footprint.items[*child]);
                         Hole hole;
                         hole.shape = std::move(shape);
                         hole.plated = !pad || pad->type != board::PadType::NonPlatedThroughHole;
@@ -1844,7 +1844,7 @@ namespace kicad {
                             continue;
                         }
                         const BRep2d mine = ink.intersected(own);
-                        const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item);
+                        const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&item);
                         std::vector<std::string> folder = {"PCB", "Silkscreen"};
                         if (footprint) {
                             folder = componentFolder(fieldOf(*footprint, "Reference"));
@@ -2543,4 +2543,4 @@ namespace kicad {
         return detail::writeFileAtomically(outPath, std::string(data->begin(), data->end()));
     }
 
-}  // namespace kicad
+}  // namespace qicad

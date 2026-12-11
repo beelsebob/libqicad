@@ -25,17 +25,17 @@
 #include "Detail/DesignRules.hpp"
 #include "Detail/ThreadPool.hpp"
 #include "Detail/Unrecognized.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/Items.hpp"
-#include "KiCad/Board/SpatialIndex.hpp"
-#include "KiCad/Board/Versions.hpp"
-#include "KiCad/Clearances.hpp"
-#include "KiCad/CustomRules/Constraint.hpp"
-#include "KiCad/DesignRules.hpp"
-#include "KiCad/Geometry/BRep.hpp"
-#include "KiCad/Indirect.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/Items.hpp"
+#include "QiCad/Board/SpatialIndex.hpp"
+#include "QiCad/Board/Versions.hpp"
+#include "QiCad/Clearances.hpp"
+#include "QiCad/CustomRules/Constraint.hpp"
+#include "QiCad/DesignRules.hpp"
+#include "QiCad/Geometry/BRep.hpp"
+#include "QiCad/Indirect.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     namespace {
 
@@ -97,7 +97,7 @@ namespace kicad::detail {
         /// The form `name` holds of those a record kept unread, if any.
         const sexpr::List* keptForm(const Extra& extra, std::string_view name) {
             for (const auto& kept : extra) {
-                if (const auto* form = kicad::getIf<Unrecognized>(&kept); form && form->name() == name && nodeOf(*form).isList()) {
+                if (const auto* form = qicad::getIf<Unrecognized>(&kept); form && form->name() == name && nodeOf(*form).isList()) {
                     return &nodeOf(*form).list();
                 }
             }
@@ -155,8 +155,8 @@ namespace kicad::detail {
             const LayerDepths depths = layerDepths(board, stack);
             const auto& items = board.items();
             for (std::size_t i = 0; i < items.size(); ++i) {
-                const auto* via = kicad::getIf<board::ViaItem>(&items[i]);
-                const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&items[i]);
+                const auto* via = qicad::getIf<board::ViaItem>(&items[i]);
+                const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&items[i]);
                 if (!via && !footprint) {
                     continue;
                 }
@@ -180,7 +180,7 @@ namespace kicad::detail {
                     if (via) {
                         hole.minor = hole.major = via->drill.value_or(0.0);
                     } else if (child) {
-                        hole.pad = kicad::getIf<board::PadItem>(&footprint->footprint.items[*child]);
+                        hole.pad = qicad::getIf<board::PadItem>(&footprint->footprint.items[*child]);
                         if (!hole.pad) {
                             continue;
                         }
@@ -451,7 +451,7 @@ namespace kicad::detail {
             }
             const board::PadItem* pad = nullptr;
             if (kind == CopperKind::Land && copper.child) {
-                pad = kicad::getIf<board::PadItem>(&kicad::get<board::FootprintInstanceItem>(board.items()[copper.item]).footprint.items[*copper.child]);
+                pad = qicad::getIf<board::PadItem>(&qicad::get<board::FootprintInstanceItem>(board.items()[copper.item]).footprint.items[*copper.child]);
             }
             if (hole.pad != nullptr && pad != nullptr && copper.item == hole.reference.item && !pad->number.empty() && pad->number == hole.pad->number) {
                 return true;
@@ -760,7 +760,7 @@ namespace kicad::detail {
         void checkGeneratedStacks(std::vector<drc::Violation>& found) const {
             const auto& items = inputs.board.items();
             for (std::size_t i = 0; i < items.size(); ++i) {
-                const auto* generated = kicad::getIf<board::GeneratedItem>(&items[i]);
+                const auto* generated = qicad::getIf<board::GeneratedItem>(&items[i]);
                 if (!generated || generated->type != "via_stack") {
                     continue;
                 }
@@ -808,13 +808,13 @@ namespace kicad::detail {
         void checkPadsForHoles(std::vector<drc::Violation>& found) const {
             const auto& items = inputs.board.items();
             for (std::size_t i = 0; i < items.size(); ++i) {
-                const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&items[i]);
+                const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&items[i]);
                 if (!footprint) {
                     continue;
                 }
                 const auto& children = footprint->footprint.items;
                 for (std::size_t c = 0; c < children.size(); ++c) {
-                    const auto* pad = kicad::getIf<board::PadItem>(&children[c]);
+                    const auto* pad = qicad::getIf<board::PadItem>(&children[c]);
                     if (!pad || (pad->type != board::PadType::ThroughHole && pad->type != board::PadType::NonPlatedThroughHole) || holeAt({i, c})) {
                         continue;
                     }
@@ -954,7 +954,7 @@ namespace kicad::detail {
                 if (courtyard) {
                     const auto& items = inputs.board.items();
                     for (std::size_t i = 0; i < items.size(); ++i) {
-                        if (const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&items[i])) {
+                        if (const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&items[i])) {
                             if (BRep2d area = courtyardRegion(*footprint, layer.name); !area.loops.empty()) {
                                 LayerItem& body = other.bodies[board::ItemReference{i, std::nullopt}];
                                 body = holeItem(std::move(area));
@@ -1223,4 +1223,4 @@ namespace kicad::detail {
         return checkPadConstruction(inputs, data.stack, report, advanced);
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

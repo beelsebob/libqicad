@@ -3,10 +3,10 @@
 #pragma once
 
 #include "Detail/Drawing.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Environment.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Environment.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     /// Refills every zone of `board` (but rule areas) and writes the fills back.
     Result<void> refillAllZones(Board& board, const Environment& environment);
@@ -14,4 +14,4 @@ namespace kicad::detail {
     /// `board` drawn as Board::pdfData describes.
     Result<Drawing> drawBoard(const Board& board, const Environment& environment, FootprintPopupStyle footprintPopups);
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

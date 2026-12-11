@@ -1,5 +1,5 @@
 // Reading PDFs back as a viewer does, with PDFium (ThirdParty/PdfiumBuild),
-// for the tests built with it (KICAD_RW_WITH_PDFIUM).
+// for the tests built with it (QICAD_WITH_PDFIUM).
 #pragma once
 
 #include <cstddef>
@@ -20,7 +20,7 @@ namespace test {
     /// Page `page` of `pdf` as PDFium paints it at `dotsPerInch` over clear
     /// pixels: a pixel for each 72 / `dotsPerInch` points of the page, rounded
     /// up, straight RGBA.  std::nullopt when PDFium cannot open the page.
-    [[nodiscard]] std::optional<kicad::detail::DecodedImage> pdfPagePixels(std::span<const std::uint8_t> pdf, std::size_t page,
+    [[nodiscard]] std::optional<qicad::detail::DecodedImage> pdfPagePixels(std::span<const std::uint8_t> pdf, std::size_t page,
                                                                            double dotsPerInch);
 
 }  // namespace test

@@ -24,18 +24,18 @@
 #include "Detail/DesignRules.hpp"
 #include "Detail/Shapes.hpp"
 #include "Detail/DimensionText.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/Items.hpp"
-#include "KiCad/Board/SpatialIndex.hpp"
-#include "KiCad/Clearances.hpp"
-#include "KiCad/CustomRules/Constraint.hpp"
-#include "KiCad/DesignRules.hpp"
-#include "KiCad/Geometry/BRep.hpp"
-#include "KiCad/Geometry/BoxTree.hpp"
-#include "KiCad/Indirect.hpp"
-#include "KiCad/ZoneIterator.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/Items.hpp"
+#include "QiCad/Board/SpatialIndex.hpp"
+#include "QiCad/Clearances.hpp"
+#include "QiCad/CustomRules/Constraint.hpp"
+#include "QiCad/DesignRules.hpp"
+#include "QiCad/Geometry/BRep.hpp"
+#include "QiCad/Geometry/BoxTree.hpp"
+#include "QiCad/Indirect.hpp"
+#include "QiCad/ZoneIterator.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     namespace {
 
@@ -49,10 +49,10 @@ namespace kicad::detail {
         bool shapeIsGraphic(const Board& board, const board::ItemReference& reference) {
             const board::Item& top = board.items()[reference.item];
             if (!reference.child) {
-                return kicad::holdsAlternative<board::ShapeItem>(top);
+                return qicad::holdsAlternative<board::ShapeItem>(top);
             }
-            const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&top);
-            return footprint && kicad::holdsAlternative<board::ShapeItem>(footprint->footprint.items[*reference.child]);
+            const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&top);
+            return footprint && qicad::holdsAlternative<board::ShapeItem>(footprint->footprint.items[*reference.child]);
         }
 
         /// What arithmetic alone makes of an angle between directions on the board's grid, in
@@ -173,10 +173,10 @@ namespace kicad::detail {
         /// Whether the item at `reference` is a rule area.
         bool ruleAreaAt(const Board& board, const board::ItemReference& reference) {
             const board::Item& top = board.items()[reference.item];
-            const auto* zone = kicad::getIf<board::ZoneItem>(&top);
+            const auto* zone = qicad::getIf<board::ZoneItem>(&top);
             if (reference.child) {
-                const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&top);
-                zone = footprint ? kicad::getIf<board::ZoneItem>(&footprint->footprint.items[*reference.child]) : nullptr;
+                const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&top);
+                zone = footprint ? qicad::getIf<board::ZoneItem>(&footprint->footprint.items[*reference.child]) : nullptr;
             }
             return zone && ruleArea(*zone);
         }
@@ -216,10 +216,10 @@ namespace kicad::detail {
             };
             const board::Item& top = board.items()[reference.item];
             if (!reference.child) {
-                return kicad::visit(of, top);
+                return qicad::visit(of, top);
             }
-            const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&top);
-            return footprint ? kicad::visit(of, footprint->footprint.items[*reference.child]) : std::vector<ItemKind>{};
+            const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&top);
+            return footprint ? qicad::visit(of, footprint->footprint.items[*reference.child]) : std::vector<ItemKind>{};
         }
 
         /// Whether the item at `reference` is a via or a pad with a drill, which a rule's
@@ -227,10 +227,10 @@ namespace kicad::detail {
         bool drilledItem(const Board& board, const board::ItemReference& reference) {
             const board::Item& top = board.items()[reference.item];
             if (!reference.child) {
-                return kicad::holdsAlternative<board::ViaItem>(top);
+                return qicad::holdsAlternative<board::ViaItem>(top);
             }
-            const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&top);
-            const auto* pad = footprint ? kicad::getIf<board::PadItem>(&footprint->footprint.items[*reference.child]) : nullptr;
+            const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&top);
+            const auto* pad = footprint ? qicad::getIf<board::PadItem>(&footprint->footprint.items[*reference.child]) : nullptr;
             return pad && pad->drill;
         }
 
@@ -523,8 +523,8 @@ namespace kicad::detail {
         return std::abs(std::abs(restored.signedArea()) - whole) > materialGlyphChange * whole;
     }
 
-    const kicad::Text* textOf(const board::Item& shown, const board::ItemReference& reference) {
-        const auto of = [&](const auto& value) -> const kicad::Text* {
+    const qicad::Text* textOf(const board::Item& shown, const board::ItemReference& reference) {
+        const auto of = [&](const auto& value) -> const qicad::Text* {
             using T = std::decay_t<decltype(value)>;
             if constexpr (std::is_same_v<T, board::TextItem> || std::is_same_v<T, board::TextBoxItem>) {
                 return &value.text;
@@ -539,15 +539,15 @@ namespace kicad::detail {
             }
         };
         if (!reference.child) {
-            return kicad::visit(of, shown);
+            return qicad::visit(of, shown);
         }
-        const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&shown);
-        return footprint ? kicad::visit(of, footprint->footprint.items[*reference.child]) : nullptr;
+        const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&shown);
+        return footprint ? qicad::visit(of, footprint->footprint.items[*reference.child]) : nullptr;
     }
 
     std::optional<std::string> soleLayerOf(const Board& board, const board::ItemReference& reference) {
         const board::Item& top = board.items()[reference.item];
-        const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&top);
+        const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&top);
         const auto of = [&](const auto& value) -> std::optional<std::string> {
             using T = std::decay_t<decltype(value)>;
             if constexpr (std::is_same_v<T, board::FootprintInstanceItem>) {
@@ -565,9 +565,9 @@ namespace kicad::detail {
             }
         };
         if (!reference.child) {
-            return kicad::visit(of, top);
+            return qicad::visit(of, top);
         }
-        return footprint ? kicad::visit(of, footprint->footprint.items[*reference.child]) : std::nullopt;
+        return footprint ? qicad::visit(of, footprint->footprint.items[*reference.child]) : std::nullopt;
     }
 
     struct ItemChecks::Data {
@@ -716,7 +716,7 @@ namespace kicad::detail {
 
         void checkText(const board::ItemReference& reference, std::vector<drc::Violation>& found) const {
             const board::Item& shown = inputs.shown.of(inputs.board.itemIds()[reference.item], inputs.board.items()[reference.item]);
-            const kicad::Text* text = textOf(shown, reference);
+            const qicad::Text* text = textOf(shown, reference);
             if (!text || text->hidden.value_or(false)) {
                 return;
             }
@@ -847,8 +847,8 @@ namespace kicad::detail {
             const auto body = copper.find(in.reference);
             // A teardrop is a track by kind, but a zone by shape, so is drawn in like a fill.
             const bool routed = in.kind == ItemKind::Track && !in.pour && !in.reference.child &&
-                                (kicad::holdsAlternative<board::SegmentItem>(inputs.board.items()[in.reference.item]) ||
-                                 kicad::holdsAlternative<board::TrackArcItem>(inputs.board.items()[in.reference.item]));
+                                (qicad::holdsAlternative<board::SegmentItem>(inputs.board.items()[in.reference.item]) ||
+                                 qicad::holdsAlternative<board::TrackArcItem>(inputs.board.items()[in.reference.item]));
             if (body != copper.end()) {
                 compareWithKeepout(keepout, in.reference, body->second, in.kind, stack[layer], found, routed);
             } else if (const std::optional<LayerItem> drill = drillOn(inputs, stack, in.reference, stack[layer])) {
@@ -863,7 +863,7 @@ namespace kicad::detail {
             const board::Item& top = inputs.board.items()[footprint];
             const board::ItemReference reference{footprint, std::nullopt};
             if (layer.ends_with(".CrtYd")) {
-                BRep2d courtyard = footprintCourtyard(kicad::get<board::FootprintInstanceItem>(top), layer);
+                BRep2d courtyard = footprintCourtyard(qicad::get<board::FootprintInstanceItem>(top), layer);
                 return !courtyard.loops.empty() && compareWithKeepout(keepout, reference, holeItem(std::move(courtyard)), ItemKind::Footprint, layer, found);
             }
             auto parts = BoardAccess::shapesOn(inputs.board, inputs.shown.of(inputs.board.itemIds()[footprint], top), layer, inputs.environment, inputs.fills);
@@ -1124,8 +1124,8 @@ namespace kicad::detail {
         for (std::size_t i = 0; i < board.items().size(); ++i) {
             const board::Item& item = board.items()[i];
             const board::ItemReference reference{i, std::nullopt};
-            const auto* segment = kicad::getIf<board::SegmentItem>(&item);
-            const auto* arc = kicad::getIf<board::TrackArcItem>(&item);
+            const auto* segment = qicad::getIf<board::SegmentItem>(&item);
+            const auto* arc = qicad::getIf<board::TrackArcItem>(&item);
             if (segment || arc) {
                 if (trackSizes) {
                     Point2d marked;
@@ -1140,16 +1140,16 @@ namespace kicad::detail {
                 }
             }
             addItem(reference);
-            if (const auto* table = kicad::getIf<board::TableItem>(&item)) {
+            if (const auto* table = qicad::getIf<board::TableItem>(&item)) {
                 for (std::size_t cell = 0; cell < table->cells.size(); ++cell) {
                     addItem({i, std::nullopt, cell});
                 }
             }
-            if (const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item)) {
+            if (const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&item)) {
                 const auto& children = footprint->footprint.items;
                 for (std::size_t c = 0; c < children.size(); ++c) {
                     addItem({i, c});
-                    if (const auto* table = kicad::getIf<board::TableItem>(&children[c])) {
+                    if (const auto* table = qicad::getIf<board::TableItem>(&children[c])) {
                         for (std::size_t cell = 0; cell < table->cells.size(); ++cell) {
                             addItem({i, c, cell});
                         }
@@ -1186,7 +1186,7 @@ namespace kicad::detail {
         if (dangling) {
             for (std::size_t i = 0; i < board.items().size(); ++i) {
                 // A free via with no net is exempt, as one with a net is not.
-                if (const auto* via = kicad::getIf<board::ViaItem>(&board.items()[i]); via && !(via->free.value_or(false) && netOf(board, {i, std::nullopt}).empty())) {
+                if (const auto* via = qicad::getIf<board::ViaItem>(&board.items()[i]); via && !(via->free.value_or(false) && netOf(board, {i, std::nullopt}).empty())) {
                     viaAt.emplace(board::ItemReference{i, std::nullopt}, viaAt.size());
                 }
             }
@@ -1196,7 +1196,7 @@ namespace kicad::detail {
             }
         }
         const auto kindOf = [&](const board::SpatialIndex::Entry& entry) { return copperKind(board, entry.reference); };
-        const auto isVia = [&](const board::ItemReference& reference) { return !reference.child && kicad::holdsAlternative<board::ViaItem>(board.items()[reference.item]); };
+        const auto isVia = [&](const board::ItemReference& reference) { return !reference.child && qicad::holdsAlternative<board::ViaItem>(board.items()[reference.item]); };
         const auto isPad = [&](const board::ItemReference& reference) { return reference.child && copperKind(board, reference) == CopperKind::Land; };
         const auto allowed = [](board::KeepoutRule rule) { return rule == board::KeepoutRule::Allowed; };
         for (std::size_t l = 0; l < stack.size(); ++l) {
@@ -1204,8 +1204,8 @@ namespace kicad::detail {
             const std::vector<FilledZone> fills = dangling || necks || !data.keepouts.empty() ? filledZonesOn(inputs, layer) : std::vector<FilledZone>{};
             if (angles) {
                 index.forEachPair(layer, 0.0, [&](const board::SpatialIndex::Entry& a, const board::SpatialIndex::Entry& b) {
-                    const auto* first = a.reference.child ? nullptr : kicad::getIf<board::SegmentItem>(&board.items()[a.reference.item]);
-                    const auto* second = b.reference.child ? nullptr : kicad::getIf<board::SegmentItem>(&board.items()[b.reference.item]);
+                    const auto* first = a.reference.child ? nullptr : qicad::getIf<board::SegmentItem>(&board.items()[a.reference.item]);
+                    const auto* second = b.reference.child ? nullptr : qicad::getIf<board::SegmentItem>(&board.items()[b.reference.item]);
                     if (!first || !second || a.net != b.net) {
                         return;
                     }
@@ -1227,7 +1227,7 @@ namespace kicad::detail {
                         ViaOnLayer on{via->second, {}};
                         const Vector2d margin{meeting, meeting};
                         const bool named = !index.netName(entry.net).empty();
-                        const bool free = kicad::get<board::ViaItem>(board.items()[entry.reference.item]).free.value_or(false);
+                        const bool free = qicad::get<board::ViaItem>(board.items()[entry.reference.item]).free.value_or(false);
                         for (const auto& other : index.overlapping(layer, geo::Box2d{entry.box.start - margin, entry.box.end + margin})) {
                             const CopperKind kind = kindOf(other);
                             // A copper graphic of its net connects as a track does.
@@ -1235,7 +1235,7 @@ namespace kicad::detail {
                             if (other.reference == entry.reference || !(kind == CopperKind::Track || kind == CopperKind::Land || graphic)) {
                                 continue;
                             }
-                            const auto* otherVia = isVia(other.reference) ? &kicad::get<board::ViaItem>(board.items()[other.reference.item]) : nullptr;
+                            const auto* otherVia = isVia(other.reference) ? &qicad::get<board::ViaItem>(board.items()[other.reference.item]) : nullptr;
                             const bool mutableOther = kind == CopperKind::Track || graphic || (otherVia && !otherVia->free.value_or(false));
                             const bool shorted = named && !index.netName(other.net).empty() && (!free || mutableOther);
                             if (other.net == entry.net || shorted) {
@@ -1285,7 +1285,7 @@ namespace kicad::detail {
                     }
                     // A teardrop is as much a part of the track it widens.
                     const board::Item& top = board.items()[fill.reference.item];
-                    const auto& zone = fill.reference.child ? *kicad::getIf<board::ZoneItem>(&kicad::get<board::FootprintInstanceItem>(top).footprint.items[*fill.reference.child]) : kicad::get<board::ZoneItem>(top);
+                    const auto& zone = fill.reference.child ? *qicad::getIf<board::ZoneItem>(&qicad::get<board::FootprintInstanceItem>(top).footprint.items[*fill.reference.child]) : qicad::get<board::ZoneItem>(top);
                     if (teardrop(zone)) {
                         if (!allowed(keepout.rules->tracks)) {
                             data.inKeepouts[l].push_back({k, fill.reference, ItemKind::Track});
@@ -1315,7 +1315,7 @@ namespace kicad::detail {
                 }
             }
             for (const std::size_t i : index.overlappingItems(keepout.area.box)) {
-                if (kicad::holdsAlternative<board::FootprintInstanceItem>(board.items()[i]) && !(keepout.reference.child && keepout.reference.item == i)) {
+                if (qicad::holdsAlternative<board::FootprintInstanceItem>(board.items()[i]) && !(keepout.reference.child && keepout.reference.item == i)) {
                     data.footprintsInKeepouts.push_back({k, i, &layers});
                 }
             }
@@ -1381,4 +1381,4 @@ namespace kicad::detail {
         return done;
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

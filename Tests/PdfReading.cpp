@@ -99,7 +99,7 @@ namespace test {
         return out;
     }
 
-    std::optional<kicad::detail::DecodedImage> pdfPagePixels(std::span<const std::uint8_t> pdf, std::size_t page, double dotsPerInch) {
+    std::optional<qicad::detail::DecodedImage> pdfPagePixels(std::span<const std::uint8_t> pdf, std::size_t page, double dotsPerInch) {
         const Document document = open(pdf);
         if (!document || page >= static_cast<std::size_t>(FPDF_GetPageCount(document.get()))) {
             return std::nullopt;
@@ -117,7 +117,7 @@ namespace test {
         FPDFBitmap_FillRect(bitmap.get(), 0, 0, width, height, 0x00000000);
         FPDF_RenderPageBitmap(bitmap.get(), drawn.get(), 0, 0, width, height, 0, 0);
         // Blue, green, red and alpha, the colours not multiplied by alpha.
-        kicad::detail::DecodedImage out{static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height), {}};
+        qicad::detail::DecodedImage out{static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height), {}};
         out.rgba.reserve(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4);
         const auto* buffer = static_cast<const unsigned char*>(FPDFBitmap_GetBuffer(bitmap.get()));
         const auto stride = static_cast<std::size_t>(FPDFBitmap_GetStride(bitmap.get()));

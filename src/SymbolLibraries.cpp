@@ -1,5 +1,5 @@
 // The symbol libraries an application sees: see SymbolLibraries.hpp.
-#include "KiCad/SymbolLibraries.hpp"
+#include "QiCad/SymbolLibraries.hpp"
 
 #include <algorithm>
 #include <array>
@@ -10,10 +10,10 @@
 #include <vector>
 
 #include "Detail/SymbolParity.hpp"
-#include "KiCad/SymbolLibrary.hpp"
-#include "KiCad/SymbolLibraryDirectory.hpp"
+#include "QiCad/SymbolLibrary.hpp"
+#include "QiCad/SymbolLibraryDirectory.hpp"
 
-namespace kicad {
+namespace qicad {
 
     namespace symbolLibraries {
 
@@ -246,4 +246,4 @@ namespace kicad {
         return remember(std::make_shared<const Symbol>(std::move(*flattened)));
     }
 
-}  // namespace kicad
+}  // namespace qicad

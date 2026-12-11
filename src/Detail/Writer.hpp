@@ -18,10 +18,10 @@
 #include <vector>
 
 #include "Detail/Reader.hpp"
-#include "KiCad/Common.hpp"
-#include "KiCad/Json.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/Json.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     class WriteContext {
     public:
@@ -178,4 +178,4 @@ namespace kicad::detail {
     /// Check a stored schema version against the supported one.
     std::optional<Error> checkVersion(const std::optional<Metadata>& metadata, std::int64_t supported, const std::string& path, bool allowDowngrade);
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

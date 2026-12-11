@@ -7,11 +7,11 @@
 #include <utility>
 #include <vector>
 
-#include "KiCad/Board/Items.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/ZoneIterator.hpp"
+#include "QiCad/Board/Items.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/ZoneIterator.hpp"
 
-namespace kicad {
+namespace qicad {
 
     namespace detail {
 
@@ -161,15 +161,15 @@ namespace kicad {
                 ++stored;
             };
             for (auto& fill : held.zoneFills) {
-                if (fill.item < held.items.size() && kicad::holdsAlternative<board::ZoneItem>(held.items[fill.item])) {
+                if (fill.item < held.items.size() && qicad::holdsAlternative<board::ZoneItem>(held.items[fill.item])) {
                     take(fill, ids[fill.item], std::nullopt);
                 }
             }
             held.zoneFills.clear();
             for (std::size_t i = 0; i < held.items.size(); ++i) {
-                if (auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&held.items[i])) {
+                if (auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&held.items[i])) {
                     for (auto& fill : footprint->footprint.zoneFills) {
-                        if (fill.item < footprint->footprint.items.size() && kicad::holdsAlternative<board::ZoneItem>(footprint->footprint.items[fill.item])) {
+                        if (fill.item < footprint->footprint.items.size() && qicad::holdsAlternative<board::ZoneItem>(footprint->footprint.items[fill.item])) {
                             take(fill, ids[i], fill.item);
                         }
                     }
@@ -273,7 +273,7 @@ namespace kicad {
                 continue;
             }
             if (const auto child = it.childIndex()) {
-                kicad::get<board::FootprintInstanceItem>(out.items[it.itemIndex()]).footprint.zoneFills.push_back({*child, fill->filled, fill->polygons});
+                qicad::get<board::FootprintInstanceItem>(out.items[it.itemIndex()]).footprint.zoneFills.push_back({*child, fill->filled, fill->polygons});
             } else {
                 out.zoneFills.push_back({it.itemIndex(), fill->filled, fill->polygons});
             }
@@ -332,4 +332,4 @@ namespace kicad {
         return _jobs.get()->engine.slot<board::JobKind::SpatialIndex>().value;
     }
 
-}  // namespace kicad
+}  // namespace qicad

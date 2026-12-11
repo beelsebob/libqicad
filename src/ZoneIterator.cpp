@@ -1,12 +1,12 @@
-#include "KiCad/ZoneIterator.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/FootprintInstanceItem.hpp"
-#include "KiCad/Footprint.hpp"
+#include "QiCad/ZoneIterator.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/FootprintInstanceItem.hpp"
+#include "QiCad/Footprint.hpp"
 
 #include <iterator>
 #include <vector>
 
-namespace kicad {
+namespace qicad {
 
     static_assert(std::forward_iterator<ZoneIterator>);
 
@@ -33,7 +33,7 @@ namespace kicad {
         while (true) {
             if (_footprint) {
                 for (; _child < _footprint->items.size(); ++_child) {
-                    if (const auto* zone = kicad::getIf<board::ZoneItem>(&_footprint->items[_child])) {
+                    if (const auto* zone = qicad::getIf<board::ZoneItem>(&_footprint->items[_child])) {
                         _current = zone;
                         return;
                     }
@@ -49,11 +49,11 @@ namespace kicad {
             }
             for (; _item < _items->size(); ++_item) {
                 const auto& item = (*_items)[_item];
-                if (const auto* zone = kicad::getIf<board::ZoneItem>(&item)) {
+                if (const auto* zone = qicad::getIf<board::ZoneItem>(&item)) {
                     _current = zone;
                     return;
                 }
-                if (const auto* instance = kicad::getIf<board::FootprintInstanceItem>(&item)) {
+                if (const auto* instance = qicad::getIf<board::FootprintInstanceItem>(&item)) {
                     _footprint = &instance->footprint;
                     _child = 0;
                     break;
@@ -73,4 +73,4 @@ namespace kicad {
         return ZoneIterator(items());
     }
 
-}  // namespace kicad
+}  // namespace qicad

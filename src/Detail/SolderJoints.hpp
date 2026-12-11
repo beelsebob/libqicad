@@ -46,9 +46,9 @@
 
 #include "Detail/SolderReflow.hpp"
 #include "Detail/Step.hpp"
-#include "KiCad/Geometry/BRep.hpp"
+#include "QiCad/Geometry/BRep.hpp"
 
-namespace kicad::detail::reflow {
+namespace qicad::detail::reflow {
 
     /// Solder paste to melt, in the model's frame (millimetres).
     struct Deposit {
@@ -193,4 +193,4 @@ namespace kicad::detail::reflow {
     [[nodiscard]] std::vector<Melted> melt(const std::vector<Deposit>& deposits, const std::vector<Metal>& metal, const std::vector<Piece>& pieces,
                                            const Physics& physics);
 
-}  // namespace kicad::detail::reflow
+}  // namespace qicad::detail::reflow

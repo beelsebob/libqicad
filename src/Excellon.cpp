@@ -1,12 +1,12 @@
 // excellon::Writer: Excellon drill files.
-#include "KiCad/Excellon.hpp"
+#include "QiCad/Excellon.hpp"
 
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <utility>
 
-namespace kicad::excellon {
+namespace qicad::excellon {
 
     namespace {
 
@@ -135,4 +135,4 @@ namespace kicad::excellon {
         return out;
     }
 
-}  // namespace kicad::excellon
+}  // namespace qicad::excellon

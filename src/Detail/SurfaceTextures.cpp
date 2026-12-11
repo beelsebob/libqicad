@@ -4,7 +4,7 @@
 #include <cmath>
 #include <numbers>
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     namespace {
 
@@ -163,4 +163,4 @@ namespace kicad::detail {
         return out;
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

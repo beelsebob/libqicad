@@ -1,5 +1,5 @@
 // The default prototype graphics and styles of Stylesheet.
-#include "KiCad/Stylesheet.hpp"
+#include "QiCad/Stylesheet.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -7,9 +7,9 @@
 #include <initializer_list>
 #include <string>
 
-#include "KiCad/Worksheet/Items.hpp"
+#include "QiCad/Worksheet/Items.hpp"
 
-namespace kicad {
+namespace qicad {
 
     namespace {
 
@@ -101,7 +101,7 @@ namespace kicad {
         // round the usable page and an inner one 2 mm inside it, the band
         // between ticked every 50 mm and labelled 1, 2, ... across and A, B,
         // ... down; and the title block in the bottom-right corner.
-        worksheet.generator = Generator::currentLibKiCadRw;
+        worksheet.generator = Generator::currentLibQiCad;
         worksheet.setup.textSize = Vector2d(1.5, 1.5);
         worksheet.setup.lineWidth = 0.15;
         worksheet.setup.textLineWidth = 0.15;
@@ -330,4 +330,4 @@ namespace kicad {
         return kind.color;
     }
 
-}  // namespace kicad
+}  // namespace qicad

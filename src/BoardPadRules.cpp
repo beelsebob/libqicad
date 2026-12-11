@@ -16,13 +16,13 @@
 #include "Detail/Copper.hpp"
 #include "Detail/DesignRules.hpp"
 #include "Detail/Pads.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/Items.hpp"
-#include "KiCad/DesignRules.hpp"
-#include "KiCad/Geometry/BRep.hpp"
-#include "KiCad/Indirect.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/Items.hpp"
+#include "QiCad/DesignRules.hpp"
+#include "QiCad/Geometry/BRep.hpp"
+#include "QiCad/Indirect.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     namespace {
 
@@ -69,7 +69,7 @@ namespace kicad::detail {
                 findShapes(warnings, warningsHeld);
                 const auto& children = _footprint.footprint.items;
                 for (std::size_t c = 0; c < children.size(); ++c) {
-                    if (const auto* pad = kicad::getIf<board::PadItem>(&children[c])) {
+                    if (const auto* pad = qicad::getIf<board::PadItem>(&children[c])) {
                         _child = c;
                         _pad = pad;
                         checkMembers();
@@ -86,7 +86,7 @@ namespace kicad::detail {
             void findShapes(std::vector<Error>& warnings, std::mutex& warningsHeld) {
                 const auto& children = _footprint.footprint.items;
                 const bool needed = std::ranges::any_of(children, [](const auto& child) {
-                    const auto* pad = kicad::getIf<board::PadItem>(&child);
+                    const auto* pad = qicad::getIf<board::PadItem>(&child);
                     return pad && (pad->drill || pad->shape == board::PadShape::Custom || (pad->padstack && !pad->padstack->layers.empty()));
                 });
                 if (!needed || _stack.empty()) {
@@ -334,7 +334,7 @@ namespace kicad::detail {
             }
             const auto& items = inputs.board.items();
             for (std::size_t i = 0; i < items.size(); ++i) {
-                if (kicad::holdsAlternative<board::FootprintInstanceItem>(items[i])) {
+                if (qicad::holdsAlternative<board::FootprintInstanceItem>(items[i])) {
                     out.push_back(i);
                 }
             }
@@ -354,9 +354,9 @@ namespace kicad::detail {
             inputs, report, footprints.size(),
             [&](std::size_t k, std::vector<drc::Violation>& found) {
                 const std::size_t i = footprints[k];
-                PadCheck(inputs, stack, i, kicad::get<board::FootprintInstanceItem>(inputs.board.items()[i]), found).run(report.warnings, warningsHeld);
+                PadCheck(inputs, stack, i, qicad::get<board::FootprintInstanceItem>(inputs.board.items()[i]), found).run(report.warnings, warningsHeld);
             },
             advanced);
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

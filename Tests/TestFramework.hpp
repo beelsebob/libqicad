@@ -107,7 +107,7 @@ namespace test {
         const auto& test_r_ = (expr);                                                                                                                         \
         if (!test_r_) {                                                                                                                                       \
             test::fail(__FILE__, __LINE__,                                                                                                                    \
-                       std::string("REQUIRE_OK(" #expr ") failed: ") + std::string(kicad::to_string(test_r_.error().code)) + ": " + test_r_.error().message); \
+                       std::string("REQUIRE_OK(" #expr ") failed: ") + std::string(qicad::to_string(test_r_.error().code)) + ": " + test_r_.error().message); \
             throw test::Abort{};                                                                                                                              \
         }                                                                                                                                                     \
     } while (false)

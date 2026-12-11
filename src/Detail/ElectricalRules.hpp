@@ -8,10 +8,10 @@
 
 #include "Detail/SchematicGraph.hpp"
 #include "Detail/SchematicText.hpp"
-#include "KiCad/ElectricalRules.hpp"
-#include "KiCad/Environment.hpp"
+#include "QiCad/ElectricalRules.hpp"
+#include "QiCad/Environment.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     /// What a report was made from, for Schematic::isCurrent().
     struct ErcJob {
@@ -35,4 +35,4 @@ namespace kicad::detail {
     /// the caller to set.
     [[nodiscard]] Result<erc::Report> checkElectricalRules(const ErcInputs& inputs);
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

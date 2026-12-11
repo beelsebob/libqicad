@@ -11,18 +11,18 @@
 
 #include "Detail/Drawing.hpp"
 #include "Detail/SchematicText.hpp"
-#include "KiCad/Schematic/Connectivity.hpp"
-#include "KiCad/Schematic/ImageItem.hpp"
-#include "KiCad/Schematic/Symbol.hpp"
-#include "KiCad/Schematic/SymbolInstanceItem.hpp"
-#include "KiCad/Worksheet.hpp"
+#include "QiCad/Schematic/Connectivity.hpp"
+#include "QiCad/Schematic/ImageItem.hpp"
+#include "QiCad/Schematic/Symbol.hpp"
+#include "QiCad/Schematic/SymbolInstanceItem.hpp"
+#include "QiCad/Worksheet.hpp"
 
-namespace kicad {
+namespace qicad {
     class Schematic;
     class Symbol;
 }
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     /// `image` added to `images` and placed as the format describes it:
     /// centred on its position, its size its pixel size at its horizontal
@@ -242,4 +242,4 @@ namespace kicad::detail {
     /// page's (inSheetScope()), with `PAPER` and `KICAD_VERSION`.
     [[nodiscard]] Environment worksheetScope(const Environment& environment, const std::vector<SchematicPage>& pages, std::size_t index);
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

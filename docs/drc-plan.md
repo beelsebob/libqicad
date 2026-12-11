@@ -546,7 +546,7 @@ As it came out, in `src/BoardLengthRules.cpp`, its conventions listed under "che
 
 ## 12. Tool integration and output (done, but for the overlay)
 
-`kicad_rw_tool drc` with text and JSON reports and a non-zero exit on
+`qicad drc` with text and JSON reports and a non-zero exit on
 errors; optional overlay of violations in the PNG/PDF/SVG renderers;
 README section and an end-to-end test on a sample board.
 

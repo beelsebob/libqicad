@@ -10,18 +10,18 @@
 #include <variant>
 #include <vector>
 
-#include "KiCad/ElectricalRules.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/FootprintLibraries.hpp"
-#include "KiCad/Project.hpp"
-#include "KiCad/Schematic.hpp"
-#include "KiCad/SymbolLibraries.hpp"
-#include "KiCad/Worksheet.hpp"
+#include "QiCad/ElectricalRules.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/FootprintLibraries.hpp"
+#include "QiCad/Project.hpp"
+#include "QiCad/Schematic.hpp"
+#include "QiCad/SymbolLibraries.hpp"
+#include "QiCad/Worksheet.hpp"
 #include "TestFramework.hpp"
 
 namespace {
 
-    namespace erc = kicad::erc;
+    namespace erc = qicad::erc;
     using erc::Check;
 
     constexpr const char* effects = "(effects (font (size 1.27 1.27)))";
@@ -93,18 +93,18 @@ namespace {
                part("P:FLG", "(symbol \"FLG_1_1\" " + pin("power_out", 0, "pwr", "1", true) + ")", " (power global)") + ")";
     }
 
-    kicad::Schematic schematic(const std::string& items) {
-        auto parsed = kicad::Schematic::parse("(kicad_sch (version 20261015) (generator test) (uuid \"" + std::string(rootUuid) + "\") (paper \"A4\")" +
+    qicad::Schematic schematic(const std::string& items) {
+        auto parsed = qicad::Schematic::parse("(kicad_sch (version 20261015) (generator test) (uuid \"" + std::string(rootUuid) + "\") (paper \"A4\")" +
                                               library() + items + "(sheet_instances (path \"/\" (page \"1\"))))");
         REQUIRE(parsed.has_value());
         return std::move(*parsed);
     }
 
-    kicad::Environment shown(const kicad::Schematic& root, kicad::Environment environment = {}) {
+    qicad::Environment shown(const qicad::Schematic& root, qicad::Environment environment = {}) {
         return environment.forSchematic(root, "root.kicad_sch");
     }
 
-    erc::Report checked(const kicad::Schematic& root, std::optional<erc::RuleSet> rules = std::nullopt, kicad::Environment environment = {}) {
+    erc::Report checked(const qicad::Schematic& root, std::optional<erc::RuleSet> rules = std::nullopt, qicad::Environment environment = {}) {
         environment = shown(root, std::move(environment));
         auto report = root.checkElectricalRulesAndWait(rules ? std::move(*rules) : root.electricalRules(environment), environment);
         REQUIRE(report.has_value());
@@ -121,8 +121,8 @@ namespace {
         return *found;
     }
 
-    kicad::Project projectWith(const std::string& json) {
-        auto parsed = kicad::Project::parse(json);
+    qicad::Project projectWith(const std::string& json) {
+        auto parsed = qicad::Project::parse(json);
         REQUIRE(parsed.has_value());
         return std::move(*parsed);
     }
@@ -137,9 +137,9 @@ TEST_CASE("erc: the checks, their keys, defaults and marker types") {
         CHECK(*back == (check == Check::PinToPinError ? Check::PinToPin : check));
     }
     CHECK(erc::to_string(Check::GenericError) == "generic-error");
-    CHECK(erc::defaultSeverity(Check::FourWayJunction) == kicad::Severity::Ignore);
-    CHECK(erc::defaultSeverity(Check::PinToPin) == kicad::Severity::Warning);
-    CHECK(erc::defaultSeverity(Check::PinToPinError) == kicad::Severity::Error);
+    CHECK(erc::defaultSeverity(Check::FourWayJunction) == qicad::Severity::Ignore);
+    CHECK(erc::defaultSeverity(Check::PinToPin) == qicad::Severity::Warning);
+    CHECK(erc::defaultSeverity(Check::PinToPinError) == qicad::Severity::Error);
     CHECK(erc::to_string(erc::markerType(Check::PinToPin)) == "ERCET_PIN_TO_PIN_WARNING");
     CHECK(erc::to_string(erc::markerType(Check::PinToPinError)) == "ERCET_PIN_TO_PIN_ERROR");
     CHECK(erc::to_string(erc::markerType(Check::DifferentUnitFootprint)) == "ERCET_DIFFERENT_UNIT_FP");
@@ -147,13 +147,13 @@ TEST_CASE("erc: the checks, their keys, defaults and marker types") {
     CHECK(!erc::markerType("ERCET_NONSENSE"));
     // The default matrix: output to output is an error, unspecified to input a warning.
     const auto map = erc::defaultPinMap();
-    CHECK(map[1][1] == kicad::project::PinConflict::Error);
-    CHECK(map[6][0] == kicad::project::PinConflict::Warning);
-    CHECK(map[4][4] == kicad::project::PinConflict::Ok);
+    CHECK(map[1][1] == qicad::project::PinConflict::Error);
+    CHECK(map[6][0] == qicad::project::PinConflict::Warning);
+    CHECK(map[4][4] == qicad::project::PinConflict::Ok);
 }
 
 TEST_CASE("erc: exclusions decode from objects and legacy strings, and encode back") {
-    const auto json = kicad::Json::parse(R"({"marker": {"error_type": "ERCET_PIN_NOT_CONNECTED", "position": {"x_nm": "25400000", "y_nm": "12700000"},
+    const auto json = qicad::Json::parse(R"({"marker": {"error_type": "ERCET_PIN_NOT_CONNECTED", "position": {"x_nm": "25400000", "y_nm": "12700000"},
         "items": [{"value": "11111111-1111-4111-8111-111111111111"}],
         "sheet_specific_path": {"path": [{"value": "22222222-2222-4222-8222-222222222222"}]},
         "main_item_sheet_path": {"path": [{"value": "22222222-2222-4222-8222-222222222222"}]}}, "comment": "Intentional"})");
@@ -169,47 +169,47 @@ TEST_CASE("erc: exclusions decode from objects and legacy strings, and encode ba
     CHECK(erc::decodeExclusion(erc::encode(*exclusion)) == exclusion);
 
     // Legacy: the settings key, and internal units of 100 nm.
-    const auto legacy = erc::decodeExclusion(kicad::Json("label_dangling|254000|127000|11111111-1111-4111-8111-111111111111|"));
+    const auto legacy = erc::decodeExclusion(qicad::Json("label_dangling|254000|127000|11111111-1111-4111-8111-111111111111|"));
     REQUIRE(legacy.has_value());
     CHECK(legacy->marker.type == erc::MarkerType::LabelNotConnected);
     CHECK(legacy->marker.xNanometres == 25400000);
     CHECK(legacy->marker.items.size() == 1);
     CHECK(!legacy->marker.sheetSpecificPath.has_value());
     // Not the marker type's name.
-    CHECK(!erc::decodeExclusion(kicad::Json("ERCET_LABEL_NOT_CONNECTED|254000|127000|11111111-1111-4111-8111-111111111111|")).has_value());
-    CHECK(!erc::decodeExclusion(kicad::Json("label_dangling|1|2")).has_value());
+    CHECK(!erc::decodeExclusion(qicad::Json("ERCET_LABEL_NOT_CONNECTED|254000|127000|11111111-1111-4111-8111-111111111111|")).has_value());
+    CHECK(!erc::decodeExclusion(qicad::Json("label_dangling|1|2")).has_value());
     // With paths: each slash-prefixed, the root's UUID first, empty parts ignored.
     const auto pathed =
-        erc::decodeExclusion(kicad::Json("pin_not_connected|0|0|11111111-1111-4111-8111-111111111111||/22222222-2222-4222-8222-222222222222/"
+        erc::decodeExclusion(qicad::Json("pin_not_connected|0|0|11111111-1111-4111-8111-111111111111||/22222222-2222-4222-8222-222222222222/"
                                          "/33333333-3333-4333-8333-333333333333|/22222222-2222-4222-8222-222222222222|"));
     REQUIRE(pathed.has_value());
     CHECK((pathed->marker.sheetSpecificPath == std::optional<erc::SheetPath>(erc::SheetPath{
-                                                   kicad::Uuid("22222222-2222-4222-8222-222222222222"), kicad::Uuid("33333333-3333-4333-8333-333333333333")})));
+                                                   qicad::Uuid("22222222-2222-4222-8222-222222222222"), qicad::Uuid("33333333-3333-4333-8333-333333333333")})));
     CHECK(pathed->marker.mainItemSheetPath->size() == 1);
     CHECK(!pathed->marker.auxItemSheetPath.has_value());
-    CHECK(!erc::decodeExclusion(kicad::Json::parse(R"({"marker": {"error_type": "NOPE"}})")).has_value());
+    CHECK(!erc::decodeExclusion(qicad::Json::parse(R"({"marker": {"error_type": "NOPE"}})")).has_value());
 }
 
 TEST_CASE("erc: a project's severities, pin matrix and exclusions make the rule set") {
-    const kicad::Project project = projectWith(R"json({"meta": {"filename": "p.kicad_pro", "version": 3}, "schematic": {"connection_grid_size": 25.0}, "erc": {
+    const qicad::Project project = projectWith(R"json({"meta": {"filename": "p.kicad_pro", "version": 3}, "schematic": {"connection_grid_size": 25.0}, "erc": {
         "rule_severities": {"pin_not_connected": "warning", "four_way_junction": "error", "generic-error": "ignore", "unresolved_variable": "ignore",
                             "pin_to_pin": "error"},
         "erc_exclusions": [42, {"marker": {"error_type": "ERCET_WIRE_DANGLING", "position": {"x_nm": "0", "y_nm": "0"}, "items": []}}]}})json");
-    kicad::Environment environment;
+    qicad::Environment environment;
     environment.project = &project;
     const auto root = schematic("");
     const erc::RuleSet rules = root.electricalRules(environment);
-    CHECK(rules.checks.at(Check::PinNotConnected) == kicad::Severity::Warning);
-    CHECK(rules.checks.at(Check::FourWayJunction) == kicad::Severity::Error);
-    CHECK(rules.checks.at(Check::Unannotated) == kicad::Severity::Error);
+    CHECK(rules.checks.at(Check::PinNotConnected) == qicad::Severity::Warning);
+    CHECK(rules.checks.at(Check::FourWayJunction) == qicad::Severity::Error);
+    CHECK(rules.checks.at(Check::Unannotated) == qicad::Severity::Error);
     // Assertions keep their own severities (unresolved_variable at ignore stops
     // them being looked for at all).
-    CHECK(rules.checks.at(Check::GenericError) == kicad::Severity::Error);
-    CHECK(rules.checks.at(Check::GenericWarning) == kicad::Severity::Warning);
-    CHECK(rules.checks.at(Check::UnresolvedVariable) == kicad::Severity::Ignore);
+    CHECK(rules.checks.at(Check::GenericError) == qicad::Severity::Error);
+    CHECK(rules.checks.at(Check::GenericWarning) == qicad::Severity::Warning);
+    CHECK(rules.checks.at(Check::UnresolvedVariable) == qicad::Severity::Ignore);
     // pin_to_pin cannot make the matrix's warnings errors.
-    CHECK(rules.checks.at(Check::PinToPin) == kicad::Severity::Warning);
-    CHECK(rules.checks.at(Check::PinToPinError) == kicad::Severity::Error);
+    CHECK(rules.checks.at(Check::PinToPin) == qicad::Severity::Warning);
+    CHECK(rules.checks.at(Check::PinToPinError) == qicad::Severity::Error);
     // The connection grid, from mils.
     CHECK(std::abs(rules.connectionGrid - 0.635) < 1e-9);
     CHECK(std::abs(root.electricalRules({}).connectionGrid - 1.27) < 1e-9);
@@ -219,9 +219,9 @@ TEST_CASE("erc: a project's severities, pin matrix and exclusions make the rule 
 
     // 25 to 10000 mil once rounded to 100 nm, else 50 mil, with a warning.
     const auto grid = [&](const std::string& mils) {
-        const kicad::Project gridded =
+        const qicad::Project gridded =
             projectWith(R"({"meta": {"filename": "p.kicad_pro", "version": 3}, "schematic": {"connection_grid_size": )" + mils + "}}");
-        kicad::Environment in;
+        qicad::Environment in;
         in.project = &gridded;
         const erc::RuleSet set = root.electricalRules(in);
         return std::pair(set.connectionGrid, set.warnings.size());
@@ -240,7 +240,7 @@ TEST_CASE("erc: a lone resistor's pins are not connected, and wired pins are") {
     CHECK_EQ(lone.violations.size(), std::size_t{2});
     CHECK_EQ(count(lone, Check::PinNotConnected), std::size_t{2});
     const erc::Violation& violation = lone.violations.front();
-    CHECK(violation.severity == kicad::Severity::Error);
+    CHECK(violation.severity == qicad::Severity::Error);
     REQUIRE(violation.items.size() == 1);
     CHECK(violation.items[0].kind == erc::ItemKind::Pin);
     CHECK(violation.items[0].reference == "R1");
@@ -249,7 +249,7 @@ TEST_CASE("erc: a lone resistor's pins are not connected, and wired pins are") {
     CHECK(violation.marker->type == erc::MarkerType::PinNotConnected);
     CHECK(violation.marker->xNanometres == 22860000);
     CHECK(violation.marker->yNanometres == 25400000);
-    CHECK(violation.marker->sheetSpecificPath == std::optional<erc::SheetPath>(erc::SheetPath{kicad::Uuid(rootUuid)}));
+    CHECK(violation.marker->sheetSpecificPath == std::optional<erc::SheetPath>(erc::SheetPath{qicad::Uuid(rootUuid)}));
     CHECK(erc::describe(violation) == "Pin not connected: pin 1 of R1");
     CHECK(erc::totals(lone).errors == 2);
 
@@ -278,7 +278,7 @@ TEST_CASE("erc: wires and flags with nothing to connect") {
         schematic(wire(25.4, 25.4, 38.1, 25.4) + "(wire (pts (xy 50.8 25.4) (xy 38.1 25.4)) (stroke (width 0) (type default)) (uuid \"" + low + "\"))"));
     const erc::Violation& floating = first(ordered, Check::WireDangling);
     REQUIRE(floating.items.size() == 2);
-    CHECK(floating.items[0].uuid == kicad::Uuid(low));
+    CHECK(floating.items[0].uuid == qicad::Uuid(low));
     CHECK(floating.locations.at(0).point.x() == 50.8);
     // A no-connect flag joining two pins is a connected flag.
     const auto joined =
@@ -308,19 +308,19 @@ TEST_CASE("erc: pin compatibility follows the matrix, one finding per pin") {
     CHECK_EQ(count(report, Check::PinToPinError), std::size_t{1});
     CHECK_EQ(count(report, Check::PinToPin), std::size_t{0});
     const erc::Violation& error = first(report, Check::PinToPinError);
-    CHECK(error.severity == kicad::Severity::Error);
+    CHECK(error.severity == qicad::Severity::Error);
     CHECK(error.marker->type == erc::MarkerType::PinToPinError);
     CHECK(error.items.size() == 2);
     CHECK(erc::describe(error) == "Conflicting pin types connected (output and output): pin 1 (OUT) of U1, pin 1 (OUT) of U2");
 
     // The matrix decides: made a warning, it is reported as one.
     erc::RuleSet rules = root.electricalRules(shown(root));
-    rules.pinMap[1][1] = kicad::project::PinConflict::Warning;
+    rules.pinMap[1][1] = qicad::project::PinConflict::Warning;
     const auto warned = checked(root, rules);
     CHECK_EQ(count(warned, Check::PinToPin), std::size_t{1});
     CHECK_EQ(count(warned, Check::PinToPinError), std::size_t{0});
     // An ignored classification is set aside.
-    rules.checks[Check::PinToPin] = kicad::Severity::Ignore;
+    rules.checks[Check::PinToPin] = qicad::Severity::Ignore;
     CHECK_EQ(count(checked(root, rules), Check::PinToPin), std::size_t{0});
 }
 
@@ -387,7 +387,7 @@ TEST_CASE("erc: geometry: off the grid, and four ends at one point") {
     const auto star =
         checked(schematic(wire(25.4, 25.4, 25.4, 12.7) + wire(25.4, 25.4, 25.4, 38.1) + wire(25.4, 25.4, 12.7, 25.4) + wire(25.4, 25.4, 38.1, 25.4)));
     CHECK_EQ(count(star, Check::FourWayJunction), std::size_t{1});
-    CHECK(first(star, Check::FourWayJunction).severity == kicad::Severity::Ignore);
+    CHECK(first(star, Check::FourWayJunction).severity == qicad::Severity::Ignore);
     CHECK(erc::totals(star).ignored == 1);
 }
 
@@ -425,7 +425,7 @@ TEST_CASE("erc: text variables and assertions, and sheet names") {
     CHECK(std::get<erc::UnresolvedReference>(first(report, Check::UnresolvedVariable).detail).reference == "${NOPE}");
     CHECK_EQ(count(report, Check::GenericWarning), std::size_t{1});
     CHECK(std::get<erc::Assertion>(first(report, Check::GenericWarning).detail).message == "check this");
-    CHECK(first(report, Check::GenericWarning).severity == kicad::Severity::Warning);
+    CHECK(first(report, Check::GenericWarning).severity == qicad::Severity::Warning);
 
     const auto sheets = checked(schematic(sheet("Child", 25.4, 25.4) + sheet("child", 76.2, 25.4)));
     CHECK_EQ(count(sheets, Check::DuplicateSheetNames), std::size_t{1});
@@ -465,17 +465,17 @@ TEST_CASE("erc: assertions: warnings first, as written, and only with unresolved
 
     // Ignoring unresolved variables stops assertions being looked for at all.
     erc::RuleSet rules = root.electricalRules(shown(root));
-    rules.checks[Check::UnresolvedVariable] = kicad::Severity::Ignore;
+    rules.checks[Check::UnresolvedVariable] = qicad::Severity::Ignore;
     const auto quiet = checked(root, rules);
     CHECK_EQ(count(quiet, Check::GenericWarning) + count(quiet, Check::GenericError), std::size_t{0});
     CHECK_EQ(count(quiet, Check::UnresolvedVariable), std::size_t{2});
-    CHECK(first(quiet, Check::UnresolvedVariable).severity == kicad::Severity::Ignore);
+    CHECK(first(quiet, Check::UnresolvedVariable).severity == qicad::Severity::Ignore);
 }
 
 TEST_CASE("erc: the worksheet's text is checked on each page") {
-    const auto worksheet = kicad::Worksheet::parse("(kicad_wks (version 20231118) (generator test) (tbtext \"${NOPE_WKS}\" (name \"\") (pos 50 50)))");
+    const auto worksheet = qicad::Worksheet::parse("(kicad_wks (version 20231118) (generator test) (tbtext \"${NOPE_WKS}\" (name \"\") (pos 50 50)))");
     REQUIRE(worksheet.has_value());
-    kicad::Environment environment;
+    qicad::Environment environment;
     environment.stylesheet.worksheet = worksheet->content();
     const auto report = checked(schematic(""), std::nullopt, environment);
     REQUIRE(count(report, Check::UnresolvedVariable) == 1);
@@ -490,7 +490,7 @@ TEST_CASE("erc: the worksheet's text is checked on each page") {
     erc::ReportFileOptions options;
     const std::string text = erc::reportFile(report, options);
     CHECK(text.find("[unresolved_variable]: Unresolved text variable in drawing sheet (${NOPE_WKS})\n    ; error\n\n") != std::string::npos);
-    const auto asserting = kicad::Worksheet::parse("(kicad_wks (version 20231118) (generator test) (tbtext \"${ERC_WARNING w}\" (name \"\") (pos 50 50)))");
+    const auto asserting = qicad::Worksheet::parse("(kicad_wks (version 20231118) (generator test) (tbtext \"${ERC_WARNING w}\" (name \"\") (pos 50 50)))");
     REQUIRE(asserting.has_value());
     environment.stylesheet.worksheet = asserting->content();
     const std::string asserted = erc::reportFile(checked(schematic(""), std::nullopt, environment), options);
@@ -504,18 +504,18 @@ TEST_CASE("erc: the pin matrix is read in the pins' sorted order") {
     // U1's pin is an input and U2's an output: the pair is (input, output).
     const auto root = schematic(placed("L:IN", "U1", 25.4, 25.4) + placed("L:OUT", "U2", 38.1, 25.4) + wire(22.86, 25.4, 35.56, 25.4));
     erc::RuleSet rules = root.electricalRules(shown(root));
-    rules.pinMap[0][1] = kicad::project::PinConflict::Error;
+    rules.pinMap[0][1] = qicad::project::PinConflict::Error;
     CHECK_EQ(count(checked(root, rules), Check::PinToPinError), std::size_t{1});
     // The other entry is not consulted.
-    rules.pinMap[0][1] = kicad::project::PinConflict::Ok;
-    rules.pinMap[1][0] = kicad::project::PinConflict::Error;
+    rules.pinMap[0][1] = qicad::project::PinConflict::Ok;
+    rules.pinMap[1][0] = qicad::project::PinConflict::Error;
     CHECK_EQ(count(checked(root, rules), Check::PinToPinError), std::size_t{0});
     // A matrix warning is a warning, whatever pin_to_pin's severity.
-    rules.pinMap[0][1] = kicad::project::PinConflict::Warning;
-    rules.checks[Check::PinToPin] = kicad::Severity::Error;
+    rules.pinMap[0][1] = qicad::project::PinConflict::Warning;
+    rules.checks[Check::PinToPin] = qicad::Severity::Error;
     const auto warned = checked(root, rules);
     REQUIRE(count(warned, Check::PinToPin) == 1);
-    CHECK(first(warned, Check::PinToPin).severity == kicad::Severity::Warning);
+    CHECK(first(warned, Check::PinToPin).severity == qicad::Severity::Warning);
     CHECK(first(warned, Check::PinToPin).marker->auxItemSheetPath.has_value());
 }
 
@@ -528,7 +528,7 @@ TEST_CASE("erc: reports in KiCad's text and JSON forms") {
     options.checks = root.electricalRules(shown(root)).checks;
     std::string ignored;
     for (const Check check : erc::allChecks()) {
-        if (check != Check::PinToPinError && options.checks.at(check) == kicad::Severity::Ignore) {
+        if (check != Check::PinToPinError && options.checks.at(check) == qicad::Severity::Ignore) {
             ignored += "    - " + std::string(erc::title(check)) + "\n";
         }
     }
@@ -574,7 +574,7 @@ TEST_CASE("erc: reports in KiCad's text and JSON forms") {
 
     options.units = erc::ReportUnits::Mils;
     options.exclusions = true;
-    const kicad::OrderedJson json = erc::reportJson(excluded, options);
+    const qicad::OrderedJson json = erc::reportJson(excluded, options);
     std::vector<std::string> keys;
     for (auto it = json.begin(); it != json.end(); ++it) {
         keys.push_back(it.key());
@@ -612,7 +612,7 @@ TEST_CASE("erc: exclusions mark what they match") {
     CHECK(excluded.violations[0].exclusion == exclusion);
     CHECK(!excluded.violations[1].exclusion);
     CHECK((erc::totals(excluded) == erc::Totals{1, 0, 0, 1}));
-    const kicad::Json json = erc::encode(excluded);
+    const qicad::Json json = erc::encode(excluded);
     CHECK(json["totals"]["excluded"] == 1);
     CHECK(json["violations"][0]["check"] == "pin_not_connected");
     CHECK(json["violations"][0]["exclusion"]["comment"] == "on purpose");
@@ -625,9 +625,9 @@ TEST_CASE("erc: exclusions mark what they match") {
 
 TEST_CASE("erc: the ElectricalRules job reports as a direct check does") {
     auto root = schematic(placed("L:R", "R1", 25.4, 25.4));
-    const kicad::Environment environment = shown(root);
+    const qicad::Environment environment = shown(root);
     root.setStandardInputs(environment);
-    root.ensureJob(kicad::schematic::JobKind::ElectricalRules);
+    root.ensureJob(qicad::schematic::JobKind::ElectricalRules);
     root.waitForJobs();
     const auto report = root.electricalRuleReport();
     REQUIRE(report != nullptr);
@@ -650,7 +650,7 @@ TEST_CASE("erc: the ElectricalRules job reports as a direct check does") {
 
 TEST_CASE("erc: sheet pins and hierarchical labels must match on each use of a sheet") {
     namespace fs = std::filesystem;
-    const fs::path directory = fs::temp_directory_path() / "kicad_rw_erc_test";
+    const fs::path directory = fs::temp_directory_path() / "qicad_erc_test";
     fs::remove_all(directory);
     fs::create_directories(directory);
     // The child: hierarchical labels IN and EXTRA, each on a wire to a resistor.
@@ -668,7 +668,7 @@ TEST_CASE("erc: sheet pins and hierarchical labels must match on each use of a s
     // S1 has pins IN and OUT, S2 only IN; each wired to a resistor.
     const auto root = schematic(sheetWith("b0000000-0000-4000-8000-000000000001", "S1", 25.4, sheetPin("IN", 27.94) + sheetPin("OUT", 30.48)) +
                                 sheetWith("b0000000-0000-4000-8000-000000000002", "S2", 76.2, sheetPin("IN", 78.74)));
-    kicad::Environment environment;
+    qicad::Environment environment;
     environment.projectPath = directory / "p.kicad_pro";
     environment = environment.forSchematic(root, (directory / "p.kicad_sch").string());
     auto made = root.checkElectricalRulesAndWait(environment);
@@ -704,7 +704,7 @@ TEST_CASE("erc: sheet pins and hierarchical labels must match on each use of a s
     CHECK_EQ(count(report, Check::EmptyLabelName), std::size_t{2});
     // The JSON report lists every sheet, in hierarchy order.
     erc::ReportFileOptions options;
-    const kicad::OrderedJson json = erc::reportJson(report, options);
+    const qicad::OrderedJson json = erc::reportJson(report, options);
     REQUIRE(json["sheets"].size() == 3);
     CHECK(json["sheets"][1]["path"] == "/S1/");
 }
@@ -712,12 +712,12 @@ TEST_CASE("erc: sheet pins and hierarchical labels must match on each use of a s
 namespace {
 
     /// `symbols` as the library `L`, in `directory`, which a project table there names.
-    std::shared_ptr<const kicad::SymbolLibraries> librariesWith(const std::filesystem::path& directory, const std::string& symbols) {
+    std::shared_ptr<const qicad::SymbolLibraries> librariesWith(const std::filesystem::path& directory, const std::string& symbols) {
         std::filesystem::create_directories(directory);
         std::ofstream(directory / "L.kicad_sym", std::ios::binary) << "(kicad_symbol_lib (version 20261015) (generator \"test\")\n" << symbols << ")\n";
         std::ofstream(directory / "sym-lib-table", std::ios::binary)
             << "(sym_lib_table (version 7) (lib (name \"L\")(type \"KiCad\")(uri \"${KIPRJMOD}/L.kicad_sym\")(options \"\")(descr \"\")))\n";
-        auto opened = kicad::SymbolLibraries::open(std::nullopt, directory / "sym-lib-table");
+        auto opened = qicad::SymbolLibraries::open(std::nullopt, directory / "sym-lib-table");
         REQUIRE(opened.has_value());
         return opened->value;
     }
@@ -749,9 +749,9 @@ namespace {
 
 TEST_CASE("erc: placed symbols are compared with their libraries'") {
     namespace fs = std::filesystem;
-    const fs::path directory = fs::temp_directory_path() / "kicad_rw_erc_library_test";
+    const fs::path directory = fs::temp_directory_path() / "qicad_erc_library_test";
     fs::remove_all(directory);
-    kicad::Environment environment;
+    qicad::Environment environment;
     environment.symbolLibraries = librariesWith(directory, resistorAndLongerInput());
     const auto root = schematic(placed("L:R", "R1", 25.4, 25.4) + placed("L:R", "R2", 50.8, 25.4) + placed("L:IN", "U1", 25.4, 50.8) +
                                 placed("L:IN", "U2", 50.8, 50.8) + placed("L:OUT", "U3", 76.2, 50.8) + placed("P:GND", "#PWR1", 76.2, 76.2));
@@ -762,7 +762,7 @@ TEST_CASE("erc: placed symbols are compared with their libraries'") {
     // R matches; IN does not, and each use of it says so.
     CHECK_EQ(count(report, Check::LibSymbolMismatch), std::size_t{2});
     const erc::Violation& mismatch = first(report, Check::LibSymbolMismatch);
-    CHECK(mismatch.severity == kicad::Severity::Warning);
+    CHECK(mismatch.severity == qicad::Severity::Warning);
     REQUIRE(mismatch.items.size() == 1);
     CHECK(mismatch.items[0].kind == erc::ItemKind::Symbol);
     CHECK(mismatch.items[0].reference == "U1");
@@ -789,13 +789,13 @@ TEST_CASE("erc: placed symbols are compared with their libraries'") {
 
 TEST_CASE("erc: library messages show the names decoded") {
     namespace fs = std::filesystem;
-    const fs::path directory = fs::temp_directory_path() / "kicad_rw_erc_library_names_test";
+    const fs::path directory = fs::temp_directory_path() / "qicad_erc_library_names_test";
     fs::remove_all(directory);
-    kicad::Environment environment;
+    qicad::Environment environment;
     environment.symbolLibraries = librariesWith(directory, resistorAndLongerInput());
     fs::remove_all(directory);
     auto parsed =
-        kicad::Schematic::parse("(kicad_sch (version 20261015) (generator test) (uuid \"" + std::string(rootUuid) + "\") (paper \"A4\")" + "(lib_symbols " +
+        qicad::Schematic::parse("(kicad_sch (version 20261015) (generator test) (uuid \"" + std::string(rootUuid) + "\") (paper \"A4\")" + "(lib_symbols " +
                                 librarySymbol("A{slash}B:X{colon}Y", "(symbol \"X{colon}Y_1_1\" " + pin("passive", -2.54, "", "1") + ")") + ")" +
                                 placed("A{slash}B:X{colon}Y", "U1", 25.4, 25.4) + "(sheet_instances (path \"/\" (page \"1\"))))");
     REQUIRE(parsed.has_value());
@@ -807,10 +807,10 @@ TEST_CASE("erc: library messages show the names decoded") {
 
 TEST_CASE("erc: the project's switches say how symbols are compared") {
     namespace fs = std::filesystem;
-    const fs::path directory = fs::temp_directory_path() / "kicad_rw_erc_library_switches_test";
+    const fs::path directory = fs::temp_directory_path() / "qicad_erc_library_switches_test";
     fs::remove_all(directory);
     // The library's R has a field the cached copy lacks.
-    kicad::Environment environment;
+    qicad::Environment environment;
     environment.symbolLibraries = librariesWith(directory, resistorAndLongerInput("(property \"MPN\" \"1\" (at 0 0 0) " + std::string(effects) + ")"));
     const auto root = schematic(placed("L:R", "R1", 25.4, 25.4));
     const auto plain = checked(root, std::nullopt, environment);
@@ -818,7 +818,7 @@ TEST_CASE("erc: the project's switches say how symbols are compared") {
     CHECK_EQ(count(plain, Check::LibSymbolIssues), std::size_t{0});
     CHECK_EQ(count(plain, Check::LibSymbolMismatch), std::size_t{0});
     // The library is kept once read.
-    const kicad::Project project =
+    const qicad::Project project =
         projectWith(R"({"meta": {"filename": "p.kicad_pro", "version": 3}, "schematic": {"compare_symbols": {"extra_fields": true}}})");
     environment.project = &project;
     CHECK_EQ(count(checked(root, std::nullopt, environment), Check::LibSymbolMismatch), std::size_t{1});
@@ -826,14 +826,14 @@ TEST_CASE("erc: the project's switches say how symbols are compared") {
 
 TEST_CASE("erc: a cached symbol whose pin numbers clash is not compared") {
     namespace fs = std::filesystem;
-    const fs::path directory = fs::temp_directory_path() / "kicad_rw_erc_library_clash_test";
+    const fs::path directory = fs::temp_directory_path() / "qicad_erc_library_clash_test";
     fs::remove_all(directory);
-    kicad::Environment environment;
+    qicad::Environment environment;
     environment.symbolLibraries = librariesWith(directory, librarySymbol("D", "(symbol \"D_1_1\" " + pin("passive", -2.54, "", "1") + ")"));
     REQUIRE(environment.symbolLibraries->find("L:D").has_value());
     fs::remove_all(directory);
     const auto cachedAs = [&](const std::string& flags, const char* first, const char* second) {
-        auto parsed = kicad::Schematic::parse(
+        auto parsed = qicad::Schematic::parse(
             "(kicad_sch (version 20261015) (generator test) (uuid \"" + std::string(rootUuid) + "\") (paper \"A4\")" + "(lib_symbols " +
             librarySymbol("L:D", "(symbol \"D_1_1\" " + pin("passive", -2.54, "", first) + pin("passive", 2.54, "", second) + ")", flags) + ")" +
             placed("L:D", "D1", 25.4, 25.4) + "(sheet_instances (path \"/\" (page \"1\"))))");
@@ -850,9 +850,9 @@ TEST_CASE("erc: a cached symbol whose pin numbers clash is not compared") {
 
 TEST_CASE("erc: a symbol on a sheet used twice is reported on each use") {
     namespace fs = std::filesystem;
-    const fs::path directory = fs::temp_directory_path() / "kicad_rw_erc_library_sheets_test";
+    const fs::path directory = fs::temp_directory_path() / "qicad_erc_library_sheets_test";
     fs::remove_all(directory);
-    kicad::Environment environment;
+    qicad::Environment environment;
     environment.symbolLibraries = librariesWith(directory, resistorAndLongerInput());
     const auto child = schematic(placed("L:IN", "U1", 25.4, 25.4));
     REQUIRE(child.write(directory / "child.kicad_sch").has_value());
@@ -898,8 +898,8 @@ namespace {
     }
 
     /// A schematic of `items` whose cache holds `symbols` (and nothing else).
-    kicad::Schematic schematicOf(const std::string& symbols, const std::string& items) {
-        auto parsed = kicad::Schematic::parse("(kicad_sch (version 20261015) (generator test) (uuid \"" + std::string(rootUuid) +
+    qicad::Schematic schematicOf(const std::string& symbols, const std::string& items) {
+        auto parsed = qicad::Schematic::parse("(kicad_sch (version 20261015) (generator test) (uuid \"" + std::string(rootUuid) +
                                               "\") (paper \"A4\") (lib_symbols " + symbols + ")" + items + "(sheet_instances (path \"/\" (page \"1\"))))");
         REQUIRE(parsed.has_value());
         return std::move(*parsed);
@@ -915,7 +915,7 @@ namespace {
 
     /// Footprint library F (R_0603: pads 1 and 2, and an unnumbered one; SOT23: 1 to 3) and
     /// the same directory disabled as D, through a project table in `directory`.
-    std::shared_ptr<const kicad::FootprintLibraries> footprintsIn(const std::filesystem::path& directory) {
+    std::shared_ptr<const qicad::FootprintLibraries> footprintsIn(const std::filesystem::path& directory) {
         std::filesystem::create_directories(directory / "F.pretty");
         std::ofstream(directory / "F.pretty" / "R_0603.kicad_mod", std::ios::binary) << footprintWithPads("R_0603", {"1", "2", ""});
         std::ofstream(directory / "F.pretty" / "SOT23.kicad_mod", std::ios::binary) << footprintWithPads("SOT23", {"1", "2", "3", "3"});
@@ -923,7 +923,7 @@ namespace {
             << "(fp_lib_table (version 7) (lib (name \"F\")(type \"KiCad\")(uri \"${KIPRJMOD}/F.pretty\")(options \"\")(descr \"\"))"
                " (lib (name \"D\")(type \"KiCad\")(uri \"${KIPRJMOD}/F.pretty\")(options \"\")(descr \"\")(disabled))"
                " (lib (name \"G\")(type \"KiCad\")(uri \"${KIPRJMOD}/G.pretty\")(options \"\")(descr \"\")))\n";
-        auto opened = kicad::FootprintLibraries::open(std::nullopt, directory / "fp-lib-table");
+        auto opened = qicad::FootprintLibraries::open(std::nullopt, directory / "fp-lib-table");
         REQUIRE(opened.has_value());
         return opened->value;
     }
@@ -949,9 +949,9 @@ namespace {
 
 TEST_CASE("erc: footprint fields name footprints the libraries have") {
     namespace fs = std::filesystem;
-    const fs::path directory = fs::temp_directory_path() / "kicad_rw_erc_footprint_links_test";
+    const fs::path directory = fs::temp_directory_path() / "qicad_erc_footprint_links_test";
     fs::remove_all(directory);
-    kicad::Environment environment;
+    qicad::Environment environment;
     environment.footprintLibraries = footprintsIn(directory);
     const auto root = schematic(placedWith("L:R", "R1", 25.4, 25.4, 1, "F:R_0603") + placedWith("L:R", "R2", 38.1, 25.4, 1, "F:Missing") +
                                 placedWith("L:R", "R3", 50.8, 25.4, 1, "D:R_0603") + placedWith("L:R", "R4", 63.5, 25.4, 1, "R_0603") +
@@ -970,7 +970,7 @@ TEST_CASE("erc: footprint fields name footprints the libraries have") {
                                                                  "The current configuration does not include the footprint library 'G'",
                                                              }));
     const erc::Violation& link = first(report, Check::FootprintLinkIssues);
-    CHECK(link.severity == kicad::Severity::Warning);
+    CHECK(link.severity == qicad::Severity::Warning);
     CHECK(link.items.at(0).reference == "R2");
     CHECK(link.marker->mainItemSheetPath.has_value());
     const auto& detail = std::get<erc::FootprintLink>(link.detail);
@@ -993,9 +993,9 @@ TEST_CASE("erc: footprint fields name footprints the libraries have") {
 
 TEST_CASE("erc: pin maps name pads their footprints have") {
     namespace fs = std::filesystem;
-    const fs::path directory = fs::temp_directory_path() / "kicad_rw_erc_pin_map_pads_test";
+    const fs::path directory = fs::temp_directory_path() / "qicad_erc_pin_map_pads_test";
     fs::remove_all(directory);
-    kicad::Environment environment;
+    qicad::Environment environment;
     environment.footprintLibraries = footprintsIn(directory);
     // SOT names a pad 9 SOT23 lacks (in a stacked destination); OTHER is bound to no footprint;
     // a map bound to a footprint that cannot be had is not checked.
@@ -1011,7 +1011,7 @@ TEST_CASE("erc: pin maps name pads their footprints have") {
                                                           "Pin map 'SOT' references pad '9' not present on footprint 'F:SOT23'",
                                                       }));
     const erc::Violation& bad = first(report, Check::PinMapBadPad);
-    CHECK(bad.severity == kicad::Severity::Error);
+    CHECK(bad.severity == qicad::Severity::Error);
     CHECK(!bad.marker->sheetSpecificPath.has_value());
     CHECK(!bad.marker->mainItemSheetPath.has_value());
     CHECK((std::get<erc::FootprintPad>(bad.detail) == erc::FootprintPad{"SOT", "2", "9", "F:SOT23"}));
@@ -1019,9 +1019,9 @@ TEST_CASE("erc: pin maps name pads their footprints have") {
 
 TEST_CASE("erc: connected pins map to pads, by override, map or number") {
     namespace fs = std::filesystem;
-    const fs::path directory = fs::temp_directory_path() / "kicad_rw_erc_unmapped_pins_test";
+    const fs::path directory = fs::temp_directory_path() / "qicad_erc_unmapped_pins_test";
     fs::remove_all(directory);
-    kicad::Environment environment;
+    qicad::Environment environment;
     environment.footprintLibraries = footprintsIn(directory);
     // R_0603 has pads 1 and 2: pin 3 maps to none by its own number.
     const std::string q = threePin(
@@ -1031,7 +1031,7 @@ TEST_CASE("erc: connected pins map to pads, by override, map or number") {
     const auto wiredAt = [](double x, double y, bool third = true) {
         return wire(x - 2.54, y, x - 2.54, y + 5) + wire(x + 2.54, y, x + 2.54, y + 5) + (third ? wire(x + 5.08, y, x + 5.08, y + 5) : std::string());
     };
-    const auto check = [&](const std::string& placement, double x, bool third = true, kicad::Environment in = {}) {
+    const auto check = [&](const std::string& placement, double x, bool third = true, qicad::Environment in = {}) {
         in.footprintLibraries = environment.footprintLibraries;
         return messagesOf(checked(schematicOf(q, placement + wiredAt(x, 25.4, third)), std::nullopt, in), Check::PinMapUnmappedPin);
     };
@@ -1082,17 +1082,17 @@ TEST_CASE("erc: connected pins map to pads, by override, map or number") {
     const std::string varied = placedWith("L:Q", "Q1", 25.4, 25.4, 1, "F:R_0603", "(pin_map_override (edit \"3\" \"1\"))",
                                           "(variant (name \"V\") (pin_map_override (mode library_default))) (variant (name \"W\") (dnp yes))");
     CHECK(check(varied, 25.4).empty());
-    kicad::Environment inV;
+    qicad::Environment inV;
     inV.variant = "V";
     CHECK(check(varied, 25.4, true, inV) == unmapped);
-    kicad::Environment inW;
+    qicad::Environment inW;
     inW.variant = "W";
     CHECK(check(varied, 25.4, true, inW).empty());
 
     // The report names the pin at its connection point, with its sheet paths.
     const auto report = checked(schematicOf(q, placedWith("L:Q", "Q1", 25.4, 25.4, 1, "F:R_0603") + wiredAt(25.4, 25.4)), std::nullopt, environment);
     const erc::Violation& pin = first(report, Check::PinMapUnmappedPin);
-    CHECK(pin.severity == kicad::Severity::Warning);
+    CHECK(pin.severity == qicad::Severity::Warning);
     CHECK(pin.items.at(0).kind == erc::ItemKind::Pin);
     CHECK(pin.marker->xNanometres == 30480000);
     CHECK(pin.marker->mainItemSheetPath.has_value());
@@ -1101,9 +1101,9 @@ TEST_CASE("erc: connected pins map to pads, by override, map or number") {
 
 TEST_CASE("erc: a later unit's delegating override is unit 1's") {
     namespace fs = std::filesystem;
-    const fs::path directory = fs::temp_directory_path() / "kicad_rw_erc_delegate_test";
+    const fs::path directory = fs::temp_directory_path() / "qicad_erc_delegate_test";
     fs::remove_all(directory);
-    kicad::Environment environment;
+    qicad::Environment environment;
     environment.footprintLibraries = footprintsIn(directory);
     // Unit 1 has pin 1, unit 2 pin 3, which R_0603 has no pad for.
     const std::string d =
@@ -1127,9 +1127,9 @@ TEST_CASE("erc: a later unit's delegating override is unit 1's") {
 
 TEST_CASE("erc: variants' alternate symbols can be had, and fit") {
     namespace fs = std::filesystem;
-    const fs::path directory = fs::temp_directory_path() / "kicad_rw_erc_variant_test";
+    const fs::path directory = fs::temp_directory_path() / "qicad_erc_variant_test";
     fs::remove_all(directory);
-    kicad::Environment environment;
+    qicad::Environment environment;
     // R as cached; R3 with a third pin; RT with pin 1 moved and pin 2 an input; RS with two units (one more).
     std::string moved = pin("passive", -5.08, "", "1");
     environment.symbolLibraries = librariesWith(
@@ -1157,11 +1157,11 @@ TEST_CASE("erc: variants' alternate symbols can be had, and fit") {
                "Variant 'Fewer', alternate 'L:R1': Unit 1, body style 1: pin '2' not found in candidate",
            }));
     const erc::Violation& invalid = first(report, Check::VariantSymbolInvalid);
-    CHECK(invalid.severity == kicad::Severity::Error);
+    CHECK(invalid.severity == qicad::Severity::Error);
     CHECK(invalid.marker->xNanometres == 25400000);
     CHECK(invalid.marker->mainItemSheetPath.has_value());
     CHECK((std::get<erc::VariantSymbol>(invalid.detail) == erc::VariantSymbol{"Gone", "L:Nope", ""}));
-    CHECK(first(report, Check::VariantSymbolIncompatible).severity == kicad::Severity::Warning);
+    CHECK(first(report, Check::VariantSymbolIncompatible).severity == qicad::Severity::Warning);
 
     // Without symbol libraries neither runs.
     const auto without = checked(root);
@@ -1177,12 +1177,12 @@ TEST_CASE("erc: items as KiCad's reports describe them") {
     pin.baseReference = "U{slash}1";
     pin.text = "3";
     pin.name = "+IN";
-    pin.pinType = kicad::schematic::PinElectricalType::TriState;
-    pin.pinShape = kicad::schematic::PinGraphicStyle::EdgeClockHigh;
+    pin.pinType = qicad::schematic::PinElectricalType::TriState;
+    pin.pinShape = qicad::schematic::PinGraphicStyle::EdgeClockHigh;
     CHECK_EQ(erc::kicadItemDescription(pin), std::string("Symbol U/1 Pin 3 [+IN, Tri-state, Falling edge clock]"));
     pin.hidden = true;
     pin.name.clear();
-    pin.pinType = kicad::schematic::PinElectricalType::NoConnect;
+    pin.pinType = qicad::schematic::PinElectricalType::NoConnect;
     CHECK_EQ(erc::kicadItemDescription(pin), std::string("Symbol U/1 Hidden pin 3 [Unconnected, Falling edge clock]"));
 
     erc::ViolationItem symbol;
@@ -1202,10 +1202,10 @@ TEST_CASE("erc: items as KiCad's reports describe them") {
     erc::ViolationItem line;
     line.kind = ItemKind::Wire;
     line.position = {10, 10};
-    line.end = kicad::Point2d{10, 12.54};
+    line.end = qicad::Point2d{10, 12.54};
     CHECK_EQ(erc::kicadItemDescription(line), std::string("Vertical Wire, length 2.54"));
     line.kind = ItemKind::Bus;
-    line.end = kicad::Point2d{13, 14};
+    line.end = qicad::Point2d{13, 14};
     CHECK_EQ(erc::kicadItemDescription(line), std::string("Bus, length 5.00"));
     CHECK_EQ(erc::kicadItemDescription(line, erc::ReportUnits::Mils), std::string("Bus, length 197"));
 

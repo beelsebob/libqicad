@@ -21,9 +21,9 @@
 #include <utility>
 #include <variant>
 
-#include "KiCad/Geometry/BoxTree.hpp"
+#include "QiCad/Geometry/BoxTree.hpp"
 
-namespace kicad::detail::step {
+namespace qicad::detail::step {
 
     namespace {
 
@@ -1207,4 +1207,4 @@ namespace kicad::detail::step {
         return out;
     }
 
-}  // namespace kicad::detail::step
+}  // namespace qicad::detail::step

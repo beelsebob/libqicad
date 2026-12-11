@@ -15,12 +15,12 @@
 
 #include "Detail/Copper.hpp"
 #include "Detail/DesignRules.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/SpatialIndex.hpp"
-#include "KiCad/DesignRules.hpp"
-#include "KiCad/Geometry/BRep.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/SpatialIndex.hpp"
+#include "QiCad/DesignRules.hpp"
+#include "QiCad/Geometry/BRep.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     namespace {
 
@@ -237,4 +237,4 @@ namespace kicad::detail {
         return true;
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

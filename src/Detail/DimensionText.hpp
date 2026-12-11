@@ -4,9 +4,9 @@
 #include <optional>
 #include <string>
 
-#include "KiCad/Board/DimensionItem.hpp"
+#include "QiCad/Board/DimensionItem.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     /// A measured length, in millimetres, shown by `format`: rounded to a
     /// whole nanometre, in its units at its precision, with zeroes
@@ -20,7 +20,7 @@ namespace kicad::detail {
     /// model already holds as rendered, a bold stroke font's base width times
     /// 1.6), else an eighth of its width, or a fifth when bold, to the
     /// nanometre; at most a quarter of its smaller size.
-    [[nodiscard]] double textPen(const kicad::Text& text);
+    [[nodiscard]] double textPen(const qicad::Text& text);
 
     /// The text `dimension` draws, in its own coordinates and with its
     /// variables unexpanded: its value regenerated with prefix and suffix,
@@ -28,4 +28,4 @@ namespace kicad::detail {
     /// without text, or one with fewer than two points.
     [[nodiscard]] std::optional<board::TextItem> drawnDimensionText(const board::DimensionItem& dimension);
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

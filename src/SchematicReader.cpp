@@ -18,40 +18,40 @@
 #include "Detail/Schematic.hpp"
 #include "Detail/Shapes.hpp"
 #include "Detail/Unrecognized.hpp"
-#include "KiCad/Common.hpp"
-#include "KiCad/Drawing.hpp"
-#include "KiCad/Geometry/BRep.hpp"
-#include "KiCad/Geometry/Bezier.hpp"
-#include "KiCad/Geometry/Box.hpp"
-#include "KiCad/Geometry/Circle.hpp"
-#include "KiCad/Geometry/Ellipse.hpp"
-#include "KiCad/Geometry/EllipseArc.hpp"
-#include "KiCad/Geometry/RigidTransform.hpp"
-#include "KiCad/Geometry/RoundBox.hpp"
-#include "KiCad/Indirect.hpp"
-#include "KiCad/Item.hpp"
-#include "KiCad/Schematic.hpp"
-#include "KiCad/Schematic/ConnectivityItems.hpp"
-#include "KiCad/Schematic/FootprintAssociation.hpp"
-#include "KiCad/Schematic/ImageItem.hpp"
-#include "KiCad/Schematic/Instances.hpp"
-#include "KiCad/Schematic/Item.hpp"
-#include "KiCad/Schematic/LibraryPin.hpp"
-#include "KiCad/Schematic/Property.hpp"
-#include "KiCad/Schematic/RuleAreaItem.hpp"
-#include "KiCad/Schematic/ShapeItem.hpp"
-#include "KiCad/Schematic/SheetItem.hpp"
-#include "KiCad/Schematic/Symbol.hpp"
-#include "KiCad/Schematic/SymbolInstanceItem.hpp"
-#include "KiCad/Schematic/TableItem.hpp"
-#include "KiCad/Schematic/TextItem.hpp"
-#include "KiCad/Symbol.hpp"
-#include "KiCad/SymbolLibrary.hpp"
-#include "KiCad/SymbolLibrary/Entry.hpp"
-#include "KiCad/SymbolLibrary/LegacyHost.hpp"
-#include "KiCad/Unrecognized.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/Drawing.hpp"
+#include "QiCad/Geometry/BRep.hpp"
+#include "QiCad/Geometry/Bezier.hpp"
+#include "QiCad/Geometry/Box.hpp"
+#include "QiCad/Geometry/Circle.hpp"
+#include "QiCad/Geometry/Ellipse.hpp"
+#include "QiCad/Geometry/EllipseArc.hpp"
+#include "QiCad/Geometry/RigidTransform.hpp"
+#include "QiCad/Geometry/RoundBox.hpp"
+#include "QiCad/Indirect.hpp"
+#include "QiCad/Item.hpp"
+#include "QiCad/Schematic.hpp"
+#include "QiCad/Schematic/ConnectivityItems.hpp"
+#include "QiCad/Schematic/FootprintAssociation.hpp"
+#include "QiCad/Schematic/ImageItem.hpp"
+#include "QiCad/Schematic/Instances.hpp"
+#include "QiCad/Schematic/Item.hpp"
+#include "QiCad/Schematic/LibraryPin.hpp"
+#include "QiCad/Schematic/Property.hpp"
+#include "QiCad/Schematic/RuleAreaItem.hpp"
+#include "QiCad/Schematic/ShapeItem.hpp"
+#include "QiCad/Schematic/SheetItem.hpp"
+#include "QiCad/Schematic/Symbol.hpp"
+#include "QiCad/Schematic/SymbolInstanceItem.hpp"
+#include "QiCad/Schematic/TableItem.hpp"
+#include "QiCad/Schematic/TextItem.hpp"
+#include "QiCad/Symbol.hpp"
+#include "QiCad/SymbolLibrary.hpp"
+#include "QiCad/SymbolLibrary/Entry.hpp"
+#include "QiCad/SymbolLibrary/LegacyHost.hpp"
+#include "QiCad/Unrecognized.hpp"
 
-namespace kicad {
+namespace qicad {
 
     std::optional<std::string> schematic::SheetItem::sheetName() const {
         for (const auto& p : properties) {
@@ -104,11 +104,11 @@ namespace kicad {
         return !name.empty() && name.find_first_of("<>\"\\:\t\r\n") == std::string_view::npos;
     }
 
-}  // namespace kicad
+}  // namespace qicad
 
-namespace kicad::detail::sch {
+namespace qicad::detail::sch {
 
-    using namespace kicad::detail::sx;
+    using namespace qicad::detail::sx;
 
     namespace {
 
@@ -453,7 +453,7 @@ namespace kicad::detail::sch {
         }
 
         std::size_t xyCount(const std::vector<PathElement>& points) {
-            return static_cast<std::size_t>(std::ranges::count_if(points, [](const PathElement& e) { return kicad::holdsAlternative<Point2d>(e); }));
+            return static_cast<std::size_t>(std::ranges::count_if(points, [](const PathElement& e) { return qicad::holdsAlternative<Point2d>(e); }));
         }
 
         std::optional<schematic::ShapeItem> graphic(Ctx& c, const List& l, const std::string& path, ShapeKind shape, Context _where) {
@@ -554,7 +554,7 @@ namespace kicad::detail::sch {
                 case ShapeKind::Bezier: {
                     std::vector<Point2d> controls;
                     for (const auto& element : points) {
-                        if (const auto* p = kicad::getIf<Point2d>(&element)) {
+                        if (const auto* p = qicad::getIf<Point2d>(&element)) {
                             controls.push_back(*p);
                         }
                     }
@@ -1276,7 +1276,7 @@ namespace kicad::detail::sch {
                 for (auto& entry : project.paths) {
                     Extra kept;
                     for (auto& keptItem : entry.extra) {
-                        const auto* u = kicad::getIf<Unrecognized>(&keptItem);
+                        const auto* u = qicad::getIf<Unrecognized>(&keptItem);
                         if (u && nodeOf(*u).isList() && (u->name() == "value" || u->name() == "footprint")) {
                             const List& field = nodeOf(*u).list();
                             if (auto text = singleString(c, field, path + "/instances/" + field.head)) {
@@ -1727,7 +1727,7 @@ namespace kicad::detail::sch {
             }
             List out = arc;
             const auto setPoint = [&out](std::string_view head, const Point2d& p) {
-                List& l = kicad::get<List>(out.args[*childIndex(out, head)].value);
+                List& l = qicad::get<List>(out.args[*childIndex(out, head)].value);
                 List rounded(l.head);
                 rounded.position = l.position;
                 rounded.number(p.x());
@@ -2106,7 +2106,7 @@ namespace kicad::detail::sch {
             }
             if (!qualified.empty()) {
                 for (auto& item : s.items()) {
-                    if (auto* b = kicad::getIf<schematic::SymbolBody>(&item); b && b->name.starts_with(qualified + "_")) {
+                    if (auto* b = qicad::getIf<schematic::SymbolBody>(&item); b && b->name.starts_with(qualified + "_")) {
                         schematic::SymbolBody renamed = *b;
                         renamed.name = s.libraryId() + b->name.substr(qualified.size());
                         if (schematic::bodyUnitAndStyle(s, renamed)) {
@@ -2122,14 +2122,14 @@ namespace kicad::detail::sch {
                 const auto colon = s.libraryId().find(':');
                 const std::string name = (colon == std::string::npos ? s.libraryId() : s.libraryId().substr(colon + 1)) + "_1_1";
                 auto it = std::ranges::find_if(s.items(), [&](const schematic::SymbolItem& item) {
-                    const auto* b = kicad::getIf<schematic::SymbolBody>(&item);
+                    const auto* b = qicad::getIf<schematic::SymbolBody>(&item);
                     return b != nullptr && b->name == name;
                 });
                 if (it == s.items().end()) {
                     s.items().emplace_back(schematic::SymbolBody{name, std::nullopt, {}});
                     it = std::prev(s.items().end());
                 }
-                auto& unit = kicad::get<schematic::SymbolBody>(*it);
+                auto& unit = qicad::get<schematic::SymbolBody>(*it);
                 unit.items.insert(unit.items.end(), std::make_move_iterator(rootItems.begin()), std::make_move_iterator(rootItems.end()));
             }
             // Before 20250827 body styles were not reliably declared: an actual
@@ -2138,7 +2138,7 @@ namespace kicad::detail::sch {
                 std::ranges::any_of(
                     s.items(),
                     [&s](const schematic::SymbolItem& item) {
-                        const auto* b = kicad::getIf<schematic::SymbolBody>(&item);
+                        const auto* b = qicad::getIf<schematic::SymbolBody>(&item);
                         const auto unitStyle = b ? schematic::bodyUnitAndStyle(s, *b) : std::nullopt;
                         return unitStyle && unitStyle->second == 2;
                     })) {
@@ -2264,7 +2264,7 @@ namespace kicad::detail::sch {
                 return nullptr;
             }
             for (auto& item : s.items) {
-                if (auto* v = kicad::getIf<T>(&item)) {
+                if (auto* v = qicad::getIf<T>(&item)) {
                     const std::optional<Uuid>& id = [&]() -> const std::optional<Uuid>& {
                         if constexpr (std::derived_from<T, PositionedItem>) {
                             return v->uuid();
@@ -2353,7 +2353,7 @@ namespace kicad::detail::sch {
                 if (!child.isList()) {
                     continue;
                 }
-                List& l = kicad::get<List>(child.value);
+                List& l = qicad::get<List>(child.value);
                 if (l.head == "page") {
                     if (c.version < schematic::versions::paperSpelling) {
                         l.head = "paper";
@@ -2422,7 +2422,7 @@ namespace kicad::detail::sch {
             if (!bold || !ti) {
                 return;
             }
-            List& thickness = kicad::get<List>(font.args[*ti].value);
+            List& thickness = qicad::get<List>(font.args[*ti].value);
             const auto rendered = singleNumber(c, thickness, path + "/thickness");
             if (!rendered) {
                 return;
@@ -2446,7 +2446,7 @@ namespace kicad::detail::sch {
                 if (!n.isList()) {
                     continue;
                 }
-                List& child = kicad::get<List>(n.value);
+                List& child = qicad::get<List>(n.value);
                 const std::string at = path + "/" + child.head;
                 if (child.head == "font") {
                     baseBoldThickness(c, child, at);
@@ -2785,4 +2785,4 @@ namespace kicad::detail::sch {
         return library;
     }
 
-}  // namespace kicad::detail::sch
+}  // namespace qicad::detail::sch

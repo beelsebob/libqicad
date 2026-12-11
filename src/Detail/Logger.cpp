@@ -17,7 +17,7 @@
 #include <unistd.h>
 #endif
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     namespace {
 
@@ -207,4 +207,4 @@ namespace kicad::detail {
         std::fflush(stderr);
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

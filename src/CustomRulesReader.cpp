@@ -17,7 +17,7 @@
 #include "Detail/SExpressionBind.hpp"
 #include "Detail/Unrecognized.hpp"
 
-namespace kicad {
+namespace qicad {
 
     // --- vocabulary ----------------------------------------------------------------
 
@@ -194,7 +194,7 @@ namespace kicad {
     std::vector<const customRules::RuleItem*> CustomRules::rules() const {
         std::vector<const customRules::RuleItem*> out;
         for (const auto& item : items()) {
-            if (const auto* rule = kicad::getIf<customRules::RuleItem>(&item)) {
+            if (const auto* rule = qicad::getIf<customRules::RuleItem>(&item)) {
                 out.push_back(rule);
             }
         }
@@ -287,11 +287,11 @@ namespace kicad {
                     // Comments after the last rule are the file's trailing comments.
                     auto& items = out.items;
                     auto trailing = items.end();
-                    while (trailing != items.begin() && kicad::holdsAlternative<Comment>(*std::prev(trailing))) {
+                    while (trailing != items.begin() && qicad::holdsAlternative<Comment>(*std::prev(trailing))) {
                         --trailing;
                     }
                     for (auto it = trailing; it != items.end(); ++it) {
-                        out.trailingComments.push_back(kicad::get<Comment>(std::move(*it)));
+                        out.trailingComments.push_back(qicad::get<Comment>(std::move(*it)));
                     }
                     items.erase(trailing, items.end());
                     if (_pc.failed()) {
@@ -896,4 +896,4 @@ namespace kicad {
 
     }  // namespace detail::dru
 
-}  // namespace kicad
+}  // namespace qicad

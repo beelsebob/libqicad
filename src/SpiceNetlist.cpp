@@ -23,12 +23,12 @@
 #include "Detail/SchematicGraph.hpp"
 #include "Detail/SchematicText.hpp"
 #include "Detail/Spice.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Schematic.hpp"
-#include "KiCad/Schematic/Items.hpp"
-#include "KiCad/Symbol.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Schematic.hpp"
+#include "QiCad/Schematic/Items.hpp"
+#include "QiCad/Symbol.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     namespace {
 
@@ -277,7 +277,7 @@ namespace kicad::detail {
                     const auto& items = _design.documentOf(page).items();
                     const schematic::SheetConnections* sheet = connectivity().sheet(path);
                     for (std::size_t i = 0; i < items.size(); ++i) {
-                        const auto* label = kicad::getIf<schematic::TextItem>(&items[i]);
+                        const auto* label = qicad::getIf<schematic::TextItem>(&items[i]);
                         if (!label || label->kind != schematic::TextKind::HierarchicalLabel) {
                             continue;
                         }
@@ -1401,9 +1401,9 @@ namespace kicad::detail {
                 for (const std::size_t page : _pages) {
                     for (const auto& item : _design.documentOf(page).items()) {
                         const std::string* stored = nullptr;
-                        if (const auto* text = kicad::getIf<schematic::TextItem>(&item); text && text->kind == schematic::TextKind::Text && !text->excludeFromSimulation) {
+                        if (const auto* text = qicad::getIf<schematic::TextItem>(&item); text && text->kind == schematic::TextKind::Text && !text->excludeFromSimulation) {
                             stored = &text->text.text;
-                        } else if (const auto* box = kicad::getIf<schematic::TextBoxItem>(&item); box && !box->excludeFromSimulation) {
+                        } else if (const auto* box = qicad::getIf<schematic::TextBoxItem>(&item); box && !box->excludeFromSimulation) {
                             stored = &box->text.text;
                         }
                         if (!stored) {
@@ -1522,4 +1522,4 @@ namespace kicad::detail {
 
     Result<SpiceFiles> spiceNetlist(const NetlistDesign& design, const netlist::Options& options) { return SpiceWriter(design, options).write(); }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

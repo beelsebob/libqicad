@@ -15,11 +15,11 @@
 #include <cstring>
 
 #include <png.h>
-#ifdef KICAD_RW_WITH_JPEG
+#ifdef QICAD_WITH_JPEG
 #include <jpeglib.h>
 #endif
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     std::optional<std::vector<unsigned char>> decodeBase64(std::string_view text) {
         static constexpr std::array<std::int8_t, 256> values = [] {
@@ -170,7 +170,7 @@ namespace kicad::detail {
 
         // --- JPEG ------------------------------------------------------------------------
 
-#ifdef KICAD_RW_WITH_JPEG
+#ifdef QICAD_WITH_JPEG
         struct JpegError {
             jpeg_error_mgr manager;
             std::jmp_buf jump;
@@ -518,7 +518,7 @@ namespace kicad::detail {
         if (bmp && bmpResolution(bytes, out)) {
             return out;
         }
-#ifdef KICAD_RW_WITH_JPEG
+#ifdef QICAD_WITH_JPEG
         out = ImageResolution{};
         if (jpegResolution(bytes.data(), bytes.size(), out)) {
             return out;
@@ -543,7 +543,7 @@ namespace kicad::detail {
             return std::nullopt;
         }
         png_image_free(&image);
-#ifdef KICAD_RW_WITH_JPEG
+#ifdef QICAD_WITH_JPEG
         out = DecodedImage{};
         if (jpegPixels(bytes.data(), bytes.size(), out)) {
             return out;
@@ -580,7 +580,7 @@ namespace kicad::detail {
         if (pngDecodes(bytes.data(), bytes.size())) {
             return ImageFormat::Png;
         }
-#ifdef KICAD_RW_WITH_JPEG
+#ifdef QICAD_WITH_JPEG
         if (jpegDecodes(bytes.data(), bytes.size())) {
             return ImageFormat::Jpeg;
         }
@@ -588,4 +588,4 @@ namespace kicad::detail {
         return std::nullopt;
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

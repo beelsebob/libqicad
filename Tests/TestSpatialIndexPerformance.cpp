@@ -11,15 +11,15 @@
 #include <iostream>
 #include <string>
 
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/Items.hpp"
-#include "KiCad/Board/SpatialIndex.hpp"
-#include "KiCad/Environment.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/Items.hpp"
+#include "QiCad/Board/SpatialIndex.hpp"
+#include "QiCad/Environment.hpp"
 #include "TestFramework.hpp"
 
 namespace {
 
-#if defined(KICAD_RW_OPTIMISED_LIBRARY)
+#if defined(QICAD_OPTIMISED_LIBRARY)
     constexpr double slowdown = 1;
 #else
     constexpr double slowdown = 40;
@@ -44,7 +44,7 @@ namespace {
     /// on the front, a via and a two-pad footprint, every sixteenth with a zone
     /// on both copper layers: about 22 items a cell, each with the same few
     /// neighbours however big the board.
-    kicad::Board gridBoard(int count) {
+    qicad::Board gridBoard(int count) {
         std::string nets = "(net 0 \"\") (net 1 \"GND\")";
         for (int n = 0; n < 50; ++n) {
             nets += " (net " + std::to_string(n + 2) + " \"N" + std::to_string(n) + "\")";
@@ -68,11 +68,11 @@ namespace {
                     "\" (at 0 0) (layer \"F.SilkS\") (effects (font (size 1 1))))\n  (pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") " + net(2) +
                     ")\n  (pad \"2\" thru_hole circle (at 1 0) (size 1 1) (drill 0.5) (layers \"*.Cu\") " + net(3) + "))\n";
         }
-        auto parsed = kicad::Board::parse("(kicad_pcb (version 20260206)\n  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (37 \"F.SilkS\" user))\n  " + nets + "\n" +
+        auto parsed = qicad::Board::parse("(kicad_pcb (version 20260206)\n  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (37 \"F.SilkS\" user))\n  " + nets + "\n" +
                                           body + ")");
         if (!parsed) {
             test::fail(__FILE__, __LINE__, "the board does not parse: " + parsed.error().message);
-            return kicad::Board{};
+            return qicad::Board{};
         }
         return std::move(*parsed);
     }
@@ -80,17 +80,17 @@ namespace {
 }  // namespace
 
 TEST_CASE("spatial index performance: built in time proportional to the items") {
-    const kicad::Environment environment;
+    const qicad::Environment environment;
     constexpr int size = 500;
     constexpr int factor = 10;
-    const kicad::Board small = gridBoard(size);
-    const kicad::Board large = gridBoard(size * factor);
+    const qicad::Board small = gridBoard(size);
+    const qicad::Board large = gridBoard(size * factor);
 
-    const kicad::board::SpatialIndex built(large, environment);
+    const qicad::board::SpatialIndex built(large, environment);
     CHECK(built.entries("F.Cu").size() > large.items().size());
 
-    const double smallTime = seconds([&] { const kicad::board::SpatialIndex index(small, environment); });
-    const double largeTime = seconds([&] { const kicad::board::SpatialIndex index(large, environment); });
+    const double smallTime = seconds([&] { const qicad::board::SpatialIndex index(small, environment); });
+    const double largeTime = seconds([&] { const qicad::board::SpatialIndex index(large, environment); });
     const double exponent = std::log(largeTime / smallTime) / std::log(double{factor});
     std::cout << "    spatial index, " << large.items().size() << " items: " << std::fixed << std::setprecision(1) << largeTime * 1000 << " ms ("
               << smallTime * 1000 << " ms for " << small.items().size() << ", growing as n^" << std::setprecision(2) << exponent << ")\n";
@@ -99,31 +99,31 @@ TEST_CASE("spatial index performance: built in time proportional to the items") 
 }
 
 TEST_CASE("spatial index performance: an edit costs far less than building again") {
-    const kicad::Environment environment;
-    kicad::Board board = gridBoard(5000);
-    const kicad::board::SpatialIndex first(board, environment);
+    const qicad::Environment environment;
+    qicad::Board board = gridBoard(5000);
+    const qicad::board::SpatialIndex first(board, environment);
 
     // A track added on the back leaves every other layer's tree alone.
-    REQUIRE_OK(board.transaction("Add", [&](kicad::Mutable<kicad::Board>& change) {
-        kicad::board::SegmentItem track{kicad::geo::RigidTransform{{0, -5}}, "B.Cu"};
-        track.end = kicad::Vector2d{10, 0};
+    REQUIRE_OK(board.transaction("Add", [&](qicad::Mutable<qicad::Board>& change) {
+        qicad::board::SegmentItem track{qicad::geo::RigidTransform{{0, -5}}, "B.Cu"};
+        track.end = qicad::Vector2d{10, 0};
         track.width = 0.2;
         change.addItem(track);
     }));
 
-    const double fresh = seconds([&] { const kicad::board::SpatialIndex index(board, environment); });
-    const double updated = seconds([&] { const kicad::board::SpatialIndex index(first, board, environment); });
+    const double fresh = seconds([&] { const qicad::board::SpatialIndex index(board, environment); });
+    const double updated = seconds([&] { const qicad::board::SpatialIndex index(first, board, environment); });
     std::cout << "    one track added among " << board.items().size() << " items: " << std::fixed << std::setprecision(2) << updated * 1000 << " ms ("
               << fresh * 1000 << " ms building afresh)\n";
     CHECK(updated < fresh / 2);
-    const kicad::board::SpatialIndex index(first, board, environment);
+    const qicad::board::SpatialIndex index(first, board, environment);
     CHECK(index.treesSharedWith(first) == first.layers().size() - 1);
 }
 
 TEST_CASE("spatial index performance: text showing variables costs an edit nothing") {
     // Every footprint with `${REFERENCE}` on it, as real ones have: expanded once,
     // and not again until the footprint is edited.
-    const kicad::Environment environment;
+    const qicad::Environment environment;
     constexpr int count = 5000;
     std::string body;
     for (int i = 0; i < count; ++i) {
@@ -132,22 +132,22 @@ TEST_CASE("spatial index performance: text showing variables costs an edit nothi
                 "\" (at 0 0) (layer \"F.SilkS\") (effects (font (size 1 1))))\n  (fp_text user \"${REFERENCE}\" (at 0 2) (layer \"F.Fab\") (effects (font (size 1 1))))\n"
                 "  (pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (net \"N\")))\n";
     }
-    auto parsed = kicad::Board::parse("(kicad_pcb (version 20260206)\n  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (37 \"F.SilkS\" user) (49 \"F.Fab\" user))\n  (net 0 \"\") (net 1 \"N\")\n" + body + ")");
+    auto parsed = qicad::Board::parse("(kicad_pcb (version 20260206)\n  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (37 \"F.SilkS\" user) (49 \"F.Fab\" user))\n  (net 0 \"\") (net 1 \"N\")\n" + body + ")");
     REQUIRE_OK(parsed);
-    kicad::Board& board = *parsed;
+    qicad::Board& board = *parsed;
     // Once only: a job asked for again has nothing to do.
     const auto once = [&] {
         const auto start = std::chrono::steady_clock::now();
-        board.ensureJob(kicad::board::JobKind::SpatialIndex);
+        board.ensureJob(qicad::board::JobKind::SpatialIndex);
         board.waitForJobs();
         return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     };
     const double first = once();
     double edited = 0;
     for (int i = 0; i < 3; ++i) {
-        REQUIRE_OK(board.transaction("Add", [&](kicad::Mutable<kicad::Board>& change) {
-            kicad::board::SegmentItem track{kicad::geo::RigidTransform{{0, -5.0 - i}}, "B.Cu"};
-            track.end = kicad::Vector2d{10, 0};
+        REQUIRE_OK(board.transaction("Add", [&](qicad::Mutable<qicad::Board>& change) {
+            qicad::board::SegmentItem track{qicad::geo::RigidTransform{{0, -5.0 - i}}, "B.Cu"};
+            track.end = qicad::Vector2d{10, 0};
             track.width = 0.2;
             change.addItem(track);
         }));
@@ -158,20 +158,20 @@ TEST_CASE("spatial index performance: text showing variables costs an edit nothi
 }
 
 TEST_CASE("spatial index performance: looking takes the same time however big the board") {
-    const kicad::Environment environment;
+    const qicad::Environment environment;
     constexpr int size = 500;
     constexpr int factor = 10;
-    const kicad::Board small = gridBoard(size);
-    const kicad::Board large = gridBoard(size * factor);
-    const kicad::board::SpatialIndex smallIndex(small, environment);
-    const kicad::board::SpatialIndex largeIndex(large, environment);
+    const qicad::Board small = gridBoard(size);
+    const qicad::Board large = gridBoard(size * factor);
+    const qicad::board::SpatialIndex smallIndex(small, environment);
+    const qicad::board::SpatialIndex largeIndex(large, environment);
 
-    const auto look = [](const kicad::board::SpatialIndex& index) {
+    const auto look = [](const qicad::board::SpatialIndex& index) {
         std::size_t found = 0;
         for (int i = 0; i < 2000; ++i) {
             const double x = (i % 100) * 10.0;
             const double y = (i % 5) * 10.0;
-            found += index.overlapping("F.Cu", kicad::geo::Box2d{{x + 4, y + 4}, {x + 5, y + 5}}).size();
+            found += index.overlapping("F.Cu", qicad::geo::Box2d{{x + 4, y + 4}, {x + 5, y + 5}}).size();
         }
         return found;
     };
@@ -184,16 +184,16 @@ TEST_CASE("spatial index performance: looking takes the same time however big th
 }
 
 TEST_CASE("spatial index performance: candidate pairs are found in time proportional to the items") {
-    const kicad::Environment environment;
+    const qicad::Environment environment;
     constexpr int size = 500;
     constexpr int factor = 10;
-    const kicad::Board small = gridBoard(size);
-    const kicad::Board large = gridBoard(size * factor);
-    const kicad::board::SpatialIndex smallIndex(small, environment);
-    const kicad::board::SpatialIndex largeIndex(large, environment);
-    const auto count = [](const kicad::board::SpatialIndex& index) {
+    const qicad::Board small = gridBoard(size);
+    const qicad::Board large = gridBoard(size * factor);
+    const qicad::board::SpatialIndex smallIndex(small, environment);
+    const qicad::board::SpatialIndex largeIndex(large, environment);
+    const auto count = [](const qicad::board::SpatialIndex& index) {
         std::size_t pairs = 0;
-        index.forEachPair("F.Cu", 0.2, [&](const kicad::board::SpatialIndex::Entry&, const kicad::board::SpatialIndex::Entry&) { ++pairs; });
+        index.forEachPair("F.Cu", 0.2, [&](const qicad::board::SpatialIndex::Entry&, const qicad::board::SpatialIndex::Entry&) { ++pairs; });
         return pairs;
     };
     const double smallTime = seconds([&] { (void)count(smallIndex); });

@@ -14,22 +14,22 @@
 
 #include "Detail/Colours.hpp"
 #include "Detail/DesignRules.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/Footprint.hpp"
-#include "KiCad/Board/FootprintInstanceItem.hpp"
-#include "KiCad/Board/Item.hpp"
-#include "KiCad/Board/Items.hpp"
-#include "KiCad/Board/Layers.hpp"
-#include "KiCad/Board/PadItem.hpp"
-#include "KiCad/Board/TrackItems.hpp"
-#include "KiCad/Common.hpp"
-#include "KiCad/Indirect.hpp"
-#include "KiCad/Nets.hpp"
-#include "KiCad/PositionedItem.hpp"
-#include "KiCad/Project.hpp"
-#include "KiCad/Project/NetSettings.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/Footprint.hpp"
+#include "QiCad/Board/FootprintInstanceItem.hpp"
+#include "QiCad/Board/Item.hpp"
+#include "QiCad/Board/Items.hpp"
+#include "QiCad/Board/Layers.hpp"
+#include "QiCad/Board/PadItem.hpp"
+#include "QiCad/Board/TrackItems.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/Indirect.hpp"
+#include "QiCad/Nets.hpp"
+#include "QiCad/PositionedItem.hpp"
+#include "QiCad/Project.hpp"
+#include "QiCad/Project/NetSettings.hpp"
 
-namespace kicad {
+namespace qicad {
 
     namespace {
 
@@ -46,14 +46,14 @@ namespace kicad {
         /// Whether an item, or a footprint's pad or zone, is on one of the nets.
         template <class Pred>
         bool onNet(const board::Item& item, const Pred& matches) {
-            return kicad::visit(
+            return qicad::visit(
                 [&](const auto& value) {
                     using T = std::decay_t<decltype(value)>;
                     if constexpr (HasNet<T>) {
                         return value.net && matches(value.net->name);
                     } else if constexpr (std::is_same_v<T, board::FootprintInstanceItem>) {
                         return std::ranges::any_of(value.footprint.items, [&](const board::FootprintItem& child) {
-                            return kicad::visit(
+                            return qicad::visit(
                                 [&](const auto& member) {
                                     if constexpr (HasNet<std::decay_t<decltype(member)>>) {
                                         return member.net && matches(member.net->name);
@@ -71,7 +71,7 @@ namespace kicad {
         }
 
         const std::optional<Uuid>* uuidOf(const board::Item& item) {
-            return kicad::visit(
+            return qicad::visit(
                 [](const auto& value) -> const std::optional<Uuid>* {
                     if constexpr (std::derived_from<std::decay_t<decltype(value)>, PositionedItem>) {
                         return &value.uuid();
@@ -109,7 +109,7 @@ namespace kicad {
             const auto position = [&](const std::string& layer) {
                 return std::ranges::find(copper, layer) - copper.begin();
             };
-            return kicad::visit(
+            return qicad::visit(
                 [&](const auto& value) {
                     using T = std::decay_t<decltype(value)>;
                     if constexpr (std::is_same_v<T, board::ViaItem>) {
@@ -128,7 +128,7 @@ namespace kicad {
                     } else if constexpr (std::is_same_v<T, board::FootprintInstanceItem>) {
                         const bool outer = !copper.empty() && (name == copper.front() || name == copper.back());
                         return std::ranges::any_of(value.footprint.items, [&](const board::FootprintItem& child) {
-                            const auto* pad = kicad::getIf<board::PadItem>(&child);
+                            const auto* pad = qicad::getIf<board::PadItem>(&child);
                             return pad && pad->type != board::PadType::NonPlatedThroughHole && std::ranges::any_of(pad->layers, [&](const std::string& layer) {
                                        return layer == name || layer == "*.Cu" || (outer && layer == "F&B.Cu");
                                    });
@@ -154,12 +154,12 @@ namespace kicad {
                 }
             };
             for (const auto& item : items()) {
-                kicad::visit(
+                qicad::visit(
                     [&](const auto& value) {
                         note(value);
                         if constexpr (std::is_same_v<std::decay_t<decltype(value)>, board::FootprintInstanceItem>) {
                             for (const auto& child : value.footprint.items) {
-                                kicad::visit(note, child);
+                                qicad::visit(note, child);
                             }
                         }
                     },
@@ -401,4 +401,4 @@ namespace kicad {
         return std::unexpected(Error{ErrorCode::InvalidArgument, "no layer named \"" + name + "\""});
     }
 
-}  // namespace kicad
+}  // namespace qicad

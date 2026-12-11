@@ -22,7 +22,7 @@
 #include <utility>
 #include <variant>
 
-namespace kicad::detail::step {
+namespace qicad::detail::step {
 
     namespace {
 
@@ -1463,4 +1463,4 @@ namespace kicad::detail::step {
         return out;
     }
 
-}  // namespace kicad::detail::step
+}  // namespace qicad::detail::step

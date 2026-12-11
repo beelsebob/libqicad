@@ -7,7 +7,7 @@
 #include "Detail/CustomRules.hpp"
 #include "Detail/Unrecognized.hpp"
 
-namespace kicad::detail::dru {
+namespace qicad::detail::dru {
 
     namespace {
 
@@ -46,7 +46,7 @@ namespace kicad::detail::dru {
                         }
                         continue;
                     }
-                    if (const auto* unexpanded = kicad::getIf<customRules::UnexpandedRuleItem>(&item)) {
+                    if (const auto* unexpanded = qicad::getIf<customRules::UnexpandedRuleItem>(&item)) {
                         if (!nodeOf(unexpanded->rule).isList() || unexpanded->rule.name() != "rule") {
                             return std::unexpected(Error{
                                 ErrorCode::InvalidValue, "rule[" + std::to_string(index) +
@@ -57,7 +57,7 @@ namespace kicad::detail::dru {
                         ++index;
                         continue;
                     }
-                    auto rule = this->rule(kicad::get<customRules::RuleItem>(item), "rule[" + std::to_string(index++) + "]");
+                    auto rule = this->rule(qicad::get<customRules::RuleItem>(item), "rule[" + std::to_string(index++) + "]");
                     if (!rule) {
                         return std::unexpected(rule.error());
                     }
@@ -195,7 +195,7 @@ namespace kicad::detail::dru {
                             out.add(List("net").string(*c.net));
                         }
                         for (const auto& n : c.extra) {
-                            if (const auto* u = kicad::getIf<Unrecognized>(&n); u && nodeOf(*u).isList()) {
+                            if (const auto* u = qicad::getIf<Unrecognized>(&n); u && nodeOf(*u).isList()) {
                                 violation(tpath, "(" + u->name() + " ...) is not a documented return_path option");
                             }
                         }
@@ -224,4 +224,4 @@ namespace kicad::detail::dru {
         return Encoder(violations).document(rules);
     }
 
-}  // namespace kicad::detail::dru
+}  // namespace qicad::detail::dru

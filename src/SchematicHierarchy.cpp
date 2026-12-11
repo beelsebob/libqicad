@@ -12,13 +12,13 @@
 #include <variant>
 #include <vector>
 
-#include "KiCad/Common.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Indirect.hpp"
-#include "KiCad/Schematic.hpp"
-#include "KiCad/Schematic/SheetItem.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Indirect.hpp"
+#include "QiCad/Schematic.hpp"
+#include "QiCad/Schematic/SheetItem.hpp"
 
-namespace kicad {
+namespace qicad {
 
     Result<std::shared_ptr<const Schematic>> SchematicCache::get(const std::filesystem::path& path, const std::string& projectName) {
         std::error_code ec;
@@ -165,7 +165,7 @@ namespace kicad {
             }
             std::vector<Pending> children;
             for (const auto& item : document.items()) {
-                if (const auto* placed = kicad::getIf<schematic::SheetItem>(&item)) {
+                if (const auto* placed = qicad::getIf<schematic::SheetItem>(&item)) {
                     children.push_back(Pending{sheet.path, sheetOf(walk, *placed, document, sheet.path, directory, next.open), next.open});
                 }
             }
@@ -207,4 +207,4 @@ namespace kicad {
         return root;
     }
 
-}  // namespace kicad
+}  // namespace qicad

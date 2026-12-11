@@ -7,19 +7,19 @@
 #include <utility>
 #include <vector>
 
-#include "KiCad/Board.hpp"
-#include "KiCad/CustomRules.hpp"
-#include "KiCad/DesignRules.hpp"
-#include "KiCad/Environment.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/CustomRules.hpp"
+#include "QiCad/DesignRules.hpp"
+#include "QiCad/Environment.hpp"
 #include "TestFramework.hpp"
 
 namespace {
 
-    namespace drc = kicad::drc;
+    namespace drc = qicad::drc;
     using drc::Check;
-    using kicad::Point2d;
-    using kicad::Severity;
-    using kicad::board::ItemReference;
+    using qicad::Point2d;
+    using qicad::Severity;
+    using qicad::board::ItemReference;
     using SourceKind = drc::RequirementSource::Kind;
 
     /// A board with one of most things a report names, the board's items being, in order: its
@@ -50,11 +50,11 @@ namespace {
   (zone (net "VCC") (layers "F.Cu" "B.Cu") (uuid "00000000-0000-0000-0000-00000000000f") (priority 2) (polygon (pts (xy 85 85) (xy 90 85) (xy 90 90))))
 ))";
 
-    kicad::Board parsed(const std::string& text = boardText) {
-        auto board = kicad::Board::parse(text);
+    qicad::Board parsed(const std::string& text = boardText) {
+        auto board = qicad::Board::parse(text);
         if (!board) {
             test::fail(__FILE__, __LINE__, "the board does not parse: " + board.error().message);
-            return kicad::Board{};
+            return qicad::Board{};
         }
         return std::move(*board);
     }
@@ -75,7 +75,7 @@ namespace {
     const ItemReference twoLayers{9, std::nullopt};
 
     drc::ViolationItem item(const ItemReference& reference, const std::string& net = {}, const std::string& text = {}) {
-        return {reference, kicad::Uuid{}, drc::WholeItem{}, net, text};
+        return {reference, qicad::Uuid{}, drc::WholeItem{}, net, text};
     }
 
     drc::Violation violation(Check check, Severity severity, std::vector<drc::ViolationItem> items, const std::optional<std::string>& layer = "F.Cu") {
@@ -115,7 +115,7 @@ namespace {
     }
 
     /// The report of `found` alone, the part of it of the DRC violations.
-    std::string violationsOf(const kicad::Board& board, std::vector<drc::Violation> found, bool all = false) {
+    std::string violationsOf(const qicad::Board& board, std::vector<drc::Violation> found, bool all = false) {
         drc::Report report;
         for (auto& one : found) {
             report.violations.insert(std::move(one));
@@ -129,7 +129,7 @@ namespace {
 }  // namespace
 
 TEST_CASE("report file: errors, warnings, missing connections apart, footprint errors and ignored checks") {
-    const kicad::Board board = parsed();
+    const qicad::Board board = parsed();
     drc::Report report;
     report.violations.insert(violation(Check::UnconnectedItems, Severity::Error, {item(track, "GND"), item(everyLayer, "GND")}));
     drc::Violation clearance = violation(Check::Clearance, Severity::Error, {item(track, "GND"), item(surfacePad, "HV_{R}")});
@@ -237,7 +237,7 @@ TEST_CASE("report file: errors, warnings, missing connections apart, footprint e
 }
 
 TEST_CASE("report file: ignored checks in the order a report KiCad wrote lists them") {
-    const kicad::Board board = parsed();
+    const qicad::Board board = parsed();
     drc::ReportFileOptions ignored = options();
     ignored.checks.clear();
     for (const Check check : {Check::LibraryFootprintMismatch, Check::FootprintTypeMismatch, Check::FootprintFiltersMismatch, Check::TuningProfileTrackGeometries,
@@ -260,7 +260,7 @@ TEST_CASE("report file: ignored checks in the order a report KiCad wrote lists t
 }
 
 TEST_CASE("report file: one severity by check, in the order a report KiCad wrote shows, then by where its items are in the file") {
-    const kicad::Board board = parsed();
+    const qicad::Board board = parsed();
     const auto marked = [](drc::Violation found, const std::vector<std::string>& items, std::int64_t x, std::optional<std::string> layer = std::nullopt) {
         drc::Marker marker;
         for (const std::string& one : items) {
@@ -329,7 +329,7 @@ TEST_CASE("report file: one severity by check, in the order a report KiCad wrote
 }
 
 TEST_CASE("report file: each item where the board has it and as it is known") {
-    const kicad::Board board = parsed();
+    const qicad::Board board = parsed();
     const std::string written = violationsOf(
         board, {violation(Check::GenericError, Severity::Error,
                           {item(track, "GND"), item(via, "/USB/Hub{slash}D-"), item(blindVia, "GND"), item(surfacePad, "HV_{R}"), item(platedPad, "V_{+3.3}"),
@@ -364,7 +364,7 @@ TEST_CASE("report file: each item where the board has it and as it is known") {
 }
 
 TEST_CASE("report file: what sets a violation apart, and the rule it breaks") {
-    const kicad::Board board = parsed();
+    const qicad::Board board = parsed();
     const auto one = [&](drc::Violation found) { return violationsOf(board, {std::move(found)}, true); };
 
     // The nets shorted as the board holds them.
@@ -439,7 +439,7 @@ TEST_CASE("report file: what sets a violation apart, and the rule it breaks") {
          "    @(70.0000 mm, 70.0000 mm): PCB text 'I^{2}C A' on F.Silkscreen\n",
          __LINE__);
     drc::Violation disallowed = violation(Check::ItemsNotAllowed, Severity::Error, {item(via, "/USB/Hub{slash}D-")});
-    disallowed.detail = drc::DisallowedKind{kicad::customRules::ItemKind::Via};
+    disallowed.detail = drc::DisallowedKind{qicad::customRules::ItemKind::Via};
     disallowed.source = drc::RequirementSource{SourceKind::Rule, "no vias"};
     holds(one(disallowed), "[items_not_allowed]: Items not allowed (rule 'no vias')\n    Rule: no vias; error\n", __LINE__);
 
@@ -463,7 +463,7 @@ TEST_CASE("report file: what sets a violation apart, and the rule it breaks") {
 }
 
 TEST_CASE("report file: a keepout an item is in is what it breaks, and not listed as an item") {
-    kicad::Board board = parsed(R"((kicad_pcb (version 20260206)
+    qicad::Board board = parsed(R"((kicad_pcb (version 20260206)
   (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (5 "F.SilkS" user) (25 "Edge.Cuts" user))
   (net 0 "") (net 1 "GND")
   (footprint "L:J" (layer "F.Cu") (at 10 10) (uuid "00000000-0000-0000-0000-000000000001")
@@ -475,7 +475,7 @@ TEST_CASE("report file: a keepout an item is in is what it breaks, and not liste
     (polygon (pts (xy 30 0) (xy 40 0) (xy 40 20) (xy 30 20))))
   (segment (start 25 10) (end 35 10) (width 0.2) (layer "F.Cu") (net "GND") (uuid "00000000-0000-0000-0000-000000000006"))
 ))");
-    const kicad::Environment environment;
+    const qicad::Environment environment;
     drc::RuleSet rules = board.designRules(environment);
     rules.checks = {{Check::ItemsNotAllowed, Severity::Error}};
     auto report = board.checkDesignRulesAndWait(std::move(rules), environment);

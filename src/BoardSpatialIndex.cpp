@@ -1,5 +1,5 @@
 // Where a board's items are, by layer.
-#include "KiCad/Board/SpatialIndex.hpp"
+#include "QiCad/Board/SpatialIndex.hpp"
 
 #include <algorithm>
 #include <array>
@@ -21,13 +21,13 @@
 #include "Detail/Copper.hpp"
 #include "Detail/FootprintVariables.hpp"
 #include "Detail/ThreadPool.hpp"
-#include "KiCad/Board/FootprintText.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/Items.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Geometry/BoxTree.hpp"
+#include "QiCad/Board/FootprintText.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/Items.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Geometry/BoxTree.hpp"
 
-namespace kicad::board {
+namespace qicad::board {
 
     namespace {
 
@@ -208,11 +208,11 @@ namespace kicad::board {
         /// child of a footprint, or else the item itself.
         template <class F>
         void forEachPart(const Item& item, F&& visit) {
-            kicad::visit(
+            qicad::visit(
                 [&](const auto& value) {
                     if constexpr (std::is_same_v<std::decay_t<decltype(value)>, FootprintInstanceItem>) {
                         for (std::size_t i = 0; i < value.footprint.items.size(); ++i) {
-                            kicad::visit([&](const auto& child) { visit(child, std::optional(i), value.layer()); }, value.footprint.items[i]);
+                            qicad::visit([&](const auto& child) { visit(child, std::optional(i), value.layer()); }, value.footprint.items[i]);
                         }
                     } else {
                         visit(value, std::optional<std::size_t>{}, std::string{});
@@ -381,7 +381,7 @@ namespace kicad::board {
             const Item& item = record->shown ? record->shown->item : items[i];
             // What the item as a whole covers, if that can be said: an item this
             // library cannot bound could be anywhere.
-            std::optional<geo::Box2d> whole = kicad::visit(
+            std::optional<geo::Box2d> whole = qicad::visit(
                 [&](const auto& value) -> std::optional<geo::Box2d> {
                     if constexpr (requires { value.boundingBox(environment); }) {
                         const auto box = value.boundingBox(environment);
@@ -392,7 +392,7 @@ namespace kicad::board {
                 },
                 item);
 
-            const auto* footprint = kicad::getIf<FootprintInstanceItem>(&item);
+            const auto* footprint = qicad::getIf<FootprintInstanceItem>(&item);
             const Matrix3x3d frame = footprint ? detail::footprintFrame(*footprint) : Matrix3x3d::identity();
 
             forEachPart(item, [&](const auto& part, std::optional<std::size_t> child, const std::string& footprintLayer) {
@@ -415,10 +415,10 @@ namespace kicad::board {
                 }
             });
             // The item's drills, on any layers they go through.
-            const auto* via = kicad::getIf<ViaItem>(&item);
+            const auto* via = qicad::getIf<ViaItem>(&item);
             const std::string holeLayer = via && via->layers ? via->layers->start : layers.stack.empty() ? std::string{} : layers.stack.front();
             for (const auto& [child, hole] : detail::drilledHoles(item, holeLayer, layers.stack)) {
-                const board::PadItem* pad = footprint && child ? kicad::getIf<PadItem>(&footprint->footprint.items[*child]) : nullptr;
+                const board::PadItem* pad = footprint && child ? qicad::getIf<PadItem>(&footprint->footprint.items[*child]) : nullptr;
                 record->placements.push_back({holes, child, hole.boundingBox(), numberOfNet(pad ? pad->net : via ? via->net : std::nullopt)});
             }
             record->placements.push_back({wholeItems, std::nullopt, whole.value_or(anywhere()), 0U});
@@ -609,4 +609,4 @@ namespace kicad::board {
         return shared;
     }
 
-}  // namespace kicad::board
+}  // namespace qicad::board

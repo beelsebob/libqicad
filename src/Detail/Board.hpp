@@ -12,10 +12,10 @@
 #include "Detail/Reader.hpp"
 #include "Detail/SExpression.hpp"
 #include "Detail/SExpressionBind.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Common.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Common.hpp"
 
-namespace kicad::detail::pcb {
+namespace qicad::detail::pcb {
 
     /// Whether two custom-property names are the same, ignoring the case of
     /// ASCII letters only (whatever the locale).
@@ -78,4 +78,4 @@ namespace kicad::detail::pcb {
     /// for values that cannot be written at all.
     Result<sexpr::List> encodeFootprintFile(const board::FootprintContent& footprint, std::int64_t version, bool boardInstanceData, double maxError);
 
-}  // namespace kicad::detail::pcb
+}  // namespace qicad::detail::pcb

@@ -28,15 +28,15 @@
 #endif
 
 #include "Detail/LibraryManager.hpp"
-#include "KiCad/LibraryManager.hpp"
-#include "KiCad/LibraryPaths.hpp"
+#include "QiCad/LibraryManager.hpp"
+#include "QiCad/LibraryPaths.hpp"
 #include "TestFramework.hpp"
 
 namespace {
 
     namespace fs = std::filesystem;
-    using kicad::ErrorCode;
-    using kicad::LibraryManager;
+    using qicad::ErrorCode;
+    using qicad::LibraryManager;
 
     constexpr const char* effects = "(effects (font (size 1.27 1.27)))";
 
@@ -112,7 +112,7 @@ namespace {
     /// footprints, an unreadable library, and libraries that must not be found)
     /// and B (another Device).
     fs::path fixture(const std::string& test) {
-        const fs::path root = fs::temp_directory_path() / ("kicad_rw_library_manager_" + test);
+        const fs::path root = fs::temp_directory_path() / ("qicad_library_manager_" + test);
         fs::remove_all(root);
         write(root / "A" / "Device.kicad_sym", libraryText(symbolText("R") + symbolText("Base") + symbolText("Child", "Base")));
         write(root / "A" / "sub" / "Power.kicad_symdir" / "power.kicad_sym", libraryText(symbolText("GND") + symbolText("R")));
@@ -190,11 +190,11 @@ namespace {
     }
 
     /// Installs the local archive `file` at `destination` as install() does a download.
-    kicad::Result<kicad::libraryManager::Installed> installArchive(const fs::path& file, const std::string& url, const fs::path& destination) {
-        return kicad::detail::installStaged(destination, true, [&](const fs::path& staging) -> kicad::Result<fs::path> {
+    qicad::Result<qicad::libraryManager::Installed> installArchive(const fs::path& file, const std::string& url, const fs::path& destination) {
+        return qicad::detail::installStaged(destination, true, [&](const fs::path& staging) -> qicad::Result<fs::path> {
             const fs::path into = staging / "contents";
             fs::create_directories(into);
-            if (auto unpacked = kicad::detail::unpack(file, into, kicad::detail::unpackedName(url)); !unpacked) {
+            if (auto unpacked = qicad::detail::unpack(file, into, qicad::detail::unpackedName(url)); !unpacked) {
                 return std::unexpected(unpacked.error());
             }
             return into;
@@ -350,37 +350,37 @@ namespace {
 }  // namespace
 
 TEST_CASE("library manager: where libraries are kept") {
-    using kicad::libraryManager::Owner;
-    using kicad::libraryManager::Scope;
-    const fs::path temporary = fs::temp_directory_path() / "kicad_rw_library_manager_places";
+    using qicad::libraryManager::Owner;
+    using qicad::libraryManager::Scope;
+    const fs::path temporary = fs::temp_directory_path() / "qicad_library_manager_places";
     const Variable config("KICAD_CONFIG_HOME", (temporary / "config").string());
     const Variable documents("KICAD_DOCUMENTS_HOME", (temporary / "documents").string());
     const Variable home("HOME", (temporary / "home").string());
     const Variable data("XDG_DATA_HOME", std::nullopt);
 
-    CHECK_EQ(LibraryManager::processIdentifier(), std::string("kicad_rw_tests"));
+    CHECK_EQ(LibraryManager::processIdentifier(), std::string("qicad_tests"));
 #if defined(__APPLE__)
-    CHECK(LibraryManager::storageDirectory(Owner::LibKiCadRw, Scope::User) == temporary / "home" / "Library" / "Application Support" / "libkicad_rw");
-    CHECK(LibraryManager::storageDirectory(Owner::LibKiCadRw, Scope::System) == fs::path("/Library/Application Support/libkicad_rw"));
-    CHECK(LibraryManager::storageDirectory(Owner::Application, Scope::User) == temporary / "home" / "Library" / "Application Support" / "kicad_rw_tests");
-    CHECK(LibraryManager::storageDirectory(Owner::Application, Scope::System) == fs::path("/Library/Application Support/kicad_rw_tests"));
+    CHECK(LibraryManager::storageDirectory(Owner::LibQiCad, Scope::User) == temporary / "home" / "Library" / "Application Support" / "libqicad");
+    CHECK(LibraryManager::storageDirectory(Owner::LibQiCad, Scope::System) == fs::path("/Library/Application Support/libqicad"));
+    CHECK(LibraryManager::storageDirectory(Owner::Application, Scope::User) == temporary / "home" / "Library" / "Application Support" / "qicad_tests");
+    CHECK(LibraryManager::storageDirectory(Owner::Application, Scope::System) == fs::path("/Library/Application Support/qicad_tests"));
 #elif !defined(_WIN32)
-    CHECK(LibraryManager::storageDirectory(Owner::LibKiCadRw, Scope::User) == temporary / "home" / ".local" / "share" / "libkicad_rw");
-    CHECK(LibraryManager::storageDirectory(Owner::LibKiCadRw, Scope::System) == fs::path("/usr/local/share/libkicad_rw"));
+    CHECK(LibraryManager::storageDirectory(Owner::LibQiCad, Scope::User) == temporary / "home" / ".local" / "share" / "libqicad");
+    CHECK(LibraryManager::storageDirectory(Owner::LibQiCad, Scope::System) == fs::path("/usr/local/share/libqicad"));
 #endif
-    // User before system, the application's before libkicad_rw's.
+    // User before system, the application's before libqicad's.
     const auto storage = LibraryManager::storageDirectories();
     REQUIRE(storage.size() == 4);
     CHECK(storage[0] == *LibraryManager::storageDirectory(Owner::Application, Scope::User));
-    CHECK(storage[1] == *LibraryManager::storageDirectory(Owner::LibKiCadRw, Scope::User));
-    CHECK(storage[3] == *LibraryManager::storageDirectory(Owner::LibKiCadRw, Scope::System));
+    CHECK(storage[1] == *LibraryManager::storageDirectory(Owner::LibQiCad, Scope::User));
+    CHECK(storage[3] == *LibraryManager::storageDirectory(Owner::LibQiCad, Scope::System));
 
     // KiCad's: the stock symbols and footprints, and each version's 3rdparty.
     const auto kicad = LibraryManager::kicadDirectories();
     const auto has = [&](const fs::path& path) {
         return std::ranges::find(kicad, path.lexically_normal()) != kicad.end();
     };
-    if (const auto stock = kicad::libraryPaths::defaultStockLibraryRoot()) {
+    if (const auto stock = qicad::libraryPaths::defaultStockLibraryRoot()) {
         CHECK(has(*stock / "symbols"));
         CHECK(has(*stock / "footprints"));
     }
@@ -393,11 +393,11 @@ TEST_CASE("library manager: where libraries are kept") {
 
     // Only those that exist are searched by default.
     fs::remove_all(temporary);
-    fs::create_directories(temporary / "home" / "Library" / "Application Support" / "libkicad_rw");
-    fs::create_directories(temporary / "home" / ".local" / "share" / "libkicad_rw");
+    fs::create_directories(temporary / "home" / "Library" / "Application Support" / "libqicad");
+    fs::create_directories(temporary / "home" / ".local" / "share" / "libqicad");
     fs::create_directories(temporary / "documents" / "8.0" / "3rdparty" / "symbols");
     const auto searched = LibraryManager::defaultSearchPaths();
-    CHECK(std::ranges::find(searched, *LibraryManager::storageDirectory(Owner::LibKiCadRw, Scope::User)) != searched.end());
+    CHECK(std::ranges::find(searched, *LibraryManager::storageDirectory(Owner::LibQiCad, Scope::User)) != searched.end());
     CHECK(std::ranges::find(searched, (temporary / "documents" / "8.0" / "3rdparty" / "symbols").lexically_normal()) != searched.end());
     CHECK(std::ranges::find(searched, (temporary / "documents" / "9.0" / "3rdparty" / "symbols").lexically_normal()) == searched.end());
     fs::remove_all(temporary);
@@ -481,8 +481,8 @@ TEST_CASE("library manager: every symbol and footprint, and searches across libr
 }
 
 TEST_CASE("library manager: which URLs can be installed") {
-    using kicad::detail::InstallSource;
-    using kicad::detail::installSource;
+    using qicad::detail::InstallSource;
+    using qicad::detail::installSource;
     CHECK(installSource("https://example.com/libs/Lib.zip") == InstallSource::Archive);
     CHECK(installSource("http://example.com/Lib.tar.gz?download=1") == InstallSource::Archive);
     CHECK(installSource("ftp://example.com/Lib.7z") == InstallSource::Archive);
@@ -500,15 +500,15 @@ TEST_CASE("library manager: which URLs can be installed") {
         REQUIRE(!source.has_value());
         CHECK(source.error().code == ErrorCode::InvalidArgument);
     }
-    CHECK_EQ(kicad::detail::unpackedName("https://example.com/x/Device.kicad_sym.gz?a=b"), std::string("Device.kicad_sym"));
-    CHECK_EQ(kicad::detail::unpackedName("https://example.com/x/Device.kicad_sym.lz"), std::string("Device.kicad_sym"));
+    CHECK_EQ(qicad::detail::unpackedName("https://example.com/x/Device.kicad_sym.gz?a=b"), std::string("Device.kicad_sym"));
+    CHECK_EQ(qicad::detail::unpackedName("https://example.com/x/Device.kicad_sym.lz"), std::string("Device.kicad_sym"));
 
     // install() refuses them before fetching anything, and leaves the manager as it was.
     LibraryManager manager(std::vector<fs::path>{});
-    const auto refused = manager.install("file:///tmp/Lib.zip", fs::temp_directory_path() / "kicad_rw_never_installed");
+    const auto refused = manager.install("file:///tmp/Lib.zip", fs::temp_directory_path() / "qicad_never_installed");
     REQUIRE(!refused.has_value());
     CHECK(refused.error().code == ErrorCode::InvalidArgument);
-    CHECK(!fs::exists(fs::temp_directory_path() / "kicad_rw_never_installed"));
+    CHECK(!fs::exists(fs::temp_directory_path() / "qicad_never_installed"));
     CHECK(manager.searchPaths().empty());
 
     // The directory names installations are given.
@@ -520,7 +520,7 @@ TEST_CASE("library manager: which URLs can be installed") {
 }
 
 TEST_CASE("library manager: installing archives") {
-    const fs::path root = fs::temp_directory_path() / "kicad_rw_library_manager_archives";
+    const fs::path root = fs::temp_directory_path() / "qicad_library_manager_archives";
     fs::remove_all(root);
     fs::create_directories(root);
     const std::string device = libraryText(symbolText("R"));
@@ -592,7 +592,7 @@ TEST_CASE("library manager: installing archives") {
 }
 
 TEST_CASE("library manager: 3D model libraries") {
-    const fs::path root = fs::temp_directory_path() / "kicad_rw_library_manager_models";
+    const fs::path root = fs::temp_directory_path() / "qicad_library_manager_models";
     fs::remove_all(root);
     write(root / "A" / "Resistor_SMD.3dshapes" / "R_0603.step", "ISO-10303-21;");
     write(root / "A" / "Passive.pretty" / "R_0603.kicad_mod", footprintText("R_0603"));
@@ -640,14 +640,14 @@ TEST_CASE("library manager: 3D model libraries") {
 }
 
 TEST_CASE("library manager: installing repositories") {
-    const fs::path root = fs::temp_directory_path() / "kicad_rw_library_manager_repositories";
+    const fs::path root = fs::temp_directory_path() / "qicad_library_manager_repositories";
     fs::remove_all(root);
     repository(root / "origin",
                {{"symbols/Device.kicad_sym", libraryText(symbolText("R"))}, {"footprints/Passive.pretty/R_0603.kicad_mod", footprintText("R_0603")}});
     const auto clone = [&](const fs::path& from, const fs::path& to) {
-        return kicad::detail::installStaged(to, false, [&](const fs::path& staging) -> kicad::Result<fs::path> {
+        return qicad::detail::installStaged(to, false, [&](const fs::path& staging) -> qicad::Result<fs::path> {
             const fs::path into = staging / "repository";
-            if (auto cloned = kicad::detail::clone(from.string(), into, {}); !cloned) {
+            if (auto cloned = qicad::detail::clone(from.string(), into, {}); !cloned) {
                 return std::unexpected(cloned.error());
             }
             return into;
@@ -657,14 +657,14 @@ TEST_CASE("library manager: installing repositories") {
     REQUIRE_OK(installed);
     // How far it got, in detail.
     {
-        std::vector<kicad::libraryManager::CloneProgress> reports;
-        kicad::libraryManager::InstallOptions watched;
-        watched.cloneProgress = [&](const kicad::libraryManager::CloneProgress& progress) {
+        std::vector<qicad::libraryManager::CloneProgress> reports;
+        qicad::libraryManager::InstallOptions watched;
+        watched.cloneProgress = [&](const qicad::libraryManager::CloneProgress& progress) {
             reports.push_back(progress);
             return true;
         };
         const fs::path into = root / "watched";
-        REQUIRE_OK(kicad::detail::clone((root / "origin").string(), into, watched));
+        REQUIRE_OK(qicad::detail::clone((root / "origin").string(), into, watched));
         REQUIRE(!reports.empty());
         // A local clone copies its objects without counting them; the files it checks out are.
         const auto& last = reports.back();
@@ -692,7 +692,7 @@ TEST_CASE("library manager: installing repositories") {
 
 #if !defined(_WIN32)
 TEST_CASE("library manager: installing from an HTTP server") {
-    const fs::path root = fs::temp_directory_path() / "kicad_rw_library_manager_http";
+    const fs::path root = fs::temp_directory_path() / "qicad_library_manager_http";
     fs::remove_all(root);
     fs::create_directories(root);
     makeArchive(root / "libs.tar.gz", Packing::TarGz, {{"Libs/Device.kicad_sym", libraryText(symbolText("R"))}});
@@ -700,7 +700,7 @@ TEST_CASE("library manager: installing from an HTTP server") {
     const Server server({{"/libs.tar.gz", contentsOf(root / "libs.tar.gz")}, {"/readme.zip", contentsOf(root / "readme.zip")}});
 
     std::uint64_t reported = 0;
-    kicad::libraryManager::InstallOptions options;
+    qicad::libraryManager::InstallOptions options;
     options.progress = [&](std::uint64_t done, std::uint64_t) {
         reported = std::max(reported, done);
         return true;
@@ -725,10 +725,10 @@ TEST_CASE("library manager: installing from an HTTP server") {
     REQUIRE(!readme.has_value());
     CHECK(readme.error().code == ErrorCode::NotALibrary);
     // Too big, or abandoned.
-    kicad::libraryManager::InstallOptions small;
+    qicad::libraryManager::InstallOptions small;
     small.maximumDownloadBytes = 10;
     CHECK(manager.install(server.url("/libs.tar.gz"), root / "small", small).error().code == ErrorCode::NetworkError);
-    kicad::libraryManager::InstallOptions abandoned;
+    qicad::libraryManager::InstallOptions abandoned;
     abandoned.progress = [](std::uint64_t, std::uint64_t) {
         return false;
     };
@@ -742,9 +742,9 @@ TEST_CASE("library manager: installing from an HTTP server") {
 
 #if !defined(_WIN32)
 TEST_CASE("library manager: authenticating a clone") {
-    using kicad::libraryManager::CredentialRequest;
-    using kicad::libraryManager::UsernamePassword;
-    const fs::path root = fs::temp_directory_path() / "kicad_rw_library_manager_credentials";
+    using qicad::libraryManager::CredentialRequest;
+    using qicad::libraryManager::UsernamePassword;
+    const fs::path root = fs::temp_directory_path() / "qicad_library_manager_credentials";
     fs::remove_all(root);
     Server server({});
     server.protect("/org/libs.git", "Basic YWRhOnNlY3JldA==");  // ada:secret
@@ -752,8 +752,8 @@ TEST_CASE("library manager: authenticating a clone") {
 
     // Asked again when refused; the right password is sent (and then there is no repository).
     std::vector<CredentialRequest> requests;
-    kicad::libraryManager::InstallOptions options;
-    options.credentials = [&](const CredentialRequest& request) -> std::optional<kicad::libraryManager::Credential> {
+    qicad::libraryManager::InstallOptions options;
+    options.credentials = [&](const CredentialRequest& request) -> std::optional<qicad::libraryManager::Credential> {
         requests.push_back(request);
         return UsernamePassword{"ada", request.attempt == 1 ? "wrong" : "secret"};
     };
@@ -771,9 +771,9 @@ TEST_CASE("library manager: authenticating a clone") {
     CHECK(std::ranges::find(given, "Basic YWRhOnNlY3JldA==") != given.end());
 
     // Abandoned, or nothing to ask.
-    kicad::libraryManager::InstallOptions abandoning;
+    qicad::libraryManager::InstallOptions abandoning;
     abandoning.credentials = [](const CredentialRequest&) {
-        return std::optional<kicad::libraryManager::Credential>();
+        return std::optional<qicad::libraryManager::Credential>();
     };
     const auto abandoned = manager.install(server.url("/org/libs.git"), root / "abandoned", abandoning);
     REQUIRE(!abandoned.has_value());

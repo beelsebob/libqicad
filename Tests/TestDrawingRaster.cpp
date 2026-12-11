@@ -8,25 +8,25 @@
 
 #include "Detail/Drawing.hpp"
 #include "Detail/ImageResolution.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Geometry/Path.hpp"
-#include "KiCad/Geometry/Transform.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Geometry/Path.hpp"
+#include "QiCad/Geometry/Transform.hpp"
 #include "TestFramework.hpp"
 
-#if KICAD_RW_WITH_PDFIUM
+#if QICAD_WITH_PDFIUM
 #include "PdfReading.hpp"
 #endif
 
 namespace {
 
-    using kicad::Color4f;
-    using kicad::Vector2d;
-    using kicad::detail::DecodedImage;
-    using kicad::detail::DrawnPage;
-    using kicad::detail::StrokeStyle;
-    using kicad::geo::BRep2d;
-    using kicad::geo::Path2d;
+    using qicad::Color4f;
+    using qicad::Vector2d;
+    using qicad::detail::DecodedImage;
+    using qicad::detail::DrawnPage;
+    using qicad::detail::StrokeStyle;
+    using qicad::geo::BRep2d;
+    using qicad::geo::Path2d;
 
     const Color4f clear(0, 0, 0, 0.0f);
     const Color4f white(255, 255, 255, 1.0f);
@@ -35,8 +35,8 @@ namespace {
     /// A one-page drawing 100 points square, a drawing unit two points, on
     /// `background`, holding `operations`: at 72 dots per inch, pixel (x,
     /// y) spans drawing coordinates (x/2, y/2) to ((x+1)/2, (y+1)/2).
-    kicad::detail::Drawing drawingOf(std::vector<DrawnPage::Operation> operations, Color4f background = clear) {
-        kicad::detail::Drawing drawing;
+    qicad::detail::Drawing drawingOf(std::vector<DrawnPage::Operation> operations, Color4f background = clear) {
+        qicad::detail::Drawing drawing;
         drawing.background = background;
         DrawnPage page;
         page.width = 100.0;
@@ -47,8 +47,8 @@ namespace {
         return drawing;
     }
 
-    DecodedImage paint(const kicad::detail::Drawing& drawing, double dotsPerInch = 72.0) {
-        auto pixels = kicad::detail::drawingPixels(drawing, 0, dotsPerInch);
+    DecodedImage paint(const qicad::detail::Drawing& drawing, double dotsPerInch = 72.0) {
+        auto pixels = qicad::detail::drawingPixels(drawing, 0, dotsPerInch);
         REQUIRE(pixels.has_value());
         return std::move(*pixels);
     }
@@ -70,7 +70,7 @@ namespace {
     BRep2d polygon(const std::vector<Vector2d>& points) {
         BRep2d::Loop loop;
         for (std::size_t i = 0; i < points.size(); ++i) {
-            loop.edges.emplace_back(kicad::geo::Line2d{points[i], points[(i + 1) % points.size()]});
+            loop.edges.emplace_back(qicad::geo::Line2d{points[i], points[(i + 1) % points.size()]});
         }
         return BRep2d{{std::move(loop)}};
     }
@@ -85,8 +85,8 @@ namespace {
         return polygon(corners);
     }
 
-    kicad::geo::Matrix3x3d scaled(double factor) {
-        return kicad::geo::scaleMatrix(Vector2d(factor, factor));
+    qicad::geo::Matrix3x3d scaled(double factor) {
+        return qicad::geo::scaleMatrix(Vector2d(factor, factor));
     }
 
     BRep2d both(BRep2d a, const BRep2d& b) {
@@ -116,7 +116,7 @@ namespace {
         return static_cast<int>(std::lround(worst));
     }
 
-#if KICAD_RW_WITH_PDFIUM
+#if QICAD_WITH_PDFIUM
     /// How far, in the mean, the colours of `image` laid over white are
     /// from `other`'s, in levels of 255.
     double meanDifference(const DecodedImage& image, const DecodedImage& other) {
@@ -343,7 +343,7 @@ TEST_CASE("drawing pixels: hatching is its lines within its region") {
 }
 
 TEST_CASE("drawing pixels: glyphs are filled where their matrices place them") {
-    auto drawing = drawingOf({DrawnPage::SetColour{red}, DrawnPage::Glyph{0, kicad::geo::translationMatrix(Vector2d(30, 30)) * scaled(5.0)}});
+    auto drawing = drawingOf({DrawnPage::SetColour{red}, DrawnPage::Glyph{0, qicad::geo::translationMatrix(Vector2d(30, 30)) * scaled(5.0)}});
     drawing.glyphs.push_back(rectangle(Vector2d(0, 0), Vector2d(1, 1)));
     const DecodedImage image = paint(drawing);
     CHECK(alphaAt(image, 60, 60) == 255);
@@ -354,14 +354,14 @@ TEST_CASE("drawing pixels: glyphs are filled where their matrices place them") {
 
 TEST_CASE("drawing pixels: images show their pixels over the square they are placed on") {
     auto drawing = drawingOf({DrawnPage::SetColour{white},
-                              DrawnPage::Image{0, kicad::geo::translationMatrix(Vector2d(10, 10)) * scaled(20.0)},
-                              DrawnPage::Image{1, kicad::geo::translationMatrix(Vector2d(40, 40)) * scaled(2.0)}});
+                              DrawnPage::Image{0, qicad::geo::translationMatrix(Vector2d(10, 10)) * scaled(20.0)},
+                              DrawnPage::Image{1, qicad::geo::translationMatrix(Vector2d(40, 40)) * scaled(2.0)}});
     // Red, green / blue, half-clear white, top row first.
-    kicad::detail::DrawnImage quadrants;
+    qicad::detail::DrawnImage quadrants;
     quadrants.pixels = {2, 2, {255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 128}};
     drawing.images.push_back(quadrants);
     // A black and white checkerboard of 8 by 8, shrunk onto 4 by 4 pixels.
-    kicad::detail::DrawnImage checkers;
+    qicad::detail::DrawnImage checkers;
     checkers.pixels = {8, 8, {}};
     for (std::size_t y = 0; y < 8; ++y) {
         for (std::size_t x = 0; x < 8; ++x) {
@@ -397,19 +397,19 @@ TEST_CASE("drawing pixels: images show their pixels over the square they are pla
 
 TEST_CASE("drawing pixels: bad pages and resolutions are refused") {
     const auto drawing = drawingOf({});
-    CHECK(kicad::detail::drawingPixels(drawing, 1, 72.0).error().code == kicad::ErrorCode::InvalidArgument);
-    CHECK(kicad::detail::drawingPixels(drawing, 0, 0.0).error().code == kicad::ErrorCode::InvalidArgument);
-    CHECK(kicad::detail::drawingPixels(drawing, 0, 10001.0).error().code == kicad::ErrorCode::InvalidArgument);
-    CHECK(kicad::detail::drawingPixels(drawing, 0, std::nan("")).error().code == kicad::ErrorCode::InvalidArgument);
+    CHECK(qicad::detail::drawingPixels(drawing, 1, 72.0).error().code == qicad::ErrorCode::InvalidArgument);
+    CHECK(qicad::detail::drawingPixels(drawing, 0, 0.0).error().code == qicad::ErrorCode::InvalidArgument);
+    CHECK(qicad::detail::drawingPixels(drawing, 0, 10001.0).error().code == qicad::ErrorCode::InvalidArgument);
+    CHECK(qicad::detail::drawingPixels(drawing, 0, std::nan("")).error().code == qicad::ErrorCode::InvalidArgument);
     // A page too big to hold at that resolution.
     auto huge = drawing;
     huge.pages[0].width = huge.pages[0].height = 14400.0;
-    CHECK(kicad::detail::drawingPixels(huge, 0, 10000.0).error().code == kicad::ErrorCode::RenderingFailed);
+    CHECK(qicad::detail::drawingPixels(huge, 0, 10000.0).error().code == qicad::ErrorCode::RenderingFailed);
 }
 
-#if KICAD_RW_WITH_PDFIUM
+#if QICAD_WITH_PDFIUM
 TEST_CASE("drawing pixels: a board's PNG looks as PDFium paints its PDF") {
-    auto board = kicad::Board::read(std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "full.kicad_pcb");
+    auto board = qicad::Board::read(std::filesystem::path(QICAD_TEST_DATA_DIR) / "full.kicad_pcb");
     REQUIRE(board.has_value());
     const auto pdf = board->pdfData({});
     REQUIRE(pdf.has_value());
@@ -420,7 +420,7 @@ TEST_CASE("drawing pixels: a board's PNG looks as PDFium paints its PDF") {
         REQUIRE(theirs.has_value());
         const auto png = board->pngData({}, page, 100.0);
         REQUIRE(png.has_value());
-        const auto ours = kicad::detail::decodePixels(*png);
+        const auto ours = qicad::detail::decodePixels(*png);
         REQUIRE(ours.has_value());
         REQUIRE(ours->width == theirs->width);
         REQUIRE(ours->height == theirs->height);

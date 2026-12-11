@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Compare two whole design rule reports written in the form KiCad writes them
-to a file: ours (from libkicad_rw) and theirs (from KiCad), and list the
+to a file: ours (from libqicad) and theirs (from KiCad), and list the
 differences nobody has explained yet.
 
 Two violations are the same violation when they have the same type

@@ -6,25 +6,25 @@
 #include <vector>
 
 #include "Detail/SchematicText.hpp"
-#include "KiCad/Common.hpp"
-#include "KiCad/Drawing.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Indirect.hpp"
-#include "KiCad/Project.hpp"
-#include "KiCad/Schematic.hpp"
-#include "KiCad/Schematic/Instances.hpp"
-#include "KiCad/Schematic/Item.hpp"
-#include "KiCad/Schematic/Property.hpp"
-#include "KiCad/Schematic/SheetItem.hpp"
-#include "KiCad/Schematic/Symbol.hpp"
-#include "KiCad/Schematic/SymbolInstanceItem.hpp"
-#include "KiCad/Symbol.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/Drawing.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Indirect.hpp"
+#include "QiCad/Project.hpp"
+#include "QiCad/Schematic.hpp"
+#include "QiCad/Schematic/Instances.hpp"
+#include "QiCad/Schematic/Item.hpp"
+#include "QiCad/Schematic/Property.hpp"
+#include "QiCad/Schematic/SheetItem.hpp"
+#include "QiCad/Schematic/Symbol.hpp"
+#include "QiCad/Schematic/SymbolInstanceItem.hpp"
+#include "QiCad/Symbol.hpp"
 #include "TestFramework.hpp"
 
 namespace {
 
     namespace fs = std::filesystem;
-    using kicad::schematic::Property;
+    using qicad::schematic::Property;
 
     Property field(const std::string& name, const std::string& value) {
         Property property;
@@ -33,9 +33,9 @@ namespace {
         return property;
     }
 
-    kicad::schematic::SheetItem sheet(const std::string& uuid, const std::string& name, const std::string& page, std::vector<Property> more = {}) {
-        kicad::schematic::SheetItem out;
-        out.uuid() = kicad::Uuid(uuid);
+    qicad::schematic::SheetItem sheet(const std::string& uuid, const std::string& name, const std::string& page, std::vector<Property> more = {}) {
+        qicad::schematic::SheetItem out;
+        out.uuid() = qicad::Uuid(uuid);
         out.properties = {field("Sheetname", name), field("Sheetfile", "a.kicad_sch")};
         out.properties.insert(out.properties.end(), more.begin(), more.end());
         out.instances.push_back({.name = "demo", .paths = {{.path = "/r", .page = page}}});
@@ -43,16 +43,16 @@ namespace {
     }
 
     /// A symbol with a reference for each of `uses` (sheet path, reference).
-    kicad::schematic::SymbolInstanceItem symbol(const std::string& uuid, std::vector<Property> fields,
+    qicad::schematic::SymbolInstanceItem symbol(const std::string& uuid, std::vector<Property> fields,
                                                 const std::vector<std::pair<std::string, std::string>>& uses, const std::string& libraryId = "Device:R",
                                                 std::int64_t unit = 2) {
-        kicad::schematic::SymbolInstanceItem out;
-        out.uuid() = kicad::Uuid(uuid);
+        qicad::schematic::SymbolInstanceItem out;
+        out.uuid() = qicad::Uuid(uuid);
         out.libraryId = libraryId;
         out.unit = unit;
         out.bodyStyle = 1;
         out.properties = std::move(fields);
-        kicad::schematic::InstanceProject<kicad::schematic::SymbolSheetInstance> project{.name = "demo"};
+        qicad::schematic::InstanceProject<qicad::schematic::SymbolSheetInstance> project{.name = "demo"};
         for (const auto& [path, reference] : uses) {
             project.paths.push_back({.path = path, .reference = reference});
         }
@@ -61,13 +61,13 @@ namespace {
     }
 
     /// A definition `id` of `units` units, unit 2 named `unitName` when given.
-    kicad::Symbol definition(const std::string& id, int units, const std::optional<std::string>& unitName = std::nullopt) {
-        kicad::Symbol out;
+    qicad::Symbol definition(const std::string& id, int units, const std::optional<std::string>& unitName = std::nullopt) {
+        qicad::Symbol out;
         out.setLibraryId(id);
         out.items().emplace_back(field("Description", "Dual amplifier"));
         out.items().emplace_back(field("ki_keywords", "opamp"));
         for (int unit = 1; unit <= units; ++unit) {
-            kicad::schematic::SymbolBody body;
+            qicad::schematic::SymbolBody body;
             body.name = id.substr(id.find(':') + 1) + "_" + std::to_string(unit) + "_1";
             if (unit == 2) {
                 body.unitName = unitName;
@@ -82,23 +82,23 @@ namespace {
     /// resistor, R1 in A1 and R2 in A2.  The root holds U1, and both units of
     /// the dual amplifier U2 (U2A, U2B).
     struct Demo {
-        fs::path directory = fs::temp_directory_path() / "kicad_rw_schematic_text_test";
-        kicad::Schematic root;
-        kicad::Environment environment;
+        fs::path directory = fs::temp_directory_path() / "qicad_schematic_text_test";
+        qicad::Schematic root;
+        qicad::Environment environment;
 
         Demo() {
             fs::remove_all(directory);
             fs::create_directories(directory);
-            kicad::schematic::Content child;
-            child.rootSheetId = kicad::Uuid("c");
+            qicad::schematic::Content child;
+            child.rootSheetId = qicad::Uuid("c");
             child.items.emplace_back(symbol("res", {field("Reference", "R?"), field("Value", "10k"), field("Footprint", "R_0603"),
                                                     field("Tolerance", "${VALUE} 1%"), field("Loop", "${R1:Loop}")},
                                             {{"/r/a1", "R1"}, {"/r/a2", "R2"}}));
-            REQUIRE_OK(kicad::Schematic(std::move(child)).write(directory / "a.kicad_sch"));
+            REQUIRE_OK(qicad::Schematic(std::move(child)).write(directory / "a.kicad_sch"));
 
-            kicad::schematic::Content content;
-            content.rootSheetId = kicad::Uuid("r");
-            kicad::TitleBlock titleBlock;
+            qicad::schematic::Content content;
+            content.rootSheetId = qicad::Uuid("r");
+            qicad::TitleBlock titleBlock;
             titleBlock.title = "Root title";
             content.titleBlock = titleBlock;
             content.items.emplace_back(sheet("a1", "A1", "2", {field("Rev", "B")}));
@@ -108,16 +108,16 @@ namespace {
             content.items.emplace_back(symbol("ub", {field("Reference", "U2"), field("Value", "second")}, {{"/r", "U2"}}, "Amp:Dual", 2));
             content.librarySymbols.emplace_back(definition("Amp:Dual", 2));
             content.sheetInstances.push_back({.path = "/", .page = "1"});
-            root = kicad::Schematic(std::move(content));
+            root = qicad::Schematic(std::move(content));
             environment.projectPath = directory / "demo.kicad_pro";
             environment = environment.forSchematic(root, (directory / "demo.kicad_sch").string());
         }
         ~Demo() { fs::remove_all(directory); }
     };
 
-    const kicad::schematic::SymbolInstanceItem& firstSymbol(const kicad::Schematic& document) {
+    const qicad::schematic::SymbolInstanceItem& firstSymbol(const qicad::Schematic& document) {
         for (const auto& item : document.items()) {
-            if (const auto* found = kicad::getIf<kicad::schematic::SymbolInstanceItem>(&item)) {
+            if (const auto* found = qicad::getIf<qicad::schematic::SymbolInstanceItem>(&item)) {
                 return *found;
             }
         }
@@ -128,14 +128,14 @@ namespace {
 
 TEST_CASE("schematic text: pages carry their hierarchy") {
     Demo demo;
-    const auto pages = kicad::detail::schematicPages(demo.root, demo.environment);
+    const auto pages = qicad::detail::schematicPages(demo.root, demo.environment);
     REQUIRE(pages.size() == 3U);
     CHECK(pages[0].sheetPath == "/");
     CHECK(pages[0].placing == nullptr);
     CHECK(pages[1].sheetPath == "/A1/");
     CHECK(pages[1].parent == std::optional<std::size_t>(0));
     REQUIRE(pages[1].placing != nullptr);
-    CHECK(pages[1].placing->uuid() == std::optional(kicad::Uuid("a1")));
+    CHECK(pages[1].placing->uuid() == std::optional(qicad::Uuid("a1")));
     CHECK(pages[2].sheetPath == "/A2/");
     // One file, read once, shown on both pages.
     CHECK(pages[1].document == pages[2].document);
@@ -143,13 +143,13 @@ TEST_CASE("schematic text: pages carry their hierarchy") {
 
 TEST_CASE("schematic text: a page's own values") {
     Demo demo;
-    const auto pages = kicad::detail::schematicPages(demo.root, demo.environment);
-    const auto onRoot = kicad::detail::inSheetScope(demo.environment, pages, 0);
+    const auto pages = qicad::detail::schematicPages(demo.root, demo.environment);
+    const auto onRoot = qicad::detail::inSheetScope(demo.environment, pages, 0);
     CHECK(onRoot.shownText("${#}/${##} ${SHEETNAME} ${SHEETPATH} ${FILENAME} ${TITLE}") == "1/3 Root / demo.kicad_sch Root title");
-    const auto onA1 = kicad::detail::inSheetScope(demo.environment, pages, 1);
+    const auto onA1 = qicad::detail::inSheetScope(demo.environment, pages, 1);
     // The child's title block is its own: empty, not the root's.
     CHECK(onA1.shownText("${#}/${##} ${SHEETNAME} ${SHEETPATH} ${FILENAME} [${TITLE}] ${Rev}") == "2/3 A1 /A1/ a.kicad_sch [] B");
-    const auto onA2 = kicad::detail::inSheetScope(demo.environment, pages, 2);
+    const auto onA2 = qicad::detail::inSheetScope(demo.environment, pages, 2);
     CHECK(onA2.shownText("${#} ${SHEETNAME} ${Rev}") == "3 A2 ${Rev}");
     // Outside a page scope only the document's own sources are searched.
     CHECK(demo.environment.shownText("${TITLE} ${#}") == "Root title ${#}");
@@ -157,27 +157,27 @@ TEST_CASE("schematic text: a page's own values") {
 
 TEST_CASE("schematic text: a symbol's fields on each use of its sheet") {
     Demo demo;
-    const auto pages = kicad::detail::schematicPages(demo.root, demo.environment);
+    const auto pages = qicad::detail::schematicPages(demo.root, demo.environment);
     const auto& resistor = firstSymbol(*pages[1].document);
-    const auto onA1 = kicad::detail::inSymbolScope(kicad::detail::inSheetScope(demo.environment, pages, 1), resistor, "/r/a1");
+    const auto onA1 = qicad::detail::inSymbolScope(qicad::detail::inSheetScope(demo.environment, pages, 1), resistor, "/r/a1");
     CHECK(onA1.shownText("${REFERENCE} ${Reference} ${VALUE} ${FOOTPRINT} [${UNIT}] ${Tolerance} ${SHEETNAME}") == "R1 R1 10k R_0603 [] 10k 1% A1");
     // Fields case-insensitively, and as properties with underscores for spaces.
     CHECK(onA1.shownText("${tolerance} ${PROPERTY.TOLERANCE} ${SYMBOL_LIBRARY}:${SYMBOL_NAME}") == "10k 1% 10k 1% Device:R");
-    const auto onA2 = kicad::detail::inSymbolScope(kicad::detail::inSheetScope(demo.environment, pages, 2), resistor, "/r/a2");
+    const auto onA2 = qicad::detail::inSymbolScope(qicad::detail::inSheetScope(demo.environment, pages, 2), resistor, "/r/a2");
     CHECK(onA2.shownText("${REFERENCE} on ${#}") == "R2 on 3");
 }
 
 TEST_CASE("schematic text: a variant's field values") {
     Demo demo;
-    auto resistor = firstSymbol(*kicad::detail::schematicPages(demo.root, demo.environment)[1].document);
-    kicad::schematic::Variant cheap;
+    auto resistor = firstSymbol(*qicad::detail::schematicPages(demo.root, demo.environment)[1].document);
+    qicad::schematic::Variant cheap;
     cheap.name = "Cheap";
     cheap.fields.push_back({.name = "Value", .value = "22k"});
     resistor.instances[0].paths[0].variants.push_back(cheap);
-    CHECK(kicad::detail::symbolValues(resistor, "/r/a1", demo.environment).at("VALUE") == "10k");
+    CHECK(qicad::detail::symbolValues(resistor, "/r/a1", demo.environment).at("VALUE") == "10k");
     demo.environment.variant = "Cheap";
-    CHECK(kicad::detail::symbolValues(resistor, "/r/a1", demo.environment).at("VALUE") == "22k");
-    CHECK(kicad::detail::symbolValues(resistor, "/r/a2", demo.environment).at("VALUE") == "10k");
+    CHECK(qicad::detail::symbolValues(resistor, "/r/a1", demo.environment).at("VALUE") == "22k");
+    CHECK(qicad::detail::symbolValues(resistor, "/r/a2", demo.environment).at("VALUE") == "10k");
 }
 
 TEST_CASE("schematic text: cross-references across the hierarchy") {
@@ -196,73 +196,73 @@ TEST_CASE("schematic text: cross-references across the hierarchy") {
 
 TEST_CASE("schematic text: lookup order") {
     Demo demo;
-    kicad::project::Content content;
-    content.textVariables = kicad::StringMap{{"TITLE", "Project title"}, {"SUPPLIER", "Acme"}};
-    const kicad::Project project(std::move(content));
+    qicad::project::Content content;
+    content.textVariables = qicad::StringMap{{"TITLE", "Project title"}, {"SUPPLIER", "Acme"}};
+    const qicad::Project project(std::move(content));
     demo.environment.project = &project;
     // The title block wins over the project; the project fills the rest.
     CHECK(demo.environment.shownText("${TITLE} ${SUPPLIER} ${PROJECTNAME}") == "Root title Acme demo");
     // Without a shown document, text is as stored.
-    kicad::Environment plain;
+    qicad::Environment plain;
     CHECK(plain.shownText("${TITLE}") == "${TITLE}");
 }
 
 TEST_CASE("schematic text: a multi-unit symbol's references") {
     Demo demo;
-    const auto pages = kicad::detail::schematicPages(demo.root, demo.environment);
-    std::vector<const kicad::schematic::SymbolInstanceItem*> amplifiers;
+    const auto pages = qicad::detail::schematicPages(demo.root, demo.environment);
+    std::vector<const qicad::schematic::SymbolInstanceItem*> amplifiers;
     for (const auto& item : demo.root.items()) {
-        if (const auto* found = kicad::getIf<kicad::schematic::SymbolInstanceItem>(&item); found && found->libraryId == "Amp:Dual") {
+        if (const auto* found = qicad::getIf<qicad::schematic::SymbolInstanceItem>(&item); found && found->libraryId == "Amp:Dual") {
             amplifiers.push_back(found);
         }
     }
     REQUIRE(amplifiers.size() == 2U);
-    const auto onRoot = kicad::detail::inSheetScope(demo.environment, pages, 0);
-    const auto second = kicad::detail::inSymbolScope(onRoot, demo.root, *amplifiers[1], "/r");
+    const auto onRoot = qicad::detail::inSheetScope(demo.environment, pages, 0);
+    const auto second = qicad::detail::inSymbolScope(onRoot, demo.root, *amplifiers[1], "/r");
     CHECK(second.shownText("${REFERENCE} ${SHORT_REFERENCE} ${UNIT} ${SYMBOL_DESCRIPTION} ${SYMBOL_KEYWORDS}") == "U2B U2 B Dual amplifier opamp");
     // Without the definition the unit cannot be told.
-    CHECK(kicad::detail::inSymbolScope(onRoot, *amplifiers[1], "/r").shownText("${REFERENCE}") == "U2");
+    CHECK(qicad::detail::inSymbolScope(onRoot, *amplifiers[1], "/r").shownText("${REFERENCE}") == "U2");
 }
 
 TEST_CASE("schematic text: unit suffixes") {
-    const kicad::Symbol dual = definition("Amp:Dual", 2);
-    const kicad::Symbol many = definition("Amp:Many", 30);
-    const kicad::Symbol named = definition("Amp:Named", 2, "Power");
-    const kicad::Symbol single = definition("Amp:Single", 1);
-    kicad::Environment environment;
-    CHECK(kicad::detail::unitSuffix(&single, 1, environment).empty());
-    CHECK(kicad::detail::unitSuffix(nullptr, 2, environment).empty());
-    CHECK(kicad::detail::unitSuffix(&dual, 1, environment) == "A");
-    CHECK(kicad::detail::unitSuffix(&many, 26, environment) == "Z");
-    CHECK(kicad::detail::unitSuffix(&many, 27, environment) == "AA");
-    CHECK(kicad::detail::unitSuffix(&many, 28, environment) == "AB");
-    CHECK(kicad::detail::unitSuffix(&named, 2, environment) == "Power");
+    const qicad::Symbol dual = definition("Amp:Dual", 2);
+    const qicad::Symbol many = definition("Amp:Many", 30);
+    const qicad::Symbol named = definition("Amp:Named", 2, "Power");
+    const qicad::Symbol single = definition("Amp:Single", 1);
+    qicad::Environment environment;
+    CHECK(qicad::detail::unitSuffix(&single, 1, environment).empty());
+    CHECK(qicad::detail::unitSuffix(nullptr, 2, environment).empty());
+    CHECK(qicad::detail::unitSuffix(&dual, 1, environment) == "A");
+    CHECK(qicad::detail::unitSuffix(&many, 26, environment) == "Z");
+    CHECK(qicad::detail::unitSuffix(&many, 27, environment) == "AA");
+    CHECK(qicad::detail::unitSuffix(&many, 28, environment) == "AB");
+    CHECK(qicad::detail::unitSuffix(&named, 2, environment) == "Power");
 
-    kicad::project::Content content;
-    content.schematicSettings = kicad::project::SchematicSettings{};
+    qicad::project::Content content;
+    content.schematicSettings = qicad::project::SchematicSettings{};
     content.schematicSettings->subpartIdSeparator = '.';
     content.schematicSettings->subpartFirstId = '1';
-    const kicad::Project decimal(std::move(content));
+    const qicad::Project decimal(std::move(content));
     environment.project = &decimal;
-    CHECK(kicad::detail::unitSuffix(&dual, 2, environment) == ".2");
-    CHECK(kicad::detail::unitSuffix(&named, 2, environment) == ".Power");
+    CHECK(qicad::detail::unitSuffix(&dual, 2, environment) == ".2");
+    CHECK(qicad::detail::unitSuffix(&named, 2, environment) == ".Power");
 
     // Decimal units count from 1 whatever the digit.
-    kicad::project::Content fromZero;
-    fromZero.schematicSettings = kicad::project::SchematicSettings{};
+    qicad::project::Content fromZero;
+    fromZero.schematicSettings = qicad::project::SchematicSettings{};
     fromZero.schematicSettings->subpartFirstId = '0';
-    const kicad::Project zero(std::move(fromZero));
+    const qicad::Project zero(std::move(fromZero));
     environment.project = &zero;
-    CHECK(kicad::detail::unitSuffix(&dual, 1, environment) == "1");
-    CHECK(kicad::detail::unitSuffix(&dual, 2, environment) == "2");
+    CHECK(qicad::detail::unitSuffix(&dual, 1, environment) == "1");
+    CHECK(qicad::detail::unitSuffix(&dual, 2, environment) == "2");
 }
 
 TEST_CASE("schematic text: a symbol's footprint parts and status flags") {
     auto placed = symbol("a0000000-0000-4000-8000-0000000000f1", {field("Reference", "R1"), field("Footprint", "Pads")}, {{"/r", "R1"}});
     placed.doNotPopulate = true;
     placed.inBom = false;
-    const kicad::Environment environment;
-    const auto values = kicad::detail::symbolValues(placed, "/r", environment);
+    const qicad::Environment environment;
+    const auto values = qicad::detail::symbolValues(placed, "/r", environment);
     // Without a colon the whole footprint is the library.
     CHECK(values.at("FOOTPRINT_LIBRARY") == "Pads");
     CHECK(values.at("FOOTPRINT_NAME").empty());
@@ -272,10 +272,10 @@ TEST_CASE("schematic text: a symbol's footprint parts and status flags") {
     CHECK(values.at("EXCLUDE_FROM_SIM").empty());
     CHECK(values.at("SYMBOL_IS_POWER").empty());
     // A sheet excluded from simulation excludes what it holds.
-    kicad::detail::SheetStatus status;
+    qicad::detail::SheetStatus status;
     status.excludeFromSim = true;
-    kicad::Schematic document;
-    const auto inSheet = kicad::detail::symbolValues(document, placed, "/r", environment, status);
+    qicad::Schematic document;
+    const auto inSheet = qicad::detail::symbolValues(document, placed, "/r", environment, status);
     CHECK(inSheet.at("EXCLUDE_FROM_SIM") == "Excluded from simulation");
 }
 
@@ -285,7 +285,7 @@ TEST_CASE("schematic text: calculations") {
 }
 
 TEST_CASE("schematic text: shared brace escapes") {
-    using kicad::detail::decodedBraceEscapes;
+    using qicad::detail::decodedBraceEscapes;
     CHECK(decodedBraceEscapes("A{slash}B") == "A/B");
     CHECK(decodedBraceEscapes("{quote}{comma}{space}{dollar}{brace}") == "', ${");
     CHECK(decodedBraceEscapes("{unknown}") == "{unknown}");

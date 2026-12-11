@@ -1,0 +1,91 @@
+// Graphic primitives of boards (`gr_*`) and footprints (`fp_*`).  The
+// conventions of Board.hpp apply.
+#pragma once
+
+#include <optional>
+#include <string>
+#include <variant>
+
+#include "QiCad/Common.hpp"
+#include "QiCad/Drawing.hpp"
+#include "QiCad/Geometry/Arc.hpp"
+#include "QiCad/Geometry/BRep.hpp"
+#include "QiCad/Geometry/Bezier.hpp"
+#include "QiCad/Geometry/Box.hpp"
+#include "QiCad/Geometry/Circle.hpp"
+#include "QiCad/Geometry/Ellipse.hpp"
+#include "QiCad/Geometry/EllipseArc.hpp"
+#include "QiCad/Geometry/Line.hpp"
+#include "QiCad/Geometry/RoundBox.hpp"
+#include "QiCad/PlacedItem.hpp"
+#include "QiCad/Nets.hpp"
+
+namespace qicad::board {
+
+    enum class FillType {
+        Solid,
+        None,
+        Hatch,
+        ReverseHatch,
+        CrossHatch,
+    };
+
+    /// `(fill TYPE ...)`.  Newer fill settings are kept in `extra`.
+    struct Fill {
+        std::optional<FillType> type;
+        Extra extra;
+
+        friend bool operator==(const Fill&, const Fill&) = default;
+    };
+
+    /// The geometry of a graphic primitive, by its record (`gr_*` or `fp_*`):
+    ///   `line`: a Line2d from start to end
+    ///   `rect`: a Box2d from start to end, or a RoundBox2d when it has a radius
+    ///   `circle`: a Circle2d about the local origin, its radius the distance
+    ///     from center to end; the item is placed at the centre and turned
+    ///     toward the end, so the end lies on the local x axis
+    ///   `arc`: an Arc2d through its start, mid and end
+    ///   `poly`: a BRep2d of one closed loop, of lines and the `arc` records of
+    ///     its `pts` (comments in `pts` are dropped)
+    ///   `curve`: a Bezier2d
+    ///   `ellipse`: an Ellipse2d, its radii the major and minor radius
+    ///   `ellipse_arc`: an EllipseArc2d, swept from start_angle to end_angle
+    using GraphicShape = std::variant<geo::Line2d, geo::Box2d, geo::RoundBox2d, geo::Circle2d, geo::Arc2d, geo::BRep2d,
+                                      geo::Bezier2d, geo::Ellipse2d, geo::EllipseArc2d>;
+
+    /// A graphic primitive.
+    struct ShapeItem : PlacedItem {
+    public:
+        explicit ShapeItem(const geo::RigidTransform& position = {}, const std::string& layer = {})
+        : PlacedItem(position, layer)
+        {}
+
+        GraphicShape shape;
+        std::optional<Stroke> stroke;
+        std::optional<Fill> fill;
+        /// `start_shape`, `end_shape`: line endings, from board::versions::lineEndings
+        /// (refused by the written format).
+        std::optional<LineEnding> startShape;
+        std::optional<LineEnding> endShape;
+        std::optional<NetName> net;
+        /// `(layers COPPER MASK)` in place of `(layer COPPER)`: the matching side's mask layer, which
+        /// this outer copper shows through.  None for the usual one layer.
+        std::optional<std::string> maskLayer;
+        /// `(solder_mask_margin LENGTH)`: how far its opening in the mask grows beyond its copper.
+        std::optional<double> solderMaskMargin;
+
+        friend bool operator==(const ShapeItem&, const ShapeItem&) = default;
+
+        /// The placed local box, bounded on the axes; a circle's exactly,
+        /// however its frame is turned.
+        [[nodiscard]] Result<geo::Box2d> boundingBox(const Environment& environment) const override;
+        
+    private:
+        /// The smallest axis-aligned box containing the shape, widened on every
+        /// side by half the stroke width.  Arcs, curves, ellipses and elliptical
+        /// arcs are bounded exactly.
+        [[nodiscard]] Result<geo::Box2d> _localBoundingBox(const Environment& environment) const override;
+        [[nodiscard]] bool _localHitTest(const Environment& environment, const Point3d& point) const override;
+    };
+
+}  // namespace qicad::board

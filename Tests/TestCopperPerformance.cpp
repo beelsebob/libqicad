@@ -13,20 +13,20 @@
 #include <string>
 #include <string_view>
 
-#include "KiCad/Board.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Project.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Project.hpp"
 #include "TestFramework.hpp"
 
 namespace {
 
-#if defined(KICAD_RW_OPTIMISED_LIBRARY)
+#if defined(QICAD_OPTIMISED_LIBRARY)
     constexpr double slowdown = 1;
 #else
     constexpr double slowdown = 40;
 #endif
 
-    const kicad::Environment environment;
+    const qicad::Environment environment;
 
     // The shortest of several runs of `work`, in seconds: run until the runs
     // add up to a tenth of a second, and at most five times.
@@ -47,7 +47,7 @@ namespace {
     /// removes its unused lands, and `count` items on its net (tracks, vias and a
     /// footprint's through-hole pads, in turn) on a grid from 10 mm away,
     /// none near it.
-    kicad::Board farBoard(int count) {
+    qicad::Board farBoard(int count) {
         std::string body = "(via (at 0 0) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net \"GND\") (remove_unused_layers yes) (keep_end_layers no))\n";
         std::string pads;
         for (int i = 0; i < count; ++i) {
@@ -66,13 +66,13 @@ namespace {
             }
         }
         body += "(footprint \"L:F\" (layer \"F.Cu\") (at 0 0)\n" + pads + ")\n";
-        auto parsed = kicad::Board::parse(
+        auto parsed = qicad::Board::parse(
             "(kicad_pcb (version 20260206)\n"
             "  (layers (0 \"F.Cu\" signal) (4 \"In1.Cu\" signal) (2 \"B.Cu\" signal))\n  (net 0 \"\") (net 1 \"GND\")\n" +
             body + ")");
         if (!parsed) {
             test::fail(__FILE__, __LINE__, "the board does not parse: " + parsed.error().message);
-            return kicad::Board{};
+            return qicad::Board{};
         }
         return std::move(*parsed);
     }
@@ -82,7 +82,7 @@ namespace {
     /// that each land overlaps its neighbours' though none reaches the holes
     /// they offer; and a track on In1.Cu from every third via, within its
     /// land.
-    kicad::Board denseBoard(int count) {
+    qicad::Board denseBoard(int count) {
         // A length in tenths of a millimetre, in millimetres.
         const auto mm = [](int tenths) {
             return std::to_string(tenths / 10) + "." + std::to_string(tenths % 10);
@@ -98,13 +98,13 @@ namespace {
                 tracks += "(segment (start " + mm(x) + " " + mm(y) + ") (end " + mm(x) + " " + mm(y + 1) + ") (width 0.1) (layer \"In1.Cu\") (net \"GND\"))\n";
             }
         }
-        auto parsed = kicad::Board::parse(
+        auto parsed = qicad::Board::parse(
             "(kicad_pcb (version 20260206)\n"
             "  (layers (0 \"F.Cu\" signal) (4 \"In1.Cu\" signal) (2 \"B.Cu\" signal))\n  (net 0 \"\") (net 1 \"GND\")\n" +
             vias + tracks + ")");
         if (!parsed) {
             test::fail(__FILE__, __LINE__, "the board does not parse: " + parsed.error().message);
-            return kicad::Board{};
+            return qicad::Board{};
         }
         return std::move(*parsed);
     }
@@ -112,7 +112,7 @@ namespace {
     /// A board with two copper layers holding a footprint of `count`
     /// through-hole pads in rows of 16, each on a net of its own, and its
     /// reference on the silkscreen.
-    kicad::Board padBoard(int count) {
+    qicad::Board padBoard(int count) {
         std::string nets = "(net 0 \"\")";
         std::string pads;
         for (int i = 0; i < count; ++i) {
@@ -121,7 +121,7 @@ namespace {
             pads += "  (pad \"" + std::to_string(i + 1) + "\" thru_hole circle (at " + std::to_string(2 * (i % 16)) + " " + std::to_string(2 * (i / 16)) +
                     ") (size 1.7 1.7) (drill 1) (layers \"*.Cu\") (net \"" + name + "\"))\n";
         }
-        auto parsed = kicad::Board::parse(
+        auto parsed = qicad::Board::parse(
             "(kicad_pcb (version 20260206)\n"
             "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (37 \"F.SilkS\" user))\n  " +
             nets +
@@ -130,14 +130,14 @@ namespace {
             pads + "))");
         if (!parsed) {
             test::fail(__FILE__, __LINE__, "the board does not parse: " + parsed.error().message);
-            return kicad::Board{};
+            return qicad::Board{};
         }
         return std::move(*parsed);
     }
 
     /// The number of lands the first `count` items of `b` keep across its
     /// layers.
-    std::size_t keptLands(const kicad::Board& b, int count) {
+    std::size_t keptLands(const qicad::Board& b, int count) {
         std::size_t kept = 0;
         for (int i = 0; i < count; ++i) {
             for (const char* layer : {"F.Cu", "In1.Cu", "B.Cu"}) {
@@ -148,7 +148,7 @@ namespace {
     }
 
     /// The time to ask for the origin via's copper on every layer of `b`.
-    double landTime(const kicad::Board& b) {
+    double landTime(const qicad::Board& b) {
         return seconds([&] {
             for (const char* layer : {"F.Cu", "In1.Cu", "B.Cu"}) {
                 (void)b.copperShapes(b.items().front(), layer, environment);
@@ -161,8 +161,8 @@ namespace {
 TEST_CASE("performance: removing unused lands among far-away items") {
     const int size = 200;
     const int factor = 4;
-    const kicad::Board small = farBoard(size);
-    const kicad::Board large = farBoard(size * factor);
+    const qicad::Board small = farBoard(size);
+    const qicad::Board large = farBoard(size * factor);
     for (const char* layer : {"F.Cu", "In1.Cu", "B.Cu"}) {
         const auto shapes = large.copperShapes(large.items().front(), layer, environment);
         REQUIRE_OK(shapes);
@@ -184,14 +184,14 @@ TEST_CASE("performance: removing unused lands across a dense board") {
     // its index of nearby copper is built each time.
     const int size = 400;
     const int factor = 4;
-    const kicad::Board small = denseBoard(size);
-    const kicad::Board large = denseBoard(size * factor);
+    const qicad::Board small = denseBoard(size);
+    const qicad::Board large = denseBoard(size * factor);
     // Only the vias with a track keep a land, on In1.Cu.
     CHECK(keptLands(large, size * factor) == static_cast<std::size_t>((size * factor + 2) / 3));
 
-    const auto passTime = [](const kicad::Board& b, int count) {
+    const auto passTime = [](const qicad::Board& b, int count) {
         return seconds([&] {
-            const kicad::Board fresh{kicad::board::Content{b.content()}};
+            const qicad::Board fresh{qicad::board::Content{b.content()}};
             (void)keptLands(fresh, count);
         });
     };
@@ -208,20 +208,20 @@ TEST_CASE("performance: removing unused lands across a dense board") {
 TEST_CASE("performance: a footprint's pads under net classes by pattern") {
     // What the footprint gives text in it, its pads' net classes among them,
     // is worked out only for text that asks, and once for the footprint.
-    auto parsed = kicad::Project::parse(R"({"net_settings": {"classes": [{"name": "Default"}, {"name": "Matrix"}],
+    auto parsed = qicad::Project::parse(R"({"net_settings": {"classes": [{"name": "Default"}, {"name": "Matrix"}],
                                             "netclass_patterns": [{"pattern": "COL*", "netclass": "Matrix"}, {"pattern": "ROW*", "netclass": "Matrix"}]}})");
     REQUIRE_OK(parsed);
-    kicad::Environment classed;
+    qicad::Environment classed;
     classed.project = &*parsed;
     const int size = 64;
     const int factor = 4;
-    const kicad::Board small = padBoard(size);
-    const kicad::Board large = padBoard(size * factor);
+    const qicad::Board small = padBoard(size);
+    const qicad::Board large = padBoard(size * factor);
     const auto shapes = large.copperShapes(large.items().front(), "F.Cu", classed);
     REQUIRE_OK(shapes);
     CHECK(shapes->size() == static_cast<std::size_t>(size * factor));
 
-    const auto padTime = [&](const kicad::Board& b) {
+    const auto padTime = [&](const qicad::Board& b) {
         return seconds([&] { (void)b.copperShapes(b.items().front(), "F.Cu", classed); });
     };
     const double smallTime = padTime(small);

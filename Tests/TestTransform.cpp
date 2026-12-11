@@ -1,27 +1,27 @@
 #include <cmath>
 #include <numbers>
 
-#include "KiCad/Geometry/RigidTransform.hpp"
-#include "KiCad/Geometry/Transform.hpp"
+#include "QiCad/Geometry/RigidTransform.hpp"
+#include "QiCad/Geometry/Transform.hpp"
 #include "TestFramework.hpp"
 
-using kicad::geo::aboutPoint;
-using kicad::geo::affineMatrix;
-using kicad::geo::Angled;
-using kicad::geo::Matrix;
-using kicad::geo::Matrix2x2d;
-using kicad::geo::Matrix3x3d;
-using kicad::geo::Matrix4x4d;
-using kicad::geo::reflectionMatrix;
-using kicad::geo::RigidTransform;
-using kicad::geo::rotationMatrix;
-using kicad::geo::scaleMatrix;
-using kicad::geo::transformDirection;
-using kicad::geo::transformPoint;
-using kicad::geo::translationMatrix;
-using kicad::geo::Vector;
-using kicad::geo::Vector2d;
-using kicad::geo::Vector3d;
+using qicad::geo::aboutPoint;
+using qicad::geo::affineMatrix;
+using qicad::geo::Angled;
+using qicad::geo::Matrix;
+using qicad::geo::Matrix2x2d;
+using qicad::geo::Matrix3x3d;
+using qicad::geo::Matrix4x4d;
+using qicad::geo::reflectionMatrix;
+using qicad::geo::RigidTransform;
+using qicad::geo::rotationMatrix;
+using qicad::geo::scaleMatrix;
+using qicad::geo::transformDirection;
+using qicad::geo::transformPoint;
+using qicad::geo::translationMatrix;
+using qicad::geo::Vector;
+using qicad::geo::Vector2d;
+using qicad::geo::Vector3d;
 
 namespace {
 
@@ -125,7 +125,7 @@ TEST_CASE("transform: rigid transforms rotate by degrees and then move") {
     const RigidTransform placed{{10, 20}, Angled::degrees(90.0)};
     CHECK(near(transformPoint(placed.matrix(), Vector2d(1, 0)), Vector2d(10, 19)));  // x turns away from y
     CHECK(near(transformPoint(placed.matrix(), Vector2d()), Vector2d(10, 20)));
-    CHECK(near(placed.matrix(), translationMatrix(Vector2d(10, 20)) * kicad::geo::placementRotationMatrix(Angled::radians(pi / 2))));
+    CHECK(near(placed.matrix(), translationMatrix(Vector2d(10, 20)) * qicad::geo::placementRotationMatrix(Angled::radians(pi / 2))));
 
     // An angle left out is no rotation.
     const RigidTransform unrotated{{1, 2}};
@@ -133,5 +133,5 @@ TEST_CASE("transform: rigid transforms rotate by degrees and then move") {
     CHECK((unrotated == RigidTransform{{1, 2}, Angled::degrees(0.0)}));
 
     // The inverse undoes the turn and the move.
-    CHECK(near(placed.inverseMatrix() * placed.matrix(), kicad::geo::Matrix3x3d::identity()));
+    CHECK(near(placed.inverseMatrix() * placed.matrix(), qicad::geo::Matrix3x3d::identity()));
 }

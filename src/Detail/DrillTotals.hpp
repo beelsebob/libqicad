@@ -3,9 +3,9 @@
 
 #include <cstddef>
 
-#include "KiCad/Board.hpp"
+#include "QiCad/Board.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     /// The board's drill operations, distinct hole locations and
     /// drill-symbol groups, from every hole a drill map can mark, grouped
@@ -18,4 +18,4 @@ namespace kicad::detail {
 
     [[nodiscard]] DrillTotals drillTotals(const board::Content& board);
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

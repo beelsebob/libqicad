@@ -24,7 +24,7 @@
 #include <unordered_set>
 #include <utility>
 
-namespace kicad::detail::step {
+namespace qicad::detail::step {
 
     namespace {
 
@@ -1750,4 +1750,4 @@ namespace kicad::detail::step {
 
     Geometry geometryOf(const Source& source) { return Reader(source).read(); }
 
-}  // namespace kicad::detail::step
+}  // namespace qicad::detail::step

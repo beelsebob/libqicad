@@ -13,9 +13,9 @@
 #include <unordered_map>
 #include <vector>
 
-#include "KiCad/Common.hpp"
+#include "QiCad/Common.hpp"
 
-namespace kicad::detail::step {
+namespace qicad::detail::step {
 
     /// A parameter of an entity instance (ISO 10303-21 §12.2), its `text` the
     /// whole of it as written.
@@ -113,4 +113,4 @@ namespace kicad::detail::step {
         std::vector<Context> _contexts;
     };
 
-}  // namespace kicad::detail::step
+}  // namespace qicad::detail::step

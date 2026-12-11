@@ -16,18 +16,18 @@
 #include <vector>
 
 #include "Detail/BoardJobs.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/Items.hpp"
-#include "KiCad/CustomRules.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Project.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/Items.hpp"
+#include "QiCad/CustomRules.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Project.hpp"
 #include "TestFramework.hpp"
 
 namespace {
 
-    using kicad::board::JobKind;
+    using qicad::board::JobKind;
 
-    const kicad::Environment environment;
+    const qicad::Environment environment;
 
     const char* const header =
         "(kicad_pcb (version 20260206)\n"
@@ -48,16 +48,16 @@ namespace {
                square("GND", "far", "F.Cu", 0, 100, 0, 120, 20) + square("GND", "back", "B.Cu", 0, 0, 0, 120, 20);
     }
 
-    kicad::Board parsed(const std::string& body) {
-        auto board = kicad::Board::parse(std::string(header) + body + ")");
+    qicad::Board parsed(const std::string& body) {
+        auto board = qicad::Board::parse(std::string(header) + body + ")");
         if (!board) {
             test::fail(__FILE__, __LINE__, "the board does not parse: " + board.error().message);
-            return kicad::Board{};
+            return qicad::Board{};
         }
         return std::move(*board);
     }
 
-    const kicad::board::ZoneItem& zoneNamed(const kicad::Board& b, const std::string& name) {
+    const qicad::board::ZoneItem& zoneNamed(const qicad::Board& b, const std::string& name) {
         for (const auto& zone : b.zones()) {
             if (zone.name == name) {
                 return zone;
@@ -66,38 +66,38 @@ namespace {
         throw std::logic_error("no zone named " + name);
     }
 
-    kicad::board::Item track(double x0, double y, double x1, const std::string& layer, const std::string& net) {
-        kicad::board::SegmentItem segment{kicad::geo::RigidTransform{{x0, y}}, layer};
-        segment.end = kicad::Vector2d{x1 - x0, 0};
+    qicad::board::Item track(double x0, double y, double x1, const std::string& layer, const std::string& net) {
+        qicad::board::SegmentItem segment{qicad::geo::RigidTransform{{x0, y}}, layer};
+        segment.end = qicad::Vector2d{x1 - x0, 0};
         segment.width = 0.2;
-        segment.net = kicad::NetName{net};
+        segment.net = qicad::NetName{net};
         return segment;
     }
 
-    kicad::board::Item via(double x, double y, const std::string& net) {
-        kicad::board::ViaItem made{kicad::geo::RigidTransform{{x, y}}};
+    qicad::board::Item via(double x, double y, const std::string& net) {
+        qicad::board::ViaItem made{qicad::geo::RigidTransform{{x, y}}};
         made.size = 0.8;
         made.drill = 0.4;
-        made.net = kicad::NetName{net};
+        made.net = qicad::NetName{net};
         return made;
     }
 
-    void add(kicad::Board& b, kicad::board::Item item) {
-        REQUIRE_OK(b.transaction("Add", [&](kicad::Mutable<kicad::Board>& change) { change.addItem(std::move(item)); }));
+    void add(qicad::Board& b, qicad::board::Item item) {
+        REQUIRE_OK(b.transaction("Add", [&](qicad::Mutable<qicad::Board>& change) { change.addItem(std::move(item)); }));
     }
 
     /// The fills of `b` found by filling every zone, under `rules`.
-    kicad::board::ZoneFills wholeFill(const kicad::Board& b, const kicad::Environment& under = environment, const kicad::CustomRules* rules = nullptr) {
-        kicad::Board copy{b};
+    qicad::board::ZoneFills wholeFill(const qicad::Board& b, const qicad::Environment& under = environment, const qicad::CustomRules* rules = nullptr) {
+        qicad::Board copy{b};
         std::mutex mutex;
         std::condition_variable changed;
-        std::vector<kicad::board::ZoneFillResult> results;
-        std::optional<kicad::Error> failure;
+        std::vector<qicad::board::ZoneFillResult> results;
+        std::optional<qicad::Error> failure;
         std::size_t expected = 0;
         for (const auto& zone : copy.zones()) {
             expected += !zone.keepout && !(zone.placement && zone.placement->enabled) ? 1 : 0;
         }
-        copy.refillZones(under, rules, [&](kicad::Result<kicad::board::ZoneFillResult> result) {
+        copy.refillZones(under, rules, [&](qicad::Result<qicad::board::ZoneFillResult> result) {
             const std::scoped_lock lock(mutex);
             if (result) {
                 results.push_back(std::move(*result));
@@ -118,15 +118,15 @@ namespace {
     }
 
     /// The zones the last run of the job filled on `layer`, by name.
-    std::set<std::string> filledOn(const kicad::Board& b, const std::string& layer) {
+    std::set<std::string> filledOn(const qicad::Board& b, const std::string& layer) {
         std::set<std::string> out;
-        const auto last = kicad::detail::BoardAccess::lastFill(b);
+        const auto last = qicad::detail::BoardAccess::lastFill(b);
         REQUIRE(last != nullptr);
         for (const auto& [item, child, on] : last->filled) {
             if (on != layer) {
                 continue;
             }
-            for (auto it = b.zones(); it != kicad::ZoneIterator(); ++it) {
+            for (auto it = b.zones(); it != qicad::ZoneIterator(); ++it) {
                 if (b.itemIds()[it.itemIndex()] == item && it.childIndex() == child) {
                     out.insert(it->name);
                 }
@@ -139,7 +139,7 @@ namespace {
 
     /// Runs the job, requiring what it leaves to be what filling the whole board
     /// would have made, whatever it did or did not fill.
-    void fillAndCheck(kicad::Board& b, const kicad::Environment& under = environment, const kicad::CustomRules* rules = nullptr) {
+    void fillAndCheck(qicad::Board& b, const qicad::Environment& under = environment, const qicad::CustomRules* rules = nullptr) {
         b.ensureJob(JobKind::ZoneFill);
         b.waitForJobs();
         REQUIRE(b.jobCurrent(JobKind::ZoneFill));
@@ -147,8 +147,8 @@ namespace {
         CHECK(b.zoneFills() == wholeFill(b, under, rules));
     }
 
-    kicad::Board filledBoard(const std::string& body) {
-        kicad::Board b = parsed(body);
+    qicad::Board filledBoard(const std::string& body) {
+        qicad::Board b = parsed(body);
         fillAndCheck(b);
         return b;
     }
@@ -207,9 +207,9 @@ TEST_CASE("zone fill job: a zone refilled leaves those above it standing") {
 TEST_CASE("zone fill job: an edited zone is refilled, with those below it") {
     auto b = filledBoard(zones());
     auto edited = b.items()[1];  // mid
-    kicad::get<kicad::board::ZoneItem>(edited).minThickness = 0.3;
-    const kicad::ItemId id = b.itemIds()[1];
-    REQUIRE_OK(b.transaction("Edit", [&](kicad::Mutable<kicad::Board>& change) { return change.replaceItem(id, edited); }));
+    qicad::get<qicad::board::ZoneItem>(edited).minThickness = 0.3;
+    const qicad::ItemId id = b.itemIds()[1];
+    REQUIRE_OK(b.transaction("Edit", [&](qicad::Mutable<qicad::Board>& change) { return change.replaceItem(id, edited); }));
     fillAndCheck(b);
     CHECK((filledOn(b, "F.Cu") == Names{"mid", "low"}));
 }
@@ -219,31 +219,31 @@ TEST_CASE("zone fill job: a zone's new rank takes in those it passed") {
     // `low` overtakes `mid`, whose fill it was cut around, and it is `mid` that
     // is now cut around it.
     auto edited = b.items()[2];
-    kicad::get<kicad::board::ZoneItem>(edited).priority = 5;
-    const kicad::ItemId id = b.itemIds()[2];
-    REQUIRE_OK(b.transaction("Edit", [&](kicad::Mutable<kicad::Board>& change) { return change.replaceItem(id, edited); }));
+    qicad::get<qicad::board::ZoneItem>(edited).priority = 5;
+    const qicad::ItemId id = b.itemIds()[2];
+    REQUIRE_OK(b.transaction("Edit", [&](qicad::Mutable<qicad::Board>& change) { return change.replaceItem(id, edited); }));
     fillAndCheck(b);
     CHECK((filledOn(b, "F.Cu") == Names{"low", "mid", "high"}));
 
     // Dropping again, those it was above are freed of it.
     auto dropped = b.items()[2];
-    kicad::get<kicad::board::ZoneItem>(dropped).priority = -1;
-    REQUIRE_OK(b.transaction("Edit", [&](kicad::Mutable<kicad::Board>& change) { return change.replaceItem(id, dropped); }));
+    qicad::get<qicad::board::ZoneItem>(dropped).priority = -1;
+    REQUIRE_OK(b.transaction("Edit", [&](qicad::Mutable<qicad::Board>& change) { return change.replaceItem(id, dropped); }));
     fillAndCheck(b);
     CHECK((filledOn(b, "F.Cu") == Names{"low", "mid", "high"}));
 }
 
 TEST_CASE("zone fill job: a zone removed refills those below it that it touched") {
     auto b = filledBoard(zones());
-    const kicad::ItemId id = b.itemIds()[1];  // mid
-    REQUIRE_OK(b.transaction("Remove", [&](kicad::Mutable<kicad::Board>& change) { return change.removeItem(id); }));
+    const qicad::ItemId id = b.itemIds()[1];  // mid
+    REQUIRE_OK(b.transaction("Remove", [&](qicad::Mutable<qicad::Board>& change) { return change.removeItem(id); }));
     fillAndCheck(b);
     CHECK((filledOn(b, "F.Cu") == Names{"low"}));
 }
 
 TEST_CASE("zone fill job: a zone added is filled, with those below it that it touches") {
     auto b = filledBoard(zones());
-    add(b, kicad::Board::parse(std::string(header) + square("VCC", "new", "F.Cu", 1, 25, 0, 35, 20) + ")")->items().front());
+    add(b, qicad::Board::parse(std::string(header) + square("VCC", "new", "F.Cu", 1, 25, 0, 35, 20) + ")")->items().front());
     fillAndCheck(b);
     CHECK((filledOn(b, "F.Cu") == Names{"new", "low"}));
 }
@@ -256,8 +256,8 @@ TEST_CASE("zone fill job: what no zone is near refills nothing") {
     fillAndCheck(b);
     CHECK(filledOn(b, "F.Cu").empty());
     // Over them all, on a layer they are not on.
-    kicad::board::ShapeItem silk{kicad::geo::RigidTransform{{0, 10}}, "F.SilkS"};
-    silk.shape = kicad::geo::Line2d{{0, 0}, {100, 0}};
+    qicad::board::ShapeItem silk{qicad::geo::RigidTransform{{0, 10}}, "F.SilkS"};
+    silk.shape = qicad::geo::Line2d{{0, 0}, {100, 0}};
     add(b, silk);
     fillAndCheck(b);
     CHECK(filledOn(b, "F.Cu").empty());
@@ -271,19 +271,19 @@ TEST_CASE("zone fill job: an edit to a footprint counts for the parts of it that
           (property "Reference" "R1" (at 0 -3) (layer "F.SilkS") (effects (font (size 1 1))))
           (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net "VCC"))))");
     const std::size_t index = b.items().size() - 1;
-    const kicad::ItemId id = b.itemIds()[index];
+    const qicad::ItemId id = b.itemIds()[index];
 
     // Its reference moved, on silk: its pad has not moved.
     auto labelled = b.items()[index];
-    kicad::get<kicad::board::FootprintProperty>(kicad::get<kicad::board::FootprintInstanceItem>(labelled).footprint.items[0]).position = kicad::geo::RigidTransform{{0, 3}};
-    REQUIRE_OK(b.transaction("Label", [&](kicad::Mutable<kicad::Board>& change) { return change.replaceItem(id, labelled); }));
+    qicad::get<qicad::board::FootprintProperty>(qicad::get<qicad::board::FootprintInstanceItem>(labelled).footprint.items[0]).position = qicad::geo::RigidTransform{{0, 3}};
+    REQUIRE_OK(b.transaction("Label", [&](qicad::Mutable<qicad::Board>& change) { return change.replaceItem(id, labelled); }));
     fillAndCheck(b);
     CHECK(filledOn(b, "F.Cu").empty());
 
     // Its pad grown: the zone it is in.
     auto grown = b.items()[index];
-    kicad::get<kicad::board::PadItem>(kicad::get<kicad::board::FootprintInstanceItem>(grown).footprint.items[1]).size = kicad::Vector2d{2, 2};
-    REQUIRE_OK(b.transaction("Pad", [&](kicad::Mutable<kicad::Board>& change) { return change.replaceItem(id, grown); }));
+    qicad::get<qicad::board::PadItem>(qicad::get<qicad::board::FootprintInstanceItem>(grown).footprint.items[1]).size = qicad::Vector2d{2, 2};
+    REQUIRE_OK(b.transaction("Pad", [&](qicad::Mutable<qicad::Board>& change) { return change.replaceItem(id, grown); }));
     fillAndCheck(b);
     CHECK((filledOn(b, "F.Cu") == Names{"far"}));
 }
@@ -303,9 +303,9 @@ TEST_CASE("zone fill job: an edit undone needs no more than the edit did") {
 TEST_CASE("zone fill job: an insertion moves items without refilling what they are near") {
     auto b = filledBoard(zones() + "(segment (start 104 10) (end 116 10) (width 0.2) (layer \"F.Cu\") (net \"VCC\"))\n");
     const auto inserted = track(60, 10, 70, "F.Cu", "VCC");
-    REQUIRE_OK(b.transaction("Insert", [&](kicad::Mutable<kicad::Board>& change) -> kicad::Result<void> {
+    REQUIRE_OK(b.transaction("Insert", [&](qicad::Mutable<qicad::Board>& change) -> qicad::Result<void> {
         auto made = change.insertItem(0, inserted);
-        return made ? kicad::Result<void>{} : std::unexpected(made.error());
+        return made ? qicad::Result<void>{} : std::unexpected(made.error());
     }));
     fillAndCheck(b);
     CHECK(filledOn(b, "F.Cu").empty());
@@ -313,7 +313,7 @@ TEST_CASE("zone fill job: an insertion moves items without refilling what they a
 
 TEST_CASE("zone fill job: a keepout refills the zones it could carve") {
     auto b = filledBoard(zones());
-    const auto keepout = kicad::Board::parse(std::string(header) +
+    const auto keepout = qicad::Board::parse(std::string(header) +
                                              "(zone (layer \"F.Cu\") (name \"keepout\") (keepout (tracks allowed) (vias allowed) (pads allowed) (copperpour not_allowed) (footprints allowed)) "
                                              "(polygon (pts (xy 105 5) (xy 110 5) (xy 110 10) (xy 105 10))))\n)");
     REQUIRE_OK(keepout);
@@ -332,8 +332,8 @@ TEST_CASE("zone fill job: islands are found again through zones not refilled") {
     REQUIRE(b.filledPolygons(zoneNamed(b, "right")).size() == 2);
 
     // Without its via, `left` connects to nothing, and nor does that part.
-    const kicad::ItemId viaId = b.itemIds()[3];
-    REQUIRE_OK(b.transaction("Remove", [&](kicad::Mutable<kicad::Board>& change) { return change.removeItem(viaId); }));
+    const qicad::ItemId viaId = b.itemIds()[3];
+    REQUIRE_OK(b.transaction("Remove", [&](qicad::Mutable<qicad::Board>& change) { return change.removeItem(viaId); }));
     fillAndCheck(b);
     // `right` is too far from the via to be filled again, but loses the part.
     CHECK((filledOn(b, "F.Cu") == Names{"left"}));
@@ -377,21 +377,21 @@ TEST_CASE("zone fill job: copper text whose value changes counts as an item edit
           (property "Reference" "R1" (at 0 0) (layer "F.SilkS") (effects (font (size 1 1))))
           (property "Value" "10k" (at 0 2) (layer "F.SilkS") (effects (font (size 1 1))))))");
     const std::size_t index = b.items().size() - 1;
-    const kicad::ItemId id = b.itemIds()[index];
+    const qicad::ItemId id = b.itemIds()[index];
     const auto* high = b.zoneFills().find(b.itemIds()[0]);
 
     // Nothing near the zone it is in has been edited but what it shows.
     auto edited = b.items()[index];
-    kicad::get<kicad::board::FootprintProperty>(kicad::get<kicad::board::FootprintInstanceItem>(edited).footprint.items[1]).attributes.text.text = "100 kilohms and then some";
-    REQUIRE_OK(b.transaction("Value", [&](kicad::Mutable<kicad::Board>& change) { return change.replaceItem(id, edited); }));
+    qicad::get<qicad::board::FootprintProperty>(qicad::get<qicad::board::FootprintInstanceItem>(edited).footprint.items[1]).attributes.text.text = "100 kilohms and then some";
+    REQUIRE_OK(b.transaction("Value", [&](qicad::Mutable<qicad::Board>& change) { return change.replaceItem(id, edited); }));
     fillAndCheck(b);
     CHECK((filledOn(b, "F.Cu") == Names{"far"}));
     CHECK(b.zoneFills().find(b.itemIds()[0]) == high);
 
     // Its reference moved: the text shows the same, so nothing is touched.
     auto moved = b.items()[index];
-    kicad::get<kicad::board::FootprintProperty>(kicad::get<kicad::board::FootprintInstanceItem>(moved).footprint.items[0]).position = kicad::geo::RigidTransform{{0, 5}};
-    REQUIRE_OK(b.transaction("Move", [&](kicad::Mutable<kicad::Board>& change) { return change.replaceItem(id, moved); }));
+    qicad::get<qicad::board::FootprintProperty>(qicad::get<qicad::board::FootprintInstanceItem>(moved).footprint.items[0]).position = qicad::geo::RigidTransform{{0, 5}};
+    REQUIRE_OK(b.transaction("Move", [&](qicad::Mutable<qicad::Board>& change) { return change.replaceItem(id, moved); }));
     fillAndCheck(b);
     CHECK(filledOn(b, "F.Cu").empty());
 }
@@ -409,14 +409,14 @@ TEST_CASE("zone fill job: copper text showing the drill totals counts when they 
 }
 
 TEST_CASE("zone fill job: under rules, a group or a change to nets' order counts everywhere") {
-    auto rules = kicad::CustomRules::parse("(version 1)\n(rule \"grouped\" (constraint clearance (min 1mm)) (condition \"A.memberOfGroup('g')\"))\n");
+    auto rules = qicad::CustomRules::parse("(version 1)\n(rule \"grouped\" (constraint clearance (min 1mm)) (condition \"A.memberOfGroup('g')\"))\n");
     REQUIRE_OK(rules);
-    kicad::Board b = parsed(zones());
+    qicad::Board b = parsed(zones());
     b.setStandardInputs(environment, &*rules);
     fillAndCheck(b, environment, &*rules);
 
     // A group of nothing near any zone can bring anything under the rule.
-    const auto grouped = kicad::Board::parse(std::string(header) + "(group \"g\" (members))\n)");
+    const auto grouped = qicad::Board::parse(std::string(header) + "(group \"g\" (members))\n)");
     REQUIRE_OK(grouped);
     add(b, grouped->items().front());
     fillAndCheck(b, environment, &*rules);
@@ -435,7 +435,7 @@ TEST_CASE("zone fill job: under rules, a group or a change to nets' order counts
 
 TEST_CASE("zone fill job: without rules, a group counts for nothing") {
     auto b = filledBoard(zones());
-    const auto grouped = kicad::Board::parse(std::string(header) + "(group \"g\" (members))\n)");
+    const auto grouped = qicad::Board::parse(std::string(header) + "(group \"g\" (members))\n)");
     REQUIRE_OK(grouped);
     add(b, grouped->items().front());
     fillAndCheck(b);
@@ -444,9 +444,9 @@ TEST_CASE("zone fill job: without rules, a group counts for nothing") {
 
 TEST_CASE("zone fill job: new standard inputs refill everything") {
     auto b = filledBoard(zones());
-    const auto project = kicad::Project::parse(R"({"net_settings": {"classes": [{"name": "Default", "clearance": 1}]}})");
+    const auto project = qicad::Project::parse(R"({"net_settings": {"classes": [{"name": "Default", "clearance": 1}]}})");
     REQUIRE_OK(project);
-    kicad::Environment under;
+    qicad::Environment under;
     under.project = &*project;
     b.setStandardInputs(under);
     fillAndCheck(b, under);
@@ -454,9 +454,9 @@ TEST_CASE("zone fill job: new standard inputs refill everything") {
 }
 
 TEST_CASE("zone fill job: a board's thickness counts everywhere only if post-machining goes by it") {
-    const auto thinned = [](kicad::Board& b) {
-        REQUIRE_OK(b.transaction("Thin", [](kicad::Mutable<kicad::Board>& change) {
-            kicad::board::GeneralSettings general;
+    const auto thinned = [](qicad::Board& b) {
+        REQUIRE_OK(b.transaction("Thin", [](qicad::Mutable<qicad::Board>& change) {
+            qicad::board::GeneralSettings general;
             general.thickness = 0.8;
             change.setGeneralSettings(general);
         }));
@@ -482,22 +482,22 @@ TEST_CASE("zone fill job: what is not an item and no zone looks at refills nothi
         CHECK(filledOn(b, "F.Cu").empty());
         CHECK(filledOn(b, "B.Cu").empty());
     };
-    check([](kicad::Mutable<kicad::Board>& change) { change.setVersion(1); });
-    check([](kicad::Mutable<kicad::Board>& change) { change.setOrigin({5, 5}); });
-    check([](kicad::Mutable<kicad::Board>& change) { change.setTitleBlock(kicad::TitleBlock{.title = "New"}); });
-    check([](kicad::Mutable<kicad::Board>& change) { change.setProperties({{"A", "B"}}); });
-    check([](kicad::Mutable<kicad::Board>& change) { change.addLeadingComment(kicad::Comment{"note"}); });
+    check([](qicad::Mutable<qicad::Board>& change) { change.setVersion(1); });
+    check([](qicad::Mutable<qicad::Board>& change) { change.setOrigin({5, 5}); });
+    check([](qicad::Mutable<qicad::Board>& change) { change.setTitleBlock(qicad::TitleBlock{.title = "New"}); });
+    check([](qicad::Mutable<qicad::Board>& change) { change.setProperties({{"A", "B"}}); });
+    check([](qicad::Mutable<qicad::Board>& change) { change.addLeadingComment(qicad::Comment{"note"}); });
     // A layer that is not copper.
-    check([&](kicad::Mutable<kicad::Board>& change) {
+    check([&](qicad::Mutable<qicad::Board>& change) {
         auto table = b.layers();
-        table.push_back({40, "User.1", kicad::board::LayerType::User, false, std::nullopt});
+        table.push_back({40, "User.1", qicad::board::LayerType::User, false, std::nullopt});
         change.setLayers(std::move(table));
     });
 }
 
 TEST_CASE("zone fill job: the title block counts where text shows it") {
     auto b = filledBoard(zones() + "(gr_text \"${TITLE}\" (at 102 10) (layer \"F.Cu\") (effects (font (size 1 1)) (justify left)))\n");
-    REQUIRE_OK(b.transaction("Title", [](kicad::Mutable<kicad::Board>& change) { change.setTitleBlock(kicad::TitleBlock{.title = "A much longer title than there was"}); }));
+    REQUIRE_OK(b.transaction("Title", [](qicad::Mutable<qicad::Board>& change) { change.setTitleBlock(qicad::TitleBlock{.title = "A much longer title than there was"}); }));
     fillAndCheck(b);
     CHECK((filledOn(b, "F.Cu") == Names{"far"}));
 }
@@ -505,17 +505,17 @@ TEST_CASE("zone fill job: the title block counts where text shows it") {
 TEST_CASE("zone fill job: a copper layer added or removed takes in only the zones on it") {
     auto b = filledBoard(zones() + square("VCC", "all", "*.Cu", 0, 200, 0, 220, 20));
     const auto table = b.layers();
-    const kicad::board::LayerDefinition inner{1, "In1.Cu", kicad::board::LayerType::Signal, false, std::nullopt};
+    const qicad::board::LayerDefinition inner{1, "In1.Cu", qicad::board::LayerType::Signal, false, std::nullopt};
     auto with = table;
     with.insert(with.begin() + 1, inner);
-    REQUIRE_OK(b.transaction("Add layer", [&](kicad::Mutable<kicad::Board>& change) { change.setLayers(with); }));
+    REQUIRE_OK(b.transaction("Add layer", [&](qicad::Mutable<qicad::Board>& change) { change.setLayers(with); }));
     fillAndCheck(b);
     CHECK(filledOn(b, "F.Cu").empty());
     CHECK(filledOn(b, "B.Cu").empty());
     CHECK((filledOn(b, "In1.Cu") == Names{"all"}));
 
     // Removed again: the fill there goes with it, and nothing else is filled.
-    REQUIRE_OK(b.transaction("Remove layer", [&](kicad::Mutable<kicad::Board>& change) { change.setLayers(table); }));
+    REQUIRE_OK(b.transaction("Remove layer", [&](qicad::Mutable<qicad::Board>& change) { change.setLayers(table); }));
     fillAndCheck(b);
     CHECK(filledOn(b, "F.Cu").empty());
 }
@@ -524,7 +524,7 @@ TEST_CASE("zone fill job: a copper stack turned over is everywhere") {
     auto b = filledBoard(zones());
     auto turned = b.layers();
     std::ranges::swap(turned[0], turned[1]);
-    REQUIRE_OK(b.transaction("Turn", [&](kicad::Mutable<kicad::Board>& change) { change.setLayers(turned); }));
+    REQUIRE_OK(b.transaction("Turn", [&](qicad::Mutable<qicad::Board>& change) { change.setLayers(turned); }));
     fillAndCheck(b);
     CHECK((filledOn(b, "F.Cu") == Names{"high", "mid", "low", "far"}));
 }
@@ -533,23 +533,23 @@ TEST_CASE("zone fill job: default hatch positions take in hatched and thieving z
     auto b = filledBoard(zones() + R"(
         (zone (net "GND") (layer "F.Cu") (name "hatched") (hatch edge 0.5) (fill yes (mode hatch) (hatch_thickness 1) (hatch_gap 1))
           (polygon (pts (xy 200 0) (xy 220 0) (xy 220 20) (xy 200 20)))))");
-    kicad::board::Setup setup;
-    kicad::board::ZoneDefaults defaults;
-    kicad::board::ZoneLayerProperties at;
+    qicad::board::Setup setup;
+    qicad::board::ZoneDefaults defaults;
+    qicad::board::ZoneLayerProperties at;
     at.layer = "F.Cu";
-    at.hatchPosition = kicad::Point2d{0.5, 0.5};
+    at.hatchPosition = qicad::Point2d{0.5, 0.5};
     defaults.layerProperties.push_back(at);
     setup.zoneDefaults = defaults;
-    REQUIRE_OK(b.transaction("Defaults", [&](kicad::Mutable<kicad::Board>& change) { change.setSetup(setup); }));
+    REQUIRE_OK(b.transaction("Defaults", [&](qicad::Mutable<qicad::Board>& change) { change.setSetup(setup); }));
     fillAndCheck(b);
     CHECK((filledOn(b, "F.Cu") == Names{"hatched"}));
 }
 
 TEST_CASE("zone fill job: dash ratios take in zones near copper that could be dashed") {
     auto b = filledBoard(zones() + "(gr_line (start 102 10) (end 118 10) (stroke (width 0.2) (type dash)) (layer \"F.Cu\"))\n");
-    const auto plotted = kicad::Board::parse(std::string(header) + "(setup (pcbplotparams (dashed_line_dash_ratio 6.0) (dashed_line_gap_ratio 2.0)))\n)");
+    const auto plotted = qicad::Board::parse(std::string(header) + "(setup (pcbplotparams (dashed_line_dash_ratio 6.0) (dashed_line_gap_ratio 2.0)))\n)");
     REQUIRE_OK(plotted);
-    REQUIRE_OK(b.transaction("Plot", [&](kicad::Mutable<kicad::Board>& change) { change.setSetup(plotted->setup()); }));
+    REQUIRE_OK(b.transaction("Plot", [&](qicad::Mutable<qicad::Board>& change) { change.setSetup(plotted->setup()); }));
     fillAndCheck(b);
     CHECK((filledOn(b, "F.Cu") == Names{"far"}));
 }
@@ -568,10 +568,10 @@ namespace {
     }
 
     /// `b` with its first `count` items, its edges, replaced by those of `body`.
-    void replaceEdges(kicad::Board& b, const std::string& body, std::size_t count = 4) {
-        const auto parsed = kicad::Board::parse(std::string(header) + body + ")");
+    void replaceEdges(qicad::Board& b, const std::string& body, std::size_t count = 4) {
+        const auto parsed = qicad::Board::parse(std::string(header) + body + ")");
         REQUIRE_OK(parsed);
-        REQUIRE_OK(b.transaction("Edges", [&](kicad::Mutable<kicad::Board>& change) -> kicad::Result<void> {
+        REQUIRE_OK(b.transaction("Edges", [&](qicad::Mutable<qicad::Board>& change) -> qicad::Result<void> {
             for (std::size_t i = 0; i < count; ++i) {
                 auto replaced = change.replaceItem(b.itemIds()[i], parsed->items()[i]);
                 if (!replaced) {
@@ -610,8 +610,8 @@ TEST_CASE("zone fill job: an outline opened leaves zones wholly inside it standi
     auto b = filledBoard(edged());
     // Without an edge there is no valid region, so nothing is clipped: only what
     // reached outside it can change.
-    const kicad::ItemId id = b.itemIds()[1];
-    REQUIRE_OK(b.transaction("Remove", [&](kicad::Mutable<kicad::Board>& change) { return change.removeItem(id); }));
+    const qicad::ItemId id = b.itemIds()[1];
+    REQUIRE_OK(b.transaction("Remove", [&](qicad::Mutable<qicad::Board>& change) { return change.removeItem(id); }));
     fillAndCheck(b);
     CHECK((filledOn(b, "F.Cu") == Names{"across", "beyond", "top", "left"}));
     CHECK(filledOn(b, "B.Cu").empty());
@@ -623,7 +623,7 @@ TEST_CASE("zone fill job: an outline opened leaves zones wholly inside it standi
 
 TEST_CASE("zone fill job: a cutout in the board refills the zones it is in") {
     auto b = filledBoard(edged());
-    const auto cutout = kicad::Board::parse(std::string(header) + "(gr_circle (center 20 20) (end 25 20) (stroke (width 0.1)) (fill no) (layer \"Edge.Cuts\"))\n)");
+    const auto cutout = qicad::Board::parse(std::string(header) + "(gr_circle (center 20 20) (end 25 20) (stroke (width 0.1)) (fill no) (layer \"Edge.Cuts\"))\n)");
     REQUIRE_OK(cutout);
     add(b, cutout->items().front());
     fillAndCheck(b);
@@ -634,8 +634,8 @@ TEST_CASE("zone fill job: a cutout in the board refills the zones it is in") {
 TEST_CASE("zone fill job: an edge's clearance reaches a zone it is near, not in") {
     auto b = filledBoard(square("GND", "z", "F.Cu", 0, 0, 0, 10, 10) + square("GND", "other", "F.Cu", 0, 50, 0, 60, 10));
     // A short shape on Edge.Cuts just off the zone, not closing any region.
-    kicad::board::ShapeItem edge{kicad::geo::RigidTransform{{10.2, 5}}, "Edge.Cuts"};
-    edge.shape = kicad::geo::Line2d{{0, 0}, {1, 0}};
+    qicad::board::ShapeItem edge{qicad::geo::RigidTransform{{10.2, 5}}, "Edge.Cuts"};
+    edge.shape = qicad::geo::Line2d{{0, 0}, {1, 0}};
     add(b, edge);
     fillAndCheck(b);
     CHECK((filledOn(b, "F.Cu") == Names{"z"}));
@@ -652,7 +652,7 @@ namespace {
 
     /// Random edits of `b`, each followed by the job, whose result must always be
     /// what filling the whole board makes.
-    void editAtRandom(kicad::Board& b, unsigned seed, int steps, const kicad::Environment& under, const kicad::CustomRules* rules) {
+    void editAtRandom(qicad::Board& b, unsigned seed, int steps, const qicad::Environment& under, const qicad::CustomRules* rules) {
         std::mt19937 random(seed);
         const auto pick = [&](std::size_t count) { return std::uniform_int_distribution<std::size_t>(0, count - 1)(random); };
         const auto number = [&](double low, double high) { return std::uniform_real_distribution<double>(low, high)(random); };
@@ -668,80 +668,80 @@ namespace {
             }
             return found.empty() ? std::nullopt : std::optional(found[pick(found.size())]);
         };
-        const auto isZone = [](const kicad::board::Item& item) { return kicad::holdsAlternative<kicad::board::ZoneItem>(item); };
-        const auto isTrack = [](const kicad::board::Item& item) { return kicad::holdsAlternative<kicad::board::SegmentItem>(item); };
-        const auto isVia = [](const kicad::board::Item& item) { return kicad::holdsAlternative<kicad::board::ViaItem>(item); };
-        const auto isFootprint = [](const kicad::board::Item& item) { return kicad::holdsAlternative<kicad::board::FootprintInstanceItem>(item); };
+        const auto isZone = [](const qicad::board::Item& item) { return qicad::holdsAlternative<qicad::board::ZoneItem>(item); };
+        const auto isTrack = [](const qicad::board::Item& item) { return qicad::holdsAlternative<qicad::board::SegmentItem>(item); };
+        const auto isVia = [](const qicad::board::Item& item) { return qicad::holdsAlternative<qicad::board::ViaItem>(item); };
+        const auto isFootprint = [](const qicad::board::Item& item) { return qicad::holdsAlternative<qicad::board::FootprintInstanceItem>(item); };
         std::size_t partial = 0;
         for (int step = 0; step < steps; ++step) {
-            kicad::Result<void> done;
-            const auto replace = [&](std::size_t index, kicad::board::Item item) {
-                const kicad::ItemId id = b.itemIds()[index];
-                done = b.transaction("Replace", [&](kicad::Mutable<kicad::Board>& change) { return change.replaceItem(id, item); });
+            qicad::Result<void> done;
+            const auto replace = [&](std::size_t index, qicad::board::Item item) {
+                const qicad::ItemId id = b.itemIds()[index];
+                done = b.transaction("Replace", [&](qicad::Mutable<qicad::Board>& change) { return change.replaceItem(id, item); });
             };
             switch (pick(15)) {
                 case 0:
                 case 1: {
                     const double x = number(0, 110);
-                    done = b.transaction("Track", [&](kicad::Mutable<kicad::Board>& change) { change.addItem(track(x, number(0, 20), x + number(1, 15), layers[pick(2)], nets[pick(3)])); });
+                    done = b.transaction("Track", [&](qicad::Mutable<qicad::Board>& change) { change.addItem(track(x, number(0, 20), x + number(1, 15), layers[pick(2)], nets[pick(3)])); });
                     break;
                 }
                 case 2:
-                    done = b.transaction("Via", [&](kicad::Mutable<kicad::Board>& change) { change.addItem(via(number(0, 120), number(0, 20), nets[pick(3)])); });
+                    done = b.transaction("Via", [&](qicad::Mutable<qicad::Board>& change) { change.addItem(via(number(0, 120), number(0, 20), nets[pick(3)])); });
                     break;
                 case 3:
                     if (const auto at = indexOf(isTrack)) {
-                        const kicad::ItemId id = b.itemIds()[*at];
-                        done = b.transaction("Remove", [&](kicad::Mutable<kicad::Board>& change) { return change.removeItem(id); });
+                        const qicad::ItemId id = b.itemIds()[*at];
+                        done = b.transaction("Remove", [&](qicad::Mutable<qicad::Board>& change) { return change.removeItem(id); });
                     }
                     break;
                 case 4:
                     if (const auto at = indexOf(isVia)) {
                         auto moved = b.items()[*at];
-                        kicad::get<kicad::board::ViaItem>(moved).setPosition(kicad::geo::RigidTransform{{number(0, 120), number(0, 20)}});
+                        qicad::get<qicad::board::ViaItem>(moved).setPosition(qicad::geo::RigidTransform{{number(0, 120), number(0, 20)}});
                         replace(*at, std::move(moved));
                     }
                     break;
                 case 5:
                     if (const auto at = indexOf(isTrack)) {
                         auto widened = b.items()[*at];
-                        kicad::get<kicad::board::SegmentItem>(widened).width = number(0.1, 1.5);
+                        qicad::get<qicad::board::SegmentItem>(widened).width = number(0.1, 1.5);
                         replace(*at, std::move(widened));
                     }
                     break;
                 case 6:
                     if (const auto at = indexOf(isZone)) {
                         auto reranked = b.items()[*at];
-                        kicad::get<kicad::board::ZoneItem>(reranked).priority = static_cast<std::int64_t>(pick(5));
+                        qicad::get<qicad::board::ZoneItem>(reranked).priority = static_cast<std::int64_t>(pick(5));
                         replace(*at, std::move(reranked));
                     }
                     break;
                 case 7:
                     if (const auto at = indexOf(isZone)) {
                         auto renetted = b.items()[*at];
-                        kicad::get<kicad::board::ZoneItem>(renetted).net = kicad::NetName{nets[pick(2)]};
+                        qicad::get<qicad::board::ZoneItem>(renetted).net = qicad::NetName{nets[pick(2)]};
                         replace(*at, std::move(renetted));
                     }
                     break;
                 case 8:
                     if (const auto at = indexOf(isZone); at && b.zoneFills().size() > 3) {
-                        const kicad::ItemId id = b.itemIds()[*at];
-                        done = b.transaction("Remove zone", [&](kicad::Mutable<kicad::Board>& change) { return change.removeItem(id); });
+                        const qicad::ItemId id = b.itemIds()[*at];
+                        done = b.transaction("Remove zone", [&](qicad::Mutable<qicad::Board>& change) { return change.removeItem(id); });
                     }
                     break;
                 case 9: {
                     const double x = number(0, 100);
                     const double y = number(0, 10);
-                    const auto zone = kicad::Board::parse(std::string(header) + square(nets[pick(2)], "added", layers[pick(2)], static_cast<int>(pick(5)), x, y, x + number(5, 30), y + number(5, 15)) + ")");
+                    const auto zone = qicad::Board::parse(std::string(header) + square(nets[pick(2)], "added", layers[pick(2)], static_cast<int>(pick(5)), x, y, x + number(5, 30), y + number(5, 15)) + ")");
                     REQUIRE_OK(zone);
-                    done = b.transaction("Zone", [&](kicad::Mutable<kicad::Board>& change) { change.addItem(zone->items().front()); });
+                    done = b.transaction("Zone", [&](qicad::Mutable<qicad::Board>& change) { change.addItem(zone->items().front()); });
                     break;
                 }
                 case 10:
                     if (const auto at = indexOf(isFootprint)) {
                         auto moved = b.items()[*at];
-                        auto& footprint = kicad::get<kicad::board::FootprintInstanceItem>(moved);
-                        footprint.setTransform(kicad::geo::SimilarityTransform({number(0, 120), number(0, 20)}, kicad::Angled::degrees(number(0, 360)), {1.0, 1.0}));
+                        auto& footprint = qicad::get<qicad::board::FootprintInstanceItem>(moved);
+                        footprint.setTransform(qicad::geo::SimilarityTransform({number(0, 120), number(0, 20)}, qicad::Angled::degrees(number(0, 360)), {1.0, 1.0}));
                         replace(*at, std::move(moved));
                     }
                     break;
@@ -752,7 +752,7 @@ namespace {
                     // The outline moved, through the zones, closed or (rarely) not.
                     std::vector<std::size_t> edges;
                     for (std::size_t i = 0; i < b.items().size(); ++i) {
-                        const auto* shape = kicad::getIf<kicad::board::ShapeItem>(&b.items()[i]);
+                        const auto* shape = qicad::getIf<qicad::board::ShapeItem>(&b.items()[i]);
                         if (shape != nullptr && shape->layer() == "Edge.Cuts") {
                             edges.push_back(i);
                         }
@@ -766,9 +766,9 @@ namespace {
                             return "(gr_line (start " + std::to_string(x0) + " " + std::to_string(y0) + ") (end " + std::to_string(x1) + " " + std::to_string(y1) + ") (stroke (width 0.1)) (layer \"Edge.Cuts\"))\n";
                         };
                         const bool open = pick(8) == 0;
-                        const auto parsedEdges = kicad::Board::parse(std::string(header) + line(left, top, right, top) + line(right, top, right, bottom + (open ? 1.0 : 0.0)) + line(right, bottom, left, bottom) + line(left, bottom, left, top) + ")");
+                        const auto parsedEdges = qicad::Board::parse(std::string(header) + line(left, top, right, top) + line(right, top, right, bottom + (open ? 1.0 : 0.0)) + line(right, bottom, left, bottom) + line(left, bottom, left, top) + ")");
                         REQUIRE_OK(parsedEdges);
-                        done = b.transaction("Outline", [&](kicad::Mutable<kicad::Board>& change) -> kicad::Result<void> {
+                        done = b.transaction("Outline", [&](qicad::Mutable<qicad::Board>& change) -> qicad::Result<void> {
                             for (std::size_t e = 0; e < edges.size(); ++e) {
                                 auto replaced = change.replaceItem(b.itemIds()[edges[e]], parsedEdges->items()[e]);
                                 if (!replaced) {
@@ -781,7 +781,7 @@ namespace {
                     break;
                 }
                 case 13:
-                    done = b.transaction("Title", [&](kicad::Mutable<kicad::Board>& change) { change.setTitleBlock(kicad::TitleBlock{.title = std::string(pick(30), 'x')}); });
+                    done = b.transaction("Title", [&](qicad::Mutable<qicad::Board>& change) { change.setTitleBlock(qicad::TitleBlock{.title = std::string(pick(30), 'x')}); });
                     break;
                 default:
                     (void)b.redo();
@@ -789,7 +789,7 @@ namespace {
             }
             REQUIRE_OK(done);
             fillAndCheck(b, under, rules);
-            const auto last = kicad::detail::BoardAccess::lastFill(b);
+            const auto last = qicad::detail::BoardAccess::lastFill(b);
             REQUIRE(last != nullptr);
             std::size_t all = 0;
             for (const auto& zone : b.zones()) {
@@ -826,19 +826,19 @@ namespace {
 
 TEST_CASE("zone fill job: through any edits, what it leaves is what filling the whole board makes") {
     for (const unsigned seed : {1U, 2U, 3U}) {
-        kicad::Board b = parsed(zones() + busy);
+        qicad::Board b = parsed(zones() + busy);
         fillAndCheck(b);
         editAtRandom(b, seed, 40, environment, nullptr);
     }
 }
 
 TEST_CASE("zone fill job: under rules too") {
-    auto rules = kicad::CustomRules::parse(
+    auto rules = qicad::CustomRules::parse(
         "(version 1)\n"
         "(rule \"wide\" (constraint clearance (min 1mm)) (condition \"A.NetName == 'VCC' && B.Type == 'Zone'\"))\n"
         "(rule \"tracks\" (constraint physical_clearance (min 0.4mm)) (condition \"A.Type == 'Track' && B.Type == 'Zone'\"))\n");
     REQUIRE_OK(rules);
-    kicad::Board b = parsed(zones() + busy);
+    qicad::Board b = parsed(zones() + busy);
     b.setStandardInputs(environment, &*rules);
     fillAndCheck(b, environment, &*rules);
     editAtRandom(b, 7, 40, environment, &*rules);

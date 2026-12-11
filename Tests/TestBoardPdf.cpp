@@ -6,21 +6,21 @@
 #include <string>
 #include <vector>
 
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/FootprintInstanceItem.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Project.hpp"
-#include "KiCad/Stylesheet.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/FootprintInstanceItem.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Project.hpp"
+#include "QiCad/Stylesheet.hpp"
 #include "TestFramework.hpp"
 
-#if KICAD_RW_WITH_PDFIUM
+#if QICAD_WITH_PDFIUM
 #include "PdfReading.hpp"
 #endif
 
 namespace {
 
-    kicad::Board fullBoard() {
-        auto board = kicad::Board::read(std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "full.kicad_pcb");
+    qicad::Board fullBoard() {
+        auto board = qicad::Board::read(std::filesystem::path(QICAD_TEST_DATA_DIR) / "full.kicad_pcb");
         REQUIRE(board.has_value());
         return std::move(*board);
     }
@@ -30,8 +30,8 @@ namespace {
     }
 
     /// An environment drawing in `stylesheet`.
-    kicad::Environment drawingIn(const kicad::Stylesheet& stylesheet) {
-        kicad::Environment environment;
+    qicad::Environment drawingIn(const qicad::Stylesheet& stylesheet) {
+        qicad::Environment environment;
         environment.stylesheet = stylesheet;
         return environment;
     }
@@ -47,7 +47,7 @@ namespace {
 }  // namespace
 
 TEST_CASE("board pdf: a page for each copper layer by default") {
-    const kicad::Board board = fullBoard();
+    const qicad::Board board = fullBoard();
     const auto data = board.pdfData({});
     REQUIRE(data.has_value());
     const std::string pdf = text(*data);
@@ -59,8 +59,8 @@ TEST_CASE("board pdf: a page for each copper layer by default") {
 }
 
 TEST_CASE("board pdf: layer groups make the pages, titled by their primary layer") {
-    const kicad::Board board = fullBoard();
-    kicad::Stylesheet sheet;
+    const qicad::Board board = fullBoard();
+    qicad::Stylesheet sheet;
     sheet.pcb.drawing.layers.push_back({{std::string("F.Cu"), std::string("B.Cu")}, 1});
     const auto data = board.pdfData(drawingIn(sheet));
     REQUIRE(data.has_value());
@@ -70,8 +70,8 @@ TEST_CASE("board pdf: layer groups make the pages, titled by their primary layer
 }
 
 TEST_CASE("board pdf: layers the board lacks are left out") {
-    const kicad::Board board = fullBoard();
-    kicad::Stylesheet unknown;
+    const qicad::Board board = fullBoard();
+    qicad::Stylesheet unknown;
     unknown.pcb.drawing.layers.push_back({{std::string("No.Such"), std::string("F.Cu")}, 0});
     const auto data = board.pdfData(drawingIn(unknown));
     REQUIRE(data.has_value());
@@ -79,18 +79,18 @@ TEST_CASE("board pdf: layers the board lacks are left out") {
     CHECK(count(pdf, "/Type /Page ") == 1);
     CHECK(pdf.find("(No.Such) Tj") != std::string::npos);
 
-    kicad::Stylesheet primary;
+    qicad::Stylesheet primary;
     primary.pcb.drawing.layers.push_back({{std::string("F.Cu")}, 1});
     const auto refused = board.pdfData(drawingIn(primary));
     REQUIRE(!refused.has_value());
-    CHECK(refused.error().code == kicad::ErrorCode::InvalidArgument);
+    CHECK(refused.error().code == qicad::ErrorCode::InvalidArgument);
 }
 
 TEST_CASE("board pdf: a group's layers are drawn last first, whichever is primary") {
-    const kicad::Board board = fullBoard();
-    kicad::Stylesheet sheet;
-    sheet.pcb.layers["F.Cu"].color = kicad::Color4f(255, 0, 0, 1.0f);
-    sheet.pcb.layers["B.Cu"].color = kicad::Color4f(0, 0, 255, 1.0f);
+    const qicad::Board board = fullBoard();
+    qicad::Stylesheet sheet;
+    sheet.pcb.layers["F.Cu"].color = qicad::Color4f(255, 0, 0, 1.0f);
+    sheet.pcb.layers["B.Cu"].color = qicad::Color4f(0, 0, 255, 1.0f);
     const std::string red = "1.0000 0.0000 0.0000 rg";
     const std::string blue = "0.0000 0.0000 1.0000 rg";
     for (const std::size_t primary : {std::size_t{0}, std::size_t{1}}) {
@@ -106,43 +106,43 @@ TEST_CASE("board pdf: a group's layers are drawn last first, whichever is primar
 }
 
 TEST_CASE("board pdf: footprint popups by side") {
-    const kicad::Board board = fullBoard();
+    const qicad::Board board = fullBoard();
     std::size_t front = 0;
     std::size_t back = 0;
-    for (const auto& footprint : board.items<kicad::board::ItemType::FootprintInstance>()) {
+    for (const auto& footprint : board.items<qicad::board::ItemType::FootprintInstance>()) {
         ++(footprint.layer() == "B.Cu" ? back : front);
     }
-    const kicad::Stylesheet sheet;
+    const qicad::Stylesheet sheet;
     const auto pages = board.copperLayerCount();
-    const auto annotations = [&](kicad::FootprintPopupStyle style) {
+    const auto annotations = [&](qicad::FootprintPopupStyle style) {
         const auto data = board.pdfData(drawingIn(sheet), style);
         REQUIRE(data.has_value());
         return count(text(*data), "/Subtype /Square");
     };
-    CHECK(annotations(kicad::FootprintPopupStyleFront) == front * pages);
-    CHECK(annotations(kicad::FootprintPopupStyleBack) == back * pages);
-    CHECK(annotations(kicad::FootprintPopupStyleFrontAndBack) == (front + back) * pages);
+    CHECK(annotations(qicad::FootprintPopupStyleFront) == front * pages);
+    CHECK(annotations(qicad::FootprintPopupStyleBack) == back * pages);
+    CHECK(annotations(qicad::FootprintPopupStyleFrontAndBack) == (front + back) * pages);
     CHECK(front + back > 0);
 }
 
 TEST_CASE("board pdf: popup bits") {
-    CHECK(kicad::FootprintPopupStyleNone.none());
-    CHECK(kicad::FootprintPopupStyleFront.test(static_cast<std::size_t>(kicad::BoardSide::Front)));
-    CHECK(!kicad::FootprintPopupStyleFront.test(static_cast<std::size_t>(kicad::BoardSide::Back)));
-    CHECK(kicad::FootprintPopupStyleBack.test(static_cast<std::size_t>(kicad::BoardSide::Back)));
-    CHECK(kicad::FootprintPopupStyleFrontAndBack.all());
+    CHECK(qicad::FootprintPopupStyleNone.none());
+    CHECK(qicad::FootprintPopupStyleFront.test(static_cast<std::size_t>(qicad::BoardSide::Front)));
+    CHECK(!qicad::FootprintPopupStyleFront.test(static_cast<std::size_t>(qicad::BoardSide::Back)));
+    CHECK(qicad::FootprintPopupStyleBack.test(static_cast<std::size_t>(qicad::BoardSide::Back)));
+    CHECK(qicad::FootprintPopupStyleFrontAndBack.all());
 }
 
 TEST_CASE("board pdf: refilling leaves the board alone, and exportPdf writes pdfData") {
-    const kicad::Board board = fullBoard();
-    const kicad::Board before{board};
-    kicad::Stylesheet sheet;
+    const qicad::Board board = fullBoard();
+    const qicad::Board before{board};
+    qicad::Stylesheet sheet;
     sheet.pcb.drawing.refillZones = true;
     const auto data = board.pdfData(drawingIn(sheet));
     REQUIRE(data.has_value());
     CHECK((board == before));
 
-    const auto path = std::filesystem::temp_directory_path() / "kicad_rw_board_pdf_test.pdf";
+    const auto path = std::filesystem::temp_directory_path() / "qicad_board_pdf_test.pdf";
     REQUIRE(board.exportPdf(path, drawingIn(sheet)).has_value());
     std::ifstream in(path, std::ios::binary);
     const std::vector<std::uint8_t> written{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
@@ -151,12 +151,12 @@ TEST_CASE("board pdf: refilling leaves the board alone, and exportPdf writes pdf
 }
 
 TEST_CASE("board pdf: net colours come from the environment's project") {
-    const kicad::Board board = fullBoard();
-    kicad::project::Content content;
+    const qicad::Board board = fullBoard();
+    qicad::project::Content content;
     content.netSettings.emplace();
-    content.netSettings->netColors["GND"] = kicad::Color4f(0, 255, 0, 1.0f);
-    const kicad::Project project{std::move(content)};
-    kicad::Environment environment;
+    content.netSettings->netColors["GND"] = qicad::Color4f(0, 255, 0, 1.0f);
+    const qicad::Project project{std::move(content)};
+    qicad::Environment environment;
     environment.project = &project;
     environment.stylesheet.pcb.drawing.layers.push_back({{std::string("F.Cu")}, 0});
     const auto plain = board.pdfData(environment);
@@ -176,8 +176,8 @@ namespace {
 
     /// A board with a closed outline and a footprint whose pad opens the
     /// mask under its reference.
-    kicad::Board layeredBoard() {
-        auto board = kicad::Board::parse(R"((kicad_pcb (version 20260206)
+    qicad::Board layeredBoard() {
+        auto board = qicad::Board::parse(R"((kicad_pcb (version 20260206)
             (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (1 "F.Mask" user) (25 "Edge.Cuts" user) (5 "F.SilkS" user "F.Silkscreen"))
             (footprint "R" (layer "F.Cu") (at 10 10)
                 (property "Reference" "R1" (at 0 0) (layer "F.SilkS") (effects (font (size 1 1) (thickness 0.15))))
@@ -191,11 +191,11 @@ namespace {
 }  // namespace
 
 TEST_CASE("board pdf: non-copper layers and the board area are drawn") {
-    const kicad::Board board = layeredBoard();
-    kicad::Stylesheet sheet;
-    sheet.pcb.layers["F.SilkS"].color = kicad::Color4f(255, 0, 255, 1.0f);
-    sheet.pcb.layers["Edge.Cuts"].color = kicad::Color4f(0, 255, 255, 1.0f);
-    sheet.pcb.boardArea.color = kicad::Color4f(255, 255, 0, 1.0f);
+    const qicad::Board board = layeredBoard();
+    qicad::Stylesheet sheet;
+    sheet.pcb.layers["F.SilkS"].color = qicad::Color4f(255, 0, 255, 1.0f);
+    sheet.pcb.layers["Edge.Cuts"].color = qicad::Color4f(0, 255, 255, 1.0f);
+    sheet.pcb.boardArea.color = qicad::Color4f(255, 255, 0, 1.0f);
     sheet.pcb.drawing.layers.push_back({{std::string("Edge.Cuts"), std::string("F.SilkS")}, 0});
     const auto data = board.pdfData(drawingIn(sheet));
     REQUIRE(data.has_value());
@@ -211,10 +211,10 @@ TEST_CASE("board pdf: non-copper layers and the board area are drawn") {
 }
 
 TEST_CASE("board pdf: silkscreen overrides and trimming") {
-    const kicad::Board board = layeredBoard();
-    kicad::Stylesheet sheet;
+    const qicad::Board board = layeredBoard();
+    qicad::Stylesheet sheet;
     sheet.pcb.drawing.layers.push_back({{std::string("F.SilkS")}, 0});
-    sheet.pcb.frontSilkscreenReference = kicad::ItemStyle{kicad::Color4f(0, 128, 0, 1.0f)};
+    sheet.pcb.frontSilkscreenReference = qicad::ItemStyle{qicad::Color4f(0, 128, 0, 1.0f)};
     const std::string green = "0.0000 0.5020 0.0000 rg";
     const auto data = board.pdfData(drawingIn(sheet));
     REQUIRE(data.has_value());
@@ -228,7 +228,7 @@ TEST_CASE("board pdf: silkscreen overrides and trimming") {
 }
 
 TEST_CASE("board shapes: any layer of the board, pads on masks by wildcard") {
-    const kicad::Board board = layeredBoard();
+    const qicad::Board board = layeredBoard();
     std::size_t silk = 0;
     std::size_t mask = 0;
     for (const auto& item : board.items()) {
@@ -243,13 +243,13 @@ TEST_CASE("board shapes: any layer of the board, pads on masks by wildcard") {
     CHECK(mask == 1);
     const auto refused = board.layerShapes(*board.items().begin(), "No.Such", {});
     REQUIRE(!refused.has_value());
-    CHECK(refused.error().code == kicad::ErrorCode::InvalidArgument);
+    CHECK(refused.error().code == qicad::ErrorCode::InvalidArgument);
 }
 
 TEST_CASE("board pdf: layers by display name, in groups and styles") {
-    const kicad::Board board = layeredBoard();
-    kicad::Stylesheet sheet;
-    sheet.pcb.layers["F.Silkscreen"].color = kicad::Color4f(255, 0, 255, 1.0f);
+    const qicad::Board board = layeredBoard();
+    qicad::Stylesheet sheet;
+    sheet.pcb.layers["F.Silkscreen"].color = qicad::Color4f(255, 0, 255, 1.0f);
     sheet.pcb.drawing.layers.push_back({{std::string("F.Silkscreen")}, 0});
     const auto data = board.pdfData(drawingIn(sheet));
     REQUIRE(data.has_value());
@@ -259,8 +259,8 @@ TEST_CASE("board pdf: layers by display name, in groups and styles") {
 }
 
 TEST_CASE("board pdf: pads labelled with their numbers and nets in their styles") {
-    const kicad::Board board = fullBoard();
-    kicad::Stylesheet sheet;
+    const qicad::Board board = fullBoard();
+    qicad::Stylesheet sheet;
     sheet.pcb.padName.color = {12.0f, 34.0f, 56.0f, 1.0f};
     sheet.pcb.trackNetName.color = {78.0f, 90.0f, 12.0f, 1.0f};
     const auto data = board.pdfData(drawingIn(sheet));
@@ -283,9 +283,9 @@ TEST_CASE("board pdf: pads labelled with their numbers and nets in their styles"
 }
 
 TEST_CASE("board pdf: vias labelled with their nets in black by default") {
-    const kicad::Board board = fullBoard();
-    CHECK(kicad::Stylesheet{}.pcb.viaNetName.color == kicad::Color4f(0, 0, 0, 1.0f));
-    kicad::Stylesheet sheet;
+    const qicad::Board board = fullBoard();
+    CHECK(qicad::Stylesheet{}.pcb.viaNetName.color == qicad::Color4f(0, 0, 0, 1.0f));
+    qicad::Stylesheet sheet;
     sheet.pcb.viaNetName.color = {98.0f, 76.0f, 54.0f, 1.0f};
     const auto data = board.pdfData(drawingIn(sheet));
     REQUIRE(data.has_value());
@@ -298,7 +298,7 @@ TEST_CASE("board pdf: vias labelled with their nets in black by default") {
 }
 
 TEST_CASE("board pdf: net names pretty printed on pad labels") {
-    std::ifstream in(std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "full.kicad_pcb");
+    std::ifstream in(std::filesystem::path(QICAD_TEST_DATA_DIR) / "full.kicad_pcb");
     const std::string source{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
     // The pdf with the board's /VCC net renamed `name`.
     const auto pdfNamed = [&](const std::string& name) {
@@ -306,9 +306,9 @@ TEST_CASE("board pdf: net names pretty printed on pad labels") {
         for (std::size_t at = renamed.find("\"/VCC\""); at != std::string::npos; at = renamed.find("\"/VCC\"", at + name.size() + 2)) {
             renamed.replace(at, 6, '"' + name + '"');
         }
-        auto board = kicad::Board::parse(renamed);
+        auto board = qicad::Board::parse(renamed);
         REQUIRE(board.has_value());
-        const auto data = board->pdfData(drawingIn(kicad::Stylesheet{}));
+        const auto data = board->pdfData(drawingIn(qicad::Stylesheet{}));
         REQUIRE(data.has_value());
         return text(*data);
     };
@@ -338,12 +338,12 @@ TEST_CASE("board pdf: net names pretty printed on pad labels") {
 TEST_CASE("board pdf: straight tracks labelled with their nets along them") {
     // A board of one track on `net`, `length` long and 0.5 wide.
     const auto glyphsPlaced = [](const std::string& net, double length) {
-        auto board = kicad::Board::parse("(kicad_pcb (version 20240108) (generator \"test\")\n"
+        auto board = qicad::Board::parse("(kicad_pcb (version 20240108) (generator \"test\")\n"
                                          "  (layers (0 \"F.Cu\" signal) (31 \"B.Cu\" signal))\n"
                                          "  (net 0 \"\") (net 1 \"" + net + "\")\n"
                                          "  (segment (start 0 0) (end " + std::to_string(length) + " 0) (width 0.5) (layer \"F.Cu\") (net 1))\n)\n");
         REQUIRE(board.has_value());
-        const auto data = board->pdfData(drawingIn(kicad::Stylesheet{}));
+        const auto data = board->pdfData(drawingIn(qicad::Stylesheet{}));
         REQUIRE(data.has_value());
         return count(text(*data), " cm /G");
     };
@@ -356,12 +356,12 @@ TEST_CASE("board pdf: straight tracks labelled with their nets along them") {
 TEST_CASE("board pdf: arc tracks labelled with their nets following them") {
     // A board of one arc track on `net` through `mid`, 0.5 wide.
     const auto glyphsPlaced = [](const std::string& net, const std::string& mid, const std::string& end) {
-        auto board = kicad::Board::parse("(kicad_pcb (version 20240108) (generator \"test\")\n"
+        auto board = qicad::Board::parse("(kicad_pcb (version 20240108) (generator \"test\")\n"
                                          "  (layers (0 \"F.Cu\" signal) (31 \"B.Cu\" signal))\n"
                                          "  (net 0 \"\") (net 1 \"" + net + "\")\n"
                                          "  (arc (start 0 0) (mid " + mid + ") (end " + end + ") (width 0.5) (layer \"F.Cu\") (net 1))\n)\n");
         REQUIRE(board.has_value());
-        const auto data = board->pdfData(drawingIn(kicad::Stylesheet{}));
+        const auto data = board->pdfData(drawingIn(qicad::Stylesheet{}));
         REQUIRE(data.has_value());
         return count(text(*data), " cm /G");
     };
@@ -371,9 +371,9 @@ TEST_CASE("board pdf: arc tracks labelled with their nets following them") {
     CHECK(glyphsPlaced("AB", "0.1 -0.1", "0.2 0") == 0);
 }
 
-#if KICAD_RW_WITH_PDFIUM
+#if QICAD_WITH_PDFIUM
 TEST_CASE("board pdf: the board's text can be found") {
-    kicad::Stylesheet sheet;
+    qicad::Stylesheet sheet;
     sheet.pcb.drawing.layers.push_back({{std::string("F.SilkS"), std::string("F.Fab")}, 0});
     const auto data = fullBoard().pdfData(drawingIn(sheet));
     REQUIRE(data.has_value());
@@ -388,10 +388,10 @@ TEST_CASE("board pdf: the board's text can be found") {
 }
 #endif
 
-#if KICAD_RW_WITH_PDFIUM
+#if QICAD_WITH_PDFIUM
 TEST_CASE("board pdf: text in boxes, tables and dimensions can be found") {
     const std::string effects = "(effects (font (size 1 1)))";
-    auto board = kicad::Board::parse(
+    auto board = qicad::Board::parse(
         "(kicad_pcb (version 20260206)\n"
         "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (5 \"F.SilkS\" user))\n"
         "  (net 0 \"\")\n"
@@ -405,7 +405,7 @@ TEST_CASE("board pdf: text in boxes, tables and dimensions can be found") {
         " (style (thickness 0.1) (arrow_length 1) (text_position_mode 0))"
         " (gr_text \"\" (at 5 42) (layer \"F.SilkS\") " + effects + ")))");
     REQUIRE(board.has_value());
-    kicad::Stylesheet sheet;
+    qicad::Stylesheet sheet;
     sheet.pcb.drawing.layers.push_back({{std::string("F.SilkS")}, 0});
     const auto data = board->pdfData(drawingIn(sheet));
     REQUIRE(data.has_value());
@@ -420,15 +420,15 @@ TEST_CASE("board pdf: text in boxes, tables and dimensions can be found") {
 }
 #endif
 
-#if KICAD_RW_WITH_PDFIUM
+#if QICAD_WITH_PDFIUM
 TEST_CASE("board pdf: scripts copy as plain text") {
-    auto board = kicad::Board::parse(
+    auto board = qicad::Board::parse(
         "(kicad_pcb (version 20260206)\n"
         "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (5 \"F.SilkS\" user))\n"
         "  (net 0 \"\")\n"
         "  (gr_text \"V_{CC} I^{2}C H_{2}O ~{RESET} I_{max} 10^{-3}\" (at 20 10) (layer \"F.SilkS\") (effects (font (size 2 2)))))");
     REQUIRE(board.has_value());
-    kicad::Stylesheet sheet;
+    qicad::Stylesheet sheet;
     sheet.pcb.drawing.layers.push_back({{std::string("F.SilkS")}, 0});
     const auto data = board->pdfData(drawingIn(sheet));
     REQUIRE(data.has_value());

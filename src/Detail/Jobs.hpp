@@ -42,9 +42,9 @@
 #include <vector>
 
 #include "Detail/ThreadPool.hpp"
-#include "KiCad/Common.hpp"
+#include "QiCad/Common.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     /// What a result was made from: a revision of the document, and a
     /// generation of the other things it depends on.  Each only ever grows.
@@ -424,4 +424,4 @@ namespace kicad::detail {
         std::shared_ptr<Inbox> _inbox;
     };
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

@@ -6,10 +6,10 @@
 #include "Detail/Files.hpp"
 #include "Detail/SchematicDrawing.hpp"
 #include "Detail/SchematicJobs.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Schematic.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Schematic.hpp"
 
-namespace kicad {
+namespace qicad {
 
     Result<std::vector<std::uint8_t>> Schematic::pdfData(const Environment& environment) const {
         Environment shown = environment;
@@ -35,4 +35,4 @@ namespace kicad {
         return detail::writeFileAtomically(outPath, std::string(data->begin(), data->end()));
     }
 
-}  // namespace kicad
+}  // namespace qicad

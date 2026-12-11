@@ -13,9 +13,9 @@
 #include "Detail/BoardDrawing.hpp"
 #include "Detail/Drawing.hpp"
 #include "Detail/Files.hpp"
-#include "KiCad/Board.hpp"
+#include "QiCad/Board.hpp"
 
-namespace kicad {
+namespace qicad {
 
     namespace {
 
@@ -357,4 +357,4 @@ namespace kicad {
         return detail::writeFileAtomically(outPath, std::string(data->begin(), data->end()));
     }
 
-}  // namespace kicad
+}  // namespace qicad

@@ -29,7 +29,7 @@
 #include "Detail/Icosphere.hpp"
 #include "Detail/Triangulation.hpp"
 
-namespace kicad::detail::step {
+namespace qicad::detail::step {
 
     namespace {
 
@@ -2784,4 +2784,4 @@ namespace kicad::detail::step {
         return true;
     }
 
-}  // namespace kicad::detail::step
+}  // namespace qicad::detail::step

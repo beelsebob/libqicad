@@ -12,33 +12,33 @@
 #include <utility>
 #include <vector>
 
-#include "KiCad/Geometry/Arc.hpp"
-#include "KiCad/Geometry/BRep.hpp"
-#include "KiCad/Geometry/Bezier.hpp"
-#include "KiCad/Geometry/Circle.hpp"
-#include "KiCad/Geometry/Ellipse.hpp"
-#include "KiCad/Geometry/EllipseArc.hpp"
-#include "KiCad/Geometry/Polygon.hpp"
-#include "KiCad/Geometry/RigidTransform.hpp"
-#include "KiCad/Geometry/RoundBox.hpp"
-#include "KiCad/Geometry/Transform.hpp"
+#include "QiCad/Geometry/Arc.hpp"
+#include "QiCad/Geometry/BRep.hpp"
+#include "QiCad/Geometry/Bezier.hpp"
+#include "QiCad/Geometry/Circle.hpp"
+#include "QiCad/Geometry/Ellipse.hpp"
+#include "QiCad/Geometry/EllipseArc.hpp"
+#include "QiCad/Geometry/Polygon.hpp"
+#include "QiCad/Geometry/RigidTransform.hpp"
+#include "QiCad/Geometry/RoundBox.hpp"
+#include "QiCad/Geometry/Transform.hpp"
 #include "TestFramework.hpp"
 
-using kicad::geo::Angled;
-using kicad::geo::Arc2d;
-using kicad::geo::Bezier2d;
-using kicad::geo::Box2d;
-using kicad::geo::BRep2d;
-using kicad::geo::Circle2d;
-using kicad::geo::Ellipse2d;
-using kicad::geo::EllipseArc2d;
-using kicad::geo::Matrix3x3d;
-using kicad::geo::OffsetCurve2d;
-using kicad::geo::rotationMatrix;
-using kicad::geo::RoundBox2d;
-using kicad::geo::scaleMatrix;
-using kicad::geo::translationMatrix;
-using kicad::geo::Vector2d;
+using qicad::geo::Angled;
+using qicad::geo::Arc2d;
+using qicad::geo::Bezier2d;
+using qicad::geo::Box2d;
+using qicad::geo::BRep2d;
+using qicad::geo::Circle2d;
+using qicad::geo::Ellipse2d;
+using qicad::geo::EllipseArc2d;
+using qicad::geo::Matrix3x3d;
+using qicad::geo::OffsetCurve2d;
+using qicad::geo::rotationMatrix;
+using qicad::geo::RoundBox2d;
+using qicad::geo::scaleMatrix;
+using qicad::geo::translationMatrix;
+using qicad::geo::Vector2d;
 
 namespace {
 
@@ -177,10 +177,10 @@ TEST_CASE("geometry: circles") {
     const Ellipse2d moved = c.transformed(translationMatrix(Vector2d{1, 1}) * scaleMatrix(Vector2d{-2, 2}));
     CHECK(near(moved.center, Vector2d{-1, 5}));
     CHECK(near(moved.radii, Vector2d{6, 6}));
-    const Circle2d placed = c.transformed(kicad::geo::RigidTransform{{10, 0}, Angled::degrees(90)});
+    const Circle2d placed = c.transformed(qicad::geo::RigidTransform{{10, 0}, Angled::degrees(90)});
     CHECK(near(placed.center, Vector2d{12, -1}));
     CHECK(placed.radius == 3);
-    const Circle2d unturned = c.transformed(kicad::geo::RigidTransform{{10, 0}});
+    const Circle2d unturned = c.transformed(qicad::geo::RigidTransform{{10, 0}});
     CHECK(near(unturned.center, Vector2d{11, 2}));
     const Ellipse2d stretched = c.transformed(scaleMatrix(Vector2d{1, 3}));
     CHECK(near(stretched.radii, Vector2d{9, 3}));
@@ -201,7 +201,7 @@ TEST_CASE("geometry: arcs") {
     const auto mirrored = a.transformed(scaleMatrix(Vector2d{-1, 1}));
     CHECK(near(mirrored.startPoint(), Vector2d{-2, 0}));
     CHECK(near(mirrored.endPoint(), Vector2d{0, 2}));
-    CHECK(mirrored.start.unit() == kicad::geo::AngleUnit::Degrees);
+    CHECK(mirrored.start.unit() == qicad::geo::AngleUnit::Degrees);
     const EllipseArc2d stretched = a.transformed(scaleMatrix(Vector2d{1, 3}));
     CHECK(near(stretched.startPoint(), Vector2d{2, 0}));
     CHECK(near(stretched.endPoint(), Vector2d{0, 6}));
@@ -266,10 +266,10 @@ TEST_CASE("geometry: boundary representations") {
     // A 4 x 2 rectangle with its right side bulged out by a half circle,
     // turning from x toward y, and a square hole turning the other way.
     BRep2d shape{{
-        {{Edge{kicad::geo::Line2d{{0, 0}, {4, 0}}}, Edge{Arc2d{{4, 1}, 1, Angled::degrees(-90), Angled::degrees(180)}},
-          Edge{kicad::geo::Line2d{{4, 2}, {0, 2}}}, Edge{kicad::geo::Line2d{{0, 2}, {0, 0}}}}},
-        {{Edge{kicad::geo::Line2d{{1, 0.5}, {1, 1.5}}}, Edge{kicad::geo::Line2d{{1, 1.5}, {2, 1.5}}}, Edge{kicad::geo::Line2d{{2, 1.5}, {2, 0.5}}},
-          Edge{kicad::geo::Line2d{{2, 0.5}, {1, 0.5}}}}},
+        {{Edge{qicad::geo::Line2d{{0, 0}, {4, 0}}}, Edge{Arc2d{{4, 1}, 1, Angled::degrees(-90), Angled::degrees(180)}},
+          Edge{qicad::geo::Line2d{{4, 2}, {0, 2}}}, Edge{qicad::geo::Line2d{{0, 2}, {0, 0}}}}},
+        {{Edge{qicad::geo::Line2d{{1, 0.5}, {1, 1.5}}}, Edge{qicad::geo::Line2d{{1, 1.5}, {2, 1.5}}}, Edge{qicad::geo::Line2d{{2, 1.5}, {2, 0.5}}},
+          Edge{qicad::geo::Line2d{{2, 0.5}, {1, 0.5}}}}},
     }};
     CHECK(shape.closed(1e-12));
     CHECK(near(shape.loops[0].signedArea(), 8 + pi / 2));
@@ -285,19 +285,19 @@ TEST_CASE("geometry: boundary representations") {
 
     // A Bézier closed by a line: under the curve y = 9t(1 - t) and
     // x = 9t^2 - 6t^3, so the area is 162 times the integral of t^2 (1 - t)^2.
-    const BRep2d lens{{{{Edge{kicad::geo::Line2d{{3, 0}, {0, 0}}}, Edge{Bezier2d{{0, 0}, {0, 3}, {3, 3}, {3, 0}}}}}}};
+    const BRep2d lens{{{{Edge{qicad::geo::Line2d{{3, 0}, {0, 0}}}, Edge{Bezier2d{{0, 0}, {0, 3}, {3, 3}, {3, 0}}}}}}};
     CHECK(lens.closed());
     CHECK(near(std::abs(lens.signedArea()), 5.4));
     CHECK(near(lens.boundingBox(), Box2d{{0, 0}, {3, 2.25}}));
 
-    BRep2d open{{{{Edge{kicad::geo::Line2d{{0, 0}, {1, 0}}}}}}};
+    BRep2d open{{{{Edge{qicad::geo::Line2d{{0, 0}, {1, 0}}}}}}};
     CHECK(!open.closed());
     CHECK((BRep2d{}.boundingBox() == Box2d{}));
 }
 
 TEST_CASE("geometry: boundary representation unions") {
     using Edge = BRep2d::Edge;
-    using kicad::geo::Line2d;
+    using qicad::geo::Line2d;
     const auto square = [](double x, double y, double size) {
         return BRep2d{
             {{{Edge{Line2d{{x, y}, {x + size, y}}}, Edge{Line2d{{x + size, y}, {x + size, y + size}}}, Edge{Line2d{{x + size, y + size}, {x, y + size}}},
@@ -377,7 +377,7 @@ TEST_CASE("geometry: boundary representation unions") {
     CHECK(both.closed(1e-9));
     CHECK(near(both.signedArea(), 5.4 + 1));
 
-    const auto floats = kicad::geo::BRep2f{}.united(kicad::geo::BRep2f{});
+    const auto floats = qicad::geo::BRep2f{}.united(qicad::geo::BRep2f{});
     CHECK(floats.loops.empty());
 }
 
@@ -405,7 +405,7 @@ TEST_CASE("geometry: round boxes") {
     const RoundBox2d square{{{0, 0}, {1, 1}}, 0};
     CHECK(square.brep().loops[0].edges.size() == 4);
 
-    const kicad::geo::RoundBox3d cube{{{0, 0, 0}, {2, 2, 2}}, 1};
+    const qicad::geo::RoundBox3d cube{{{0, 0, 0}, {2, 2, 2}}, 1};
     CHECK(cube.contains({1, 1, 1}));
     CHECK(!cube.contains({0.1, 0.1, 1}));
     CHECK(cube.contains({1, 0, 1}));
@@ -431,17 +431,17 @@ TEST_CASE("geometry: closed shapes as boundary representations") {
     CHECK(near(ellipseOutline.signedArea(), ellipse.area()));
     CHECK(near(ellipseOutline.boundingBox(), ellipse.boundingBox()));
 
-    const kicad::geo::Polygon2d triangle{{{0, 0}, {0, 2}, {2, 0}}};
+    const qicad::geo::Polygon2d triangle{{{0, 0}, {0, 2}, {2, 0}}};
     const auto triangleOutline = triangle.brep();
     CHECK(triangleOutline.loops[0].edges.size() == 3);
     CHECK(triangleOutline.closed());
     CHECK(near(triangleOutline.signedArea(), triangle.signedArea()));
-    CHECK(kicad::geo::Polygon2d{}.brep().loops[0].edges.empty());
+    CHECK(qicad::geo::Polygon2d{}.brep().loops[0].edges.empty());
 }
 
 TEST_CASE("geometry: strokes as boundary representations") {
-    using kicad::geo::Line2d;
-    using kicad::geo::Polygon2d;
+    using qicad::geo::Line2d;
+    using qicad::geo::Polygon2d;
     // A pen of width 2 along a segment of length 4 draws a 4 by 2 rectangle
     // and two half discs.
     const BRep2d capsule = Line2d{{0, 0}, {4, 0}}.strokeBrep(2);
@@ -540,7 +540,7 @@ TEST_CASE("geometry: strokes trim where their sides fold") {
     // other way.
     BRep2d eight;
     eight.loops.push_back(
-        {{kicad::geo::Line2d{{0, 0}, {1, 1}}, kicad::geo::Line2d{{1, 1}, {1, 0}}, kicad::geo::Line2d{{1, 0}, {0, 1}}, kicad::geo::Line2d{{0, 1}, {0, 0}}}});
+        {{qicad::geo::Line2d{{0, 0}, {1, 1}}, qicad::geo::Line2d{{1, 1}, {1, 0}}, qicad::geo::Line2d{{1, 0}, {0, 1}}, qicad::geo::Line2d{{0, 1}, {0, 0}}}});
     const BRep2d resolved = eight.simplified();
     CHECK(near(resolved.signedArea(), 0.5));
     for (const auto& loop : resolved.loops) {
@@ -557,7 +557,7 @@ TEST_CASE("geometry: strokes trim where their sides fold") {
     BRep2d jogLoop;
     jogLoop.loops.emplace_back();
     for (std::size_t i = 0; i < jogged.size(); ++i) {
-        jogLoop.loops.back().edges.emplace_back(kicad::geo::Line2d{jogged[i], jogged[(i + 1) % jogged.size()]});
+        jogLoop.loops.back().edges.emplace_back(qicad::geo::Line2d{jogged[i], jogged[(i + 1) % jogged.size()]});
     }
     const BRep2d unjogged = jogLoop.simplified();
     CHECK(unjogged.closed(1e-9));
@@ -601,7 +601,7 @@ TEST_CASE("geometry: strokes of Béziers bending tighter than the pen") {
 
 TEST_CASE("geometry: boundary representation intersections and differences") {
     using Edge = BRep2d::Edge;
-    using kicad::geo::Line2d;
+    using qicad::geo::Line2d;
     const auto square = [](double x, double y, double size) {
         return BRep2d{
             {{{Edge{Line2d{{x, y}, {x + size, y}}}, Edge{Line2d{{x + size, y}, {x + size, y + size}}}, Edge{Line2d{{x + size, y + size}, {x, y + size}}},
@@ -718,13 +718,13 @@ TEST_CASE("geometry: boundary representation intersections and differences") {
     CHECK(bar.subtracted(south).loops.empty());
     CHECK(near(south.united(bar).signedArea(), south.signedArea()));
 
-    CHECK(kicad::geo::BRep2f{}.intersected(kicad::geo::BRep2f{}).loops.empty());
-    CHECK(kicad::geo::BRep2f{}.subtracted(kicad::geo::BRep2f{}).loops.empty());
+    CHECK(qicad::geo::BRep2f{}.intersected(qicad::geo::BRep2f{}).loops.empty());
+    CHECK(qicad::geo::BRep2f{}.subtracted(qicad::geo::BRep2f{}).loops.empty());
 }
 
 TEST_CASE("geometry: unions and differences of many boundary representations") {
     using Edge = BRep2d::Edge;
-    using kicad::geo::Line2d;
+    using qicad::geo::Line2d;
     const auto square = [](double x, double y, double size) {
         return BRep2d{
             {{{Edge{Line2d{{x, y}, {x + size, y}}}, Edge{Line2d{{x + size, y}, {x + size, y + size}}}, Edge{Line2d{{x + size, y + size}, {x, y + size}}},
@@ -807,11 +807,11 @@ TEST_CASE("geometry: unions and differences of many boundary representations") {
     CHECK(plate.subtracted(std::vector<BRep2d>{square(-1, 4, 2)}).loops.size() == 1);
     CHECK(near(plate.subtracted(std::vector<BRep2d>{}).signedArea(), 100.0));
     CHECK(BRep2d::united(std::vector<BRep2d>{}).loops.empty());
-    CHECK(kicad::geo::BRep2f::united(std::vector<kicad::geo::BRep2f>{}).loops.empty());
+    CHECK(qicad::geo::BRep2f::united(std::vector<qicad::geo::BRep2f>{}).loops.empty());
 }
 
 TEST_CASE("geometry: expanded boundary representations") {
-    using kicad::geo::Polygon2d;
+    using qicad::geo::Polygon2d;
     const BRep2d square = Box2d{{0, 0}, {2, 2}}.brep();
 
     // Growing rounds the corners; shrinking keeps them square.
@@ -870,15 +870,15 @@ TEST_CASE("geometry: shapes shrunk by more than half their width vanish") {
     CHECK(thin.expanded(-0.1).loops.empty());
     CHECK(thin.expanded(-0.75, BRep2d::Join::square).loops.empty());
     // A track's stroke, half a millimetre wide.
-    const BRep2d track = BRep2d::stroke(kicad::geo::Line2d{{0, 0}, {1, 0}}, 0.5);
+    const BRep2d track = BRep2d::stroke(qicad::geo::Line2d{{0, 0}, {1, 0}}, 0.5);
     CHECK(track.expanded(-0.75).loops.empty());
     CHECK(track.expanded(-0.25).loops.empty());
     CHECK(!track.expanded(-0.2).loops.empty());
 }
 
 TEST_CASE("geometry: expanded shapes") {
-    using kicad::geo::Line2d;
-    using kicad::geo::Polygon2d;
+    using qicad::geo::Line2d;
+    using qicad::geo::Polygon2d;
 
     CHECK(near(Circle2d{{1, 2}, 2}.expandedBrep(1).signedArea(), 9 * pi));
     CHECK(near(Circle2d{{1, 2}, 2}.expandedBrep(-1).signedArea(), pi));
@@ -940,7 +940,7 @@ TEST_CASE("geometry: expanded shapes") {
 
 namespace {
 
-    double distanceToLine(const Vector2d& point, const kicad::geo::Line2d& line) {
+    double distanceToLine(const Vector2d& point, const qicad::geo::Line2d& line) {
         const Vector2d along = line.end - line.start;
         const double length2 = along.x() * along.x() + along.y() * along.y();
         const double t = length2 > 0 ? std::clamp(((point - line.start).x() * along.x() + (point - line.start).y() * along.y()) / length2, 0.0, 1.0) : 0.0;
@@ -956,9 +956,9 @@ namespace {
             const Vector2d point = std::visit(
                 [&](const auto& e) -> Vector2d {
                     using E = std::decay_t<decltype(e)>;
-                    if constexpr (std::is_same_v<E, kicad::geo::Line2d>) {
+                    if constexpr (std::is_same_v<E, qicad::geo::Line2d>) {
                         return e.start + (e.end - e.start) * s;
-                    } else if constexpr (std::is_same_v<E, Bezier2d> || std::is_same_v<E, kicad::geo::OffsetCurve2d>) {
+                    } else if constexpr (std::is_same_v<E, Bezier2d> || std::is_same_v<E, qicad::geo::OffsetCurve2d>) {
                         return e.pointAt(s);
                     } else {
                         return e.pointAt(e.start + e.sweep * s);
@@ -968,7 +968,7 @@ namespace {
             double nearest = std::numeric_limits<double>::max();
             for (const auto& loop : flat.loops) {
                 for (const auto& line : loop.edges) {
-                    nearest = std::min(nearest, distanceToLine(point, std::get<kicad::geo::Line2d>(line)));
+                    nearest = std::min(nearest, distanceToLine(point, std::get<qicad::geo::Line2d>(line)));
                 }
             }
             out = std::max(out, nearest);
@@ -978,7 +978,7 @@ namespace {
 
     bool allLines(const BRep2d& shape) {
         return std::ranges::all_of(shape.loops, [](const BRep2d::Loop& loop) {
-            return std::ranges::all_of(loop.edges, [](const BRep2d::Edge& edge) { return std::holds_alternative<kicad::geo::Line2d>(edge); });
+            return std::ranges::all_of(loop.edges, [](const BRep2d::Edge& edge) { return std::holds_alternative<qicad::geo::Line2d>(edge); });
         });
     }
 
@@ -1035,7 +1035,7 @@ TEST_CASE("geometry: distances to lines and circular arcs") {
         CHECK(near(shape.distanceTo({0, 0}), 1));
     }
     // A line: across from it, or beyond an end, from that end.
-    const BRep2d line{{BRep2d::Loop{{kicad::geo::Line2d{{0, 0}, {4, 0}}}}}};
+    const BRep2d line{{BRep2d::Loop{{qicad::geo::Line2d{{0, 0}, {4, 0}}}}}};
     CHECK(near(line.distanceTo({1, 3}), 3));
     CHECK(near(line.distanceTo({7, -4}), 5));
     CHECK(near(line.distanceTo({-3, 4}), 5));
@@ -1208,7 +1208,7 @@ TEST_CASE("geometry: simplifying keeps loops whole round pieces shorter than the
     for (std::size_t i = 1; i < edges.size(); ++i) {
         loop.push_back(edges[(at + i) % edges.size()]);
     }
-    std::get<kicad::geo::Line2d>(loop.back()).end -= Vector2d{1e-7, 1e-7};
+    std::get<qicad::geo::Line2d>(loop.back()).end -= Vector2d{1e-7, 1e-7};
     const BRep2d split{{{loop}}};
 
     const BRep2d simplified = split.simplified(5e-6);
@@ -1223,7 +1223,7 @@ TEST_CASE("geometry: simplifying keeps loops whole round pieces shorter than the
 }
 
 TEST_CASE("geometry: simplifying keeps loops whole round jogs turning back a little more than the tolerance") {
-    const auto line = [](double x0, double y0, double x1, double y1) { return BRep2d::Edge{kicad::geo::Line2d{{x0, y0}, {x1, y1}}}; };
+    const auto line = [](double x0, double y0, double x1, double y1) { return BRep2d::Edge{qicad::geo::Line2d{{x0, y0}, {x1, y1}}}; };
     // A cached fill's square whose bottom side jogs 15 nm on, then 5.4 nm
     // back steeply, every point of that within 5 nm of the step on: so the
     // step back is dropped as running along it, and the sides either side
@@ -1292,20 +1292,20 @@ TEST_CASE("geometry: shapes meeting at shallow angles combine into closed loops"
 
     // A stroke's cap running 2 degrees across the end of another's side,
     // and the ends where two strokes meet half a micrometre apart.
-    const BRep2d track = shape({{BRep2d::Edge{kicad::geo::Line2d{{361.52630900000003, 88.577010000000001}, {361.78992298576753, 88.577010000000001}}},
+    const BRep2d track = shape({{BRep2d::Edge{qicad::geo::Line2d{{361.52630900000003, 88.577010000000001}, {361.78992298576753, 88.577010000000001}}},
                                  arc(361.78992298576753, 88.701009999999997, r, -pi / 2, pi),
-                                 BRep2d::Edge{kicad::geo::Line2d{{361.78992298576753, 88.825009999999992}, {361.52630900000003, 88.825009999999992}}},
+                                 BRep2d::Edge{qicad::geo::Line2d{{361.78992298576753, 88.825009999999992}, {361.52630900000003, 88.825009999999992}}},
                                  arc(361.52630900000003, 88.701009999999997, r, pi / 2, pi)}});
     const BRep2d turn = shape({{arc(361.90395799999999, 88.478532999999999, 0.374, 2.0439519676989777, 0.00049724850488916178),
                                 arc(361.78992298576753, 88.701009999999997, r, 2.044449216203867, pi),
                                 arc(361.90395799999999, 88.478532999999999, 0.126, 2.044449216203867, -0.00049724850488916178),
                                 arc(361.79003362621648, 88.701066676233594, r, 5.1855446212887708, pi)}});
     CHECK(track.united(turn, 3.3705870958624082e-07).closed(1e-6));
-    const BRep2d crossA = shape({{BRep2d::Edge{kicad::geo::Line2d{{365.48926152209771, 94.373259087690926}, {365.51077552209779, 94.351747087690924}}},
+    const BRep2d crossA = shape({{BRep2d::Edge{qicad::geo::Line2d{{365.48926152209771, 94.373259087690926}, {365.51077552209779, 94.351747087690924}}},
                                   arc(365.687544, 94.528531999999998, 0.25, -2.3561480066702436, pi),
                                   arc(365.75825139116091, 94.599245964923625, 0.15, 0.78544617462219146, 2.1598974377355522),
                                   arc(365.59532260883907, 94.479330035076373, 0.15, 1.4652132664145179, 2.4618240340948248)}});
-    const BRep2d crossB = shape({{BRep2d::Edge{kicad::geo::Line2d{{365.86431247790227, 94.705316912309073}, {365.84279847790219, 94.726828912309074}}},
+    const BRep2d crossB = shape({{BRep2d::Edge{qicad::geo::Line2d{{365.86431247790227, 94.705316912309073}, {365.84279847790219, 94.726828912309074}}},
                                   arc(365.66602999999998, 94.550044, 0.25, 0.78544464691954963, pi),
                                   arc(365.59532260883907, 94.479330035076373, 0.15, 3.9270357642530973, 2.1599005016944379),
                                   arc(365.75825139116091, 94.599245964923625, 0.15, -1.6763793871751926, 2.4618240340947422)}});
@@ -1315,13 +1315,13 @@ TEST_CASE("geometry: shapes meeting at shallow angles combine into closed loops"
     // inside folds back by less than the tolerance across: one closed loop
     // whose inside side meets at the turn, not a fold.
     BRep2d run;
-    run.loops.push_back(BRep2d::Loop{{kicad::geo::Line2d{{22.800318446753188, 125.3847851997302}, {22.790259890147038, 133.71909690336594}},
-                                      kicad::geo::Line2d{{22.790259890147038, 133.71909690336594}, {22.803853935349593, 139.75942899938588}}}});
+    run.loops.push_back(BRep2d::Loop{{qicad::geo::Line2d{{22.800318446753188, 125.3847851997302}, {22.790259890147038, 133.71909690336594}},
+                                      qicad::geo::Line2d{{22.790259890147038, 133.71909690336594}, {22.803853935349593, 139.75942899938588}}}});
     const BRep2d stroke = run.stroked(0.248, 1.3e-7);
     REQUIRE(stroke.loops.size() == 1);
     CHECK(stroke.closed(1e-9));
     for (const auto& edge : stroke.loops[0].edges) {
-        const auto* line = std::get_if<kicad::geo::Line2d>(&edge);
+        const auto* line = std::get_if<qicad::geo::Line2d>(&edge);
         CHECK((line == nullptr || (line->end - line->start).magnitude() > 1e-3));
     }
 }
@@ -1335,7 +1335,7 @@ TEST_CASE("geometry: combined loops close between arcs further apart than the to
     const double h = 0.049;
     const BRep2d::Edge bend = arc(198.57074270573017, 64.23387410853017, 1.3088031085326124, -0.7854006676514415, -0.7853935289083483);
     const BRep2d::Edge sliver = arc(198.570745, 63.156871, 0.2318, -1.5707943574589416, -1.9693359549766143e-06);
-    const BRep2d::Edge side = kicad::geo::Line2d{{198.570745, 62.925071}, {179.7116, 62.925071}};
+    const BRep2d::Edge side = qicad::geo::Line2d{{198.570745, 62.925071}, {179.7116, 62.925071}};
 
     // Uniting the bend's stroke with the sliver's drops a piece of the
     // sliver's shorter than the tolerance, leaving two arcs 0.6 nm apart,
@@ -1365,7 +1365,7 @@ TEST_CASE("geometry: strokes leave out edges within the reach of uniting them") 
     // nanometre pieces of the sliver's own stroke.
     const BRep2d::Edge sliver = Arc2d{{198.570745, 63.156871}, 0.2318, Angled::radians(-1.5707943574589416), Angled::radians(-1.9693359549766143e-06)};
     BRep2d run;
-    run.loops.push_back(BRep2d::Loop{{sliver, kicad::geo::Line2d{{198.570745, 62.925071}, {179.7116, 62.925071}}}});
+    run.loops.push_back(BRep2d::Loop{{sliver, qicad::geo::Line2d{{198.570745, 62.925071}, {179.7116, 62.925071}}}});
     const BRep2d stroke = run.stroked(2 * h);
     REQUIRE(stroke.loops.size() == 1);
     CHECK(stroke.closed(1e-6));
@@ -1387,8 +1387,8 @@ TEST_CASE("geometry: strokes leave out edges within the reach of uniting them") 
     // A run of lines stops either side of a tiny one, and its caps there
     // overlap: one band with round ends.
     BRep2d lines;
-    lines.loops.push_back(BRep2d::Loop{{kicad::geo::Line2d{{100, 50}, {110, 50}}, kicad::geo::Line2d{{110, 50}, {110 + 3e-7, 50}},
-                                        kicad::geo::Line2d{{110 + 3e-7, 50}, {120, 50}}}});
+    lines.loops.push_back(BRep2d::Loop{{qicad::geo::Line2d{{100, 50}, {110, 50}}, qicad::geo::Line2d{{110, 50}, {110 + 3e-7, 50}},
+                                        qicad::geo::Line2d{{110 + 3e-7, 50}, {120, 50}}}});
     const BRep2d band = lines.stroked(2 * h);
     REQUIRE(band.loops.size() == 1);
     CHECK(band.closed(1e-6));
@@ -1399,7 +1399,7 @@ TEST_CASE("geometry: square shrinks leave corners barely turning round") {
     const auto arc = [](double x, double y, double r, double start, double sweep) {
         return BRep2d::Edge{Arc2d{{x, y}, r, Angled::radians(start), Angled::radians(sweep)}};
     };
-    const auto line = [](double x0, double y0, double x1, double y1) { return BRep2d::Edge{kicad::geo::Line2d{{x0, y0}, {x1, y1}}}; };
+    const auto line = [](double x0, double y0, double x1, double y1) { return BRep2d::Edge{qicad::geo::Line2d{{x0, y0}, {x1, y1}}}; };
     // A fill's edges where fillets meet track sides a few millionths of a
     // radian off tangent (one by way of a 0.29 nm piece of a pad's arc),
     // the rest of it cut short by chords.  Their square cuts would be
@@ -1445,7 +1445,7 @@ TEST_CASE("geometry: square joins cut corners square to their bisector") {
     BRep2d::Loop loop;
     const std::vector<Vector2d> corners = {{0, 0}, {10, 0}, {10, 5}, {5, 5}, {5, 10}, {0, 10}};
     for (std::size_t i = 0; i < corners.size(); ++i) {
-        loop.edges.emplace_back(kicad::geo::Line2d{corners[i], corners[(i + 1) % corners.size()]});
+        loop.edges.emplace_back(qicad::geo::Line2d{corners[i], corners[(i + 1) % corners.size()]});
     }
     const BRep2d ell{{loop}};
     const double d = 0.5;
@@ -1466,7 +1466,7 @@ TEST_CASE("geometry: square joins cut corners square to their bisector") {
 
 TEST_CASE("geometry: curves lying along each other are not cut where they run together") {
     using Edge = BRep2d::Edge;
-    using kicad::geo::Line2d;
+    using qicad::geo::Line2d;
     const auto edges = [](const BRep2d& shape) {
         std::size_t out = 0;
         for (const auto& loop : shape.loops) {
@@ -1543,9 +1543,9 @@ TEST_CASE("geometry: uniting copper whose curves meet all but tangentially close
     // further than the 5 nm the board's copper is joined at, and the runs were left open.
     const std::vector<BRep2d> shapes{
         BRep2d{{{{
-                Edge{kicad::geo::Line2d{{97.160429359801597, 54.215856716038886}, {96.228068359801597, 53.28349671603889}}},
+                Edge{qicad::geo::Line2d{{97.160429359801597, 54.215856716038886}, {96.228068359801597, 53.28349671603889}}},
                 Edge{Arc2d{{96.298778999999996, 53.212786000000001}, 0.10000000000000001, Angled::radians(2.3561939539190875), Angled::radians(3.1415926535897931)}},
-                Edge{kicad::geo::Line2d{{96.369489640198395, 53.142075283961113}, {97.301850640198396, 54.074435283961108}}},
+                Edge{qicad::geo::Line2d{{96.369489640198395, 53.142075283961113}, {97.301850640198396, 54.074435283961108}}},
                 Edge{Arc2d{{97.231139999999996, 54.145145999999997}, 0.10000000000000001, Angled::radians(-0.78539869967070564), Angled::radians(3.1415926535897931)}}}}}},
         BRep2d{{{{
                 Edge{Arc2d{{96.890043597056163, 54.48624133354928}, 0.58238240294430832, Angled::radians(-0.78539659581095189), Angled::radians(0.78539797739268113)}},
@@ -1553,20 +1553,20 @@ TEST_CASE("geometry: uniting copper whose curves meet all but tangentially close
                 Edge{Arc2d{{96.890043597056163, 54.48624133354928}, 0.38238240294430825, Angled::radians(1.3815817292428532e-06), Angled::radians(-0.78539797739268113)}},
                 Edge{Arc2d{{97.231139999999996, 54.145145999999997}, 0.10000000000000001, Angled::radians(2.356196057778841), Angled::radians(3.1415926535897931)}}}}}},
         BRep2d{{{{
-                Edge{kicad::geo::Line2d{{97.150963000000019, 54.204909999999991}, {97.067772456991818, 54.123063598343272}}},
+                Edge{qicad::geo::Line2d{{97.150963000000019, 54.204909999999991}, {97.067772456991818, 54.123063598343272}}},
                 Edge{Arc2d{{97.075977953627614, 54.114723345052155}, 0.011699999999999999, Angled::radians(2.3480501826544264), Angled::radians(1.5789406343328438)}},
-                Edge{kicad::geo::Line2d{{97.067704804287729, 54.10645019571227}, {97.19251189158966, 53.981643108410346}}},
+                Edge{qicad::geo::Line2d{{97.067704804287729, 54.10645019571227}, {97.19251189158966, 53.981643108410346}}},
                 Edge{Arc2d{{97.200785040929546, 53.989916257750231}, 0.011699999999999999, Angled::radians(-2.3561944901923164), Angled::radians(1.5707913795081609)}},
-                Edge{kicad::geo::Line2d{{97.209058149339683, 53.98164306748081}, {97.301551255964569, 54.07413525893039}}},
+                Edge{qicad::geo::Line2d{{97.209058149339683, 53.98164306748081}, {97.301551255964569, 54.07413525893039}}},
                 Edge{Arc2d{{97.293278147554432, 54.082408449199811}, 0.011699999999999999, Angled::radians(-0.78540311068415569), Angled::radians(0.072429854507828823)}},
-                Edge{kicad::geo::Line2d{{97.302128266913115, 54.074755646619259}, {97.31131699999996, 54.085381999999967}}},
-                Edge{kicad::geo::Line2d{{97.31131699999996, 54.085381999999967}, {97.59386308073627, 54.28034274946156}}},
+                Edge{qicad::geo::Line2d{{97.302128266913115, 54.074755646619259}, {97.31131699999996, 54.085381999999967}}},
+                Edge{qicad::geo::Line2d{{97.31131699999996, 54.085381999999967}, {97.59386308073627, 54.28034274946156}}},
                 Edge{Arc2d{{97.58721826367227, 54.289972723822174}, 0.011699999999999999, Angled::radians(-0.96680386868711354), Angled::radians(1.5056190489857688)}},
-                Edge{kicad::geo::Line2d{{97.597260575352763, 54.29597622081242}, {97.489542129708866, 54.47616157055964}}},
+                Edge{qicad::geo::Line2d{{97.597260575352763, 54.29597622081242}, {97.489542129708866, 54.47616157055964}}},
                 Edge{Arc2d{{97.479499818028373, 54.470158073569394}, 0.011699999999999999, Angled::radians(0.53881518029865527), Angled::radians(1.4259150724366347)}},
-                Edge{kicad::geo::Line2d{{97.475009077373102, 54.480961926973023}, {97.122496582998266, 54.334436226295701}}},
+                Edge{qicad::geo::Line2d{{97.475009077373102, 54.480961926973023}, {97.122496582998266, 54.334436226295701}}},
                 Edge{Arc2d{{97.126987323653537, 54.323632372892071}, 0.011699999999999999, Angled::radians(1.9647302527352901), Angled::radians(1.4728797782612491)}},
-                Edge{kicad::geo::Line2d{{97.115796205149508, 54.320219329290119}, {97.150963000000019, 54.204909999999991}}}}}}}};
+                Edge{qicad::geo::Line2d{{97.115796205149508, 54.320219329290119}, {97.150963000000019, 54.204909999999991}}}}}}}};
     const BRep2d merged = BRep2d::united(std::span<const BRep2d>(shapes), 5e-6);
     REQUIRE(!merged.loops.empty());
     for (const auto& loop : merged.loops) {
@@ -1605,7 +1605,7 @@ namespace {
             } else if (kind == "L") {
                 double x0, y0, x1, y1;
                 fields >> x0 >> y0 >> x1 >> y1;
-                out.shapes.back().loops.back().edges.push_back(Edge{kicad::geo::Line2d{{x0, y0}, {x1, y1}}});
+                out.shapes.back().loops.back().edges.push_back(Edge{qicad::geo::Line2d{{x0, y0}, {x1, y1}}});
             } else if (kind == "A") {
                 double cx, cy, radius, start, sweep;
                 fields >> cx >> cy >> radius >> start >> sweep;
@@ -1627,7 +1627,7 @@ TEST_CASE("geometry: combining shapes that meet at tangents, shallow crossings a
     // Each case once left a combination whose loops didn't close, or whose pieces were kept
     // on the wrong side.  The result must close every loop and agree with the operands about
     // every point clear of their edges.
-    const std::filesystem::path directory = std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "Arrangements";
+    const std::filesystem::path directory = std::filesystem::path(QICAD_TEST_DATA_DIR) / "Arrangements";
     std::vector<std::filesystem::path> paths;
     for (const auto& entry : std::filesystem::directory_iterator(directory)) {
         paths.push_back(entry.path());
@@ -1914,13 +1914,13 @@ TEST_CASE("geometry: an edge that crosses itself is split where it does") {
     // turning too little to cross itself, which cross each other there.
     using Edge = BRep2d::Edge;
     const Bezier2d curve{{5, 12}, {25, 20}, {5, 20}, {20, 12}};
-    const BRep2d whole{{{{Edge{curve}, Edge{kicad::geo::Line2d{curve.end, curve.start}}}}}};
+    const BRep2d whole{{{{Edge{curve}, Edge{qicad::geo::Line2d{curve.end, curve.start}}}}}};
     BRep2d pieces;
     auto& loop = pieces.loops.emplace_back();
     for (int k = 0; k < 8; ++k) {
         loop.edges.emplace_back(curve.piece(k / 8.0, (k + 1) / 8.0));
     }
-    loop.edges.emplace_back(kicad::geo::Line2d{curve.end, curve.start});
+    loop.edges.emplace_back(qicad::geo::Line2d{curve.end, curve.start});
     const BRep2d simple = whole.simplified();
     const BRep2d expected = pieces.simplified();
     REQUIRE(expected.loops.size() == 2);
@@ -1992,7 +1992,7 @@ TEST_CASE("geometry: an offset's swept area is exact far from the origin") {
         }
         polygon += origin.x() * offset.endPoint().y() - origin.y() * offset.endPoint().x();
         const BRep2d::Edge edge = offset;
-        const BRep2d shape{{BRep2d::Loop{{edge, kicad::geo::Line2d{offset.endPoint(), offset.startPoint()}}}}};
+        const BRep2d shape{{BRep2d::Loop{{edge, qicad::geo::Line2d{offset.endPoint(), offset.startPoint()}}}}};
         CHECK(std::abs(shape.signedArea() * 2.0 - (polygon + offset.endPoint().x() * origin.y() - offset.endPoint().y() * origin.x())) <= 1e-12);
     }
 }
@@ -2001,7 +2001,7 @@ TEST_CASE("geometry: an offset curve lies its distance to the left of its curve"
     // Each against its curve as worked out here: a Bézier's points and
     // derivatives from its control points, an elliptical arc's from its
     // radii and rotation.
-    using kicad::geo::transformPoint;
+    using qicad::geo::transformPoint;
     const Bezier2d bezier{{0, 0}, {2, 3}, {5, -1}, {7, 2}};
     const EllipseArc2d arc{{1, 2}, {6, 1.5}, Angled::degrees(20), Angled::degrees(-30), Angled::degrees(300)};
     // The curve's point and first and second derivatives at `u`.
@@ -2153,9 +2153,9 @@ TEST_CASE("geometry: combining shapes with exact offsets and their cusps") {
     {
         auto& loop = whole.loops.emplace_back();
         loop.edges.emplace_back(curve);
-        loop.edges.emplace_back(kicad::geo::Line2d{curve.end, side.endPoint()});
+        loop.edges.emplace_back(qicad::geo::Line2d{curve.end, side.endPoint()});
         loop.edges.emplace_back(side.reversed());
-        loop.edges.emplace_back(kicad::geo::Line2d{side.startPoint(), curve.start});
+        loop.edges.emplace_back(qicad::geo::Line2d{side.startPoint(), curve.start});
     }
     const BRep2d fitted = whole.toBeziers(1e-9);
     const BRep2d simple = whole.simplified();

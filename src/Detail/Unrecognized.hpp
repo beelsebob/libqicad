@@ -7,19 +7,19 @@
 #include <variant>
 
 #include "Detail/SExpression.hpp"
-#include "KiCad/Drawing.hpp"
-#include "KiCad/Unrecognized.hpp"
+#include "QiCad/Drawing.hpp"
+#include "QiCad/Unrecognized.hpp"
 
-namespace kicad {
+namespace qicad {
 
     struct Unrecognized::Form {
         sexpr::Node node;
         std::string name;
     };
 
-}  // namespace kicad
+}  // namespace qicad
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     struct UnrecognizedAccess {
         /// Keep a form (an atom or a list; not a comment).
@@ -84,4 +84,4 @@ namespace kicad::detail {
         return V(unrecognized(std::move(node)));
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

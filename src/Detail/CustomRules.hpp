@@ -9,10 +9,10 @@
 
 #include "Detail/Reader.hpp"
 #include "Detail/SExpression.hpp"
-#include "KiCad/CustomRules.hpp"
-#include "KiCad/CustomRules/RuleItem.hpp"
+#include "QiCad/CustomRules.hpp"
+#include "QiCad/CustomRules/RuleItem.hpp"
 
-namespace kicad::detail::dru {
+namespace qicad::detail::dru {
 
     /// Lexical options for design-rules text.
     inline constexpr sexpr::ParseOptions parseOptions{.keepUnknownEscapes = true, .wrapOctalEscapes = true, .allowHeadlessLists = true};
@@ -35,4 +35,4 @@ namespace kicad::detail::dru {
     /// constraint type does not use) that strict writing refuses.
     Result<std::vector<sexpr::Node>> encodeCustomRules(const CustomRules& rules, std::vector<Error>& violations);
 
-}  // namespace kicad::detail::dru
+}  // namespace qicad::detail::dru

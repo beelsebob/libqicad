@@ -5,14 +5,14 @@
 #include <vector>
 
 #include "Detail/SExpression.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Common.hpp"
-#include "KiCad/CustomRules.hpp"
-#include "KiCad/Schematic.hpp"
-#include "KiCad/SymbolLibrary.hpp"
-#include "KiCad/Worksheet.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/CustomRules.hpp"
+#include "QiCad/Schematic.hpp"
+#include "QiCad/SymbolLibrary.hpp"
+#include "QiCad/Worksheet.hpp"
 
-namespace kicad {
+namespace qicad {
 
     /// Interpret already-parsed top-level nodes (one `kicad_pcb` list, plus
     /// optional comments) as a Board.
@@ -52,4 +52,4 @@ namespace kicad {
 
     [[nodiscard]] Result<std::vector<sexpr::Node>> worksheetToSexpr(const Worksheet& worksheet, const WriteOptions& options = {});
 
-}  // namespace kicad
+}  // namespace qicad

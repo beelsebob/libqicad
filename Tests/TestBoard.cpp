@@ -11,47 +11,47 @@
 #include <variant>
 
 #include "Detail/Shapes.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/BarcodeItem.hpp"
-#include "KiCad/Board/ConstraintItem.hpp"
-#include "KiCad/Board/DimensionItem.hpp"
-#include "KiCad/Board/DrillItems.hpp"
-#include "KiCad/Board/Footprint.hpp"
-#include "KiCad/Board/FootprintInstanceItem.hpp"
-#include "KiCad/Board/FootprintText.hpp"
-#include "KiCad/Board/GeneratedItem.hpp"
-#include "KiCad/Board/GridItem.hpp"
-#include "KiCad/Board/ImageItem.hpp"
-#include "KiCad/Board/Item.hpp"
-#include "KiCad/Board/Layers.hpp"
-#include "KiCad/Board/Model3D.hpp"
-#include "KiCad/Board/PadItem.hpp"
-#include "KiCad/Board/ReferencePointItem.hpp"
-#include "KiCad/Board/Setup.hpp"
-#include "KiCad/Board/ShapeItem.hpp"
-#include "KiCad/Board/TableItem.hpp"
-#include "KiCad/Board/TargetItem.hpp"
-#include "KiCad/Board/TextItem.hpp"
-#include "KiCad/Board/TrackItems.hpp"
-#include "KiCad/Board/ZoneItem.hpp"
-#include "KiCad/Common.hpp"
-#include "KiCad/Drawing.hpp"
-#include "KiCad/EmbeddedFiles.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Geometry/Box.hpp"
-#include "KiCad/Geometry/Circle.hpp"
-#include "KiCad/Geometry/RigidTransform.hpp"
-#include "KiCad/Indirect.hpp"
-#include "KiCad/Nets.hpp"
-#include "KiCad/Project.hpp"
-#include "KiCad/Project/NetSettings.hpp"
-#include "KiCad/Unrecognized.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/BarcodeItem.hpp"
+#include "QiCad/Board/ConstraintItem.hpp"
+#include "QiCad/Board/DimensionItem.hpp"
+#include "QiCad/Board/DrillItems.hpp"
+#include "QiCad/Board/Footprint.hpp"
+#include "QiCad/Board/FootprintInstanceItem.hpp"
+#include "QiCad/Board/FootprintText.hpp"
+#include "QiCad/Board/GeneratedItem.hpp"
+#include "QiCad/Board/GridItem.hpp"
+#include "QiCad/Board/ImageItem.hpp"
+#include "QiCad/Board/Item.hpp"
+#include "QiCad/Board/Layers.hpp"
+#include "QiCad/Board/Model3D.hpp"
+#include "QiCad/Board/PadItem.hpp"
+#include "QiCad/Board/ReferencePointItem.hpp"
+#include "QiCad/Board/Setup.hpp"
+#include "QiCad/Board/ShapeItem.hpp"
+#include "QiCad/Board/TableItem.hpp"
+#include "QiCad/Board/TargetItem.hpp"
+#include "QiCad/Board/TextItem.hpp"
+#include "QiCad/Board/TrackItems.hpp"
+#include "QiCad/Board/ZoneItem.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/Drawing.hpp"
+#include "QiCad/EmbeddedFiles.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Geometry/Box.hpp"
+#include "QiCad/Geometry/Circle.hpp"
+#include "QiCad/Geometry/RigidTransform.hpp"
+#include "QiCad/Indirect.hpp"
+#include "QiCad/Nets.hpp"
+#include "QiCad/Project.hpp"
+#include "QiCad/Project/NetSettings.hpp"
+#include "QiCad/Unrecognized.hpp"
 #include "TestFramework.hpp"
 
 namespace {
 
     std::string fixture(const std::string& name) {
-        std::ifstream in(std::string(KICAD_RW_TEST_DATA_DIR) + "/" + name, std::ios::binary);
+        std::ifstream in(std::string(QICAD_TEST_DATA_DIR) + "/" + name, std::ios::binary);
         return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
     }
 
@@ -59,8 +59,8 @@ namespace {
     std::vector<T> all_of(const Items& items) {
         std::vector<T> out;
         for (const auto& item : items) {
-            if (kicad::holdsAlternative<T>(item)) {
-                out.push_back(kicad::get<T>(item));
+            if (qicad::holdsAlternative<T>(item)) {
+                out.push_back(qicad::get<T>(item));
             }
         }
         return out;
@@ -68,10 +68,10 @@ namespace {
 
     /// Unrecognized (kept) items with the given name.
     template <class Items>
-    std::vector<kicad::Unrecognized> rawLists(const Items& items, const std::string& head) {
-        std::vector<kicad::Unrecognized> out;
+    std::vector<qicad::Unrecognized> rawLists(const Items& items, const std::string& head) {
+        std::vector<qicad::Unrecognized> out;
         for (const auto& item : items) {
-            if (const auto* kept = kicad::getIf<kicad::Unrecognized>(&item); kept && kept->name() == head) {
+            if (const auto* kept = qicad::getIf<qicad::Unrecognized>(&item); kept && kept->name() == head) {
                 out.push_back(*kept);
             }
         }
@@ -87,8 +87,8 @@ namespace {
         return "(kicad_pcb (version " + version + ") (net 1 \"GND\")\n" + body + "\n)";
     }
 
-    void expectError(const std::string& text, kicad::ErrorCode code, const std::string& fragment) {
-        const auto result = kicad::Board::parse(text);
+    void expectError(const std::string& text, qicad::ErrorCode code, const std::string& fragment) {
+        const auto result = qicad::Board::parse(text);
         if (result) {
             test::fail(__FILE__, __LINE__, "expected failure for: " + text);
             return;
@@ -96,7 +96,7 @@ namespace {
         if (result.error().code != code || result.error().message.find(fragment) == std::string::npos) {
             test::fail(
                 __FILE__, __LINE__,
-                "unexpected error " + std::string(kicad::to_string(result.error().code)) + ": " + result.error().message + " (wanted \"" + fragment + "\")");
+                "unexpected error " + std::string(qicad::to_string(result.error().code)) + ": " + result.error().message + " (wanted \"" + fragment + "\")");
         }
     }
 
@@ -104,34 +104,34 @@ namespace {
 
 namespace {
     // The identifier of the item with this UUID, which the board must have.
-    kicad::ItemId idOfUuid(const kicad::Board& board, const kicad::Uuid& uuid) {
-        const kicad::board::Item* item = board.find(uuid).value();
+    qicad::ItemId idOfUuid(const qicad::Board& board, const qicad::Uuid& uuid) {
+        const qicad::board::Item* item = board.find(uuid).value();
         return board.itemIds()[static_cast<std::size_t>(item - board.items().data())];
     }
 }  // namespace
 
 TEST_CASE("board: full fixture parses with typed values") {
-    const auto parsed = kicad::Board::parse(fixture("full.kicad_pcb"));
+    const auto parsed = qicad::Board::parse(fixture("full.kicad_pcb"));
     REQUIRE_OK(parsed);
-    const kicad::Board& b = *parsed;
+    const qicad::Board& b = *parsed;
 
     CHECK_EQ(b.version(), 20260206);
     CHECK_EQ(b.generator()->name, std::string("pcbnew"));
     CHECK_EQ(*b.generalSettings()->thickness, 1.6);
-    CHECK_EQ(kicad::get<std::string>(b.pageSetup()->size), std::string("A4"));
+    CHECK_EQ(qicad::get<std::string>(b.pageSetup()->size), std::string("A4"));
     CHECK_EQ(*b.titleBlock()->title, std::string("Test \"board\""));
     CHECK_EQ(*b.titleBlock()->company, std::string("Example\tCo"));
     CHECK_EQ(b.titleBlock()->comments.at(9), std::string("line\nbreak AB"));
     REQUIRE(!b.layers().empty() && b.layers().size() == 5U);
     CHECK_EQ(*(b.layers())[1].displayName, std::string("Bottom"));
-    CHECK((b.layers())[2].type == kicad::board::LayerType::User);
+    CHECK((b.layers())[2].type == qicad::board::LayerType::User);
     CHECK((b.layers())[4].hidden);
     const auto bottom = b.layer((b.layers())[1].name);
     REQUIRE_OK(bottom);
     CHECK_EQ(*bottom->displayName, std::string("Bottom"));
     const auto missing = b.layer("No.Such.Layer");
     REQUIRE(!missing);
-    CHECK(missing.error().code == kicad::ErrorCode::InvalidArgument);
+    CHECK(missing.error().code == qicad::ErrorCode::InvalidArgument);
     REQUIRE(b.setup());
     CHECK_EQ(*b.setup()->padToMaskClearance, 0.0);
     REQUIRE(b.setup()->stackup && b.setup()->stackup->layers.size() == 1U);
@@ -140,36 +140,36 @@ TEST_CASE("board: full fixture parses with typed values") {
     CHECK_EQ(*b.setup()->stackup->layers[0].properties.thickness, 0.035);
     CHECK_EQ(*b.setup()->stackup->copperFinish, std::string("ENIG"));
     REQUIRE(b.setup()->extra.size() == 1U);  // the plot settings are kept as they are
-    CHECK_EQ(kicad::get<kicad::Unrecognized>(b.setup()->extra[0]).name(), std::string("pcbplotparams"));
+    CHECK_EQ(qicad::get<qicad::Unrecognized>(b.setup()->extra[0]).name(), std::string("pcbplotparams"));
     CHECK_EQ(b.properties().at(0).value, std::string("B"));
     CHECK_EQ(b.leadingComments().size(), 1U);
     CHECK_EQ(b.trailingComments().size(), 1U);
 
-    const auto footprints = all_of<kicad::board::FootprintInstanceItem>(b.items());
+    const auto footprints = all_of<qicad::board::FootprintInstanceItem>(b.items());
     REQUIRE(footprints.size() == 1U);
     const auto& footprint = footprints[0];
     CHECK_EQ(footprint.footprint.libraryId, std::string("Resistor_SMD:R_0603"));
-    CHECK_EQ(footprint.transform().angle, kicad::Angled::degrees(90.0));
-    CHECK((footprint.footprint.attributes == kicad::StringList{"smd", "future_attr"}));
-    const auto props = all_of<kicad::board::FootprintProperty>(footprint.footprint.items);
+    CHECK_EQ(footprint.transform().angle, qicad::Angled::degrees(90.0));
+    CHECK((footprint.footprint.attributes == qicad::StringList{"smd", "future_attr"}));
+    const auto props = all_of<qicad::board::FootprintProperty>(footprint.footprint.items);
     REQUIRE(props.size() == 2U);
     CHECK_EQ(props[1].attributes.text.text, std::string("10k"));
     CHECK_EQ(*props[1].attributes.text.hidden, true);
     CHECK(*props[1].attributes.text.font.bold);
-    CHECK(props[1].attributes.text.justification->horizontal == kicad::HorizontalJustification::Left);
-    CHECK(props[1].attributes.text.justification->vertical == kicad::VerticalJustification::Bottom);
-    const auto texts = all_of<kicad::board::FootprintText>(footprint.footprint.items);
+    CHECK(props[1].attributes.text.justification->horizontal == qicad::HorizontalJustification::Left);
+    CHECK(props[1].attributes.text.justification->vertical == qicad::VerticalJustification::Bottom);
+    const auto texts = all_of<qicad::board::FootprintText>(footprint.footprint.items);
     REQUIRE(texts.size() == 1U);
-    CHECK(texts[0].role == kicad::board::TextRole::User);
+    CHECK(texts[0].role == qicad::board::TextRole::User);
     CHECK_EQ(*texts[0].attributes.text.font.face, std::string("KiCad Font"));
     CHECK_EQ(*texts[0].attributes.text.font.height, 0.4);
-    const auto graphics = all_of<kicad::board::ShapeItem>(footprint.footprint.items);
+    const auto graphics = all_of<qicad::board::ShapeItem>(footprint.footprint.items);
     REQUIRE(graphics.size() == 2U);
-    CHECK(graphics[1].stroke->type == kicad::StrokeType::DashDot);
-    CHECK(graphics[1].fill->type == kicad::board::FillType::None);
-    const auto pads = all_of<kicad::board::PadItem>(footprint.footprint.items);
+    CHECK(graphics[1].stroke->type == qicad::StrokeType::DashDot);
+    CHECK(graphics[1].fill->type == qicad::board::FillType::None);
+    const auto pads = all_of<qicad::board::PadItem>(footprint.footprint.items);
     REQUIRE(pads.size() == 2U);
-    CHECK(pads[0].shape == kicad::board::PadShape::RoundRectangle);
+    CHECK(pads[0].shape == qicad::board::PadShape::RoundRectangle);
     CHECK_EQ(pads[0].net->name, std::string("GND"));
     CHECK(pads[0].extra.empty());
     CHECK_EQ(*pads[0].zoneConnect, std::int64_t{2});
@@ -178,97 +178,97 @@ TEST_CASE("board: full fixture parses with typed values") {
     CHECK_EQ(pads[1].drill->offset->x(), 0.1);
     CHECK(pads[1].chamfer->topLeft && pads[1].chamfer->bottomRight && !pads[1].chamfer->topRight);
     // Its stored 90° is absolute: upright in the footprint turned 90°.
-    CHECK_EQ(pads[1].position().angle, kicad::Angled::degrees(0.0));
-    const auto models = all_of<kicad::board::Model3D>(footprint.footprint.items);
+    CHECK_EQ(pads[1].position().angle, qicad::Angled::degrees(0.0));
+    const auto models = all_of<qicad::board::Model3D>(footprint.footprint.items);
     REQUIRE(models.size() == 1U);
     CHECK_EQ(models[0].path, std::string("${KICAD_3DMODEL_DIR}/R_0603.wrl"));
-    CHECK((*models[0].scale == kicad::Vector3d{1, 1, 1}));
+    CHECK((*models[0].scale == qicad::Vector3d{1, 1, 1}));
     // The comment inside the footprint is kept in place, before fp_text.
     bool commentBeforeText = false;
     for (std::size_t i = 0; i + 1 < footprint.footprint.items.size(); ++i) {
-        if (kicad::holdsAlternative<kicad::Comment>(footprint.footprint.items[i])) {
-            commentBeforeText = kicad::holdsAlternative<kicad::board::FootprintText>(footprint.footprint.items[i + 1]);
+        if (qicad::holdsAlternative<qicad::Comment>(footprint.footprint.items[i])) {
+            commentBeforeText = qicad::holdsAlternative<qicad::board::FootprintText>(footprint.footprint.items[i + 1]);
         }
     }
     CHECK(commentBeforeText);
 
-    const auto boardGraphics = all_of<kicad::board::ShapeItem>(b.items());
+    const auto boardGraphics = all_of<qicad::board::ShapeItem>(b.items());
     REQUIRE(boardGraphics.size() == 5U);
     CHECK_EQ(boardGraphics[1].stroke->color->r(), 255);
-    CHECK(kicad::holdsAlternative<kicad::geo::Arc2d>(boardGraphics[2].shape));
-    CHECK_EQ(kicad::get<kicad::geo::BRep2d>(boardGraphics[3].shape).loops.at(0).edges.size(), 2U);
-    const auto text = all_of<kicad::board::TextItem>(b.items()).at(0);
+    CHECK(qicad::holdsAlternative<qicad::geo::Arc2d>(boardGraphics[2].shape));
+    CHECK_EQ(qicad::get<qicad::geo::BRep2d>(boardGraphics[3].shape).loops.at(0).edges.size(), 2U);
+    const auto text = all_of<qicad::board::TextItem>(b.items()).at(0);
     CHECK_EQ(text.text.text, std::string("Hello"));
-    CHECK((text.position() == kicad::geo::RigidTransform{{10, 10}}));
+    CHECK((text.position() == qicad::geo::RigidTransform{{10, 10}}));
     CHECK_EQ(text.layer(), std::string("F.SilkS"));
     CHECK_EQ(*text.text.font.height, 1.0);
-    const auto target = all_of<kicad::board::TargetItem>(b.items()).at(0);
-    CHECK(target.shape == kicad::board::TargetShape::Plus);
+    const auto target = all_of<qicad::board::TargetItem>(b.items()).at(0);
+    CHECK(target.shape == qicad::board::TargetShape::Plus);
     CHECK_EQ(*target.size, 5.0);
     CHECK_EQ(target.layer(), std::string("Edge.Cuts"));
 
-    const auto vias = all_of<kicad::board::ViaItem>(b.items());
+    const auto vias = all_of<qicad::board::ViaItem>(b.items());
     REQUIRE(vias.size() == 2U);
-    CHECK(vias[0].type == kicad::board::ViaType::Through);
-    CHECK(vias[1].type == kicad::board::ViaType::Blind);
+    CHECK(vias[0].type == qicad::board::ViaType::Through);
+    CHECK(vias[1].type == qicad::board::ViaType::Blind);
     CHECK_EQ(*vias[1].free, true);
     CHECK_EQ(vias[1].layers->end, std::string("In1.Cu"));
-    CHECK_EQ(all_of<kicad::board::TrackArcItem>(b.items()).at(0).position().position.y(), 15.0);
+    CHECK_EQ(all_of<qicad::board::TrackArcItem>(b.items()).at(0).position().position.y(), 15.0);
 
-    const auto zones = all_of<kicad::board::ZoneItem>(b.items());
+    const auto zones = all_of<qicad::board::ZoneItem>(b.items());
     REQUIRE(zones.size() == 2U);
     CHECK_EQ(zones[0].layers.size(), 2U);
-    CHECK(zones[0].hatch->style == kicad::board::HatchStyle::Edge);
+    CHECK(zones[0].hatch->style == qicad::board::HatchStyle::Edge);
     CHECK(b.zoneFilled(*b.zones()));
-    CHECK(zones[0].fill->mode == kicad::board::ZoneFillMode::Hatch);
+    CHECK(zones[0].fill->mode == qicad::board::ZoneFillMode::Hatch);
     CHECK_EQ(*zones[0].fill->thermalGap, 0.5);
     CHECK_EQ(*zones[0].fill->thermalBridgeWidth, 0.5);
     CHECK(zones[0].fill->extra.empty());
     CHECK_EQ(b.filledPolygons(*b.zones()).at(0).shape.loops.at(0).edges.size(), 2U);
-    CHECK(zones[1].keepout->tracks == kicad::board::KeepoutRule::NotAllowed);
-    CHECK(zones[1].keepout->pads == kicad::board::KeepoutRule::Allowed);
-    CHECK(zones[1].connectPads->mode == kicad::board::PadConnection::ThroughHoleOnly);
+    CHECK(zones[1].keepout->tracks == qicad::board::KeepoutRule::NotAllowed);
+    CHECK(zones[1].keepout->pads == qicad::board::KeepoutRule::Allowed);
+    CHECK(zones[1].connectPads->mode == qicad::board::PadConnection::ThroughHoleOnly);
 
-    const auto groups = all_of<kicad::GroupItem>(b.items());
+    const auto groups = all_of<qicad::GroupItem>(b.items());
     REQUIRE(groups.size() == 1U);
     CHECK_EQ(groups[0].members.size(), 2U);
     CHECK_EQ(*groups[0].locked, true);
 }
 
 TEST_CASE("board: items of several types keep document order") {
-    const auto parsed = kicad::Board::parse(fixture("full.kicad_pcb"));
+    const auto parsed = qicad::Board::parse(fixture("full.kicad_pcb"));
     REQUIRE_OK(parsed);
-    const kicad::Board& b = *parsed;
-    const std::vector<const kicad::board::Item*> found = b.items({kicad::board::ItemType::Segment, kicad::board::ItemType::Via}).pointers();
-    std::vector<const kicad::board::Item*> expected;
+    const qicad::Board& b = *parsed;
+    const std::vector<const qicad::board::Item*> found = b.items({qicad::board::ItemType::Segment, qicad::board::ItemType::Via}).pointers();
+    std::vector<const qicad::board::Item*> expected;
     for (const auto& item : b.items()) {
-        if (kicad::holdsAlternative<kicad::board::ItemOfType<kicad::board::ItemType::Segment>>(item) ||
-            kicad::holdsAlternative<kicad::board::ItemOfType<kicad::board::ItemType::Via>>(item)) {
+        if (qicad::holdsAlternative<qicad::board::ItemOfType<qicad::board::ItemType::Segment>>(item) ||
+            qicad::holdsAlternative<qicad::board::ItemOfType<qicad::board::ItemType::Via>>(item)) {
             expected.push_back(&item);
         }
     }
     REQUIRE(!found.empty());
     CHECK(found == expected);
-    CHECK(b.items(std::vector<kicad::board::ItemType>{}).empty());
-    CHECK(b.itemsIf([&](const kicad::board::Item& item) { return std::ranges::find(found, &item) != found.end(); }).pointers() == found);
-    CHECK(b.itemsIf([](const kicad::board::Item&) { return false; }).empty());
+    CHECK(b.items(std::vector<qicad::board::ItemType>{}).empty());
+    CHECK(b.itemsIf([&](const qicad::board::Item& item) { return std::ranges::find(found, &item) != found.end(); }).pointers() == found);
+    CHECK(b.itemsIf([](const qicad::board::Item&) { return false; }).empty());
 }
 
 TEST_CASE("board: items of one type are strongly typed") {
-    const auto parsed = kicad::Board::parse(fixture("full.kicad_pcb"));
+    const auto parsed = qicad::Board::parse(fixture("full.kicad_pcb"));
     REQUIRE_OK(parsed);
-    const kicad::Board& b = *parsed;
-    const auto segments = b.items<kicad::board::ItemType::Segment>();
-    const auto expected = all_of<kicad::board::SegmentItem>(b.items());
+    const qicad::Board& b = *parsed;
+    const auto segments = b.items<qicad::board::ItemType::Segment>();
+    const auto expected = all_of<qicad::board::SegmentItem>(b.items());
     REQUIRE(!segments.empty());
     REQUIRE(segments.size() == expected.size());
     std::size_t i = 0;
-    for (const kicad::board::SegmentItem& item : segments) {
+    for (const qicad::board::SegmentItem& item : segments) {
         CHECK(item == expected.at(i++));
     }
-    static_assert(std::is_same_v<kicad::board::ItemOfType<kicad::board::ItemType::Via>, kicad::board::ViaItem>);
-    static_assert(std::is_same_v<kicad::board::ItemOfType<kicad::board::ItemType::Unrecognized>, kicad::Unrecognized>);
-    CHECK_EQ(b.items<kicad::board::ItemType::FootprintInstance>().size(), all_of<kicad::board::FootprintInstanceItem>(b.items()).size());
+    static_assert(std::is_same_v<qicad::board::ItemOfType<qicad::board::ItemType::Via>, qicad::board::ViaItem>);
+    static_assert(std::is_same_v<qicad::board::ItemOfType<qicad::board::ItemType::Unrecognized>, qicad::Unrecognized>);
+    CHECK_EQ(b.items<qicad::board::ItemType::FootprintInstance>().size(), all_of<qicad::board::FootprintInstanceItem>(b.items()).size());
 }
 
 TEST_CASE("board: setup and stackup") {
@@ -287,7 +287,7 @@ TEST_CASE("board: setup and stackup") {
         "  (zone_defaults (property (layer \"F.Cu\") (hatch_position (xy 0.5 0.25))) (property (layer \"F.Cu\") (hatch_position (xy 9 9))))\n"
         "  (aux_axis_origin 10 20) (grid_origin 1 2)\n"
         "  (pcbplotparams (outputdirectory \"gerbers/\")))";
-    const auto b = kicad::Board::parse(board(body));
+    const auto b = qicad::Board::parse(board(body));
     REQUIRE_OK(b);
     REQUIRE(b->setup() && b->setup()->stackup);
     const auto& setup = *b->setup();
@@ -303,19 +303,19 @@ TEST_CASE("board: setup and stackup") {
     CHECK(!dielectric.sublayers[0].thicknessLocked);
     CHECK_EQ(*dielectric.sublayers[0].epsilonR, 4.6);
     CHECK_EQ(dielectric.sublayers[0].extra.size(), 1U);  // kept in its own section
-    CHECK(stackup.edgeConnector == kicad::board::EdgeConnector::Bevelled);
+    CHECK(stackup.edgeConnector == qicad::board::EdgeConnector::Bevelled);
     CHECK(*stackup.castellatedPads);
     CHECK_EQ(*setup.padToPasteClearanceRatio, -0.1);
     CHECK(*setup.allowSoldermaskBridgesInFootprints);
     // The older flat form names the protected sides.
-    CHECK((setup.tenting == kicad::board::ViaProtection{true, false, {}}));
-    CHECK((setup.covering == kicad::board::ViaProtection{false, true, {}}));
+    CHECK((setup.tenting == qicad::board::ViaProtection{true, false, {}}));
+    CHECK((setup.covering == qicad::board::ViaProtection{false, true, {}}));
     CHECK(!*setup.capping);
     CHECK(*setup.filling);
-    CHECK((*setup.auxiliaryAxisOrigin == kicad::Point2d{10, 20}));
+    CHECK((*setup.auxiliaryAxisOrigin == qicad::Point2d{10, 20}));
     // The first hatch phase for a layer applies; a later one is kept.
     REQUIRE(setup.zoneDefaults && setup.zoneDefaults->layerProperties.size() == 1U);
-    CHECK((setup.zoneDefaults->layerProperties[0].hatchPosition == kicad::Point2d{0.5, 0.25}));
+    CHECK((setup.zoneDefaults->layerProperties[0].hatchPosition == qicad::Point2d{0.5, 0.25}));
     CHECK_EQ(setup.zoneDefaults->extra.size(), 1U);
     CHECK_EQ(setup.extra.size(), 1U);
 
@@ -326,13 +326,13 @@ TEST_CASE("board: setup and stackup") {
     CHECK(flat.find("(tenting (front yes) (back no))") != std::string::npos);
     CHECK(flat.find("(edge_connector bevelled)") != std::string::npos);
     CHECK(flat.find("(filling yes) (zone_defaults (property (layer \"F.Cu\") (hatch_position (xy 0.5 0.25)))") != std::string::npos);
-    const auto again = kicad::Board::parse(*out);
+    const auto again = qicad::Board::parse(*out);
     REQUIRE_OK(again);
     CHECK((again->setup() == b->setup()));
 
     // A stackup section member has a closed set of values.
-    expectError(board("(setup (stackup (layer \"dielectric 1\" (dielectric_model wavy))))", "20261018"), kicad::ErrorCode::InvalidValue, "wavy");
-    expectError(board("(setup (tenting sideways))"), kicad::ErrorCode::InvalidValue, "sideways");
+    expectError(board("(setup (stackup (layer \"dielectric 1\" (dielectric_model wavy))))", "20261018"), qicad::ErrorCode::InvalidValue, "wavy");
+    expectError(board("(setup (tenting sideways))"), qicad::ErrorCode::InvalidValue, "sideways");
 }
 
 TEST_CASE("board: custom pad primitives and padstacks") {
@@ -348,27 +348,27 @@ TEST_CASE("board: custom pad primitives and padstacks") {
         "      (layer \"Inner\" (shape roundrect) (size 0.8 0.8) (offset 0.1 0) (roundrect_rratio 0.25) (chamfer top_left) (zone_connect 2)\n"
         "        (thermal_bridge_width 0.3) (future 1))\n"
         "      (layer \"B.Cu\" (shape custom) (size 1 1) (primitives (gr_line (start 0 0) (end 1 0) (width 0.1)))))))";
-    const auto b = kicad::Board::parse(board(body));
+    const auto b = qicad::Board::parse(board(body));
     REQUIRE_OK(b);
-    const auto footprint = all_of<kicad::board::FootprintInstanceItem>(b->items()).at(0);
-    const auto pad = all_of<kicad::board::PadItem>(footprint.footprint.items).at(0);
+    const auto footprint = all_of<qicad::board::FootprintInstanceItem>(b->items()).at(0);
+    const auto pad = all_of<qicad::board::PadItem>(footprint.footprint.items).at(0);
     REQUIRE(!pad.primitives.empty() && pad.primitives.size() == 4U);
-    const auto& polygon = kicad::get<kicad::board::ShapeItem>((pad.primitives)[0]);
-    CHECK(kicad::holdsAlternative<kicad::geo::BRep2d>(polygon.shape));
+    const auto& polygon = qicad::get<qicad::board::ShapeItem>((pad.primitives)[0]);
+    CHECK(qicad::holdsAlternative<qicad::geo::BRep2d>(polygon.shape));
     CHECK_EQ(*polygon.stroke->width, 0.1);  // the direct width
     CHECK(!polygon.stroke->type);
-    CHECK(kicad::get<kicad::board::ShapeItem>((pad.primitives)[1]).stroke->type == kicad::StrokeType::Solid);
-    CHECK_EQ(kicad::get<kicad::Unrecognized>((pad.primitives)[2]).name(), std::string("gr_bbox"));
-    const auto& vector = kicad::get<kicad::board::PadThermalVector>((pad.primitives)[3]);
-    CHECK((vector.start == kicad::Point2d{0, 0} && vector.end == kicad::Point2d{2, 0}));
+    CHECK(qicad::get<qicad::board::ShapeItem>((pad.primitives)[1]).stroke->type == qicad::StrokeType::Solid);
+    CHECK_EQ(qicad::get<qicad::Unrecognized>((pad.primitives)[2]).name(), std::string("gr_bbox"));
+    const auto& vector = qicad::get<qicad::board::PadThermalVector>((pad.primitives)[3]);
+    CHECK((vector.start == qicad::Point2d{0, 0} && vector.end == qicad::Point2d{2, 0}));
     CHECK(vector.extra.empty());  // its decoration changes nothing, so is dropped
     REQUIRE(pad.padstack && pad.padstack->layers.size() == 2U);
-    CHECK(pad.padstack->mode == kicad::board::PadstackMode::FrontInnerBack);
+    CHECK(pad.padstack->mode == qicad::board::PadstackMode::FrontInnerBack);
     const auto& inner = pad.padstack->layers[0];
     CHECK_EQ(inner.name, std::string("Inner"));
-    CHECK(inner.shape == kicad::board::PadShape::RoundRectangle);
-    CHECK((*inner.size == kicad::Vector2d{0.8, 0.8}));
-    CHECK((*inner.offset == kicad::Point2d{0.1, 0}));
+    CHECK(inner.shape == qicad::board::PadShape::RoundRectangle);
+    CHECK((*inner.size == qicad::Vector2d{0.8, 0.8}));
+    CHECK((*inner.offset == qicad::Point2d{0.1, 0}));
     CHECK(inner.chamfer->topLeft);
     CHECK_EQ(*inner.zoneConnect, 2);
     CHECK_EQ(*inner.thermalBridgeWidth, 0.3);
@@ -382,30 +382,30 @@ TEST_CASE("board: custom pad primitives and padstacks") {
     CHECK(flat.find("(gr_circle (center 0 0) (end 0.5 0) (stroke (width 0.2) (type solid)))") != std::string::npos);
     CHECK(flat.find("(gr_vector (start 0 0) (end 2 0))") != std::string::npos);
     CHECK(flat.find("(padstack (mode front_inner_back) (layer \"Inner\" (shape roundrect) (size 0.8 0.8) (offset 0.1 0)") != std::string::npos);
-    const auto again = kicad::Board::parse(*out);
+    const auto again = qicad::Board::parse(*out);
     REQUIRE_OK(again);
-    CHECK((all_of<kicad::board::PadItem>(all_of<kicad::board::FootprintInstanceItem>(again->items()).at(0).footprint.items).at(0) == pad));
+    CHECK((all_of<qicad::board::PadItem>(all_of<qicad::board::FootprintInstanceItem>(again->items()).at(0).footprint.items).at(0) == pad));
 
     // A thermal vector is refused before the format that brought it.
-    CHECK(!kicad::Board::parse(board("(footprint \"L:F\" (pad \"1\" smd custom (size 1 1) (primitives (gr_vector (start 0 0) (end 1 0)))))", "20230912")));
+    CHECK(!qicad::Board::parse(board("(footprint \"L:F\" (pad \"1\" smd custom (size 1 1) (primitives (gr_vector (start 0 0) (end 1 0)))))", "20230912")));
 
     // The simulation type is typed (and refused by the written format).
-    const auto sim = kicad::Board::parse(board("(footprint \"L:F\" (pad \"1\" smd rect (sim_electrical_type sink)))", "20261018"));
+    const auto sim = qicad::Board::parse(board("(footprint \"L:F\" (pad \"1\" smd rect (sim_electrical_type sink)))", "20261018"));
     REQUIRE_OK(sim);
-    CHECK(all_of<kicad::board::PadItem>(all_of<kicad::board::FootprintInstanceItem>(sim->items()).at(0).footprint.items).at(0).simulationElectricalType ==
-          kicad::board::PadSimulationType::Sink);
-    expectError(board("(footprint \"L:F\" (pad \"1\" smd rect (padstack (mode sideways))))"), kicad::ErrorCode::InvalidValue, "sideways");
+    CHECK(all_of<qicad::board::PadItem>(all_of<qicad::board::FootprintInstanceItem>(sim->items()).at(0).footprint.items).at(0).simulationElectricalType ==
+          qicad::board::PadSimulationType::Sink);
+    expectError(board("(footprint \"L:F\" (pad \"1\" smd rect (padstack (mode sideways))))"), qicad::ErrorCode::InvalidValue, "sideways");
 }
 
 TEST_CASE("board: via padstacks hold one diameter per layer") {
     const std::string via = "(via (at 0 0) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\")"
                             " (padstack (mode front_inner_back) (layer \"Inner\" (size 0.4)) (layer \"B.Cu\" (size 0.8))))";
-    const auto b = kicad::Board::parse(board(via));
+    const auto b = qicad::Board::parse(board(via));
     REQUIRE_OK(b);
-    const auto v = all_of<kicad::board::ViaItem>(b->items()).at(0);
+    const auto v = all_of<qicad::board::ViaItem>(b->items()).at(0);
     REQUIRE(v.padstack);
-    CHECK(v.padstack->mode == kicad::board::PadstackMode::FrontInnerBack);
-    CHECK((v.padstack->layers == std::vector<kicad::board::ViaPadstackLayer>{{"Inner", 0.4}, {"B.Cu", 0.8}}));
+    CHECK(v.padstack->mode == qicad::board::PadstackMode::FrontInnerBack);
+    CHECK((v.padstack->layers == std::vector<qicad::board::ViaPadstackLayer>{{"Inner", 0.4}, {"B.Cu", 0.8}}));
     CHECK(v.extra.empty());
     CHECK_EQ(*v.diameter("F.Cu"), 0.6);
     CHECK_EQ(*v.diameter("In3.Cu"), 0.4);
@@ -414,17 +414,17 @@ TEST_CASE("board: via padstacks hold one diameter per layer") {
     const auto out = b->serialize();
     REQUIRE_OK(out);
     CHECK(test::flat(*out).find("(padstack (mode front_inner_back) (layer \"Inner\" (size 0.4)) (layer \"B.Cu\" (size 0.8)))") != std::string::npos);
-    const auto again = kicad::Board::parse(*out);
+    const auto again = qicad::Board::parse(*out);
     REQUIRE_OK(again);
-    CHECK((all_of<kicad::board::ViaItem>(again->items()).at(0) == v));
+    CHECK((all_of<qicad::board::ViaItem>(again->items()).at(0) == v));
 
     // Only circular diameters: no normal mode, pad members or size pairs.
     const auto padstack = [](const std::string& inside) {
         return "(via (at 0 0) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (padstack " + inside + "))";
     };
-    expectError(board(padstack("(mode normal)")), kicad::ErrorCode::InvalidValue, "normal");
-    expectError(board(padstack("(mode custom) (layer \"B.Cu\" (size 0.8) (shape rect))")), kicad::ErrorCode::InvalidValue, "via padstack");
-    expectError(board(padstack("(mode custom) (layer \"B.Cu\" (size 0.8 0.8))")), kicad::ErrorCode::InvalidDimensions, "");
+    expectError(board(padstack("(mode normal)")), qicad::ErrorCode::InvalidValue, "normal");
+    expectError(board(padstack("(mode custom) (layer \"B.Cu\" (size 0.8) (shape rect))")), qicad::ErrorCode::InvalidValue, "via padstack");
+    expectError(board(padstack("(mode custom) (layer \"B.Cu\" (size 0.8 0.8))")), qicad::ErrorCode::InvalidDimensions, "");
 }
 
 TEST_CASE("board: text, tables, images, dimensions and other board items") {
@@ -449,44 +449,44 @@ TEST_CASE("board: text, tables, images, dimensions and other board items") {
         (generated (uuid "g") (type tuning_pattern) (name "Tuning") (layer "F.Cu") (corner_radius_percent 80) (members "s1" "s2"))
         (embedded_fonts no)
         (embedded_files (file (name "f.ttf") (type font) (data |AAAA|) (checksum "ABCD"))))";
-    const auto b = kicad::Board::parse(board(body));
+    const auto b = qicad::Board::parse(board(body));
     REQUIRE_OK(b);
-    const auto text = all_of<kicad::board::TextItem>(b->items()).at(0);
+    const auto text = all_of<qicad::board::TextItem>(b->items()).at(0);
     CHECK(text.knockout);
-    CHECK_EQ(text.position().angle, kicad::Angled::degrees(90.0));
+    CHECK_EQ(text.position().angle, qicad::Angled::degrees(90.0));
     CHECK_EQ(text.extra.size(), 1U);  // the render cache is kept
-    const auto box = all_of<kicad::board::TextBoxItem>(b->items()).at(0);
-    CHECK((*box.end == kicad::Point2d{10, 5}));
-    CHECK((*box.margins == kicad::Margins{0.5, 0.5, 0.5, 0.5}));
+    const auto box = all_of<qicad::board::TextBoxItem>(b->items()).at(0);
+    CHECK((*box.end == qicad::Point2d{10, 5}));
+    CHECK((*box.margins == qicad::Margins{0.5, 0.5, 0.5, 0.5}));
     CHECK(*box.border);
-    const auto table = all_of<kicad::board::TableItem>(b->items()).at(0);
+    const auto table = all_of<qicad::board::TableItem>(b->items()).at(0);
     CHECK_EQ(*table.columnCount, 2);
     CHECK(*table.border->external);
     CHECK(!*table.separators->cols);
     CHECK((table.columnWidths == std::vector<double>{10, 20}));
     REQUIRE(table.cells.size() == 2U);
     CHECK_EQ(table.cells[1].text.text, std::string("b"));
-    CHECK((*table.cells[0].span == kicad::CellSpan{1, 1}));
-    const auto image = all_of<kicad::board::ImageItem>(b->items()).at(0);
+    CHECK((*table.cells[0].span == qicad::CellSpan{1, 1}));
+    const auto image = all_of<qicad::board::ImageItem>(b->items()).at(0);
     CHECK_EQ(*image.scale, 0.5);
     CHECK(!image.dataDelimited);
-    CHECK((image.data == kicad::StringList{"iVBORw0KGgo=", "AAAA"}));
-    const auto dims = all_of<kicad::board::DimensionItem>(b->items());
+    CHECK((image.data == qicad::StringList{"iVBORw0KGgo=", "AAAA"}));
+    const auto dims = all_of<qicad::board::DimensionItem>(b->items());
     REQUIRE(dims.size() == 1U);
-    CHECK(dims[0].type == kicad::board::DimensionType::Aligned);
+    CHECK(dims[0].type == qicad::board::DimensionType::Aligned);
     CHECK_EQ(*dims[0].height, 2.0);
     CHECK_EQ(dims[0].text->text.text, std::string("10 mm"));
     CHECK_EQ(*dims[0].format->precision, 4);
-    CHECK(dims[0].style->arrowDirection == kicad::board::ArrowDirection::Outward);
+    CHECK(dims[0].style->arrowDirection == qicad::board::ArrowDirection::Outward);
     CHECK_EQ(rawLists(b->items(), "dimension").size(), 1U);  // the pre-typed form is kept
-    CHECK(all_of<kicad::board::TargetItem>(b->items()).at(0).shape == kicad::board::TargetShape::X);
-    const auto generated = all_of<kicad::board::GeneratedItem>(b->items()).at(0);
+    CHECK(all_of<qicad::board::TargetItem>(b->items()).at(0).shape == qicad::board::TargetShape::X);
+    const auto generated = all_of<qicad::board::GeneratedItem>(b->items()).at(0);
     CHECK_EQ(generated.type, std::string("tuning_pattern"));
     CHECK_EQ(generated.members.size(), 2U);
     CHECK_EQ(generated.extra.size(), 1U);  // the generator's settings
     CHECK(!*b->embeddedFonts());
     REQUIRE(!b->embeddedFiles().empty() && b->embeddedFiles().size() == 1U);
-    CHECK(kicad::get<kicad::EmbeddedFile>(b->embeddedFiles().at(0)).type == kicad::EmbeddedFileType::Font);
+    CHECK(qicad::get<qicad::EmbeddedFile>(b->embeddedFiles().at(0)).type == qicad::EmbeddedFileType::Font);
 
     const auto out = b->serialize();
     REQUIRE_OK(out);
@@ -495,22 +495,22 @@ TEST_CASE("board: text, tables, images, dimensions and other board items") {
     CHECK(flat.find("(generated (uuid \"g\") (type tuning_pattern) (name \"Tuning\") (layer \"F.Cu\") (corner_radius_percent 80) (members \"s1\" \"s2\"))") !=
           std::string::npos);
     CHECK(flat.find("(embedded_files (file (name \"f.ttf\") (type font) (data | AAAA |) (checksum \"ABCD\")))") != std::string::npos);
-    const auto again = kicad::Board::parse(*out);
+    const auto again = qicad::Board::parse(*out);
     REQUIRE_OK(again);
     CHECK((again->items() == b->items()));
     CHECK((again->embeddedFiles() == b->embeddedFiles()));
 
-    expectError(board("(target circle (at 0 0))"), kicad::ErrorCode::InvalidValue, "circle");
-    expectError(board("(dimension (type spiral) (layer \"F.Fab\"))"), kicad::ErrorCode::InvalidValue, "spiral");
-    expectError(board("(table (column_count 1))"), kicad::ErrorCode::MissingRequiredField, "cells");
+    expectError(board("(target circle (at 0 0))"), qicad::ErrorCode::InvalidValue, "circle");
+    expectError(board("(dimension (type spiral) (layer \"F.Fab\"))"), qicad::ErrorCode::InvalidValue, "spiral");
+    expectError(board("(table (column_count 1))"), qicad::ErrorCode::MissingRequiredField, "cells");
 }
 
 TEST_CASE("board: round trip is lossless") {
-    const auto first = kicad::Board::parse(fixture("full.kicad_pcb"));
+    const auto first = qicad::Board::parse(fixture("full.kicad_pcb"));
     REQUIRE_OK(first);
     const auto text = first->serialize();
     REQUIRE_OK(text);
-    const auto second = kicad::Board::parse(*text);
+    const auto second = qicad::Board::parse(*text);
     REQUIRE_OK(second);
     CHECK(*first == *second);
     // Serializing again is stable.
@@ -526,24 +526,24 @@ TEST_CASE("board: outer copper showing through the mask keeps both its layers") 
         "(kicad_pcb (version 20260206) (generator \"test\")\n"
         "  (layers (0 \"F.Cu\" signal) (4 \"In1.Cu\" signal) (2 \"B.Cu\" signal) (1 \"F.Mask\" user) (3 \"B.Mask\" user))\n"
         "  (net 0 \"\") (net 1 \"GND\")\n";
-    const auto board = kicad::Board::parse(
+    const auto board = qicad::Board::parse(
         header +
         "  (segment (start 1 1) (end 5 1) (width 0.2) (layers \"F.Cu\" \"F.Mask\") (solder_mask_margin 0.05) (net \"GND\") (uuid \"00000000-0000-4000-8000-000000000001\"))\n"
         "  (arc (start 1 2) (mid 3 3) (end 5 2) (width 0.2) (layers \"B.Cu\" \"B.Mask\") (net \"GND\") (uuid \"00000000-0000-4000-8000-000000000002\"))\n"
         "  (gr_line (start 1 4) (end 5 4) (stroke (width 0.2) (type solid)) (layers \"F.Cu\" \"F.Mask\") (uuid \"00000000-0000-4000-8000-000000000003\"))\n"
         "  (gr_line (start 1 5) (end 5 5) (stroke (width 0.2) (type solid)) (layer \"F.Cu\") (uuid \"00000000-0000-4000-8000-000000000004\")))");
     REQUIRE_OK(board);
-    const auto segments = all_of<kicad::board::SegmentItem>(board->items());
+    const auto segments = all_of<qicad::board::SegmentItem>(board->items());
     REQUIRE(segments.size() == 1);
     CHECK_EQ(segments[0].layer(), std::string("F.Cu"));
     CHECK(segments[0].maskLayer == std::optional<std::string>("F.Mask"));
     CHECK(segments[0].solderMaskMargin == std::optional<double>(0.05));
     CHECK(segments[0].extra.empty());
-    const auto arcs = all_of<kicad::board::TrackArcItem>(board->items());
+    const auto arcs = all_of<qicad::board::TrackArcItem>(board->items());
     REQUIRE(arcs.size() == 1);
     CHECK_EQ(arcs[0].layer(), std::string("B.Cu"));
     CHECK(arcs[0].maskLayer == std::optional<std::string>("B.Mask"));
-    const auto graphics = all_of<kicad::board::ShapeItem>(board->items());
+    const auto graphics = all_of<qicad::board::ShapeItem>(board->items());
     REQUIRE(graphics.size() == 2);
     CHECK(graphics[0].maskLayer == std::optional<std::string>("F.Mask"));
     // The usual one layer opens nothing.
@@ -553,61 +553,61 @@ TEST_CASE("board: outer copper showing through the mask keeps both its layers") 
     CHECK(text->find("(layers \"F.Cu\" \"F.Mask\")\n    (solder_mask_margin 0.05)") != std::string::npos);
     CHECK(text->find("(layers \"B.Cu\" \"B.Mask\")") != std::string::npos);
     CHECK(text->find("(layer \"F.Cu\")") != std::string::npos);
-    const auto again = kicad::Board::parse(*text);
+    const auto again = qicad::Board::parse(*text);
     REQUIRE_OK(again);
     CHECK(*again == *board);
     // Inner copper names no mask, and one side's copper shows through no other side's.
     for (const std::string layers : {"\"In1.Cu\" \"F.Mask\"", "\"F.Cu\" \"B.Mask\"", "\"F.Cu\" \"F.Mask\" \"F.Paste\""}) {
-        const auto refused = kicad::Board::parse(header + "  (segment (start 1 1) (end 5 1) (width 0.2) (layers " + layers + ") (net \"GND\")))");
+        const auto refused = qicad::Board::parse(header + "  (segment (start 1 1) (end 5 1) (width 0.2) (layers " + layers + ") (net \"GND\")))");
         CHECK(!refused.has_value());
     }
 }
 
 TEST_CASE("board: a 2022 board is converted to the current format") {
-    const auto parsed = kicad::Board::parse(fixture("legacy.kicad_pcb"));
+    const auto parsed = qicad::Board::parse(fixture("legacy.kicad_pcb"));
     REQUIRE_OK(parsed);
-    const kicad::Board& b = *parsed;
+    const qicad::Board& b = *parsed;
     CHECK_EQ(b.version(), 20221018);  // the source version
-    CHECK_EQ(kicad::get<std::string>(b.pageSetup()->size), std::string("A4"));
+    CHECK_EQ(qicad::get<std::string>(b.pageSetup()->size), std::string("A4"));
     CHECK(b.pageSetup()->portrait);
     CHECK_EQ(b.properties().at(0).value, std::string("a|b"));  // '|' allowed before 20240706
 
-    const auto footprint = all_of<kicad::board::FootprintInstanceItem>(b.items()).at(0);
+    const auto footprint = all_of<qicad::board::FootprintInstanceItem>(b.items()).at(0);
     CHECK_EQ(footprint.footprint.libraryId, std::string("Lib:Old"));
-    CHECK_EQ(*footprint.uuid(), kicad::Uuid("5A1B2C3D"));  // from tstamp
+    CHECK_EQ(*footprint.uuid(), qicad::Uuid("5A1B2C3D"));  // from tstamp
     CHECK_EQ(footprint.locked(), true);                   // bare keyword
     // (at 10 20 180) becomes a unit-scale transform.
-    CHECK((footprint.transform().position == kicad::Point2d{10, 20}));
-    CHECK_EQ(footprint.transform().angle, kicad::Angled::degrees(180.0));
-    CHECK((footprint.transform().scale == kicad::Point2d{1, 1}));
+    CHECK((footprint.transform().position == qicad::Point2d{10, 20}));
+    CHECK_EQ(footprint.transform().angle, qicad::Angled::degrees(180.0));
+    CHECK((footprint.transform().scale == qicad::Point2d{1, 1}));
     // Text keeps its local position; its absolute legacy angle becomes
     // relative to the footprint rotation.
-    const auto texts = all_of<kicad::board::FootprintText>(footprint.footprint.items);
+    const auto texts = all_of<qicad::board::FootprintText>(footprint.footprint.items);
     REQUIRE(texts.size() == 2U);
-    CHECK((texts[0].position == kicad::geo::RigidTransform{{1, 0}, kicad::Angled::degrees(-180.0)}));
-    CHECK((texts[1].position == kicad::geo::RigidTransform{{0, 2}, kicad::Angled::degrees(-90.0)}));
+    CHECK((texts[0].position == qicad::geo::RigidTransform{{1, 0}, qicad::Angled::degrees(-180.0)}));
+    CHECK((texts[1].position == qicad::geo::RigidTransform{{0, 2}, qicad::Angled::degrees(-90.0)}));
     CHECK_EQ(*texts[0].attributes.text.hidden, true);
     CHECK_EQ(*texts[0].attributes.text.font.bold, true);
     // Other children keep their local coordinates.
-    CHECK((kicad::get<kicad::geo::Line2d>(all_of<kicad::board::ShapeItem>(footprint.footprint.items).at(0).shape).start == kicad::Point2d{-1, 0}));
+    CHECK((qicad::get<qicad::geo::Line2d>(all_of<qicad::board::ShapeItem>(footprint.footprint.items).at(0).shape).start == qicad::Point2d{-1, 0}));
     // A footprint zone is mapped from board coordinates into the footprint frame.
-    const auto footprintZone = all_of<kicad::board::ZoneItem>(footprint.footprint.items).at(0);
+    const auto footprintZone = all_of<qicad::board::ZoneItem>(footprint.footprint.items).at(0);
     const auto& outline = footprintZone.polygons.at(0).shape.loops.at(0).edges;
     REQUIRE(outline.size() == 2U);
-    CHECK((kicad::get<kicad::geo::Line2d>(outline[0]) == kicad::geo::Line2d{{0, 0}, {-2, 0}}));
-    CHECK((kicad::get<kicad::geo::Line2d>(outline[1]) == kicad::geo::Line2d{{-2, 0}, {-2, -1}}));
+    CHECK((qicad::get<qicad::geo::Line2d>(outline[0]) == qicad::geo::Line2d{{0, 0}, {-2, 0}}));
+    CHECK((qicad::get<qicad::geo::Line2d>(outline[1]) == qicad::geo::Line2d{{-2, 0}, {-2, -1}}));
     CHECK_EQ(footprintZone.net->name, std::string("GND"));  // (net 1) resolved
 
-    const auto pad = all_of<kicad::board::PadItem>(footprint.footprint.items).at(0);
+    const auto pad = all_of<qicad::board::PadItem>(footprint.footprint.items).at(0);
     CHECK_EQ(pad.net->name, std::string("GND"));  // (net 1 GND) validated
     CHECK_EQ(pad.locked(), true);                  // (locked)
-    CHECK_EQ(all_of<kicad::board::SegmentItem>(b.items()).at(0).net->name, std::string("GND"));
-    const auto via = all_of<kicad::board::ViaItem>(b.items()).at(0);
+    CHECK_EQ(all_of<qicad::board::SegmentItem>(b.items()).at(0).net->name, std::string("GND"));
+    const auto via = all_of<qicad::board::ViaItem>(b.items()).at(0);
     CHECK_EQ(via.net->name, std::string("GND"));
     CHECK_EQ(*via.free, true);
     CHECK_EQ(via.locked(), true);                                                           // (locked true)
-    CHECK_EQ(all_of<kicad::board::ZoneItem>(b.items()).at(0).net->name, std::string(""));  // net 0
-    CHECK_EQ(*all_of<kicad::GroupItem>(b.items()).at(0).uuid, kicad::Uuid("5A1B2C42"));    // from id
+    CHECK_EQ(all_of<qicad::board::ZoneItem>(b.items()).at(0).net->name, std::string(""));  // net 0
+    CHECK_EQ(*all_of<qicad::GroupItem>(b.items()).at(0).uuid, qicad::Uuid("5A1B2C42"));    // from id
 
     const auto out = b.serialize();
     REQUIRE_OK(out);
@@ -623,43 +623,43 @@ TEST_CASE("board: a 2022 board is converted to the current format") {
     CHECK(out->find("(net 1 \"GND\")") != std::string::npos);  // the board definition
     CHECK(out->find("(locked yes)") != std::string::npos);
     CHECK(out->find("(id ") == std::string::npos);
-    const auto reread = kicad::Board::parse(*out);
+    const auto reread = qicad::Board::parse(*out);
     REQUIRE_OK(reread);
     // Converting again is the identity.
-    kicad::Board expected{b};
-    REQUIRE_OK(expected.transaction("Edit", [](auto& m) { m.setVersion(kicad::board::versions::current); }));
+    qicad::Board expected{b};
+    REQUIRE_OK(expected.transaction("Edit", [](auto& m) { m.setVersion(qicad::board::versions::current); }));
     CHECK(*reread == expected);
 }
 
 TEST_CASE("board: a 2020 board converts page, module, legacy arcs and widths") {
-    const auto parsed = kicad::Board::parse(fixture("legacy_2020.kicad_pcb"));
+    const auto parsed = qicad::Board::parse(fixture("legacy_2020.kicad_pcb"));
     REQUIRE_OK(parsed);
-    CHECK_EQ(kicad::get<std::string>(parsed->pageSetup()->size), std::string("A4"));            // from page
-    const auto footprint = all_of<kicad::board::FootprintInstanceItem>(parsed->items()).at(0);  // from module
+    CHECK_EQ(qicad::get<std::string>(parsed->pageSetup()->size), std::string("A4"));            // from page
+    const auto footprint = all_of<qicad::board::FootprintInstanceItem>(parsed->items()).at(0);  // from module
     CHECK_EQ(footprint.footprint.libraryId, std::string("Lib:Arc"));
     // Legacy (start C) (end S) (angle A): S is kept as the start, and the
     // mid and end points are S rotated about C by A/2 and A (positive is
     // clockwise on screen, since Y grows downward).
-    const auto arc = all_of<kicad::board::ShapeItem>(parsed->items()).at(0);
-    REQUIRE(kicad::holdsAlternative<kicad::geo::Arc2d>(arc.shape));
-    const auto boardArc = kicad::detail::arcPoints(kicad::get<kicad::geo::Arc2d>(arc.shape));
-    CHECK((boardArc.start == kicad::Point2d{1, 0}));
+    const auto arc = all_of<qicad::board::ShapeItem>(parsed->items()).at(0);
+    REQUIRE(qicad::holdsAlternative<qicad::geo::Arc2d>(arc.shape));
+    const auto boardArc = qicad::detail::arcPoints(qicad::get<qicad::geo::Arc2d>(arc.shape));
+    CHECK((boardArc.start == qicad::Point2d{1, 0}));
     CHECK(near(boardArc.mid.x(), 0.707107) && near(boardArc.mid.y(), 0.707107));
-    CHECK((boardArc.end == kicad::Point2d{0, 1}));
-    const auto footprintArc = all_of<kicad::board::ShapeItem>(footprint.footprint.items).at(0);
-    const auto footprintPoints = kicad::detail::arcPoints(kicad::get<kicad::geo::Arc2d>(footprintArc.shape));
-    CHECK((footprintPoints.start == kicad::Point2d{2, 0}));
+    CHECK((boardArc.end == qicad::Point2d{0, 1}));
+    const auto footprintArc = all_of<qicad::board::ShapeItem>(footprint.footprint.items).at(0);
+    const auto footprintPoints = qicad::detail::arcPoints(qicad::get<qicad::geo::Arc2d>(footprintArc.shape));
+    CHECK((footprintPoints.start == qicad::Point2d{2, 0}));
     CHECK(near(footprintPoints.mid.x(), 1.414214) && near(footprintPoints.mid.y(), -1.414214));  // negative sweep kept signed
-    CHECK((footprintPoints.end == kicad::Point2d{0, -2}));
+    CHECK((footprintPoints.end == qicad::Point2d{0, -2}));
     // Legacy (width W) becomes a solid stroke of that width.
     REQUIRE(arc.stroke.has_value());
     CHECK_EQ(*arc.stroke->width, 0.1);
-    CHECK(arc.stroke->type == kicad::StrokeType::Solid);
+    CHECK(arc.stroke->type == qicad::StrokeType::Solid);
     CHECK(arc.extra.empty());
     CHECK_EQ(*footprintArc.stroke->width, 0.12);
-    CHECK(footprintArc.stroke->type == kicad::StrokeType::Solid);
+    CHECK(footprintArc.stroke->type == qicad::StrokeType::Solid);
     // Tracks keep their own width member.
-    CHECK_EQ(*all_of<kicad::board::SegmentItem>(parsed->items()).at(0).width, 0.25);
+    CHECK_EQ(*all_of<qicad::board::SegmentItem>(parsed->items()).at(0).width, 0.25);
     const auto out = parsed->serialize();
     REQUIRE_OK(out);
     CHECK(out->find("(paper \"A4\")") != std::string::npos);
@@ -667,28 +667,28 @@ TEST_CASE("board: a 2020 board converts page, module, legacy arcs and widths") {
     CHECK(out->find("(mid 0.707107 0.707107)") != std::string::npos);
     CHECK(test::flat(*out).find("(stroke (width 0.1) (type solid))") != std::string::npos);
     // The width rule ends before 20211229, and a legacy graphic cannot have both.
-    const auto before = kicad::Board::parse(board("(gr_line (start 0 0) (end 1 0) (width 0.2))", "20211228"));
+    const auto before = qicad::Board::parse(board("(gr_line (start 0 0) (end 1 0) (width 0.2))", "20211228"));
     REQUIRE_OK(before);
-    CHECK(all_of<kicad::board::ShapeItem>(before->items()).at(0).stroke->type == kicad::StrokeType::Solid);
-    const auto after = kicad::Board::parse(board("(gr_line (start 0 0) (end 1 0) (width 0.2))", "20211229"));
+    CHECK(all_of<qicad::board::ShapeItem>(before->items()).at(0).stroke->type == qicad::StrokeType::Solid);
+    const auto after = qicad::Board::parse(board("(gr_line (start 0 0) (end 1 0) (width 0.2))", "20211229"));
     REQUIRE_OK(after);
-    CHECK(!all_of<kicad::board::ShapeItem>(after->items()).at(0).stroke.has_value());
-    expectError(board("(gr_line (start 0 0) (end 1 0) (width 0.2) (stroke (width 0.2)))", "20211228"), kicad::ErrorCode::DuplicateEntry,
+    CHECK(!all_of<qicad::board::ShapeItem>(after->items()).at(0).stroke.has_value());
+    expectError(board("(gr_line (start 0 0) (end 1 0) (width 0.2) (stroke (width 0.2)))", "20211228"), qicad::ErrorCode::DuplicateEntry,
                 "cannot also have (stroke");
     // The arc boundary is inclusive: 20210925 is still legacy, 20210926 is not.
-    CHECK(kicad::Board::parse(board("(gr_arc (start 0 0) (end 1 0) (angle 90))", "20210925")).has_value());
-    expectError(board("(gr_arc (start 0 0) (end 1 0) (angle 90))", "20210926"), kicad::ErrorCode::MissingRequiredField, "(mid ...)");
-    expectError(board("(gr_arc (start 0 0) (mid 1 1) (end 1 0))", "20210925"), kicad::ErrorCode::InvalidValue, "legacy centre/start/angle");
+    CHECK(qicad::Board::parse(board("(gr_arc (start 0 0) (end 1 0) (angle 90))", "20210925")).has_value());
+    expectError(board("(gr_arc (start 0 0) (end 1 0) (angle 90))", "20210926"), qicad::ErrorCode::MissingRequiredField, "(mid ...)");
+    expectError(board("(gr_arc (start 0 0) (mid 1 1) (end 1 0))", "20210925"), qicad::ErrorCode::InvalidValue, "legacy centre/start/angle");
 }
 
 TEST_CASE("board: legacy forms are selected by the declared version") {
-    using kicad::ErrorCode;
+    using qicad::ErrorCode;
     expectError(board("(page A4)"), ErrorCode::InvalidValue, "spelling before format 20200512");
     expectError(board("(paper \"A4\")", "20200101"), ErrorCode::InvalidValue, "begins at format 20200512");
     // Either footprint spelling is accepted at any version, also unversioned.
-    CHECK(kicad::Board::parse(board("(module \"L:F\")")).has_value());
-    CHECK(kicad::Board::parse(board("(footprint \"L:F\")", "20201101")).has_value());
-    CHECK(kicad::Board::parse("(kicad_pcb (module \"L:F\"))").has_value());
+    CHECK(qicad::Board::parse(board("(module \"L:F\")")).has_value());
+    CHECK(qicad::Board::parse(board("(footprint \"L:F\")", "20201101")).has_value());
+    CHECK(qicad::Board::parse("(kicad_pcb (module \"L:F\"))").has_value());
     // Net references.
     expectError(board("(segment (start 0 0) (end 1 1) (net 1 \"GND\"))"), ErrorCode::InvalidDimensions, "segment[0]/net");
     expectError(board("(segment (start 0 0) (end 1 1) (net \"GND\"))", "20250101"), ErrorCode::TypeMismatch, "expected an integer");
@@ -696,30 +696,30 @@ TEST_CASE("board: legacy forms are selected by the declared version") {
     expectError(board("(footprint \"L:F\" (pad \"1\" smd rect (net 1)))", "20250101"), ErrorCode::InvalidDimensions, "(net CODE NAME)");
     expectError(board("(footprint \"L:F\" (pad \"1\" smd rect (net 1 \"VCC\")))", "20250101"), ErrorCode::InvalidValue, "is \"GND\" on the board");
     // A current board names nets; digits are a name, not a code.
-    const auto named = kicad::Board::parse(board("(segment (start 0 0) (end 1 1) (net 1))"));
+    const auto named = qicad::Board::parse(board("(segment (start 0 0) (end 1 1) (net 1))"));
     REQUIRE_OK(named);
-    CHECK_EQ(all_of<kicad::board::SegmentItem>(named->items()).at(0).net->name, std::string("1"));
+    CHECK_EQ(all_of<qicad::board::SegmentItem>(named->items()).at(0).net->name, std::string("1"));
     // Footprint placement: either form is accepted for recovery, and the
     // version chooses how the children are read.
-    const auto currentAt = kicad::Board::parse(board("(footprint \"L:F\" (at 1 2 90) (fp_text user \"t\" (at 0 0 90) (layer \"F.Fab\")))", "20260616"));
+    const auto currentAt = qicad::Board::parse(board("(footprint \"L:F\" (at 1 2 90) (fp_text user \"t\" (at 0 0 90) (layer \"F.Fab\")))", "20260616"));
     REQUIRE_OK(currentAt);
-    const auto currentFootprint = all_of<kicad::board::FootprintInstanceItem>(currentAt->items()).at(0);
-    CHECK((currentFootprint.transform().position == kicad::Point2d{1, 2}));
-    CHECK_EQ(all_of<kicad::board::FootprintText>(currentFootprint.footprint.items).at(0).position.angle,
-             kicad::Angled::degrees(90.0));  // unchanged
+    const auto currentFootprint = all_of<qicad::board::FootprintInstanceItem>(currentAt->items()).at(0);
+    CHECK((currentFootprint.transform().position == qicad::Point2d{1, 2}));
+    CHECK_EQ(all_of<qicad::board::FootprintText>(currentFootprint.footprint.items).at(0).position.angle,
+             qicad::Angled::degrees(90.0));  // unchanged
     const auto legacyTransform =
-        kicad::Board::parse(board("(footprint \"L:F\" (transform (translate 1 2) (rotate 90) (scale 1 1)) (fp_text user \"t\" (at 0 0 90) "
+        qicad::Board::parse(board("(footprint \"L:F\" (transform (translate 1 2) (rotate 90) (scale 1 1)) (fp_text user \"t\" (at 0 0 90) "
                                   "(layer \"F.Fab\")))",
                                   "20250101"));
     REQUIRE_OK(legacyTransform);
-    const auto legacyFootprint = all_of<kicad::board::FootprintInstanceItem>(legacyTransform->items()).at(0);
-    CHECK_EQ(legacyFootprint.transform().angle, kicad::Angled::degrees(90.0));
-    CHECK_EQ(all_of<kicad::board::FootprintText>(legacyFootprint.footprint.items).at(0).position.angle,
-             kicad::Angled::degrees(0.0));  // made relative
+    const auto legacyFootprint = all_of<qicad::board::FootprintInstanceItem>(legacyTransform->items()).at(0);
+    CHECK_EQ(legacyFootprint.transform().angle, qicad::Angled::degrees(90.0));
+    CHECK_EQ(all_of<qicad::board::FootprintText>(legacyFootprint.footprint.items).at(0).position.angle,
+             qicad::Angled::degrees(0.0));  // made relative
     // A legacy footprint's transform is kept exactly, scale included...
-    const auto scaled = kicad::Board::parse(board("(footprint \"L:F\" (transform (translate 0 0) (rotate 0) (scale 2 2)))", "20250101"));
+    const auto scaled = qicad::Board::parse(board("(footprint \"L:F\" (transform (translate 0 0) (rotate 0) (scale 2 2)))", "20250101"));
     REQUIRE_OK(scaled);
-    CHECK((all_of<kicad::board::FootprintInstanceItem>(scaled->items()).at(0).transform().scale == kicad::Point2d{2, 2}));
+    CHECK((all_of<qicad::board::FootprintInstanceItem>(scaled->items()).at(0).transform().scale == qicad::Point2d{2, 2}));
     // ...but `at` placement cannot express the scale, so it is not written.
     const auto unscaled = scaled.value().serialize();
     REQUIRE(!unscaled);
@@ -728,15 +728,15 @@ TEST_CASE("board: legacy forms are selected by the declared version") {
 }
 
 TEST_CASE("board: footprints are written with at placement in its frame") {
-    using kicad::ErrorCode;
+    using qicad::ErrorCode;
     // Read in the transform frame (20260616): children are footprint-relative.
-    const auto b = kicad::Board::parse(board(R"((footprint "L:F" (version 20260616)
+    const auto b = qicad::Board::parse(board(R"((footprint "L:F" (version 20260616)
         (transform (translate 10 20) (rotate 90) (scale 1 1))
         (fp_text user "t" (at 1 0 30) (layer "F.Fab"))
         (property "Value" "v" (at 0 0 0) (layer "F.Fab"))
         (zone (layer "F.Cu") (polygon (pts (xy 1 0) (xy 1 1) (xy 0 1))))))"));
     REQUIRE_OK(b);
-    const auto text = b->serialize(kicad::WriteOptions{.allowVersionDowngrade = true});
+    const auto text = b->serialize(qicad::WriteOptions{.allowVersionDowngrade = true});
     REQUIRE_OK(text);
     CHECK(text->find("(at 10 20 90)") != std::string::npos);
     CHECK(text->find("(at 1 0 120)") != std::string::npos);  // text angles become absolute
@@ -744,11 +744,11 @@ TEST_CASE("board: footprints are written with at placement in its frame") {
     CHECK(test::flat(*text).find("(xy 10 19) (xy 11 19) (xy 11 20)") != std::string::npos);  // zone in board coordinates
     CHECK(text->find("(version 20260616)") == std::string::npos);                          // the board version governs
     // Reading it back gives the same footprint (its own version aside).
-    const auto reread = kicad::Board::parse(*text);
+    const auto reread = qicad::Board::parse(*text);
     REQUIRE_OK(reread);
-    auto footprint = all_of<kicad::board::FootprintInstanceItem>(b->items()).at(0);
+    auto footprint = all_of<qicad::board::FootprintInstanceItem>(b->items()).at(0);
     footprint.footprint.version.reset();
-    CHECK(all_of<kicad::board::FootprintInstanceItem>(reread->items()).at(0) == footprint);
+    CHECK(all_of<qicad::board::FootprintInstanceItem>(reread->items()).at(0) == footprint);
 
     // A footprint newer than the written format is a downgrade.
     const auto refused = b->serialize();
@@ -756,10 +756,10 @@ TEST_CASE("board: footprints are written with at placement in its frame") {
     CHECK(refused.error().code == ErrorCode::UnsupportedVersion);
 
     // Content whose frame under `at` is unspecified cannot be mapped.
-    const auto boxed = kicad::Board::parse(board(R"((footprint "L:F" (version 20260616)
+    const auto boxed = qicad::Board::parse(board(R"((footprint "L:F" (version 20260616)
         (transform (translate 10 20) (rotate 90) (scale 1 1)) (fp_text_box "x" (start 0 0) (end 1 1))))"));
     REQUIRE_OK(boxed);
-    const auto unmapped = boxed->serialize(kicad::WriteOptions{.allowVersionDowngrade = true});
+    const auto unmapped = boxed->serialize(qicad::WriteOptions{.allowVersionDowngrade = true});
     REQUIRE(!unmapped);
     CHECK(unmapped.error().code == ErrorCode::ConversionRefused);
     CHECK(unmapped.error().message.find("fp_text_box") != std::string::npos);
@@ -767,38 +767,38 @@ TEST_CASE("board: footprints are written with at placement in its frame") {
 
 TEST_CASE("board: a pad's angle is absolute at every version") {
     for (const std::string placement : {"(at 10 20 90)", "(version 20260616) (transform (translate 10 20) (rotate 90) (scale 1 1))"}) {
-        const auto b = kicad::Board::parse(board("(footprint \"L:F\" " + placement + R"(
+        const auto b = qicad::Board::parse(board("(footprint \"L:F\" " + placement + R"(
             (pad "1" smd rect (at 1 0 90) (size 2 1) (layers "F.Cu"))
             (pad "2" smd rect (at 2 0) (size 2 1) (layers "F.Cu"))))"));
         REQUIRE_OK(b);
-        const auto pads = all_of<kicad::board::PadItem>(all_of<kicad::board::FootprintInstanceItem>(b->items()).at(0).footprint.items);
+        const auto pads = all_of<qicad::board::PadItem>(all_of<qicad::board::FootprintInstanceItem>(b->items()).at(0).footprint.items);
         REQUIRE(pads.size() == 2U);
         // Positions stay footprint-relative; angles become relative to the footprint.
-        CHECK((pads[0].position().position == kicad::Point2d{1, 0}));
-        CHECK_EQ(pads[0].position().angle, kicad::Angled::degrees(0.0));
+        CHECK((pads[0].position().position == qicad::Point2d{1, 0}));
+        CHECK_EQ(pads[0].position().angle, qicad::Angled::degrees(0.0));
         // An omitted angle is absolute zero, not the footprint's.
-        CHECK_EQ(pads[1].position().angle, kicad::Angled::degrees(-90.0));
+        CHECK_EQ(pads[1].position().angle, qicad::Angled::degrees(-90.0));
 
         // Written back absolute, and read back the same.
-        const auto text = b->serialize(kicad::WriteOptions{.allowVersionDowngrade = true});
+        const auto text = b->serialize(qicad::WriteOptions{.allowVersionDowngrade = true});
         REQUIRE_OK(text);
         CHECK(text->find("(at 1 0 90)") != std::string::npos);
-        const auto reread = kicad::Board::parse(*text);
+        const auto reread = qicad::Board::parse(*text);
         REQUIRE_OK(reread);
-        const auto again = all_of<kicad::board::PadItem>(all_of<kicad::board::FootprintInstanceItem>(reread->items()).at(0).footprint.items);
+        const auto again = all_of<qicad::board::PadItem>(all_of<qicad::board::FootprintInstanceItem>(reread->items()).at(0).footprint.items);
         CHECK(again == pads);
     }
 }
 
 TEST_CASE("board: later milestones are read but not written") {
-    using kicad::ErrorCode;
+    using qicad::ErrorCode;
     const auto expectRefused = [](const std::string& body, const std::string& what) {
-        const auto b = kicad::Board::parse(board(body, "20261018"));
+        const auto b = qicad::Board::parse(board(body, "20261018"));
         if (!b) {
             test::fail(__FILE__, __LINE__, "could not read: " + b.error().message);
             return;
         }
-        const auto r = b->serialize(kicad::WriteOptions{.validation = kicad::Validation::Lenient, .allowVersionDowngrade = true});
+        const auto r = b->serialize(qicad::WriteOptions{.validation = qicad::Validation::Lenient, .allowVersionDowngrade = true});
         if (r || r.error().code != ErrorCode::ConversionRefused || r.error().message.find(what) == std::string::npos) {
             test::fail(__FILE__, __LINE__, "expected a refusal mentioning " + what + " for: " + body);
         }
@@ -816,14 +816,14 @@ TEST_CASE("board: later milestones are read but not written") {
         "(rotation_angle 0)))",
         "20260508");
     // Without the later forms, a 20261018 board converts once downgrading is allowed.
-    const auto plain = kicad::Board::parse(board("(gr_line (start 0 0) (end 1 0))", "20261018"));
+    const auto plain = qicad::Board::parse(board("(gr_line (start 0 0) (end 1 0))", "20261018"));
     REQUIRE_OK(plain);
     CHECK(!plain->serialize());
-    CHECK(plain->serialize(kicad::WriteOptions{.allowVersionDowngrade = true}).has_value());
+    CHECK(plain->serialize(qicad::WriteOptions{.allowVersionDowngrade = true}).has_value());
 }
 
 TEST_CASE("board: barcodes, constraints, grid items, and drill charts and maps") {
-    const auto b = kicad::Board::parse(board(R"((gr_line (start 0 0) (end 10 0) (uuid "l1"))
+    const auto b = qicad::Board::parse(board(R"((gr_line (start 0 0) (end 10 0) (uuid "l1"))
         (barcode (locked yes) (at 5 6 90) (layer "F.SilkS") (size 4 4) (text "ABC") (text_height 1) (type qr) (ecc_level M)
           (hide no) (knockout yes) (margins 0.5 0.5) (uuid "b1"))
         (constraint (type fixed_length) (uuid "k1") (members (member "l1" whole) (member "gone" vertex 2)) (value 10) (driving no))
@@ -836,75 +836,75 @@ TEST_CASE("board: barcodes, constraints, grid items, and drill charts and maps")
           (constraint (type horizontal) (uuid "fk") (members (member "fl" start)))))",
                                              "20261018"));
     REQUIRE_OK(b);
-    const auto barcode = all_of<kicad::board::BarcodeItem>(b->items()).at(0);
-    CHECK(barcode.type == kicad::board::BarcodeType::Qr);
-    CHECK(barcode.eccLevel == kicad::board::BarcodeEccLevel::M);
-    CHECK((barcode.size == kicad::Vector2d{4, 4}));
+    const auto barcode = all_of<qicad::board::BarcodeItem>(b->items()).at(0);
+    CHECK(barcode.type == qicad::board::BarcodeType::Qr);
+    CHECK(barcode.eccLevel == qicad::board::BarcodeEccLevel::M);
+    CHECK((barcode.size == qicad::Vector2d{4, 4}));
     CHECK(barcode.text == "ABC");
     CHECK(barcode.knockout == true);
-    const auto constraint = all_of<kicad::board::ConstraintItem>(b->items()).at(0);
-    CHECK(constraint.type == kicad::board::ConstraintType::FixedLength);
+    const auto constraint = all_of<qicad::board::ConstraintItem>(b->items()).at(0);
+    CHECK(constraint.type == qicad::board::ConstraintType::FixedLength);
     REQUIRE(constraint.members.size() == 2);
-    CHECK(constraint.members[1].item == kicad::Uuid("gone"));  // dangling, kept
-    CHECK(constraint.members[1].anchor == kicad::board::ConstraintAnchor::Vertex);
+    CHECK(constraint.members[1].item == qicad::Uuid("gone"));  // dangling, kept
+    CHECK(constraint.members[1].anchor == qicad::board::ConstraintAnchor::Vertex);
     CHECK(constraint.members[1].vertexIndex == 2);
     CHECK(constraint.value == 10.0);
     CHECK(constraint.driving == false);
-    const auto grid = all_of<kicad::board::GridItem>(b->items()).at(0);
-    CHECK(grid.kind == kicad::board::GridKind::Polar);
-    CHECK((grid.extent == kicad::Vector2d{20, 360}));
+    const auto grid = all_of<qicad::board::GridItem>(b->items()).at(0);
+    CHECK(grid.kind == qicad::board::GridKind::Polar);
+    CHECK((grid.extent == qicad::Vector2d{20, 360}));
     CHECK(grid.tickInterval == 5);
     CHECK(grid.affects->routing == false);
-    const auto chart = all_of<kicad::board::DrillChartItem>(b->items()).at(0);
+    const auto chart = all_of<qicad::board::DrillChartItem>(b->items()).at(0);
     CHECK(chart.cells.size() == 1);
     CHECK(chart.extra.size() == 1);  // the generator's units
-    CHECK(all_of<kicad::board::TableItem>(b->items()).empty());
-    const auto map = all_of<kicad::board::DrillMapItem>(b->items()).at(0);
+    CHECK(all_of<qicad::board::TableItem>(b->items()).empty());
+    const auto map = all_of<qicad::board::DrillMapItem>(b->items()).at(0);
     CHECK(map.span.startLayer == "F.Cu");
     CHECK(map.span.backdrill);
     CHECK(map.span.npth);
-    CHECK((map.position().position == kicad::Point2d{3, 4}));
-    const auto footprint = all_of<kicad::board::FootprintInstanceItem>(b->items()).at(0).footprint;
-    CHECK(all_of<kicad::board::BarcodeItem>(footprint.items).at(0).type == kicad::board::BarcodeType::Code128);
-    CHECK(all_of<kicad::board::ConstraintItem>(footprint.items).at(0).members.at(0).anchor == kicad::board::ConstraintAnchor::Start);
+    CHECK((map.position().position == qicad::Point2d{3, 4}));
+    const auto footprint = all_of<qicad::board::FootprintInstanceItem>(b->items()).at(0).footprint;
+    CHECK(all_of<qicad::board::BarcodeItem>(footprint.items).at(0).type == qicad::board::BarcodeType::Code128);
+    CHECK(all_of<qicad::board::ConstraintItem>(footprint.items).at(0).members.at(0).anchor == qicad::board::ConstraintAnchor::Start);
 
     // Malformed members are refused.
-    expectError(board("(constraint (type coincident) (members (member \"a\" start 1)))", "20261018"), kicad::ErrorCode::InvalidValue, "vertex");
-    expectError(board("(barcode (type ean))", "20261018"), kicad::ErrorCode::InvalidValue, "ean");
+    expectError(board("(constraint (type coincident) (members (member \"a\" start 1)))", "20261018"), qicad::ErrorCode::InvalidValue, "vertex");
+    expectError(board("(barcode (type ean))", "20261018"), qicad::ErrorCode::InvalidValue, "ean");
 
     // Barcodes are in the written format and are written back as read.
-    const auto current = kicad::Board::parse(board(R"((barcode (at 5 6 90) (layer "F.SilkS") (size 4 3) (text "ABC") (text_height 1) (type datamatrix)
+    const auto current = qicad::Board::parse(board(R"((barcode (at 5 6 90) (layer "F.SilkS") (size 4 3) (text "ABC") (text_height 1) (type datamatrix)
         (hide no) (knockout no) (margins 0.5 0.25) (uuid "b1")))"));
     REQUIRE_OK(current);
     const auto text = current->serialize();
     REQUIRE_OK(text);
     CHECK(test::flat(*text).find("(barcode (at 5 6 90) (layer \"F.SilkS\") (size 4 3) (text \"ABC\") (text_height 1) (type datamatrix) (hide no) "
                                  "(knockout no) (margins 0.5 0.25) (uuid \"b1\"))") != std::string::npos);
-    const auto reread = kicad::Board::parse(*text);
+    const auto reread = qicad::Board::parse(*text);
     REQUIRE_OK(reread);
-    CHECK(all_of<kicad::board::BarcodeItem>(reread->items()) == all_of<kicad::board::BarcodeItem>(current->items()));
+    CHECK(all_of<qicad::board::BarcodeItem>(reread->items()) == all_of<qicad::board::BarcodeItem>(current->items()));
 }
 
 TEST_CASE("board: drill charts and maps belong on documentation layers") {
     const std::string misplaced = board("(drill_map (uuid \"m\") (layer \"F.Cu\") (span all))", "20261018");
-    const auto strict = kicad::Board::parse(misplaced);
+    const auto strict = qicad::Board::parse(misplaced);
     REQUIRE(!strict);
     CHECK(strict.error().message.find("documentation layer") != std::string::npos);
-    const auto lenient = kicad::Board::parse(misplaced, kicad::ReadOptions{.validation = kicad::Validation::Lenient});
+    const auto lenient = qicad::Board::parse(misplaced, qicad::ReadOptions{.validation = qicad::Validation::Lenient});
     REQUIRE_OK(lenient);
-    CHECK(all_of<kicad::board::DrillMapItem>(lenient->value.items()).at(0).layer() == "F.Cu");  // kept as it is
+    CHECK(all_of<qicad::board::DrillMapItem>(lenient->value.items()).at(0).layer() == "F.Cu");  // kept as it is
     CHECK(lenient->diagnostics.size() == 1);
     for (const std::string layer : {"F.Fab", "Cmts.User", "Eco2.User", "User.1", "User.45"}) {
-        REQUIRE_OK(kicad::Board::parse(board("(drill_chart (layer \"" + layer + "\") (cells))", "20261018")));
+        REQUIRE_OK(qicad::Board::parse(board("(drill_chart (layer \"" + layer + "\") (cells))", "20261018")));
     }
     for (const std::string layer : {"F.SilkS", "Edge.Cuts", "User.46", "User.01"}) {
-        CHECK(!kicad::Board::parse(board("(drill_chart (layer \"" + layer + "\") (cells))", "20261018")));
+        CHECK(!qicad::Board::parse(board("(drill_chart (layer \"" + layer + "\") (cells))", "20261018")));
     }
 }
 
 TEST_CASE("board: drill-map geometry comes from the board") {
     const auto read = [](const std::string& setup, const std::string& maps) {
-        return kicad::Board::parse(board(setup + R"((gr_rect (start 0 0) (end 10 10) (layer "Edge.Cuts"))
+        return qicad::Board::parse(board(setup + R"((gr_rect (start 0 0) (end 10 10) (layer "Edge.Cuts"))
             (via (at -1 5) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu"))
             (via buried (at 3 3) (size 0.6) (drill 0.3) (layers "In1.Cu" "In2.Cu"))
             (via (at 8 2) (size 0.6) (drill 0.3) (backdrill (size 0.5) (layers "F.Cu" "In1.Cu")) (layers "F.Cu" "B.Cu"))
@@ -915,12 +915,12 @@ TEST_CASE("board: drill-map geometry comes from the board") {
             )" + maps,
                                          "20261018"));
     };
-    const kicad::Environment environment;
+    const qicad::Environment environment;
 
     // The normal span: through vias and pad holes, plated or not.
     const auto b = read("", R"((drill_map (uuid "m") (layer "Dwgs.User") (offset 20 0) (size 1) (span "F.Cu" "B.Cu")))");
     REQUIRE_OK(b);
-    const kicad::ItemId map = idOfUuid(*b, kicad::Uuid("m"));
+    const qicad::ItemId map = idOfUuid(*b, qicad::Uuid("m"));
     const auto box = b->drillMapBoundingBox(map, environment);
     REQUIRE_OK(box);
     CHECK(near(box->min().x(), 18.425));                           // half the mark and half the default 0.15 mm stroke
@@ -945,8 +945,8 @@ TEST_CASE("board: drill-map geometry comes from the board") {
         (drill_map (uuid "n") (layer "Dwgs.User") (offset 0 0) (size 1) (span "F.Cu" "B.Cu" npth))
         (drill_map (uuid "k") (layer "Dwgs.User") (offset 0 0) (size 1) (span "F.Cu" "In1.Cu" backdrill)))");
     REQUIRE_OK(spans);
-    const auto hits = [&](const char* uuid, kicad::Point2d point) {
-        return spans->drillMapHitTest(idOfUuid(*spans, kicad::Uuid(uuid)), environment, point).value();
+    const auto hits = [&](const char* uuid, qicad::Point2d point) {
+        return spans->drillMapHitTest(idOfUuid(*spans, qicad::Uuid(uuid)), environment, point).value();
     };
     CHECK(hits("a", {3.5, 3}));  // the buried via's circle
     CHECK(!hits("a", {3, 3}));
@@ -963,48 +963,48 @@ TEST_CASE("board: drill-map geometry comes from the board") {
     const auto frozen = read(R"((setup (drill_symbol_profile (assignment (key "v1|d1000000|s-|p1|L0-31|k0|m1:0:0:0/1:0:0:0") (mark letter "Q")))))",
                              R"((drill_map (uuid "f") (layer "Dwgs.User") (offset 0 0) (size 1) (span all)))");
     REQUIRE_OK(frozen);
-    CHECK(frozen->drillMapHitTest(idOfUuid(*frozen, kicad::Uuid("f")), environment, {6, 5}).value());
+    CHECK(frozen->drillMapHitTest(idOfUuid(*frozen, qicad::Uuid("f")), environment, {6, 5}).value());
 
     // Via keys carry the board's effective protection.
     const auto protectedVias = read(R"((setup (tenting (front yes) (back no))
         (drill_symbol_profile (group_by span protection) (assignment (key "v1|L1-2|r00000010") (mark letter "P")))))",
                                     R"((drill_map (uuid "p") (layer "Dwgs.User") (offset 0 0) (size 1) (span all)))");
     REQUIRE_OK(protectedVias);
-    CHECK(protectedVias->drillMapHitTest(idOfUuid(*protectedVias, kicad::Uuid("p")), environment, {3, 3}).value());
+    CHECK(protectedVias->drillMapHitTest(idOfUuid(*protectedVias, qicad::Uuid("p")), environment, {3, 3}).value());
 
     // A via's key carries its post-machining, its angle in tenths of a degree either way.
     const auto machinedVias = read(R"((setup (drill_symbol_profile (group_by post_machining) (assignment (key "v1|m3:1000000:0:900/1:0:0:0") (mark letter "M")))))",
                                    R"((via (at 20 20) (size 1.2) (drill 0.4) (front_post_machining countersink (size 1) (angle 90)) (layers "F.Cu" "B.Cu"))
                                       (drill_map (uuid "m") (layer "Dwgs.User") (offset 0 0) (size 1) (span all)))");
     REQUIRE_OK(machinedVias);
-    CHECK(machinedVias->drillMapHitTest(idOfUuid(*machinedVias, kicad::Uuid("m")), environment, {20, 20}).value());
+    CHECK(machinedVias->drillMapHitTest(idOfUuid(*machinedVias, qicad::Uuid("m")), environment, {20, 20}).value());
 
     // A via's own setting overrides the default; one it lacks inherits it.
     const auto overridden = read(R"((setup (tenting (front yes) (back no))
         (drill_symbol_profile (group_by span protection) (assignment (key "v1|L1-2|r01000000") (mark letter "P")))))",
                                  R"((drill_map (uuid "p") (layer "Dwgs.User") (offset 0 0) (size 1) (span all)))");
     REQUIRE_OK(overridden);
-    CHECK(!overridden->drillMapHitTest(idOfUuid(*overridden, kicad::Uuid("p")), environment, {3, 3}).value());  // still inherits tenting
-    const auto own = kicad::Board::parse(board(R"((setup (tenting (front yes) (back no)) (capping yes)
+    CHECK(!overridden->drillMapHitTest(idOfUuid(*overridden, qicad::Uuid("p")), environment, {3, 3}).value());  // still inherits tenting
+    const auto own = qicad::Board::parse(board(R"((setup (tenting (front yes) (back no)) (capping yes)
         (drill_symbol_profile (group_by span protection) (assignment (key "v1|L1-2|r01000001") (mark letter "P"))))
         (via buried (at 3 3) (size 0.6) (drill 0.3) (layers "In1.Cu" "In2.Cu") (tenting (front no) (back yes)))
         (drill_map (uuid "p") (layer "Dwgs.User") (offset 0 0) (size 1) (span all)))",
                                                "20261018"));
     REQUIRE_OK(own);
-    CHECK(own->drillMapHitTest(idOfUuid(*own, kicad::Uuid("p")), environment, {3, 3}).value());
+    CHECK(own->drillMapHitTest(idOfUuid(*own, qicad::Uuid("p")), environment, {3, 3}).value());
 
     // Via backdrills are written back as read.
-    const auto written = spans->serialize(kicad::WriteOptions{.validation = kicad::Validation::Lenient, .allowVersionDowngrade = true});
+    const auto written = spans->serialize(qicad::WriteOptions{.validation = qicad::Validation::Lenient, .allowVersionDowngrade = true});
     CHECK(!written);  // drill maps are later than the written format
     const auto via =
-        kicad::Board::parse(board(R"((via (at 8 2) (size 0.6) (drill 0.3) (backdrill (size 0.5) (layers "F.Cu" "In1.Cu")) (layers "F.Cu" "B.Cu")))"));
+        qicad::Board::parse(board(R"((via (at 8 2) (size 0.6) (drill 0.3) (backdrill (size 0.5) (layers "F.Cu" "In1.Cu")) (layers "F.Cu" "B.Cu")))"));
     REQUIRE_OK(via);
     const auto viaText = via->serialize();
     REQUIRE_OK(viaText);
     CHECK(test::flat(*viaText).find("(drill 0.3) (backdrill (size 0.5) (layers \"F.Cu\" \"In1.Cu\")) (layers") != std::string::npos);
-    const auto protectedVia = kicad::Board::parse(board(R"((via (at 0 0) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (tenting (front yes)) (filling no)))"));
+    const auto protectedVia = qicad::Board::parse(board(R"((via (at 0 0) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (tenting (front yes)) (filling no)))"));
     REQUIRE_OK(protectedVia);
-    const auto parsedVia = all_of<kicad::board::ViaItem>(protectedVia->items()).at(0);
+    const auto parsedVia = all_of<qicad::board::ViaItem>(protectedVia->items()).at(0);
     CHECK(parsedVia.tenting->front == true);
     CHECK(!parsedVia.tenting->back);
     CHECK(parsedVia.filling == false);
@@ -1016,7 +1016,7 @@ TEST_CASE("board: drill-map geometry comes from the board") {
     const auto drawn = read("(setup (drill_symbol_profile (width 0.2)))",
                             R"((drill_map (uuid "g") (layer "Dwgs.User") (offset 0 0) (size 1) (span all) (guide_cross yes) (outline_slots yes)))");
     REQUIRE_OK(drawn);
-    const kicad::ItemId g = idOfUuid(*drawn, kicad::Uuid("g"));
+    const qicad::ItemId g = idOfUuid(*drawn, qicad::Uuid("g"));
     const auto drawnBox = drawn->drillMapBoundingBox(g, environment);
     REQUIRE_OK(drawnBox);
     CHECK(near(drawnBox->min().x(), -2.1));  // the via's cross: size, plus half the stroke
@@ -1030,22 +1030,22 @@ TEST_CASE("board: drill-map geometry comes from the board") {
 }
 
 TEST_CASE("board: forms before their milestone") {
-    using kicad::ErrorCode;
+    using qicad::ErrorCode;
     // A structurally valid group before 20200811 is accepted, its `id` as identity.
-    const auto early = kicad::Board::parse(board(R"((group "g" (id "1234") (members)))", "20200801"));
+    const auto early = qicad::Board::parse(board(R"((group "g" (id "1234") (members)))", "20200801"));
     REQUIRE_OK(early);
-    CHECK_EQ(*all_of<kicad::GroupItem>(early->items()).at(0).uuid, kicad::Uuid("1234"));
+    CHECK_EQ(*all_of<qicad::GroupItem>(early->items()).at(0).uuid, qicad::Uuid("1234"));
     // So are an ellipse and a footprint height (whose output is still refused).
-    CHECK(kicad::Board::parse(board("(gr_ellipse (center 0 0) (major_radius 2) (minor_radius 1) (rotation_angle 0))", "20250101")));
-    CHECK(kicad::Board::parse(board("(footprint \"L:F\" (height 1))", "20250101")));
+    CHECK(qicad::Board::parse(board("(gr_ellipse (center 0 0) (major_radius 2) (minor_radius 1) (rotation_angle 0))", "20250101")));
+    CHECK(qicad::Board::parse(board("(footprint \"L:F\" (height 1))", "20250101")));
     // Thieving fill is explicitly date-gated.
     const std::string thieving = "(zone (fill yes (mode thieving)) (polygon (pts (xy 0 0))))";
     expectError(board(thieving, "20260512"), ErrorCode::InvalidValue, "thieving fill begins at format 20260513");
-    CHECK(kicad::Board::parse(board(thieving, "20260513")).has_value());
+    CHECK(qicad::Board::parse(board(thieving, "20260513")).has_value());
 }
 
 TEST_CASE("board: field-specific presence booleans") {
-    using kicad::ErrorCode;
+    using qicad::ErrorCode;
     expectError(board("(footprint \"L:F\" (fp_text user \"t\" (locked)))"), ErrorCode::InvalidDimensions, "found 0");
     expectError(board("(footprint \"L:F\" (fp_text user \"t\" (unlocked)))"), ErrorCode::InvalidDimensions, "found 0");
     expectError(board("(zone (locked) (polygon (pts (xy 0 0))))"), ErrorCode::InvalidDimensions, "found 0");
@@ -1053,37 +1053,37 @@ TEST_CASE("board: field-specific presence booleans") {
     // The bare legacy flag is positional: elsewhere it makes the group
     // malformed, kept whole leniently and never read as a lock.
     expectError(board("(group \"g\" (members) locked)"), ErrorCode::InvalidValue, "immediately after the group name");
-    const auto late = kicad::Board::parse(board("(group \"g\" (members) locked)"), kicad::ReadOptions{.validation = kicad::Validation::Lenient});
+    const auto late = qicad::Board::parse(board("(group \"g\" (members) locked)"), qicad::ReadOptions{.validation = qicad::Validation::Lenient});
     REQUIRE_OK(late);
-    CHECK(all_of<kicad::GroupItem>(late->value.items()).empty());
+    CHECK(all_of<qicad::GroupItem>(late->value.items()).empty());
     CHECK_EQ(rawLists(late->value.items(), "group").size(), 1U);
     // Still presence-compatible: footprint, pad and graphic lock, bare group lock.
-    const auto ok = kicad::Board::parse(board(R"((footprint "L:F" (locked) (pad "1" smd rect (locked))
+    const auto ok = qicad::Board::parse(board(R"((footprint "L:F" (locked) (pad "1" smd rect (locked))
         (fp_line (start 0 0) (end 1 0) (layer "F.SilkS") (locked)))
         (group "g" locked (members)))"));
     REQUIRE_OK(ok);
-    CHECK_EQ(*all_of<kicad::GroupItem>(ok->items()).at(0).locked, true);
+    CHECK_EQ(*all_of<qicad::GroupItem>(ok->items()).at(0).locked, true);
 }
 
 TEST_CASE("board: a footprint's own version raises its effective version") {
-    using kicad::ErrorCode;
+    using qicad::ErrorCode;
     // A current footprint in an older board: transform placement, current
     // arcs and name-only nets.
-    const auto newer = kicad::Board::parse(board(R"((footprint "L:F" (version 20260206)
+    const auto newer = qicad::Board::parse(board(R"((footprint "L:F" (version 20260206)
         (transform (translate 1 1) (rotate 0) (scale 1 1))
         (fp_arc (start 0 0) (mid 1 1) (end 2 0) (stroke (width 0.1) (type solid)) (layer "F.SilkS"))
         (pad "1" smd rect (net "GND")))
         (segment (start 0 0) (end 1 0) (net 1)))",
                                                  "20201201"));
     REQUIRE_OK(newer);
-    const auto footprint = all_of<kicad::board::FootprintInstanceItem>(newer->items()).at(0);
-    CHECK((footprint.transform().position == kicad::Point2d{1, 1}));
-    CHECK((kicad::get<kicad::geo::Arc2d>(all_of<kicad::board::ShapeItem>(footprint.footprint.items).at(0).shape).midPoint() == kicad::Point2d{1, 1}));
-    CHECK_EQ(all_of<kicad::board::PadItem>(footprint.footprint.items).at(0).net->name, std::string("GND"));
+    const auto footprint = all_of<qicad::board::FootprintInstanceItem>(newer->items()).at(0);
+    CHECK((footprint.transform().position == qicad::Point2d{1, 1}));
+    CHECK((qicad::get<qicad::geo::Arc2d>(all_of<qicad::board::ShapeItem>(footprint.footprint.items).at(0).shape).midPoint() == qicad::Point2d{1, 1}));
+    CHECK_EQ(all_of<qicad::board::PadItem>(footprint.footprint.items).at(0).net->name, std::string("GND"));
     // '|' splits atoms inside the newer footprint only.
     expectError(board("(footprint \"L:F\" (version 20260206) (descr a|b))", "20201201"), ErrorCode::InvalidDimensions, "found 3");
-    CHECK(kicad::Board::parse(board("(footprint \"L:F\" (descr a|b))", "20201201")).has_value());
-    CHECK_EQ(all_of<kicad::board::SegmentItem>(newer->items()).at(0).net->name, std::string("GND"));  // board rules outside
+    CHECK(qicad::Board::parse(board("(footprint \"L:F\" (descr a|b))", "20201201")).has_value());
+    CHECK_EQ(all_of<qicad::board::SegmentItem>(newer->items()).at(0).net->name, std::string("GND"));  // board rules outside
     // An older footprint version never lowers the board's.
     expectError(board("(footprint \"L:F\" (version 20200101) (fp_arc (start 0 0) (end 1 0) (angle 90) "
                       "(layer \"F.SilkS\")))"),
@@ -1092,19 +1092,19 @@ TEST_CASE("board: a footprint's own version raises its effective version") {
 }
 
 TEST_CASE("board: legacy text boxes stay in their frame") {
-    using kicad::ErrorCode;
+    using qicad::ErrorCode;
     const std::string text = board(R"((footprint "L:F" (version 20250101) (at 5 5 90)
         (fp_text user "t" (at 0 0 90) (layer "F.Fab"))
         (fp_text_box "x" (start 0 0) (end 1 1))
         (point (at 6 5) (size 1) (layer "F.Fab") (uuid "p"))))",
                                    "20250101");
-    const auto b = kicad::Board::parse(text);
+    const auto b = qicad::Board::parse(text);
     REQUIRE_OK(b);
-    const auto footprint = all_of<kicad::board::FootprintInstanceItem>(b->items()).at(0);  // typed, not verbatim
+    const auto footprint = all_of<qicad::board::FootprintInstanceItem>(b->items()).at(0);  // typed, not verbatim
     REQUIRE(footprint.unresolvedFrame.has_value());
     CHECK(*footprint.unresolvedFrame == footprint.transform());
-    CHECK_EQ(all_of<kicad::board::FootprintText>(footprint.footprint.items).at(0).position.angle, kicad::Angled::degrees(0.0));
-    CHECK((all_of<kicad::board::ReferencePointItem>(footprint.footprint.items).at(0).position().position == kicad::Point2d{0, 1}));  // full inverse transform
+    CHECK_EQ(all_of<qicad::board::FootprintText>(footprint.footprint.items).at(0).position.angle, qicad::Angled::degrees(0.0));
+    CHECK((all_of<qicad::board::ReferencePointItem>(footprint.footprint.items).at(0).position().position == qicad::Point2d{0, 1}));  // full inverse transform
     // Written with the same placement, the text box is unchanged and the
     // other children are mapped back.
     const auto out = b->serialize();
@@ -1113,15 +1113,15 @@ TEST_CASE("board: legacy text boxes stay in their frame") {
     CHECK(test::flat(*out).find("(fp_text_box \"x\" (start 0 0) (end 1 1))") != std::string::npos);
     CHECK(test::flat(*out).find("(point (at 6 5)") != std::string::npos);
     CHECK(out->find("(version 20250101)") == std::string::npos);
-    const auto reread = kicad::Board::parse(*out);
+    const auto reread = qicad::Board::parse(*out);
     REQUIRE_OK(reread);
     auto expected = footprint;
     expected.footprint.version.reset();
-    CHECK(all_of<kicad::board::FootprintInstanceItem>(reread->items()).at(0) == expected);
+    CHECK(all_of<qicad::board::FootprintInstanceItem>(reread->items()).at(0) == expected);
     // Moved, it cannot be written.
-    kicad::Board moved{*b};
-    auto translated = kicad::get<kicad::board::FootprintInstanceItem>(moved.items().at(0));
-    translated.setPosition(kicad::geo::RigidTransform{{7, 7}, translated.position().angle});
+    qicad::Board moved{*b};
+    auto translated = qicad::get<qicad::board::FootprintInstanceItem>(moved.items().at(0));
+    translated.setPosition(qicad::geo::RigidTransform{{7, 7}, translated.position().angle});
     REQUIRE_OK(moved.transaction("Edit", [&](auto& m) { return m.replaceItem(moved.itemIds().at(0), translated); }));
     const auto refused = moved.serialize();
     REQUIRE(!refused);
@@ -1129,20 +1129,20 @@ TEST_CASE("board: legacy text boxes stay in their frame") {
 }
 
 TEST_CASE("board: legacy zone outlines with arcs, and unknown outline records") {
-    using kicad::ErrorCode;
+    using qicad::ErrorCode;
     const std::string text = board(R"((footprint "L:F" (at 5 5 90)
         (zone (layer "F.Cu") (polygon (pts (xy 6 5) (arc (start 6 5) (mid 7 6) (end 5 7)))))
         (zone (layer "F.Cu") (polygon (pts (xy 6 5) (bezier (xy 1 1)))))))",
                                    "20250101");
-    const auto b = kicad::Board::parse(text);
+    const auto b = qicad::Board::parse(text);
     REQUIRE_OK(b);
-    const auto footprint = all_of<kicad::board::FootprintInstanceItem>(b->items()).at(0);  // typed, not verbatim
-    const auto zones = all_of<kicad::board::ZoneItem>(footprint.footprint.items);
+    const auto footprint = all_of<qicad::board::FootprintInstanceItem>(b->items()).at(0);  // typed, not verbatim
+    const auto zones = all_of<qicad::board::ZoneItem>(footprint.footprint.items);
     REQUIRE(zones.size() == 2U);
     // Every point of an arc record gets the full inverse transform...
-    const auto& arc = kicad::get<kicad::geo::Arc2d>(zones[0].polygons[0].shape.loops.at(0).edges.at(0));
-    CHECK(((arc.startPoint() - kicad::Point2d{0, 1}).magnitude() < 1e-9));
-    CHECK(((arc.endPoint() - kicad::Point2d{-2, 0}).magnitude() < 1e-9));
+    const auto& arc = qicad::get<qicad::geo::Arc2d>(zones[0].polygons[0].shape.loops.at(0).edges.at(0));
+    CHECK(((arc.startPoint() - qicad::Point2d{0, 1}).magnitude() < 1e-9));
+    CHECK(((arc.endPoint() - qicad::Point2d{-2, 0}).magnitude() < 1e-9));
     // ...and an unknown record is dropped, so it holds nothing in the legacy frame.
     CHECK(zones[1].polygons[0].shape.loops.at(0).edges.empty());
     CHECK(!footprint.unresolvedFrame.has_value());
@@ -1155,7 +1155,7 @@ TEST_CASE("board: legacy zone outlines with arcs, and unknown outline records") 
 }
 
 TEST_CASE("board: zone fill settings") {
-    using kicad::board::ZoneFillMode;
+    using qicad::board::ZoneFillMode;
     const std::string hatched = R"((zone (net "GND") (layers "F.Cu" "B.Cu") (uuid "z1") (hatch full 0.5)
         (connect_pads yes (clearance 0.3)) (min_thickness 0.2)
         (fill yes (mode hatch) (thermal_gap 0.4) (thermal_bridge_width 0.6) (smoothing fillet) (radius 1.5)
@@ -1165,10 +1165,10 @@ TEST_CASE("board: zone fill settings") {
         (property (layer "F.Cu") (hatch_position (xy 1 2)))
         (property (layer "B.Cu") (hatch_position (xy 3 4)))
         (polygon (pts (xy 0 0) (xy 10 0) (xy 10 10)))))";
-    const auto b = kicad::Board::parse(board(hatched));
+    const auto b = qicad::Board::parse(board(hatched));
     REQUIRE_OK(b);
-    const auto zone = all_of<kicad::board::ZoneItem>(b->items()).at(0);
-    CHECK(zone.connectPads->mode == kicad::board::PadConnection::Yes);
+    const auto zone = all_of<qicad::board::ZoneItem>(b->items()).at(0);
+    CHECK(zone.connectPads->mode == qicad::board::PadConnection::Yes);
     CHECK_EQ(*zone.connectPads->clearance, 0.3);
     CHECK_EQ(*zone.minThickness, 0.2);
     const auto& fill = *zone.fill;
@@ -1176,22 +1176,22 @@ TEST_CASE("board: zone fill settings") {
     CHECK(fill.mode == ZoneFillMode::Hatch);
     CHECK_EQ(*fill.thermalGap, 0.4);
     CHECK_EQ(*fill.thermalBridgeWidth, 0.6);
-    CHECK(fill.smoothing == kicad::board::ZoneSmoothing::Fillet);
+    CHECK(fill.smoothing == qicad::board::ZoneSmoothing::Fillet);
     CHECK_EQ(*fill.radius, 1.5);
-    CHECK(fill.islandRemoval == kicad::board::IslandRemoval::BelowArea);
+    CHECK(fill.islandRemoval == qicad::board::IslandRemoval::BelowArea);
     CHECK_EQ(*fill.islandAreaMin, 10.0);
     CHECK_EQ(*fill.hatchThickness, 1.0);
     CHECK_EQ(*fill.hatchGap, 1.5);
-    CHECK_EQ(*fill.hatchOrientation, kicad::Angled::degrees(45.0));
+    CHECK_EQ(*fill.hatchOrientation, qicad::Angled::degrees(45.0));
     CHECK_EQ(*fill.hatchSmoothingLevel, 2);
     CHECK_EQ(*fill.hatchSmoothingValue, 0.1);
-    CHECK(fill.hatchBorderAlgorithm == kicad::board::HatchBorderAlgorithm::MinThickness);
+    CHECK(fill.hatchBorderAlgorithm == qicad::board::HatchBorderAlgorithm::MinThickness);
     CHECK_EQ(*fill.hatchMinHoleArea, 0.3);
     CHECK(!fill.thieving);
     CHECK_EQ(fill.extra.size(), 1U);  // an unknown setting is kept
     REQUIRE(zone.layerProperties.size() == 2U);
     CHECK_EQ(zone.layerProperties[1].layer, std::string("B.Cu"));
-    CHECK((zone.layerProperties[1].hatchPosition == kicad::Point2d{3, 4}));
+    CHECK((zone.layerProperties[1].hatchPosition == qicad::Point2d{3, 4}));
     // Written back in the documented order, and read back the same.
     const auto out = b->serialize();
     REQUIRE_OK(out);
@@ -1200,39 +1200,39 @@ TEST_CASE("board: zone fill settings") {
                                 "(hatch_smoothing_level 2) (hatch_smoothing_value 0.1) (hatch_border_algorithm min_thickness) "
                                 "(hatch_min_hole_area 0.3) (future_setting 7)) (property (layer \"F.Cu\") (hatch_position (xy 1 2)))") !=
           std::string::npos);
-    const auto again = kicad::Board::parse(*out);
+    const auto again = qicad::Board::parse(*out);
     REQUIRE_OK(again);
     CHECK(*again == *b);
 
     // Absent settings stay absent: they inherit the project's defaults.
-    const auto bare = kicad::Board::parse(board("(zone (connect_pads) (fill) (polygon (pts (xy 0 0))))"));
+    const auto bare = qicad::Board::parse(board("(zone (connect_pads) (fill) (polygon (pts (xy 0 0))))"));
     REQUIRE_OK(bare);
-    const auto plain = all_of<kicad::board::ZoneItem>(bare->items()).at(0);
+    const auto plain = all_of<qicad::board::ZoneItem>(bare->items()).at(0);
     CHECK(!plain.connectPads->clearance);
-    CHECK((*plain.fill == kicad::board::ZoneFill{}));
+    CHECK((*plain.fill == qicad::board::ZoneFill{}));
 }
 
 TEST_CASE("board: thieving zone fill") {
-    using kicad::ErrorCode;
+    using qicad::ErrorCode;
     const std::string thieving = R"((zone (layer "F.Cu") (fill yes (mode thieving) (island_removal_mode 0)
         (thieving (type squares) (size 1) (gap 0.5) (width 0.2) (stagger yes) (orientation 30)))
         (polygon (pts (xy 0 0) (xy 10 0) (xy 10 10)))))";
-    const auto b = kicad::Board::parse(board(thieving, "20260513"));
+    const auto b = qicad::Board::parse(board(thieving, "20260513"));
     REQUIRE_OK(b);
-    const auto fill = *all_of<kicad::board::ZoneItem>(b->items()).at(0).fill;
-    CHECK(fill.mode == kicad::board::ZoneFillMode::Thieving);
-    CHECK(fill.islandRemoval == kicad::board::IslandRemoval::Always);
+    const auto fill = *all_of<qicad::board::ZoneItem>(b->items()).at(0).fill;
+    CHECK(fill.mode == qicad::board::ZoneFillMode::Thieving);
+    CHECK(fill.islandRemoval == qicad::board::IslandRemoval::Always);
     REQUIRE(fill.thieving.has_value());
-    CHECK(fill.thieving->pattern == kicad::board::ThievingPattern::Squares);
+    CHECK(fill.thieving->pattern == qicad::board::ThievingPattern::Squares);
     CHECK_EQ(fill.thieving->size, 1.0);
     CHECK_EQ(fill.thieving->gap, 0.5);
     CHECK_EQ(fill.thieving->width, 0.2);
     CHECK(fill.thieving->stagger);
-    CHECK_EQ(fill.thieving->orientation, kicad::Angled::degrees(30.0));
+    CHECK_EQ(fill.thieving->orientation, qicad::Angled::degrees(30.0));
     // A thieving pattern belongs to 20260513, with or without its mode.
-    const kicad::WriteOptions downgrade{.allowVersionDowngrade = true};
+    const qicad::WriteOptions downgrade{.allowVersionDowngrade = true};
     CHECK(!b->serialize(downgrade));
-    const auto patternOnly = kicad::Board::parse(
+    const auto patternOnly = qicad::Board::parse(
         board("(zone (fill (thieving (type dots) (size 1) (gap 1) (width 1) (stagger no) (orientation 0))))", "20260513"));
     REQUIRE_OK(patternOnly);
     const auto refused = patternOnly->serialize(downgrade);
@@ -1250,17 +1250,17 @@ TEST_CASE("board: thieving zone fill") {
 }
 
 TEST_CASE("board: legacy zone fill forms") {
-    const auto b = kicad::Board::parse(board(R"((zone (layer "F.Cu") (filled_areas_thickness no)
+    const auto b = qicad::Board::parse(board(R"((zone (layer "F.Cu") (filled_areas_thickness no)
         (fill yes (mode segment) (arc_segments 32) (smoothing none) (thermal_gap 0.5))
         (polygon (pts (xy 0 0) (xy 10 0) (xy 10 10)))))",
                                              "20200101"));
     REQUIRE_OK(b);
-    const auto zone = all_of<kicad::board::ZoneItem>(b->items()).at(0);
-    CHECK(zone.fill->mode == kicad::board::ZoneFillMode::Polygon);
+    const auto zone = all_of<qicad::board::ZoneItem>(b->items()).at(0);
+    CHECK(zone.fill->mode == qicad::board::ZoneFillMode::Polygon);
     CHECK(!zone.fill->smoothing);
     CHECK(zone.fill->extra.empty());
     CHECK(zone.extra.empty());
-    const auto out = b->serialize(kicad::WriteOptions{.allowVersionDowngrade = true});
+    const auto out = b->serialize(qicad::WriteOptions{.allowVersionDowngrade = true});
     REQUIRE_OK(out);
     CHECK(test::flat(*out).find("(fill yes (thermal_gap 0.5))") != std::string::npos);
     CHECK(out->find("filled_areas_thickness") == std::string::npos);
@@ -1268,7 +1268,7 @@ TEST_CASE("board: legacy zone fill forms") {
 }
 
 TEST_CASE("board: zone fill validation") {
-    using kicad::ErrorCode;
+    using qicad::ErrorCode;
     expectError(board("(zone (fill (thermal_gap -0.1)))"), ErrorCode::InvalidValue, "must be non-negative");
     expectError(board("(zone (fill (radius -1)))"), ErrorCode::InvalidValue, "must be non-negative");
     expectError(board("(zone (fill (hatch_gap -1)))"), ErrorCode::InvalidValue, "must be non-negative");
@@ -1285,16 +1285,16 @@ TEST_CASE("board: zone fill validation") {
     expectError(board("(zone (attr (teardrop (type fin))))"), ErrorCode::InvalidValue, "fin");
     expectError(board("(zone (attr (teardrop)))"), ErrorCode::MissingRequiredField, "(type ...)");
     // A zero pitch is tolerated, and suppresses the displayed hatch.
-    CHECK(kicad::Board::parse(board("(zone (hatch none 0))")).has_value());
-    CHECK(kicad::Board::parse(board("(zone (hatch edge 0))")).has_value());
+    CHECK(qicad::Board::parse(board("(zone (hatch none 0))")).has_value());
+    CHECK(qicad::Board::parse(board("(zone (hatch edge 0))")).has_value());
     // A negative island threshold is historical: it removes every island, and is kept.
-    const auto negative = kicad::Board::parse(board("(zone (fill (island_area_min -1)))"));
+    const auto negative = qicad::Board::parse(board("(zone (fill (island_area_min -1)))"));
     REQUIRE_OK(negative);
-    CHECK_EQ(*all_of<kicad::board::ZoneItem>(negative->items()).at(0).fill->islandAreaMin, -1.0);
+    CHECK_EQ(*all_of<qicad::board::ZoneItem>(negative->items()).at(0).fill->islandAreaMin, -1.0);
 }
 
 TEST_CASE("board: zone layer properties, teardrop areas and old fill caches") {
-    const auto b = kicad::Board::parse(board(R"((zone (layers "F.Cu" "B.Cu") (name "td") (attr (teardrop (type track_end))) (priority 2)
+    const auto b = qicad::Board::parse(board(R"((zone (layers "F.Cu" "B.Cu") (name "td") (attr (teardrop (type track_end))) (priority 2)
         (connect_pads (clearance 0.2)) (filled_areas_thickness no) (fill yes (island_removal_mode 1))
         (property (layer "F.Cu") (hatch_position (xy 1 2)))
         (property (layer "F.Cu") (hatch_position (xy 3 4)))
@@ -1302,13 +1302,13 @@ TEST_CASE("board: zone layer properties, teardrop areas and old fill caches") {
         (polygon (pts (xy 0 0) (xy 10 0) (xy 10 10)))
         (fill_segments (pts (xy 0 0) (xy 1 1)))))"));
     REQUIRE_OK(b);
-    const auto zone = all_of<kicad::board::ZoneItem>(b->items()).at(0);
+    const auto zone = all_of<qicad::board::ZoneItem>(b->items()).at(0);
     REQUIRE(zone.attributes.has_value());
-    CHECK(zone.attributes->teardrop->type == kicad::board::TeardropType::TrackEnd);
+    CHECK(zone.attributes->teardrop->type == qicad::board::TeardropType::TrackEnd);
     // The first record for a layer applies; a later one is kept as it is, and
     // a layer outside the zone's is accepted.
     REQUIRE(zone.layerProperties.size() == 2U);
-    CHECK((zone.layerProperties[0].hatchPosition == kicad::Point2d{1, 2}));
+    CHECK((zone.layerProperties[0].hatchPosition == qicad::Point2d{1, 2}));
     CHECK_EQ(zone.layerProperties[1].layer, std::string("In9.Cu"));
     REQUIRE(zone.extra.size() == 1U);  // fill_segments and filled_areas_thickness are dropped
     const auto out = b->serialize();
@@ -1318,16 +1318,16 @@ TEST_CASE("board: zone layer properties, teardrop areas and old fill caches") {
     CHECK(flat.find("(hatch_position (xy 3 4))") != std::string::npos);
     CHECK(flat.find("fill_segments") == std::string::npos);
     CHECK(flat.find("filled_areas_thickness") == std::string::npos);
-    const auto again = kicad::Board::parse(*out);
+    const auto again = qicad::Board::parse(*out);
     REQUIRE_OK(again);
     CHECK(*again == *b);
 
     // A model with two hatch positions for one layer cannot be written.
-    auto edited = kicad::Board::parse(board(""));
+    auto edited = qicad::Board::parse(board(""));
     REQUIRE_OK(edited);
     REQUIRE_OK(edited->transaction("Duplicate", [&](auto& m) {
         auto z = zone;
-        z.layerProperties.push_back({"F.Cu", kicad::Point2d{7, 8}, {}});
+        z.layerProperties.push_back({"F.Cu", qicad::Point2d{7, 8}, {}});
         m.addItem(z);
     }));
     const auto refused = edited->serialize();
@@ -1336,7 +1336,7 @@ TEST_CASE("board: zone layer properties, teardrop areas and old fill caches") {
 }
 
 TEST_CASE("board: zone member order, placement rule areas and custom properties") {
-    using kicad::ErrorCode;
+    using qicad::ErrorCode;
     // Members out of order are written in canonical order.
     const std::string text = R"((zone (custom_property "owner" "power") (polygon (pts (xy 0 0) (xy 10 0) (xy 10 10)))
         (placement (enabled yes) (group "G1") (link "l1" (placement yes) (routing no) (connected_routing yes)
@@ -1344,12 +1344,12 @@ TEST_CASE("board: zone member order, placement rule areas and custom properties"
         (keepout (tracks allowed) (vias allowed) (pads allowed) (copperpour allowed) (footprints allowed))
         (fill (island_removal_mode 1)) (min_thickness 0.2) (connect_pads (clearance 0.1)) (attr (teardrop (type padvia)))
         (priority 1) (hatch edge 0.5) (name "r") (uuid "z") (layer "F.Cu") (locked no) (net "GND")))";
-    const auto b = kicad::Board::parse(board(text, "20261018"));
+    const auto b = qicad::Board::parse(board(text, "20261018"));
     REQUIRE_OK(b);
-    const auto zone = all_of<kicad::board::ZoneItem>(b->items()).at(0);
+    const auto zone = all_of<qicad::board::ZoneItem>(b->items()).at(0);
     REQUIRE(zone.placement.has_value());
     CHECK(zone.placement->enabled);
-    CHECK(zone.placement->source->type == kicad::board::PlacementSourceType::Group);
+    CHECK(zone.placement->source->type == qicad::board::PlacementSourceType::Group);
     CHECK_EQ(zone.placement->source->name, std::string("G1"));
     REQUIRE(zone.placement->link.has_value());
     CHECK_EQ(zone.placement->link->uuid.str(), std::string("l1"));
@@ -1359,12 +1359,12 @@ TEST_CASE("board: zone member order, placement rule areas and custom properties"
     REQUIRE(zone.customProperties.size() == 1U);
     CHECK_EQ(zone.customProperties[0].name, std::string("owner"));
     CHECK(zone.extra.empty());
-    const auto out = b->serialize(kicad::WriteOptions{.allowVersionDowngrade = true});
+    const auto out = b->serialize(qicad::WriteOptions{.allowVersionDowngrade = true});
     REQUIRE(!out);  // the placement link and custom property belong to later formats
     CHECK(out.error().message.find("20261018") != std::string::npos);
 
     // Without them, the order is the documented one.
-    const auto current = kicad::Board::parse(board(R"((zone (polygon (pts (xy 0 0) (xy 10 0) (xy 10 10)))
+    const auto current = qicad::Board::parse(board(R"((zone (polygon (pts (xy 0 0) (xy 10 0) (xy 10 10)))
         (placement (enabled no) (sheetname "/power/")) (fill (island_removal_mode 1)) (connect_pads (clearance 0.1))
         (priority 1) (name "r") (uuid "z") (layer "F.Cu") (locked yes) (net "GND")))"));
     REQUIRE_OK(current);
@@ -1375,17 +1375,17 @@ TEST_CASE("board: zone member order, placement rule areas and custom properties"
                                     "(fill (island_removal_mode 1)) (polygon") != std::string::npos);
 
     // A missing enabled reads as no, and is written; missing link flags take their defaults.
-    const auto defaults = kicad::Board::parse(board("(zone (placement (sheetname \"/a/\")) (polygon (pts (xy 0 0))))"));
+    const auto defaults = qicad::Board::parse(board("(zone (placement (sheetname \"/a/\")) (polygon (pts (xy 0 0))))"));
     REQUIRE_OK(defaults);
-    const auto bare = all_of<kicad::board::ZoneItem>(defaults->items()).at(0);
+    const auto bare = all_of<qicad::board::ZoneItem>(defaults->items()).at(0);
     CHECK(!bare.placement->enabled);
     const auto bareOut = defaults->serialize();
     REQUIRE_OK(bareOut);
     CHECK(test::flat(*bareOut).find("(placement (enabled no) (sheetname \"/a/\"))") != std::string::npos);
-    const auto linked = kicad::Board::parse(board("(zone (placement (enabled yes) (link \"l\")))", "20261018"));
+    const auto linked = qicad::Board::parse(board("(zone (placement (enabled yes) (link \"l\")))", "20261018"));
     REQUIRE_OK(linked);
-    const auto link = *all_of<kicad::board::ZoneItem>(linked->items()).at(0).placement->link;
-    CHECK((link == kicad::board::ZonePlacementLink{.uuid = kicad::Uuid("l")}));
+    const auto link = *all_of<qicad::board::ZoneItem>(linked->items()).at(0).placement->link;
+    CHECK((link == qicad::board::ZonePlacementLink{.uuid = qicad::Uuid("l")}));
     CHECK(link.placement);
     CHECK(link.routing);
     CHECK(!link.connectedRouting);
@@ -1395,11 +1395,11 @@ TEST_CASE("board: zone member order, placement rule areas and custom properties"
 
     // Custom property names are unique ignoring ASCII case: the first spelling
     // and the last value win.  Only ASCII letters fold.
-    const auto repeated = kicad::Board::parse(board(
+    const auto repeated = qicad::Board::parse(board(
         "(zone (custom_property \"Owner\" \"a\") (custom_property \"x\" \"1\") (custom_property \"OWNER\" \"b\") "
         "(custom_property \"Été\" \"1\") (custom_property \"été\" \"2\"))", "20260831"));
     REQUIRE_OK(repeated);
-    const auto properties = all_of<kicad::board::ZoneItem>(repeated->items()).at(0).customProperties;
+    const auto properties = all_of<qicad::board::ZoneItem>(repeated->items()).at(0).customProperties;
     REQUIRE(properties.size() == 4U);
     CHECK_EQ(properties[0].name, std::string("Owner"));
     CHECK_EQ(properties[0].value, std::string("b"));
@@ -1407,14 +1407,14 @@ TEST_CASE("board: zone member order, placement rule areas and custom properties"
     CHECK_EQ(properties[2].name, std::string("Été"));  // not folded into "été"
     CHECK_EQ(properties[3].name, std::string("été"));
     // A model holding a repeated name cannot be written.
-    auto built = kicad::Board::parse(board("", "20260831"));
+    auto built = qicad::Board::parse(board("", "20260831"));
     REQUIRE_OK(built);
     REQUIRE_OK(built->transaction("Add", [](auto& m) {
-        kicad::board::ZoneItem z;
+        qicad::board::ZoneItem z;
         z.customProperties = {{"k", "1"}, {"K", "2"}};
         m.addItem(z);
     }));
-    const auto duplicate = built->serialize(kicad::WriteOptions{.allowVersionDowngrade = true});
+    const auto duplicate = built->serialize(qicad::WriteOptions{.allowVersionDowngrade = true});
     REQUIRE(!duplicate);
     CHECK(duplicate.error().message.find("more than one custom property named \"K\"") != std::string::npos);
 
@@ -1424,16 +1424,16 @@ TEST_CASE("board: zone member order, placement rule areas and custom properties"
 }
 
 TEST_CASE("board: legacy footprint zone hatch positions") {
-    const auto b = kicad::Board::parse(board(R"((footprint "L:F" (at 5 5 90)
+    const auto b = qicad::Board::parse(board(R"((footprint "L:F" (at 5 5 90)
         (zone (layers "F.Cu" "B.Cu") (fill yes (mode hatch)) (property (layer "F.Cu") (hatch_position (xy 6 5)))
           (polygon (pts (xy 6 5) (xy 7 6) (xy 5 7))))))",
                                              "20250302"));
     REQUIRE_OK(b);
-    const auto footprint = all_of<kicad::board::FootprintInstanceItem>(b->items()).at(0);
-    const auto zone = all_of<kicad::board::ZoneItem>(footprint.footprint.items).at(0);
+    const auto footprint = all_of<qicad::board::FootprintInstanceItem>(b->items()).at(0);
+    const auto zone = all_of<qicad::board::ZoneItem>(footprint.footprint.items).at(0);
     // Board coordinates: unlike the outline, not mapped into the footprint's frame...
-    CHECK((zone.layerProperties.at(0).hatchPosition == kicad::Point2d{6, 5}));
-    CHECK(((kicad::get<kicad::geo::Line2d>(zone.polygons.at(0).shape.loops.at(0).edges.at(0)).start - kicad::Point2d{0, 1}).magnitude() < 1e-9));
+    CHECK((zone.layerProperties.at(0).hatchPosition == qicad::Point2d{6, 5}));
+    CHECK(((qicad::get<qicad::geo::Line2d>(zone.polygons.at(0).shape.loops.at(0).edges.at(0)).start - qicad::Point2d{0, 1}).magnitude() < 1e-9));
     // ...nor out of it when written with that placement.
     const auto out = b->serialize();
     REQUIRE_OK(out);
@@ -1444,31 +1444,31 @@ TEST_CASE("board: image scales from 20260623") {
     // 37.8 px/cm: corrected PPI 96, legacy PPI 94.
     const std::string png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC";
     const std::string bmp = "Qk06AAAAAAAAADYAAAAoAAAAAQAAAAEAAAABABgAAAAAAAQAAADEDgAAxA4AAAAAAAAAAAAAAAD/AA==";
-    const auto scaleOf = [](const kicad::Board& b) {
-        const auto image = all_of<kicad::board::ImageItem>(b.items()).at(0);
+    const auto scaleOf = [](const qicad::Board& b) {
+        const auto image = all_of<qicad::board::ImageItem>(b.items()).at(0);
         return image.scale.value_or(-1.0);
     };
-    const auto newer = kicad::Board::parse(board("(image (at 0 0) (layer \"F.Fab\") (scale 2) (data |" + png + "|))", "20260623"));
+    const auto newer = qicad::Board::parse(board("(image (at 0 0) (layer \"F.Fab\") (scale 2) (data |" + png + "|))", "20260623"));
     REQUIRE_OK(newer);
     CHECK_EQ(scaleOf(*newer), 2.0 * 94 / 96);  // held with the written (legacy) meaning
-    const auto missing = kicad::Board::parse(board("(image (at 0 0) (data |" + bmp + "|))", "20261018"));
+    const auto missing = qicad::Board::parse(board("(image (at 0 0) (data |" + bmp + "|))", "20261018"));
     REQUIRE_OK(missing);
     CHECK_EQ(scaleOf(*missing), 94.0 / 96);  // a missing scale is 1; BMP resolution from its header
-    const auto older = kicad::Board::parse(board("(image (at 0 0) (scale 2) (data |" + png + "|))", "20260206"));
+    const auto older = qicad::Board::parse(board("(image (at 0 0) (scale 2) (data |" + png + "|))", "20260206"));
     REQUIRE_OK(older);
     CHECK_EQ(scaleOf(*older), 2.0);  // already the written meaning
-    REQUIRE_OK(newer->serialize(kicad::WriteOptions{.allowVersionDowngrade = true}));
+    REQUIRE_OK(newer->serialize(qicad::WriteOptions{.allowVersionDowngrade = true}));
 }
 
 TEST_CASE("board: later-milestone forms are read and refused on output") {
-    using kicad::ErrorCode;
+    using qicad::ErrorCode;
     const auto refused = [](const std::string& body, const std::string& what) {
-        const auto b = kicad::Board::parse(board(body, "20261018"));
+        const auto b = qicad::Board::parse(board(body, "20261018"));
         if (!b) {
             test::fail(__FILE__, __LINE__, "could not read: " + b.error().message);
             return;
         }
-        const auto r = b->serialize(kicad::WriteOptions{.validation = kicad::Validation::Lenient, .allowVersionDowngrade = true});
+        const auto r = b->serialize(qicad::WriteOptions{.validation = qicad::Validation::Lenient, .allowVersionDowngrade = true});
         if (r || r.error().code != ErrorCode::ConversionRefused || r.error().message.find(what) == std::string::npos) {
             test::fail(__FILE__, __LINE__, "expected a refusal mentioning " + what + " for: " + body);
         }
@@ -1495,25 +1495,25 @@ TEST_CASE("board: bold stroke-font thickness from 20260826") {
         (effects (font (size 1 1) (thickness 0.15) (bold yes))))
         (fp_text user "b" (layer "F.SilkS") (effects (font (size 1 1) (thickness 0.15)))))
         (gr_text "c" (at 0 0) (layer "F.SilkS") (effects (font (face "Arial") (size 1 1) (thickness 0.15) bold))))";
-    const auto b = kicad::Board::parse(board(text, "20260826"));
+    const auto b = qicad::Board::parse(board(text, "20260826"));
     REQUIRE_OK(b);
-    const auto texts = all_of<kicad::board::FootprintText>(all_of<kicad::board::FootprintInstanceItem>(b->items()).at(0).footprint.items);
+    const auto texts = all_of<qicad::board::FootprintText>(all_of<qicad::board::FootprintInstanceItem>(b->items()).at(0).footprint.items);
     CHECK_EQ(*texts.at(0).attributes.text.font.thickness, 0.24);  // rendered width: 0.15 x 1.6
     // The KiCad stroke font named explicitly converts too.
-    const auto named = kicad::Board::parse(
+    const auto named = qicad::Board::parse(
         board(R"((gr_text "d" (at 0 0) (layer "F.SilkS") (effects (font (face "KiCad Font") (size 1 1) (thickness 0.1) (bold yes)))))", "20260826"));
     REQUIRE_OK(named);
-    CHECK(named->serialize(kicad::WriteOptions{.allowVersionDowngrade = true}).value_or("").find("(thickness 0.16)") != std::string::npos);
+    CHECK(named->serialize(qicad::WriteOptions{.allowVersionDowngrade = true}).value_or("").find("(thickness 0.16)") != std::string::npos);
     CHECK_EQ(*texts.at(1).attributes.text.font.thickness, 0.15);  // not bold
-    const auto out = b->serialize(kicad::WriteOptions{.allowVersionDowngrade = true});
+    const auto out = b->serialize(qicad::WriteOptions{.allowVersionDowngrade = true});
     REQUIRE_OK(out);
     CHECK(out->find("(thickness 0.24)") != std::string::npos);
     // Not a stroke font.
     CHECK(test::flat(*out).find("(face \"Arial\") (size 1 1) (thickness 0.15)") != std::string::npos);
     // Before the milestone the thickness is already the rendered width.
-    const auto old = kicad::Board::parse(board(text, "20260206"));
+    const auto old = qicad::Board::parse(board(text, "20260206"));
     REQUIRE_OK(old);
-    CHECK_EQ(*all_of<kicad::board::FootprintText>(all_of<kicad::board::FootprintInstanceItem>(old->items()).at(0).footprint.items)
+    CHECK_EQ(*all_of<qicad::board::FootprintText>(all_of<qicad::board::FootprintInstanceItem>(old->items()).at(0).footprint.items)
                   .at(0)
                   .attributes.text.font.thickness,
              0.15);
@@ -1521,21 +1521,21 @@ TEST_CASE("board: bold stroke-font thickness from 20260826") {
 
 TEST_CASE("board: unquoted atoms with a vertical bar from older content") {
     // In an unknown form quoting would change the atom's kind: refused.
-    const auto unknown = kicad::Board::parse(board("(future a|b)", "20240101"));
+    const auto unknown = qicad::Board::parse(board("(future a|b)", "20240101"));
     REQUIRE_OK(unknown);
     const auto refused = unknown->serialize();
     REQUIRE(!refused);
-    CHECK(refused.error().code == kicad::ErrorCode::ConversionRefused);
+    CHECK(refused.error().code == qicad::ErrorCode::ConversionRefused);
     // A known string field is written quoted.
-    const auto known = kicad::Board::parse(board("(property \"k\" a|b)", "20240101"));
+    const auto known = qicad::Board::parse(board("(property \"k\" a|b)", "20240101"));
     REQUIRE_OK(known);
     CHECK(known->serialize().value_or("").find("(property \"k\" \"a|b\")") != std::string::npos);
 }
 
 TEST_CASE("board: uuid and tstamp - the last one wins") {
-    const auto b = kicad::Board::parse(board("(segment (start 0 0) (end 1 1) (uuid \"first\") (tstamp \"second\"))"));
+    const auto b = qicad::Board::parse(board("(segment (start 0 0) (end 1 1) (uuid \"first\") (tstamp \"second\"))"));
     REQUIRE_OK(b);
-    CHECK_EQ(*all_of<kicad::board::SegmentItem>(b->items()).at(0).uuid(), kicad::Uuid("second"));
+    CHECK_EQ(*all_of<qicad::board::SegmentItem>(b->items()).at(0).uuid(), qicad::Uuid("second"));
     const auto text = b->serialize();
     REQUIRE_OK(text);
     CHECK(text->find("(uuid \"second\")") != std::string::npos);
@@ -1543,28 +1543,28 @@ TEST_CASE("board: uuid and tstamp - the last one wins") {
 }
 
 TEST_CASE("board: format versions") {
-    expectError("(kicad_pcb (version 20261019))", kicad::ErrorCode::UnsupportedVersion, "newer");
+    expectError("(kicad_pcb (version 20261019))", qicad::ErrorCode::UnsupportedVersion, "newer");
     // A board without a version is the legacy 20201115 fallback.
-    const auto unversioned = kicad::Board::parse(
+    const auto unversioned = qicad::Board::parse(
         "(kicad_pcb (generator \"x\") (net 1 \"GND\") (segment (start 0 0) "
         "(end 1 0) (net 1)))");
     REQUIRE_OK(unversioned);
     CHECK_EQ(unversioned->version(), std::int64_t{20201115});
-    CHECK_EQ(all_of<kicad::board::SegmentItem>(unversioned->items()).at(0).net->name, std::string("GND"));  // code resolved
-    CHECK(kicad::Board::parse("(kicad_pcb (version 20261018))").has_value());
-    expectError("(kicad_pcb (version 2026.1))", kicad::ErrorCode::TypeMismatch, "integer");
-    expectError("(not_a_board (version 1))", kicad::ErrorCode::InvalidValue, "kicad_pcb");
+    CHECK_EQ(all_of<qicad::board::SegmentItem>(unversioned->items()).at(0).net->name, std::string("GND"));  // code resolved
+    CHECK(qicad::Board::parse("(kicad_pcb (version 20261018))").has_value());
+    expectError("(kicad_pcb (version 2026.1))", qicad::ErrorCode::TypeMismatch, "integer");
+    expectError("(not_a_board (version 1))", qicad::ErrorCode::InvalidValue, "kicad_pcb");
 
     // Lenient mode preserves a newer board with a warning, but it is not
     // written back unless the downgrade is explicit.
-    const auto lenient = kicad::Board::parse("(kicad_pcb (version 20300101) (future (x 1)))", kicad::ReadOptions{.validation = kicad::Validation::Lenient});
+    const auto lenient = qicad::Board::parse("(kicad_pcb (version 20300101) (future (x 1)))", qicad::ReadOptions{.validation = qicad::Validation::Lenient});
     REQUIRE_OK(lenient);
     CHECK_EQ(lenient->diagnostics.size(), 1U);
-    CHECK(lenient->diagnostics[0].code == kicad::ErrorCode::UnsupportedVersion);
+    CHECK(lenient->diagnostics[0].code == qicad::ErrorCode::UnsupportedVersion);
     const auto refused = lenient->value.serialize();
     REQUIRE(!refused);
-    CHECK(refused.error().code == kicad::ErrorCode::UnsupportedVersion);
-    const auto downgraded = lenient->value.serialize(kicad::WriteOptions{.allowVersionDowngrade = true});
+    CHECK(refused.error().code == qicad::ErrorCode::UnsupportedVersion);
+    const auto downgraded = lenient->value.serialize(qicad::WriteOptions{.allowVersionDowngrade = true});
     REQUIRE_OK(downgraded);
     CHECK(downgraded->find("(version 20260206)") != std::string::npos);
     CHECK(test::flat(*downgraded).find("(future (x 1))") != std::string::npos);
@@ -1572,11 +1572,11 @@ TEST_CASE("board: format versions") {
 
 TEST_CASE("board: vertical bar rule from 20240706") {
     // From 20240706 `|` is a token of its own: a|b is three tokens.
-    expectError(board("(property \"k\" a|b)"), kicad::ErrorCode::InvalidDimensions, "found 4");
-    CHECK(kicad::Board::parse(board("(property \"k\" \"a|b\")")).has_value());
-    CHECK(kicad::Board::parse(board("(property \"k\" a|b)", "20240705")).has_value());
-    expectError(board("(a|b 1)"), kicad::ErrorCode::InvalidSyntax, "cannot begin a list");
-    const auto data = kicad::Board::parse(board("(embedded_files (file (name \"f\") (data |AAAA|)))"));
+    expectError(board("(property \"k\" a|b)"), qicad::ErrorCode::InvalidDimensions, "found 4");
+    CHECK(qicad::Board::parse(board("(property \"k\" \"a|b\")")).has_value());
+    CHECK(qicad::Board::parse(board("(property \"k\" a|b)", "20240705")).has_value());
+    expectError(board("(a|b 1)"), qicad::ErrorCode::InvalidSyntax, "cannot begin a list");
+    const auto data = qicad::Board::parse(board("(embedded_files (file (name \"f\") (data |AAAA|)))"));
     REQUIRE_OK(data);
     const auto text = data->serialize();
     REQUIRE_OK(text);
@@ -1584,7 +1584,7 @@ TEST_CASE("board: vertical bar rule from 20240706") {
 }
 
 TEST_CASE("board: field validation") {
-    using kicad::ErrorCode;
+    using qicad::ErrorCode;
     const std::string footprint = "(footprint \"L:F\" (layer \"F.Cu\") ";
     expectError(board(footprint + "(pad \"1\" surface rect (at 0 0)))"), ErrorCode::InvalidValue, "not one of");
     expectError(board(footprint + "(pad \"1\" smd round-rect (at 0 0)))"), ErrorCode::InvalidValue, "round-rect");
@@ -1627,17 +1627,17 @@ TEST_CASE("board: unknown forms and members are preserved") {
         "1)))))\n"
         "(dimension (type aligned) (layer \"F.Fab\") (uuid \"d\"))\n"
         "(future_top_level (anything \"here\"))");
-    const auto b = kicad::Board::parse(text);
+    const auto b = qicad::Board::parse(text);
     REQUIRE_OK(b);
-    const auto line = all_of<kicad::board::ShapeItem>(b->items()).at(0);
+    const auto line = all_of<qicad::board::ShapeItem>(b->items()).at(0);
     REQUIRE(line.extra.size() == 1U);
-    CHECK_EQ(kicad::get<kicad::Unrecognized>(line.extra[0]).name(), std::string("future_member"));
-    const auto zone = all_of<kicad::board::ZoneItem>(b->items()).at(0);
+    CHECK_EQ(qicad::get<qicad::Unrecognized>(line.extra[0]).name(), std::string("future_member"));
+    const auto zone = all_of<qicad::board::ZoneItem>(b->items()).at(0);
     CHECK_EQ(zone.extra.size(), 1U);  // future_zone_member
     // An arc record is typed; an unknown outline record is dropped.
     REQUIRE(zone.polygons.at(0).shape.loops.at(0).edges.size() == 1U);
-    CHECK(kicad::holdsAlternative<kicad::geo::Arc2d>(zone.polygons[0].shape.loops[0].edges[0]));
-    CHECK_EQ(all_of<kicad::board::DimensionItem>(b->items()).size(), 1U);
+    CHECK(qicad::holdsAlternative<qicad::geo::Arc2d>(zone.polygons[0].shape.loops[0].edges[0]));
+    CHECK_EQ(all_of<qicad::board::DimensionItem>(b->items()).size(), 1U);
 
     const auto out = b->serialize();
     REQUIRE_OK(out);
@@ -1653,23 +1653,23 @@ TEST_CASE("board: lenient mode keeps invalid data verbatim") {
         "(segment (start 0 0) (end 1 1) (width wide) (layer \"F.Cu\"))\n"
         "(via (at 0 0))\n"
         "(gr_line (start 0 0) (end 1 1) (stroke (width 0.1) (type wavy)))");
-    CHECK(!kicad::Board::parse(text).has_value());
-    const auto result = kicad::Board::parse(text, kicad::ReadOptions{.validation = kicad::Validation::Lenient});
+    CHECK(!qicad::Board::parse(text).has_value());
+    const auto result = qicad::Board::parse(text, qicad::ReadOptions{.validation = qicad::Validation::Lenient});
     REQUIRE_OK(result);
     CHECK_EQ(result->diagnostics.size(), 5U);  // width, 3 missing via members, stroke type
-    const auto seg = all_of<kicad::board::SegmentItem>(result->value.items()).at(0);
+    const auto seg = all_of<qicad::board::SegmentItem>(result->value.items()).at(0);
     CHECK(!seg.width.has_value());
-    CHECK_EQ(kicad::get<kicad::Unrecognized>(seg.extra.at(0)).name(), std::string("width"));  // invalid member kept
+    CHECK_EQ(qicad::get<qicad::Unrecognized>(seg.extra.at(0)).name(), std::string("width"));  // invalid member kept
     CHECK_EQ(rawLists(result->value.items(), "via").size(), 1U);                              // invalid object kept
     // An invalid member of a nested form is kept inside that form.
-    const auto line = all_of<kicad::board::ShapeItem>(result->value.items()).at(0);
+    const auto line = all_of<qicad::board::ShapeItem>(result->value.items()).at(0);
     REQUIRE(line.stroke.has_value());
     CHECK(!line.stroke->type.has_value());
-    CHECK_EQ(kicad::get<kicad::Unrecognized>(line.stroke->extra.at(0)).name(), std::string("type"));
+    CHECK_EQ(qicad::get<qicad::Unrecognized>(line.stroke->extra.at(0)).name(), std::string("type"));
 
     // Strict writing refuses the preserved invalid data; lenient writing keeps it.
     CHECK(!result->value.serialize().has_value());
-    const auto out = result->value.serialize(kicad::WriteOptions{.validation = kicad::Validation::Lenient});
+    const auto out = result->value.serialize(qicad::WriteOptions{.validation = qicad::Validation::Lenient});
     REQUIRE_OK(out);
     CHECK(out->find("(width wide)") != std::string::npos);
     CHECK(out->find("(type wavy)") != std::string::npos);
@@ -1677,59 +1677,59 @@ TEST_CASE("board: lenient mode keeps invalid data verbatim") {
 }
 
 TEST_CASE("board: building a board from code") {
-    kicad::Board b = kicad::Board();
-    kicad::board::ViaItem v(kicad::geo::RigidTransform{{10, 0}});
-    v.type = kicad::board::ViaType::Micro;
+    qicad::Board b = qicad::Board();
+    qicad::board::ViaItem v(qicad::geo::RigidTransform{{10, 0}});
+    v.type = qicad::board::ViaType::Micro;
     v.size = 0.3;
     v.drill = 0.1;
-    v.layers = kicad::board::ViaLayers{"F.Cu", "In1.Cu"};
-    kicad::board::SegmentItem s(kicad::geo::RigidTransform{{0, 0}}, "F.Cu");
+    v.layers = qicad::board::ViaLayers{"F.Cu", "In1.Cu"};
+    qicad::board::SegmentItem s(qicad::geo::RigidTransform{{0, 0}}, "F.Cu");
     s.end = {10, 0};
     s.width = 0.25;
-    s.net = kicad::NetName{"GND"};
-    s.uuid() = kicad::Uuid("seg");
+    s.net = qicad::NetName{"GND"};
+    s.uuid() = qicad::Uuid("seg");
     REQUIRE_OK(b.transaction("Edit", [&](auto& m) {
-        m.setLayers({{0, "F.Cu", kicad::board::LayerType::Signal, false, std::nullopt}, {2, "B.Cu", kicad::board::LayerType::Signal, false, std::nullopt}});
+        m.setLayers({{0, "F.Cu", qicad::board::LayerType::Signal, false, std::nullopt}, {2, "B.Cu", qicad::board::LayerType::Signal, false, std::nullopt}});
         m.addItem(s);
         m.addItem(v);
     }));
 
     const auto text = b.serialize();
     REQUIRE_OK(text);
-    CHECK(text->find("(generator \"kicad_rw\")") != std::string::npos);
+    CHECK(text->find("(generator \"qicad\")") != std::string::npos);
     CHECK(text->find("(0 \"F.Cu\" signal)") != std::string::npos);
     CHECK(test::flat(*text).find("(via micro (at 10 0)") != std::string::npos);
-    const auto reread = kicad::Board::parse(*text);
+    const auto reread = qicad::Board::parse(*text);
     REQUIRE_OK(reread);
     CHECK(*reread == b);
 }
 
 TEST_CASE("board: zone fills are held exactly and written flattened") {
-    using kicad::geo::BRep2d;
+    using qicad::geo::BRep2d;
     // A fill in memory with a hole, and a circle for both.
-    const BRep2d plate = kicad::geo::Box2d{{0, 0}, {10, 10}}.brep().subtracted(kicad::geo::Circle2d{{5, 5}, 2}.brep());
-    const BRep2d disc = kicad::geo::Circle2d{{20, 5}, 3}.brep();
-    kicad::board::ZoneItem zone;
+    const BRep2d plate = qicad::geo::Box2d{{0, 0}, {10, 10}}.brep().subtracted(qicad::geo::Circle2d{{5, 5}, 2}.brep());
+    const BRep2d disc = qicad::geo::Circle2d{{20, 5}, 3}.brep();
+    qicad::board::ZoneItem zone;
     zone.layers = {"F.Cu"};
-    zone.net = kicad::NetName{"GND"};
-    zone.polygons.push_back({kicad::geo::Box2d{{0, 0}, {30, 10}}.brep(), {}});
-    kicad::Board b = kicad::Board();
+    zone.net = qicad::NetName{"GND"};
+    zone.polygons.push_back({qicad::geo::Box2d{{0, 0}, {30, 10}}.brep(), {}});
+    qicad::Board b = qicad::Board();
     REQUIRE_OK(b.transaction("Fill", [&](auto& m) {
-        m.setLayers({{0, "F.Cu", kicad::board::LayerType::Signal, false, std::nullopt}, {2, "B.Cu", kicad::board::LayerType::Signal, false, std::nullopt}});
+        m.setLayers({{0, "F.Cu", qicad::board::LayerType::Signal, false, std::nullopt}, {2, "B.Cu", qicad::board::LayerType::Signal, false, std::nullopt}});
         m.addItem(zone);
     }));
     REQUIRE_OK(b.setZoneFill(*b.zones(), {{"F.Cu", false, plate.united(disc), {}}}));
 
     // A record for each part, of straight lines only, the hole bridged in.
     const auto points = [&](double maxError) {
-        kicad::WriteOptions options;
+        qicad::WriteOptions options;
         options.maxError = maxError;
         const auto text = b.serialize(options);
         REQUIRE_OK(text);
         const std::string flat = test::flat(*text);
         const auto first = flat.find("(filled_polygon");
         CHECK(flat.find("(arc", first) == std::string::npos);
-        const auto reread = kicad::Board::parse(*text);
+        const auto reread = qicad::Board::parse(*text);
         REQUIRE_OK(reread);
         const auto& fills = reread->filledPolygons(*reread->zones());
         REQUIRE(fills.size() == 2U);
@@ -1749,7 +1749,7 @@ TEST_CASE("board: zone fills are held exactly and written flattened") {
     CHECK(points(0.001) > points(0.01));
     // Out of range, the tolerance is kept within 0.001 to 1 mm.
     CHECK(points(1e-6) == points(0.001));
-    kicad::WriteOptions bad;
+    qicad::WriteOptions bad;
     bad.maxError = std::numeric_limits<double>::quiet_NaN();
     CHECK(!b.serialize(bad));
     // In memory the fill is still exact.
@@ -1758,28 +1758,28 @@ TEST_CASE("board: zone fills are held exactly and written flattened") {
 
 TEST_CASE("board: writer rejects invalid models") {
     {
-        kicad::Board b = kicad::Board();
-        kicad::board::SegmentItem s;
+        qicad::Board b = qicad::Board();
+        qicad::board::SegmentItem s;
         s.end = {std::numeric_limits<double>::infinity(), 0};
         REQUIRE_OK(b.transaction("Edit", [&](auto& m) { m.addItem(s); }));
         // Not writable even leniently.
-        const auto r = b.serialize(kicad::WriteOptions{.validation = kicad::Validation::Lenient});
+        const auto r = b.serialize(qicad::WriteOptions{.validation = qicad::Validation::Lenient});
         REQUIRE(!r);
-        CHECK(r.error().code == kicad::ErrorCode::OutOfRange);
+        CHECK(r.error().code == qicad::ErrorCode::OutOfRange);
     }
     {
-        kicad::Board b = kicad::Board();
-        kicad::board::ViaItem v;
-        v.type = static_cast<kicad::board::ViaType>(42);
+        qicad::Board b = qicad::Board();
+        qicad::board::ViaItem v;
+        v.type = static_cast<qicad::board::ViaType>(42);
         REQUIRE_OK(b.transaction("Edit", [&](auto& m) { m.addItem(v); }));
-        const auto r = b.serialize(kicad::WriteOptions{.validation = kicad::Validation::Lenient});
+        const auto r = b.serialize(qicad::WriteOptions{.validation = qicad::Validation::Lenient});
         REQUIRE(!r);
-        CHECK(r.error().code == kicad::ErrorCode::InvalidValue);
+        CHECK(r.error().code == qicad::ErrorCode::InvalidValue);
     }
     {
         // Whatever version a board was read from, it is written as current.
-        kicad::Board b = kicad::Board();
-        kicad::board::FootprintInstanceItem f;
+        qicad::Board b = qicad::Board();
+        qicad::board::FootprintInstanceItem f;
         f.footprint.libraryId = "L:F";
         REQUIRE_OK(b.transaction("Edit", [&](auto& m) {
             m.setVersion(20250101);
@@ -1793,47 +1793,47 @@ TEST_CASE("board: writer rejects invalid models") {
 
 TEST_CASE("board: files") {
     namespace fs = std::filesystem;
-    const fs::path directory = fs::temp_directory_path() / "kicad_rw_board_test";
+    const fs::path directory = fs::temp_directory_path() / "qicad_board_test";
     fs::remove_all(directory);
     fs::create_directories(directory);
-    const auto source = kicad::Board::read(fs::path(KICAD_RW_TEST_DATA_DIR) / "full.kicad_pcb");
+    const auto source = qicad::Board::read(fs::path(QICAD_TEST_DATA_DIR) / "full.kicad_pcb");
     REQUIRE_OK(source);
     const fs::path target = directory / "copy.kicad_pcb";
     REQUIRE_OK(source->write(target));
-    const auto reread = kicad::Board::read(target);
+    const auto reread = qicad::Board::read(target);
     REQUIRE_OK(reread);
     CHECK(*reread == *source);
 
-    const auto wrong = kicad::Board::read(directory / "copy.kicad_pro");
+    const auto wrong = qicad::Board::read(directory / "copy.kicad_pro");
     REQUIRE(!wrong);
-    CHECK(wrong.error().code == kicad::ErrorCode::InvalidFileName);
+    CHECK(wrong.error().code == qicad::ErrorCode::InvalidFileName);
 
     std::ofstream(directory / "newer.kicad_pcb") << "(kicad_pcb (version 20990101))";
     const auto refused = source->write(directory / "newer.kicad_pcb");
     REQUIRE(!refused);
-    CHECK(refused.error().code == kicad::ErrorCode::UnsupportedVersion);
+    CHECK(refused.error().code == qicad::ErrorCode::UnsupportedVersion);
 
     std::ofstream(directory / "broken.kicad_pcb") << "(kicad_pcb (version 20260206)\n  (net 1 \"unterminated)\n)";
-    const auto broken = kicad::Board::read(directory / "broken.kicad_pcb");
+    const auto broken = qicad::Board::read(directory / "broken.kicad_pcb");
     REQUIRE(!broken);
-    CHECK(broken.error().code == kicad::ErrorCode::InvalidSyntax);
+    CHECK(broken.error().code == qicad::ErrorCode::InvalidSyntax);
     CHECK(broken.error().message.find("broken.kicad_pcb") != std::string::npos);
     CHECK(broken.error().message.find("line 2") != std::string::npos);
     fs::remove_all(directory);
 }
 
 TEST_CASE("board: finding items") {
-    using namespace kicad;
+    using namespace qicad;
     board::SegmentItem power;
-    power.net = kicad::NetName{"+5V"};
+    power.net = qicad::NetName{"+5V"};
     power.uuid() = Uuid("00000000-0000-0000-0000-000000000001");
     board::ViaItem signal;
-    signal.net = kicad::NetName{"SDA"};
+    signal.net = qicad::NetName{"SDA"};
     signal.uuid() = Uuid("00000000-0000-0000-0000-000000000002");
     board::FootprintInstanceItem part;
     part.uuid() = Uuid("00000000-0000-0000-0000-000000000003");
     board::PadItem pad;
-    pad.net = kicad::NetName{"+5V"};
+    pad.net = qicad::NetName{"+5V"};
     part.footprint.items.push_back(pad);
     board::SegmentItem floating;
     board::Content content;
@@ -1841,14 +1841,14 @@ TEST_CASE("board: finding items") {
     Board board(std::move(content));
 
     // The nets the items use, in order of first use; updated as the items change.
-    CHECK((board.nets() == std::vector<kicad::NetName>{{"+5V"}, {"SDA"}}));
+    CHECK((board.nets() == std::vector<qicad::NetName>{{"+5V"}, {"SDA"}}));
     REQUIRE_OK(board.transaction("Edit", [&](auto& m) { return m.removeItem(board.itemIds()[0]); }));
-    CHECK((board.nets() == std::vector<kicad::NetName>{{"SDA"}, {"+5V"}}));
+    CHECK((board.nets() == std::vector<qicad::NetName>{{"SDA"}, {"+5V"}}));
     REQUIRE(board.undo());
-    CHECK((board.nets() == std::vector<kicad::NetName>{{"+5V"}, {"SDA"}}));
+    CHECK((board.nets() == std::vector<qicad::NetName>{{"+5V"}, {"SDA"}}));
 
-    CHECK_EQ(board.items(kicad::NetName{"+5V"}).size(), std::size_t{2});
-    const std::vector<kicad::NetName> nets = {{"SDA"}, {"+5V"}};
+    CHECK_EQ(board.items(qicad::NetName{"+5V"}).size(), std::size_t{2});
+    const std::vector<qicad::NetName> nets = {{"SDA"}, {"+5V"}};
     CHECK_EQ(board.items(nets).size(), std::size_t{3});
 
     project::NetSettings settings;
@@ -1856,15 +1856,15 @@ TEST_CASE("board: finding items") {
     project::Content projectContent;
     projectContent.netSettings = settings;
     const Project project(std::move(projectContent));
-    const auto powerItems = board.items(kicad::NetClass{"Power"}, project).pointers();
+    const auto powerItems = board.items(qicad::NetClass{"Power"}, project).pointers();
     REQUIRE(powerItems.size() == 2);
-    CHECK(kicad::holdsAlternative<board::SegmentItem>(*powerItems[0]));
-    CHECK(kicad::holdsAlternative<board::FootprintInstanceItem>(*powerItems[1]));
-    CHECK_EQ(board.items(kicad::NetClass{"Default"}, project).size(), std::size_t{1});
-    CHECK_EQ(project.netclass(kicad::NetName{"+5V"}).name, std::string{"Power"});
-    CHECK_EQ(project.netclass(kicad::NetName{"SDA"}).name, std::string{"Default"});
-    CHECK((board.nets(kicad::NetClass{"Power"}, project) == std::vector<kicad::NetName>{{"+5V"}}));
-    CHECK((board.nets(kicad::NetClass{"Default"}, project) == std::vector<kicad::NetName>{{"SDA"}}));
+    CHECK(qicad::holdsAlternative<board::SegmentItem>(*powerItems[0]));
+    CHECK(qicad::holdsAlternative<board::FootprintInstanceItem>(*powerItems[1]));
+    CHECK_EQ(board.items(qicad::NetClass{"Default"}, project).size(), std::size_t{1});
+    CHECK_EQ(project.netclass(qicad::NetName{"+5V"}).name, std::string{"Power"});
+    CHECK_EQ(project.netclass(qicad::NetName{"SDA"}).name, std::string{"Default"});
+    CHECK((board.nets(qicad::NetClass{"Power"}, project) == std::vector<qicad::NetName>{{"+5V"}}));
+    CHECK((board.nets(qicad::NetClass{"Default"}, project) == std::vector<qicad::NetName>{{"SDA"}}));
 
     project::NetSettings assigned;
     assigned.netclassAssignments["SDA"] = {"I2C", "Signal"};
@@ -1874,8 +1874,8 @@ TEST_CASE("board: finding items") {
     assignedContent.netSettings = assigned;
     const Project assignedProject(std::move(assignedContent));
     // Each class assigned or matched, none configured, so all at one priority and in name order.
-    CHECK_EQ(assignedProject.netclass(kicad::NetName{"SDA"}).name, std::string{"I2C,Other,Signal"});
-    CHECK_EQ(assignedProject.netclass(kicad::NetName{"SX"}).name, std::string{"Other"});
+    CHECK_EQ(assignedProject.netclass(qicad::NetName{"SDA"}).name, std::string{"I2C,Other,Signal"});
+    CHECK_EQ(assignedProject.netclass(qicad::NetName{"SX"}).name, std::string{"Other"});
 
     const auto& all = board.itemIds();
     const std::vector<ItemId> ids = {all[3], all[1], ItemId{9999}};
@@ -1887,7 +1887,7 @@ TEST_CASE("board: finding items") {
     REQUIRE(board.items(uuids).size() == 1);
     auto found = board.item(Uuid("00000000-0000-0000-0000-000000000003"));
     REQUIRE(found.has_value());
-    CHECK(kicad::holdsAlternative<board::FootprintInstanceItem>(*found));
+    CHECK(qicad::holdsAlternative<board::FootprintInstanceItem>(*found));
     CHECK(!board.item(Uuid("00000000-0000-0000-0000-000000000009")).has_value());
 }
 
@@ -1901,7 +1901,7 @@ TEST_CASE("board: pads and vias on layers") {
         "(via blind (at 0 0) (size 0.6) (drill 0.3) (layers \"In1.Cu\" \"F.Cu\"))\n"
         "(via (at 0 0) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\"))\n"
         "(segment (start 0 0) (end 1 0) (width 0.2) (layer \"F.Cu\"))";
-    const auto b = kicad::Board::parse(board(body));
+    const auto b = qicad::Board::parse(board(body));
     REQUIRE_OK(b);
     const auto& items = b->items();
     REQUIRE(items.size() == 7);
@@ -1924,7 +1924,7 @@ TEST_CASE("board: pads and vias on layers") {
 }
 
 TEST_CASE("board: pads() iterates the pads of every footprint") {
-    const auto parsed = kicad::Board::parse(fixture("full.kicad_pcb"));
+    const auto parsed = qicad::Board::parse(fixture("full.kicad_pcb"));
     REQUIRE_OK(parsed);
     std::vector<std::string> numbers;
     for (const auto& pad : parsed->pads()) {
@@ -1934,7 +1934,7 @@ TEST_CASE("board: pads() iterates the pads of every footprint") {
 }
 
 TEST_CASE("Board::componentClasses merges stored and assigned classes") {
-    auto board = kicad::Board::parse(
+    auto board = qicad::Board::parse(
         "(kicad_pcb (version 20260206) (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal))\n"
         "  (footprint \"Lib:R\" (layer \"F.Cu\") (at 0 0 90) (sheetname \"/Power/\") (component_classes (class \"Zeta\"))\n"
         "    (property \"Reference\" \"R1\" (at 0 0) (layer \"F.Cu\")) (property \"Kind\" \"chip\" (at 0 0) (layer \"F.Cu\"))\n"
@@ -1942,14 +1942,14 @@ TEST_CASE("Board::componentClasses merges stored and assigned classes") {
         "  (footprint \"Lib:C\" (layer \"B.Cu\") (at 0 0) (sheetname \"/Audio/\")\n"
         "    (property \"Reference\" \"C2\" (at 0 0) (layer \"B.Cu\"))))");
     REQUIRE_OK(board);
-    const auto& resistor = *kicad::get<kicad::board::FootprintInstanceItemPtr>(board->items()[0]);
-    const auto& capacitor = *kicad::get<kicad::board::FootprintInstanceItemPtr>(board->items()[1]);
-    const auto classes = [&](const std::string& assignments, const kicad::board::FootprintInstanceItem& footprint, bool sheets = false,
+    const auto& resistor = *qicad::get<qicad::board::FootprintInstanceItemPtr>(board->items()[0]);
+    const auto& capacitor = *qicad::get<qicad::board::FootprintInstanceItemPtr>(board->items()[1]);
+    const auto classes = [&](const std::string& assignments, const qicad::board::FootprintInstanceItem& footprint, bool sheets = false,
                              std::optional<std::string> variant = std::nullopt) {
-        auto project = kicad::Project::parse(R"({"component_class_settings": {"sheet_component_classes": {"enabled": )" +
+        auto project = qicad::Project::parse(R"({"component_class_settings": {"sheet_component_classes": {"enabled": )" +
                                              std::string(sheets ? "true" : "false") + R"(}, "assignments": [)" + assignments + "]}}");
         REQUIRE_OK(project);
-        kicad::Environment environment;
+        qicad::Environment environment;
         environment.project = &*project;
         environment.variant = variant;
         return board->componentClasses(footprint, environment);
@@ -1957,39 +1957,39 @@ TEST_CASE("Board::componentClasses merges stored and assigned classes") {
     const auto assignment = [](const std::string& name, const std::string& op, const std::string& conditions) {
         return R"({"component_class": ")" + name + R"(", "conditions_operator": ")" + op + R"(", "conditions": {)" + conditions + "}}";
     };
-    using List = std::optional<kicad::StringList>;
+    using List = std::optional<qicad::StringList>;
 
     // Stored classes, with every matching assignment's, deduplicated and sorted.
     CHECK(classes(assignment("Alpha", "ALL", R"("REFERENCE": {"primary": " C9 , R1 "}, "SIDE": {"primary": "Front"})") + "," +
                       assignment("Zeta", "ANY", "") + "," + assignment("Beta", "ALL", R"("SIDE": {"primary": "Back"})"),
-                  resistor) == List(kicad::StringList{"Alpha", "Zeta"}));
+                  resistor) == List(qicad::StringList{"Alpha", "Zeta"}));
     // ANY with one true predicate; an Any side and empty rotation add none.
     CHECK(classes(assignment("A", "ANY", R"("FOOTPRINT": {"primary": "Lib:X"}, "ROTATION": {"primary": "90"})") + "," +
                       assignment("B", "ALL", R"("SIDE": {"primary": "Any"}, "ROTATION": {"primary": ""})") + "," +
                       assignment("C", "ALL", R"("ROTATION": {"primary": "0"})"),
-                  resistor) == List(kicad::StringList{"A", "B", "Zeta"}));
+                  resistor) == List(qicad::StringList{"A", "B", "Zeta"}));
     // Field values take the variant's overrides.
     const std::string kind = assignment("Lead", "ALL", R"("FOOTPRINT_FIELD": {"primary": "Kind", "secondary": " lead "})");
-    CHECK(classes(kind, resistor) == List(kicad::StringList{"Zeta"}));
-    CHECK(classes(kind, resistor, false, "V") == List(kicad::StringList{"Lead", "Zeta"}));
+    CHECK(classes(kind, resistor) == List(qicad::StringList{"Zeta"}));
+    CHECK(classes(kind, resistor, false, "V") == List(qicad::StringList{"Lead", "Zeta"}));
     // Sheet paths match by wildcard, a final slash ignored.
-    CHECK(classes(assignment("S", "ALL", R"("SHEET_NAME": {"primary": "/Pow*"})"), resistor) == List(kicad::StringList{"S", "Zeta"}));
-    CHECK(classes(assignment("S", "ALL", R"("SHEET_NAME": {"primary": "/Pow?"})"), resistor) == List(kicad::StringList{"Zeta"}));
+    CHECK(classes(assignment("S", "ALL", R"("SHEET_NAME": {"primary": "/Pow*"})"), resistor) == List(qicad::StringList{"S", "Zeta"}));
+    CHECK(classes(assignment("S", "ALL", R"("SHEET_NAME": {"primary": "/Pow?"})"), resistor) == List(qicad::StringList{"Zeta"}));
     // Sheet classes name each footprint's own sheet.
-    CHECK(classes("", capacitor, true) == List(kicad::StringList{"/Audio/"}));
+    CHECK(classes("", capacitor, true) == List(qicad::StringList{"/Audio/"}));
     // A valid custom expression is not evaluated, so the classes are undecided
     // unless another predicate decides; an invalid one voids its assignment.
     CHECK(!classes(assignment("X", "ALL", R"("CUSTOM": {"primary": "A.Type == 'Footprint'"})"), resistor));
     CHECK(classes(assignment("X", "ALL", R"("CUSTOM": {"primary": "A.Type == 'Footprint'"}, "SIDE": {"primary": "Back"})"), resistor) ==
-          List(kicad::StringList{"Zeta"}));
-    CHECK(classes(assignment("X", "ALL", R"("CUSTOM": {"primary": "A.Type == ("})"), resistor) == List(kicad::StringList{"Zeta"}));
+          List(qicad::StringList{"Zeta"}));
+    CHECK(classes(assignment("X", "ALL", R"("CUSTOM": {"primary": "A.Type == ("})"), resistor) == List(qicad::StringList{"Zeta"}));
     // Rotations compare as angles from -180 up to 180 degrees.
-    CHECK(classes(assignment("Turned", "ALL", R"("ROTATION": {"primary": "-270"})"), resistor) == List(kicad::StringList{"Turned", "Zeta"}));
+    CHECK(classes(assignment("Turned", "ALL", R"("ROTATION": {"primary": "-270"})"), resistor) == List(qicad::StringList{"Turned", "Zeta"}));
 }
 
 TEST_CASE("a footprint variant's exclude_from_sim may be a bare flag") {
-    auto board = kicad::Board::parse("(kicad_pcb (version 20260828) (footprint \"L:F\" (variant (name \"v\") (exclude_from_sim))))");
+    auto board = qicad::Board::parse("(kicad_pcb (version 20260828) (footprint \"L:F\" (variant (name \"v\") (exclude_from_sim))))");
     REQUIRE_OK(board);
-    const auto& items = kicad::get<kicad::board::FootprintInstanceItemPtr>(board->items().front())->footprint.items;
-    CHECK(kicad::get<kicad::board::FootprintVariant>(items.front()).excludeFromSimulation == std::optional<bool>(true));
+    const auto& items = qicad::get<qicad::board::FootprintInstanceItemPtr>(board->items().front())->footprint.items;
+    CHECK(qicad::get<qicad::board::FootprintVariant>(items.front()).excludeFromSimulation == std::optional<bool>(true));
 }

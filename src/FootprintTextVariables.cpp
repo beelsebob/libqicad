@@ -11,17 +11,17 @@
 #include <vector>
 
 #include "Detail/BoardText.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/FootprintInstanceItem.hpp"
-#include "KiCad/Board/FootprintText.hpp"
-#include "KiCad/Board/FootprintVariant.hpp"
-#include "KiCad/Board/PadItem.hpp"
-#include "KiCad/Common.hpp"
-#include "KiCad/Drawing.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Project.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/FootprintInstanceItem.hpp"
+#include "QiCad/Board/FootprintText.hpp"
+#include "QiCad/Board/FootprintVariant.hpp"
+#include "QiCad/Board/PadItem.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/Drawing.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Project.hpp"
 
-namespace kicad {
+namespace qicad {
 
     namespace {
 
@@ -106,11 +106,11 @@ namespace kicad {
         const board::FootprintVariant* variant = nullptr;
         std::vector<std::string> fieldNames;
         for (const auto& child : content.items) {
-            if (const auto* property = kicad::getIf<board::FootprintProperty>(&child)) {
+            if (const auto* property = qicad::getIf<board::FootprintProperty>(&child)) {
                 if (variables.emplace(property->name, property->attributes.text.text).second) {
                     fieldNames.push_back(property->name);
                 }
-            } else if (const auto* candidate = kicad::getIf<board::FootprintVariant>(&child)) {
+            } else if (const auto* candidate = qicad::getIf<board::FootprintVariant>(&child)) {
                 if (environment.variant && candidate->name == *environment.variant) {
                     variant = candidate;
                 }
@@ -151,7 +151,7 @@ namespace kicad {
         flag("EXCLUDE_FROM_BOARD", false, "");
         flag("DNP", notPopulated, "DNP");
         for (const auto& child : content.items) {
-            const auto* pad = kicad::getIf<board::PadItem>(&child);
+            const auto* pad = qicad::getIf<board::PadItem>(&child);
             if (!pad) {
                 continue;
             }
@@ -237,7 +237,7 @@ namespace kicad {
         // unresolved is left for the text that refers to it.
         const auto raw = std::make_shared<const FootprintValues>(out);
         for (const auto& child : content.items) {
-            const auto* field = kicad::getIf<board::FootprintProperty>(&child);
+            const auto* field = qicad::getIf<board::FootprintProperty>(&child);
             if (!field || field->attributes.text.text.find('{') == std::string::npos) {
                 continue;
             }
@@ -252,4 +252,4 @@ namespace kicad {
     }
 
 
-}  // namespace kicad
+}  // namespace qicad

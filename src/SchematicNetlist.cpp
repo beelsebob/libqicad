@@ -24,18 +24,18 @@
 #include "Detail/SchematicGraph.hpp"
 #include "Detail/SchematicText.hpp"
 #include "Detail/Spice.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Footprint.hpp"
-#include "KiCad/FootprintLibraries.hpp"
-#include "KiCad/FootprintPadIterator.hpp"
-#include "KiCad/Indirect.hpp"
-#include "KiCad/Project.hpp"
-#include "KiCad/Schematic.hpp"
-#include "KiCad/Schematic/Items.hpp"
-#include "KiCad/Symbol.hpp"
-#include "KiCad/SymbolLibraries.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Footprint.hpp"
+#include "QiCad/FootprintLibraries.hpp"
+#include "QiCad/FootprintPadIterator.hpp"
+#include "QiCad/Indirect.hpp"
+#include "QiCad/Project.hpp"
+#include "QiCad/Schematic.hpp"
+#include "QiCad/Schematic/Items.hpp"
+#include "QiCad/Symbol.hpp"
+#include "QiCad/SymbolLibraries.hpp"
 
-namespace kicad::netlist {
+namespace qicad::netlist {
 
     namespace {
 
@@ -93,9 +93,9 @@ namespace kicad::netlist {
         return variantNames.front();
     }
 
-}  // namespace kicad::netlist
+}  // namespace qicad::netlist
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     namespace {
 
@@ -672,7 +672,7 @@ namespace kicad::detail {
             const SheetStatus baseSheets = sheetStatus(design->pages, page, std::nullopt);
             const SheetStatus activeSheets = sheetStatus(design->pages, page, design->variant);
             for (const auto& [item, resolved] : design->graph.pages[page].symbols) {
-                const auto& symbol = kicad::get<schematic::SymbolInstanceItem>(document.items()[item]);
+                const auto& symbol = qicad::get<schematic::SymbolInstanceItem>(document.items()[item]);
                 NetlistPlacement p;
                 p.page = page;
                 p.item = item;
@@ -739,7 +739,7 @@ namespace kicad::detail {
             }
             // A flag marks what connects where it stands: ports that join, and lines passing through.
             for (const auto& item : design->documentOf(page).items()) {
-                const auto* flag = kicad::getIf<schematic::NoConnectItem>(&item);
+                const auto* flag = qicad::getIf<schematic::NoConnectItem>(&item);
                 if (!flag) {
                     continue;
                 }
@@ -793,7 +793,7 @@ namespace kicad::detail {
             design->source = (error ? *environment.schematicPath : absolute).lexically_normal().string();
         }
         design->date = options.date ? *options.date : now();
-        design->tool = options.tool ? *options.tool : Generator::currentLibKiCadRw.name + " " + Generator::currentLibKiCadRw.version.value_or("");
+        design->tool = options.tool ? *options.tool : Generator::currentLibQiCad.name + " " + Generator::currentLibQiCad.version.value_or("");
         return design;
     }
 
@@ -910,7 +910,7 @@ namespace kicad::detail {
                     // The areas with class directives attached.
                     std::vector<std::pair<RuleAreaOutline, std::set<std::string>>> areas;
                     for (const auto& item : items) {
-                        const auto* area = kicad::getIf<schematic::RuleAreaItem>(&item);
+                        const auto* area = qicad::getIf<schematic::RuleAreaItem>(&item);
                         if (!area) {
                             continue;
                         }
@@ -920,7 +920,7 @@ namespace kicad::detail {
                         }
                         std::set<std::string> classes;
                         for (const auto& other : items) {
-                            const auto* label = kicad::getIf<schematic::TextItem>(&other);
+                            const auto* label = qicad::getIf<schematic::TextItem>(&other);
                             if (!label || label->kind != schematic::TextKind::DirectiveLabel || outline.distance(label->position().position) > edgeTolerance) {
                                 continue;
                             }
@@ -1361,7 +1361,7 @@ namespace kicad::detail {
                     const std::string prefix = _design.uuidPrefix(page);
                     const bool reused = std::ranges::count_if(pages, [&](const SchematicPage& other) { return other.document == pages[page].document; }) > 1;
                     for (const auto& item : document.items()) {
-                        const auto* group = kicad::getIf<GroupItem>(&item);
+                        const auto* group = qicad::getIf<GroupItem>(&item);
                         if (!group) {
                             continue;
                         }
@@ -1374,9 +1374,9 @@ namespace kicad::detail {
                             if (found == document.items().end()) {
                                 continue;
                             }
-                            if (kicad::getIf<schematic::SymbolInstanceItem>(&*found) || kicad::getIf<GroupItem>(&*found)) {
+                            if (qicad::getIf<schematic::SymbolInstanceItem>(&*found) || qicad::getIf<GroupItem>(&*found)) {
                                 entry.members.push_back(prefix + member.str());
-                            } else if (const auto* sheet = kicad::getIf<schematic::SheetItem>(&*found)) {
+                            } else if (const auto* sheet = qicad::getIf<schematic::SheetItem>(&*found)) {
                                 for (std::size_t child = 0; child < pages.size(); ++child) {
                                     if (pages[child].parent == page && pages[child].placing == sheet) {
                                         symbolsBelow(child, entry.members);
@@ -1394,7 +1394,7 @@ namespace kicad::detail {
             void symbolsBelow(std::size_t page, StringList& out) const {
                 const std::string prefix = _design.uuidPrefix(page);
                 for (const auto& item : _design.documentOf(page).items()) {
-                    if (const auto* symbol = kicad::getIf<schematic::SymbolInstanceItem>(&item); symbol && symbol->uuid()) {
+                    if (const auto* symbol = qicad::getIf<schematic::SymbolInstanceItem>(&item); symbol && symbol->uuid()) {
                         out.push_back(prefix + symbol->uuid()->str());
                     }
                 }
@@ -1559,7 +1559,7 @@ namespace kicad::detail {
                 const project::NetSettings* settings =
                     _design.base.project && _design.base.project->netSettings() ? &*_design.base.project->netSettings() : nullptr;
                 for (const auto& item : _design.root->items()) {
-                    const auto* chain = kicad::getIf<schematic::NetChainItem>(&item);
+                    const auto* chain = qicad::getIf<schematic::NetChainItem>(&item);
                     if (!chain || !names.insert(chain->name).second) {
                         continue;
                     }
@@ -1594,9 +1594,9 @@ namespace kicad::detail {
 
     netlist::Netlist netlistTree(const NetlistDesign& design, bool boardTransfer, bool bom) { return TreeBuilder(design, boardTransfer, bom).build(); }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail
 
-namespace kicad {
+namespace qicad {
 
     Result<netlist::Netlist> Schematic::netlist(const Environment& environment, const netlist::Options& options) const {
         if (options.format != netlist::Format::KiCad && options.format != netlist::Format::Xml) {
@@ -1695,4 +1695,4 @@ namespace kicad {
         return std::move(files.warnings);
     }
 
-}  // namespace kicad
+}  // namespace qicad

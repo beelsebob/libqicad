@@ -8,7 +8,7 @@
 #include <string>
 #include <string_view>
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     class Repository;
 
@@ -24,4 +24,4 @@ namespace kicad::detail {
     /// when it is invalid or its calculation fails.
     [[nodiscard]] std::optional<std::string> calculate(std::string_view expression, const CalculatorContext& context = {});
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

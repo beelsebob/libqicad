@@ -28,14 +28,14 @@
 #include "Detail/SchematicText.hpp"
 #include "Detail/Shapes.hpp"
 #include "Detail/WorksheetDrawing.hpp"
-#include "KiCad/Geometry/Transform.hpp"
-#include "KiCad/Indirect.hpp"
-#include "KiCad/Project.hpp"
-#include "KiCad/Schematic.hpp"
-#include "KiCad/Schematic/Connectivity.hpp"
-#include "KiCad/Schematic/Items.hpp"
+#include "QiCad/Geometry/Transform.hpp"
+#include "QiCad/Indirect.hpp"
+#include "QiCad/Project.hpp"
+#include "QiCad/Schematic.hpp"
+#include "QiCad/Schematic/Connectivity.hpp"
+#include "QiCad/Schematic/Items.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     namespace {
 
@@ -145,7 +145,7 @@ namespace kicad::detail {
         /// fifth of its width when bold, else `fallback` when over an internal
         /// unit, else an eighth of its width; at most a quarter of its smaller
         /// dimension, each rounded to internal units.
-        double textPen(const kicad::Text& text, double fallback) {
+        double textPen(const qicad::Text& text, double fallback) {
             const double width = std::abs(text.font.width.value_or(text.font.height.value_or(1.27)));
             const double height = std::abs(text.font.height.value_or(width));
             const bool bold = text.font.bold.value_or(false);
@@ -191,7 +191,7 @@ namespace kicad::detail {
         std::vector<Crossable> crossables(const Items& items) {
             std::vector<Crossable> out;
             for (const auto& item : items) {
-                if (const auto* wire = kicad::getIf<schematic::WireItem>(&item)) {
+                if (const auto* wire = qicad::getIf<schematic::WireItem>(&item)) {
                     const Point2d* previous = nullptr;
                     for (const auto& element : wire->points) {
                         const auto* point = std::get_if<Point2d>(&element);
@@ -393,11 +393,11 @@ namespace kicad::detail {
         /// following so that it covers the same side of its anchor.  How text
         /// follows a turned or mirrored owner is our convention.
         struct PlacedText {
-            kicad::Text text;
+            qicad::Text text;
             Matrix3x3d matrix;
         };
 
-        PlacedText legible(kicad::Text text, const Point2d& anchor, const Vector2d& xAxis, const Vector2d& downAxis) {
+        PlacedText legible(qicad::Text text, const Point2d& anchor, const Vector2d& xAxis, const Vector2d& downAxis) {
             Justification j = text.justification.value_or(Justification{});
             j.mirror = false;
             if (xAxis.x() * downAxis.y() - xAxis.y() * downAxis.x() < 0.0) {
@@ -417,7 +417,7 @@ namespace kicad::detail {
         /// `text` with a usable font: `defaultTextSize` for a size it lacks,
         /// and `thickness` (at most an eighth of its height) for a stroke
         /// width it lacks.
-        kicad::Text withFont(kicad::Text text, double thickness) {
+        qicad::Text withFont(qicad::Text text, double thickness) {
             if (!text.font.height && !text.font.width) {
                 text.font.height = defaultTextSize;
             }
@@ -485,7 +485,7 @@ namespace kicad::detail {
             for (std::size_t index = 0; index < pages.size(); ++index) {
                 const Environment scope = inSheetScope(environment, pages, index);
                 for (const auto& item : pages[index].document->items()) {
-                    const auto* text = kicad::getIf<schematic::TextItem>(&item);
+                    const auto* text = qicad::getIf<schematic::TextItem>(&item);
                     if (text == nullptr || text->kind != schematic::TextKind::GlobalLabel) {
                         continue;
                     }
@@ -606,7 +606,7 @@ namespace kicad::detail {
                 if (placed.text.text.empty()) {
                     return {};
                 }
-                const kicad::Text faced = withSchematicPitch(inFace(placed.text), !placed.text.font.face.value_or("").empty());
+                const qicad::Text faced = withSchematicPitch(inFace(placed.text), !placed.text.font.face.value_or("").empty());
                 auto glyphs = textBRep(faced, _environment.fontPaths, _environment.useSystemFonts, false);
                 if (!glyphs) {
                     return std::unexpected(glyphs.error());
@@ -629,14 +629,14 @@ namespace kicad::detail {
             /// for the default stroke font (not one of its own), its lines are
             /// 1.68 x 0.9583 x its height x its line spacing apart, rounded to
             /// internal units, as the format gives the default font's pitch.
-            kicad::Text withSchematicPitch(kicad::Text text, bool ownFace) {
+            qicad::Text withSchematicPitch(qicad::Text text, bool ownFace) {
                 if (ownFace || text.text.find('\n') == std::string::npos) {
                     return text;
                 }
                 const double height = std::abs(text.font.height.value_or(text.font.width.value_or(1.27)));
                 const double spacing = text.font.lineSpacing.value_or(1.0);
                 const double wanted = roundedToUnits(1.68 * 0.9583 * height * spacing);
-                kicad::Text probe = text;
+                qicad::Text probe = text;
                 probe.text = "A\nA";
                 probe.font.lineSpacing = 1.0;
                 auto lines = textLines(probe, _environment.fontPaths, _environment.useSystemFonts);
@@ -651,7 +651,7 @@ namespace kicad::detail {
             }
 
             /// The width `text`'s glyphs span, as drawn (markup applied).
-            Result<double> drawnWidth(const kicad::Text& text) {
+            Result<double> drawnWidth(const qicad::Text& text) {
                 if (text.text.empty()) {
                     return 0.0;
                 }
@@ -907,11 +907,11 @@ namespace kicad::detail {
 
             /// `text` in the frame `matrix` places (y down), its variables
             /// expanded in `environment`.
-            Result<void> positionedText(const kicad::Text& stored, const Matrix3x3d& matrix, const ItemStyle& kind, const Environment& environment) {
+            Result<void> positionedText(const qicad::Text& stored, const Matrix3x3d& matrix, const ItemStyle& kind, const Environment& environment) {
                 if (stored.hidden.value_or(false)) {
                     return {};
                 }
-                kicad::Text shown = withFont(stored, kind.strokeWidth);
+                qicad::Text shown = withFont(stored, kind.strokeWidth);
                 shown.text = environment.shownText(stored.text);
                 const PlacedText placed = legible(std::move(shown), geo::transformPoint(matrix, Point2d()), geo::transformDirection(matrix, Vector2d(1.0, 0.0)),
                                                   geo::transformDirection(matrix, Vector2d(0.0, 1.0)));
@@ -920,7 +920,7 @@ namespace kicad::detail {
 
             /// A box of `size` in the frame `matrix` places, its text set
             /// inside it by its margins (as a text box or table cell).
-            Result<void> boxText(const kicad::Text& stored, const geo::Box2d& frame, const geo::RigidTransform& placement, const std::optional<Margins>& margins,
+            Result<void> boxText(const qicad::Text& stored, const geo::Box2d& frame, const geo::RigidTransform& placement, const std::optional<Margins>& margins,
                                  const Matrix3x3d& outer, const ItemStyle& kind, const Environment& environment) {
                 const FramedText framed = framedText(stored, frame, placement, margins);
                 return positionedText(framed.text, outer * framed.placement.matrix(), kind, environment);
@@ -1085,12 +1085,12 @@ namespace kicad::detail {
             /// legibility turns it, ending there), starting `along` it and
             /// `across` toward upFrom(); its middle on that line when
             /// `centred`, else its baseline.
-            Result<void> labelText(const kicad::Text& stored, const Point2d& at, const Vector2d& direction, double along, double across, bool centred,
+            Result<void> labelText(const qicad::Text& stored, const Point2d& at, const Vector2d& direction, double along, double across, bool centred,
                                    const ItemStyle& kind, const Environment& environment, const schematic::ConnectedNet* net = nullptr) {
                 if (stored.hidden.value_or(false)) {
                     return {};
                 }
-                kicad::Text shown = withFont(stored, kind.strokeWidth);
+                qicad::Text shown = withFont(stored, kind.strokeWidth);
                 shown.text = environment.shownText(decodedBraceEscapes(stored.text));
                 shown.justification = Justification{HorizontalJustification::Left, centred ? VerticalJustification::Center : VerticalJustification::Bottom};
                 const Vector2d up = upFrom(direction);
@@ -1178,7 +1178,7 @@ namespace kicad::detail {
                 // The flag takes the text's own colour, else its kind's.
                 const Color4f c = _styles.colour(item.text.font.color, kind);
                 const std::size_t firstOperation = _out.size();
-                const kicad::Text font = withFont(item.text, kind.strokeWidth);
+                const qicad::Text font = withFont(item.text, kind.strokeWidth);
                 const double height = *font.font.height;
                 const double offset = roundedToUnits(height * _settings.textOffsetRatio);
                 Result<void> drawn;
@@ -1195,7 +1195,7 @@ namespace kicad::detail {
                         drawn = labelText(item.text, at, direction, offset + *font.font.width, 0.0, true, kind, scope, netOf(&item));
                         break;
                     case schematic::TextKind::GlobalLabel: {
-                        kicad::Text shown = font;
+                        qicad::Text shown = font;
                         shown.text = scope.shownText(decodedBraceEscapes(item.text.text));
                         auto textWidth = drawnWidth(shown);
                         if (!textWidth) {
@@ -1274,7 +1274,7 @@ namespace kicad::detail {
                         continue;
                     }
                     const auto found = values.find(field.name);
-                    kicad::Text shown = withFont(field.text, rest.strokeWidth);
+                    qicad::Text shown = withFont(field.text, rest.strokeWidth);
                     shown.text = fieldText(field, found != values.end() ? found->second : field.text.text, environment);
                     const ItemStyle& kind = i == 0 ? first : i == 1 && second != nullptr ? *second : rest;
                     const Matrix3x3d frame = turn * placementRotationMatrix(field.position.angle);
@@ -1339,7 +1339,7 @@ namespace kicad::detail {
                     // its flag and name extend inward from it, the input and
                     // output flags exchanged.
                     const Vector2d inward = -pageDirection(pin.position().angle.degrees());
-                    const kicad::Text font = withFont(pin.text, _styles.sheetPin.strokeWidth);
+                    const qicad::Text font = withFont(pin.text, _styles.sheetPin.strokeWidth);
                     const double height = *font.font.height;
                     const double offset = roundedToUnits(height * _settings.textOffsetRatio);
                     const LabelShape flag = pin.shape == LabelShape::Input ? LabelShape::Output : pin.shape == LabelShape::Output ? LabelShape::Input : pin.shape;
@@ -1403,10 +1403,10 @@ namespace kicad::detail {
                 }
                 _dimmed = prepared->dnp;
                 for (const auto* body : prepared->resolved.items) {
-                    if (const auto* shapeItem = kicad::getIf<schematic::ShapeItem>(body)) {
+                    if (const auto* shapeItem = qicad::getIf<schematic::ShapeItem>(body)) {
                         const double width = !shapeItem->stroke ? historicalLibraryWidth : _styles.bodyOutline.strokeWidth;
                         shape(*shapeItem, prepared->resolved.matrix, _styles.bodyOutline, width, 1.0, Pass::Background);
-                    } else if (const auto* box = kicad::getIf<schematic::TextBoxItem>(body)) {
+                    } else if (const auto* box = qicad::getIf<schematic::TextBoxItem>(body)) {
                         if (auto drawn = textBox(*box, prepared->resolved.matrix * geo::scaleMatrix(Vector2d(1.0, -1.0)), _styles.bodyOutline,
                                                  _styles.bodyOutline.strokeWidth, prepared->scope, Pass::Background);
                             !drawn) {
@@ -1431,17 +1431,17 @@ namespace kicad::detail {
                 const std::size_t firstOperation = _out.size();
                 const Matrix3x3d& m = resolved.matrix;
                 for (const auto* body : resolved.items) {
-                    if (const auto* shapeItem = kicad::getIf<schematic::ShapeItem>(body)) {
+                    if (const auto* shapeItem = qicad::getIf<schematic::ShapeItem>(body)) {
                         const double width = !shapeItem->stroke ? historicalLibraryWidth : _styles.bodyOutline.strokeWidth;
                         shape(*shapeItem, m, _styles.bodyOutline, width, 1.0, Pass::Foreground);
-                    } else if (const auto* textItem = kicad::getIf<schematic::TextItem>(body)) {
+                    } else if (const auto* textItem = qicad::getIf<schematic::TextItem>(body)) {
                         // Library text: y up, so its down axis is library -y.
                         const Matrix3x3d frame = m * geo::translationMatrix(textItem->position().position) *
                                                  geo::scaleMatrix(Vector2d(1.0, -1.0)) * placementRotationMatrix(textItem->position().angle);
                         if (auto drawn = positionedText(textItem->text, frame, _styles.bodyOutline, scope); !drawn) {
                             return std::unexpected(drawn.error());
                         }
-                    } else if (const auto* box = kicad::getIf<schematic::TextBoxItem>(body)) {
+                    } else if (const auto* box = qicad::getIf<schematic::TextBoxItem>(body)) {
                         if (auto drawn = textBox(*box, m * geo::scaleMatrix(Vector2d(1.0, -1.0)), _styles.bodyOutline, _styles.bodyOutline.strokeWidth, scope,
                                                  Pass::Foreground);
                             !drawn) {
@@ -1589,7 +1589,7 @@ namespace kicad::detail {
                     if (shown.empty()) {
                         return {};
                     }
-                    kicad::Text text = withFont(stored ? stored->text : kicad::Text{}, kind.strokeWidth);
+                    qicad::Text text = withFont(stored ? stored->text : qicad::Text{}, kind.strokeWidth);
                     text.text = shown;
                     text.justification = Justification{h, v};
                     return this->text(legible(std::move(text), at, reading, -primary), _styles.colour(stored ? stored->text.font.color : std::nullopt, kind));
@@ -1706,7 +1706,7 @@ namespace kicad::detail {
             std::string _face;
 
             /// `text` in the stylesheet's face when it names none of its own.
-            kicad::Text inFace(kicad::Text text) const {
+            qicad::Text inFace(qicad::Text text) const {
                 if (!_face.empty() && text.font.face.value_or("").empty()) {
                     text.font.face = _face;
                 }
@@ -1775,12 +1775,12 @@ namespace kicad::detail {
                 }
             }
             for (const std::size_t item : connections->busJunctions) {
-                if (const auto* junction = item < items.size() ? kicad::getIf<schematic::JunctionItem>(&items[item]) : nullptr) {
+                if (const auto* junction = item < items.size() ? qicad::getIf<schematic::JunctionItem>(&items[item]) : nullptr) {
                     painter._busJunctions.insert(junction);
                 }
             }
             for (const auto& [where, net] : connections->sheetPins) {
-                if (const auto* sheet = where.first < items.size() ? kicad::getIf<schematic::SheetItem>(&items[where.first]) : nullptr) {
+                if (const auto* sheet = where.first < items.size() ? qicad::getIf<schematic::SheetItem>(&items[where.first]) : nullptr) {
                     painter._sheetPinNets[{sheet, where.second}] = &connectivity->nets[net];
                 }
             }
@@ -1796,7 +1796,7 @@ namespace kicad::detail {
                 }
             }
             for (const auto& [where, local] : connections->sheetPinLocalNames) {
-                if (const auto* sheet = where.first < items.size() ? kicad::getIf<schematic::SheetItem>(&items[where.first]) : nullptr) {
+                if (const auto* sheet = where.first < items.size() ? qicad::getIf<schematic::SheetItem>(&items[where.first]) : nullptr) {
                     painter._sheetPinLocalNames[{sheet, where.second}] = local;
                 }
             }
@@ -2054,7 +2054,7 @@ namespace kicad::detail {
     }
 
     Environment worksheetScope(const Environment& environment, const std::vector<SchematicPage>& pages, std::size_t index) {
-        const Generator& generator = Generator::currentLibKiCadRw;
+        const Generator& generator = Generator::currentLibQiCad;
         return inSheetScope(environment, pages, index)
             .withTextScope(StringMap{{"PAPER", paperName(pages[index].document->pageSetup())},
                                      {"KICAD_VERSION", generator.name + (generator.version ? " " + *generator.version : "")}});
@@ -2182,4 +2182,4 @@ namespace kicad::detail {
         return drawing;
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

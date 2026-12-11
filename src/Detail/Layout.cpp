@@ -23,7 +23,7 @@
 
 #include "Detail/Reader.hpp"
 
-namespace kicad::detail::layout {
+namespace qicad::detail::layout {
     namespace {
 
         constexpr std::string_view bom = "\xEF\xBB\xBF";
@@ -887,4 +887,4 @@ namespace kicad::detail::layout {
         return Merger(base, canonical, syntax.syntax, baseOrder).run(*oldRoot, *newRoot);
     }
 
-}  // namespace kicad::detail::layout
+}  // namespace qicad::detail::layout

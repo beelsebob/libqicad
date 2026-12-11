@@ -5,14 +5,14 @@
 #include <utility>
 
 #include "Detail/Reader.hpp"
-#include "KiCad/Common.hpp"
-#include "KiCad/LocalState.hpp"
-#include "KiCad/LocalState/BoardState.hpp"
-#include "KiCad/LocalState/GitSettings.hpp"
-#include "KiCad/LocalState/ProjectState.hpp"
-#include "KiCad/LocalState/SchematicState.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/LocalState.hpp"
+#include "QiCad/LocalState/BoardState.hpp"
+#include "QiCad/LocalState/GitSettings.hpp"
+#include "QiCad/LocalState/ProjectState.hpp"
+#include "QiCad/LocalState/SchematicState.hpp"
 
-namespace kicad {
+namespace qicad {
     namespace {
 
         using namespace detail;
@@ -195,4 +195,4 @@ namespace kicad {
         return ReadResult<LocalState>{LocalState(std::move(parsed).value_or(localState::Content{})), ctx.takeDiagnostics()};
     }
 
-}  // namespace kicad
+}  // namespace qicad

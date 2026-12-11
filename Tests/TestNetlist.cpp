@@ -7,17 +7,17 @@
 #include <utility>
 #include <vector>
 
-#include "KiCad/Environment.hpp"
-#include "KiCad/FootprintLibraries.hpp"
-#include "KiCad/Project.hpp"
-#include "KiCad/Schematic.hpp"
-#include "KiCad/Schematic/Netlist.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/FootprintLibraries.hpp"
+#include "QiCad/Project.hpp"
+#include "QiCad/Schematic.hpp"
+#include "QiCad/Schematic/Netlist.hpp"
 #include "TestFramework.hpp"
 
 namespace {
 
     namespace fs = std::filesystem;
-    using kicad::netlist::Format;
+    using qicad::netlist::Format;
 
     constexpr const char* effects = "(effects (font (size 1.27 1.27)))";
     constexpr const char* rootUuid = "a0000000-0000-4000-8000-000000000001";
@@ -87,8 +87,8 @@ namespace {
     std::string ground(double x, double y, int n) { return symbol("P:GND", "#PWR01", 1, x, y, symbolUuid(n), property("Value", "GND")); }
 
     /// A root schematic of `items`, `head` (a title block) before its library.
-    kicad::Schematic schematic(const std::string& items, const std::string& head = "") {
-        auto parsed = kicad::Schematic::parse("(kicad_sch (version 20261015) (generator test) (uuid \"" + std::string(rootUuid) + "\") (paper \"A4\")" + head +
+    qicad::Schematic schematic(const std::string& items, const std::string& head = "") {
+        auto parsed = qicad::Schematic::parse("(kicad_sch (version 20261015) (generator test) (uuid \"" + std::string(rootUuid) + "\") (paper \"A4\")" + head +
                                               library() + items + "(sheet_instances (path \"/\" (page \"1\"))))");
         REQUIRE(parsed.has_value());
         return std::move(*parsed);
@@ -107,48 +107,48 @@ namespace {
     }
 
     fs::path scratch(const std::string& name) {
-        const fs::path directory = fs::temp_directory_path() / ("kicad_rw_netlist_test_" + name);
+        const fs::path directory = fs::temp_directory_path() / ("qicad_netlist_test_" + name);
         fs::remove_all(directory);
         fs::create_directories(directory);
         return directory;
     }
 
-    kicad::netlist::Options options(Format format = Format::KiCad) {
-        kicad::netlist::Options out;
+    qicad::netlist::Options options(Format format = Format::KiCad) {
+        qicad::netlist::Options out;
         out.format = format;
         out.date = date;
         out.tool = tool;
         return out;
     }
 
-    kicad::netlist::Netlist tree(const kicad::Schematic& root, const kicad::netlist::Options& chosen = options(), const kicad::Environment& base = {}) {
-        const kicad::Environment environment = base.forSchematic(root, "/work/root.kicad_sch");
+    qicad::netlist::Netlist tree(const qicad::Schematic& root, const qicad::netlist::Options& chosen = options(), const qicad::Environment& base = {}) {
+        const qicad::Environment environment = base.forSchematic(root, "/work/root.kicad_sch");
         auto made = root.netlist(environment, chosen);
         REQUIRE_OK(made);
         return std::move(*made);
     }
 
-    std::string text(const kicad::Schematic& root, Format format, const kicad::Environment& base = {}) {
-        const kicad::Environment environment = base.forSchematic(root, "/work/root.kicad_sch");
+    std::string text(const qicad::Schematic& root, Format format, const qicad::Environment& base = {}) {
+        const qicad::Environment environment = base.forSchematic(root, "/work/root.kicad_sch");
         auto files = root.netlistFiles(environment, options(format));
         REQUIRE_OK(files);
         return std::move(files->text);
     }
 
-    const kicad::netlist::Net& net(const kicad::netlist::Netlist& netlist, const std::string& name) {
-        const auto found = std::ranges::find(netlist.nets, name, &kicad::netlist::Net::name);
+    const qicad::netlist::Net& net(const qicad::netlist::Netlist& netlist, const std::string& name) {
+        const auto found = std::ranges::find(netlist.nets, name, &qicad::netlist::Net::name);
         REQUIRE(found != netlist.nets.end());
         return *found;
     }
 
-    const kicad::netlist::Component& component(const kicad::netlist::Netlist& netlist, const std::string& reference) {
-        const auto found = std::ranges::find(netlist.components, reference, &kicad::netlist::Component::reference);
+    const qicad::netlist::Component& component(const qicad::netlist::Netlist& netlist, const std::string& reference) {
+        const auto found = std::ranges::find(netlist.components, reference, &qicad::netlist::Component::reference);
         REQUIRE(found != netlist.components.end());
         return *found;
     }
 
-    kicad::Project projectWith(const std::string& json) {
-        auto parsed = kicad::Project::parse(json);
+    qicad::Project projectWith(const std::string& json) {
+        auto parsed = qicad::Project::parse(json);
         REQUIRE(parsed.has_value());
         return std::move(*parsed);
     }
@@ -169,15 +169,15 @@ namespace {
 }  // namespace
 
 TEST_CASE("netlist: formats, extensions and the job's variant") {
-    CHECK(kicad::netlist::to_string(Format::OrcadPcb2) == "orcadpcb2");
-    CHECK(kicad::netlist::formatNamed("spicemodel") == Format::SpiceModel);
-    CHECK(!kicad::netlist::formatNamed("KiCad").has_value());
-    CHECK(kicad::netlist::extension(Format::Cadstar) == ".frp");
-    CHECK(kicad::netlist::extension(Format::Pads) == ".asc");
-    CHECK(kicad::netlist::defaultOutputPath("/a/board.kicad_sch", Format::Xml) == fs::path("/a/board.xml"));
-    CHECK(kicad::netlist::jobVariant({"Lite", "Full"}, "Full") == "Lite");
-    CHECK(kicad::netlist::jobVariant({"all"}, "Full") == "Full");
-    CHECK(kicad::netlist::jobVariant({}, std::nullopt) == std::nullopt);
+    CHECK(qicad::netlist::to_string(Format::OrcadPcb2) == "orcadpcb2");
+    CHECK(qicad::netlist::formatNamed("spicemodel") == Format::SpiceModel);
+    CHECK(!qicad::netlist::formatNamed("KiCad").has_value());
+    CHECK(qicad::netlist::extension(Format::Cadstar) == ".frp");
+    CHECK(qicad::netlist::extension(Format::Pads) == ".asc");
+    CHECK(qicad::netlist::defaultOutputPath("/a/board.kicad_sch", Format::Xml) == fs::path("/a/board.xml"));
+    CHECK(qicad::netlist::jobVariant({"Lite", "Full"}, "Full") == "Lite");
+    CHECK(qicad::netlist::jobVariant({"all"}, "Full") == "Full");
+    CHECK(qicad::netlist::jobVariant({}, std::nullopt) == std::nullopt);
 }
 
 TEST_CASE("netlist: components and nets of a flat design") {
@@ -200,33 +200,33 @@ TEST_CASE("netlist: components and nets of a flat design") {
     CHECK(r1.footprint == "R:R_0603");
     CHECK(r1.library == "L");
     CHECK(r1.part == "R");
-    CHECK((r1.fields == std::vector<kicad::netlist::Field>{{"Footprint", "R:R_0603"}, {"Datasheet", ""}, {"Description", ""}}));
-    CHECK((r1.libraryProperties == std::vector<kicad::netlist::Property>{{"ki_keywords", "res"}, {"ki_fp_filters", "R_* Resistor*"}}));
+    CHECK((r1.fields == std::vector<qicad::netlist::Field>{{"Footprint", "R:R_0603"}, {"Datasheet", ""}, {"Description", ""}}));
+    CHECK((r1.libraryProperties == std::vector<qicad::netlist::Property>{{"ki_keywords", "res"}, {"ki_fp_filters", "R_* Resistor*"}}));
     CHECK(r1.sheetNames == "/");
     CHECK(r1.sheetPath == "/");
-    CHECK((r1.uuids == kicad::StringList{symbolUuid(1)}));
+    CHECK((r1.uuids == qicad::StringList{symbolUuid(1)}));
     REQUIRE(r1.units.size() == 1);
-    CHECK((r1.units[0].pins == kicad::StringList{"1", "2"}));
+    CHECK((r1.units[0].pins == qicad::StringList{"1", "2"}));
     CHECK(netlist.components[1].value == "10 k");
 
     // Nets: named scalars, by name, coded from 1; the power pin is not a node.
     REQUIRE(netlist.nets.size() == 3);
     CHECK(netlist.nets[0].name == "/MID");
     CHECK(netlist.nets[0].code == 1);
-    CHECK((netlist.nets[0].nodes == std::vector<kicad::netlist::Node>{{"R1", "2", std::nullopt, "passive"}, {"R2", "1", std::nullopt, "passive"}}));
+    CHECK((netlist.nets[0].nodes == std::vector<qicad::netlist::Node>{{"R1", "2", std::nullopt, "passive"}, {"R2", "1", std::nullopt, "passive"}}));
     CHECK(netlist.nets[1].name == "GND");
-    CHECK((netlist.nets[1].nodes == std::vector<kicad::netlist::Node>{{"R1", "1", std::nullopt, "passive"}}));
+    CHECK((netlist.nets[1].nodes == std::vector<qicad::netlist::Node>{{"R1", "1", std::nullopt, "passive"}}));
     // A flagged lone pin's type says so.
     CHECK(netlist.nets[2].code == 3);
-    CHECK((netlist.nets[2].nodes == std::vector<kicad::netlist::Node>{{"R2", "2", std::nullopt, "passive+no_connect"}}));
+    CHECK((netlist.nets[2].nodes == std::vector<qicad::netlist::Node>{{"R2", "2", std::nullopt, "passive+no_connect"}}));
 
     REQUIRE(netlist.libraryParts.size() == 1);
     const auto& part = netlist.libraryParts[0];
     CHECK(part.library == "L");
     CHECK(part.part == "R");
     CHECK(part.description == "Resistor");
-    CHECK((part.footprints == kicad::StringList{"R_*", "Resistor*"}));
-    CHECK((part.pins == std::vector<kicad::netlist::LibraryPartPin>{{"1", "", "passive"}, {"2", "", "passive"}}));
+    CHECK((part.footprints == qicad::StringList{"R_*", "Resistor*"}));
+    CHECK((part.pins == std::vector<qicad::netlist::LibraryPartPin>{{"1", "", "passive"}, {"2", "", "passive"}}));
     REQUIRE(!part.fields.empty());
     CHECK(part.fields[0].name == "Reference");
 }
@@ -272,18 +272,18 @@ TEST_CASE("netlist: units of one reference make one component") {
     CHECK(u1.description == "first");
     CHECK(u1.libraryDescription == "Dual");
     // The lowest UUID represents it; the other placements come first.
-    CHECK((u1.uuids == kicad::StringList{symbolUuid(2), symbolUuid(3), symbolUuid(1)}));
+    CHECK((u1.uuids == qicad::StringList{symbolUuid(2), symbolUuid(3), symbolUuid(1)}));
     // User fields in the order met (by UUID here); values nonempty first,
     // then from the lowest unit.
-    CHECK((u1.fields == std::vector<kicad::netlist::Field>{
+    CHECK((u1.fields == std::vector<qicad::netlist::Field>{
                             {"Grade", "A"}, {"Note", "late"}, {"Footprint", ""}, {"Datasheet", ""}, {"Description", "first"}}));
     REQUIRE(u1.units.size() == 2);
     CHECK(u1.units[0].name == "A");
-    CHECK((u1.units[0].pins == kicad::StringList{"1"}));
+    CHECK((u1.units[0].pins == qicad::StringList{"1"}));
     CHECK(u1.units[1].name == "B");
-    CHECK((u1.units[1].pins == kicad::StringList{"2"}));
+    CHECK((u1.units[1].pins == qicad::StringList{"2"}));
     // A named pin's function is its name and pad.
-    CHECK((net(netlist, "/IN").nodes == std::vector<kicad::netlist::Node>{{"U1", "1", "A_1", "input"}}));
+    CHECK((net(netlist, "/IN").nodes == std::vector<qicad::netlist::Node>{{"U1", "1", "A_1", "input"}}));
     // The duplicate unit 2 is reported, but the export goes on.
     CHECK(netlist.warnings.size() == 1);
 }
@@ -291,18 +291,18 @@ TEST_CASE("netlist: units of one reference make one component") {
 TEST_CASE("netlist: stacked pin numbers give a node for each pad") {
     const auto netlist = tree(schematic(symbol("L:S", "S1", 1, 10, 10, symbolUuid(1), property("Value", "S")) + wire(0, 10, 7.46, 10) +
                                         label("label", "P", 0, 10) + wire(12.54, 10, 20, 10) + label("label", "Q", 20, 10)));
-    CHECK((net(netlist, "/P").nodes == std::vector<kicad::netlist::Node>{{"S1", "3", "~_3", "passive"}, {"S1", "1", "~_1", "passive"}}));
+    CHECK((net(netlist, "/P").nodes == std::vector<qicad::netlist::Node>{{"S1", "3", "~_3", "passive"}, {"S1", "1", "~_1", "passive"}}));
     CHECK((net(netlist, "/Q").nodes ==
-           std::vector<kicad::netlist::Node>{{"S1", "A1", "A1", "passive"}, {"S1", "A2", "A2", "passive"}, {"S1", "A3", "A3", "passive"}}));
+           std::vector<qicad::netlist::Node>{{"S1", "A1", "A1", "passive"}, {"S1", "A2", "A2", "passive"}, {"S1", "A3", "A3", "passive"}}));
     REQUIRE(netlist.components.size() == 1);
-    CHECK((netlist.components[0].units[0].pins == kicad::StringList{"3", "1", "A1", "A2", "A3"}));
+    CHECK((netlist.components[0].units[0].pins == qicad::StringList{"3", "1", "A1", "A2", "A3"}));
 }
 
 TEST_CASE("netlist: preflight warnings do not stop the export") {
     const auto netlist = tree(schematic(resistor("R?", 10, 10, 1, "1k") + resistor("R5", 10, 30, 2, "1k") + resistor("R5", 10, 50, 3, "2k")));
     REQUIRE(netlist.warnings.size() == 2);
-    CHECK(netlist.warnings[0].code == kicad::ErrorCode::InvalidValue);
-    CHECK(netlist.warnings[1].code == kicad::ErrorCode::DuplicateEntry);
+    CHECK(netlist.warnings[0].code == qicad::ErrorCode::InvalidValue);
+    CHECK(netlist.warnings[1].code == qicad::ErrorCode::DuplicateEntry);
     // Equal references are one component, the lowest UUID representing it.
     CHECK(netlist.components.size() == 2);
     CHECK(component(netlist, "R5").value == "1k");
@@ -320,7 +320,7 @@ TEST_CASE("netlist: board exclusion and BOM-oriented XML") {
     CHECK(native.components.size() == 2);
     CHECK(native.libraryParts.size() == 1);
     CHECK(net(native, "/MID").nodes.size() == 2);
-    CHECK(std::ranges::find(component(native, "R2").properties, kicad::netlist::Property{"exclude_from_bom", std::nullopt}) !=
+    CHECK(std::ranges::find(component(native, "R2").properties, qicad::netlist::Property{"exclude_from_bom", std::nullopt}) !=
           component(native, "R2").properties.end());
     // XML keeps both; for a BOM it drops what is excluded from it.
     auto xml = options(Format::Xml);
@@ -390,7 +390,7 @@ TEST_CASE("netlist: PADS-PCB") {
 
 TEST_CASE("netlist: Allegro and its device files") {
     const auto root = schematic(basic() + resistor("R10", 50, 10, 4, "1k", property("Tolerance", "5%")));
-    const kicad::Environment environment = kicad::Environment{}.forSchematic(root, "/work/root.kicad_sch");
+    const qicad::Environment environment = qicad::Environment{}.forSchematic(root, "/work/root.kicad_sch");
     const auto files = root.netlistFiles(environment, options(Format::Allegro));
     REQUIRE_OK(files);
     CHECK(files->text == "(NETLIST)\n"
@@ -430,7 +430,7 @@ TEST_CASE("netlist: Allegro and its device files") {
 
 TEST_CASE("netlist: SPICE is written as text, and the tree only for version-E formats") {
     const auto root = schematic(basic());
-    const kicad::Environment environment = kicad::Environment{}.forSchematic(root, "/work/root.kicad_sch");
+    const qicad::Environment environment = qicad::Environment{}.forSchematic(root, "/work/root.kicad_sch");
     CHECK(text(root, Format::Spice) ==
           ".title KiCad schematic\n"
           "R1 GND /MID 1k\n"
@@ -438,10 +438,10 @@ TEST_CASE("netlist: SPICE is written as text, and the tree only for version-E fo
           ".end\n");
     const auto pads = root.netlist(environment, options(Format::Pads));
     REQUIRE(!pads.has_value());
-    CHECK(pads.error().code == kicad::ErrorCode::InvalidArgument);
+    CHECK(pads.error().code == qicad::ErrorCode::InvalidArgument);
     const auto spice = root.netlist(environment, options(Format::Spice));
     REQUIRE(!spice.has_value());
-    CHECK(spice.error().code == kicad::ErrorCode::InvalidArgument);
+    CHECK(spice.error().code == qicad::ErrorCode::InvalidArgument);
     const fs::path directory = scratch("spice");
     REQUIRE_OK(root.exportNetlist(directory / "out.cir", environment, options(Format::SpiceModel)));
     CHECK(slurp(directory / "out.cir").starts_with("*\n\n.subckt root\n"));
@@ -450,7 +450,7 @@ TEST_CASE("netlist: SPICE is written as text, and the tree only for version-E fo
     chosen.spice.currentSheet = "/nowhere";
     const auto nowhere = root.netlistFiles(environment, chosen);
     REQUIRE(!nowhere.has_value());
-    CHECK(nowhere.error().code == kicad::ErrorCode::InvalidArgument);
+    CHECK(nowhere.error().code == qicad::ErrorCode::InvalidArgument);
     fs::remove_all(directory);
 }
 
@@ -459,7 +459,7 @@ TEST_CASE("netlist: text variables, as the job overrides them") {
     chosen.textVariables = {{"PART", "LM7805"}};
     const auto netlist = tree(schematic(resistor("R1", 10, 10, 1, "${PART}")), chosen);
     CHECK(netlist.components[0].value == "LM7805");
-    CHECK((netlist.design.textVariables == kicad::StringMap{{"PART", "LM7805"}}));
+    CHECK((netlist.design.textVariables == qicad::StringMap{{"PART", "LM7805"}}));
 }
 
 namespace {
@@ -471,8 +471,8 @@ namespace {
     /// the root may be given.
     struct Hierarchy {
         fs::path directory = scratch("hierarchy");
-        kicad::Schematic root;
-        kicad::Environment environment;
+        qicad::Schematic root;
+        qicad::Environment environment;
         static constexpr const char* s1 = "b0000000-0000-4000-8000-000000000001";
         static constexpr const char* s2 = "b0000000-0000-4000-8000-000000000002";
 
@@ -523,16 +523,16 @@ TEST_CASE("netlist: each use of a sheet, its paths, properties and classes") {
     const auto& r2 = component(netlist, "R2");
     CHECK(r1.sheetNames == "/S1/");
     CHECK(r2.sheetPath == std::string("/") + Hierarchy::s2 + "/");
-    CHECK((r1.uuids == kicad::StringList{symbolUuid(1)}));
+    CHECK((r1.uuids == qicad::StringList{symbolUuid(1)}));
     // Its sheet's fields are its properties.
-    CHECK(std::ranges::find(r1.properties, kicad::netlist::Property{"Supplier", "Acme"}) != r1.properties.end());
-    CHECK((r1.componentClasses == kicad::StringList{"Analog"}));
+    CHECK(std::ranges::find(r1.properties, qicad::netlist::Property{"Supplier", "Acme"}) != r1.properties.end());
+    CHECK((r1.componentClasses == qicad::StringList{"Analog"}));
     CHECK(r2.componentClasses.empty());
 
     // S1's IN joins the root's TOP; S2's is its own.
-    CHECK((net(netlist, "/TOP").nodes == std::vector<kicad::netlist::Node>{{"R1", "1", std::nullopt, "passive"}}));
-    CHECK((net(netlist, "/S2/IN").nodes == std::vector<kicad::netlist::Node>{{"R2", "1", std::nullopt, "passive"}}));
-    CHECK((net(netlist, "/S1/Q").nodes == std::vector<kicad::netlist::Node>{{"R1", "2", std::nullopt, "passive"}}));
+    CHECK((net(netlist, "/TOP").nodes == std::vector<qicad::netlist::Node>{{"R1", "1", std::nullopt, "passive"}}));
+    CHECK((net(netlist, "/S2/IN").nodes == std::vector<qicad::netlist::Node>{{"R2", "1", std::nullopt, "passive"}}));
+    CHECK((net(netlist, "/S1/Q").nodes == std::vector<qicad::netlist::Node>{{"R1", "2", std::nullopt, "passive"}}));
 
     // OrCAD names each by its full placement identity.
     auto files = hierarchy.root.netlistFiles(hierarchy.environment, options(Format::OrcadPcb2));
@@ -548,14 +548,14 @@ TEST_CASE("netlist: variants record what differs from base") {
                               resistor("R2", 10, 30, 2, "1k");
     const auto root = schematic(items);
     const auto native = tree(root);
-    CHECK((native.variants == std::vector<kicad::netlist::Variant>{{"Lite", ""}, {"Same", ""}}));
+    CHECK((native.variants == std::vector<qicad::netlist::Variant>{{"Lite", ""}, {"Same", ""}}));
     const auto& r1 = component(native, "R1");
     // Native keeps base values and records the difference; an equal value is none.
     CHECK(r1.value == "1k");
     REQUIRE(r1.variants.size() == 1);
     CHECK(r1.variants[0].name == "Lite");
-    CHECK((r1.variants[0].properties == std::vector<kicad::netlist::Property>{{"dnp", "1"}}));
-    CHECK((r1.variants[0].fields == std::vector<kicad::netlist::Field>{{"Value", "2k"}}));
+    CHECK((r1.variants[0].properties == std::vector<qicad::netlist::Property>{{"dnp", "1"}}));
+    CHECK((r1.variants[0].fields == std::vector<qicad::netlist::Field>{{"Value", "2k"}}));
     CHECK(component(native, "R2").variants.empty());
     // XML shows the active variant's values.
     auto xml = options(Format::Xml);
@@ -563,7 +563,7 @@ TEST_CASE("netlist: variants record what differs from base") {
     const auto generic = tree(root, xml);
     CHECK(component(generic, "R1").value == "2k");
     CHECK(component(generic, "R1").variants.empty());
-    CHECK(std::ranges::find(component(generic, "R1").properties, kicad::netlist::Property{"dnp", std::nullopt}) != component(generic, "R1").properties.end());
+    CHECK(std::ranges::find(component(generic, "R1").properties, qicad::netlist::Property{"dnp", std::nullopt}) != component(generic, "R1").properties.end());
 }
 
 TEST_CASE("netlist: same-sheet references match without regard to case, the skip across sheets exactly") {
@@ -575,21 +575,21 @@ TEST_CASE("netlist: same-sheet references match without regard to case, the skip
                                    symbol("L:U", "U1", 1, 100, 140, symbolUuid(8), property("Value", "LM358")));
     auto made = hierarchy.root.netlist(hierarchy.environment, options());
     REQUIRE_OK(made);
-    kicad::StringList references;
+    qicad::StringList references;
     for (const auto& c : made->components) {
         references.push_back(c.reference);
     }
     // The root's R1 (r1 an extra unit of it), its U1; S1's R1 is its own
     // single-unit component; S1's U1 is skipped, but S2's u1 is not.
-    CHECK((references == kicad::StringList{"R1", "U1", "R1", "R2", "u1"}));
-    CHECK((made->components[0].uuids == kicad::StringList{symbolUuid(6), symbolUuid(5)}));
+    CHECK((references == qicad::StringList{"R1", "U1", "R1", "R2", "u1"}));
+    CHECK((made->components[0].uuids == qicad::StringList{symbolUuid(6), symbolUuid(5)}));
     // Units are gathered across the hierarchy without regard to case.
     CHECK(component(*made, "u1").value == "LM358");
 }
 
 TEST_CASE("netlist: placed fields are kept whatever their names, and title blocks see only the project") {
-    const kicad::Project project = projectWith(R"json({"meta": {"filename": "p.kicad_pro", "version": 3}, "text_variables": {"PART": "LM7805"}})json");
-    kicad::Environment environment;
+    const qicad::Project project = projectWith(R"json({"meta": {"filename": "p.kicad_pro", "version": 3}, "text_variables": {"PART": "LM7805"}})json");
+    qicad::Environment environment;
     environment.project = &project;
     const auto root = schematic(resistor("R1", 10, 10, 1, "1k", property("ki_keywords", "placed")),
                                 "(title_block (title \"${PART}\") (comment 2 \"page ${#} of ${SHEETNAME}\"))");
@@ -598,8 +598,8 @@ TEST_CASE("netlist: placed fields are kept whatever their names, and title block
     CHECK(netlist.design.sheets[0].comments[1].find("page 1") == std::string::npos);
     CHECK(netlist.design.sheets[0].comments[1].find("Root") == std::string::npos);
     const auto& r1 = netlist.components[0];
-    CHECK(r1.fields[0] == (kicad::netlist::Field{"ki_keywords", "placed"}));
-    CHECK(r1.properties[0] == (kicad::netlist::Property{"ki_keywords", "placed"}));
+    CHECK(r1.fields[0] == (qicad::netlist::Field{"ki_keywords", "placed"}));
+    CHECK(r1.properties[0] == (qicad::netlist::Property{"ki_keywords", "placed"}));
     // The libsource description is the cached definition's.
     CHECK(r1.libraryDescription == "Resistor");
 }
@@ -611,20 +611,20 @@ TEST_CASE("netlist: component classes from symbols' own fields and rule areas to
     const std::string directive =
         "(directive_label \"\" (at 25 8 0) (shape round) (length 2.54) " + std::string(effects) + " " + uuid() + property("Component Class", "Analog") + ")";
     const auto netlist = tree(schematic(resistor("R1", 10, 60, 1, "1k", property("Component Class", "Power")) + resistor("R2", 30, 10, 2, "1k") + area + directive));
-    CHECK((component(netlist, "R1").componentClasses == kicad::StringList{"Power"}));
-    CHECK((component(netlist, "R2").componentClasses == kicad::StringList{"Analog"}));
+    CHECK((component(netlist, "R1").componentClasses == qicad::StringList{"Power"}));
+    CHECK((component(netlist, "R2").componentClasses == qicad::StringList{"Analog"}));
     CHECK(netlist.warnings.empty());
 }
 
 TEST_CASE("netlist: the project's declared variants, with descriptions") {
-    const kicad::Project project = projectWith(R"json({"meta": {"filename": "p.kicad_pro", "version": 3}, "schematic": {"variants": [
+    const qicad::Project project = projectWith(R"json({"meta": {"filename": "p.kicad_pro", "version": 3}, "schematic": {"variants": [
         {"name": "Lite", "description": "first"}, {"name": "Bare"}, {"name": "Lite", "description": "Cut down"}]}})json");
-    kicad::Environment environment;
+    qicad::Environment environment;
     environment.project = &project;
     const std::string full = " (variant (name \"Full\") (dnp yes))";
     const auto netlist = tree(schematic(symbol("L:R", "R1", 1, 10, 10, symbolUuid(1), property("Value", "1k"), std::string("/") + rootUuid, full)), options(),
                               environment);
-    CHECK((netlist.variants == std::vector<kicad::netlist::Variant>{{"Bare", ""}, {"Full", ""}, {"Lite", "Cut down"}}));
+    CHECK((netlist.variants == std::vector<qicad::netlist::Variant>{{"Bare", ""}, {"Full", ""}, {"Lite", "Cut down"}}));
     REQUIRE(netlist.components[0].variants.size() == 1);
     CHECK(netlist.components[0].variants[0].name == "Full");
     // Written back, the project keeps them.
@@ -639,9 +639,9 @@ TEST_CASE("netlist: identity against a footprint's pads takes the whole expansio
     std::ofstream(directory / "F.pretty" / "S3.kicad_mod", std::ios::binary) << footprintWithPads("S3", {"3", "A1"});
     std::ofstream(directory / "fp-lib-table", std::ios::binary)
         << "(fp_lib_table (version 7) (lib (name \"F\")(type \"KiCad\")(uri \"${KIPRJMOD}/F.pretty\")(options \"\")(descr \"\")))\n";
-    auto libraries = kicad::FootprintLibraries::open(std::nullopt, directory / "fp-lib-table");
+    auto libraries = qicad::FootprintLibraries::open(std::nullopt, directory / "fp-lib-table");
     REQUIRE(libraries.has_value());
-    kicad::Environment environment;
+    qicad::Environment environment;
     environment.footprintLibraries = libraries->value;
     // S1's [3,1] and [A1-A3] each have a number among the pads; R1's 1 and 2 have none.
     const auto netlist = tree(schematic(symbol("L:S", "S1", 1, 10, 10, symbolUuid(1), property("Value", "S") + property("Footprint", "F:S3")) +
@@ -650,7 +650,7 @@ TEST_CASE("netlist: identity against a footprint's pads takes the whole expansio
                                         wire(42.54, 10, 50, 10) + label("label", "Z", 50, 10)),
                               options(), environment);
     fs::remove_all(directory);
-    CHECK((net(netlist, "/P").nodes == std::vector<kicad::netlist::Node>{{"S1", "3", "~_3", "passive"}, {"S1", "1", "~_1", "passive"}}));
+    CHECK((net(netlist, "/P").nodes == std::vector<qicad::netlist::Node>{{"S1", "3", "~_3", "passive"}, {"S1", "1", "~_1", "passive"}}));
     CHECK(net(netlist, "/Q").nodes.size() == 3);
     CHECK(std::ranges::none_of(netlist.nets, [](const auto& n) { return n.name == "/Z"; }));
 }
@@ -671,7 +671,7 @@ TEST_CASE("netlist: legacy formats keep board-excluded components' terminals, an
 TEST_CASE("netlist: Allegro device names taken twice keep the first row and the last file") {
     // R1 and RN1 group apart (their prefixes differ) but name one device.
     const auto root = schematic(resistor("R1", 10, 10, 1, "1k") + resistor("RN1", 10, 30, 2, "1k", property("Height", "2")));
-    const kicad::Environment environment = kicad::Environment{}.forSchematic(root, "/work/root.kicad_sch");
+    const qicad::Environment environment = qicad::Environment{}.forSchematic(root, "/work/root.kicad_sch");
     const auto files = root.netlistFiles(environment, options(Format::Allegro));
     REQUIRE_OK(files);
     CHECK(files->text.find("! '1k_r_0603' ! '1k' ; R1\n$A_PROPERTIES") != std::string::npos);
@@ -683,17 +683,17 @@ TEST_CASE("netlist: Allegro device names taken twice keep the first row and the 
 
 TEST_CASE("netlist: net chains are the root file's, with their own classes") {
     const std::string chain = "(net_chain \"C1\" (from \"R1\" \"1\") (to \"R2\" \"2\") (nets \"/MID\" \"__SG_1\" \"\"))";
-    const kicad::Project project = projectWith(R"json({"meta": {"filename": "p.kicad_pro", "version": 3}, "net_settings": {"classes": [
+    const qicad::Project project = projectWith(R"json({"meta": {"filename": "p.kicad_pro", "version": 3}, "net_settings": {"classes": [
         {"name": "Default", "priority": 2147483647}], "net_chain_classes": {"C1": "Bus"}, "net_chain_netclasses": {"C1": "Fast"}}})json");
-    kicad::Environment environment;
+    qicad::Environment environment;
     environment.project = &project;
     const auto netlist = tree(schematic(basic() + chain), options(), environment);
     REQUIRE(netlist.netChains.size() == 1);
     const auto& c1 = netlist.netChains[0];
     CHECK(c1.netClass.empty());
     CHECK(c1.chainClass == "Bus");
-    CHECK((c1.members == kicad::StringList{"/MID"}));
-    CHECK((c1.terminals == std::vector<kicad::netlist::NetChainTerminal>{{"R1", "1"}, {"R2", "2"}}));
+    CHECK((c1.members == qicad::StringList{"/MID"}));
+    CHECK((c1.terminals == std::vector<qicad::netlist::NetChainTerminal>{{"R1", "1"}, {"R2", "2"}}));
     // A child sheet's chain is not committed.
     Hierarchy hierarchy("(net_chain \"C2\" (nets \"/S1/Q\"))");
     auto made = hierarchy.root.netlist(hierarchy.environment, options());
@@ -706,5 +706,5 @@ TEST_CASE("netlist: references equal by number are one component on a sheet") {
     const auto netlist = tree(schematic(resistor("R1", 10, 30, 2, "2k") + resistor("R01", 10, 10, 1, "1k")));
     REQUIRE(netlist.components.size() == 1);
     CHECK(netlist.components[0].reference == "R01");
-    CHECK((netlist.components[0].uuids == kicad::StringList{symbolUuid(2), symbolUuid(1)}));
+    CHECK((netlist.components[0].uuids == qicad::StringList{symbolUuid(2), symbolUuid(1)}));
 }

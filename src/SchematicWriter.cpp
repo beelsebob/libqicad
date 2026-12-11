@@ -12,35 +12,35 @@
 #include "Detail/Schematic.hpp"
 #include "Detail/Shapes.hpp"
 #include "Detail/Unrecognized.hpp"
-#include "KiCad/Common.hpp"
-#include "KiCad/Drawing.hpp"
-#include "KiCad/Geometry/Arc.hpp"
-#include "KiCad/Geometry/BRep.hpp"
-#include "KiCad/Geometry/Bezier.hpp"
-#include "KiCad/Geometry/Box.hpp"
-#include "KiCad/Geometry/Circle.hpp"
-#include "KiCad/Geometry/EllipseArc.hpp"
-#include "KiCad/Geometry/RigidTransform.hpp"
-#include "KiCad/Geometry/RoundBox.hpp"
-#include "KiCad/Indirect.hpp"
-#include "KiCad/Schematic.hpp"
-#include "KiCad/Schematic/ConnectivityItems.hpp"
-#include "KiCad/Schematic/FootprintAssociation.hpp"
-#include "KiCad/Schematic/ImageItem.hpp"
-#include "KiCad/Schematic/Instances.hpp"
-#include "KiCad/Schematic/LibraryPin.hpp"
-#include "KiCad/Schematic/Property.hpp"
-#include "KiCad/Schematic/RuleAreaItem.hpp"
-#include "KiCad/Schematic/ShapeItem.hpp"
-#include "KiCad/Schematic/SheetItem.hpp"
-#include "KiCad/Schematic/Symbol.hpp"
-#include "KiCad/Schematic/SymbolInstanceItem.hpp"
-#include "KiCad/Schematic/TableItem.hpp"
-#include "KiCad/Schematic/TextItem.hpp"
-#include "KiCad/Symbol.hpp"
-#include "KiCad/SymbolLibrary.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/Drawing.hpp"
+#include "QiCad/Geometry/Arc.hpp"
+#include "QiCad/Geometry/BRep.hpp"
+#include "QiCad/Geometry/Bezier.hpp"
+#include "QiCad/Geometry/Box.hpp"
+#include "QiCad/Geometry/Circle.hpp"
+#include "QiCad/Geometry/EllipseArc.hpp"
+#include "QiCad/Geometry/RigidTransform.hpp"
+#include "QiCad/Geometry/RoundBox.hpp"
+#include "QiCad/Indirect.hpp"
+#include "QiCad/Schematic.hpp"
+#include "QiCad/Schematic/ConnectivityItems.hpp"
+#include "QiCad/Schematic/FootprintAssociation.hpp"
+#include "QiCad/Schematic/ImageItem.hpp"
+#include "QiCad/Schematic/Instances.hpp"
+#include "QiCad/Schematic/LibraryPin.hpp"
+#include "QiCad/Schematic/Property.hpp"
+#include "QiCad/Schematic/RuleAreaItem.hpp"
+#include "QiCad/Schematic/ShapeItem.hpp"
+#include "QiCad/Schematic/SheetItem.hpp"
+#include "QiCad/Schematic/Symbol.hpp"
+#include "QiCad/Schematic/SymbolInstanceItem.hpp"
+#include "QiCad/Schematic/TableItem.hpp"
+#include "QiCad/Schematic/TextItem.hpp"
+#include "QiCad/Symbol.hpp"
+#include "QiCad/SymbolLibrary.hpp"
 
-namespace kicad::detail::sch {
+namespace qicad::detail::sch {
 
     using sexpr::List;
     using sexpr::Node;
@@ -150,7 +150,7 @@ namespace kicad::detail::sch {
                 if (g.isPrivate) {
                     l.symbol("private");
                 }
-                kicad::visit(
+                qicad::visit(
                     [&](const auto& shape) {
                         using T = std::decay_t<decltype(shape)>;
                         if constexpr (std::is_same_v<T, geo::BRep2d>) {
@@ -631,7 +631,7 @@ namespace kicad::detail::sch {
             }
 
             void bodyItem(List& l, const schematic::SymbolBodyItem& item) {
-                kicad::visit(
+                qicad::visit(
                     [&](const auto& v) {
                         using T = std::decay_t<decltype(v)>;
                         if constexpr (std::is_same_v<T, schematic::ShapeItem>) {
@@ -698,7 +698,7 @@ namespace kicad::detail::sch {
                 // The assembly and simulation flags are recognized overrides.
                 const bool typedExtension = s.power() || s.pinNames() || s.pinNumbers() || s.bodyStyles() || s.duplicatePinNumbersAreJumpers() ||
                                             !s.jumperPinGroups().empty() || std::ranges::any_of(s.items(), [](const schematic::SymbolItem& item) {
-                                                return !kicad::holdsAlternative<schematic::Property>(item) && !isKept(item);
+                                                return !qicad::holdsAlternative<schematic::Property>(item) && !isKept(item);
                                             });
                 if (typedExtension) {
                     refuse(ErrorCode::InvalidValue,
@@ -777,7 +777,7 @@ namespace kicad::detail::sch {
                     }
                 };
                 for (const auto& item : s.items()) {
-                    kicad::visit(
+                    qicad::visit(
                         [&](const auto& v) {
                             using T = std::decay_t<decltype(v)>;
                             if constexpr (std::is_same_v<T, schematic::Property>) {
@@ -837,8 +837,8 @@ namespace kicad::detail::sch {
         if (!schematic.librarySymbols().empty()) {
             List libs("lib_symbols");
             for (const auto& entry : schematic.librarySymbols()) {
-                if (kicad::holdsAlternative<Symbol>(entry)) {
-                    libs.add(e.librarySymbol(kicad::get<Symbol>(entry)));
+                if (qicad::holdsAlternative<Symbol>(entry)) {
+                    libs.add(e.librarySymbol(qicad::get<Symbol>(entry)));
                 } else {
                     libs.add(nodeOf(entry));
                 }
@@ -846,7 +846,7 @@ namespace kicad::detail::sch {
             root.add(std::move(libs));
         }
         for (const auto& item : schematic.items()) {
-            kicad::visit(
+            qicad::visit(
                 [&](const auto& v) {
                     using T = std::decay_t<decltype(v)>;
                     if constexpr (std::is_same_v<T, schematic::SymbolInstanceItem>) {
@@ -930,9 +930,9 @@ namespace kicad::detail::sch {
         }
         // A current writer identifies itself; this library does when no other
         // producer is recorded.
-        Encoder::generator(root, library.generator().value_or(Generator::currentLibKiCadRw));
+        Encoder::generator(root, library.generator().value_or(Generator::currentLibQiCad));
         for (const auto& entry : library.symbols()) {
-            if (const auto* s = kicad::getIf<Symbol>(&entry)) {
+            if (const auto* s = qicad::getIf<Symbol>(&entry)) {
                 root.add(e.librarySymbol(*s));
             } else {
                 root.add(nodeOf(entry));
@@ -944,4 +944,4 @@ namespace kicad::detail::sch {
         return root;
     }
 
-}  // namespace kicad::detail::sch
+}  // namespace qicad::detail::sch

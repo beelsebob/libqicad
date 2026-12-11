@@ -8,14 +8,14 @@
 #include <string>
 #include <vector>
 
-#include "KiCad/Board/FootprintInstanceItem.hpp"
-#include "KiCad/Board/PadItem.hpp"
-#include "KiCad/Board/ZoneItem.hpp"
-#include "KiCad/Clearances.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Geometry/Angle.hpp"
+#include "QiCad/Board/FootprintInstanceItem.hpp"
+#include "QiCad/Board/PadItem.hpp"
+#include "QiCad/Board/ZoneItem.hpp"
+#include "QiCad/Clearances.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Geometry/Angle.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     /// How a pad meets a zone of its net.
     enum class Connection {
@@ -79,4 +79,4 @@ namespace kicad::detail {
     /// thermal relief has the standard four spokes.
     [[nodiscard]] std::size_t thermalVectors(const board::PadItem& pad, const std::vector<std::string>& stack, const std::string& layer);
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

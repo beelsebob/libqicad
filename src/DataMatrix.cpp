@@ -10,7 +10,7 @@
 
 #include "Detail/DataMatrix.hpp"
 
-namespace kicad::detail::datamatrix {
+namespace qicad::detail::datamatrix {
 
     namespace {
 
@@ -350,4 +350,4 @@ namespace kicad::detail::datamatrix {
         return symbol;
     }
 
-}  // namespace kicad::detail::datamatrix
+}  // namespace qicad::detail::datamatrix

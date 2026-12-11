@@ -13,7 +13,7 @@
 #include "Detail/Layout.hpp"
 #include "Detail/Reader.hpp"
 
-namespace kicad::sexpr {
+namespace qicad::sexpr {
 
     // --- model helpers -------------------------------------------------------------
 
@@ -843,9 +843,9 @@ namespace kicad::sexpr {
         return out;
     }
 
-}  // namespace kicad::sexpr
+}  // namespace qicad::sexpr
 
-namespace kicad::detail::layout {
+namespace qicad::detail::layout {
 
     std::optional<SpanNode> sexprSpans(std::string_view text, const sexpr::ParseOptions& options, bool splitBars) {
         if (!isValidUtf8(text)) {
@@ -859,4 +859,4 @@ namespace kicad::detail::layout {
         return parser.takeSpans();
     }
 
-}  // namespace kicad::detail::layout
+}  // namespace qicad::detail::layout

@@ -18,10 +18,10 @@
 #include <vector>
 
 #include "Detail/SchematicText.hpp"
-#include "KiCad/Schematic/ShapeItem.hpp"
-#include "KiCad/SymbolLibrary.hpp"
+#include "QiCad/Schematic/ShapeItem.hpp"
+#include "QiCad/SymbolLibrary.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     namespace {
 
@@ -587,4 +587,4 @@ namespace kicad::detail {
         return pinsFound(first, second, on) && pinsFound(second, first, on) && sameFields(library, cached, on);
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

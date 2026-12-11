@@ -14,7 +14,7 @@
 #include "Detail/StepEvaluation.hpp"
 #include "Detail/StepGeometry.hpp"
 
-namespace kicad::detail::step {
+namespace qicad::detail::step {
 
     /// Triangles: each three corners turning counter-clockwise seen from
     /// outside the body, each corner with the way out of the face there.
@@ -162,4 +162,4 @@ namespace kicad::detail::step {
         std::size_t _sweptFaces = 0;
     };
 
-}  // namespace kicad::detail::step
+}  // namespace qicad::detail::step

@@ -6,16 +6,16 @@
 #include <string>
 #include <vector>
 
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/FootprintInstanceItem.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Stylesheet.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/FootprintInstanceItem.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Stylesheet.hpp"
 #include "TestFramework.hpp"
 
 namespace {
 
-    kicad::Board fullBoard() {
-        auto board = kicad::Board::read(std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "full.kicad_pcb");
+    qicad::Board fullBoard() {
+        auto board = qicad::Board::read(std::filesystem::path(QICAD_TEST_DATA_DIR) / "full.kicad_pcb");
         REQUIRE(board.has_value());
         return std::move(*board);
     }
@@ -35,7 +35,7 @@ namespace {
 }  // namespace
 
 TEST_CASE("board svg: one page, titled by its layer") {
-    const kicad::Board board = fullBoard();
+    const qicad::Board board = fullBoard();
     const auto front = board.svgData({}, 0);
     REQUIRE(front.has_value());
     const std::string svg = text(*front);
@@ -52,19 +52,19 @@ TEST_CASE("board svg: one page, titled by its layer") {
 }
 
 TEST_CASE("board svg: pages past the last are refused") {
-    const kicad::Board board = fullBoard();
+    const qicad::Board board = fullBoard();
     const auto past = board.svgData({}, board.copperLayerCount());
     REQUIRE(!past.has_value());
-    CHECK(past.error().code == kicad::ErrorCode::InvalidArgument);
+    CHECK(past.error().code == qicad::ErrorCode::InvalidArgument);
 }
 
 TEST_CASE("board svg: footprint popups as titles") {
-    const kicad::Board board = fullBoard();
+    const qicad::Board board = fullBoard();
     std::size_t footprints = 0;
-    for ([[maybe_unused]] const auto& footprint : board.items<kicad::board::ItemType::FootprintInstance>()) {
+    for ([[maybe_unused]] const auto& footprint : board.items<qicad::board::ItemType::FootprintInstance>()) {
         ++footprints;
     }
-    const auto data = board.svgData({}, 0, kicad::FootprintPopupStyleFrontAndBack);
+    const auto data = board.svgData({}, 0, qicad::FootprintPopupStyleFrontAndBack);
     REQUIRE(data.has_value());
     CHECK(count(text(*data), "pointer-events=\"all\"><title>") == footprints);
     const auto none = board.svgData({}, 0);
@@ -73,10 +73,10 @@ TEST_CASE("board svg: footprint popups as titles") {
 }
 
 TEST_CASE("board svg: exportSvg writes svgData") {
-    const kicad::Board board = fullBoard();
+    const qicad::Board board = fullBoard();
     const auto data = board.svgData({}, 1);
     REQUIRE(data.has_value());
-    const auto path = std::filesystem::temp_directory_path() / "kicad_rw_board_svg_test.svg";
+    const auto path = std::filesystem::temp_directory_path() / "qicad_board_svg_test.svg";
     REQUIRE(board.exportSvg(path, {}, 1).has_value());
     std::ifstream in(path, std::ios::binary);
     const std::vector<std::uint8_t> written{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};

@@ -13,7 +13,7 @@
 
 #include "Detail/ImageResolution.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     std::array<std::uint64_t, 2> murmurHash3(std::span<const unsigned char> bytes, std::uint64_t seed, bool misalignedTail) {
         constexpr std::uint64_t c1 = 0x87c37b91114253d5ULL;
@@ -275,4 +275,4 @@ namespace kicad::detail {
         return out;
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

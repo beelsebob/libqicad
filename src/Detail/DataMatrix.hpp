@@ -8,7 +8,7 @@
 #include <string_view>
 #include <vector>
 
-namespace kicad::detail::datamatrix {
+namespace qicad::detail::datamatrix {
 
     /// The attributes of an ECC 200 symbol size (Table 7).
     struct SymbolSize {
@@ -59,4 +59,4 @@ namespace kicad::detail::datamatrix {
     /// it, or nothing when none does.
     [[nodiscard]] std::optional<Symbol> encode(std::string_view data);
 
-}  // namespace kicad::detail::datamatrix
+}  // namespace qicad::detail::datamatrix

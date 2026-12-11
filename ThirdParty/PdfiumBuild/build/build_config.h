@@ -1,55 +1,55 @@
 // The platform, compiler and processor PDFium is built for, as its sources
 // ask with BUILDFLAG(IS_...), COMPILER_..., ARCH_CPU_... and WCHAR_T_IS_....
 // PDFium takes this header from the build tools it is usually built with,
-// which kicad_rw does not use; this is kicad_rw's own, for its tests' build of
+// which qicad does not use; this is qicad's own, for its tests' build of
 // PDFium (ThirdParty/PdfiumBuild/CMakeLists.txt).
 
-#ifndef KICAD_RW_PDFIUM_BUILD_CONFIG_H
-#define KICAD_RW_PDFIUM_BUILD_CONFIG_H
+#ifndef QICAD_PDFIUM_BUILD_CONFIG_H
+#define QICAD_PDFIUM_BUILD_CONFIG_H
 
-#define BUILDFLAG(flag) (KICAD_RW_PDFIUM_FLAG_##flag)
+#define BUILDFLAG(flag) (QICAD_PDFIUM_FLAG_##flag)
 
 #if defined(_WIN32)
-#define KICAD_RW_PDFIUM_FLAG_IS_WIN 1
+#define QICAD_PDFIUM_FLAG_IS_WIN 1
 #else
-#define KICAD_RW_PDFIUM_FLAG_IS_WIN 0
+#define QICAD_PDFIUM_FLAG_IS_WIN 0
 #endif
 
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
-#define KICAD_RW_PDFIUM_FLAG_IS_APPLE 1
+#define QICAD_PDFIUM_FLAG_IS_APPLE 1
 #if TARGET_OS_IPHONE
-#define KICAD_RW_PDFIUM_FLAG_IS_IOS 1
-#define KICAD_RW_PDFIUM_FLAG_IS_MAC 0
+#define QICAD_PDFIUM_FLAG_IS_IOS 1
+#define QICAD_PDFIUM_FLAG_IS_MAC 0
 #else
-#define KICAD_RW_PDFIUM_FLAG_IS_IOS 0
-#define KICAD_RW_PDFIUM_FLAG_IS_MAC 1
+#define QICAD_PDFIUM_FLAG_IS_IOS 0
+#define QICAD_PDFIUM_FLAG_IS_MAC 1
 #endif
 #else
-#define KICAD_RW_PDFIUM_FLAG_IS_APPLE 0
-#define KICAD_RW_PDFIUM_FLAG_IS_IOS 0
-#define KICAD_RW_PDFIUM_FLAG_IS_MAC 0
+#define QICAD_PDFIUM_FLAG_IS_APPLE 0
+#define QICAD_PDFIUM_FLAG_IS_IOS 0
+#define QICAD_PDFIUM_FLAG_IS_MAC 0
 #endif
 
 #if defined(__ANDROID__)
-#define KICAD_RW_PDFIUM_FLAG_IS_ANDROID 1
+#define QICAD_PDFIUM_FLAG_IS_ANDROID 1
 #else
-#define KICAD_RW_PDFIUM_FLAG_IS_ANDROID 0
+#define QICAD_PDFIUM_FLAG_IS_ANDROID 0
 #endif
 
 #if defined(__linux__) && !defined(__ANDROID__)
-#define KICAD_RW_PDFIUM_FLAG_IS_LINUX 1
+#define QICAD_PDFIUM_FLAG_IS_LINUX 1
 #else
-#define KICAD_RW_PDFIUM_FLAG_IS_LINUX 0
+#define QICAD_PDFIUM_FLAG_IS_LINUX 0
 #endif
 
-#define KICAD_RW_PDFIUM_FLAG_IS_CHROMEOS 0
-#define KICAD_RW_PDFIUM_FLAG_IS_FUCHSIA 0
+#define QICAD_PDFIUM_FLAG_IS_CHROMEOS 0
+#define QICAD_PDFIUM_FLAG_IS_FUCHSIA 0
 
 #if defined(__unix__) || defined(__APPLE__)
-#define KICAD_RW_PDFIUM_FLAG_IS_POSIX 1
+#define QICAD_PDFIUM_FLAG_IS_POSIX 1
 #else
-#define KICAD_RW_PDFIUM_FLAG_IS_POSIX 0
+#define QICAD_PDFIUM_FLAG_IS_POSIX 0
 #endif
 
 // GCC and Clang (but not Clang standing in for MSVC) are COMPILER_GCC.
@@ -103,4 +103,4 @@
 #endif
 #endif
 
-#endif  // KICAD_RW_PDFIUM_BUILD_CONFIG_H
+#endif  // QICAD_PDFIUM_BUILD_CONFIG_H

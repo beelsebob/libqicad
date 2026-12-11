@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate the outline fonts in Tests/Data/fonts with fontTools.
 
-Both faces belong to the family "KiCad RW Test": a regular and a bold face,
+Both faces belong to the family "QiCad Test": a regular and a bold face,
 each with 1000 units per em, an ascender of 800, a descender of -200 and a
 line gap of 200 (a line height of 1200).  They map space, A, B and V to box
 glyphs with whole-number advances, and kern the pair AV by -100, so measured
@@ -29,7 +29,7 @@ import sys
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 
-FAMILY = "KiCad RW Test"
+FAMILY = "QiCad Test"
 UNITS_PER_EM = 1000
 ASCENDER = 800
 DESCENDER = -200
@@ -116,7 +116,7 @@ def main():
     directory = pathlib.Path(sys.argv[1])
     directory.mkdir(parents=True, exist_ok=True)
     for style, settings in STYLES.items():
-        build(style, settings, directory / f"KiCadRWTest-{style}.ttf")
+        build(style, settings, directory / f"QiCadTest-{style}.ttf")
     build("Regular", STYLES["Regular"], directory / "KiCadFont-Regular.ttf", "KiCadFont")
 
 

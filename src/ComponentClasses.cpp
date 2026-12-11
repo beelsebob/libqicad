@@ -1,12 +1,12 @@
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/FootprintInstanceItem.hpp"
-#include "KiCad/Board/FootprintText.hpp"
-#include "KiCad/Board/FootprintVariant.hpp"
-#include "KiCad/Common.hpp"
-#include "KiCad/CustomRules/Evaluation.hpp"
-#include "KiCad/CustomRules/Expressions.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Project.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/FootprintInstanceItem.hpp"
+#include "QiCad/Board/FootprintText.hpp"
+#include "QiCad/Board/FootprintVariant.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/CustomRules/Evaluation.hpp"
+#include "QiCad/CustomRules/Expressions.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Project.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -16,7 +16,7 @@
 #include <string_view>
 #include <vector>
 
-namespace kicad {
+namespace qicad {
 
     namespace {
 
@@ -52,9 +52,9 @@ namespace kicad {
             StringMap out;
             const board::FootprintVariant* selected = nullptr;
             for (const auto& child : footprint.footprint.items) {
-                if (const auto* property = kicad::getIf<board::FootprintProperty>(&child)) {
+                if (const auto* property = qicad::getIf<board::FootprintProperty>(&child)) {
                     out.emplace(property->name, property->attributes.text.text);
-                } else if (const auto* candidate = kicad::getIf<board::FootprintVariant>(&child)) {
+                } else if (const auto* candidate = qicad::getIf<board::FootprintVariant>(&child)) {
                     if (variant && candidate->name == *variant) {
                         selected = candidate;
                     }
@@ -182,7 +182,7 @@ namespace kicad {
             }
             if (settings->sheetComponentClasses && settings->sheetComponentClasses->enabled.value_or(false)) {
                 for (const auto& item : items()) {
-                    const auto* other = kicad::getIf<board::FootprintInstanceItemPtr>(&item);
+                    const auto* other = qicad::getIf<board::FootprintInstanceItemPtr>(&item);
                     if (!other || !(*other)->sheetname) {
                         continue;
                     }
@@ -197,4 +197,4 @@ namespace kicad {
         return StringList(classes.begin(), classes.end());
     }
 
-}  // namespace kicad
+}  // namespace qicad

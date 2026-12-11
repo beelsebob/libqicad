@@ -18,12 +18,12 @@
 
 #include "Detail/SchematicDrawing.hpp"
 #include "Detail/SchematicText.hpp"
-#include "KiCad/Common.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Schematic/Connectivity.hpp"
-#include "KiCad/Schematic/ShapeItem.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Schematic/Connectivity.hpp"
+#include "QiCad/Schematic/ShapeItem.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     /// Where something connects, in the schematic's internal units (100 nm
     /// each).  Points are compared for connection as these, exactly.  This is
@@ -243,4 +243,4 @@ namespace kicad::detail {
     /// An item's own UUID text; empty without one.
     [[nodiscard]] std::string schematicItemUuid(const schematic::Item& item);
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

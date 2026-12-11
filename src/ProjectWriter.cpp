@@ -9,27 +9,27 @@
 #include <variant>
 
 #include "Detail/Writer.hpp"
-#include "KiCad/Common.hpp"
-#include "KiCad/Json.hpp"
-#include "KiCad/Project.hpp"
-#include "KiCad/Project/BoardDefaults.hpp"
-#include "KiCad/Project/BoardExportSettings.hpp"
-#include "KiCad/Project/BoardSettings.hpp"
-#include "KiCad/Project/BoardViewSettings.hpp"
-#include "KiCad/Project/ComponentClassSettings.hpp"
-#include "KiCad/Project/DesignSettings.hpp"
-#include "KiCad/Project/ERCSettings.hpp"
-#include "KiCad/Project/LegacyEntry.hpp"
-#include "KiCad/Project/LibrarySettings.hpp"
-#include "KiCad/Project/NetSettings.hpp"
-#include "KiCad/Project/PcbnewSettings.hpp"
-#include "KiCad/Project/SchematicSettings.hpp"
-#include "KiCad/Project/TuningProfiles.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/Json.hpp"
+#include "QiCad/Project.hpp"
+#include "QiCad/Project/BoardDefaults.hpp"
+#include "QiCad/Project/BoardExportSettings.hpp"
+#include "QiCad/Project/BoardSettings.hpp"
+#include "QiCad/Project/BoardViewSettings.hpp"
+#include "QiCad/Project/ComponentClassSettings.hpp"
+#include "QiCad/Project/DesignSettings.hpp"
+#include "QiCad/Project/ERCSettings.hpp"
+#include "QiCad/Project/LegacyEntry.hpp"
+#include "QiCad/Project/LibrarySettings.hpp"
+#include "QiCad/Project/NetSettings.hpp"
+#include "QiCad/Project/PcbnewSettings.hpp"
+#include "QiCad/Project/SchematicSettings.hpp"
+#include "QiCad/Project/TuningProfiles.hpp"
 
-// Encoders live in kicad::detail (the namespace of WriteContext) so that the
+// Encoders live in qicad::detail (the namespace of WriteContext) so that the
 // container templates in Writer.hpp find them through argument-dependent
 // lookup.  They are given internal linkage with `static`.
-namespace kicad::detail {
+namespace qicad::detail {
 
     static Json encode(WriteContext& ctx, const std::string& path, const project::LegacyEntry& v);
     static Json encode(WriteContext& ctx, const std::string& path, const project::LibrarySettings& v);
@@ -125,7 +125,7 @@ namespace kicad::detail {
     }
 
     static Json encode(WriteContext& ctx, const std::string& path, const project::FieldNames& v) {
-        return kicad::visit([&](const auto& alternative) { return encode(ctx, path, alternative); }, v);
+        return qicad::visit([&](const auto& alternative) { return encode(ctx, path, alternative); }, v);
     }
 
     static Json encode(WriteContext& ctx, const std::string& path, const project::SchematicDrawing& v) {
@@ -737,9 +737,9 @@ namespace kicad::detail {
         return document;
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail
 
-namespace kicad {
+namespace qicad {
 
     Result<Json> Project::toJson(const WriteOptions& options) const {
         const auto& project = *this;
@@ -794,4 +794,4 @@ namespace kicad {
         return problems;
     }
 
-}  // namespace kicad
+}  // namespace qicad

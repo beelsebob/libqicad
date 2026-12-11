@@ -1,6 +1,6 @@
 # Request: Design Rule Checking specification
 
-We are adding design rule checking to kicad_rw, a clean-room library built
+We are adding design rule checking to qicad, a clean-room library built
 only from the specifications in this folder. `Design Rules File Format.md`
 explains the custom-rule language and what each constraint means.
 `Project File Format.md` and `PCB File Format.md` describe the project limits,

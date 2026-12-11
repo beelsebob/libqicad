@@ -7,12 +7,12 @@
 #include <optional>
 #include <string>
 
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/FootprintInstanceItem.hpp"
-#include "KiCad/Common.hpp"
-#include "KiCad/Environment.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/FootprintInstanceItem.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/Environment.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     /// What a footprint supplies to text drawn in it, as the PCB format
     /// lists it.
@@ -58,4 +58,4 @@ namespace kicad::detail {
     /// for its underscores), searched first.
     [[nodiscard]] Environment inFootprintScope(const Environment& environment, std::shared_ptr<const FootprintValues> values, const StringMap& local = {});
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

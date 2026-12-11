@@ -18,10 +18,10 @@
 
 namespace {
 
-    using kicad::detail::JobEngine;
-    using kicad::detail::JobRun;
-    using kicad::detail::JobTag;
-    using kicad::detail::JobTraits;
+    using qicad::detail::JobEngine;
+    using qicad::detail::JobRun;
+    using qicad::detail::JobTag;
+    using qicad::detail::JobTraits;
 
     /// A job family: Source is stored by its owner, Doubled and Added need it,
     /// and Summed needs both of those, so it sees them through two paths.
@@ -39,7 +39,7 @@ namespace {
         bool holdDoubled = false;
         bool doubledHolding = false;
         /// What each job does instead of its work.
-        std::optional<kicad::Error> failDoubled;
+        std::optional<qicad::Error> failDoubled;
         bool throwInAdded = false;
         std::array<int, 4> runs{};
         std::optional<int> previousDoubled;
@@ -76,7 +76,7 @@ namespace {
 
 }  // namespace
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     template <>
     struct JobTraits<Fake::Source> {
@@ -141,7 +141,7 @@ namespace kicad::detail {
         }
     };
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail
 
 namespace {
 
@@ -359,7 +359,7 @@ TEST_CASE("jobs: a failure is passed on to what depends on it, keeping the last 
     CHECK(valueOf(owner.engine.slot<Fake::Summed>().value) == 31);
     {
         const std::scoped_lock lock(control.mutex);
-        control.failDoubled = kicad::Error{kicad::ErrorCode::InvalidValue, "no good"};
+        control.failDoubled = qicad::Error{qicad::ErrorCode::InvalidValue, "no good"};
     }
     owner.advance(20);
     owner.engine.want(Fake::Summed);
@@ -391,7 +391,7 @@ TEST_CASE("jobs: after a failure, a job's last result does not say what it was m
     REQUIRE(owner.settle());
     {
         const std::scoped_lock lock(control.mutex);
-        control.failDoubled = kicad::Error{kicad::ErrorCode::InvalidValue, "no good"};
+        control.failDoubled = qicad::Error{qicad::ErrorCode::InvalidValue, "no good"};
     }
     owner.advance(20);
     owner.engine.want(Fake::Doubled);
@@ -416,7 +416,7 @@ TEST_CASE("jobs: an exception from a job is its failure") {
     REQUIRE(owner.settle());
     const auto failed = owner.engine.errorOf(Fake::Added);
     REQUIRE(failed.has_value());
-    CHECK(failed->code == kicad::ErrorCode::InvalidValue);
+    CHECK(failed->code == qicad::ErrorCode::InvalidValue);
     CHECK(failed->message == "added went wrong");
 }
 
@@ -471,7 +471,7 @@ TEST_CASE("jobs: a copy takes the results but not the running jobs") {
 }
 
 TEST_CASE("thread pool: every index is called once, on however many threads") {
-    auto& pool = kicad::detail::threadPool();
+    auto& pool = qicad::detail::threadPool();
     CHECK(pool.workers() >= 2);
     std::vector<std::atomic<int>> calls(1000);
     pool.forEach(calls.size(), [&](std::size_t i) { ++calls[i]; });
@@ -482,14 +482,14 @@ TEST_CASE("thread pool: every index is called once, on however many threads") {
 }
 
 TEST_CASE("thread pool: forEach may be called from within forEach, on every worker at once") {
-    auto& pool = kicad::detail::threadPool();
+    auto& pool = qicad::detail::threadPool();
     std::atomic<int> calls = 0;
     pool.forEach(pool.workers() * 4, [&](std::size_t) { pool.forEach(16, [&](std::size_t) { ++calls; }); });
     CHECK(calls.load() == static_cast<int>(pool.workers()) * 4 * 16);
 }
 
 TEST_CASE("thread pool: the first exception is rethrown once the calls begun have returned") {
-    auto& pool = kicad::detail::threadPool();
+    auto& pool = qicad::detail::threadPool();
     std::atomic<int> calls = 0;
     bool thrown = false;
     try {

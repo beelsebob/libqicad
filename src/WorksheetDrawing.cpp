@@ -10,9 +10,9 @@
 #include <utility>
 
 #include "Detail/Shapes.hpp"
-#include "KiCad/Worksheet/Items.hpp"
+#include "QiCad/Worksheet/Items.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     namespace {
 
@@ -252,7 +252,7 @@ namespace kicad::detail {
                     continue;
                 }
                 for (const auto& [copy, at] : placedCopies(text, setup, page.size)) {
-                    kicad::Text shown = text.text;
+                    qicad::Text shown = text.text;
                     shown.markup = false;
                     shown.text = page.expand(copy == 0 ? std::string_view(text.text.text)
                                                        : std::string_view(incrementLabel(text.text.text, copy * text.incrementLabel.value_or(1))));
@@ -321,4 +321,4 @@ namespace kicad::detail {
         return out;
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

@@ -4,15 +4,15 @@
 #include <vector>
 
 #include "Detail/Writer.hpp"
-#include "KiCad/Common.hpp"
-#include "KiCad/LocalState.hpp"
-#include "KiCad/LocalState/BoardState.hpp"
-#include "KiCad/LocalState/GitSettings.hpp"
-#include "KiCad/LocalState/ProjectState.hpp"
-#include "KiCad/LocalState/SchematicState.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/LocalState.hpp"
+#include "QiCad/LocalState/BoardState.hpp"
+#include "QiCad/LocalState/GitSettings.hpp"
+#include "QiCad/LocalState/ProjectState.hpp"
+#include "QiCad/LocalState/SchematicState.hpp"
 
-// See ProjectWriter.cpp for why encoders live in kicad::detail.
-namespace kicad::detail {
+// See ProjectWriter.cpp for why encoders live in qicad::detail.
+namespace qicad::detail {
 
     static Json encode(WriteContext& ctx, const std::string& path, const localState::LayerSet& v);
     static Json encode(WriteContext& ctx, const std::string& path, const localState::LayerOpacity& v);
@@ -175,9 +175,9 @@ namespace kicad::detail {
         return document;
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail
 
-namespace kicad {
+namespace qicad {
 
     Result<Json> LocalState::toJson(const WriteOptions& options) const {
         const auto& state = *this;
@@ -231,4 +231,4 @@ namespace kicad {
         return problems;
     }
 
-}  // namespace kicad
+}  // namespace qicad

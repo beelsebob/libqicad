@@ -10,7 +10,7 @@
 #include <string_view>
 #include <vector>
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     enum class ResolutionUnit {
         PixelsPerInch,
@@ -77,4 +77,4 @@ namespace kicad::detail {
     /// horizontal resolution.
     [[nodiscard]] ImagePpi imagePpi(const std::optional<ImageResolution>& resolution);
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

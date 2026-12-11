@@ -2,20 +2,20 @@
 #include <numbers>
 #include <vector>
 
-#include "KiCad/Geometry/BRep.hpp"
-#include "KiCad/Geometry/Path.hpp"
-#include "KiCad/Geometry/StrokeStyle.hpp"
+#include "QiCad/Geometry/BRep.hpp"
+#include "QiCad/Geometry/Path.hpp"
+#include "QiCad/Geometry/StrokeStyle.hpp"
 #include "TestFramework.hpp"
 
 namespace {
 
-    using kicad::Vector2d;
-    using kicad::geo::Angle;
-    using kicad::geo::Arc;
-    using kicad::geo::BRep2d;
-    using kicad::geo::EllipseArc;
-    using kicad::geo::Path2d;
-    using Style = kicad::geo::StrokeStyle<double>;
+    using qicad::Vector2d;
+    using qicad::geo::Angle;
+    using qicad::geo::Arc;
+    using qicad::geo::BRep2d;
+    using qicad::geo::EllipseArc;
+    using qicad::geo::Path2d;
+    using Style = qicad::geo::StrokeStyle<double>;
 
     constexpr double pi = std::numbers::pi;
 
@@ -146,7 +146,7 @@ TEST_CASE("styled strokes: dashes along curves") {
 }
 
 TEST_CASE("styled strokes: Béziers") {
-    using Bezier = kicad::geo::Bezier<2, double>;
+    using Bezier = qicad::geo::Bezier<2, double>;
     // Straight, it is its line: dashed [0, 2], [3, 5], [6, 8], [9, 10].
     const Path2d straight{{Bezier{Vector2d(0, 0), Vector2d(3, 0), Vector2d(6, 0), Vector2d(10, 0)}}};
     const BRep2d dashed = straight.stroked(2.0, styled(Style::Cap::butt, Style::Join::mitre, {2.0, 1.0}));

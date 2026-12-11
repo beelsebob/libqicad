@@ -17,13 +17,13 @@
 
 #include "Detail/Copper.hpp"
 #include "Detail/DesignRules.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/Items.hpp"
-#include "KiCad/Board/SpatialIndex.hpp"
-#include "KiCad/DesignRules.hpp"
-#include "KiCad/Geometry/BRep.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/Items.hpp"
+#include "QiCad/Board/SpatialIndex.hpp"
+#include "QiCad/DesignRules.hpp"
+#include "QiCad/Geometry/BRep.hpp"
 
-namespace kicad {
+namespace qicad {
 
     using geo::BRep2d;
     using detail::CopperKind;
@@ -85,10 +85,10 @@ namespace kicad {
                 out.length = lengthOf(out.centreLine);
                 return out;
             };
-            if (const auto* segment = kicad::getIf<board::SegmentItem>(&item)) {
+            if (const auto* segment = qicad::getIf<board::SegmentItem>(&item)) {
                 return placed(geo::Line2d{Point2d{}, Point2d{segment->end}}, *segment);
             }
-            if (const auto* arc = kicad::getIf<board::TrackArcItem>(&item)) {
+            if (const auto* arc = qicad::getIf<board::TrackArcItem>(&item)) {
                 return placed(arc->arc, *arc);
             }
             return std::nullopt;
@@ -569,4 +569,4 @@ namespace kicad {
         found = std::move(out);
     }
 
-}  // namespace kicad
+}  // namespace qicad

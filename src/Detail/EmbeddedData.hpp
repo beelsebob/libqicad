@@ -8,10 +8,10 @@
 #include <span>
 #include <string>
 
-#include "KiCad/Common.hpp"
-#include "KiCad/EmbeddedFiles.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/EmbeddedFiles.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     /// MurmurHash3 x64 128-bit of `bytes` with `seed`: its two 64-bit digest
     /// words, in order.  With `misalignedTail`, the historical variant whose
@@ -48,4 +48,4 @@ namespace kicad::detail {
     /// and bytes the checksum does not match.
     [[nodiscard]] Result<EmbeddedContents> embeddedContents(const EmbeddedFile& file);
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

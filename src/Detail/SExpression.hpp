@@ -20,9 +20,9 @@
 #include <variant>
 #include <vector>
 
-#include "KiCad/Common.hpp"
+#include "QiCad/Common.hpp"
 
-namespace kicad::sexpr {
+namespace qicad::sexpr {
 
     /// 1-based source position; line 0 means "not read from text".
     struct Position {
@@ -157,4 +157,4 @@ namespace kicad::sexpr {
     /// valid atom.  A list with an empty head is written as `(ARGS ...)`.
     [[nodiscard]] Result<std::string> write(const std::vector<Node>& nodes, const WriteStyle& style = {});
 
-}  // namespace kicad::sexpr
+}  // namespace qicad::sexpr

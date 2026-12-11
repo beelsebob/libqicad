@@ -27,12 +27,12 @@
 
 #include "Detail/ImageResolution.hpp"
 #include "Detail/LibraryManager.hpp"
-#include "KiCad/FootprintLibrary.hpp"
-#include "KiCad/LibraryManager.hpp"
+#include "QiCad/FootprintLibrary.hpp"
+#include "QiCad/LibraryManager.hpp"
 
 namespace fs = std::filesystem;
 
-namespace kicad {
+namespace qicad {
 
     namespace {
 
@@ -364,7 +364,7 @@ namespace kicad {
             curl_easy_setopt(c, CURLOPT_MAXREDIRS, 10L);
             curl_easy_setopt(c, CURLOPT_FAILONERROR, 1L);
             curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
-            curl_easy_setopt(c, CURLOPT_USERAGENT, "libkicad_rw");
+            curl_easy_setopt(c, CURLOPT_USERAGENT, "libqicad");
             if (options.timeoutSeconds > 0) {
                 curl_easy_setopt(c, CURLOPT_TIMEOUT, static_cast<long>(options.timeoutSeconds));
             }
@@ -701,4 +701,4 @@ namespace kicad {
         return name;
     }
 
-}  // namespace kicad
+}  // namespace qicad

@@ -3,13 +3,13 @@
 #include <string>
 #include <type_traits>
 
-#include "KiCad/Geometry/Angle.hpp"
+#include "QiCad/Geometry/Angle.hpp"
 #include "TestFramework.hpp"
 
-using kicad::geo::Angle;
-using kicad::geo::Angled;
-using kicad::geo::Anglef;
-using kicad::geo::AngleUnit;
+using qicad::geo::Angle;
+using qicad::geo::Angled;
+using qicad::geo::Anglef;
+using qicad::geo::AngleUnit;
 
 namespace {
 
@@ -118,8 +118,8 @@ TEST_CASE("angle: trigonometry works in any unit") {
 }
 
 TEST_CASE("angle: to_string names the unit it is held in") {
-    CHECK_EQ(kicad::to_string(Angled::degrees(90)), std::string("90°"));
-    CHECK_EQ(kicad::to_string(Angled::radians(1.5)), std::string("1.5 rad"));
-    CHECK_EQ(kicad::to_string(Angled::tenthsOfDegree(900)), std::string("900 tenths of a degree"));
-    CHECK_EQ(kicad::to_string(Angle<float>::degrees(0.5f)), std::string("0.5°"));
+    CHECK_EQ(qicad::to_string(Angled::degrees(90)), std::string("90°"));
+    CHECK_EQ(qicad::to_string(Angled::radians(1.5)), std::string("1.5 rad"));
+    CHECK_EQ(qicad::to_string(Angled::tenthsOfDegree(900)), std::string("900 tenths of a degree"));
+    CHECK_EQ(qicad::to_string(Angle<float>::degrees(0.5f)), std::string("0.5°"));
 }

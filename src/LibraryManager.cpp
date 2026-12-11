@@ -1,5 +1,5 @@
 // The libraries installed on a machine: see LibraryManager.hpp.
-#include "KiCad/LibraryManager.hpp"
+#include "QiCad/LibraryManager.hpp"
 
 #include <algorithm>
 #include <cstdlib>
@@ -9,9 +9,9 @@
 
 #include "Detail/LibraryManager.hpp"
 #include "Detail/ThreadPool.hpp"
-#include "KiCad/FootprintLibrary.hpp"
-#include "KiCad/LibraryPaths.hpp"
-#include "KiCad/SymbolLibraries.hpp"
+#include "QiCad/FootprintLibrary.hpp"
+#include "QiCad/LibraryPaths.hpp"
+#include "QiCad/SymbolLibraries.hpp"
 
 #if defined(__APPLE__)
 #include <CoreFoundation/CoreFoundation.h>
@@ -24,7 +24,7 @@
 
 namespace fs = std::filesystem;
 
-namespace kicad {
+namespace qicad {
 
     namespace {
 
@@ -369,7 +369,7 @@ namespace kicad {
     }
 
     std::optional<fs::path> LibraryManager::storageDirectory(libraryManager::Owner owner, libraryManager::Scope scope) {
-        const std::string name = owner == libraryManager::Owner::LibKiCadRw ? std::string("libkicad_rw") : processIdentifier();
+        const std::string name = owner == libraryManager::Owner::LibQiCad ? std::string("libqicad") : processIdentifier();
         const bool user = scope == libraryManager::Scope::User;
 #if defined(__APPLE__)
         if (!user) {
@@ -403,7 +403,7 @@ namespace kicad {
         using libraryManager::Scope;
         std::vector<fs::path> out;
         for (const Scope scope : {Scope::User, Scope::System}) {
-            for (const Owner owner : {Owner::Application, Owner::LibKiCadRw}) {
+            for (const Owner owner : {Owner::Application, Owner::LibQiCad}) {
                 if (auto path = storageDirectory(owner, scope); path && std::ranges::find(out, *path) == out.end()) {
                     out.push_back(std::move(*path));
                 }
@@ -620,4 +620,4 @@ namespace kicad {
         return state.footprintSearches.emplace(std::string(name), std::move(out)).first->second;
     }
 
-}  // namespace kicad
+}  // namespace qicad

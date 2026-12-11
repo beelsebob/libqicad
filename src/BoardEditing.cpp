@@ -11,38 +11,38 @@
 #include <variant>
 
 #include "Detail/Shapes.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/BarcodeItem.hpp"
-#include "KiCad/Board/DimensionItem.hpp"
-#include "KiCad/Board/DrillItems.hpp"
-#include "KiCad/Board/Footprint.hpp"
-#include "KiCad/Board/FootprintInstanceItem.hpp"
-#include "KiCad/Board/FootprintText.hpp"
-#include "KiCad/Board/GeneratedItem.hpp"
-#include "KiCad/Board/GridItem.hpp"
-#include "KiCad/Board/ImageItem.hpp"
-#include "KiCad/Board/Item.hpp"
-#include "KiCad/Board/Items.hpp"
-#include "KiCad/Board/Layers.hpp"
-#include "KiCad/Board/Model3D.hpp"
-#include "KiCad/Board/PadItem.hpp"
-#include "KiCad/Board/ReferencePointItem.hpp"
-#include "KiCad/Board/ShapeItem.hpp"
-#include "KiCad/Board/TableItem.hpp"
-#include "KiCad/Board/TargetItem.hpp"
-#include "KiCad/Board/TextItem.hpp"
-#include "KiCad/Board/TrackItems.hpp"
-#include "KiCad/Board/ZoneItem.hpp"
-#include "KiCad/Common.hpp"
-#include "KiCad/Drawing.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Footprint.hpp"
-#include "KiCad/Geometry/Box.hpp"
-#include "KiCad/Geometry/RigidTransform.hpp"
-#include "KiCad/Indirect.hpp"
-#include "KiCad/Item.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/BarcodeItem.hpp"
+#include "QiCad/Board/DimensionItem.hpp"
+#include "QiCad/Board/DrillItems.hpp"
+#include "QiCad/Board/Footprint.hpp"
+#include "QiCad/Board/FootprintInstanceItem.hpp"
+#include "QiCad/Board/FootprintText.hpp"
+#include "QiCad/Board/GeneratedItem.hpp"
+#include "QiCad/Board/GridItem.hpp"
+#include "QiCad/Board/ImageItem.hpp"
+#include "QiCad/Board/Item.hpp"
+#include "QiCad/Board/Items.hpp"
+#include "QiCad/Board/Layers.hpp"
+#include "QiCad/Board/Model3D.hpp"
+#include "QiCad/Board/PadItem.hpp"
+#include "QiCad/Board/ReferencePointItem.hpp"
+#include "QiCad/Board/ShapeItem.hpp"
+#include "QiCad/Board/TableItem.hpp"
+#include "QiCad/Board/TargetItem.hpp"
+#include "QiCad/Board/TextItem.hpp"
+#include "QiCad/Board/TrackItems.hpp"
+#include "QiCad/Board/ZoneItem.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/Drawing.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Footprint.hpp"
+#include "QiCad/Geometry/Box.hpp"
+#include "QiCad/Geometry/RigidTransform.hpp"
+#include "QiCad/Indirect.hpp"
+#include "QiCad/Item.hpp"
 
-namespace kicad {
+namespace qicad {
 
     namespace {
 
@@ -132,9 +132,9 @@ namespace kicad {
 
             void points(std::vector<PathElement>& elements) const {
                 for (auto& element : elements) {
-                    if (auto* p = kicad::getIf<Point2d>(&element)) {
+                    if (auto* p = qicad::getIf<Point2d>(&element)) {
                         *p = point(*p);
-                    } else if (auto* arc = kicad::getIf<PathArc>(&element)) {
+                    } else if (auto* arc = qicad::getIf<PathArc>(&element)) {
                         arc->start = point(arc->start);
                         arc->mid = point(arc->mid);
                         arc->end = point(arc->end);
@@ -207,7 +207,7 @@ namespace kicad {
         void flipShape(geo::BRep2d& shape, const Flip& flip) {
             for (auto& loop : shape.loops) {
                 for (auto& edge : loop.edges) {
-                    kicad::visit(
+                    qicad::visit(
                         [&](auto& e) {
                             using E = std::decay_t<decltype(e)>;
                             if constexpr (std::is_same_v<E, geo::Arc2d> || std::is_same_v<E, geo::EllipseArc2d>) {
@@ -226,13 +226,13 @@ namespace kicad {
             const Flip flip = board.inFrame(g.position());
             // A square-cornered rectangle stays axis-aligned only across a
             // horizontal or vertical axis; across any other it becomes a polygon.
-            if (const auto* round = kicad::getIf<geo::RoundBox2d>(&g.shape); round && flip.oblique && round->radius == 0.0) {
+            if (const auto* round = qicad::getIf<geo::RoundBox2d>(&g.shape); round && flip.oblique && round->radius == 0.0) {
                 g.shape = round->box;
             }
-            if (const auto* box = kicad::getIf<geo::Box2d>(&g.shape); box && flip.oblique) {
+            if (const auto* box = qicad::getIf<geo::Box2d>(&g.shape); box && flip.oblique) {
                 g.shape = geo::BRep2d{{detail::pathLoop(corners(box->start, box->end))}};
             }
-            kicad::visit(
+            qicad::visit(
                 [&](auto& shape) {
                     using T = std::decay_t<decltype(shape)>;
                     if constexpr (std::is_same_v<T, geo::Line2d> || std::is_same_v<T, geo::Box2d>) {
@@ -375,9 +375,9 @@ namespace kicad {
 
         void flipPrimitives(std::vector<board::PadPrimitive>& primitives, const Flip& flip) {
             for (auto& primitive : primitives) {
-                if (auto* g = kicad::getIf<board::ShapeItem>(&primitive)) {
+                if (auto* g = qicad::getIf<board::ShapeItem>(&primitive)) {
                     flipItem(*g, flip);
-                } else if (auto* v = kicad::getIf<board::PadThermalVector>(&primitive)) {
+                } else if (auto* v = qicad::getIf<board::PadThermalVector>(&primitive)) {
                     v->start = flip.point(v->start);
                     v->end = flip.point(v->end);
                 }
@@ -477,7 +477,7 @@ namespace kicad {
             flip.layers(f.footprint.privateLayers);
             const Flip local = flip.across(Axis::Y);
             for (auto& child : f.footprint.items) {
-                kicad::visit(
+                qicad::visit(
                     [&](auto& c) {
                         if constexpr (requires { flipItem(c, local); }) {
                             flipItem(c, local);
@@ -496,16 +496,16 @@ namespace kicad {
 
         /// The box around the parts of `item` this library can bound.
         std::optional<geo::Box2d> bounds(const board::Item& item, const Environment& environment) {
-            return kicad::visit(
+            return qicad::visit(
                 [&](const auto& i) -> std::optional<geo::Box2d> {
                     using T = std::remove_cvref_t<decltype(i)>;
-                    if constexpr (std::derived_from<T, kicad::Item>) {
+                    if constexpr (std::derived_from<T, qicad::Item>) {
                         auto box = i.boundingBox(environment);
                         return box ? std::optional(*box) : std::nullopt;
                     } else if constexpr (std::is_same_v<T, board::DimensionItem>) {
                         std::optional<geo::Box2d> box;
                         for (const auto& element : i.points) {
-                            if (const auto* p = kicad::getIf<Point2d>(&element)) {
+                            if (const auto* p = qicad::getIf<Point2d>(&element)) {
                                 box = box ? unite(*box, {*p, *p}) : geo::Box2d{*p, *p};
                             }
                         }
@@ -520,7 +520,7 @@ namespace kicad {
     }  // namespace
 
     board::Item detail::withoutZoneFills(board::Item item) {
-        if (auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item)) {
+        if (auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&item)) {
             footprint->footprint.zoneFills.clear();
         }
         return item;
@@ -530,23 +530,23 @@ namespace kicad {
         board::FootprintInstanceItem placed(geo::SimilarityTransform(position.position, position.angle, Point2d{1.0, 1.0}), "F.Cu");
         placed.footprint = footprint.content();
         placed.uuid() = newUuid();
-        return kicad::get<board::FootprintInstanceItem>(element(&board::Content::items, addItem(std::move(placed))));
+        return qicad::get<board::FootprintInstanceItem>(element(&board::Content::items, addItem(std::move(placed))));
     }
 
     void Mutable<Board>::flipItems(std::span<board::Item> items, Axis axis) {
         const auto inner = std::ranges::count_if(document().layers(), [](const board::LayerDefinition& l) { return innerLayerNumber(l.name).has_value(); });
         const Flip flip(axis, inner);
         for (auto& item : items) {
-            kicad::visit(
+            qicad::visit(
                 [&](auto& i) {
                     if constexpr (requires { flipItem(i, flip); }) {
                         flipItem(i, flip);
                     }
                 },
                 item);
-            const ItemId id = kicad::visit(
+            const ItemId id = qicad::visit(
                 [](const auto& i) {
-                    if constexpr (std::derived_from<std::remove_cvref_t<decltype(i)>, kicad::Item>) {
+                    if constexpr (std::derived_from<std::remove_cvref_t<decltype(i)>, qicad::Item>) {
                         return i.id;
                     } else {
                         return ItemId{};
@@ -570,4 +570,4 @@ namespace kicad {
         flipItems(items, box ? Axis::vertical((box->min() + box->max()) * 0.5) : Axis::Y);
     }
 
-}  // namespace kicad
+}  // namespace qicad

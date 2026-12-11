@@ -1,5 +1,5 @@
 // The tables of the design rule checks, exclusions, and what a violation says.
-#include "KiCad/DesignRules.hpp"
+#include "QiCad/DesignRules.hpp"
 
 #include <algorithm>
 #include <array>
@@ -24,11 +24,11 @@
 #include <vector>
 
 #include "Detail/DesignRules.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/Items.hpp"
-#include "KiCad/Project.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/Items.hpp"
+#include "QiCad/Project.hpp"
 
-namespace kicad {
+namespace qicad {
 
     namespace {
 
@@ -448,9 +448,9 @@ namespace kicad {
             const board::Item& item = board.items()[reference.item];
             Out out{"an item", std::nullopt};
             if (!reference.child) {
-                out = kicad::visit(of, item);
-            } else if (const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item); footprint && *reference.child < footprint->footprint.items.size()) {
-                out = kicad::visit(of, footprint->footprint.items[*reference.child]);
+                out = qicad::visit(of, item);
+            } else if (const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&item); footprint && *reference.child < footprint->footprint.items.size()) {
+                out = qicad::visit(of, footprint->footprint.items[*reference.child]);
             }
             if (reference.cell) {
                 out.first = "cell " + std::to_string(*reference.cell + 1) + " " + shows + " of " + out.first;
@@ -634,7 +634,7 @@ namespace kicad {
         Json encoded(const drc::Violation& violation, const Board& board) {
             Json out = Json::object();
             out["check"] = std::string(drc::to_string(violation.check));
-            out["severity"] = std::string(kicad::to_string(violation.severity));
+            out["severity"] = std::string(qicad::to_string(violation.severity));
             out["description"] = drc::describe(violation, board);
             Json items = Json::array();
             for (const auto& item : violation.items) {
@@ -1546,9 +1546,9 @@ namespace kicad {
         /// A footprint's reference as stored; "?" without one.
         std::string footprintReference(const Board& board, std::size_t item) {
             if (item < board.items().size()) {
-                if (const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&board.items()[item])) {
+                if (const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&board.items()[item])) {
                     for (const auto& child : footprint->footprint.items) {
-                        if (const auto* field = kicad::getIf<board::FootprintProperty>(&child); field && field->name == "Reference") {
+                        if (const auto* field = qicad::getIf<board::FootprintProperty>(&child); field && field->name == "Reference") {
                             return field->attributes.text.text;
                         }
                     }
@@ -1580,4 +1580,4 @@ namespace kicad {
 
     }  // namespace detail
 
-}  // namespace kicad
+}  // namespace qicad

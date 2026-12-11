@@ -1,6 +1,6 @@
 // Where KiCad's libraries are: see LibraryPaths.hpp and `docs/Library Table
 // File Format.md`.
-#include "KiCad/LibraryPaths.hpp"
+#include "QiCad/LibraryPaths.hpp"
 
 #include <algorithm>
 #include <array>
@@ -8,9 +8,9 @@
 #include <string>
 
 #include "Detail/Files.hpp"
-#include "KiCad/Json.hpp"
+#include "QiCad/Json.hpp"
 
-namespace kicad::libraryPaths {
+namespace qicad::libraryPaths {
 
     namespace {
 
@@ -236,4 +236,4 @@ namespace kicad::libraryPaths {
         return out;
     }
 
-}  // namespace kicad::libraryPaths
+}  // namespace qicad::libraryPaths

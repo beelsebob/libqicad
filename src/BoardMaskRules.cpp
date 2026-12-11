@@ -15,18 +15,18 @@
 #include <vector>
 
 #include "Detail/DesignRules.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/Items.hpp"
-#include "KiCad/Board/SpatialIndex.hpp"
-#include "KiCad/Clearances.hpp"
-#include "KiCad/CustomRules/Constraint.hpp"
-#include "KiCad/DesignRules.hpp"
-#include "KiCad/Geometry/BRep.hpp"
-#include "KiCad/Geometry/BoxTree.hpp"
-#include "KiCad/Geometry/Circle.hpp"
-#include "KiCad/Indirect.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/Items.hpp"
+#include "QiCad/Board/SpatialIndex.hpp"
+#include "QiCad/Clearances.hpp"
+#include "QiCad/CustomRules/Constraint.hpp"
+#include "QiCad/DesignRules.hpp"
+#include "QiCad/Geometry/BRep.hpp"
+#include "QiCad/Geometry/BoxTree.hpp"
+#include "QiCad/Geometry/Circle.hpp"
+#include "QiCad/Indirect.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     namespace {
 
@@ -40,11 +40,11 @@ namespace kicad::detail {
         template <class F>
         auto visitAt(const Board& board, const board::ItemReference& reference, F&& visit) {
             const board::Item& top = board.items()[reference.item];
-            const auto* footprint = reference.child ? kicad::getIf<board::FootprintInstanceItem>(&top) : nullptr;
+            const auto* footprint = reference.child ? qicad::getIf<board::FootprintInstanceItem>(&top) : nullptr;
             if (footprint) {
-                return kicad::visit([&](const auto& value) { return visit(value, footprint); }, footprint->footprint.items[*reference.child]);
+                return qicad::visit([&](const auto& value) { return visit(value, footprint); }, footprint->footprint.items[*reference.child]);
             }
-            return kicad::visit([&](const auto& value) { return visit(value, static_cast<const board::FootprintInstanceItem*>(nullptr)); }, top);
+            return qicad::visit([&](const auto& value) { return visit(value, static_cast<const board::FootprintInstanceItem*>(nullptr)); }, top);
         }
 
         /// `shape` as measuring takes it, with a Measure if it has many edges.
@@ -86,7 +86,7 @@ namespace kicad::detail {
         /// That of an item of the board or of a footprint.
         template <class Variant>
         Exposing exposingOf(const Variant& item) {
-            return kicad::visit([](const auto& value) { return exposingOfValue(value); }, item);
+            return qicad::visit([](const auto& value) { return exposingOfValue(value); }, item);
         }
 
         /// Whether the top-level `item`, or one of its footprint's children, shows its copper through `mask`.
@@ -94,7 +94,7 @@ namespace kicad::detail {
             const auto shows = [&](const Exposing& exposing) {
                 return exposing.maskLayer && *exposing.maskLayer == mask;
             };
-            if (const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item)) {
+            if (const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&item)) {
                 return std::ranges::any_of(footprint->footprint.items, [&](const board::FootprintItem& child) { return shows(exposingOf(child)); });
             }
             return shows(exposingOf(item));
@@ -170,7 +170,7 @@ namespace kicad::detail {
         const Board& board = inputs.board;
         double out = std::max({inputs.clearances.largestRuleValue(ConstraintType::SolderMaskExpansion).value_or(0.0), boardMaskMargin(inputs), 0.0});
         const auto take = [&](const auto& item) {
-            kicad::visit(
+            qicad::visit(
                 [&](const auto& value) {
                     if constexpr (std::is_same_v<std::decay_t<decltype(value)>, board::PadItem>) {
                         out = std::max(out, value.solderMaskMargin.value_or(0.0));
@@ -182,7 +182,7 @@ namespace kicad::detail {
         };
         for (const auto& item : board.items()) {
             take(item);
-            if (const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item)) {
+            if (const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&item)) {
                 out = std::max(out, footprint->footprint.solderMaskMargin.value_or(0.0));
                 for (const auto& child : footprint->footprint.items) {
                     take(child);
@@ -205,7 +205,7 @@ namespace kicad::detail {
         const Board& board = inputs.board;
         const auto& items = board.items();
         for (std::size_t i = 0; i < items.size(); ++i) {
-            const auto* via = kicad::getIf<board::ViaItem>(&items[i]);
+            const auto* via = qicad::getIf<board::ViaItem>(&items[i]);
             if (!via || tented(*via, board.setup(), front)) {
                 continue;
             }
@@ -347,7 +347,7 @@ namespace kicad::detail {
 
         /// The footprint of the item at `reference`, if it is in one.
         [[nodiscard]] const board::FootprintInstanceItem* footprintOf(const board::ItemReference& reference) const {
-            return reference.child ? kicad::getIf<board::FootprintInstanceItem>(&board().items()[reference.item]) : nullptr;
+            return reference.child ? qicad::getIf<board::FootprintInstanceItem>(&board().items()[reference.item]) : nullptr;
         }
 
         /// Whether what is found through the opening of the item at `reference` is not reported: it is
@@ -371,8 +371,8 @@ namespace kicad::detail {
                 return true;
             }
             const auto& children = footprintOf(a)->footprint.items;
-            const auto* first = kicad::getIf<board::PadItem>(&children[*a.child]);
-            const auto* second = kicad::getIf<board::PadItem>(&children[*b.child]);
+            const auto* first = qicad::getIf<board::PadItem>(&children[*a.child]);
+            const auto* second = qicad::getIf<board::PadItem>(&children[*b.child]);
             return first && second && !first->number.empty() && first->number == second->number;
         }
 
@@ -796,4 +796,4 @@ namespace kicad::detail {
         return true;
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

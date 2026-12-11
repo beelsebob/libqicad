@@ -13,19 +13,19 @@
 #include <variant>
 #include <vector>
 
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/Items.hpp"
-#include "KiCad/CustomRules.hpp"
-#include "KiCad/DesignRules.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Project.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/Items.hpp"
+#include "QiCad/CustomRules.hpp"
+#include "QiCad/DesignRules.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Project.hpp"
 #include "TestFramework.hpp"
 
 namespace {
 
-    namespace drc = kicad::drc;
+    namespace drc = qicad::drc;
     using drc::Check;
-    using kicad::board::ItemReference;
+    using qicad::board::ItemReference;
 
     const std::string lowUuid = "00000000-0000-0000-0000-00000000000a";
     const std::string highUuid = "00000000-0000-0000-0000-00000000000b";
@@ -33,8 +33,8 @@ namespace {
     const std::string fourthUuid = "00000000-0000-0000-0000-00000000000d";
     const std::string fifthUuid = "00000000-0000-0000-0000-00000000000e";
 
-    kicad::Board parsed(const std::string& body) {
-        auto board = kicad::Board::parse(
+    qicad::Board parsed(const std::string& body) {
+        auto board = qicad::Board::parse(
             "(kicad_pcb (version 20260206)\n"
             "  (layers (0 \"F.Cu\" signal) (4 \"In1.Cu\" signal) (2 \"B.Cu\" signal) (1 \"F.Mask\" user) (5 \"F.SilkS\" user) (25 \"Edge.Cuts\" user) (27 \"Dwgs.User\" user)"
             " (31 \"F.CrtYd\" user) (33 \"Margin\" user))\n"
@@ -42,29 +42,29 @@ namespace {
             body + ")");
         if (!board) {
             test::fail(__FILE__, __LINE__, "the board does not parse: " + board.error().message);
-            return kicad::Board{};
+            return qicad::Board{};
         }
         return std::move(*board);
     }
 
-    kicad::Project project(const std::string& text) {
-        auto read = kicad::Project::parse(text);
+    qicad::Project project(const std::string& text) {
+        auto read = qicad::Project::parse(text);
         if (!read) {
             test::fail(__FILE__, __LINE__, "the project does not parse: " + read.error().message);
-            return kicad::Project{};
+            return qicad::Project{};
         }
         return std::move(*read);
     }
 
-    kicad::Project limited(double edgeClearance) {
+    qicad::Project limited(double edgeClearance) {
         return project(R"({"board": {"design_settings": {"rules": {"min_copper_edge_clearance": )" + std::to_string(edgeClearance) + "}}}}");
     }
 
-    kicad::CustomRules rulesOf(const std::string& text) {
-        auto read = kicad::CustomRules::parse("(version 1)\n" + text);
+    qicad::CustomRules rulesOf(const std::string& text) {
+        auto read = qicad::CustomRules::parse("(version 1)\n" + text);
         if (!read) {
             test::fail(__FILE__, __LINE__, "the rules do not parse: " + read.error().message);
-            return kicad::CustomRules{};
+            return qicad::CustomRules{};
         }
         return std::move(*read);
     }
@@ -134,14 +134,14 @@ namespace {
         return "(zone (net \"GND\") (layer \"F.Cu\") (uuid \"" + lowUuid + "\") (polygon " + polygon(-5, -5, 25, 25) + "))\n";
     }
 
-    drc::Report checked(const kicad::Board& board, const std::vector<Check>& checks, const kicad::CustomRules* rules = nullptr, const kicad::Project* inProject = nullptr,
+    drc::Report checked(const qicad::Board& board, const std::vector<Check>& checks, const qicad::CustomRules* rules = nullptr, const qicad::Project* inProject = nullptr,
                         double epsilon = 0.0005) {
-        kicad::Environment environment;
+        qicad::Environment environment;
         environment.project = inProject;
         drc::RuleSet set = board.designRules(environment, rules);
         set.checks.clear();
         for (const Check check : checks) {
-            set.checks.emplace(check, kicad::Severity::Error);
+            set.checks.emplace(check, qicad::Severity::Error);
         }
         set.clearanceEpsilon = epsilon;
         auto report = board.checkDesignRulesAndWait(std::move(set), environment);
@@ -152,11 +152,11 @@ namespace {
         return std::move(*report);
     }
 
-    drc::Report checked(const kicad::Board& board, Check check, const std::string& rules = "", const kicad::Project* inProject = nullptr) {
+    drc::Report checked(const qicad::Board& board, Check check, const std::string& rules = "", const qicad::Project* inProject = nullptr) {
         if (rules.empty()) {
             return checked(board, std::vector<Check>{check}, nullptr, inProject);
         }
-        const kicad::CustomRules parsedRules = rulesOf(rules);
+        const qicad::CustomRules parsedRules = rulesOf(rules);
         return checked(board, std::vector<Check>{check}, &parsedRules, inProject);
     }
 
@@ -184,11 +184,11 @@ namespace {
     }
 
     /// `board` with its zones filled anew.
-    void refill(kicad::Board& board, const kicad::Environment& environment, const kicad::CustomRules* rules = nullptr) {
+    void refill(qicad::Board& board, const qicad::Environment& environment, const qicad::CustomRules* rules = nullptr) {
         board.setStandardInputs(environment, rules);
-        board.ensureJob(kicad::board::JobKind::ZoneFill);
+        board.ensureJob(qicad::board::JobKind::ZoneFill);
         board.waitForJobs();
-        REQUIRE(!board.jobError(kicad::board::JobKind::ZoneFill));
+        REQUIRE(!board.jobError(qicad::board::JobKind::ZoneFill));
     }
 
     const std::vector<Check> bothEdgeChecks{Check::CopperEdgeClearance, Check::CopperOutsideBoard};
@@ -222,7 +222,7 @@ TEST_CASE("board edge: no outline at all is invalid, and names the board") {
     CHECK(none.marker->xNanometres == 10000000);
     CHECK(none.marker->yNanometres == 5000000);
     CHECK(near(none.locations[0].point.x(), 10.0));
-    CHECK(drc::defaultSeverity(Check::InvalidOutline) == kicad::Severity::Error);
+    CHECK(drc::defaultSeverity(Check::InvalidOutline) == qicad::Severity::Error);
     // At the origin, for a board with nothing on it.
     const drc::Violation empty = only(checked(parsed(""), Check::InvalidOutline));
     CHECK(empty.marker->xNanometres == 0);
@@ -342,12 +342,12 @@ TEST_CASE("board edge: loops crossing, or one loop twice, are no outline") {
     CHECK(checked(parsed(edgeRect() + edgeRect(0, 5, 5, 15, highestUuid)), Check::InvalidOutline).violations.empty());
 
     // So this has no outside.
-    const kicad::Board drawnTwice = parsed(edgeRect(0, 0, 10, 10, lowUuid) + edgeRect(0, 0, 10, 10, highUuid) + track(50, highestUuid));
+    const qicad::Board drawnTwice = parsed(edgeRect(0, 0, 10, 10, lowUuid) + edgeRect(0, 0, 10, 10, highUuid) + track(50, highestUuid));
     CHECK(checked(drawnTwice, Check::CopperOutsideBoard).violations.empty());
 }
 
 TEST_CASE("board edge: text and its like on Edge.Cuts are reported, showing or not") {
-    kicad::Board board = parsed(edgeRect() + text(7, 8, "Edge.Cuts"));
+    qicad::Board board = parsed(edgeRect() + text(7, 8, "Edge.Cuts"));
     CHECK(checked(board, Check::InvalidOutline).violations.empty());
     const drc::Violation violation = only(checked(board, Check::TextOnEdgeCuts));
     CHECK(violation.check == Check::TextOnEdgeCuts);
@@ -418,7 +418,7 @@ TEST_CASE("board edge: copper keeps clear by the built-in value, from the centre
     const drc::Report report = checked(parsed(edgeRect() + track(0.4)), Check::CopperEdgeClearance);
     const drc::Violation violation = only(report);
     CHECK(violation.check == Check::CopperEdgeClearance);
-    CHECK(violation.severity == kicad::Severity::Error);
+    CHECK(violation.severity == qicad::Severity::Error);
     REQUIRE(violation.measurement.has_value());
     // 0.4 less half of the track's width, and the edge's stroke does not count.
     CHECK(near(violation.measurement->measured, 0.3));
@@ -460,11 +460,11 @@ TEST_CASE("board edge: the tolerance applies") {
 }
 
 TEST_CASE("board edge: the project's limit is the fallback beneath rules") {
-    const kicad::Project tight = limited(0.2);
-    const kicad::Board board = parsed(edgeRect() + track(0.4));
+    const qicad::Project tight = limited(0.2);
+    const qicad::Board board = parsed(edgeRect() + track(0.4));
     CHECK(checked(board, Check::CopperEdgeClearance, "", &tight).violations.empty());
 
-    const kicad::Project wide = limited(1.0);
+    const qicad::Project wide = limited(1.0);
     const drc::Violation violation = only(checked(board, Check::CopperEdgeClearance, "", &wide));
     CHECK(near(violation.measurement->required, 1.0));
     CHECK(violation.measurement->source.kind == drc::RequirementSource::Kind::Project);
@@ -475,7 +475,7 @@ TEST_CASE("board edge: the project's limit is the fallback beneath rules") {
     CHECK(near(ruled.measurement->required, 2.0));
     CHECK(ruled.measurement->source.kind == drc::RequirementSource::Kind::Rule);
     CHECK(ruled.measurement->source.name == "edge");
-    CHECK(ruled.severity == kicad::Severity::Warning);
+    CHECK(ruled.severity == qicad::Severity::Warning);
 
     // The pair is the item and the shape, either way round.
     const std::string forEdge = "(rule \"edge\" (constraint edge_clearance (min 2mm)) (condition \"A.Type == 'Graphic' && A.Layer == 'Edge.Cuts'\"))";
@@ -486,8 +486,8 @@ TEST_CASE("board edge: the project's limit is the fallback beneath rules") {
 }
 
 TEST_CASE("board edge: a rule for any layer the board has holds of all its copper") {
-    const kicad::Project tight = limited(0.2);
-    const kicad::Board board = parsed(edgeRect() + track(0.4));
+    const qicad::Project tight = limited(0.2);
+    const qicad::Board board = parsed(edgeRect() + track(0.4));
     // Evaluated with no layer, so this track on F.Cu answers to it.
     CHECK(near(only(checked(board, Check::CopperEdgeClearance, "(rule \"edge\" (layer \"B.Cu\") (constraint edge_clearance (min 2mm)))", &tight)).measurement->required, 2.0));
     // A layer the board does not have selects nothing, so leaves the fallback.
@@ -495,7 +495,7 @@ TEST_CASE("board edge: a rule for any layer the board has holds of all its coppe
 }
 
 TEST_CASE("board edge: -0.01 asks for half the widest stroke, for every edge") {
-    const kicad::Project legacy = limited(-0.01);
+    const qicad::Project legacy = limited(-0.01);
     // Half of 1 mm.
     const drc::Violation wide = only(checked(parsed(edgeRect(0, 0, 20, 20, highUuid, 1.0) + track(0.4)), Check::CopperEdgeClearance, "", &legacy));
     CHECK(near(wide.measurement->required, 0.5));
@@ -513,13 +513,13 @@ TEST_CASE("board edge: -0.01 asks for half the widest stroke, for every edge") {
 }
 
 TEST_CASE("board edge: only a negative requirement permits contact") {
-    const kicad::Board across = parsed(edgeRect() + track(0));
-    const kicad::Project negative = limited(-0.005);
+    const qicad::Board across = parsed(edgeRect() + track(0));
+    const qicad::Project negative = limited(-0.005);
     CHECK(checked(across, Check::CopperEdgeClearance, "", &negative).violations.empty());
     CHECK(checked(across, Check::CopperEdgeClearance, "(rule \"edge\" (constraint edge_clearance (min -1mm)))").violations.empty());
 
     // Nothing required still reports copper crossing the edge, or reaching it...
-    const kicad::Project none = limited(0.0);
+    const qicad::Project none = limited(0.0);
     const drc::Violation crossing = only(checked(across, Check::CopperEdgeClearance, "", &none));
     CHECK(near(crossing.measurement->measured, 0.0));
     CHECK(near(crossing.measurement->required, 0.0));
@@ -754,8 +754,8 @@ TEST_CASE("board edge: a stored fill is measured, however stale") {
 TEST_CASE("board edge: a fresh fill passes") {
     const std::string circle = "(gr_circle (center 10 10) (end 20 10) (stroke (width 0.1) (type solid)) (fill no) (layer \"Edge.Cuts\") (uuid \"" + highUuid + "\"))\n";
     for (const std::string& outline : {edgeRect(), circle}) {
-        kicad::Board board = parsed(outline + unfilledZone());
-        const kicad::Environment environment;
+        qicad::Board board = parsed(outline + unfilledZone());
+        const qicad::Environment environment;
         refill(board, environment);
         CHECK(checked(board, bothEdgeChecks).violations.empty());
         // And it is there to pass.
@@ -765,18 +765,18 @@ TEST_CASE("board edge: a fresh fill passes") {
 
 TEST_CASE("board edge: what a fresh fill does not keep clear of, it reports") {
     // With nothing required, it is clipped to the edge, so is in contact with it.
-    const kicad::Project none = limited(0.0);
+    const qicad::Project none = limited(0.0);
     {
-        kicad::Environment environment;
+        qicad::Environment environment;
         environment.project = &none;
-        kicad::Board board = parsed(edgeRect() + unfilledZone());
+        qicad::Board board = parsed(edgeRect() + unfilledZone());
         refill(board, environment);
         CHECK(near(only(checked(board, Check::CopperEdgeClearance, "", &none)).measurement->measured, 0.0));
     }
     // And filling keeps clear of Edge.Cuts alone, not of Margin.
     {
-        const kicad::Environment environment;
-        kicad::Board board = parsed(edgeRect() + "(gr_line (start 3 2) (end 17 2) (stroke (width 1) (type solid)) (layer \"Margin\") (uuid \"" + highestUuid + "\"))\n" + unfilledZone());
+        const qicad::Environment environment;
+        qicad::Board board = parsed(edgeRect() + "(gr_line (start 3 2) (end 17 2) (stroke (width 1) (type solid)) (layer \"Margin\") (uuid \"" + highestUuid + "\"))\n" + unfilledZone());
         refill(board, environment);
         CHECK(only(checked(board, Check::CopperEdgeClearance)).items[0].uuid.str() == highestUuid);
     }
@@ -788,27 +788,27 @@ TEST_CASE("board edge: a fresh fill still passes written and read back, flattene
     const std::string outline = edgeLine(5, 0, 20, 0, highUuid) + edgeLine(20, 0, 20, 20, highestUuid) + edgeLine(20, 20, 0, 20, fourthUuid) + edgeLine(0, 20, 0, 5, fifthUuid) +
                                 "(gr_arc (start 0 5) (mid 1.464466 1.464466) (end 5 0) (stroke (width 0.1) (type solid)) (layer \"Edge.Cuts\") (uuid \"00000000-0000-0000-0000-00000000000f\"))\n"
                                 "(gr_circle (center 10 10) (end 13 10) (stroke (width 0.1) (type solid)) (fill no) (layer \"Edge.Cuts\") (uuid \"00000000-0000-0000-0000-000000000010\"))\n";
-    kicad::Board board = parsed(outline + unfilledZone());
+    qicad::Board board = parsed(outline + unfilledZone());
     CHECK(checked(board, Check::InvalidOutline).violations.empty());
-    const kicad::Environment environment;
+    const qicad::Environment environment;
     refill(board, environment);
     CHECK(checked(board, bothEdgeChecks).violations.empty());
     auto written = board.serialize();
     REQUIRE_OK(written);
-    auto reread = kicad::Board::parse(*written);
+    auto reread = qicad::Board::parse(*written);
     REQUIRE_OK(reread);
     CHECK(checked(*reread, bothEdgeChecks).violations.empty());
 }
 
 TEST_CASE("board edge: the DesignRules job says the same, of its own fills") {
-    const kicad::CustomRules rules = rulesOf("(rule \"silk\" (constraint physical_clearance (min 0.3mm)) (condition \"A.Layer == 'F.SilkS'\"))");
-    kicad::Board board = parsed(edgeRect() + unfilledZone() + track(0.4, highestUuid, "VCC") + track(-10, fourthUuid, "VCC") + line(5, "F.SilkS", fifthUuid) +
+    const qicad::CustomRules rules = rulesOf("(rule \"silk\" (constraint physical_clearance (min 0.3mm)) (condition \"A.Layer == 'F.SilkS'\"))");
+    qicad::Board board = parsed(edgeRect() + unfilledZone() + track(0.4, highestUuid, "VCC") + track(-10, fourthUuid, "VCC") + line(5, "F.SilkS", fifthUuid) +
                                 line(5.3, "F.SilkS", "00000000-0000-0000-0000-00000000000f"));
-    const kicad::Environment environment;
+    const qicad::Environment environment;
     board.setStandardInputs(environment, &rules);
-    board.ensureJob(kicad::board::JobKind::DesignRules);
+    board.ensureJob(qicad::board::JobKind::DesignRules);
     board.waitForJobs();
-    REQUIRE(!board.jobError(kicad::board::JobKind::DesignRules));
+    REQUIRE(!board.jobError(qicad::board::JobKind::DesignRules));
     const auto report = board.designRuleReport();
     REQUIRE(report != nullptr);
     CHECK(report->measured == drc::MeasuredFills::Authoritative);
@@ -825,7 +825,7 @@ TEST_CASE("board edge: the DesignRules job says the same, of its own fills") {
 
 TEST_CASE("board edge: a footprint's Edge.Cuts shape is an edge like any other") {
     const std::string cutout = footprint(10, 10, "(fp_circle (center 0 0) (end 1 0) (stroke (width 0.1) (type solid)) (fill no) (layer \"Edge.Cuts\") (uuid \"" + highestUuid + "\"))");
-    const kicad::Board board = parsed(edgeRect() + cutout + track(8.7));
+    const qicad::Board board = parsed(edgeRect() + cutout + track(8.7));
     const drc::Violation violation = only(checked(board, Check::CopperEdgeClearance));
     CHECK(near(violation.measurement->measured, 0.2));
     REQUIRE(violation.items.size() == 2);
@@ -858,7 +858,7 @@ TEST_CASE("board edge: copper wholly outside is one result, as well as any other
     CHECK(violation.marker->xNanometres == 5000000);
     CHECK(violation.marker->yNanometres == -10000000);
     CHECK(violation.locations.front().layer == std::optional<std::string>("F.Cu"));
-    CHECK(drc::defaultSeverity(Check::CopperOutsideBoard) == kicad::Severity::Warning);
+    CHECK(drc::defaultSeverity(Check::CopperOutsideBoard) == qicad::Severity::Warning);
     CHECK(drc::markerCompatibility(Check::CopperOutsideBoard) == drc::MarkerCompatibility::Stable);
 
     // Close by, it is that and too close: neither stands in for the other.
@@ -961,7 +961,7 @@ TEST_CASE("board edge: an item outside is marked at its stored position") {
 }
 
 TEST_CASE("board edge: reports read as what they are") {
-    const kicad::Board board = parsed(edgeRect() + track(0.4));
+    const qicad::Board board = parsed(edgeRect() + track(0.4));
     const drc::Report report = checked(board, Check::CopperEdgeClearance);
     const auto groups = drc::groupViolations(report);
     REQUIRE(groups.size() == 1);
@@ -979,13 +979,13 @@ TEST_CASE("board edge: reports read as what they are") {
 }
 
 TEST_CASE("board edge: exclusions match their markers") {
-    const kicad::Board board = parsed(edgeRect() + track(0.4));
+    const qicad::Board board = parsed(edgeRect() + track(0.4));
     const drc::Violation violation = only(checked(board, Check::CopperEdgeClearance));
     const auto exclusion = drc::exclusion(violation);
     REQUIRE(exclusion.has_value());
-    kicad::Environment environment;
+    qicad::Environment environment;
     drc::RuleSet set = board.designRules(environment);
-    set.checks = {{Check::CopperEdgeClearance, kicad::Severity::Error}};
+    set.checks = {{Check::CopperEdgeClearance, qicad::Severity::Error}};
     set.exclusions.push_back(*exclusion);
     auto report = board.checkDesignRulesAndWait(std::move(set), environment);
     REQUIRE_OK(report);
@@ -1002,7 +1002,7 @@ namespace {
 }  // namespace
 
 TEST_CASE("physical clearance: holds only by a rule, whatever the nets") {
-    const kicad::Board sameNet = parsed(track(0) + track(0.3, highUuid));
+    const qicad::Board sameNet = parsed(track(0) + track(0.3, highUuid));
     CHECK(checked(sameNet, Check::PhysicalClearance).violations.empty());
     const drc::Report report = checked(sameNet, Check::PhysicalClearance, apart);
     const drc::Violation violation = only(report);
@@ -1055,7 +1055,7 @@ TEST_CASE("physical clearance: nothing is excused") {
 }
 
 TEST_CASE("physical clearance: no tolerance, only exactly its distance passes") {
-    const kicad::CustomRules rules = rulesOf(apart);
+    const qicad::CustomRules rules = rulesOf(apart);
     const auto at = [&](double y, double epsilon) {
         return checked(parsed(track(0) + track(y, highUuid)), std::vector<Check>{Check::PhysicalClearance}, &rules, nullptr, epsilon).violations.size();
     };
@@ -1122,7 +1122,7 @@ TEST_CASE("physical clearance: a table and each cell are bodies of their own") {
         return std::ranges::any_of(one.items, [](const drc::ViolationItem& item) { return item.reference.cell.has_value(); });
     });
     REQUIRE(ofCell != both.violations.end());
-    CHECK(std::ranges::find(ofCell->marker->items, kicad::Uuid{highestUuid}) != ofCell->marker->items.end());
+    CHECK(std::ranges::find(ofCell->marker->items, qicad::Uuid{highestUuid}) != ofCell->marker->items.end());
 
     // A rule can pick a cell out from its table.
     const std::string cellsOnly = "(rule \"cells\" (constraint physical_clearance (min 2mm)) (condition \"A.Type == 'Table Cell' || B.Type == 'Table Cell'\"))";
@@ -1233,7 +1233,7 @@ TEST_CASE("physical clearance: a narrow gap across a hole in a fill reports") {
     CHECK(near(std::abs(slit.locations[0].point.x() - slit.locations[1].point.x()), 0.2));
 
     // The tolerance applies, here.
-    const kicad::CustomRules rules = rulesOf(apart);
+    const qicad::CustomRules rules = rulesOf(apart);
     CHECK(checked(parsed(zoneWithHole(rectangleHole(0.2996, 5))), std::vector<Check>{Check::PhysicalClearance}, &rules).violations.empty());
     CHECK(checked(parsed(zoneWithHole(rectangleHole(0.2994, 5))), std::vector<Check>{Check::PhysicalClearance}, &rules).violations.size() == 1);
 
@@ -1271,9 +1271,9 @@ TEST_CASE("physical clearance: a narrow gap across a hole in a fill reports") {
 
     // The same of a fresh fill, its curves exact, around a via of another net.
     const std::string otherNet = "(via (at 10 10) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net \"VCC\") (uuid \"" + highUuid + "\"))\n";
-    const kicad::CustomRules wide = rulesOf("(rule \"zones\" (constraint physical_clearance (min 3mm)) (condition \"A.Type == 'Zone'\"))");
-    kicad::Board board = parsed(unfilledZone() + otherNet);
-    const kicad::Environment environment;
+    const qicad::CustomRules wide = rulesOf("(rule \"zones\" (constraint physical_clearance (min 3mm)) (condition \"A.Type == 'Zone'\"))");
+    qicad::Board board = parsed(unfilledZone() + otherNet);
+    const qicad::Environment environment;
     refill(board, environment);
     const drc::Report report = checked(board, std::vector<Check>{Check::PhysicalClearance}, &wide);
     const auto across = std::ranges::find_if(report.violations, [](const drc::Violation& one) { return one.items.size() == 1; });
@@ -1286,7 +1286,7 @@ TEST_CASE("physical clearance: a narrow gap across a hole in a fill reports") {
     // across this hole at the default error of 5 micrometres.
     auto written = board.serialize();
     REQUIRE_OK(written);
-    auto reread = kicad::Board::parse(*written);
+    auto reread = qicad::Board::parse(*written);
     REQUIRE_OK(reread);
     const drc::Report again = checked(*reread, std::vector<Check>{Check::PhysicalClearance}, &wide);
     const auto acrossAgain = std::ranges::find_if(again.violations, [](const drc::Violation& one) { return one.items.size() == 1; });
@@ -1296,12 +1296,12 @@ TEST_CASE("physical clearance: a narrow gap across a hole in a fill reports") {
 
 TEST_CASE("physical clearance: how sharply a hole must turn back is a setting") {
     // A 30 degree point: its two sides are turned by 150 degrees.
-    const kicad::Board pointed = parsed(zoneWithHole({{0, 0}, {5, 1.339746}, {5, -1.339746}}));
+    const qicad::Board pointed = parsed(zoneWithHole({{0, 0}, {5, 1.339746}, {5, -1.339746}}));
     const auto run = [&](double tolerance) {
-        const kicad::CustomRules rules = rulesOf(apart);
-        const kicad::Environment environment;
+        const qicad::CustomRules rules = rulesOf(apart);
+        const qicad::Environment environment;
         drc::RuleSet set = pointed.designRules(environment, &rules);
-        set.checks = {{Check::PhysicalClearance, kicad::Severity::Error}};
+        set.checks = {{Check::PhysicalClearance, qicad::Severity::Error}};
         set.sliverAngleTolerance = tolerance;
         auto report = pointed.checkDesignRulesAndWait(std::move(set), environment);
         REQUIRE_OK(report);
@@ -1316,20 +1316,20 @@ TEST_CASE("physical clearance: how sharply a hole must turn back is a setting") 
 
 namespace {
 
-    namespace geo = kicad::geo;
+    namespace geo = qicad::geo;
     using geo::Angled;
     using geo::BRep2d;
-    using kicad::Point2d;
-    using kicad::Vector2d;
+    using qicad::Point2d;
+    using qicad::Vector2d;
 
     std::string zoneRule(double min) {
         return "(rule \"zones\" (constraint physical_clearance (min " + number(min) + "mm)) (condition \"A.Type == 'Zone'\"))";
     }
 
     /// A zone whose fill is `shape` as it is, as a fresh fill is held and no file could hold it.
-    kicad::Board filledWith(BRep2d shape) {
-        kicad::Board board = parsed(unfilledZone());
-        kicad::board::FilledPolygon polygon;
+    qicad::Board filledWith(BRep2d shape) {
+        qicad::Board board = parsed(unfilledZone());
+        qicad::board::FilledPolygon polygon;
         polygon.layer = "F.Cu";
         polygon.shape = std::move(shape);
         REQUIRE_OK(board.setZoneFill(*board.zones(), {std::move(polygon)}));
@@ -1366,7 +1366,7 @@ namespace {
 TEST_CASE("physical clearance: a round hole in a fill is measured as it curves") {
     constexpr double radius = 0.5;
     const auto across = [&](double limit) { return 2.0 * radius * std::sin(limit * std::numbers::pi / 360.0); };
-    const kicad::Board board = filledWith(plateWith(geo::Circle2d{Point2d{}, radius}.brep().loops.front()));
+    const qicad::Board board = filledWith(plateWith(geo::Circle2d{Point2d{}, radius}.brep().loops.front()));
     // Round, every place has as its neighbours all that runs within 160 degrees of it, and so
     // as near as it comes is the place where those end.
     const drc::Violation one = only(checked(board, Check::PhysicalClearance, zoneRule(1.0)));
@@ -1381,20 +1381,20 @@ TEST_CASE("physical clearance: a round hole in a fill is measured as it curves")
     CHECK(checked(board, Check::PhysicalClearance, zoneRule(across(160.0) + 0.0005 + 1e-5)).violations.size() == 1);
 
     // However coarse the board's error, which flattens nothing.
-    const kicad::Project coarse = project(R"({"board": {"design_settings": {"rules": {"max_error": 0.05}}}})");
+    const qicad::Project coarse = project(R"({"board": {"design_settings": {"rules": {"max_error": 0.05}}}})");
     CHECK(std::abs(only(checked(board, Check::PhysicalClearance, zoneRule(1.0), &coarse)).measurement->measured - across(160.0)) < 1e-9);
 
     // However many arcs it is cut into.
     const geo::Arc2d first{Point2d{}, radius, Angled::degrees(10.0), Angled::degrees(100.0)};
     const geo::Arc2d second{Point2d{}, radius, Angled::degrees(110.0), Angled::degrees(260.0)};
-    const kicad::Board cut = filledWith(plateWith({{first, second}}));
+    const qicad::Board cut = filledWith(plateWith({{first, second}}));
     CHECK(std::abs(only(checked(cut, Check::PhysicalClearance, zoneRule(1.0))).measurement->measured - across(160.0)) < 1e-9);
 
     // And how sharply it must turn back is the same setting as for polygons.
-    const kicad::CustomRules rules = rulesOf(zoneRule(1.0));
-    const kicad::Environment environment;
+    const qicad::CustomRules rules = rulesOf(zoneRule(1.0));
+    const qicad::Environment environment;
     drc::RuleSet set = board.designRules(environment, &rules);
-    set.checks = {{Check::PhysicalClearance, kicad::Severity::Error}};
+    set.checks = {{Check::PhysicalClearance, qicad::Severity::Error}};
     set.sliverAngleTolerance = 40.0;
     auto wider = board.checkDesignRulesAndWait(std::move(set), environment);
     REQUIRE_OK(wider);
@@ -1536,33 +1536,33 @@ TEST_CASE("physical clearance: holds on the board's other layers, and only those
 
 TEST_CASE("physical clearance: a fresh fill keeps to it") {
     const std::string graphic = "(gr_line (start 5 10) (end 15 10) (stroke (width 0.2) (type solid)) (layer \"F.Cu\") (net \"GND\") (uuid \"" + highUuid + "\"))\n";
-    const kicad::CustomRules rules = rulesOf("(rule \"apart\" (constraint physical_clearance (min 0.5mm)) (condition \"A.Type == 'Graphic' && B.Type == 'Zone'\"))");
-    kicad::Board board = parsed(unfilledZone() + graphic);
-    const kicad::Environment environment;
+    const qicad::CustomRules rules = rulesOf("(rule \"apart\" (constraint physical_clearance (min 0.5mm)) (condition \"A.Type == 'Graphic' && B.Type == 'Zone'\"))");
+    qicad::Board board = parsed(unfilledZone() + graphic);
+    const qicad::Environment environment;
     refill(board, environment, &rules);
     CHECK(checked(board, std::vector<Check>{Check::PhysicalClearance}, &rules).violations.empty());
     // It is what kept them apart.
-    const kicad::CustomRules wider = rulesOf("(rule \"apart\" (constraint physical_clearance (min 0.6mm)) (condition \"A.Type == 'Graphic' && B.Type == 'Zone'\"))");
+    const qicad::CustomRules wider = rulesOf("(rule \"apart\" (constraint physical_clearance (min 0.6mm)) (condition \"A.Type == 'Graphic' && B.Type == 'Zone'\"))");
     CHECK(checked(board, std::vector<Check>{Check::PhysicalClearance}, &wider).violations.size() == 1);
     // And it does so written and read back, flattened round the line's ends.
     auto written = board.serialize();
     REQUIRE_OK(written);
-    auto reread = kicad::Board::parse(*written);
+    auto reread = qicad::Board::parse(*written);
     REQUIRE_OK(reread);
     CHECK(checked(*reread, std::vector<Check>{Check::PhysicalClearance}, &rules).violations.empty());
 }
 
 TEST_CASE("physical clearance: follows clearance's severity") {
-    const kicad::Project quieter = project(R"({"board": {"design_settings": {"rule_severities": {"clearance": "warning"}}}})");
-    const kicad::CustomRules rules = rulesOf(apart);
-    kicad::Environment environment;
+    const qicad::Project quieter = project(R"({"board": {"design_settings": {"rule_severities": {"clearance": "warning"}}}})");
+    const qicad::CustomRules rules = rulesOf(apart);
+    qicad::Environment environment;
     environment.project = &quieter;
-    const kicad::Board board = parsed(track(0) + track(0.3, highUuid));
+    const qicad::Board board = parsed(track(0) + track(0.3, highUuid));
     auto report = board.checkDesignRulesAndWait(environment, &rules);
     REQUIRE_OK(report);
     REQUIRE(countOf(*report, Check::PhysicalClearance) == 1);
     const auto found = std::ranges::find(report->violations, Check::PhysicalClearance, &drc::Violation::check);
-    CHECK(found->severity == kicad::Severity::Warning);
+    CHECK(found->severity == qicad::Severity::Warning);
 }
 
 TEST_CASE("physical hole clearance: exactly its distance passes, on the board's grid") {
@@ -1573,7 +1573,7 @@ TEST_CASE("physical hole clearance: exactly its distance passes, on the board's 
 }
 
 TEST_CASE("edges and physical clearance: nothing is skipped of them") {
-    const kicad::Board board = parsed(edgeRect() + track(10));
+    const qicad::Board board = parsed(edgeRect() + track(10));
     const drc::Report report = checked(board, std::vector<Check>{Check::CopperEdgeClearance, Check::CopperOutsideBoard, Check::InvalidOutline, Check::TextOnEdgeCuts, Check::PhysicalClearance});
     CHECK(report.skipped.empty());
     CHECK(report.violations.empty());

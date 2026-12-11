@@ -7,24 +7,24 @@
 #include <string>
 #include <vector>
 
-#include "KiCad/Board.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Excellon.hpp"
-#include "KiCad/Geometry/Arc.hpp"
-#include "KiCad/Geometry/BRep.hpp"
-#include "KiCad/Geometry/Circle.hpp"
-#include "KiCad/Geometry/Line.hpp"
-#include "KiCad/Gerber.hpp"
-#include "KiCad/Json.hpp"
-#include "KiCad/Project.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Excellon.hpp"
+#include "QiCad/Geometry/Arc.hpp"
+#include "QiCad/Geometry/BRep.hpp"
+#include "QiCad/Geometry/Circle.hpp"
+#include "QiCad/Geometry/Line.hpp"
+#include "QiCad/Gerber.hpp"
+#include "QiCad/Json.hpp"
+#include "QiCad/Project.hpp"
 #include "TestFramework.hpp"
 
 namespace fs = std::filesystem;
-using kicad::geo::BRep2d;
+using qicad::geo::BRep2d;
 
 namespace {
 
-    const kicad::Environment environment;
+    const qicad::Environment environment;
 
     bool has(const std::string& haystack, const std::string& needle) {
         return haystack.find(needle) != std::string::npos;
@@ -46,8 +46,8 @@ namespace {
     /// A four-layer board: a track, a through via, a blind via, and a
     /// footprint with an SMD pad, a plated oval-drilled pad and a mounting
     /// hole.
-    kicad::Board fabricationBoard(const std::string& extra = "") {
-        auto parsed = kicad::Board::parse(
+    qicad::Board fabricationBoard(const std::string& extra = "") {
+        auto parsed = qicad::Board::parse(
             "(kicad_pcb (version 20260206)\n"
             "  (layers (0 \"F.Cu\" signal) (4 \"In1.Cu\" signal) (6 \"In2.Cu\" signal) (2 \"B.Cu\" signal)\n"
             "    (1 \"F.Mask\" user) (3 \"B.Mask\" user) (13 \"F.Paste\" user) (5 \"F.SilkS\" user) (25 \"Edge.Cuts\" user) (35 \"F.Fab\" user))\n"
@@ -64,29 +64,29 @@ namespace {
             extra + ")");
         if (!parsed) {
             test::fail(__FILE__, __LINE__, "the board does not parse: " + parsed.error().message);
-            return kicad::Board{};
+            return qicad::Board{};
         }
         return std::move(*parsed);
     }
 
-    kicad::board::GerberOptions gerberOptions() {
-        kicad::board::GerberOptions options;
+    qicad::board::GerberOptions gerberOptions() {
+        qicad::board::GerberOptions options;
         options.baseName = "board";
         options.precision = 6;
         options.creationDate = std::chrono::system_clock::time_point{};
         return options;
     }
 
-    kicad::board::DrillOptions drillOptions() {
-        kicad::board::DrillOptions options;
+    qicad::board::DrillOptions drillOptions() {
+        qicad::board::DrillOptions options;
         options.baseName = "board";
-        options.units = kicad::board::DrillOptions::Units::Millimetres;
+        options.units = qicad::board::DrillOptions::Units::Millimetres;
         options.creationDate = std::chrono::system_clock::time_point{};
         return options;
     }
 
     fs::path scratch(const std::string& name) {
-        const fs::path directory = fs::temp_directory_path() / ("kicad_rw_fabrication_" + name);
+        const fs::path directory = fs::temp_directory_path() / ("qicad_fabrication_" + name);
         fs::remove_all(directory);
         return directory;
     }
@@ -96,18 +96,18 @@ namespace {
 // --- gerber::Writer -------------------------------------------------------------------
 
 TEST_CASE("gerber writer: header, apertures, flashes and strokes") {
-    kicad::gerber::Writer writer({.integerDigits = 4, .decimals = 5, .x2 = true});
+    qicad::gerber::Writer writer({.integerDigits = 4, .decimals = 5, .x2 = true});
     writer.fileAttribute({".FileFunction", {"Copper", "L1", "Top"}});
-    const int round = writer.aperture({kicad::gerber::Aperture::Shape::Circle, {0.25, 0.25}, {{".AperFunction", {"Conductor"}}}});
+    const int round = writer.aperture({qicad::gerber::Aperture::Shape::Circle, {0.25, 0.25}, {{".AperFunction", {"Conductor"}}}});
     CHECK(round == 10);
-    CHECK(writer.aperture({kicad::gerber::Aperture::Shape::Circle, {0.25, 0.25}, {{".AperFunction", {"Conductor"}}}}) == 10);
-    const int square = writer.aperture({kicad::gerber::Aperture::Shape::Rectangle, {1, 2}});
+    CHECK(writer.aperture({qicad::gerber::Aperture::Shape::Circle, {0.25, 0.25}, {{".AperFunction", {"Conductor"}}}}) == 10);
+    const int square = writer.aperture({qicad::gerber::Aperture::Shape::Rectangle, {1, 2}});
     CHECK(square == 11);
     writer.setObjectAttributes({{".N", {"GND"}}});
-    writer.line(round, kicad::geo::Line2d{{0, 0}, {1.5, -2}});
+    writer.line(round, qicad::geo::Line2d{{0, 0}, {1.5, -2}});
     writer.flash(square, {3, 4});
     writer.setObjectAttributes({});
-    writer.arc(round, kicad::geo::Arc2d{{0, 0}, 1, kicad::Angled::degrees(0), kicad::Angled::degrees(90)});
+    writer.arc(round, qicad::geo::Arc2d{{0, 0}, 1, qicad::Angled::degrees(0), qicad::Angled::degrees(90)});
     const std::string out = writer.finish();
     CHECK(out.starts_with("%TF.FileFunction,Copper,L1,Top*%\n"));
     CHECK(has(out, "%FSLAX45Y45*%\n%MOMM*%\n"));
@@ -123,7 +123,7 @@ TEST_CASE("gerber writer: header, apertures, flashes and strokes") {
 }
 
 TEST_CASE("gerber writer: X1 attributes are comments, and values are escaped") {
-    kicad::gerber::Writer writer({.integerDigits = 4, .decimals = 6, .x2 = false});
+    qicad::gerber::Writer writer({.integerDigits = 4, .decimals = 6, .x2 = false});
     writer.fileAttribute({".Part", {"a,b*c%d"}});
     const std::string out = writer.finish();
     CHECK(has(out, "G04 #@! TF.Part,a\\u002Cb\\u002Ac\\u0025d*\n"));
@@ -133,11 +133,11 @@ TEST_CASE("gerber writer: X1 attributes are comments, and values are escaped") {
 TEST_CASE("gerber writer: a region's holes are cut in to make one contour") {
     BRep2d square;
     square.loops.push_back(BRep2d::Loop{
-        {kicad::geo::Line2d{{0, 0}, {10, 0}}, kicad::geo::Line2d{{10, 0}, {10, 10}}, kicad::geo::Line2d{{10, 10}, {0, 10}},
-         kicad::geo::Line2d{{0, 10}, {0, 0}}}});
-    const BRep2d ring = square.subtracted(kicad::geo::Circle2d{{5, 5}, 2}.brep());
+        {qicad::geo::Line2d{{0, 0}, {10, 0}}, qicad::geo::Line2d{{10, 0}, {10, 10}}, qicad::geo::Line2d{{10, 10}, {0, 10}},
+         qicad::geo::Line2d{{0, 10}, {0, 0}}}});
+    const BRep2d ring = square.subtracted(qicad::geo::Circle2d{{5, 5}, 2}.brep());
     REQUIRE(ring.loops.size() == 2);
-    kicad::gerber::Writer writer({.integerDigits = 4, .decimals = 6, .x2 = true});
+    qicad::gerber::Writer writer({.integerDigits = 4, .decimals = 6, .x2 = true});
     writer.region(ring);
     const std::string out = writer.finish();
     CHECK(count(out, "G36*") == 1);
@@ -154,9 +154,9 @@ TEST_CASE("gerber writer: a region's holes are cut in to make one contour") {
 TEST_CASE("gerber writer: a region's contour ends exactly where it starts") {
     // The last side ends a hair off the start, which rounds to another digit.
     BRep2d shape;
-    shape.loops.push_back(BRep2d::Loop{{kicad::geo::Line2d{{0, 0}, {10, 0}}, kicad::geo::Line2d{{10, 0}, {10, 10}},
-                                        kicad::geo::Line2d{{10, 10}, {0, 10}}, kicad::geo::Line2d{{0, 10}, {0, 0.0000008}}}});
-    kicad::gerber::Writer writer({.integerDigits = 4, .decimals = 6, .x2 = true});
+    shape.loops.push_back(BRep2d::Loop{{qicad::geo::Line2d{{0, 0}, {10, 0}}, qicad::geo::Line2d{{10, 0}, {10, 10}},
+                                        qicad::geo::Line2d{{10, 10}, {0, 10}}, qicad::geo::Line2d{{0, 10}, {0, 0.0000008}}}});
+    qicad::gerber::Writer writer({.integerDigits = 4, .decimals = 6, .x2 = true});
     writer.region(shape);
     const std::string out = writer.finish();
     CHECK(has(out, "X0Y0D01*\nG37*\n"));
@@ -164,9 +164,9 @@ TEST_CASE("gerber writer: a region's contour ends exactly where it starts") {
 }
 
 TEST_CASE("gerber writer: a region of nested islands is one contour each outer loop") {
-    BRep2d shape = kicad::geo::Circle2d{{0, 0}, 5}.brep().subtracted(kicad::geo::Circle2d{{0, 0}, 3}.brep());
-    shape = shape.united(kicad::geo::Circle2d{{0, 0}, 1}.brep());
-    kicad::gerber::Writer writer;
+    BRep2d shape = qicad::geo::Circle2d{{0, 0}, 5}.brep().subtracted(qicad::geo::Circle2d{{0, 0}, 3}.brep());
+    shape = shape.united(qicad::geo::Circle2d{{0, 0}, 1}.brep());
+    qicad::gerber::Writer writer;
     writer.region(shape);
     const std::string out = writer.finish();
     CHECK(count(out, "G36*") == 2);
@@ -175,9 +175,9 @@ TEST_CASE("gerber writer: a region of nested islands is one contour each outer l
 // --- excellon::Writer ------------------------------------------------------------------
 
 TEST_CASE("excellon writer: coordinates in each zero format") {
-    using kicad::excellon::Units;
-    using kicad::excellon::Writer;
-    using kicad::excellon::ZeroFormat;
+    using qicad::excellon::Units;
+    using qicad::excellon::Writer;
+    using qicad::excellon::ZeroFormat;
     CHECK(Writer::number(12.5, Units::Millimetres, ZeroFormat::Decimal) == "12.5");
     CHECK(Writer::number(-3, Units::Millimetres, ZeroFormat::Decimal) == "-3.0");
     CHECK(Writer::number(12.5, Units::Millimetres, ZeroFormat::Keep) == "012500");
@@ -191,12 +191,12 @@ TEST_CASE("excellon writer: coordinates in each zero format") {
 }
 
 TEST_CASE("excellon writer: header, tools, hits and slots") {
-    kicad::excellon::Writer writer(
-        {.units = kicad::excellon::Units::Millimetres,
-         .zeros = kicad::excellon::ZeroFormat::Decimal,
-         .slots = kicad::excellon::SlotMode::Alternate,
+    qicad::excellon::Writer writer(
+        {.units = qicad::excellon::Units::Millimetres,
+         .zeros = qicad::excellon::ZeroFormat::Decimal,
+         .slots = qicad::excellon::SlotMode::Alternate,
          .minimalHeader = false,
-         .generator = "kicad_rw test",
+         .generator = "qicad test",
          .creationDate = "2026-01-01T00:00:00+00:00",
          .headerAttributes = {"TF.FileFunction,Plated,1,2,PTH"}});
     const int t1 = writer.addTool({0.3, {"TA.AperFunction,Plated,PTH,ViaDrill"}});
@@ -206,14 +206,14 @@ TEST_CASE("excellon writer: header, tools, hits and slots") {
     writer.slot(t2, {5, -6}, {5, -7});
     const std::string out = writer.finish();
     CHECK(
-        out.starts_with("M48\n; Drill file written by kicad_rw test on 2026-01-01T00:00:00+00:00\n; Coordinates: absolute, millimetres, 3:3, decimal point\n"));
+        out.starts_with("M48\n; Drill file written by qicad test on 2026-01-01T00:00:00+00:00\n; Coordinates: absolute, millimetres, 3:3, decimal point\n"));
     CHECK(has(out, "; #@! TF.FileFunction,Plated,1,2,PTH\nFMAT,2\nMETRIC\n; #@! TA.AperFunction,Plated,PTH,ViaDrill\nT1C0.300\nT2C0.800\n%\nG90\nG05\n"));
     CHECK(has(out, "T1\nX1.0Y-2.0\nX3.0Y-4.0\nT2\nX5.0Y-6.0G85X5.0Y-7.0\nM30\n"));
 
-    kicad::excellon::Writer routed(
-        {.units = kicad::excellon::Units::Inches,
-         .zeros = kicad::excellon::ZeroFormat::SuppressLeading,
-         .slots = kicad::excellon::SlotMode::Route,
+    qicad::excellon::Writer routed(
+        {.units = qicad::excellon::Units::Inches,
+         .zeros = qicad::excellon::ZeroFormat::SuppressLeading,
+         .slots = qicad::excellon::SlotMode::Route,
          .minimalHeader = true});
     routed.slot(routed.addTool({0.8}), {0, 0}, {25.4, 0});
     const std::string route = routed.finish();
@@ -225,11 +225,11 @@ TEST_CASE("excellon writer: header, tools, hits and slots") {
 // --- Board::gerberData ------------------------------------------------------------------
 
 TEST_CASE("board gerber: copper, flipped upward, with netlist attributes") {
-    const kicad::Board board = fabricationBoard();
+    const qicad::Board board = fabricationBoard();
     const auto copper = board.gerberData("F.Cu", environment, gerberOptions());
     REQUIRE(copper.has_value());
     const std::string& out = *copper;
-    CHECK(has(out, "%TF.GenerationSoftware,kicad_rw,kicad_rw,"));
+    CHECK(has(out, "%TF.GenerationSoftware,qicad,qicad,"));
     CHECK(has(out, "%TF.CreationDate,1970-01-01T00:00:00+00:00*%"));
     CHECK(has(out, "%TF.FileFunction,Copper,L1,Top*%"));
     CHECK(has(out, "%TF.FilePolarity,Positive*%"));
@@ -264,7 +264,7 @@ TEST_CASE("board gerber: copper, flipped upward, with netlist attributes") {
 }
 
 TEST_CASE("board gerber: without netlist attributes or X2") {
-    const kicad::Board board = fabricationBoard();
+    const qicad::Board board = fabricationBoard();
     auto options = gerberOptions();
     options.netlistAttributes = false;
     options.x2 = false;
@@ -277,7 +277,7 @@ TEST_CASE("board gerber: without netlist attributes or X2") {
 }
 
 TEST_CASE("board gerber: mask openings are grown by their margins") {
-    const kicad::Board board = fabricationBoard();
+    const qicad::Board board = fabricationBoard();
     const auto mask = board.gerberData("F.Mask", environment, gerberOptions());
     REQUIRE(mask.has_value());
     const std::string& out = *mask;
@@ -294,8 +294,8 @@ TEST_CASE("board gerber: mask openings are grown by their margins") {
     CHECK(!has(out, "AperFunction"));
 
     // A mask web heals openings nearer than it into one region.
-    const kicad::Board webbed = [] {
-        auto parsed = kicad::Board::parse(
+    const qicad::Board webbed = [] {
+        auto parsed = qicad::Board::parse(
             "(kicad_pcb (version 20260206)\n"
             "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (1 \"F.Mask\" user))\n"
             "  (setup (pad_to_mask_clearance 0) (solder_mask_min_width 0.5))\n"
@@ -312,7 +312,7 @@ TEST_CASE("board gerber: mask openings are grown by their margins") {
 }
 
 TEST_CASE("board gerber: paste, silkscreen clipping and references") {
-    const kicad::Board board = fabricationBoard("  (gr_rect (start 19 9) (end 21 11) (stroke (width 0.1) (type solid)) (fill yes) (layer \"F.SilkS\"))\n");
+    const qicad::Board board = fabricationBoard("  (gr_rect (start 19 9) (end 21 11) (stroke (width 0.1) (type solid)) (fill yes) (layer \"F.SilkS\"))\n");
     const auto paste = board.gerberData("F.Paste", environment, gerberOptions());
     REQUIRE(paste.has_value());
     CHECK(has(*paste, "%TF.FileFunction,Paste,Top*%"));
@@ -338,7 +338,7 @@ TEST_CASE("board gerber: paste, silkscreen clipping and references") {
 }
 
 TEST_CASE("board gerber: common layers, origin and errors") {
-    const kicad::Board board = fabricationBoard("  (gr_line (start 0 0) (end 40 0) (stroke (width 0.1) (type solid)) (layer \"Edge.Cuts\"))\n");
+    const qicad::Board board = fabricationBoard("  (gr_line (start 0 0) (end 40 0) (stroke (width 0.1) (type solid)) (layer \"Edge.Cuts\"))\n");
     auto options = gerberOptions();
     options.commonLayers = {"Edge.Cuts"};
     const auto copper = board.gerberData("F.Cu", environment, options);
@@ -358,15 +358,15 @@ TEST_CASE("board gerber: common layers, origin and errors") {
     options.precision = 7;
     const auto refused = board.gerberData("F.Cu", environment, options);
     REQUIRE(!refused.has_value());
-    CHECK(refused.error().code == kicad::ErrorCode::InvalidArgument);
+    CHECK(refused.error().code == qicad::ErrorCode::InvalidArgument);
     const auto missing = board.gerberData("In7.Cu", environment, gerberOptions());
     REQUIRE(!missing.has_value());
-    CHECK(missing.error().code == kicad::ErrorCode::InvalidArgument);
+    CHECK(missing.error().code == qicad::ErrorCode::InvalidArgument);
 }
 
 TEST_CASE("board gerber: an outline with tiny gaps is drawn as one closed path") {
     // Drawn out of order, one reversed, with a 5 um gap between two of them.
-    const kicad::Board board = fabricationBoard(
+    const qicad::Board board = fabricationBoard(
         "  (gr_line (start 10 0) (end 10 10) (stroke (width 0.05) (type solid)) (layer \"Edge.Cuts\"))\n"
         "  (gr_line (start 0 10) (end 0 0) (stroke (width 0.05) (type solid)) (layer \"Edge.Cuts\"))\n"
         "  (gr_line (start 0 0) (end 10 0) (stroke (width 0.05) (type solid)) (layer \"Edge.Cuts\"))\n"
@@ -384,7 +384,7 @@ TEST_CASE("board gerber: an outline with tiny gaps is drawn as one closed path")
 }
 
 TEST_CASE("board gerber: an unfilled poly is drawn with its closing side") {
-    const kicad::Board board = fabricationBoard(
+    const qicad::Board board = fabricationBoard(
         "  (gr_poly (pts (xy 0 0) (xy 4 0) (xy 4 2) (xy 0 2)) (stroke (width 0.1) (type solid)) (fill no) (layer \"F.SilkS\"))\n");
     auto options = gerberOptions();
     options.plotReferences = false;
@@ -395,7 +395,7 @@ TEST_CASE("board gerber: an unfilled poly is drawn with its closing side") {
 }
 
 TEST_CASE("board gerber: the outline's draws are marked as the profile") {
-    const kicad::Board board = fabricationBoard("  (gr_line (start 0 0) (end 40 0) (stroke (width 0.1) (type solid)) (layer \"Edge.Cuts\"))\n");
+    const qicad::Board board = fabricationBoard("  (gr_line (start 0 0) (end 40 0) (stroke (width 0.1) (type solid)) (layer \"Edge.Cuts\"))\n");
     const auto edge = board.gerberData("Edge.Cuts", environment, gerberOptions());
     REQUIRE(edge.has_value());
     CHECK(has(*edge, "%TA.AperFunction,Profile*%"));
@@ -405,7 +405,7 @@ TEST_CASE("board gerber: fab layers sketch pads and cross out DNP footprints") {
     const std::string dnp =
         "  (footprint \"L:G\" (layer \"F.Cu\") (at 50 10) (attr smd dnp)\n"
         "    (pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\")))\n";
-    const kicad::Board board = fabricationBoard(dnp);
+    const qicad::Board board = fabricationBoard(dnp);
     auto options = gerberOptions();
     const auto plain = board.gerberData("F.Fab", environment, options);
     REQUIRE(plain.has_value());
@@ -424,7 +424,7 @@ TEST_CASE("board gerber: fab layers sketch pads and cross out DNP footprints") {
 // --- Board::exportGerbers -------------------------------------------------------------------
 
 TEST_CASE("board gerber: a file per layer, named, and the job file") {
-    const kicad::Board board = fabricationBoard();
+    const qicad::Board board = fabricationBoard();
     const fs::path directory = scratch("gerbers");
     auto options = gerberOptions();
     options.layers = {"F.Cu", "*.Mask", "In1.Cu"};
@@ -458,12 +458,12 @@ TEST_CASE("board gerber: a file per layer, named, and the job file") {
     options.baseName.clear();
     const auto unnamed = board.exportGerbers(directory, environment, options);
     REQUIRE(!unnamed.has_value());
-    CHECK(unnamed.error().code == kicad::ErrorCode::InvalidArgument);
+    CHECK(unnamed.error().code == qicad::ErrorCode::InvalidArgument);
     fs::remove_all(directory);
 }
 
 TEST_CASE("board gerber: one file of several layers") {
-    const kicad::Board board = fabricationBoard();
+    const qicad::Board board = fabricationBoard();
     const fs::path directory = scratch("gerber");
     auto options = gerberOptions();
     options.layers = {"F.Cu", "F.Mask"};
@@ -479,7 +479,7 @@ TEST_CASE("board gerber: one file of several layers") {
 // --- Board::exportDrill ------------------------------------------------------------------
 
 TEST_CASE("board drill: combined Excellon, tools ordered, slots after hits") {
-    const kicad::Board board = fabricationBoard();
+    const qicad::Board board = fabricationBoard();
     const fs::path directory = scratch("drill");
     const auto written = board.exportDrill(directory, environment, drillOptions());
     REQUIRE(written.has_value());
@@ -502,14 +502,14 @@ TEST_CASE("board drill: combined Excellon, tools ordered, slots after hits") {
 }
 
 TEST_CASE("board drill: separate files, inches, mirror and report") {
-    const kicad::Board board = fabricationBoard();
+    const qicad::Board board = fabricationBoard();
     const fs::path directory = scratch("drill_separate");
     auto options = drillOptions();
     options.combinePlatedAndNonPlated = false;
-    options.units = kicad::board::DrillOptions::Units::Inches;
-    options.zeros = kicad::board::DrillOptions::ZeroFormat::Keep;
+    options.units = qicad::board::DrillOptions::Units::Inches;
+    options.zeros = qicad::board::DrillOptions::ZeroFormat::Keep;
     options.mirrorY = true;
-    options.ovalFormat = kicad::board::DrillOptions::OvalFormat::Route;
+    options.ovalFormat = qicad::board::DrillOptions::OvalFormat::Route;
     options.generateReport = true;
     const auto written = board.exportDrill(directory, environment, options);
     REQUIRE(written.has_value());
@@ -534,10 +534,10 @@ TEST_CASE("board drill: separate files, inches, mirror and report") {
 }
 
 TEST_CASE("board drill: Gerber format, empty groups left out") {
-    const kicad::Board board = fabricationBoard();
+    const qicad::Board board = fabricationBoard();
     const fs::path directory = scratch("drill_gerber");
     auto options = drillOptions();
-    options.format = kicad::board::DrillOptions::Format::Gerber;
+    options.format = qicad::board::DrillOptions::Format::Gerber;
     const auto written = board.exportDrill(directory, environment, options);
     REQUIRE(written.has_value());
     REQUIRE(written->size() == 3);
@@ -558,7 +558,7 @@ TEST_CASE("board drill: Gerber format, empty groups left out") {
 }
 
 TEST_CASE("board drill: backdrills have files of their own and a copy") {
-    auto parsed = kicad::Board::parse(
+    auto parsed = qicad::Board::parse(
         "(kicad_pcb (version 20260206)\n"
         "  (layers (0 \"F.Cu\" signal) (4 \"In1.Cu\" signal) (6 \"In2.Cu\" signal) (2 \"B.Cu\" signal))\n"
         "  (via (at 1 1) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (backdrill (size 0.5) (layers \"B.Cu\" \"In2.Cu\"))))");
@@ -575,7 +575,7 @@ TEST_CASE("board drill: backdrills have files of their own and a copy") {
 }
 
 TEST_CASE("board gerber and drill: the full board exports") {
-    auto board = kicad::Board::read(fs::path(KICAD_RW_TEST_DATA_DIR) / "full.kicad_pcb");
+    auto board = qicad::Board::read(fs::path(QICAD_TEST_DATA_DIR) / "full.kicad_pcb");
     REQUIRE(board.has_value());
     const fs::path directory = scratch("full");
     const auto gerbers = board->exportGerbers(directory, environment, gerberOptions());
@@ -594,7 +594,7 @@ TEST_CASE("board gerber and drill: the full board exports") {
 // --- clarified conventions --------------------------------------------------------------
 
 TEST_CASE("board gerber: paste ratio applies to each axis") {
-    auto parsed = kicad::Board::parse(
+    auto parsed = qicad::Board::parse(
         "(kicad_pcb (version 20260206)\n"
         "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (13 \"F.Paste\" user))\n"
         "  (footprint \"L:F\" (layer \"F.Cu\") (at 0 0)\n"
@@ -607,7 +607,7 @@ TEST_CASE("board gerber: paste ratio applies to each axis") {
 }
 
 TEST_CASE("board gerber: files follow the fixed layer order") {
-    const kicad::Board board = fabricationBoard();
+    const qicad::Board board = fabricationBoard();
     const fs::path directory = scratch("order");
     auto options = gerberOptions();
     options.createJobFile = false;
@@ -626,12 +626,12 @@ TEST_CASE("board gerber: files follow the fixed layer order") {
 }
 
 TEST_CASE("board gerber: a DNP cross turns with its footprint and takes the project's fab width") {
-    const kicad::Board board = fabricationBoard(
+    const qicad::Board board = fabricationBoard(
         "  (footprint \"L:G\" (layer \"F.Cu\") (at 50 10 30) (attr smd dnp)\n"
         "    (pad \"1\" smd rect (at 0 0 30) (size 2 1) (layers \"F.Cu\")))\n");
-    auto project = kicad::Project::parse(R"({"board": {"design_settings": {"defaults": {"fab_line_width": 0.15}}}})");
+    auto project = qicad::Project::parse(R"({"board": {"design_settings": {"defaults": {"fab_line_width": 0.15}}}})");
     REQUIRE(project.has_value());
-    kicad::Environment withProject;
+    qicad::Environment withProject;
     withProject.project = &*project;
     const auto fab = board.gerberData("F.Fab", withProject, gerberOptions());
     REQUIRE(fab.has_value());
@@ -648,7 +648,7 @@ TEST_CASE("board gerber: a DNP cross turns with its footprint and takes the proj
 }
 
 TEST_CASE("board drill: a via without a drill takes its net class's") {
-    auto parsed = kicad::Board::parse(
+    auto parsed = qicad::Board::parse(
         "(kicad_pcb (version 20260206)\n"
         "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal))\n"
         "  (net 0 \"\") (net 1 \"VCC\")\n"
@@ -661,11 +661,11 @@ TEST_CASE("board drill: a via without a drill takes its net class's") {
     std::string out = slurp(directory / "board.drl");
     CHECK(has(out, "T1C0.100\n"));
     CHECK(has(out, "T2C0.300\n"));
-    auto project = kicad::Project::parse(R"({"net_settings": {"classes": [{"name": "Default", "via_drill": 0.35, "microvia_drill": 0.15},
+    auto project = qicad::Project::parse(R"({"net_settings": {"classes": [{"name": "Default", "via_drill": 0.35, "microvia_drill": 0.15},
                                                                            {"name": "Power", "via_drill": 0.5}],
                                                                "netclass_assignments": {"VCC": ["Power"]}}})");
     REQUIRE(project.has_value());
-    kicad::Environment withProject;
+    qicad::Environment withProject;
     withProject.project = &*project;
     REQUIRE(parsed->exportDrill(directory, withProject, drillOptions()).has_value());
     out = slurp(directory / "board.drl");
@@ -675,7 +675,7 @@ TEST_CASE("board drill: a via without a drill takes its net class's") {
 }
 
 TEST_CASE("board drill: the report keeps a shared file's tool numbers") {
-    const kicad::Board board = fabricationBoard();
+    const qicad::Board board = fabricationBoard();
     const fs::path directory = scratch("drill_report");
     auto options = drillOptions();
     options.generateReport = true;

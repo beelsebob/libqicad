@@ -26,9 +26,9 @@
 
 #include "Detail/Step.hpp"
 #include "Detail/StepFusion.hpp"
-#include "KiCad/Geometry/Box.hpp"
+#include "QiCad/Geometry/Box.hpp"
 
-namespace kicad::detail::step {
+namespace qicad::detail::step {
 
     /// Whether `sink` can reach anything over `box` from `bottom` to `top`.
     [[nodiscard]] bool mayReach(const Countersink& sink, const geo::Box2d& box, double bottom, double top);
@@ -58,4 +58,4 @@ namespace kicad::detail::step {
     /// countersink left uncut in some solid adds its index to `uncut`.
     [[nodiscard]] std::vector<Solid> solidsOf(const Part& part, const std::vector<Countersink>& sinks, std::vector<std::size_t>* uncut);
 
-}  // namespace kicad::detail::step
+}  // namespace qicad::detail::step

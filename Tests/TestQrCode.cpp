@@ -7,7 +7,7 @@
 #include "Detail/QrCode.hpp"
 #include "TestFramework.hpp"
 
-namespace qr = kicad::detail::qr;
+namespace qr = qicad::detail::qr;
 
 namespace {
 

@@ -6,23 +6,23 @@
 #include <string>
 #include <utility>
 
-#include "KiCad/Board.hpp"
-#include "KiCad/Common.hpp"
-#include "KiCad/CustomRules.hpp"
-#include "KiCad/DatabaseLibrary.hpp"
-#include "KiCad/DesignBlock.hpp"
-#include "KiCad/DesignBlockLibrary.hpp"
-#include "KiCad/Footprint.hpp"
-#include "KiCad/FootprintLibrary.hpp"
-#include "KiCad/Jobset.hpp"
-#include "KiCad/LibraryTable.hpp"
-#include "KiCad/LibraryTable/Kind.hpp"
-#include "KiCad/LocalState.hpp"
-#include "KiCad/Project.hpp"
-#include "KiCad/Schematic.hpp"
-#include "KiCad/SymbolLibrary.hpp"
-#include "KiCad/SymbolLibraryDirectory.hpp"
-#include "KiCad/Worksheet.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/CustomRules.hpp"
+#include "QiCad/DatabaseLibrary.hpp"
+#include "QiCad/DesignBlock.hpp"
+#include "QiCad/DesignBlockLibrary.hpp"
+#include "QiCad/Footprint.hpp"
+#include "QiCad/FootprintLibrary.hpp"
+#include "QiCad/Jobset.hpp"
+#include "QiCad/LibraryTable.hpp"
+#include "QiCad/LibraryTable/Kind.hpp"
+#include "QiCad/LocalState.hpp"
+#include "QiCad/Project.hpp"
+#include "QiCad/Schematic.hpp"
+#include "QiCad/SymbolLibrary.hpp"
+#include "QiCad/SymbolLibraryDirectory.hpp"
+#include "QiCad/Worksheet.hpp"
 #include "TestFramework.hpp"
 
 namespace {
@@ -34,11 +34,11 @@ namespace {
     class FixtureCopy {
     public:
         explicit FixtureCopy(const std::string& name) {
-            _directory = fs::temp_directory_path() / ("kicad_rw_revert_test_" + std::to_string(counter()++));
+            _directory = fs::temp_directory_path() / ("qicad_revert_test_" + std::to_string(counter()++));
             fs::remove_all(_directory);
             fs::create_directories(_directory);
             _path = _directory / name;
-            fs::copy(fs::path(KICAD_RW_TEST_DATA_DIR) / name, _path, fs::copy_options::recursive);
+            fs::copy(fs::path(QICAD_TEST_DATA_DIR) / name, _path, fs::copy_options::recursive);
         }
 
         ~FixtureCopy() {
@@ -75,7 +75,7 @@ namespace {
     }
 
     template <class T>
-    T value(kicad::Result<T> result) {
+    T value(qicad::Result<T> result) {
         REQUIRE_OK(result);
         return std::move(*result);
     }
@@ -88,82 +88,82 @@ TEST_CASE("every document reports and reverts changes made through transactions"
     };
     {
         FixtureCopy file("full.kicad_pcb");
-        checkRoundTrip(value(kicad::Board::read(file.path())), removeFirstItem);
+        checkRoundTrip(value(qicad::Board::read(file.path())), removeFirstItem);
     }
     {
         FixtureCopy file("full.kicad_sch");
-        checkRoundTrip(value(kicad::Schematic::read(file.path())), removeFirstItem);
+        checkRoundTrip(value(qicad::Schematic::read(file.path())), removeFirstItem);
     }
     {
         FixtureCopy file("full.kicad_mod");
-        checkRoundTrip(value(kicad::Footprint::read(file.path())), removeFirstItem);
+        checkRoundTrip(value(qicad::Footprint::read(file.path())), removeFirstItem);
     }
     {
         FixtureCopy file("full.kicad_sym");
-        checkRoundTrip(value(kicad::SymbolLibrary::read(file.path())), [](const auto& d, auto& m) { return m.removeSymbol(d.symbolIds().front()); });
+        checkRoundTrip(value(qicad::SymbolLibrary::read(file.path())), [](const auto& d, auto& m) { return m.removeSymbol(d.symbolIds().front()); });
     }
     {
         FixtureCopy file("full.kicad_dru");
-        checkRoundTrip(value(kicad::CustomRules::read(file.path())), removeFirstItem);
+        checkRoundTrip(value(qicad::CustomRules::read(file.path())), removeFirstItem);
     }
     {
         FixtureCopy file("full.kicad_wks");
-        checkRoundTrip(value(kicad::Worksheet::read(file.path())), removeFirstItem);
+        checkRoundTrip(value(qicad::Worksheet::read(file.path())), removeFirstItem);
     }
     {
         FixtureCopy file("full.kicad_pro");
-        checkRoundTrip(value(kicad::Project::read(file.path())), [](const auto&, auto& m) -> kicad::Result<void> {
+        checkRoundTrip(value(qicad::Project::read(file.path())), [](const auto&, auto& m) -> qicad::Result<void> {
             m.setMetadata(std::nullopt);
             return {};
         });
     }
     {
         FixtureCopy file("full.kicad_prl");
-        checkRoundTrip(value(kicad::LocalState::read(file.path())), [](const auto&, auto& m) -> kicad::Result<void> {
+        checkRoundTrip(value(qicad::LocalState::read(file.path())), [](const auto&, auto& m) -> qicad::Result<void> {
             m.setMetadata(std::nullopt);
             return {};
         });
     }
     {
         FixtureCopy file("full.kicad_jobset");
-        checkRoundTrip(value(kicad::Jobset::read(file.path())), [](const auto& d, auto& m) { return m.removeJob(d.jobIds().front()); });
+        checkRoundTrip(value(qicad::Jobset::read(file.path())), [](const auto& d, auto& m) { return m.removeJob(d.jobIds().front()); });
     }
     {
         FixtureCopy file("full.kicad_dbl");
-        checkRoundTrip(value(kicad::DatabaseLibrary::read(file.path())), [](const auto&, auto& m) -> kicad::Result<void> {
+        checkRoundTrip(value(qicad::DatabaseLibrary::read(file.path())), [](const auto&, auto& m) -> qicad::Result<void> {
             m.setDescription("changed");
             return {};
         });
     }
     {
         FixtureCopy file("fp-lib-table");
-        checkRoundTrip(value(kicad::LibraryTable::read(file.path(), kicad::libraryTable::Kind::Footprint)),
+        checkRoundTrip(value(qicad::LibraryTable::read(file.path(), qicad::libraryTable::Kind::Footprint)),
                        [](const auto& d, auto& m) { return m.removeRow(d.rowIds().front()); });
     }
     {
         FixtureCopy directory("full.kicad_symdir");
-        checkRoundTrip(value(kicad::SymbolLibraryDirectory::read(directory.path())),
+        checkRoundTrip(value(qicad::SymbolLibraryDirectory::read(directory.path())),
                        [](const auto& d, auto& m) { return m.removeMember(d.memberIds().front()); });
     }
     {
         FixtureCopy directory("full.kicad_blocks");
-        checkRoundTrip(value(kicad::DesignBlockLibrary::read(directory.path())), removeFirstItem);
+        checkRoundTrip(value(qicad::DesignBlockLibrary::read(directory.path())), removeFirstItem);
     }
 }
 
 TEST_CASE("a footprint library reports and reverts changes") {
-    const fs::path pretty = fs::temp_directory_path() / "kicad_rw_revert_test.pretty";
+    const fs::path pretty = fs::temp_directory_path() / "qicad_revert_test.pretty";
     fs::remove_all(pretty);
     fs::create_directories(pretty);
-    fs::copy_file(fs::path(KICAD_RW_TEST_DATA_DIR) / "full.kicad_mod", pretty / "Item.kicad_mod");
-    checkRoundTrip(value(kicad::FootprintLibrary::read(pretty)), [](const auto& d, auto& m) { return m.removeItem(d.itemIds().front()); });
+    fs::copy_file(fs::path(QICAD_TEST_DATA_DIR) / "full.kicad_mod", pretty / "Item.kicad_mod");
+    checkRoundTrip(value(qicad::FootprintLibrary::read(pretty)), [](const auto& d, auto& m) { return m.removeItem(d.itemIds().front()); });
     fs::remove_all(pretty);
 }
 
 TEST_CASE("saving marks the point a document is compared with") {
     FixtureCopy file("full.kicad_sch");
-    auto schematic = value(kicad::Schematic::read(file.path()));
-    const kicad::Schematic asRead{schematic};
+    auto schematic = value(qicad::Schematic::read(file.path()));
+    const qicad::Schematic asRead{schematic};
 
     REQUIRE_OK(schematic.transaction("Edit", [](auto& m) { m.setItems({}); }));
     CHECK(schematic.documentModificationState());
@@ -186,8 +186,8 @@ TEST_CASE("saving marks the point a document is compared with") {
 
 TEST_CASE("a design block is unmodified once written") {
     FixtureCopy directory("full.kicad_blocks");
-    const auto item = value(kicad::DesignBlock::read(directory.path() / "Divider.kicad_block"));
-    kicad::DesignBlock block(item.block);
+    const auto item = value(qicad::DesignBlock::read(directory.path() / "Divider.kicad_block"));
+    qicad::DesignBlock block(item.block);
     CHECK(block.documentModificationState());  // made from content: no saved point
     REQUIRE_OK(block.writeToLibrary(directory.path(), "Copy"));
     CHECK(!block.documentModificationState());
@@ -200,22 +200,22 @@ TEST_CASE("a design block is unmodified once written") {
 }
 
 TEST_CASE("documents not read or saved are modified and do not revert") {
-    kicad::Board board;
+    qicad::Board board;
     CHECK(board.documentModificationState());
     REQUIRE_OK(board.transaction("Edit", [](auto& m) { m.setProperties({{}}); }));
-    const kicad::Board before{board};
+    const qicad::Board before{board};
     board.revert();
     CHECK(board == before);
 
-    auto parsed = kicad::Board::parse("(kicad_pcb (version 20260206))");
+    auto parsed = qicad::Board::parse("(kicad_pcb (version 20260206))");
     REQUIRE_OK(parsed);
     CHECK(parsed->documentModificationState());
 }
 
 TEST_CASE("comparison ignores history") {
     FixtureCopy file("full.kicad_pcb");
-    auto board = value(kicad::Board::read(file.path()));
-    const kicad::Board fresh(board.contentWithFills());
+    auto board = value(qicad::Board::read(file.path()));
+    const qicad::Board fresh(board.contentWithFills());
     REQUIRE_OK(board.transaction("Edit", [](auto& m) { m.setProperties({}); }));
     REQUIRE(board.undo());
     CHECK(board == fresh);

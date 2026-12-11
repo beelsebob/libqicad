@@ -11,10 +11,10 @@
 #include <utility>
 
 #include "Detail/ThreadPool.hpp"
-#include "KiCad/Geometry/Circle.hpp"
-#include "KiCad/Geometry/Transform.hpp"
+#include "QiCad/Geometry/Circle.hpp"
+#include "QiCad/Geometry/Transform.hpp"
 
-namespace kicad::detail::reflow {
+namespace qicad::detail::reflow {
 
     namespace {
 
@@ -1721,4 +1721,4 @@ namespace kicad::detail::reflow {
         return out;
     }
 
-}  // namespace kicad::detail::reflow
+}  // namespace qicad::detail::reflow

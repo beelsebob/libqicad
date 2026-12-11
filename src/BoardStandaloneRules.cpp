@@ -15,12 +15,12 @@
 #include <vector>
 
 #include "Detail/DesignRules.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Board/Items.hpp"
-#include "KiCad/DesignRules.hpp"
-#include "KiCad/Indirect.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Board/Items.hpp"
+#include "QiCad/DesignRules.hpp"
+#include "QiCad/Indirect.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     namespace {
 
@@ -121,7 +121,7 @@ namespace kicad::detail {
         ImpliedType impliedTypeOf(const board::FootprintInstanceItem& footprint) {
             ImpliedType out = ImpliedType::None;
             for (const auto& child : footprint.footprint.items) {
-                const auto* pad = kicad::getIf<board::PadItem>(&child);
+                const auto* pad = qicad::getIf<board::PadItem>(&child);
                 if (!pad || (pad->property && special(*pad->property))) {
                     continue;
                 }
@@ -136,7 +136,7 @@ namespace kicad::detail {
         }
 
         bool hasPads(const board::FootprintInstanceItem& footprint) {
-            return std::ranges::any_of(footprint.footprint.items, [](const auto& child) { return kicad::holdsAlternative<board::PadItem>(child); });
+            return std::ranges::any_of(footprint.footprint.items, [](const auto& child) { return qicad::holdsAlternative<board::PadItem>(child); });
         }
 
         /// The pad numbers a footprint's net-tie groups name of no pad it has, and those a group names
@@ -144,7 +144,7 @@ namespace kicad::detail {
         std::vector<drc::NetTieFault> netTieFaults(const board::FootprintInstanceItem& footprint) {
             std::set<std::string> numbers;
             for (const auto& child : footprint.footprint.items) {
-                if (const auto* pad = kicad::getIf<board::PadItem>(&child)) {
+                if (const auto* pad = qicad::getIf<board::PadItem>(&child)) {
                     numbers.insert(pad->number);
                 }
             }
@@ -259,7 +259,7 @@ namespace kicad::detail {
         /// Reports text that reads the wrong way for its side: mirrored on a front layer, or not
         /// mirrored on a back one, if it shows and the board has the layer and does not hide it.
         void checkText(const board::Item& shown, const board::ItemReference& reference, std::vector<drc::Violation>& found) const {
-            const kicad::Text* text = textOf(shown, reference);
+            const qicad::Text* text = textOf(shown, reference);
             if (!text || text->hidden.value_or(false)) {
                 return;
             }
@@ -283,7 +283,7 @@ namespace kicad::detail {
         }
 
         void checkLayer(const auto& item, const board::ItemReference& reference, std::vector<drc::Violation>& found) const {
-            const auto layer = kicad::visit([&](const auto& value) { return disabledLayerOf(value, inputs.board, stack); }, item);
+            const auto layer = qicad::visit([&](const auto& value) { return disabledLayerOf(value, inputs.board, stack); }, item);
             if (layer) {
                 report(Check::ItemOnDisabledLayer, reference, layer, found);
             }
@@ -301,7 +301,7 @@ namespace kicad::detail {
                 if (layers) {
                     checkLayer(value, reference, found);
                     // A cell is on its own layer, or its table's.
-                    if (const auto* table = kicad::getIf<board::TableItem>(&value)) {
+                    if (const auto* table = qicad::getIf<board::TableItem>(&value)) {
                         for (std::size_t k = 0; k < table->cells.size(); ++k) {
                             const std::string& own = table->cells[k].layer();
                             if (const auto layer = own.empty() ? table->layer : std::optional(own);
@@ -314,7 +314,7 @@ namespace kicad::detail {
                 if (!text) {
                     return;
                 }
-                if (const auto* table = kicad::getIf<board::TableItem>(&value)) {
+                if (const auto* table = qicad::getIf<board::TableItem>(&value)) {
                     for (std::size_t k = 0; k < table->cells.size(); ++k) {
                         checkText(shown, {reference.item, reference.child, k}, found);
                     }
@@ -322,7 +322,7 @@ namespace kicad::detail {
                     checkText(shown, reference, found);
                 }
             };
-            if (const auto* footprint = kicad::getIf<board::FootprintInstanceItem>(&item)) {
+            if (const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&item)) {
                 checkFootprint(i, *footprint, found);
                 for (std::size_t c = 0; c < footprint->footprint.items.size(); ++c) {
                     look(footprint->footprint.items[c], {i, c});
@@ -366,4 +366,4 @@ namespace kicad::detail {
         return inBatches(data.inputs, report, data.inputs.board.items().size(), [&](std::size_t i, std::vector<drc::Violation>& found) { data.check(i, found); }, advanced);
     }
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

@@ -17,13 +17,13 @@
 #include "Detail/SchematicDrawing.hpp"
 #include "Detail/SchematicGraph.hpp"
 #include "Detail/SchematicText.hpp"
-#include "KiCad/Common.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Project.hpp"
-#include "KiCad/Schematic.hpp"
-#include "KiCad/Schematic/Netlist.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Project.hpp"
+#include "QiCad/Schematic.hpp"
+#include "QiCad/Schematic/Netlist.hpp"
 
-namespace kicad::detail {
+namespace qicad::detail {
 
     /// The assembly flags in effect for a placed symbol.
     struct AssemblyFlags {
@@ -214,4 +214,4 @@ namespace kicad::detail {
     /// A definition's footprint filters, split at white space, escapes decoded.
     [[nodiscard]] StringList footprintFilters(const Symbol& definition);
 
-}  // namespace kicad::detail
+}  // namespace qicad::detail

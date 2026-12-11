@@ -13,31 +13,31 @@
 
 #include "Detail/Shapes.hpp"
 #include "Detail/SvgGlyphs.hpp"
-#include "KiCad/Drawing.hpp"
-#include "KiCad/Geometry/RigidTransform.hpp"
+#include "QiCad/Drawing.hpp"
+#include "QiCad/Geometry/RigidTransform.hpp"
 #include "TestFramework.hpp"
 
-using kicad::ErrorCode;
-using kicad::Font;
-using kicad::HorizontalJustification;
-using kicad::Justification;
-using kicad::Text;
-using kicad::Vector2d;
-using kicad::VerticalJustification;
-using kicad::geo::Bezier2d;
-using kicad::geo::Box2d;
-using kicad::geo::BRep2d;
-using kicad::geo::Line2d;
-using kicad::geo::Polygon2d;
+using qicad::ErrorCode;
+using qicad::Font;
+using qicad::HorizontalJustification;
+using qicad::Justification;
+using qicad::Text;
+using qicad::Vector2d;
+using qicad::VerticalJustification;
+using qicad::geo::Bezier2d;
+using qicad::geo::Box2d;
+using qicad::geo::BRep2d;
+using qicad::geo::Line2d;
+using qicad::geo::Polygon2d;
 
 namespace {
 
     // The fonts in Tests/Data/fonts are made by Tools/GenerateTestFonts.py: a
-    // regular and a bold face of "KiCad RW Test" with 1000 units per em, an
+    // regular and a bold face of "QiCad Test" with 1000 units per em, an
     // ascender of 800, a descender of -200 and a line height of 1200.  Their
     // A, B and V are boxes from 50 to 50 short of the advance and from the
     // baseline to 700 up; O is a ring of curves.
-    const std::filesystem::path fontDirectory = std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "fonts";
+    const std::filesystem::path fontDirectory = std::filesystem::path(QICAD_TEST_DATA_DIR) / "fonts";
 
     /// The size that gives an outline face's em `em`: an em is 1.4 times the size.  The tests of outline
     /// faces are reckoned in their ems, as the face's units are.
@@ -70,21 +70,21 @@ namespace {
     /// The test face, its em `height` tall.
     Font testFont(double height) {
         Font font;
-        font.face = "KiCad RW Test";
+        font.face = "QiCad Test";
         font.height = sizeFor(height);
         return font;
     }
 
-    /// Text in its own frame, as kicad::Text measures and outlines it, set on
+    /// Text in its own frame, as qicad::Text measures and outlines it, set on
     /// the page by `placement` as an owner would place it.
     struct PlacedText : Text {
-        kicad::geo::RigidTransform placement;
+        qicad::geo::RigidTransform placement;
 
-        [[nodiscard]] kicad::Result<kicad::geo::OrientedBox2d> measure(const std::vector<std::filesystem::path>& fontPaths, bool useSystemFonts) const {
+        [[nodiscard]] qicad::Result<qicad::geo::OrientedBox2d> measure(const std::vector<std::filesystem::path>& fontPaths, bool useSystemFonts) const {
             return Text::measure(fontPaths, useSystemFonts).transform([&](const auto& box) { return box.transformed(placement.matrix()); });
         }
 
-        [[nodiscard]] kicad::Result<std::vector<Polygon2d>> polygons(const std::vector<std::filesystem::path>& fontPaths, bool useSystemFonts) const {
+        [[nodiscard]] qicad::Result<std::vector<Polygon2d>> polygons(const std::vector<std::filesystem::path>& fontPaths, bool useSystemFonts) const {
             return Text::polygons(fontPaths, useSystemFonts).transform([&](std::vector<Polygon2d> out) {
                 for (auto& polygon : out) {
                     polygon.transform(placement.matrix());
@@ -93,7 +93,7 @@ namespace {
             });
         }
 
-        [[nodiscard]] kicad::Result<BRep2d> brep(const std::vector<std::filesystem::path>& fontPaths, bool useSystemFonts) const {
+        [[nodiscard]] qicad::Result<BRep2d> brep(const std::vector<std::filesystem::path>& fontPaths, bool useSystemFonts) const {
             return Text::brep(fontPaths, useSystemFonts).transform([&](BRep2d shape) {
                 shape.transform(placement.matrix());
                 return shape;
@@ -111,11 +111,11 @@ namespace {
 
 }  // namespace
 
-#if KICAD_RW_TEST_FONTS
+#if QICAD_TEST_FONTS
 
 namespace {
 
-    const std::filesystem::path regularFile = fontDirectory / "KiCadRWTest-Regular.ttf";
+    const std::filesystem::path regularFile = fontDirectory / "QiCadTest-Regular.ttf";
 
     bool near(double a, double b) {
         return std::abs(a - b) < 1e-9;
@@ -199,12 +199,12 @@ TEST_CASE("measureText picks the face closest to the style asked for") {
 
 TEST_CASE("measureText matches family and full names ignoring case") {
     auto font = testFont(1.0);
-    font.face = "kicad rw TEST";
+    font.face = "qicad TEST";
     const auto family = font.measureText("AB", {fontDirectory}, false);
     REQUIRE_OK(family);
     CHECK(near(family->x(), 1.3));
 
-    font.face = "KiCad RW Test Bold";
+    font.face = "QiCad Test Bold";
     const auto fullName = font.measureText("AB", {fontDirectory}, false);
     REQUIRE_OK(fullName);
     CHECK(near(fullName->x(), 1.5));
@@ -225,7 +225,7 @@ TEST_CASE("measureText searches the font paths in order") {
 
 TEST_CASE("measureText reports a face that cannot be found") {
     auto font = testFont(1.0);
-    font.face = "No Such Font Face For kicad_rw";
+    font.face = "No Such Font Face For qicad";
     const auto local = font.measureText("AB", {fontDirectory}, false);
     REQUIRE(!local);
     CHECK_EQ(local.error().code, ErrorCode::FontNotFound);
@@ -300,7 +300,7 @@ TEST_CASE("Text::measure sets the text against its position by the justification
 TEST_CASE("Text::measure turns the text about its position") {
     auto text = testText("AB", 2.0);
     text.justification = Justification{HorizontalJustification::Left, VerticalJustification::Top};
-    text.placement.angle = kicad::Angled::degrees(90.0);
+    text.placement.angle = qicad::Angled::degrees(90.0);
     const auto box = text.measure({fontDirectory}, false);
     REQUIRE_OK(box);
     // The text's x axis turns away from y: it runs 2.6 mm up from the position, its top to the left.
@@ -311,7 +311,7 @@ TEST_CASE("Text::measure turns the text about its position") {
 TEST_CASE("Text::measure mirrors the text across its local y axis") {
     auto text = testText("AB", 2.0);
     text.justification = Justification{HorizontalJustification::Left, VerticalJustification::Top, true};
-    text.placement.angle = kicad::Angled::degrees(90.0);
+    text.placement.angle = qicad::Angled::degrees(90.0);
     const auto box = text.measure({fontDirectory}, false);
     REQUIRE_OK(box);
     // Mirrored, the text runs along its negative x axis, which the turn points down the page.
@@ -350,13 +350,13 @@ TEST_CASE("Text::polygons sets each line by the horizontal justification") {
 TEST_CASE("Text::polygons keeps filled contours clockwise when mirrored and turned") {
     auto text = testText("A", 2.0);
     text.justification = Justification{HorizontalJustification::Left, VerticalJustification::Top, true};
-    text.placement.angle = kicad::Angled::degrees(30.0);
+    text.placement.angle = qicad::Angled::degrees(30.0);
     const auto polygons = text.polygons({fontDirectory}, false);
     REQUIRE_OK(polygons);
     REQUIRE(polygons->size() == 1u);
     CHECK(near((*polygons)[0].signedArea(), 1.4));
 
-    text.placement.angle = kicad::Angled::degrees(0.0);
+    text.placement.angle = qicad::Angled::degrees(0.0);
     const auto unturned = text.polygons({fontDirectory}, false);
     REQUIRE_OK(unturned);
     const double base = 20.0 + baselineBelow(2.0, VerticalJustification::Top);
@@ -462,7 +462,7 @@ TEST_CASE("Text::brep keeps curves, with holes turning the other way") {
 TEST_CASE("Text::brep keeps filled loops clockwise when mirrored and turned") {
     auto text = testText("AO", 2.0);
     text.justification = Justification{HorizontalJustification::Left, VerticalJustification::Top, true};
-    text.placement.angle = kicad::Angled::degrees(30.0);
+    text.placement.angle = qicad::Angled::degrees(30.0);
     const auto shape = text.brep({fontDirectory}, false);
     REQUIRE_OK(shape);
     REQUIRE(shape->loops.size() == 3u);
@@ -511,7 +511,7 @@ TEST_CASE("measureText fails without font support") {
 
 #endif
 
-#if KICAD_RW_TEST_FONTS
+#if QICAD_TEST_FONTS
 
 TEST_CASE("stroke font names are set in the default font") {
     Font stroke;
@@ -705,7 +705,7 @@ TEST_CASE("Text::brep leaves the default font's open strokes open") {
 
 namespace {
 
-    namespace svg = kicad::detail::svg;
+    namespace svg = qicad::detail::svg;
 
     using Edge = BRep2d::Edge;
 
@@ -803,7 +803,7 @@ TEST_CASE("svg: centre lines in an SVG table") {
     CHECK(!svg::centreLines(std::vector<unsigned char>{0, 0, 0}, 1));
 }
 
-#if KICAD_RW_TEST_FONTS
+#if QICAD_TEST_FONTS
 
 TEST_CASE("the default font's glyphs are stroked at the text's thickness") {
     Text text;
@@ -870,7 +870,7 @@ TEST_CASE("the default font strokes every printable character to a closed outlin
 
 #endif
 
-#if KICAD_RW_TEST_FONTS
+#if QICAD_TEST_FONTS
 
 namespace {
 
@@ -886,7 +886,7 @@ namespace {
     /// The box of each outline glyph of `text`, in its own frame.
     std::vector<Box2d> glyphBoxes(const Text& text) {
         std::vector<Box2d> out;
-        const auto glyphs = kicad::detail::textGlyphs(text, {fontDirectory}, false);
+        const auto glyphs = qicad::detail::textGlyphs(text, {fontDirectory}, false);
         REQUIRE_OK(glyphs);
         for (const auto& glyph : *glyphs) {
             const auto box = glyph.boundingBox();

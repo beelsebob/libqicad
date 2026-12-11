@@ -8,27 +8,27 @@
 #include "Detail/Files.hpp"
 #include "Detail/ImageResolution.hpp"
 #include "Detail/Paths.hpp"
-#include "KiCad/Board.hpp"
-#include "KiCad/Common.hpp"
-#include "KiCad/CustomRules.hpp"
-#include "KiCad/DatabaseLibrary.hpp"
-#include "KiCad/DesignBlock.hpp"
-#include "KiCad/DesignBlockLibrary.hpp"
-#include "KiCad/DesignBlockLibrary/Members.hpp"
-#include "KiCad/Environment.hpp"
-#include "KiCad/Footprint.hpp"
-#include "KiCad/FootprintLibrary.hpp"
-#include "KiCad/Jobset.hpp"
-#include "KiCad/LibraryTable.hpp"
-#include "KiCad/LibraryTable/Kind.hpp"
-#include "KiCad/LocalState.hpp"
-#include "KiCad/Project.hpp"
-#include "KiCad/Schematic.hpp"
-#include "KiCad/SymbolLibrary.hpp"
-#include "KiCad/SymbolLibraryDirectory.hpp"
-#include "KiCad/Worksheet.hpp"
+#include "QiCad/Board.hpp"
+#include "QiCad/Common.hpp"
+#include "QiCad/CustomRules.hpp"
+#include "QiCad/DatabaseLibrary.hpp"
+#include "QiCad/DesignBlock.hpp"
+#include "QiCad/DesignBlockLibrary.hpp"
+#include "QiCad/DesignBlockLibrary/Members.hpp"
+#include "QiCad/Environment.hpp"
+#include "QiCad/Footprint.hpp"
+#include "QiCad/FootprintLibrary.hpp"
+#include "QiCad/Jobset.hpp"
+#include "QiCad/LibraryTable.hpp"
+#include "QiCad/LibraryTable/Kind.hpp"
+#include "QiCad/LocalState.hpp"
+#include "QiCad/Project.hpp"
+#include "QiCad/Schematic.hpp"
+#include "QiCad/SymbolLibrary.hpp"
+#include "QiCad/SymbolLibraryDirectory.hpp"
+#include "QiCad/Worksheet.hpp"
 
-namespace kicad {
+namespace qicad {
 
     std::filesystem::path Environment::resolvePath(std::string_view path) const {
         Environment environment = *this;
@@ -136,4 +136,4 @@ namespace kicad {
         return bytes;
     }
 
-}  // namespace kicad
+}  // namespace qicad
