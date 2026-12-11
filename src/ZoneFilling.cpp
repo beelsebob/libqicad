@@ -508,10 +508,14 @@ namespace qicad {
         constexpr double barcodeSeparation = 1.0;
 
         /// How far the width filter for `minThickness` shrinks a fill and
-        /// grows it back (see webFiltered()).
+        /// grows it back.  The filter takes a fill's parts narrower than
+        /// `minThickness` away: it is shrunk by half of it less a micrometre
+        /// with square joins, blobs left smaller than it across dropped
+        /// (webCore()), and the rest grown back with round joins and clipped
+        /// to the fill (webRegrown()).
         double webInset(double minThickness) { return minThickness / 2.0 - 0.001; }
 
-        /// The first half of webFiltered(): `fill` shrunk by its inset with
+        /// The width filter's first half: `fill` shrunk by its inset with
         /// square joins, without the blobs left smaller than `minThickness`
         /// across.
         BRep2d webCore(const BRep2d& fill, double minThickness) {
@@ -529,7 +533,7 @@ namespace qicad {
             return detail::joinedShapes(std::move(kept));
         }
 
-        /// The second half of webFiltered(): `core` grown back by its inset
+        /// The width filter's second half: `core` grown back by its inset
         /// with round joins, and clipped to the `fill` it came from.
         BRep2d webRegrown(const BRep2d& core, const BRep2d& fill, double minThickness) {
             const double inset = webInset(minThickness);
@@ -537,14 +541,6 @@ namespace qicad {
                 return fill;
             }
             return core.expanded(inset).intersected(fill);
-        }
-
-        /// `fill` without its parts narrower than `minThickness`: shrunk by
-        /// half of it less a micrometre with square joins, blobs left smaller
-        /// than it across dropped, the rest grown back with round joins, and
-        /// clipped to `fill`.
-        BRep2d webFiltered(const BRep2d& fill, double minThickness) {
-            return webRegrown(webCore(fill, minThickness), fill, minThickness);
         }
 
         /// `fill`, the width-filtered fill grown back from `core` (see
@@ -1062,6 +1058,7 @@ namespace qicad {
                                        _largestThermalGap}) +
                              settings.thermalGap + settings.minThickness + _widestOpening / 2.0;
                 made.near = _index.overlappingItems(grown(outline.boundingBox(), made.reach));
+                std::erase_if(made.near, [&](std::size_t index) { return qicad::getIf<board::ZoneItem>(&_board.items()[index]) != nullptr; });
                 made.outline = std::move(outline);
                 made.filled = true;
             }
@@ -1184,6 +1181,16 @@ namespace qicad {
                 std::optional<Result<IslandGraph>> graph;
             };
 
+            /// What an item near a zone adds to its fill on a layer: what
+            /// it keeps the fill from, the gaps of its thermal reliefs, the
+            /// reliefs, and the parts of the net's vias a hatch keeps whole.
+            struct Near {
+                std::vector<BRep2d> obstacles;
+                std::vector<BRep2d> gaps;
+                std::vector<Thermal> thermals;
+                std::vector<BRep2d> guarded;
+            };
+
             /// A zone made ready to fill (see prepare()).
             struct Made {
                 ZoneSettings settings;
@@ -1194,7 +1201,8 @@ namespace qicad {
                 /// whose boxes come within `reach` of its outline's, the
                 /// furthest any copper can take from its fill (by the largest
                 /// clearance, rule or hole clearance, a barcode's separation,
-                /// or a thermal relief's gap and spokes).
+                /// or a thermal relief's gap and spokes), but for the board's
+                /// zones, which it meets by their rank.
                 BRep2d outline;
                 /// A hatched zone's stored outline on the board, unsmoothed
                 /// and flattened, which its holes keep from.
@@ -1332,12 +1340,70 @@ namespace qicad {
                 if (!parts) {
                     return std::unexpected(parts.error());
                 }
-                const auto& shapes = work.copper.emplace(index, std::move(*parts)).first->second;
+                return &keepCopper(work, index, std::move(*parts));
+            }
+
+            /// Finds the copper and holes on the layer `work` is for, `layer`,
+            /// of each of the items at `indices` not yet found there (see
+            /// copper() and holesOf()), at once on as many threads as there
+            /// are cores.  What cannot be found is left unfound, with why in
+            /// `unread` (copper) or `unholed` (holes).
+            void findCopper(LayerWork& work, const std::vector<std::size_t>& indices, const std::string& layer, std::map<std::size_t, Error>& unread,
+                            std::map<std::size_t, Error>& unholed) {
+                std::vector<std::size_t> copperOf;
+                std::vector<std::size_t> holesOf;
+                for (const std::size_t index : indices) {
+                    if (!work.copper.contains(index)) {
+                        copperOf.push_back(index);
+                    }
+                    if (!work.holes.contains(index)) {
+                        holesOf.push_back(index);
+                    }
+                }
+                std::vector<Result<std::vector<board::CopperShape>>> copper(copperOf.size());
+                std::vector<std::optional<std::vector<detail::EffectiveHole>>> holes(holesOf.size());
+                std::vector<std::optional<Error>> failed(holesOf.size());
+                detail::threadPool().forEach(copperOf.size() + holesOf.size(), [&](std::size_t k) {
+                    if (k < copperOf.size()) {
+                        try {
+                            copper[k] = _board.copperShapes(shownItem(copperOf[k]), layer, _environment, _fills);
+                        } catch (const std::exception& e) {
+                            copper[k] = std::unexpected(Error{ErrorCode::InvalidValue, e.what()});
+                        }
+                        return;
+                    }
+                    k -= copperOf.size();
+                    try {
+                        holes[k] = detail::effectiveHoles(_board.items()[holesOf[k]], layer, _stack, _layerDepths);
+                    } catch (const std::exception& e) {
+                        failed[k] = Error{ErrorCode::InvalidValue, e.what()};
+                    }
+                });
+                for (std::size_t k = 0; k < copperOf.size(); ++k) {
+                    if (copper[k]) {
+                        keepCopper(work, copperOf[k], std::move(*copper[k]));
+                    } else {
+                        unread.emplace(copperOf[k], std::move(copper[k].error()));
+                    }
+                }
+                for (std::size_t k = 0; k < holesOf.size(); ++k) {
+                    if (failed[k]) {
+                        unholed.emplace(holesOf[k], std::move(*failed[k]));
+                    } else {
+                        keepHoles(work, holesOf[k], std::move(*holes[k]));
+                    }
+                }
+            }
+
+            /// `shapes`, the copper of the item at `index` on the layer `work`
+            /// is for, kept there with each part's box.
+            static const std::vector<board::CopperShape>& keepCopper(LayerWork& work, std::size_t index, std::vector<board::CopperShape> shapes) {
+                const auto& kept = work.copper.emplace(index, std::move(shapes)).first->second;
                 auto& boxes = work.copperBoxes[index];
-                for (const auto& part : shapes) {
+                for (const auto& part : kept) {
                     boxes.push_back(part.shape.boundingBox());
                 }
-                return &shapes;
+                return kept;
             }
 
             /// The holes through the item at `index` on the layer `work` is for,
@@ -1347,12 +1413,18 @@ namespace qicad {
                 if (const auto found = work.holes.find(index); found != work.holes.end()) {
                     return found->second;
                 }
-                const auto& holes = work.holes.emplace(index, detail::effectiveHoles(_board.items()[index], layer, _stack, _layerDepths)).first->second;
+                return keepHoles(work, index, detail::effectiveHoles(_board.items()[index], layer, _stack, _layerDepths));
+            }
+
+            /// `holes`, those through the item at `index` on the layer `work`
+            /// is for, kept there with their boxes.
+            static const std::vector<detail::EffectiveHole>& keepHoles(LayerWork& work, std::size_t index, std::vector<detail::EffectiveHole> holes) {
+                const auto& kept = work.holes.emplace(index, std::move(holes)).first->second;
                 auto& boxes = work.holeBoxes[index];
-                for (const auto& hole : holes) {
+                for (const auto& hole : kept) {
                     boxes.push_back(hole.shape.boundingBox());
                 }
-                return holes;
+                return kept;
             }
 
             /// The box of the fill of the zone `slot` on the layer `work` is
@@ -1731,22 +1803,27 @@ namespace qicad {
                         obstacles.push_back(cut.edges.stroked(2.0 * gap));
                     }
                 }
-                std::vector<BRep2d> gaps;
-                std::vector<Thermal> thermals;
-                std::vector<BRep2d> guarded;  // what a hatch hole may not remove
-                for (const std::size_t index : made.near) {
+                // What each item near it adds, an item at a time on as many
+                // threads as there are cores, its copper and holes there
+                // found first, then gathered in turn.
+                std::map<std::size_t, Error> unread;
+                std::map<std::size_t, Error> unholed;
+                findCopper(work, made.near, layer, unread, unholed);
+                const auto nearOne = [&](const std::size_t index) -> Result<Near> {
+                    Near out;
                     const board::Item& item = _board.items()[index];
                     const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&item);
-                    auto parts = copper(work, index, layer);
-                    if (!parts) {
-                        return std::unexpected(parts.error());
+                    const auto shapes = work.copper.find(index);
+                    if (shapes == work.copper.end()) {
+                        return std::unexpected(unread.at(index));
                     }
+                    const std::vector<board::CopperShape>& parts = shapes->second;
                     const std::vector<geo::Box2d>& partBoxes = work.copperBoxes.at(index);
                     // The parts of the zone's net that connect to it, whose
                     // drills leave the fill whole.
                     std::set<std::optional<std::size_t>> connected;
-                    for (std::size_t p = 0; p < (*parts)->size(); ++p) {
-                        const board::CopperShape& part = (**parts)[p];
+                    for (std::size_t p = 0; p < parts.size(); ++p) {
+                        const board::CopperShape& part = parts[p];
                         const PartKind kind = part.child && footprint ? kindOf(footprint->footprint.items[*part.child]) : kindOf(item);
                         const board::ItemReference reference{index, part.child};
                         if (kind.zone) {
@@ -1763,7 +1840,7 @@ namespace qicad {
                                 const double electrical = clearance(self, reference, layer);
                                 const double gap = physical ? std::max(electrical, *physical) : electrical;
                                 if (gap >= 0.0) {
-                                    obstacles.push_back(grownLand(kind, part.shape, gap, layer));
+                                    out.obstacles.push_back(grownLand(kind, part.shape, gap, layer));
                                 }
                             } else {
                                 // Other copper is cleared only by a rule; a
@@ -1778,17 +1855,17 @@ namespace qicad {
                                         return std::unexpected(hulls.error());
                                     }
                                     for (const auto& hull : *hulls) {
-                                        knockOut(obstacles, hull, gap.value_or(barcodeSeparation));
+                                        knockOut(out.obstacles, hull, gap.value_or(barcodeSeparation));
                                     }
                                 } else if (gap) {
-                                    knockOut(obstacles, part.shape, *gap);
+                                    knockOut(out.obstacles, part.shape, *gap);
                                 }
                             }
                             continue;
                         }
                         if (!kind.connects) {
                             if (physical) {
-                                knockOut(obstacles, part.shape, *physical);
+                                knockOut(out.obstacles, part.shape, *physical);
                             }
                             continue;
                         }
@@ -1803,18 +1880,18 @@ namespace qicad {
                         // track or routed arc of its own net, breaking that
                         // connection, but not from a pad that connects.
                         if (pad == nullptr && how != Connection::None && physical && *physical >= 0.0) {
-                            obstacles.push_back(grownLand(kind, part.shape, *physical, layer));
+                            out.obstacles.push_back(grownLand(kind, part.shape, *physical, layer));
                         }
                         switch (how) {
                             case Connection::Solid:
                                 connected.insert(part.child);
                                 if (pad == nullptr && kind.drilled) {
-                                    guarded.push_back(solid(part.shape).intersected(region));
+                                    out.guarded.push_back(solid(part.shape).intersected(region));
                                 }
                                 break;
                             case Connection::None:
                                 if (const double gap = physical ? std::max(settings.clearance, *physical) : settings.clearance; gap >= 0.0) {
-                                    obstacles.push_back(grownLand(kind, part.shape, gap, layer));
+                                    out.obstacles.push_back(grownLand(kind, part.shape, gap, layer));
                                 }
                                 break;
                             case Connection::Thermal: {
@@ -1822,9 +1899,9 @@ namespace qicad {
                                 Thermal thermal = pad != nullptr ? thermalOf(*pad, *footprint, solid(part.shape), settings, self, reference, layer)
                                                                  : viaThermalOf(solid(part.shape), settings, self, reference, layer);
                                 if (thermal.gap >= 0.0) {
-                                    gaps.push_back(grownLand(kind, part.shape, thermal.gap, layer));
+                                    out.gaps.push_back(grownLand(kind, part.shape, thermal.gap, layer));
                                 }
-                                thermals.push_back(std::move(thermal));
+                                out.thermals.push_back(std::move(thermal));
                                 break;
                             }
                         }
@@ -1834,7 +1911,11 @@ namespace qicad {
                     // via's too unless a physical hole clearance asks
                     // otherwise, but what opens it up there beyond that drill is
                     // knocked out even so; the rest keep the hole clearance.
-                    const auto& holes = holesOf(work, index, layer);
+                    const auto drilled = work.holes.find(index);
+                    if (drilled == work.holes.end()) {
+                        return std::unexpected(unholed.at(index));
+                    }
+                    const auto& holes = drilled->second;
                     for (std::size_t h = 0; h < holes.size(); ++h) {
                         const auto& [child, hole, opened] = holes[h];
                         if (!reaches(work.holeBoxes.at(index)[h], made.reach)) {
@@ -1845,15 +1926,36 @@ namespace qicad {
                         const auto physical = rule(customRules::ConstraintType::PhysicalHoleClearance, self, reference, layer);
                         if (sameNet(zone.effectiveNet(), kind.net) && connected.contains(child)) {
                             if (opened) {
-                                knockOut(obstacles, hole, physical.value_or(0.0));
+                                knockOut(out.obstacles, hole, physical.value_or(0.0));
                             } else if (kind.pad == nullptr && physical) {
-                                knockOut(obstacles, hole, *physical);
+                                knockOut(out.obstacles, hole, *physical);
                             }
                             continue;
                         }
                         const double gap = rule(customRules::ConstraintType::HoleClearance, self, reference, layer).value_or(_holeClearance);
-                        knockOut(obstacles, hole, physical ? std::max(gap, *physical) : gap);
+                        knockOut(out.obstacles, hole, physical ? std::max(gap, *physical) : gap);
                     }
+                    return out;
+                };
+                std::vector<std::optional<Result<Near>>> nears(made.near.size());
+                detail::threadPool().forEach(made.near.size(), [&](std::size_t k) {
+                    try {
+                        nears[k] = nearOne(made.near[k]);
+                    } catch (const std::exception& e) {
+                        nears[k] = std::unexpected(Error{ErrorCode::InvalidValue, e.what()});
+                    }
+                });
+                std::vector<BRep2d> gaps;
+                std::vector<Thermal> thermals;
+                std::vector<BRep2d> guarded;  // what a hatch hole may not remove
+                for (auto& near : nears) {
+                    if (!*near) {
+                        return std::unexpected(std::move(near->error()));
+                    }
+                    std::ranges::move(near->value().obstacles, std::back_inserter(obstacles));
+                    std::ranges::move(near->value().gaps, std::back_inserter(gaps));
+                    std::ranges::move(near->value().thermals, std::back_inserter(thermals));
+                    std::ranges::move(near->value().guarded, std::back_inserter(guarded));
                 }
                 // Keepouts forbidding copper pours on the layer, which leave
                 // a teardrop alone.
@@ -1903,10 +2005,16 @@ namespace qicad {
                 }
                 const BRep2d available = region.subtracted(std::span<const BRep2d>(obstacles));
                 const BRep2d cleared = available.subtracted(std::span<const BRep2d>(gaps));
+                // The width filter's core of that, which is the fill's own
+                // where no spoke joins it.
+                BRep2d core = webCore(cleared, settings.minThickness);
                 // Spokes whose ends reach the fill as the width filter leaves
                 // it, kept out of the clearances and other pads' gaps; then
                 // the filter takes them with the rest.
-                const BRep2d filtered = webFiltered(cleared, settings.minThickness);
+                std::optional<BRep2d> filtered;
+                if (!thermals.empty()) {
+                    filtered = webRegrown(core, cleared, settings.minThickness);
+                }
                 std::vector<geo::Box2d> gapBoxes;
                 gapBoxes.reserve(gaps.size());
                 for (const auto& gap : gaps) {
@@ -1921,7 +2029,7 @@ namespace qicad {
                         ends.push_back(piece.end);
                     }
                 }
-                const std::vector<bool> reached = strictlyInside(filtered, ends);
+                const std::vector<bool> reached = filtered ? strictlyInside(*filtered, ends) : std::vector<bool>{};
                 std::vector<BRep2d> joined{cleared};
                 for (std::size_t k = 0, e = 0; k < thermals.size(); ++k) {
                     for (auto& piece : pieces[k]) {
@@ -1939,9 +2047,14 @@ namespace qicad {
                         joined.push_back(std::move(clipped));
                     }
                 }
-                const BRep2d whole = detail::joinedShapes(std::move(joined));
-                const BRep2d core = webCore(whole, settings.minThickness);
-                BRep2d fill = webRegrown(core, whole, settings.minThickness);
+                // With no spoke, what is cleared is whole, and its core and
+                // filtered fill are those already found.
+                const bool spoked = joined.size() > 1;
+                const BRep2d whole = spoked ? detail::joinedShapes(std::move(joined)) : cleared;
+                if (spoked) {
+                    core = webCore(whole, settings.minThickness);
+                }
+                BRep2d fill = !spoked && filtered ? std::move(*filtered) : webRegrown(core, whole, settings.minThickness);
                 if (settings.mode == board::ZoneFillMode::Hatch) {
                     fill = hatched(fill, core, made.stored, settings, hatchPosition(zone, layer), guarded, _maxError);
                 } else if (settings.mode == board::ZoneFillMode::Thieving) {
@@ -2033,6 +2146,10 @@ namespace qicad {
                         break;
                     }
                     const board::Item& item = _board.items()[index];
+                    // A zone's own fill is neither (it is among the parts).
+                    if (qicad::getIf<board::ZoneItem>(&item)) {
+                        continue;
+                    }
                     const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&item);
                     auto parts = copper(work, index, layer);
                     if (!parts) {

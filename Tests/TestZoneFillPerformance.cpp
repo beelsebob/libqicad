@@ -163,10 +163,11 @@ namespace {
 
 TEST_CASE("performance: refilling a zone round a grid of footprints") {
     // Most of the time goes on filtering the fill by its minimum width,
-    // twice for each layer (see webFiltered()), which grows a little faster
-    // than the fill's edges do; the two layers are filled at once.  Finding
-    // the fill's parts and which of them its net's copper reaches, and the
-    // footprints' copper, take little.
+    // twice for each layer as thermal spokes join it (once to find which
+    // spokes reach the fill, once for the fill with them), which grows a
+    // little faster than the fill's edges do; the two layers are filled at
+    // once.  Finding the fill's parts and which of them its net's copper
+    // reaches, and the footprints' copper, take little.
     const int size = 32;
     const int factor = 4;
     const qicad::Board small = keyboard(size);
