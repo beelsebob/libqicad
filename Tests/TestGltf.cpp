@@ -2298,6 +2298,49 @@ TEST_CASE("model materials: guessed from the library's colours") {
     CHECK_EQ(material.metallic, 0.0);
 }
 
+TEST_CASE("model materials: greys up to a mid grey are moulding shown near black, but for two cans' greys") {
+    using kicad::detail::estimatedMaterial;
+    using Rgb = kicad::detail::step::Rgb;
+    const auto rgb = [](int red, int green, int blue) { return Rgb{red / 255.0, green / 255.0, blue / 255.0}; };
+    const auto nearBlack = [](const kicad::detail::EstimatedMaterial& material) {
+        return material.colour && std::abs(material.colour->red - 38.0 / 255.0) < 1e-12 && std::abs(material.colour->green - 37.0 / 255.0) < 1e-12 &&
+               std::abs(material.colour->blue - 37.0 / 255.0) < 1e-12;
+    };
+    // A maker's MOSFET drawn mid grey: moulding, shown in the library's near
+    // black, as rough and stippled as the library's.
+    auto material = estimatedMaterial(Rgb{0.43529412150383, 0.43529412150383, 0.43529412150383}, 0.0);
+    CHECK_EQ(material.name, "epoxy");
+    CHECK(nearBlack(material));
+    CHECK(material.surface == estimatedMaterial(rgb(38, 37, 37), 0.0).surface);
+    CHECK_EQ(material.roughness, estimatedMaterial(rgb(38, 37, 37), 0.0).roughness);
+    // So every grey from the table's darkest moulding up to it, its
+    // channels within 8 of each other: makers' QFNs, an inductor's ferrite,
+    // a connector's blue-grey.
+    for (const Rgb& grey : {rgb(21, 21, 21), rgb(31, 31, 31), rgb(64, 64, 64), rgb(64, 67, 72), rgb(111, 111, 111)}) {
+        CHECK_EQ(estimatedMaterial(grey, 0.0).name, "epoxy");
+        CHECK(nearBlack(estimatedMaterial(grey, 0.0)));
+    }
+    // Darker, lighter or more coloured, plastic; clear, clear plastic.
+    CHECK_EQ(estimatedMaterial(rgb(20, 20, 20), 0.0).name, "plastic");
+    CHECK_EQ(estimatedMaterial(rgb(112, 112, 112), 0.0).name, "plastic");
+    CHECK_EQ(estimatedMaterial(rgb(64, 64, 73), 0.0).name, "plastic");
+    CHECK_EQ(estimatedMaterial(rgb(64, 64, 64), 0.5).name, "clear plastic");
+    // The table's own greys in that range as they were: its steel cans, and
+    // its mouldings in their own near black.
+    CHECK_EQ(estimatedMaterial(rgb(109, 109, 109), 0.0).name, "steel");
+    CHECK_EQ(estimatedMaterial(rgb(76, 76, 76), 0.0).name, "steel");
+    CHECK_EQ(estimatedMaterial(rgb(21, 22, 24), 0.0).name, "epoxy");
+    CHECK(!estimatedMaterial(rgb(21, 22, 24), 0.0).colour);
+    // The library's TO cans' and round crystals' greys steel, in their own
+    // colour, matched exactly: a step away is moulding.
+    material = estimatedMaterial(Rgb{0.40000000596, 0.40000000596, 0.40000000596}, 0.0);
+    CHECK_EQ(material.name, "steel");
+    CHECK(!material.colour);
+    CHECK_EQ(estimatedMaterial(Rgb{0.247058823705, 0.247058823705, 0.247058823705}, 0.0).name, "steel");
+    CHECK_EQ(estimatedMaterial(rgb(103, 103, 103), 0.0).name, "epoxy");
+    CHECK_EQ(estimatedMaterial(Rgb{0.2509803921568627416, 0.2509803921568627416, 0.2509803921568627416}, 0.0).name, "epoxy");
+}
+
 TEST_CASE("model materials: thin, folded bodies of a light colour no table knows are sheet metal") {
     using kicad::detail::BodyShape;
     using kicad::detail::sheetMetal;

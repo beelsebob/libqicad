@@ -1107,20 +1107,22 @@ namespace kicad {
         // colours (tinned leads' light grey, plated contacts' gold, moulded
         // bodies' near black): metals metallic, each as rough as it is likely
         // to be, named for it and the colour (`tin (#D2D1C7)`); a colour that
-        // suggests nothing is plastic, clear when it lets light through.  A
-        // few makers' colours are known too, and where a maker tints a metal
-        // (a grey-blue steel shell, an orange gold), it is shown in the
-        // metal's own colour, though named for the file's.  A light grey or
-        // white the table does not know is sheet metal (`sheet metal
-        // (#FFFFFF)`: metallic, in the file's colour) where a closed body of
-        // it is folded sheet, its walls 0.4 mm thick or less on average and
-        // its box more than three walls deep each way (a module's shield, a
-        // jack's shell), and so are the file's other faces of that colour.
-        // Each such
-        // material but clear plastic, ceramic and ink has a surface of this
-        // library's own, mapped as the board's are (below), 1.6 mm to a copy:
-        // moulded bodies (0.75 rough) and other plastic (0.7) a fine moulded
-        // stipple, metals a subtle grain.  What a
+        // suggests nothing is plastic, clear when it lets light through, but
+        // for a grey from the library's darkest moulding (21/255) to a mid grey
+        // (111/255), which is moulding shown in the library's near black, like
+        // a maker's MOSFET drawn mid grey; the library's greys for TO packages'
+        // and round crystals' cans are steel.  A few makers' colours are known
+        // too, and where a maker tints a metal (a grey-blue steel shell, an
+        // orange gold), it is shown in the metal's own colour, though named for
+        // the file's.  A light grey or white the table does not know is sheet
+        // metal (`sheet metal (#FFFFFF)`: metallic, in the file's colour) where
+        // a closed body of it is folded sheet, its walls 0.4 mm thick or less
+        // on average and its box more than three walls deep each way (a
+        // module's shield, a jack's shell), and so are the file's other faces
+        // of that colour.  Each such material but clear plastic, ceramic and
+        // ink has a surface of this library's own, mapped as the board's are
+        // (below), 1.6 mm to a copy: moulded bodies (0.75 rough) and other
+        // plastic (0.7) a fine moulded stipple, metals a subtle grain.  What a
         // file holds that cannot be meshed (a face whose surface or loops this
         // library cannot follow) is left out, listed in `warnings` once for the
         // first footprint using the file.

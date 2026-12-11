@@ -81,19 +81,54 @@ namespace kicad::detail {
             Known{176, 169, 152, ink},
         };
 
+        // Matched exactly (to the nearest 255th), as makers draw other things
+        // a step away: a USB-C receptacle's insulator, an inductor's ferrite
+        // and a module's chips 64/255 grey.
+        constexpr std::array exactly{
+            // Cans of TO-5, TO-8, TO-11, TO-18, TO-39, TO-46 and TO-52
+            // packages.
+            Known{102, 102, 102, steel},
+            // Cans of round tuning-fork crystals.
+            Known{63, 63, 63, steel},
+        };
+
+        /// Moulding in a grey the table does not know, shown in the
+        /// library's near black.
+        constexpr EstimatedMaterial moulding = shownIn(epoxy, 38, 37, 37);
+
     }  // namespace
 
     namespace {
 
         /// The table's entry for `colour`, if it has one.
         const Known* listed(const step::Rgb& colour) {
-            const auto near = [](double value, int known) { return std::abs(value * 255.0 - known) <= 2.0; };
+            const auto within = [&](const Known& k, double tolerance) {
+                return std::abs(colour.red * 255.0 - k.red) <= tolerance && std::abs(colour.green * 255.0 - k.green) <= tolerance &&
+                       std::abs(colour.blue * 255.0 - k.blue) <= tolerance;
+            };
+            for (const Known& k : exactly) {
+                if (within(k, 0.5)) {
+                    return &k;
+                }
+            }
             for (const Known& k : known) {
-                if (near(colour.red, k.red) && near(colour.green, k.green) && near(colour.blue, k.blue)) {
+                if (within(k, 2.0)) {
                     return &k;
                 }
             }
             return nullptr;
+        }
+
+        /// Whether `colour` is a grey from the table's darkest moulding (21
+        /// a channel, of 255) to 111, its channels within 8 of each other.
+        bool mouldingGrey(const step::Rgb& colour) {
+            const auto byte = [](double value) { return std::lround(std::clamp(value, 0.0, 1.0) * 255.0); };
+            const long red = byte(colour.red);
+            const long green = byte(colour.green);
+            const long blue = byte(colour.blue);
+            const long least = std::min({red, green, blue});
+            const long most = std::max({red, green, blue});
+            return least >= 21 && most <= 111 && most - least <= 8;
         }
 
         constexpr EstimatedMaterial sheet{"sheet metal", 1.0, 0.35, std::nullopt, grain};
@@ -104,8 +139,10 @@ namespace kicad::detail {
         if (transparency > 0.0) {
             return clearPlastic;
         }
-        const Known* k = listed(colour);
-        return k ? k->material : plastic;
+        if (const Known* k = listed(colour)) {
+            return k->material;
+        }
+        return mouldingGrey(colour) ? moulding : plastic;
     }
 
     bool sheetMetal(const step::Rgb& colour, double transparency, const BodyShape& shape) {

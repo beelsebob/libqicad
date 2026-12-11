@@ -37,7 +37,13 @@ namespace kicad::detail {
     /// leads, the gold of plated contacts, the near black of moulded bodies.
     /// Those colours, matched to within 2/255 a channel, give metals (tin,
     /// gold, copper, brass, nickel, steel) and some others (epoxy, ceramic,
-    /// ink); any other colour is plastic, clear when it lets light through
+    /// ink).  Two more, the library's greys for TO packages' cans (102/255)
+    /// and round crystals' cans (63/255), are steel matched exactly, as
+    /// makers draw insulators, ferrite and chips 64/255.  Any other grey
+    /// (channels within 8/255 of each other) from the darkest moulding the
+    /// table knows, 21/255, to 111/255 is moulding (epoxy) shown in the
+    /// library's near black: a maker's MOSFET drawn mid grey is near black.
+    /// Any other colour is plastic, clear when it lets light through
     /// (`transparency` above 0).  The table is this library's own, made from
     /// where those colours lie in the library's models, and a few makers'
     /// models' colours that the library's do not use, each shown in its
