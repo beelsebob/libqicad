@@ -120,7 +120,9 @@ namespace kicad::board {
     };
 
     /// A footprint's 3D model that a STEP export (Board::stepData()) left out,
-    /// and why: one for each footprint whose model fails.  Or a countersink
+    /// and why: one for each footprint whose model fails.  Or a footprint
+    /// with no model to place: then no model, and the problem `the footprint
+    /// <library:name> has no 3D model`.  Or a countersink
     /// the export left uncut in some solid (Detail/StepCuts.hpp says which it
     /// cannot cut): then no model, the countersink's centre, and its pad's
     /// footprint's reference (none for a via's).
@@ -129,7 +131,8 @@ namespace kicad::board {
         std::string reference;
         /// Where the footprint (or countersink) is, in board coordinates.
         Point2d position;
-        /// The model's path as the footprint gives it; empty for a countersink.
+        /// The model's path as the footprint gives it; empty for a countersink
+        /// or a footprint with no model.
         std::string model;
         /// Why it was left out: `was not found`, `is an IGES file, ...`; for a
         /// countersink, the whole of it: `the front countersink of pad 1 at
@@ -183,7 +186,12 @@ namespace kicad::board {
         /// `cut_vias_in_body`: drill vias through the dielectrics, and model
         /// their plating and fill.
         bool cutViasInBody = false;
-        /// `fill_all_vias`: treat every via as filled.
+        /// `fill_all_vias`: treat every via as filled; and, this library's
+        /// addition, every via in a pad (thermal vias in an exposed pad:
+        /// a plated through-hole pad numbered as one of its footprint's
+        /// surface-mount pads is), filled and plated over, the paste and its
+        /// solder running on over it.  Open, a via in a pad draws the molten
+        /// solder down its barrel (docs/SolderReflow.md §10).
         bool fillAllVias = false;
         /// `extra_pad_thickness`: outer pad copper 0.005 mm thicker outward.
         bool extraPadThickness = true;
@@ -222,6 +230,21 @@ namespace kicad::board {
         bool copperFinish = false;
         /// Solder on the paste layers' openings.
         bool solder = false;
+        /// Solder on plated through-hole pads, on the side of the board
+        /// opposite their component, where a wave or hand-soldered joint
+        /// forms: on the plated through-hole pads of a footprint whose models
+        /// these options select.  All of them if the footprint has the
+        /// `through_hole` attribute.  If it has the `smd` attribute (as some
+        /// libraries give connectors whose pins pass through the board), each
+        /// that shares its number with none of its surface-mount pads: the
+        /// rest are vias in those pads, as thermal vias are.  None if it has
+        /// neither (a mounting hole, say).  Here it is a washer on the pad's
+        /// exposed metal on that side, as thick as the stencil (the
+        /// stylesheet's `3d.solder`), which marks where the joint is but not
+        /// how much solder it holds: that depends on the pin standing in the
+        /// hole, which a glTF export finds and melts the solder onto
+        /// (GltfOptions::meltSolder).
+        bool solderThroughHole = false;
         /// The radial thickness of plating in a hole.
         double platingThickness = 0.025;
         /// The product name, the destination's basename in exportStep();
@@ -244,8 +267,9 @@ namespace kicad::board {
         bool binary = true;
         /// Whether footprints' models' materials are guessed from their
         /// colours (metals metallic, and each as rough as it is likely to
-        /// be), as their files name no materials; else each is its colour,
-        /// not metallic and half rough.
+        /// be, a maker's tinted metal in the metal's own colour), as their
+        /// files name no materials; else each is its colour, not metallic and
+        /// half rough.
         bool estimateMaterials = false;
         /// Whether the solder paste (`model.solder`) is shown melted: each
         /// deposit as the shape its molten solder takes on the exposed metal
@@ -255,6 +279,16 @@ namespace kicad::board {
         /// says how it melts.  Paste that joins two pieces of metal, or lies
         /// on none, or that cannot be melted (a pin through its hole, say),
         /// is left as printed, with a warning.
+        ///
+        /// The through-hole solder (`model.solderThroughHole`) melts the same
+        /// way: it fills the hole's barrel round the pin, and the rest is a
+        /// fillet from the pad's edge up the part of the pin that pokes
+        /// through; with no pin in the hole, it fills the barrel and domes
+        /// over the pad.  It holds the barrel's gap round the pin and a
+        /// fillet of the pad's mean width (docs/SolderReflow.md, §11), and any
+        /// paste printed on the pad on that side.  A pad whose pin ends inside
+        /// its hole, crosses its edge or runs off its pad, or whose metal
+        /// joins another pad's, keeps its washer, with a warning.
         bool meltSolder = true;
         /// How far the molten solder's surface may stray from the shape
         /// found, in millimetres; greater than 0.  Coarser than `maxError`,

@@ -422,7 +422,7 @@ TEST_CASE("stylesheet: 3d materials, PBR and Blinn-Phong") {
               "ambient": "#111111", "diffuse": "texture.jpg", "specular": "texture.jpg",
               "normal": "normal.jpg", "specularPower": 1.3
             },
-            "mask_front": { "thickness": 0.03 },
+            "mask_front": { "thickness": 0.03, "texture_size": 2.5 },
             "silkscreen": { "albedo": "rgba(250, 250, 250, 0.5)", "stackup_colour": true }
           }
         })json";
@@ -458,6 +458,8 @@ TEST_CASE("stylesheet: 3d materials, PBR and Blinn-Phong") {
     CHECK(!materials.prepreg.stackupColour);
 
     CHECK(materials.maskFront.thickness == std::optional<double>(0.03));
+    CHECK(materials.maskFront.textureSize == std::optional<double>(2.5));
+    CHECK(!materials.substrate.textureSize);
     CHECK(materials.maskFront.stackupColour);
     CHECK(!materials.maskBack.thickness);
     CHECK(materials.silkscreen.stackupColour);
@@ -508,6 +510,28 @@ TEST_CASE("stylesheet: how the solder paste melts") {
     CHECK(!Stylesheet::parse(R"json({ "3d": { "reflow": { "viscosity": 1 } } })json").has_value());
 }
 
+TEST_CASE("stylesheet: the stencil, 0.12 thick, printing 0.07 past the paste's openings") {
+    const kicad::BoardMaterials defaults;
+    CHECK(defaults.solder.thickness == std::optional<double>(0.12));
+    CHECK(defaults.pasteMargin == 0.07);
+    // Read, written only where it differs, and read back.
+    auto read = Stylesheet::parse(R"json({ "version": 2, "3d": { "paste_margin": -0.05 } })json");
+    REQUIRE_OK(read);
+    CHECK(read->materials.pasteMargin == -0.05);
+    auto text = read->serialize();
+    REQUIRE_OK(text);
+    CHECK(text->find("\"paste_margin\"") != std::string::npos);
+    auto again = Stylesheet::parse(*text);
+    REQUIRE_OK(again);
+    CHECK(again->materials.pasteMargin == -0.05);
+    text = Stylesheet{}.serialize();
+    REQUIRE_OK(text);
+    CHECK(text->find("\"paste_margin\"") == std::string::npos);
+    // At most a millimetre either way, and a number.
+    CHECK(!Stylesheet::parse(R"json({ "3d": { "paste_margin": 1.5 } })json").has_value());
+    CHECK(!Stylesheet::parse(R"json({ "3d": { "paste_margin": "wide" } })json").has_value());
+}
+
 TEST_CASE("stylesheet: 3d materials refuse what they cannot be") {
     // Both kinds at once.
     CHECK(!Stylesheet::parse(R"json({ "3d": { "copper": { "albedo": "#ffffff", "diffuse": "#ffffff" } } })json").has_value());
@@ -515,6 +539,9 @@ TEST_CASE("stylesheet: 3d materials refuse what they cannot be") {
     CHECK(!Stylesheet::parse(R"json({ "3d": { "substrate": { "thickness": 1.6 } } })json").has_value());
     CHECK(!Stylesheet::parse(R"json({ "3d": { "copper": { "thickness": 0.035 } } })json").has_value());
     CHECK(!Stylesheet::parse(R"json({ "3d": { "mask_front": { "thickness": -1 } } })json").has_value());
+    // An image of no size.
+    CHECK(!Stylesheet::parse(R"json({ "3d": { "copper": { "texture_size": 0 } } })json").has_value());
+    CHECK(!Stylesheet::parse(R"json({ "3d": { "copper": { "texture_size": -2 } } })json").has_value());
     CHECK(!Stylesheet::parse(R"json({ "3d": { "core": {} } })json").has_value());
     CHECK(!Stylesheet::parse(R"json({ "3d": { "copper": { "shininess": 3 } } })json").has_value());
     // Leniently, the rest is read.

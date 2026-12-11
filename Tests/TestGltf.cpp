@@ -12,8 +12,10 @@
 #include <numbers>
 #include <optional>
 #include <random>
+#include <set>
 #include <sstream>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -22,12 +24,14 @@
 #include "Detail/ImageResolution.hpp"
 #include "Detail/Icosphere.hpp"
 #include "Detail/ModelMaterials.hpp"
+#include "Detail/SolderJoints.hpp"
 #include "Detail/SolderReflow.hpp"
 #include "Detail/StepEvaluation.hpp"
 #include "Detail/StepGeometry.hpp"
 #include "Detail/StepMeshing.hpp"
 #include "Detail/StepSource.hpp"
 #include "Detail/Triangulation.hpp"
+#include "Detail/Unicode.hpp"
 #include "KiCad/Board.hpp"
 #include "KiCad/Environment.hpp"
 #include "KiCad/Stylesheet.hpp"
@@ -202,7 +206,7 @@ namespace {
     std::vector<T> accessorValues(const Asset& asset, std::size_t accessor) {
         const json& a = asset.document["accessors"][accessor];
         const json& view = asset.document["bufferViews"][a["bufferView"].get<std::size_t>()];
-        const std::size_t components = a["type"] == "VEC3" ? 3 : 1;
+        const std::size_t components = a["type"] == "VEC3" ? 3 : a["type"] == "VEC2" ? 2 : 1;
         const std::size_t count = a["count"].get<std::size_t>() * components;
         const std::size_t offset = view.value("byteOffset", std::size_t{0}) + a.value("byteOffset", std::size_t{0});
         REQUIRE(offset + count * 4 <= asset.buffer.size());
@@ -1682,6 +1686,62 @@ TEST_CASE("step meshing: an assembly's placements, names and colours") {
     CHECK(std::abs(geometry.bodies[1].colour->transparency - 0.6) < 1e-12);
 }
 
+TEST_CASE("step meshing: names decoded to UTF-8, whatever the file holds") {
+    // Bytes not in UTF-8 sequences become ISO 8859-1; valid UTF-8 stays.
+    using kicad::detail::validUtf8;
+    CHECK_EQ(validUtf8("plain"), std::string("plain"));
+    CHECK_EQ(validUtf8("caf\xC3\xA9 \xF0\x9F\x98\x80"), std::string("caf\xC3\xA9 \xF0\x9F\x98\x80"));
+    CHECK_EQ(validUtf8("\xCA\xE4\xC8\xEB" "1"), std::string("\xC3\x8A\xC3\xA4\xC3\x88\xC3\xAB" "1"));
+    CHECK_EQ(validUtf8("\xC3"), std::string("\xC3\x83"));              // cut short
+    CHECK_EQ(validUtf8("\xC0\xAF"), std::string("\xC3\x80\xC2\xAF"));  // overlong
+    CHECK_EQ(validUtf8("\xED\xA0\x80"), std::string("\xC3\xAD\xC2\xA0\xC2\x80"));  // a surrogate
+
+    // The assembly fixture renamed with each of the format's escapes, and
+    // with raw bytes some files hold: UTF-8, and GBK.
+    std::string text = fileText(stepModels / "assembly.step");
+    const auto rename = [&](const std::string& from, const std::string& to) {
+        const auto at = text.find(from);
+        REQUIRE(at != std::string::npos);
+        text.replace(at, from.size(), to);
+    };
+    rename("PRODUCT('assembly','assembly'", R"(PRODUCT('caf\X\E9 \S\a','caf\X\E9 \S\a')");
+    rename("NEXT_ASSEMBLY_USAGE_OCCURRENCE('block 1','block 1'", R"(NEXT_ASSEMBLY_USAGE_OCCURRENCE('\X2\04220432\X0\ \X2\D83DDE00\X0\','\X2\04220432\X0\ \X2\D83DDE00\X0\')");
+    rename("NEXT_ASSEMBLY_USAGE_OCCURRENCE('block 2','block 2'", "NEXT_ASSEMBLY_USAGE_OCCURRENCE('\xCA\xE4\xC8\xEB" "2','\xCA\xE4\xC8\xEB" "2'");
+    rename("NEXT_ASSEMBLY_USAGE_OCCURRENCE('lens','lens'", "NEXT_ASSEMBLY_USAGE_OCCURRENCE('lens \xC3\xA9','lens \xC3\xA9'");
+    rename("MANIFOLD_SOLID_BREP('block'", R"(MANIFOLD_SOLID_BREP('\X4\0001F600\X0\''s \\ \PA\x')");
+    const auto source = step::Source::parse(text);
+    REQUIRE_OK(source);
+    const step::Geometry geometry = step::geometryOf(*source);
+    REQUIRE(geometry.roots.size() == std::size_t{1});
+    const auto& top = geometry.shapes[geometry.roots.front()];
+    CHECK_EQ(top.name, std::string("caf\xC3\xA9 \xC3\xA1"));
+    REQUIRE(top.children.size() == std::size_t{3});
+    CHECK_EQ(top.children[0].name, std::string("\xD0\xA2\xD0\xB2 \xF0\x9F\x98\x80"));
+    CHECK_EQ(top.children[1].name, std::string("\xC3\x8A\xC3\xA4\xC3\x88\xC3\xAB" "2"));
+    CHECK_EQ(top.children[2].name, std::string("lens \xC3\xA9"));
+    REQUIRE(!geometry.bodies.empty());
+    CHECK_EQ(geometry.bodies[0].name, std::string("\xF0\x9F\x98\x80's \\ x"));
+
+    // In a glTF export: valid UTF-8 JSON (as readGlb() parses it), the names in it.
+    const std::filesystem::path directory = std::filesystem::temp_directory_path() / "kicad_rw_gltf_names";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+    std::ofstream(directory / "named.step", std::ios::binary) << text;
+    const auto board = stepModelBoard(stepModelFootprint("R1", "20 10", "(attr smd) (model \"" + (directory / "named.step").generic_string() + "\")"));
+    std::vector<kicad::board::StepWarning> warnings;
+    auto data = board.gltfData(stepModelEnvironment(), gltfOptions(), &warnings);
+    REQUIRE_OK(data);
+    auto asset = readGlb(*data);
+    REQUIRE(asset.has_value());
+    std::set<std::string> names;
+    for (const json& node : asset->document["nodes"]) {
+        names.insert(node.value("name", std::string()));
+    }
+    CHECK(names.contains("\xC3\x8A\xC3\xA4\xC3\x88\xC3\xAB" "2"));
+    CHECK(names.contains("\xD0\xA2\xD0\xB2 \xF0\x9F\x98\x80"));
+    std::filesystem::remove_all(directory);
+}
+
 TEST_CASE("board gltf: footprints' STEP models meshed once, placed, and coloured") {
     const auto board = stepModelBoard(stepModelFootprint("R1", "20 10", "(attr smd) (model \"${FIXTURES}/box.step\")") +
                                       stepModelFootprint("R2", "40 10", "(attr smd) (model \"${FIXTURES}/box.step\" (offset (xyz 1 2 3)))") +
@@ -1881,14 +1941,20 @@ TEST_CASE("board gltf: solder paste melted onto its pads and up the terminations
     REQUIRE_OK(board);
     kicad::board::GltfOptions options = gltfOptions();
     options.maxError = 0.01;
+    // The paste printed as the layer has it, for volumes known from its
+    // openings' areas; the default stencil.
+    kicad::Environment environment = stepModelEnvironment();
+    environment.stylesheet.materials.pasteMargin = 0.0;
     std::vector<kicad::board::StepWarning> warnings;
-    auto data = board->gltfData(stepModelEnvironment(), options, &warnings);
+    auto data = board->gltfData(environment, options, &warnings);
     REQUIRE_OK(data);
     // Paste that would bridge two nets, paste on no metal, and paste a pin
     // stands in: each left as printed, and told of.
     std::vector<std::string> told;
     for (const auto& warning : warnings) {
-        told.push_back(warning.message());
+        if (!warning.problem.ends_with("has no 3D model")) {
+            told.push_back(warning.message());
+        }
     }
     std::ranges::sort(told);
     REQUIRE(told.size() == std::size_t{3});
@@ -1952,7 +2018,7 @@ TEST_CASE("board gltf: solder paste melted onto its pads and up the terminations
     CHECK(std::abs(top - bottom - 0.12) < 1e-5);
 
     // Half as much metal in the paste, half as much solder.
-    kicad::Environment leaner = stepModelEnvironment();
+    kicad::Environment leaner = environment;
     leaner.stylesheet.materials.reflow.metalFraction = 0.255;
     data = board->gltfData(leaner, options);
     REQUIRE_OK(data);
@@ -1962,22 +2028,206 @@ TEST_CASE("board gltf: solder paste melted onto its pads and up the terminations
     REQUIRE(lean != nullptr);
     CHECK(std::abs(meshOf(*asset, *lean).volume - 0.8 * 0.9 * paste / 2.0) < 2e-5);
 
-    // Unmelted, all of it as printed, and nothing to tell.
+    // Unmelted, all of it as printed, and nothing to tell but the
+    // footprints naming no model.
     options.meltSolder = false;
     warnings.clear();
     data = board->gltfData(stepModelEnvironment(), options, &warnings);
     REQUIRE_OK(data);
-    CHECK(warnings.empty());
+    CHECK(std::ranges::all_of(warnings, [](const auto& w) { return w.problem.ends_with("has no 3D model"); }));
     asset = readGlb(*data);
     REQUIRE(asset.has_value());
     const json* prism = nodeAt(asset->document, {"PCB", "Components", "R1", "Paste", "Pin 1"});
     REQUIRE(prism != nullptr);
-    CHECK(std::abs(meshOf(*asset, *prism).volume - 0.8 * 0.9 * 0.12) < 1e-5);
+    // By default printed 0.07 past its 0.8 by 0.9 opening, its corners
+    // rounded, as thick as the 0.12 stencil: to within the corners' arcs'
+    // division into chords.
+    const double overprinted = (0.8 + 0.14) * (0.9 + 0.14) - (4.0 - std::numbers::pi) * 0.07 * 0.07;
+    CHECK(std::abs(meshOf(*asset, *prism).volume - overprinted * 0.12) < 0.12 * 2.0 * std::numbers::pi * 0.07 * options.maxError);
 
     // The solder's tolerance must be positive.
     options.meltSolder = true;
     options.solderMaxError = 0.0;
     CHECK(!board->gltfData(stepModelEnvironment(), options).has_value());
+}
+
+TEST_CASE("solder reflow: a through-hole fillet's volume is a quarter circle's spandrel swept round the pin") {
+    using kicad::detail::reflow::filletVolume;
+    constexpr double pi = std::numbers::pi;
+    // Round a round pin of radius r in a ring w wide: Pappus's theorem with
+    // the spandrel's area and centroid worked out afresh.
+    const double r = 0.3;
+    const double w = 0.55;
+    const double area = w * w - pi * w * w / 4.0;
+    const double square = w * w * w / 2.0;  // the square's moment about the pin's side
+    const double quarter = pi * w * w / 4.0 * (w - 4.0 * w / (3.0 * pi));
+    const double centroid = (square - quarter) / area;
+    const double expected = 2.0 * pi * (r + centroid) * area;
+    CHECK(std::abs(filletVolume(pi * ((r + w) * (r + w) - r * r), 2.0 * pi * (r + w), 2.0 * pi * r) - expected) < 1e-12);
+    // With no pin, the ring is the pad's radius wide, swept round its middle.
+    CHECK(std::abs(filletVolume(pi * w * w, 2.0 * pi * w, 0.0) - 2.0 * pi * centroid * area) < 1e-12);
+    CHECK_EQ(filletVolume(0.0, 1.0, 1.0), 0.0);
+}
+
+TEST_CASE("board gltf: through-hole solder fills each barrel and climbs the pin poking through") {
+    auto board = kicad::Board::read(std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "Step" / "throughHole.kicad_pcb");
+    REQUIRE_OK(board);
+    kicad::board::GltfOptions options = gltfOptions();
+    options.maxError = 0.002;
+    options.model.solderThroughHole = true;
+    std::vector<kicad::board::StepWarning> warnings;
+    auto data = board->gltfData(stepModelEnvironment(), options, &warnings);
+    REQUIRE_OK(data);
+    // The pin that stops inside its hole is told of; the rest melt.
+    std::vector<std::string> told;
+    for (const auto& warning : warnings) {
+        if (!warning.problem.ends_with("has no 3D model")) {
+            told.push_back(warning.message());
+        }
+    }
+    REQUIRE(told.size() == std::size_t{1});
+    CHECK_EQ(told[0], std::string("J4: the solder on pad 1 is left as printed: its pin ends inside its hole"));
+    auto asset = readGlb(*data);
+    REQUIRE(asset.has_value());
+    const json& document = asset->document;
+    const auto pointsOf = [&](const json& node) {
+        const json& primitive = document["meshes"][node["mesh"].get<std::size_t>()]["primitives"][0];
+        const auto positions = accessorValues<float>(*asset, primitive["attributes"]["POSITION"].get<std::size_t>());
+        std::vector<kicad::Vector3d> out;
+        for (std::size_t i = 0; i + 2 < positions.size(); i += 3) {
+            out.emplace_back(positions[i], positions[i + 1], positions[i + 2]);
+        }
+        return out;
+    };
+    using kicad::detail::reflow::filletVolume;
+    constexpr double pi = std::numbers::pi;
+    // The solder stands on the finish on the pads (copper 1.545 and -0.035
+    // high, the pads 0.005 thicker, the finish 0.005), and fills the barrel
+    // between the two.  Volumes are to 1%, the circles being divided to
+    // within the tolerances (TestSolderReflow.cpp checks them exactly).
+    const double front = 1.545 + 0.005 + 0.005;
+    const double back = -0.035 - 0.005 - 0.005;
+    const double depth = front - back;
+
+    // Round pins 0.6 across in holes 1 across, through round pads 1.7 across
+    // from the front: the barrel's gap round the pin and a fillet on the back.
+    const double roundFillet = filletVolume(pi * (0.85 * 0.85 - 0.3 * 0.3), 2.0 * pi * 0.85, 2.0 * pi * 0.3);
+    const double roundBarrel = pi * (0.5 * 0.5 - 0.3 * 0.3) * depth;
+    // J6's the same pin, its footprint marked surface-mount.
+    for (const auto& [reference, pin, x] : {std::tuple{"J1", "Pin 1", 3.73}, std::tuple{"J1", "Pin 2", 6.27}, std::tuple{"J6", "Pin 1", 18.0}}) {
+        const json* solder = nodeAt(document, {"PCB", "Components", reference, "Solder", pin});
+        REQUIRE(solder != nullptr);
+        // Closed: the solver's bottom once came out with a sliver turned
+        // the wrong way where three points of the pad's edge lay on a line.
+        CHECK(closedMesh(*asset, *solder));
+        CHECK(std::abs(meshOf(*asset, *solder).volume - (roundFillet + roundBarrel)) < 0.01);
+        const auto [low, high] = heightsOf(*asset, *solder);
+        CHECK(std::abs(high - front) < 1e-4);
+        // Down the pin, though no further than the ring is wide.
+        CHECK(low < back - 0.2);
+        CHECK(low > back - 0.55);
+        // Its lowest points on the pin; and it meets the pad at its edge.
+        const kicad::Point2d axis(x, reference == std::string("J6") ? -13.0 : -5.0);
+        double lowest = 0.0;
+        double reach = 0.0;
+        for (const kicad::Vector3d& p : pointsOf(*solder)) {
+            const double from = (kicad::Point2d(p.x(), p.y()) - axis).magnitude();
+            if (p.z() < low + 1e-5) {
+                lowest = from;
+            }
+            if (std::abs(p.z() - back) < 1e-5) {
+                reach = std::max(reach, from);
+            }
+        }
+        CHECK(std::abs(lowest - 0.3) < 0.005);
+        CHECK(std::abs(reach - 0.85) < 0.005);
+    }
+
+    // Square pins 0.64 across from the back, through a square pad and an
+    // oval one: the fillets on the front.
+    const double squareFillet = filletVolume(1.7 * 1.7 - 0.64 * 0.64, 4.0 * 1.7, 4.0 * 0.64);
+    const double squareBarrel = (pi * 0.25 - 0.64 * 0.64) * depth;
+    for (const std::string pin : {"Pin 1", "Pin 2"}) {
+        const json* solder = nodeAt(document, {"PCB", "Components", "J2", "Solder", pin});
+        REQUIRE(solder != nullptr);
+        CHECK(closedMesh(*asset, *solder));
+        const auto [low, high] = heightsOf(*asset, *solder);
+        CHECK(std::abs(low - back) < 1e-4);
+        CHECK(high > front + 0.2);
+        CHECK(high < front + 0.6);
+        if (pin == "Pin 1") {
+            CHECK(std::abs(meshOf(*asset, *solder).volume - (squareFillet + squareBarrel)) < 0.01);
+        }
+    }
+
+    // No pin: the barrel filled, and the rest a dome over the pad, near
+    // enough a spherical cap.
+    const json* empty = nodeAt(document, {"PCB", "Components", "J3", "Solder", "Pin 1"});
+    REQUIRE(empty != nullptr);
+    CHECK(closedMesh(*asset, *empty));
+    const double dome = filletVolume(pi * 0.85 * 0.85, 2.0 * pi * 0.85, 0.0);
+    CHECK(std::abs(meshOf(*asset, *empty).volume - (dome + pi * 0.25 * depth)) < 0.01);
+    const auto [domeLow, domeHigh] = heightsOf(*asset, *empty);
+    CHECK(std::abs(domeHigh - front) < 1e-4);
+    CHECK(std::abs(back - domeLow - kicad::detail::reflow::capHeight(0.85, dome)) < 0.005);
+
+    // Left as printed: the washer, as thick as the stencil, on the pad's ring.
+    const json* washer = nodeAt(document, {"PCB", "Components", "J4", "Solder", "Pin 1"});
+    REQUIRE(washer != nullptr);
+    const auto [washerLow, washerHigh] = heightsOf(*asset, *washer);
+    CHECK(std::abs(washerHigh - back) < 1e-5);
+    CHECK(std::abs(washerHigh - washerLow - 0.12) < 1e-5);
+    const double ring = pi * (0.85 * 0.85 - 0.525 * 0.525);
+    CHECK(std::abs(meshOf(*asset, *washer).volume - ring * 0.12) < 0.002);
+
+    // Paste printed on the far side adds its solder to the joint, and goes:
+    // printed 0.07 past the pad, round the hole.
+    const json* pasted = nodeAt(document, {"PCB", "Components", "J5", "Solder", "Pin 1"});
+    REQUIRE(pasted != nullptr);
+    CHECK(closedMesh(*asset, *pasted));
+    const double printedRing = pi * (0.92 * 0.92 - 0.525 * 0.525);
+    CHECK(std::abs(meshOf(*asset, *pasted).volume - (roundFillet + roundBarrel + printedRing * 0.12 * 0.51)) < 0.01);
+    const json* paste = nodeAt(document, {"PCB", "Components", "J5", "Paste", "Pin 1"});
+    CHECK((paste == nullptr || !paste->contains("mesh")));
+
+    // A surface-mount footprint's plated hole sharing a surface-mount pad's
+    // number (a thermal via) gets none, nor does a mounting hole's pad.
+    CHECK(nodeAt(document, {"PCB", "Components", "U1", "Solder"}) == nullptr);
+    CHECK(nodeAt(document, {"PCB", "Components", "J6", "Solder", "Pin 2"}) == nullptr);
+    CHECK(nodeAt(document, {"PCB", "Components", "H1", "Solder"}) == nullptr);
+
+    // Unmelted, each through-hole pad's washer, and nothing told.
+    options.meltSolder = false;
+    warnings.clear();
+    data = board->gltfData(stepModelEnvironment(), options, &warnings);
+    REQUIRE_OK(data);
+    CHECK(std::ranges::all_of(warnings, [](const auto& w) { return w.problem.ends_with("has no 3D model"); }));
+    asset = readGlb(*data);
+    REQUIRE(asset.has_value());
+    const json* printed = nodeAt(asset->document, {"PCB", "Components", "J1", "Solder", "Pin 1"});
+    REQUIRE(printed != nullptr);
+    CHECK(std::abs(meshOf(*asset, *printed).volume - ring * 0.12) < 0.002);
+
+    // Without the option, no through-hole solder, and the far side's paste
+    // on J5 is left as printed with its pin in its hole, as before.
+    options.meltSolder = true;
+    options.model.solderThroughHole = false;
+    warnings.clear();
+    data = board->gltfData(stepModelEnvironment(), options, &warnings);
+    REQUIRE_OK(data);
+    told.clear();
+    for (const auto& warning : warnings) {
+        if (!warning.problem.ends_with("has no 3D model")) {
+            told.push_back(warning.message());
+        }
+    }
+    REQUIRE(told.size() == std::size_t{1});
+    CHECK_EQ(told[0], std::string("J5: the solder on pad 1 is left as printed: a pin stands in its hole"));
+    asset = readGlb(*data);
+    REQUIRE(asset.has_value());
+    for (const std::string reference : {"J1", "J2", "J3", "J4", "J5", "J6"}) {
+        CHECK(nodeAt(asset->document, {"PCB", "Components", reference, "Solder"}) == nullptr);
+    }
 }
 
 TEST_CASE("model materials: guessed from the library's colours") {
@@ -1993,6 +2243,25 @@ TEST_CASE("model materials: guessed from the library's colours") {
     CHECK(material.roughness < 0.5);
     CHECK_EQ(estimatedMaterial(rgb(179, 69, 21), 0.0).name, "copper");
     CHECK_EQ(estimatedMaterial(rgb(109, 109, 109), 0.0).name, "steel");
+    // The library's colours keep their own colour.
+    CHECK(!estimatedMaterial(rgb(109, 109, 109), 0.0).colour);
+    // A maker's model's sheet-steel shell, as its file writes the colour,
+    // and its gold contacts: each shown in its metal's own colour.
+    material = estimatedMaterial(kicad::detail::step::Rgb{0.7921568627450980005, 0.8196078431372548767, 0.9333333333333333481}, 0.0);
+    CHECK_EQ(material.name, "steel");
+    REQUIRE(material.colour.has_value());
+    CHECK(material.colour->red == material.colour->green && material.colour->green == material.colour->blue);
+    material = estimatedMaterial(kicad::detail::step::Rgb{1.0, 0.8117647058823529438, 0.5019607843137254832}, 0.0);
+    CHECK_EQ(material.name, "gold");
+    REQUIRE(material.colour.has_value());
+    CHECK(std::abs(material.colour->red - 219.0 / 255.0) < 1e-12);
+    // A maker's module's pads, in both shades its file writes them, and its
+    // castellations' plating: gold.
+    for (const auto& [red, green, blue] : {std::tuple{212, 176, 56}, std::tuple{211, 175, 56}, std::tuple{165, 132, 0}}) {
+        material = estimatedMaterial(rgb(red, green, blue), 0.0);
+        CHECK_EQ(material.name, "gold");
+        CHECK(material.colour.has_value());
+    }
     material = estimatedMaterial(rgb(38, 37, 37), 0.0);
     CHECK_EQ(material.name, "epoxy");
     CHECK_EQ(material.metallic, 0.0);
@@ -2024,8 +2293,17 @@ TEST_CASE("board gltf: footprints' models' materials estimated from their colour
         std::ofstream out(tinned, std::ios::binary);
         out << step;
     }
+    // And in a maker's grey-blue for steel.
+    step = text.str();
+    step.replace(step.find(blue), blue.size(), "COLOUR_RGB('',0.7921568627450980005,0.8196078431372548767,0.9333333333333333481)");
+    const std::filesystem::path steeled = std::filesystem::temp_directory_path() / "kicad_rw_gltf_steeled_assembly.step";
+    {
+        std::ofstream out(steeled, std::ios::binary);
+        out << step;
+    }
     const auto board = stepModelBoard(stepModelFootprint("R1", "20 10", "(attr smd) (model \"${FIXTURES}/box.step\")") +
-                                      stepModelFootprint("U1", "10 30", std::format("(attr smd) (model \"{}\")", tinned.generic_string())));
+                                      stepModelFootprint("U1", "10 30", std::format("(attr smd) (model \"{}\")", tinned.generic_string())) +
+                                      stepModelFootprint("U2", "30 30", std::format("(attr smd) (model \"{}\")", steeled.generic_string())));
     kicad::board::GltfOptions options = gltfOptions();
     options.maxError = 0.01;
     options.estimateMaterials = true;
@@ -2054,6 +2332,14 @@ TEST_CASE("board gltf: footprints' models' materials estimated from their colour
     CHECK((*lens)["pbrMetallicRoughness"]["roughnessFactor"].get<double>() < 0.5);
     CHECK_EQ((*grey)["pbrMetallicRoughness"]["metallicFactor"].get<double>(), 0.0);
     CHECK_EQ((*grey)["pbrMetallicRoughness"]["roughnessFactor"].get<double>(), 0.5);
+    // The maker's grey-blue steel, named for the file's colour, shown a
+    // neutral grey.
+    const json* steel = materialNamed(asset->document, "steel (#CAD1EE)");
+    REQUIRE(steel != nullptr);
+    CHECK_EQ((*steel)["pbrMetallicRoughness"]["metallicFactor"].get<double>(), 1.0);
+    for (std::size_t c = 0; c < 3; ++c) {
+        CHECK(std::abs((*steel)["pbrMetallicRoughness"]["baseColorFactor"][c].get<double>() - kicad::detail::srgbToLinear(210.0 / 255.0)) < 1e-9);
+    }
 
     // Unasked, the colour alone.
     options.estimateMaterials = false;
@@ -2065,7 +2351,11 @@ TEST_CASE("board gltf: footprints' models' materials estimated from their colour
     const json* plain = materialNamed(asset->document, "#D2D1C7");
     REQUIRE(plain != nullptr);
     CHECK_EQ((*plain)["pbrMetallicRoughness"]["metallicFactor"].get<double>(), 0.0);
+    const json* tinted = materialNamed(asset->document, "#CAD1EE");
+    REQUIRE(tinted != nullptr);
+    CHECK(std::abs((*tinted)["pbrMetallicRoughness"]["baseColorFactor"][2].get<double>() - kicad::detail::srgbToLinear(238.0 / 255.0)) < 1e-9);
     std::filesystem::remove(tinned);
+    std::filesystem::remove(steeled);
 }
 
 TEST_CASE("board gltf: what a model's file holds that cannot be meshed is left out, and listed once") {
@@ -2214,4 +2504,478 @@ TEST_CASE("board gltf: copper meeting the board edge is meshed as closed volumes
         CHECK(closed);
         CHECK(outward);
     }
+}
+
+namespace {
+
+    /// An image of `width` by `height` pixels, each `pixel(x, y)`'s RGBA.
+    template <typename Pixel>
+    kicad::detail::Rgba8 imageOf(std::uint32_t width, std::uint32_t height, const Pixel& pixel) {
+        kicad::detail::Rgba8 out;
+        out.width = width;
+        out.height = height;
+        for (std::uint32_t y = 0; y < height; ++y) {
+            for (std::uint32_t x = 0; x < width; ++x) {
+                const std::array<std::uint8_t, 4> p = pixel(x, y);
+                out.pixels.insert(out.pixels.end(), p.begin(), p.end());
+            }
+        }
+        return out;
+    }
+
+    void writeImage(const std::filesystem::path& path, const kicad::detail::Rgba8& image) {
+        const auto png = kicad::detail::pngOf(image);
+        REQUIRE_OK(png);
+        std::ofstream(path, std::ios::binary) << *png;
+    }
+
+    /// The image `texture` of `asset` stands for, decoded, its MIME type checked.
+    kicad::detail::Rgba8 textureImage(const Asset& asset, std::size_t texture, const std::filesystem::path& scratch) {
+        const json& t = asset.document["textures"][texture];
+        CHECK_EQ(t["sampler"].get<std::size_t>(), std::size_t{0});
+        const json& image = asset.document["images"][t["source"].get<std::size_t>()];
+        CHECK_EQ(image["mimeType"].get<std::string>(), std::string("image/png"));
+        const json& view = asset.document["bufferViews"][image["bufferView"].get<std::size_t>()];
+        CHECK(!view.contains("target"));
+        const std::size_t offset = view["byteOffset"].get<std::size_t>();
+        const std::size_t length = view["byteLength"].get<std::size_t>();
+        REQUIRE(offset + length <= asset.buffer.size());
+        std::ofstream(scratch, std::ios::binary).write(reinterpret_cast<const char*>(asset.buffer.data() + offset), static_cast<std::streamsize>(length));
+        auto decoded = kicad::detail::decodedImage(scratch);
+        REQUIRE_OK(decoded);
+        return *decoded;
+    }
+
+    const json& materialOfNode(const json& document, const json& node) {
+        return document["materials"][document["meshes"][node["mesh"].get<std::size_t>()]["primitives"][0]["material"].get<std::size_t>()];
+    }
+
+}  // namespace
+
+TEST_CASE("board gltf: a material's images mapped onto its parts") {
+    namespace fs = std::filesystem;
+    const fs::path directory = fs::temp_directory_path() / "kicad_rw_gltf_textures";
+    fs::remove_all(directory);
+    fs::create_directories(directory);
+    // A 2x2 albedo; roughness and metallic of the same size, two by one;
+    // heights (in 1/255 mm) rising across and down; a specular colour.
+    writeImage(directory / "albedo.png", imageOf(2, 2, [](std::uint32_t x, std::uint32_t y) {
+                   return std::array<std::uint8_t, 4>{static_cast<std::uint8_t>(x * 255), static_cast<std::uint8_t>(y * 255), 40, 255};
+               }));
+    writeImage(directory / "rough.png", imageOf(2, 1, [](std::uint32_t x, std::uint32_t) {
+                   const auto v = static_cast<std::uint8_t>(60 + x * 100);
+                   return std::array<std::uint8_t, 4>{v, v, v, 255};
+               }));
+    writeImage(directory / "metal.png", imageOf(2, 1, [](std::uint32_t x, std::uint32_t) {
+                   const auto v = static_cast<std::uint8_t>(200 - x * 150);
+                   return std::array<std::uint8_t, 4>{v, 0, 0, 255};
+               }));
+    const auto heightAt = [](std::uint32_t x, std::uint32_t y) { return static_cast<std::uint8_t>(40 * x + 10 * y); };
+    writeImage(directory / "height.png", imageOf(4, 4, [&](std::uint32_t x, std::uint32_t y) {
+                   const std::uint8_t v = heightAt(x, y);
+                   return std::array<std::uint8_t, 4>{v, v, v, 255};
+               }));
+    writeImage(directory / "specular.png", imageOf(1, 1, [](std::uint32_t, std::uint32_t) { return std::array<std::uint8_t, 4>{90, 90, 90, 255}; }));
+
+    kicad::Environment environment;
+    kicad::PbrAppearance substrate;
+    substrate.albedo = kicad::TextureMap{directory / "albedo.png"};
+    substrate.roughness = kicad::TextureMap{directory / "rough.png"};
+    substrate.metallic = kicad::TextureMap{directory / "metal.png"};
+    substrate.height = kicad::TextureMap{directory / "height.png"};
+    environment.stylesheet.materials.substrate.appearance = substrate;
+    environment.stylesheet.materials.substrate.textureSize = 5.0;
+    kicad::PhongAppearance mask;
+    mask.diffuse = kicad::Color4f(0, 120, 0, 1.0f);
+    mask.specular = kicad::TextureMap{directory / "specular.png"};
+    environment.stylesheet.materials.maskFront.appearance = mask;
+    environment.stylesheet.materials.maskFront.stackupColour = false;
+
+    const kicad::Board board = gltfBoard();
+    auto plain = gltfOptions();
+    plain.model.components = false;  // H1 names no model
+    std::vector<kicad::board::StepWarning> warnings;
+    auto data = board.gltfData(environment, plain, &warnings);
+    REQUIRE_OK(data);
+    CHECK(warnings.empty());
+    auto read = readGlb(*data);
+    REQUIRE(read.has_value());
+    const Asset& asset = *read;
+    const json& document = asset.document;
+    REQUIRE(document.contains("images"));
+    REQUIRE(document["samplers"].size() == 1);
+    CHECK(document["samplers"][0] == json::parse(R"({"magFilter":9729,"minFilter":9987,"wrapS":10497,"wrapT":10497})"));
+
+    const json* body = nodeAt(document, {"PCB", "Dielectric F.Cu – B.Cu"});
+    REQUIRE(body != nullptr);
+    const json& material = materialOfNode(document, *body);
+    const json& pbr = material["pbrMetallicRoughness"];
+    CHECK(pbr["baseColorFactor"] == json::parse("[1,1,1,1]"));
+    CHECK_EQ(pbr["metallicFactor"].get<double>(), 1.0);
+    CHECK_EQ(pbr["roughnessFactor"].get<double>(), 1.0);
+
+    // The albedo as it was.
+    const auto albedo = textureImage(asset, pbr["baseColorTexture"]["index"].get<std::size_t>(), directory / "out.png");
+    CHECK(albedo.width == 2 && albedo.height == 2);
+    CHECK(albedo.pixels == imageOf(2, 2, [](std::uint32_t x, std::uint32_t y) {
+                               return std::array<std::uint8_t, 4>{static_cast<std::uint8_t>(x * 255), static_cast<std::uint8_t>(y * 255), 40, 255};
+                           }).pixels);
+    // Roughness green, metallic blue, red unused.
+    const auto mr = textureImage(asset, pbr["metallicRoughnessTexture"]["index"].get<std::size_t>(), directory / "out.png");
+    REQUIRE(mr.width == 2 && mr.height == 1);
+    for (std::uint32_t x = 0; x < 2; ++x) {
+        CHECK_EQ(int(mr.at(x, 0, 1)), int(60 + x * 100));
+        CHECK_EQ(int(mr.at(x, 0, 2)), int(200 - x * 150));
+    }
+    // The heights' slopes: millimetres over the 1.25 mm between pixels (5 mm
+    // across four), x across, y up the image.
+    const auto normal = textureImage(asset, material["normalTexture"]["index"].get<std::size_t>(), directory / "out.png");
+    REQUIRE(normal.width == 4 && normal.height == 4);
+    bool slopes = true;
+    for (std::uint32_t y = 1; y < 3; ++y) {
+        for (std::uint32_t x = 1; x < 3; ++x) {
+            const double across = (heightAt(x + 1, y) - heightAt(x - 1, y)) / 255.0 / 2.5;
+            const double down = (heightAt(x, y + 1) - heightAt(x, y - 1)) / 255.0 / 2.5;
+            const double length = std::hypot(across, down, 1.0);
+            const std::array<double, 3> n{-across / length, down / length, 1.0 / length};
+            for (std::size_t c = 0; c < 3; ++c) {
+                slopes = slopes && std::abs(normal.at(x, y, c) - (n[c] * 0.5 + 0.5) * 255.0) <= 0.51;
+            }
+        }
+    }
+    CHECK(slopes);
+    CHECK(normal.at(1, 1, 0) < 128);  // rising across: leaning back
+    CHECK(normal.at(1, 1, 1) > 128);  // rising down the image: leaning up it
+
+    // Its coordinates: a face seen from above, x across and y up the image,
+    // a side along its length and up its height, each 5 mm to one copy.
+    const json& primitive = document["meshes"][(*body)["mesh"].get<std::size_t>()]["primitives"][0];
+    REQUIRE(primitive["attributes"].contains("TEXCOORD_0"));
+    const auto uvs = accessorValues<float>(asset, primitive["attributes"]["TEXCOORD_0"].get<std::size_t>());
+    const auto positions = accessorValues<float>(asset, primitive["attributes"]["POSITION"].get<std::size_t>());
+    const auto normals = accessorValues<float>(asset, primitive["attributes"]["NORMAL"].get<std::size_t>());
+    REQUIRE(uvs.size() / 2 == positions.size() / 3);
+    bool flats = true;
+    bool sides = true;
+    double longest = 0.0;
+    for (std::size_t i = 0; i < uvs.size() / 2; ++i) {
+        if (std::abs(normals[i * 3 + 2]) > 0.999f) {
+            flats = flats && std::abs(uvs[i * 2] - positions[i * 3] / 5.0) < 1e-5 && std::abs(uvs[i * 2 + 1] + positions[i * 3 + 1] / 5.0) < 1e-5;
+        } else if (std::abs(normals[i * 3 + 2]) < 1e-6f) {
+            sides = sides && std::abs(uvs[i * 2 + 1] + positions[i * 3 + 2] / 5.0) < 1e-5 && uvs[i * 2] >= -1e-6f;
+            longest = std::max(longest, static_cast<double>(uvs[i * 2]));
+        }
+    }
+    CHECK(flats);
+    CHECK(sides);
+    // Round the board's 120 mm edge.
+    CHECK(std::abs(longest - 24.0) < 1e-4);
+
+    // Parts without images have no coordinates.
+    const json* copper = nodeAt(document, {"PCB", "Nets", "A", "Copper"});
+    REQUIRE(copper != nullptr);
+    CHECK(!document["meshes"][(*copper)["mesh"].get<std::size_t>()]["primitives"][0]["attributes"].contains("TEXCOORD_0"));
+
+    // A Phong specular image is KHR_materials_specular's colour.
+    const json* maskNode = nodeAt(document, {"PCB", "F.Mask", "F.Mask"});
+    REQUIRE(maskNode != nullptr);
+    const json& maskMaterial = materialOfNode(document, *maskNode);
+    REQUIRE(maskMaterial.contains("extensions"));
+    const auto specular =
+        textureImage(asset, maskMaterial["extensions"]["KHR_materials_specular"]["specularColorTexture"]["index"].get<std::size_t>(), directory / "out.png");
+    CHECK_EQ(int(specular.at(0, 0, 0)), 90);
+    CHECK(document["extensionsUsed"] == json::parse(R"(["KHR_materials_specular"])"));
+    CHECK(!maskMaterial["pbrMetallicRoughness"].contains("baseColorTexture"));
+
+    // JSON: the images in its buffer the same way.
+    auto options = gltfOptions();
+    options.binary = false;
+    auto text = board.gltfData(environment, options);
+    REQUIRE_OK(text);
+    const json jsonDocument = json::parse(std::string(text->begin(), text->end()));
+    CHECK_EQ(jsonDocument["images"].size(), document["images"].size());
+
+    // A height image that cannot be read: listed, and no normal texture.
+    substrate.height = kicad::TextureMap{directory / "missing.png"};
+    environment.stylesheet.materials.substrate.appearance = substrate;
+    warnings.clear();
+    data = board.gltfData(environment, plain, &warnings);
+    REQUIRE_OK(data);
+    REQUIRE(warnings.size() == 1);
+    CHECK(warnings[0].message().starts_with("an image is left unmapped: "));
+    read = readGlb(*data);
+    REQUIRE(read.has_value());
+    const json* again = nodeAt(read->document, {"PCB", "Dielectric F.Cu – B.Cu"});
+    REQUIRE(again != nullptr);
+    CHECK(!materialOfNode(read->document, *again).contains("normalTexture"));
+    fs::remove_all(directory);
+}
+
+TEST_CASE("board gltf: solder climbs each side of a lead as high as its metal rises there") {
+    // U1, a module's metal at one pin (castellation.step): a land 0.035
+    // thick reaching 0.85 in from the module's edge, notched by a half-hole
+    // 0.275 across whose plating rises 0.87, the edge across the pad's
+    // middle.  R1, a termination 0.2 high whose model has no top
+    // (openTermination.step), as where a lead's model runs into its body.
+    auto board = kicad::Board::read(std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "Step" / "leads.kicad_pcb");
+    REQUIRE_OK(board);
+    kicad::Environment environment = stepModelEnvironment();
+    environment.stylesheet.materials.pasteMargin = 0.0;
+    std::vector<kicad::board::StepWarning> warnings;
+    auto data = board->gltfData(environment, gltfOptions(), &warnings);
+    REQUIRE_OK(data);
+    CHECK(warnings.empty());
+    auto asset = readGlb(*data);
+    REQUIRE(asset.has_value());
+    const json* solder = nodeAt(asset->document, {"PCB", "Components", "U1", "Paste", "Pin 1"});
+    REQUIRE(solder != nullptr);
+    CHECK(closedMesh(*asset, *solder));
+    CHECK(std::abs(meshOf(*asset, *solder).volume - 1.1 * 0.9 * 0.12 * 0.51) < 2e-5);
+    const auto [low, high] = heightsOf(*asset, *solder);
+    // The land stands 0.04 off the pad (the model's stand-off less the
+    // finish), so its top is 0.075 up; the plating's, 0.91.
+    const double land = low + 0.075;
+    CHECK(high > low + 0.3);
+    CHECK(high < low + 0.91 + 1e-5);
+    const json& primitive = asset->document["meshes"][(*solder)["mesh"].get<std::size_t>()]["primitives"][0];
+    const auto positions = accessorValues<float>(*asset, primitive["attributes"]["POSITION"].get<std::size_t>());
+    const kicad::Point2d hole(5.0, -5.0);
+    std::size_t inHole = 0;
+    std::size_t onEdge = 0;
+    for (std::size_t i = 0; i + 2 < positions.size(); i += 3) {
+        const kicad::Point2d p(positions[i], positions[i + 1]);
+        const double z = positions[i + 2];
+        const double across = std::abs(p.y() - hole.y());
+        // Into the half-hole, above the land, up its plating.
+        if (p.x() < hole.x() - 0.01 && (p - hole).magnitude() < 0.276 && z > land + 0.1) {
+            ++inHole;
+        }
+        // On the module's edge beside the half-hole, no higher than the land.
+        if (std::abs(p.x() - hole.x()) < 1e-4 && across > 0.3 && across < 0.39) {
+            CHECK(z < land + 1e-4);
+            ++onEdge;
+        }
+    }
+    CHECK(inHole > 10);
+    CHECK(onEdge > 4);
+
+    // Up the open termination's sides to their top, 0.24 off the pad, and
+    // no further: not to where the search for metal stops.
+    const json* open = nodeAt(asset->document, {"PCB", "Components", "R1", "Paste", "Pin 1"});
+    REQUIRE(open != nullptr);
+    CHECK(closedMesh(*asset, *open));
+    CHECK(std::abs(meshOf(*asset, *open).volume - 0.8 * 0.9 * 0.12 * 0.51) < 2e-5);
+    const auto [openLow, openHigh] = heightsOf(*asset, *open);
+    CHECK(openHigh > openLow + 0.2);
+    CHECK(openHigh < openLow + 0.24 + 1e-4);
+}
+
+TEST_CASE("board gltf: vias in a pad filled and capped, or drawing its solder down their barrels") {
+    // Two exposed pads 2 across with paste all over: U1's with four vias
+    // 0.3 across, U2's with one 0.2 across (Data/Step/viasInPads.kicad_pcb).
+    auto board = kicad::Board::read(std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "Step" / "viasInPads.kicad_pcb");
+    REQUIRE_OK(board);
+    kicad::Environment environment = stepModelEnvironment();
+    environment.stylesheet.materials.pasteMargin = 0.0;
+    constexpr double pi = std::numbers::pi;
+    const double paste = 0.12 * 0.51;
+    // The pads' faces: the copper 1.545 and -0.035 high, the pads 0.005
+    // thicker, the finish 0.005 on them.
+    const double face = 1.545 + 0.005 + 0.005;
+    const auto toldOf = [](const std::vector<kicad::board::StepWarning>& warnings) {
+        std::vector<std::string> told;
+        for (const auto& warning : warnings) {
+            if (!warning.problem.ends_with("has no 3D model")) {
+                told.push_back(warning.message());
+            }
+        }
+        return told;
+    };
+
+    // Filled, as fill_all_vias has every via: plated over, the paste and
+    // its solder running on over them.
+    kicad::board::GltfOptions options = gltfOptions();
+    options.model.fillAllVias = true;
+    std::vector<kicad::board::StepWarning> warnings;
+    auto data = board->gltfData(environment, options, &warnings);
+    REQUIRE_OK(data);
+    CHECK(toldOf(warnings).empty());
+    auto asset = readGlb(*data);
+    REQUIRE(asset.has_value());
+    CHECK(nodeAt(asset->document, {"PCB", "Nets", "GND", "Via Fill"}) != nullptr);
+    for (const std::string reference : {"U1", "U2"}) {
+        const json* solder = nodeAt(asset->document, {"PCB", "Components", reference, "Paste", "Pin 1"});
+        REQUIRE(solder != nullptr);
+        CHECK(closedMesh(*asset, *solder));
+        CHECK(std::abs(meshOf(*asset, *solder).volume - 4.0 * paste) < 2e-5);
+        CHECK(std::abs(heightsOf(*asset, *solder).first - face) < 1e-5);
+    }
+
+    // Open: the paste printed round the holes (the plating's included),
+    // and each barrel drawing its solder down from the pad.
+    options.model.fillAllVias = false;
+    warnings.clear();
+    data = board->gltfData(environment, options, &warnings);
+    REQUIRE_OK(data);
+    asset = readGlb(*data);
+    REQUIRE(asset.has_value());
+    const double plating = options.model.platingThickness;
+    // U1's four barrels, 1.59 deep, would hold more than the pad has: all
+    // of it runs down them, as deep in each, and it is told of.
+    const double four = (4.0 - 4.0 * pi * std::pow(0.15 + plating, 2.0)) * paste;
+    const std::vector<std::string> told = toldOf(warnings);
+    REQUIRE(told.size() == std::size_t{1});
+    CHECK(told[0].starts_with("U1: the solder on pad 1 runs down its 4 open vias, which would hold 0.450 mm³: they draw "));
+    CHECK(told[0].ends_with(", starving its joint"));
+    const json* drained = nodeAt(asset->document, {"PCB", "Components", "U1", "Paste", "Pin 1"});
+    REQUIRE(drained != nullptr);
+    CHECK(closedMesh(*asset, *drained));
+    // Within the circles' division.
+    CHECK(std::abs(meshOf(*asset, *drained).volume - four) < 0.02 * four);
+    const auto [drainedLow, drainedHigh] = heightsOf(*asset, *drained);
+    CHECK(std::abs(drainedLow - (face - four / (4.0 * pi * 0.15 * 0.15))) < 1e-4);
+    CHECK(drainedHigh < face + 1e-5);
+    // U2's barrel, filled to the copper's far face, the rest left on the pad.
+    const double one = (4.0 - pi * std::pow(0.1 + plating, 2.0)) * paste;
+    const json* kept = nodeAt(asset->document, {"PCB", "Components", "U2", "Paste", "Pin 1"});
+    REQUIRE(kept != nullptr);
+    CHECK(closedMesh(*asset, *kept));
+    CHECK(std::abs(meshOf(*asset, *kept).volume - one) < 0.02 * one);
+    const auto [keptLow, keptHigh] = heightsOf(*asset, *kept);
+    CHECK(std::abs(keptLow - -0.035) < 1e-5);
+    CHECK(keptHigh > face + 0.05);
+    CHECK(nodeAt(asset->document, {"PCB", "Nets", "GND", "Via Fill"}) == nullptr);
+}
+
+TEST_CASE("board gltf: a lead lying across its pad leaves the pad's ends one liquid") {
+    // C1 in Data/Step/leads.kicad_pcb: a termination 0.4 by 0.8 (box.step)
+    // across a pad 0.3 by 1.6, overhanging its sides, the pad bare at both
+    // ends: two pieces, once left as printed ("its lead divides it").
+    auto board = kicad::Board::read(std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "Step" / "leads.kicad_pcb");
+    REQUIRE_OK(board);
+    kicad::Environment environment = stepModelEnvironment();
+    environment.stylesheet.materials.pasteMargin = 0.0;
+    std::vector<kicad::board::StepWarning> warnings;
+    auto data = board->gltfData(environment, gltfOptions(), &warnings);
+    REQUIRE_OK(data);
+    CHECK(warnings.empty());
+    auto asset = readGlb(*data);
+    REQUIRE(asset.has_value());
+    const json* solder = nodeAt(asset->document, {"PCB", "Components", "C1", "Paste", "Pin 1"});
+    REQUIRE(solder != nullptr);
+    CHECK(closedMesh(*asset, *solder));
+    const double volume = 0.3 * 1.6 * 0.12 * 0.51;
+    CHECK(std::abs(meshOf(*asset, *solder).volume - volume) < 2e-5);
+    // The film beneath the termination, 0.04 thick over 0.3 by 0.8; the
+    // rest settling at one pressure, here (the ends alike) half at each
+    // end: each end's volume the
+    // integral of its height over the pad, its triangles' upward cover by
+    // their mean height (the surface a height field, its sides upright).
+    const auto [face, high] = heightsOf(*asset, *solder);
+    CHECK(high > face + 0.15);
+    const json& primitive = asset->document["meshes"][(*solder)["mesh"].get<std::size_t>()]["primitives"][0];
+    const auto positions = accessorValues<float>(*asset, primitive["attributes"]["POSITION"].get<std::size_t>());
+    const auto indices = accessorValues<std::uint32_t>(*asset, primitive["indices"].get<std::size_t>());
+    // The pad from y = -4.8 to -3.2 in the model's frame, the termination
+    // across its middle 0.8.
+    std::array<double, 3> held{0.0, 0.0, 0.0};
+    for (std::size_t t = 0; t + 2 < indices.size(); t += 3) {
+        std::array<kicad::Vector3d, 3> c;
+        for (std::size_t k = 0; k < 3; ++k) {
+            const std::size_t v = 3 * indices[t + k];
+            c[k] = kicad::Vector3d(positions[v], positions[v + 1], positions[v + 2]);
+        }
+        const double cover = ((c[1].x() - c[0].x()) * (c[2].y() - c[0].y()) - (c[2].x() - c[0].x()) * (c[1].y() - c[0].y())) / 2.0;
+        const double y = (c[0].y() + c[1].y() + c[2].y()) / 3.0;
+        const double z = (c[0].z() + c[1].z() + c[2].z()) / 3.0 - face;
+        held[y < -4.4 ? 0 : y > -3.6 ? 2 : 1] += cover * z;
+    }
+    const double film = 0.3 * 0.8 * 0.04;
+    CHECK(std::abs(held[1] - film) < 1e-5);
+    CHECK(std::abs(held[0] - (volume - film) / 2.0) < 2e-5);
+    CHECK(std::abs(held[2] - (volume - film) / 2.0) < 2e-5);
+}
+
+TEST_CASE("board gltf: solder climbs every piece of metal standing on its pad, and tells of one little of which lies over it") {
+    // Data/Step/pieces.kicad_pcb, its models a box in tin (tinnedBox.step):
+    // U1, two lands 0.4 by 0.8 on one pad 2 by 1; Y2, a land on its pad and
+    // a case 1 by 2 raised 0.03 off the board, overhanging the pad's corner
+    // by 0.1 by 0.1, as a crystal's lid beyond its base; Y3, the same case
+    // raised 0.3, too high to be a lead.
+    auto board = kicad::Board::read(std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "Step" / "pieces.kicad_pcb");
+    REQUIRE_OK(board);
+    kicad::Environment environment = stepModelEnvironment();
+    environment.stylesheet.materials.pasteMargin = 0.0;
+    std::vector<kicad::board::StepWarning> warnings;
+    auto data = board->gltfData(environment, gltfOptions(), &warnings);
+    REQUIRE_OK(data);
+    REQUIRE(warnings.size() == std::size_t{1});
+    CHECK_EQ(warnings[0].message(), "Y2: the solder on pad 1 touches a piece of metal under 1% of whose face toward the board lies over the pad: it may not "
+                                    "be metal, it may be a short, or the pad may be the wrong shape");
+    auto asset = readGlb(*data);
+    REQUIRE(asset.has_value());
+    // The heights at which a line straight up through (x, y) on the board
+    // crosses a node's mesh, lowest first.
+    const auto crossings = [&](const json& node, double x, double y) {
+        const json& primitive = asset->document["meshes"][node["mesh"].get<std::size_t>()]["primitives"][0];
+        const auto positions = accessorValues<float>(*asset, primitive["attributes"]["POSITION"].get<std::size_t>());
+        const auto indices = accessorValues<std::uint32_t>(*asset, primitive["indices"].get<std::size_t>());
+        std::vector<double> heights;
+        for (std::size_t t = 0; t + 2 < indices.size(); t += 3) {
+            std::array<kicad::Vector3d, 3> c;
+            for (std::size_t k = 0; k < 3; ++k) {
+                const std::size_t v = 3 * indices[t + k];
+                c[k] = kicad::Vector3d(positions[v], positions[v + 1], positions[v + 2]);
+            }
+            const double d = (c[1].x() - c[0].x()) * (c[2].y() - c[0].y()) - (c[2].x() - c[0].x()) * (c[1].y() - c[0].y());
+            if (std::abs(d) < 1e-12) {
+                continue;
+            }
+            const auto weight = [&](const kicad::Vector3d& a, const kicad::Vector3d& b) {
+                return ((b.x() - a.x()) * (-y - a.y()) - (b.y() - a.y()) * (x - a.x())) / d;
+            };
+            const double u = weight(c[1], c[2]);
+            const double v = weight(c[2], c[0]);
+            const double w = 1.0 - u - v;
+            if (u >= 0.0 && v >= 0.0 && w >= 0.0) {
+                heights.push_back(u * c[0].z() + v * c[1].z() + w * c[2].z());
+            }
+        }
+        std::ranges::sort(heights);
+        return heights;
+    };
+    // Each pad's joint closed, all of its paste's solder in it.
+    std::map<std::string, const json*> solder;
+    for (const auto& [reference, area] : {std::pair{"U1", 2.0}, std::pair{"Y2", 1.0}, std::pair{"Y3", 1.0}}) {
+        solder[reference] = nodeAt(asset->document, {"PCB", "Components", reference, "Paste", "Pin 1"});
+        REQUIRE(solder[reference] != nullptr);
+        CHECK(closedMesh(*asset, *solder[reference]));
+        CHECK(std::abs(meshOf(*asset, *solder[reference]).volume - area * 0.12 * 0.51) < 2e-5);
+    }
+    const double face = heightsOf(*asset, *solder["U1"]).first;
+    // U1: a film 0.04 thick beneath each land, and up each land's sides to
+    // its top (0.2 tall), the two alike.
+    for (const double x : {2.5, 3.5}) {
+        const auto heights = crossings(*solder["U1"], x, 5.0);
+        REQUIRE(heights.size() == std::size_t{2});
+        CHECK(std::abs(heights[1] - face - 0.04) < 1e-5);
+    }
+    const json& primitive = asset->document["meshes"][(*solder["U1"])["mesh"].get<std::size_t>()]["primitives"][0];
+    const auto positions = accessorValues<float>(*asset, primitive["attributes"]["POSITION"].get<std::size_t>());
+    std::array<double, 2> highest{face, face};
+    for (std::size_t v = 0; v + 2 < positions.size(); v += 3) {
+        double& side = highest[positions[v] < 3.0 ? 0 : 1];
+        side = std::max(side, static_cast<double>(positions[v + 2]));
+    }
+    CHECK(highest[0] > face + 0.2);
+    CHECK(std::abs(highest[0] - highest[1]) < 0.005);
+    // Y2: the case taken as a lead, a film beneath its corner up to it, 0.07
+    // above the pad; Y3: its case not, the free surface beneath where it
+    // would be, pinned near the pad's corner.
+    auto heights = crossings(*solder["Y2"], 8.45, 4.55);
+    REQUIRE(heights.size() == std::size_t{2});
+    CHECK(std::abs(heights[1] - face - 0.07) < 1e-5);
+    heights = crossings(*solder["Y3"], 13.45, 4.55);
+    REQUIRE(heights.size() == std::size_t{2});
+    CHECK(heights[1] < face + 0.03);
 }

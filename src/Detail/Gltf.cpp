@@ -27,6 +27,7 @@
 #include "Detail/StepMeshing.hpp"
 #include "Detail/ThreadPool.hpp"
 #include "Detail/Triangulation.hpp"
+#include "Detail/Unicode.hpp"
 
 namespace kicad::detail::gltf {
 
@@ -35,23 +36,47 @@ namespace kicad::detail::gltf {
         using geo::BRep2d;
         using Edge = BRep2d::Edge;
 
-        /// One part's triangles: three floats a point for positions and normals.
+        /// One part's triangles: three floats a point for positions and normals,
+        /// and two for where an image is mapped at it, in millimetres (NaN for
+        /// a point to have the place mappedAt() gives it).  A flat face is
+        /// mapped as seen from above, x across and y up the image; a side
+        /// along its length, as seen from outside, and up its height.
         struct Mesh {
             std::vector<float> positions;
             std::vector<float> normals;
+            std::vector<float> uvs;
             std::vector<std::uint32_t> indices;
 
             [[nodiscard]] std::uint32_t vertices() const { return static_cast<std::uint32_t>(positions.size() / 3); }
 
             void add(const Point2d& at, double z, double nx, double ny, double nz) {
+                add(at, z, nx, ny, nz, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::quiet_NaN());
+            }
+
+            void add(const Point2d& at, double z, double nx, double ny, double nz, double u, double v) {
                 positions.push_back(static_cast<float>(at.x()));
                 positions.push_back(static_cast<float>(at.y()));
                 positions.push_back(static_cast<float>(z));
                 normals.push_back(static_cast<float>(nx));
                 normals.push_back(static_cast<float>(ny));
                 normals.push_back(static_cast<float>(nz));
+                uvs.push_back(static_cast<float>(u));
+                uvs.push_back(static_cast<float>(v));
             }
         };
+
+        /// Where an image is mapped at a point with no place of its own (the
+        /// cones of countersinks, molten solder), in millimetres: as seen
+        /// along whichever axis its normal lies nearest, upright.
+        std::array<double, 2> mappedAt(double x, double y, double z, double nx, double ny, double nz) {
+            if (std::abs(nz) >= std::abs(nx) && std::abs(nz) >= std::abs(ny)) {
+                return {x, -y};
+            }
+            if (std::abs(nx) >= std::abs(ny)) {
+                return {nx >= 0.0 ? y : -y, -z};
+            }
+            return {ny >= 0.0 ? -x : x, -z};
+        }
 
         /// Points along an edge, from its start to its end, and the way out of
         /// the solid there, at right angles to the right of the way it runs
@@ -89,8 +114,9 @@ namespace kicad::detail::gltf {
             return out;
         }
 
-        /// The surface `samples` sweep from `bottom` up to `top`, facing out.
-        void addSide(const Samples& samples, double bottom, double top, Mesh& mesh) {
+        /// The surface `samples` sweep from `bottom` up to `top`, facing out,
+        /// mapped from `along` millimetres along it (left past its end).
+        void addSide(const Samples& samples, double bottom, double top, Mesh& mesh, double& along) {
             if (samples.points.size() < 2 || !(top > bottom)) {
                 return;
             }
@@ -99,11 +125,14 @@ namespace kicad::detail::gltf {
                     continue;
                 }
                 const std::uint32_t base = mesh.vertices();
+                const double step = (samples.points[k + 1] - samples.points[k]).magnitude();
                 for (const std::size_t i : {k, k + 1}) {
                     const Vector2d& n = samples.outward[i];
-                    mesh.add(samples.points[i], bottom, n.x(), n.y(), 0.0);
-                    mesh.add(samples.points[i], top, n.x(), n.y(), 0.0);
+                    const double u = i == k ? along : along + step;
+                    mesh.add(samples.points[i], bottom, n.x(), n.y(), 0.0, u, -bottom);
+                    mesh.add(samples.points[i], top, n.x(), n.y(), 0.0, u, -top);
                 }
+                along += step;
                 // Bottom then top at k, then at k + 1.
                 mesh.indices.insert(mesh.indices.end(), {base, base + 2, base + 3, base, base + 3, base + 1});
             }
@@ -144,7 +173,7 @@ namespace kicad::detail::gltf {
             const std::uint32_t base = mesh.vertices();
             for (const auto& loop : loops) {
                 for (const Point2d& point : loop) {
-                    mesh.add(point, z, 0.0, 0.0, up ? 1.0 : -1.0);
+                    mesh.add(point, z, 0.0, 0.0, up ? 1.0 : -1.0, point.x(), -point.y());
                 }
             }
             for (const auto& [a, b, c] : triangles) {
@@ -172,9 +201,10 @@ namespace kicad::detail::gltf {
                     sides[i].points.back() = sides[(i + 1) % sides.size()].points.front();
                 }
                 std::vector<Point2d>& points = loops.emplace_back();
+                double along = 0.0;
                 for (const Samples& samples : sides) {
                     points.insert(points.end(), samples.points.begin(), samples.points.end() - 1);
-                    addSide(samples, prism.bottom, prism.top, mesh);
+                    addSide(samples, prism.bottom, prism.top, mesh, along);
                 }
             }
             addFlat(loops, prism.top, true, mesh);
@@ -889,16 +919,95 @@ namespace kicad::detail::gltf {
             return false;
         }
 
+        /// How long `side` is, measured along 64 chords: for mapping images
+        /// along a wall, where a side's every measure must agree.
+        double sideLength(const Edge& side) {
+            constexpr int steps = 64;
+            double out = 0.0;
+            for (int k = 0; k < steps; ++k) {
+                out += (BRep2d::pointAlong(side, static_cast<double>(k + 1) / steps) - BRep2d::pointAlong(side, static_cast<double>(k) / steps)).magnitude();
+            }
+            return out;
+        }
+
+        /// How far along its wall each of `shell`'s sides starts, for mapping
+        /// images along it: 0 for a side no other ends where it starts (or one
+        /// of a closed wall's), else as far on as the sides before it reach.
+        std::vector<double> wallStarts(const step::Shell& shell) {
+            std::vector<double> out(shell.faces.size(), 0.0);
+            std::vector<double> lengths(shell.faces.size(), 0.0);
+            // The sides starting at each place, a micrometre apart.
+            using Cell = std::pair<std::int64_t, std::int64_t>;
+            const auto cellOf = [](const Point2d& p) { return Cell{std::llround(p.x() * 1e3), std::llround(p.y() * 1e3)}; };
+            std::map<Cell, std::vector<std::size_t>> startingAt;
+            std::vector<std::size_t> sides;
+            for (std::size_t f = 0; f < shell.faces.size(); ++f) {
+                const step::Shell::Face& face = shell.faces[f];
+                if (face.side && !face.cone) {
+                    sides.push_back(f);
+                    lengths[f] = sideLength(*face.side);
+                    startingAt[cellOf(BRep2d::startPoint(*face.side))].push_back(f);
+                }
+            }
+            std::vector<std::optional<std::size_t>> next(shell.faces.size());
+            std::vector<bool> followed(shell.faces.size(), false);
+            for (const std::size_t a : sides) {
+                const step::Shell::Face& face = shell.faces[a];
+                const Point2d end = BRep2d::endPoint(*face.side);
+                const Cell cell = cellOf(end);
+                for (std::int64_t dx = -1; dx <= 1 && !next[a]; ++dx) {
+                    for (std::int64_t dy = -1; dy <= 1 && !next[a]; ++dy) {
+                        const auto found = startingAt.find(Cell{cell.first + dx, cell.second + dy});
+                        if (found == startingAt.end()) {
+                            continue;
+                        }
+                        for (const std::size_t b : found->second) {
+                            const step::Shell::Face& other = shell.faces[b];
+                            if (b != a && !followed[b] && (BRep2d::startPoint(*other.side) - end).magnitude() <= 1e-6 && other.bottom < face.top &&
+                                face.bottom < other.top) {
+                                next[a] = b;
+                                followed[b] = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            std::vector<bool> placed(shell.faces.size(), false);
+            const auto walk = [&](std::size_t f) {
+                double along = 0.0;
+                while (!placed[f]) {
+                    placed[f] = true;
+                    out[f] = along;
+                    along += lengths[f];
+                    if (!next[f]) {
+                        break;
+                    }
+                    f = *next[f];
+                }
+            };
+            for (const std::size_t f : sides) {
+                if (!followed[f]) {
+                    walk(f);
+                }
+            }
+            for (const std::size_t f : sides) {
+                walk(f);
+            }
+            return out;
+        }
+
         /// A side `face` of `shell` as the band between the points its loop's
         /// edges along its bottom and its top have (`edgeSamples` gives them, as
         /// the flat faces beside it have them), zipped together in the order
-        /// they lie along its curve with no point added.  Where an edge along
+        /// they lie along its curve with no point added, mapped from `along`
+        /// millimetres along its wall.  Where an edge along
         /// one is split where others meet it, as where a barrel meets a land,
         /// the side then has each point the face beside it has, closed.  False,
         /// with nothing added, for a side that is not one such band: closed
         /// round, or with more than one loop.
         template <typename EdgeSamples>
-        bool addBand(const step::Shell& shell, const step::Shell::Face& face, EdgeSamples& edgeSamples, Mesh& mesh) {
+        bool addBand(const step::Shell& shell, const step::Shell::Face& face, EdgeSamples& edgeSamples, Mesh& mesh, double along) {
             const Edge& side = *face.side;
             if (face.loops.size() != 1 || (BRep2d::startPoint(side) - BRep2d::endPoint(side)).magnitude() <= 1e-9) {
                 return false;
@@ -996,13 +1105,14 @@ namespace kicad::detail::gltf {
                 const auto fan = fanned(first, 0, 2, left, true);
                 triangles.insert(triangles.begin(), fan.begin(), fan.end());
             }
+            const double sideLong = sideLength(side);
             for (const auto& t : triangles) {
                 const std::uint32_t base = mesh.vertices();
                 for (const Corner& c : t) {
                     Vector2d way = BRep2d::runningAt(side, std::clamp(c.along.u, 0.0, 1.0));
                     const double length = way.magnitude();
                     way = length > 1e-12 ? way * (1.0 / length) : Vector2d(0.0, 0.0);
-                    mesh.add(c.along.at, c.z, way.y(), -way.x(), 0.0);
+                    mesh.add(c.along.at, c.z, way.y(), -way.x(), 0.0, along + std::clamp(c.along.u, 0.0, 1.0) * sideLong, -c.z);
                 }
                 mesh.indices.insert(mesh.indices.end(), {base, base + 1, base + 2});
             }
@@ -1029,7 +1139,9 @@ namespace kicad::detail::gltf {
                 return &*edges[e];
             };
             EdgePoints cutEdges(shell, maxError);
-            for (const step::Shell::Face& face : shell.faces) {
+            const std::vector<double> starts = wallStarts(shell);
+            for (std::size_t f = 0; f < shell.faces.size(); ++f) {
+                const step::Shell::Face& face = shell.faces[f];
                 if (face.cone) {
                     addConeFace(face, cutEdges.loopsOf(face), maxError, mesh);
                     continue;
@@ -1039,8 +1151,9 @@ namespace kicad::detail::gltf {
                     continue;
                 }
                 if (face.side) {
-                    if (!addBand(shell, face, edgeSamples, mesh)) {
-                        addSide(sampled(*face.side, maxError), face.bottom, face.top, mesh);
+                    if (!addBand(shell, face, edgeSamples, mesh, starts[f])) {
+                        double along = starts[f];
+                        addSide(sampled(*face.side, maxError), face.bottom, face.top, mesh, along);
                     }
                     continue;
                 }
@@ -1076,11 +1189,188 @@ namespace kicad::detail::gltf {
             return mesh;
         }
 
+        // --- textures ---------------------------------------------------------------
+
+        /// An image to put in the file, and its MIME type.
+        struct EmbeddedImage {
+            std::string bytes;
+            std::string mime;
+        };
+
+        /// A colour image (albedo, diffuse, specular) as glTF takes one, in
+        /// sRGB: a JPEG as it is, a PNG decoded to sRGB and encoded again.
+        Result<EmbeddedImage> colourImage(const std::filesystem::path& file) {
+            auto data = imageFile(file);
+            if (!data) {
+                return std::unexpected(data.error());
+            }
+            if (data->jpeg) {
+                return EmbeddedImage{std::move(data->bytes), "image/jpeg"};
+            }
+            auto decoded = decodedImage(file);
+            if (!decoded) {
+                return std::unexpected(decoded.error());
+            }
+            auto png = pngOf(*decoded);
+            if (!png) {
+                return std::unexpected(png.error());
+            }
+            return EmbeddedImage{std::move(*png), "image/png"};
+        }
+
+        /// Channel `c` of `image`, from 0 to 1, at `fx` across and `fy` down one
+        /// copy of it (each from 0 to 1, wrapping round), between its pixels.
+        double channelAt(const Rgba8& image, std::size_t c, double fx, double fy) {
+            const double px = fx * image.width - 0.5;
+            const double py = fy * image.height - 0.5;
+            const double x0 = std::floor(px);
+            const double y0 = std::floor(py);
+            const double tx = px - x0;
+            const double ty = py - y0;
+            const auto x = static_cast<std::int64_t>(x0);
+            const auto y = static_cast<std::int64_t>(y0);
+            const double top = image.at(x, y, c) * (1.0 - tx) + image.at(x + 1, y, c) * tx;
+            const double bottom = image.at(x, y + 1, c) * (1.0 - tx) + image.at(x + 1, y + 1, c) * tx;
+            return (top * (1.0 - ty) + bottom * ty) / 255.0;
+        }
+
+        /// The size of an image made from `images`: the largest of each way.
+        std::pair<std::uint32_t, std::uint32_t> sizeOf(std::initializer_list<const Rgba8*> images) {
+            std::uint32_t width = 0;
+            std::uint32_t height = 0;
+            for (const Rgba8* image : images) {
+                if (image) {
+                    width = std::max(width, image->width);
+                    height = std::max(height, image->height);
+                }
+            }
+            return {width, height};
+        }
+
+        std::uint8_t byteOf(double value) { return static_cast<std::uint8_t>(std::lround(std::clamp(value, 0.0, 1.0) * 255.0)); }
+
+        /// glTF's image of roughness (green) and metallic (blue), from each
+        /// one's image's first channel; 1 where either has none.
+        Result<EmbeddedImage> metallicRoughnessImage(const std::optional<std::filesystem::path>& roughness, const std::optional<std::filesystem::path>& metallic) {
+            std::optional<Rgba8> rough;
+            std::optional<Rgba8> metal;
+            for (const auto& [file, image] : {std::pair{&roughness, &rough}, std::pair{&metallic, &metal}}) {
+                if (*file) {
+                    auto decoded = decodedImage(**file);
+                    if (!decoded) {
+                        return std::unexpected(decoded.error());
+                    }
+                    *image = std::move(*decoded);
+                }
+            }
+            Rgba8 out;
+            std::tie(out.width, out.height) = sizeOf({rough ? &*rough : nullptr, metal ? &*metal : nullptr});
+            out.pixels.resize(static_cast<std::size_t>(out.width) * out.height * 4);
+            for (std::uint32_t y = 0; y < out.height; ++y) {
+                for (std::uint32_t x = 0; x < out.width; ++x) {
+                    const double fx = (x + 0.5) / out.width;
+                    const double fy = (y + 0.5) / out.height;
+                    std::uint8_t* pixel = &out.pixels[(static_cast<std::size_t>(y) * out.width + x) * 4];
+                    pixel[0] = 255;
+                    pixel[1] = rough ? byteOf(channelAt(*rough, 0, fx, fy)) : 255;
+                    pixel[2] = metal ? byteOf(channelAt(*metal, 0, fx, fy)) : 255;
+                    pixel[3] = 255;
+                }
+            }
+            auto png = pngOf(out);
+            if (!png) {
+                return std::unexpected(png.error());
+            }
+            return EmbeddedImage{std::move(*png), "image/png"};
+        }
+
+        /// glTF's normal image: `normal`'s as it is, or with `height`'s (its
+        /// first channel in millimetres, one copy reaching `size` millimetres
+        /// each way) slopes worked into it, or those slopes alone.
+        Result<EmbeddedImage> normalImage(const std::optional<std::filesystem::path>& normal, const std::optional<std::filesystem::path>& height, double size) {
+            if (normal && !height) {
+                auto data = imageFile(*normal);
+                if (!data) {
+                    return std::unexpected(data.error());
+                }
+                return EmbeddedImage{std::move(data->bytes), data->jpeg ? "image/jpeg" : "image/png"};
+            }
+            auto relief = decodedImage(*height);
+            if (!relief) {
+                return std::unexpected(relief.error());
+            }
+            std::optional<Rgba8> given;
+            if (normal) {
+                auto decoded = decodedImage(*normal);
+                if (!decoded) {
+                    return std::unexpected(decoded.error());
+                }
+                given = std::move(*decoded);
+            }
+            Rgba8 out;
+            std::tie(out.width, out.height) = sizeOf({&*relief, given ? &*given : nullptr});
+            out.pixels.resize(static_cast<std::size_t>(out.width) * out.height * 4);
+            // The height image's pixels apart, across and down, in millimetres.
+            const double dx = 1.0 / relief->width;
+            const double dy = 1.0 / relief->height;
+            for (std::uint32_t y = 0; y < out.height; ++y) {
+                for (std::uint32_t x = 0; x < out.width; ++x) {
+                    const double fx = (x + 0.5) / out.width;
+                    const double fy = (y + 0.5) / out.height;
+                    // Slopes across (x) and down the image (−y), height over distance.
+                    const double across = (channelAt(*relief, 0, fx + dx, fy) - channelAt(*relief, 0, fx - dx, fy)) / (2.0 * dx * size);
+                    const double down = (channelAt(*relief, 0, fx, fy + dy) - channelAt(*relief, 0, fx, fy - dy)) / (2.0 * dy * size);
+                    Vector3d n{-across, down, 1.0};
+                    n = n * (1.0 / n.magnitude());
+                    if (given) {
+                        const double gx = channelAt(*given, 0, fx, fy) * 2.0 - 1.0;
+                        const double gy = channelAt(*given, 1, fx, fy) * 2.0 - 1.0;
+                        const double gz = channelAt(*given, 2, fx, fy) * 2.0 - 1.0;
+                        n = Vector3d{gx + n.x(), gy + n.y(), gz};
+                        const double length = n.magnitude();
+                        n = length > 0.0 ? n * (1.0 / length) : Vector3d{0.0, 0.0, 1.0};
+                    }
+                    std::uint8_t* pixel = &out.pixels[(static_cast<std::size_t>(y) * out.width + x) * 4];
+                    pixel[0] = byteOf(n.x() * 0.5 + 0.5);
+                    pixel[1] = byteOf(n.y() * 0.5 + 0.5);
+                    pixel[2] = byteOf(n.z() * 0.5 + 0.5);
+                    pixel[3] = 255;
+                }
+            }
+            auto png = pngOf(out);
+            if (!png) {
+                return std::unexpected(png.error());
+            }
+            return EmbeddedImage{std::move(*png), "image/png"};
+        }
+
+        /// What tells textures apart, for sharing materials.
+        std::string textureKey(const step::Part& part) {
+            if (!part.textures) {
+                return {};
+            }
+            const step::Textures& t = *part.textures;
+            std::string out;
+            for (const auto& [tag, file] : {std::pair{"a", &t.albedo}, std::pair{"r", &t.roughness}, std::pair{"m", &t.metallic}, std::pair{"n", &t.normal},
+                                            std::pair{"h", &t.height}, std::pair{"s", &t.specular}}) {
+                if (*file) {
+                    out += std::format("{}={}\n", tag, (*file)->generic_string());
+                }
+            }
+            // A height image's slopes depend on its size.
+            if (t.height) {
+                out += std::format("size={}\n", t.size);
+            }
+            return out;
+        }
+
         // --- JSON -------------------------------------------------------------------
 
+        /// `text` as a JSON string, made valid UTF-8 (validUtf8()), as glTF
+        /// requires, whatever the names it is made from hold.
         std::string jsonString(std::string_view text) {
             std::string out = "\"";
-            for (const char c : text) {
+            for (const char c : validUtf8(text)) {
                 switch (c) {
                 case '"':
                     out += "\\\"";
@@ -1132,8 +1422,9 @@ namespace kicad::detail::gltf {
             }
         }
 
-        /// A material's look, as materials are told apart.
-        using Look = std::tuple<std::string, double, double, double, double, double, double>;
+        /// A material's look, as materials are told apart: its name, colour,
+        /// alpha, roughness, metallic and images.
+        using Look = std::tuple<std::string, double, double, double, double, double, double, std::string>;
 
         step::Pbr pbrOf(const step::Part& part) {
             if (part.pbr) {
@@ -1239,14 +1530,29 @@ namespace kicad::detail::gltf {
 
         /// For each deposit, the components' wettable metal near it
         /// (reflow::Neighbourhoods), in the model's frame: each instance's
-        /// bodies placed as the glTF nodes place them.
-        std::vector<std::vector<reflow::Facet>> metalNear(const step::Model& model, const std::vector<ComponentMeshes>& meshed,
-                                                         const std::vector<reflow::Deposit>& deposits) {
+        /// bodies placed as the glTF nodes place them, its facets joined into
+        /// pieces (`pieces`) where their corners meet.  A piece's owner is
+        /// its instance's footprint: its designator, or with none the
+        /// instance alone.
+        std::vector<reflow::Metal> metalNear(const step::Model& model, const std::vector<ComponentMeshes>& meshed,
+                                             const std::vector<reflow::Deposit>& deposits, std::vector<reflow::Piece>& pieces) {
             const reflow::Neighbourhoods neighbourhoods(deposits);
-            std::vector<std::vector<std::pair<std::size_t, reflow::Facet>>> found(model.components.size());
+            struct Near {
+                std::size_t deposit = 0;
+                reflow::Facet facet;
+                std::size_t piece = 0;
+            };
+            struct Found {
+                std::vector<Near> near;
+                std::vector<reflow::Piece> pieces;
+                // The instance each piece is of.
+                std::vector<std::size_t> instances;
+            };
+            std::vector<Found> found(model.components.size());
             threadPool().forEach(model.components.size(), [&](std::size_t i) {
                 const step::Component& component = model.components[i];
                 const ComponentMeshes& file = meshed[i];
+                Found& out = found[i];
                 // All of a file's faces when none look metallic.
                 bool anyMetal = false;
                 for (const BodyMesh& body : file.bodies) {
@@ -1254,7 +1560,7 @@ namespace kicad::detail::gltf {
                         anyMetal = anyMetal || metallic(look);
                     }
                 }
-                std::vector<std::size_t> near;
+                std::vector<reflow::Facet> facets;
                 const auto addBody = [&](const BodyMesh& body, const Matrix4x4d& placement) {
                     for (const auto& [look, indices] : body.parts) {
                         if (anyMetal && !metallic(look)) {
@@ -1266,11 +1572,7 @@ namespace kicad::detail::gltf {
                                 const std::size_t v = 3 * static_cast<std::size_t>(indices[k + c]);
                                 facet[c] = geo::transformPoint(placement, Vector3d{body.positions[v], body.positions[v + 1], body.positions[v + 2]});
                             }
-                            near.clear();
-                            neighbourhoods.near(facet, near);
-                            for (const std::size_t d : near) {
-                                found[i].emplace_back(d, facet);
-                            }
+                            facets.push_back(facet);
                         }
                     }
                 };
@@ -1287,20 +1589,116 @@ namespace kicad::detail::gltf {
                         self(child.shape, placement * child.placement, depth + 1);
                     }
                 };
-                for (const step::Instance& instance : component.instances) {
+                std::vector<std::size_t> near;
+                for (std::size_t j = 0; j < component.instances.size(); ++j) {
+                    const step::Instance& instance = component.instances[j];
                     Matrix4x4d placement = instance.placement;
                     for (std::size_t x = 0; x < 3; ++x) {
                         placement[x] *= component.scale;
                     }
+                    facets.clear();
                     for (const std::size_t root : file.roots) {
                         visit(root, placement, 0);
                     }
+                    // Joined where their corners meet: each edge is divided
+                    // alike in both faces it bounds (step::Mesher), so the
+                    // faces of a solid meet at the same points.
+                    std::map<std::array<std::int64_t, 3>, std::uint32_t> corners;
+                    std::vector<std::uint32_t> parent;
+                    const auto find = [&](std::uint32_t a) {
+                        while (parent[a] != a) {
+                            parent[a] = parent[parent[a]];
+                            a = parent[a];
+                        }
+                        return a;
+                    };
+                    std::vector<std::uint32_t> first(facets.size());
+                    for (std::size_t f = 0; f < facets.size(); ++f) {
+                        std::array<std::uint32_t, 3> ids{};
+                        for (std::size_t c = 0; c < 3; ++c) {
+                            const Vector3d& p = facets[f][c];
+                            const std::array<std::int64_t, 3> key{std::llround(p.x() * 1e6), std::llround(p.y() * 1e6), std::llround(p.z() * 1e6)};
+                            const auto [at, added] = corners.try_emplace(key, static_cast<std::uint32_t>(parent.size()));
+                            if (added) {
+                                parent.push_back(at->second);
+                            }
+                            ids[c] = at->second;
+                        }
+                        parent[find(ids[1])] = find(ids[0]);
+                        parent[find(ids[2])] = find(ids[0]);
+                        first[f] = ids[0];
+                    }
+                    // Each piece numbered, and how low and high it reaches.
+                    std::map<std::uint32_t, std::size_t> pieceOf;
+                    std::vector<std::size_t> pieceOfFacet(facets.size());
+                    const std::size_t base = out.pieces.size();
+                    for (std::size_t f = 0; f < facets.size(); ++f) {
+                        const auto [at, added] = pieceOf.try_emplace(find(first[f]), base + pieceOf.size());
+                        if (added) {
+                            reflow::Piece piece;
+                            piece.low = std::numeric_limits<double>::max();
+                            piece.high = std::numeric_limits<double>::lowest();
+                            piece.assumed = !anyMetal;
+                            out.pieces.push_back(piece);
+                            out.instances.push_back(j);
+                        }
+                        pieceOfFacet[f] = at->second;
+                        reflow::Piece& piece = out.pieces[at->second];
+                        for (const Vector3d& p : facets[f]) {
+                            piece.low = std::min(piece.low, p.z());
+                            piece.high = std::max(piece.high, p.z());
+                        }
+                    }
+                    // Its area facing down near its lowest, and up near its
+                    // highest.
+                    for (std::size_t f = 0; f < facets.size(); ++f) {
+                        const reflow::Facet& t = facets[f];
+                        reflow::Piece& piece = out.pieces[pieceOfFacet[f]];
+                        const double z = ((t[1] - t[0]).cross(t[2] - t[0])).z() / 2.0;
+                        const double z0 = std::min({t[0].z(), t[1].z(), t[2].z()});
+                        const double z1 = std::max({t[0].z(), t[1].z(), t[2].z()});
+                        if (z < 0.0 && z1 <= piece.low + reflow::leadStanding) {
+                            piece.below -= z;
+                        } else if (z > 0.0 && z0 >= piece.high - reflow::leadStanding) {
+                            piece.above += z;
+                        }
+                    }
+                    for (std::size_t f = 0; f < facets.size(); ++f) {
+                        near.clear();
+                        neighbourhoods.near(facets[f], near);
+                        for (const std::size_t d : near) {
+                            out.near.push_back(Near{d, facets[f], pieceOfFacet[f]});
+                        }
+                    }
                 }
             });
-            std::vector<std::vector<reflow::Facet>> out(deposits.size());
-            for (const auto& list : found) {
-                for (const auto& [d, facet] : list) {
-                    out[d].push_back(facet);
+            // Each component's pieces after the last's, each owned by its
+            // instance's footprint.
+            std::vector<reflow::Metal> out(deposits.size());
+            std::map<std::string, std::size_t> footprints;
+            std::size_t owners = 0;
+            for (std::size_t i = 0; i < found.size(); ++i) {
+                const std::size_t base = pieces.size();
+                std::map<std::size_t, std::size_t> ownerOf;
+                for (std::size_t k = 0; k < found[i].pieces.size(); ++k) {
+                    reflow::Piece piece = found[i].pieces[k];
+                    const std::size_t j = found[i].instances[k];
+                    const std::string& designator = model.components[i].instances[j].designator;
+                    piece.footprint = designator;
+                    if (designator.empty()) {
+                        const auto [at, added] = ownerOf.try_emplace(j, owners);
+                        owners += added ? 1 : 0;
+                        piece.owner = at->second;
+                    } else {
+                        const auto [at, added] = footprints.try_emplace(designator, owners);
+                        owners += added ? 1 : 0;
+                        piece.owner = at->second;
+                    }
+                    pieces.push_back(piece);
+                }
+                for (const Near& n : found[i].near) {
+                    out[n.deposit].facets.push_back(n.facet);
+                    out[n.deposit].pieces.push_back(base + n.piece);
                 }
             }
             return out;
@@ -1309,7 +1707,8 @@ namespace kicad::detail::gltf {
     }  // namespace
 
     std::vector<std::uint8_t> write(const step::Model& model, double maxError, bool binary, bool estimateMaterials, std::vector<std::size_t>* uncut,
-                                    std::vector<ComponentProblem>* problems, const Melting* melting, std::vector<Unmelted>* unmelted) {
+                                    std::vector<ComponentProblem>* problems, const Melting* melting, std::vector<Unmelted>* unmelted,
+                                    std::vector<std::string>* textureProblems) {
         // Components: each one's file meshed once, the files side by side.
         std::vector<ComponentMeshes> meshed(model.components.size());
         threadPool().forEach(model.components.size(), [&](std::size_t i) { meshed[i] = meshedComponent(model.components[i], maxError); });
@@ -1323,8 +1722,9 @@ namespace kicad::detail::gltf {
         };
         std::map<std::size_t, Replacement> replaced;
         if (melting && !melting->deposits.empty()) {
-            const std::vector<std::vector<reflow::Facet>> metal = metalNear(model, meshed, melting->deposits);
-            const std::vector<reflow::Melted> melted = reflow::melt(melting->deposits, metal, melting->physics);
+            std::vector<reflow::Piece> pieces;
+            const std::vector<reflow::Metal> metal = metalNear(model, meshed, melting->deposits, pieces);
+            const std::vector<reflow::Melted> melted = reflow::melt(melting->deposits, metal, pieces, melting->physics);
             for (std::size_t d = 0; d < melted.size(); ++d) {
                 const reflow::Deposit& deposit = melting->deposits[d];
                 if (melted[d].problem) {
@@ -1332,6 +1732,9 @@ namespace kicad::detail::gltf {
                         unmelted->push_back(Unmelted{d, *melted[d].problem});
                     }
                     continue;
+                }
+                if (melted[d].notice && unmelted) {
+                    unmelted->push_back(Unmelted{d, *melted[d].notice, true});
                 }
                 if (deposit.paste.empty()) {
                     continue;
@@ -1353,6 +1756,13 @@ namespace kicad::detail::gltf {
         std::vector<std::string> views;
         std::vector<std::string> materials;
         std::map<Look, std::size_t> materialOf;
+        // Whether each material maps images, its parts then needing coordinates.
+        std::vector<bool> texturedMaterial;
+        std::vector<std::string> images;
+        std::vector<std::string> textures;
+        // Each image made, by what it was made from; none for one that failed.
+        std::map<std::string, std::optional<std::size_t>> textureOf;
+        bool specularUsed = false;
         std::map<std::vector<std::string>, std::size_t> folders;
 
         // The model's node: millimetres to metres, z up to y up.
@@ -1404,6 +1814,41 @@ namespace kicad::detail::gltf {
             accessors.push_back(std::format("{{\"bufferView\":{},\"componentType\":5126,\"count\":{},\"type\":\"VEC3\"}}", normalView, count));
             return std::pair{positionAccessor, accessors.size() - 1};
         };
+        // The texture of the image `make` makes, made once for each `key`.
+        const auto texture = [&](const std::string& key, const auto& make) -> std::optional<std::size_t> {
+            if (const auto found = textureOf.find(key); found != textureOf.end()) {
+                return found->second;
+            }
+            const Result<EmbeddedImage> image = make();
+            if (!image) {
+                if (textureProblems) {
+                    textureProblems->push_back(image.error().message);
+                }
+                textureOf.emplace(key, std::nullopt);
+                return std::nullopt;
+            }
+            while (buffer.size() % 4 != 0) {
+                buffer.push_back(0);
+            }
+            const std::size_t offset = buffer.size();
+            buffer.insert(buffer.end(), image->bytes.begin(), image->bytes.end());
+            views.push_back(std::format("{{\"buffer\":0,\"byteOffset\":{},\"byteLength\":{}}}", offset, image->bytes.size()));
+            while (buffer.size() % 4 != 0) {
+                buffer.push_back(0);
+            }
+            images.push_back(std::format("{{\"bufferView\":{},\"mimeType\":\"{}\"}}", views.size() - 1, image->mime));
+            textures.push_back(std::format("{{\"sampler\":0,\"source\":{}}}", images.size() - 1));
+            textureOf.emplace(key, textures.size() - 1);
+            return textures.size() - 1;
+        };
+        // An accessor for points' places in the images, VEC2 floats.
+        const auto coordinates = [&](const std::vector<float>& uvs) {
+            const std::size_t offset = buffer.size();
+            appendValues(buffer, uvs);
+            const std::size_t uvView = view(offset, buffer.size() - offset, 34962);
+            accessors.push_back(std::format("{{\"bufferView\":{},\"componentType\":5126,\"count\":{},\"type\":\"VEC2\"}}", uvView, uvs.size() / 2));
+            return accessors.size() - 1;
+        };
         // An accessor for triangles' corners.
         const auto corners = [&](const std::vector<std::uint32_t>& indices) {
             const std::size_t offset = buffer.size();
@@ -1437,7 +1882,19 @@ namespace kicad::detail::gltf {
                         const Vector3d n = k < surface.normals.size() ? surface.normals[k] : Vector3d{0.0, 0.0, 1.0};
                         mesh.add(Point2d{at.x(), at.y()}, at.z(), n.x(), n.y(), n.z());
                     }
+                    // Two points closer than a float tells apart (a point of
+                    // the edge a rounding error above the pad, and the pad's
+                    // beneath it) become one: a triangle between them is left
+                    // out, its other two sides then one side run both ways.
+                    const auto stored = [&](std::uint32_t k) {
+                        const Vector3d& at = surface.points[k];
+                        return std::array<float, 3>{static_cast<float>(at.x()), static_cast<float>(at.y()), static_cast<float>(at.z())};
+                    };
                     for (const auto& t : surface.triangles) {
+                        const std::array<std::array<float, 3>, 3> corner{stored(t[0]), stored(t[1]), stored(t[2])};
+                        if (corner[0] == corner[1] || corner[1] == corner[2] || corner[2] == corner[0]) {
+                            continue;
+                        }
                         mesh.indices.insert(mesh.indices.end(), {first + t[0], first + t[1], first + t[2]});
                     }
                 }
@@ -1450,23 +1907,86 @@ namespace kicad::detail::gltf {
             // Its material.
             const step::Pbr pbr = pbrOf(part);
             const std::string materialName = part.material.value_or(part.name);
-            const Look look{materialName, pbr.albedo.red, pbr.albedo.green, pbr.albedo.blue, pbr.alpha, pbr.roughness, pbr.metallic};
+            const Look look{materialName, pbr.albedo.red, pbr.albedo.green, pbr.albedo.blue, pbr.alpha, pbr.roughness, pbr.metallic, textureKey(part)};
             auto [found, added] = materialOf.try_emplace(look, materials.size());
             if (added) {
                 const bool blend = pbr.alpha < 1.0;
-                materials.push_back(std::format("{{\"name\":{},\"pbrMetallicRoughness\":{{\"baseColorFactor\":[{},{},{},{}],\"metallicFactor\":{},"
-                                                "\"roughnessFactor\":{}}}{}}}",
-                                                jsonString(materialName), number(srgbToLinear(std::clamp(pbr.albedo.red, 0.0, 1.0))),
-                                                number(srgbToLinear(std::clamp(pbr.albedo.green, 0.0, 1.0))),
-                                                number(srgbToLinear(std::clamp(pbr.albedo.blue, 0.0, 1.0))), number(std::clamp(pbr.alpha, 0.0, 1.0)),
-                                                number(std::clamp(pbr.metallic, 0.0, 1.0)), number(std::clamp(pbr.roughness, 0.0, 1.0)),
-                                                blend ? ",\"alphaMode\":\"BLEND\"" : ""));
+                // Its images, each where it can be made; the value it stands
+                // for kept where it cannot.
+                std::optional<std::size_t> albedo;
+                std::optional<std::size_t> metallicRoughness;
+                std::optional<std::size_t> normal;
+                std::optional<std::size_t> specular;
+                if (part.textures) {
+                    const step::Textures& t = *part.textures;
+                    if (t.albedo) {
+                        albedo = texture("colour\n" + t.albedo->generic_string(), [&] { return colourImage(*t.albedo); });
+                    }
+                    if (t.roughness || t.metallic) {
+                        metallicRoughness = texture(std::format("mr\n{}\n{}", t.roughness ? t.roughness->generic_string() : "", t.metallic ? t.metallic->generic_string() : ""),
+                                                    [&] { return metallicRoughnessImage(t.roughness, t.metallic); });
+                    }
+                    if (t.normal || t.height) {
+                        normal = texture(std::format("normal\n{}\n{}\n{}", t.normal ? t.normal->generic_string() : "", t.height ? t.height->generic_string() : "", t.size),
+                                         [&] { return normalImage(t.normal, t.height, t.size); });
+                    }
+                    if (t.specular) {
+                        specular = texture("colour\n" + t.specular->generic_string(), [&] { return colourImage(*t.specular); });
+                    }
+                }
+                const bool roughnessImage = metallicRoughness && part.textures->roughness;
+                const bool metallicImage = metallicRoughness && part.textures->metallic;
+                std::string material = std::format("{{\"name\":{},\"pbrMetallicRoughness\":{{", jsonString(materialName));
+                if (albedo) {
+                    material += std::format("\"baseColorFactor\":[1,1,1,1],\"baseColorTexture\":{{\"index\":{}}},", *albedo);
+                } else {
+                    material += std::format("\"baseColorFactor\":[{},{},{},{}],", number(srgbToLinear(std::clamp(pbr.albedo.red, 0.0, 1.0))),
+                                            number(srgbToLinear(std::clamp(pbr.albedo.green, 0.0, 1.0))),
+                                            number(srgbToLinear(std::clamp(pbr.albedo.blue, 0.0, 1.0))), number(std::clamp(pbr.alpha, 0.0, 1.0)));
+                }
+                material += std::format("\"metallicFactor\":{},\"roughnessFactor\":{}", metallicImage ? "1" : number(std::clamp(pbr.metallic, 0.0, 1.0)),
+                                        roughnessImage ? "1" : number(std::clamp(pbr.roughness, 0.0, 1.0)));
+                if (metallicRoughness) {
+                    material += std::format(",\"metallicRoughnessTexture\":{{\"index\":{}}}", *metallicRoughness);
+                }
+                material += "}";
+                if (normal) {
+                    material += std::format(",\"normalTexture\":{{\"index\":{}}}", *normal);
+                }
+                if (specular) {
+                    material += std::format(",\"extensions\":{{\"KHR_materials_specular\":{{\"specularColorTexture\":{{\"index\":{}}}}}}}", *specular);
+                    specularUsed = true;
+                }
+                if (blend) {
+                    material += ",\"alphaMode\":\"BLEND\"";
+                }
+                materials.push_back(material + "}");
+                texturedMaterial.push_back(albedo || metallicRoughness || normal || specular);
             }
-            // Its buffers: positions, normals and indices.
+            // Its buffers: positions, normals, indices and, where its material
+            // maps images, their coordinates.
             const auto [positionAccessor, normalAccessor] = vertices(mesh.positions, mesh.normals);
             const std::size_t indexAccessor = corners(mesh.indices);
-            meshes.push_back(std::format("{{\"name\":{},\"primitives\":[{{\"attributes\":{{\"POSITION\":{},\"NORMAL\":{}}},\"indices\":{},\"material\":{},\"mode\":4}}]}}",
-                                         jsonString(part.name), positionAccessor, normalAccessor, indexAccessor, found->second));
+            std::string uv;
+            if (texturedMaterial[found->second]) {
+                std::vector<float> uvs(std::size_t{mesh.vertices()} * 2);
+                const double size = part.textures->size;
+                for (std::size_t i = 0; i < mesh.vertices(); ++i) {
+                    std::array<double, 2> at{std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::quiet_NaN()};
+                    if (i * 2 + 1 < mesh.uvs.size()) {
+                        at = {mesh.uvs[i * 2], mesh.uvs[i * 2 + 1]};
+                    }
+                    if (std::isnan(at[0]) || std::isnan(at[1])) {
+                        at = mappedAt(mesh.positions[i * 3], mesh.positions[i * 3 + 1], mesh.positions[i * 3 + 2], mesh.normals[i * 3], mesh.normals[i * 3 + 1],
+                                      mesh.normals[i * 3 + 2]);
+                    }
+                    uvs[i * 2] = static_cast<float>(at[0] / size);
+                    uvs[i * 2 + 1] = static_cast<float>(at[1] / size);
+                }
+                uv = std::format(",\"TEXCOORD_0\":{}", coordinates(uvs));
+            }
+            meshes.push_back(std::format("{{\"name\":{},\"primitives\":[{{\"attributes\":{{\"POSITION\":{},\"NORMAL\":{}{}}},\"indices\":{},\"material\":{},\"mode\":4}}]}}",
+                                         jsonString(part.name), positionAccessor, normalAccessor, uv, indexAccessor, found->second));
             // Its node.
             std::string node = std::format("{{\"name\":{},\"mesh\":{}", jsonString(part.name), meshes.size() - 1);
             std::vector<std::string> extras;
@@ -1498,7 +2018,7 @@ namespace kicad::detail::gltf {
                 return found->second;
             }
             // An unstyled face a neutral grey (this library's choice).
-            const step::Rgb colour = look.colour ? look.colour->rgb : step::Rgb{0.5, 0.5, 0.5};
+            step::Rgb colour = look.colour ? look.colour->rgb : step::Rgb{0.5, 0.5, 0.5};
             const double alpha = 1.0 - std::clamp(look.colour ? look.colour->transparency : 0.0, 0.0, 1.0);
             const auto byte = [](double value) { return static_cast<int>(std::lround(std::clamp(value, 0.0, 1.0) * 255.0)); };
             std::string name = look.colour ? std::format("#{:02X}{:02X}{:02X}", byte(colour.red), byte(colour.green), byte(colour.blue)) : std::string("unstyled");
@@ -1511,6 +2031,7 @@ namespace kicad::detail::gltf {
             if (estimateMaterials && look.colour) {
                 surface = estimatedMaterial(colour, 1.0 - alpha);
                 name = std::format("{} ({})", surface.name, name);
+                colour = surface.colour.value_or(colour);
             }
             materials.push_back(std::format("{{\"name\":{},\"pbrMetallicRoughness\":{{\"baseColorFactor\":[{},{},{},{}],\"metallicFactor\":{},"
                                             "\"roughnessFactor\":{}}}{}{}}}",
@@ -1614,6 +2135,14 @@ namespace kicad::detail::gltf {
                                        jsonString(model.name), list(closedNodes));
         if (!meshes.empty()) {
             json += std::format(",\"meshes\":{},\"materials\":{},\"accessors\":{},\"bufferViews\":{}", list(meshes), list(materials), list(accessors), list(views));
+            if (!images.empty()) {
+                // Images tiled each way, smoothed between pixels and mipmapped.
+                json += std::format(",\"images\":{},\"textures\":{},\"samplers\":[{{\"magFilter\":9729,\"minFilter\":9987,\"wrapS\":10497,\"wrapT\":10497}}]",
+                                    list(images), list(textures));
+            }
+            if (specularUsed) {
+                json += ",\"extensionsUsed\":[\"KHR_materials_specular\"]";
+            }
             if (binary) {
                 json += std::format(",\"buffers\":[{{\"byteLength\":{}}}]", buffer.size());
             } else {

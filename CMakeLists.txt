@@ -391,6 +391,13 @@ if(KICAD_RW_BUILD_TESTS)
         add_test(NAME kicad_rw_tool_export_gltf_bad_error COMMAND kicad_rw_tool exportGltf --max-error 0 ${board_fixture}
                  ${CMAKE_CURRENT_BINARY_DIR}/board_bad.glb)
         set_tests_properties(kicad_rw_tool_export_gltf_bad_error PROPERTIES WILL_FAIL TRUE)
+        # Through-hole solder melted onto the fixture's pins, the pin that stops
+        # short inside its hole told of.
+        add_test(NAME kicad_rw_tool_export_gltf_through_hole COMMAND kicad_rw_tool exportGltf --solder-through-hole --max-error 0.005
+                 --var FIXTURES=${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/Step/Models ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/Step/throughHole.kicad_pcb
+                 ${CMAKE_CURRENT_BINARY_DIR}/through_hole.glb)
+        set_tests_properties(kicad_rw_tool_export_gltf_through_hole PROPERTIES PASS_REGULAR_EXPRESSION
+                             "J4: the solder on pad 1 is left as printed: its pin ends inside its hole.*-> .*through_hole\\.glb")
         add_test(NAME kicad_rw_tool_export_step_models COMMAND kicad_rw_tool exportStep --subst-models --var KICAD_3DMODEL_DIR=/nowhere
                  ${board_fixture} ${CMAKE_CURRENT_BINARY_DIR}/board_models.step)
         set_tests_properties(kicad_rw_tool_export_step_models PROPERTIES PASS_REGULAR_EXPRESSION

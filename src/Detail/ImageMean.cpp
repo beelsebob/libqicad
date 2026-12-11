@@ -174,4 +174,116 @@ namespace kicad::detail {
         return *mean;
     }
 
+    std::uint8_t Rgba8::at(std::int64_t x, std::int64_t y, std::size_t c) const {
+        const auto w = static_cast<std::int64_t>(width);
+        const auto h = static_cast<std::int64_t>(height);
+        x = ((x % w) + w) % w;
+        y = ((y % h) + h) % h;
+        return pixels[(static_cast<std::size_t>(y) * width + static_cast<std::size_t>(x)) * 4 + c];
+    }
+
+    Result<ImageFile> imageFile(const std::filesystem::path& file) {
+        auto data = readFile(file);
+        if (!data) {
+            return std::unexpected(data.error());
+        }
+        const std::string_view text(*data);
+        if (text.starts_with("\x89PNG")) {
+            return ImageFile{std::move(*data), false};
+        }
+#ifdef KICAD_RW_WITH_JPEG
+        if (text.starts_with("\xFF\xD8")) {
+            return ImageFile{std::move(*data), true};
+        }
+#endif
+        return std::unexpected(Error{ErrorCode::InvalidValue, file.string() + ": not a PNG or JPEG image that can be read"});
+    }
+
+    Result<Rgba8> decodedImage(const std::filesystem::path& file) {
+        auto data = imageFile(file);
+        if (!data) {
+            return std::unexpected(data.error());
+        }
+        const auto fail = [&] { return std::unexpected(Error{ErrorCode::InvalidValue, file.string() + ": not a PNG or JPEG image that can be read"}); };
+        Rgba8 out;
+        if (!data->jpeg) {
+            png_image image{};
+            image.version = PNG_IMAGE_VERSION;
+            if (png_image_begin_read_from_memory(&image, data->bytes.data(), data->bytes.size()) == 0) {
+                png_image_free(&image);
+                return fail();
+            }
+            image.format = PNG_FORMAT_RGBA;
+            out.width = image.width;
+            out.height = image.height;
+            out.pixels.resize(static_cast<std::size_t>(image.width) * image.height * 4);
+            if (png_image_finish_read(&image, nullptr, out.pixels.data(), 0, nullptr) == 0) {
+                png_image_free(&image);
+                return fail();
+            }
+            return out;
+        }
+#ifdef KICAD_RW_WITH_JPEG
+        std::vector<std::uint8_t> rgb;
+        jpeg_decompress_struct info{};
+        JpegError error{};
+        info.err = jpeg_std_error(&error.manager);
+        error.manager.error_exit = jpegFail;
+        error.manager.emit_message = jpegIgnoreMessage;
+        error.manager.output_message = jpegIgnoreOutput;
+        if (setjmp(error.jump) != 0) {
+            jpeg_destroy_decompress(&info);
+            return fail();
+        }
+        jpeg_create_decompress(&info);
+        jpeg_mem_src(&info, reinterpret_cast<const unsigned char*>(data->bytes.data()), static_cast<unsigned long>(data->bytes.size()));
+        jpeg_read_header(&info, TRUE);
+        info.out_color_space = JCS_RGB;
+        jpeg_start_decompress(&info);
+        out.width = info.output_width;
+        out.height = info.output_height;
+        const std::size_t stride = static_cast<std::size_t>(info.output_width) * 3;
+        rgb.resize(stride * info.output_height);
+        while (info.output_scanline < info.output_height) {
+            JSAMPROW row = rgb.data() + stride * info.output_scanline;
+            jpeg_read_scanlines(&info, &row, 1);
+        }
+        jpeg_finish_decompress(&info);
+        jpeg_destroy_decompress(&info);
+        out.pixels.resize(static_cast<std::size_t>(out.width) * out.height * 4);
+        for (std::size_t i = 0; i < static_cast<std::size_t>(out.width) * out.height; ++i) {
+            out.pixels[i * 4] = rgb[i * 3];
+            out.pixels[i * 4 + 1] = rgb[i * 3 + 1];
+            out.pixels[i * 4 + 2] = rgb[i * 3 + 2];
+            out.pixels[i * 4 + 3] = 255;
+        }
+        return out;
+#else
+        return fail();
+#endif
+    }
+
+    Result<std::string> pngOf(const Rgba8& image) {
+        if (image.width == 0 || image.height == 0 || image.pixels.size() != static_cast<std::size_t>(image.width) * image.height * 4) {
+            return std::unexpected(Error{ErrorCode::InvalidValue, "an empty image"});
+        }
+        png_image png{};
+        png.version = PNG_IMAGE_VERSION;
+        png.width = image.width;
+        png.height = image.height;
+        png.format = PNG_FORMAT_RGBA;
+        png_alloc_size_t size = 0;
+        if (png_image_write_to_memory(&png, nullptr, &size, 0, image.pixels.data(), 0, nullptr) == 0) {
+            png_image_free(&png);
+            return std::unexpected(Error{ErrorCode::IoError, "the image cannot be encoded as PNG"});
+        }
+        std::string out(size, '\0');
+        if (png_image_write_to_memory(&png, out.data(), &size, 0, image.pixels.data(), 0, nullptr) == 0) {
+            png_image_free(&png);
+            return std::unexpected(Error{ErrorCode::IoError, "the image cannot be encoded as PNG"});
+        }
+        out.resize(size);
+        return out;
+    }
+
 }  // namespace kicad::detail

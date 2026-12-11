@@ -320,6 +320,13 @@ namespace kicad {
         /// give (mask, silkscreen, surface finish and solder); the stackup
         /// gives the others'.
         std::optional<double> thickness;
+        /// In millimetres, more than 0: how far one copy of each of the
+        /// appearance's images reaches each way, tiled across the part, where
+        /// an export maps images onto it (glTF); none for defaultTextureSize.
+        std::optional<double> textureSize;
+
+        /// The size an image is mapped at when `textureSize` gives none.
+        static constexpr double defaultTextureSize = 10.0;
 
         friend bool operator==(const Material3d&, const Material3d&) = default;
     };
@@ -356,7 +363,8 @@ namespace kicad {
     /// gold surface finish 0.005 mm thick, named by the stackup's
     /// `copper_finish`, for a finish whose layers the export does not know
     /// (Board::stepData() says which it does), and for every finish once
-    /// changed from this default; SAC305 solder 0.12 mm thick, 7.38 g/cm³; and white
+    /// changed from this default; SAC305 solder 0.12 mm thick (the stencil),
+    /// 7.38 g/cm³, printed 0.07 mm past the paste layer's openings; and white
     /// silkscreen 0.015 mm thick, 1.5 g/cm³.  The dielectrics, masks and
     /// silkscreen take the stackup's colours where it gives them.
     struct BoardMaterials {
@@ -368,8 +376,17 @@ namespace kicad {
         Material3d maskBack;
         /// Exposed copper's finish: HASL, ENIG and the like.
         Material3d copperSurface;
+        /// The solder paste, as thick as the stencil that prints it.
         Material3d solder;
         Material3d silkscreen;
+        /// How far the stencil's apertures reach past the paste layer's
+        /// openings, in millimetres (negative: short of them): the paste the
+        /// 3D model prints, not the layer the board's plots draw.  A positive
+        /// margin prints paste onto the mask round each pad, which melting
+        /// pulls back onto the pad (GltfOptions::meltSolder), as an overprint
+        /// gives a joint more solder.  Openings it brings together print as
+        /// one.
+        double pasteMargin = 0.07;
         /// How the solder paste melts.
         SolderReflow reflow;
 
@@ -510,8 +527,10 @@ namespace kicad {
         //    and `metallic`, also read as `metalic`) or Blinn-Phong
         //    (`ambient`, `diffuse`, `specular`, `normal` and
         //    `specularPower`), never both; either with `material` (a name),
-        //    `density` (g/cm³), `stackup_colour` and, but for `substrate`,
-        //    `prepreg`, `copper` and `via_fill`, `thickness` (mm).  Members
+        //    `density` (g/cm³), `stackup_colour`, `texture_size` (mm, more
+        //    than 0: how far one copy of each of its images reaches each way,
+        //    where an export maps them) and, but for `substrate`, `prepreg`,
+        //    `copper` and `via_fill`, `thickness` (mm).  Members
         //    of the material's own kind apply on top of its default; one of
         //    the other kind starts from that kind's defaults (white albedo,
         //    0 height and metallic, 0.5 roughness; black ambient and
@@ -520,6 +539,11 @@ namespace kicad {
         //    file's name, `normal` an image file's name.  Giving `albedo` or
         //    `diffuse` without `stackup_colour` turns the stackup's colour
         //    off.
+        //
+        //    `3d.paste_margin` is how far the stencil's apertures reach past
+        //    the paste layer's openings, in millimetres (-1 to 1):
+        //
+        //      "paste_margin": 0.07
         //
         //    `3d.reflow` says how the solder paste melts (SolderReflow):
         //

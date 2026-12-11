@@ -147,4 +147,71 @@ namespace kicad::detail {
         return decompose(caseFold(decompose(*decoded)));
     }
 
+    void appendUtf8(std::string& out, char32_t code) {
+        if (code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF)) {
+            code = 0xFFFD;
+        }
+        if (code < 0x80) {
+            out += static_cast<char>(code);
+        } else if (code < 0x800) {
+            out += static_cast<char>(0xC0 | (code >> 6));
+            out += static_cast<char>(0x80 | (code & 0x3F));
+        } else if (code < 0x10000) {
+            out += static_cast<char>(0xE0 | (code >> 12));
+            out += static_cast<char>(0x80 | ((code >> 6) & 0x3F));
+            out += static_cast<char>(0x80 | (code & 0x3F));
+        } else {
+            out += static_cast<char>(0xF0 | (code >> 18));
+            out += static_cast<char>(0x80 | ((code >> 12) & 0x3F));
+            out += static_cast<char>(0x80 | ((code >> 6) & 0x3F));
+            out += static_cast<char>(0x80 | (code & 0x3F));
+        }
+    }
+
+    std::string validUtf8(std::string_view text) {
+        std::string out;
+        out.reserve(text.size());
+        std::size_t i = 0;
+        while (i < text.size()) {
+            const auto lead = static_cast<unsigned char>(text[i]);
+            if (lead < 0x80) {
+                out += static_cast<char>(lead);
+                ++i;
+                continue;
+            }
+            // The sequence `lead` starts, if it is a whole, shortest one of a
+            // code point that is no surrogate and at most U+10FFFF.
+            std::size_t length = 0;
+            char32_t code = 0;
+            char32_t least = 0;
+            if ((lead & 0xE0U) == 0xC0U) {
+                length = 2;
+                code = lead & 0x1FU;
+                least = 0x80;
+            } else if ((lead & 0xF0U) == 0xE0U) {
+                length = 3;
+                code = lead & 0x0FU;
+                least = 0x800;
+            } else if ((lead & 0xF8U) == 0xF0U) {
+                length = 4;
+                code = lead & 0x07U;
+                least = 0x10000;
+            }
+            bool whole = length > 0 && i + length <= text.size();
+            for (std::size_t k = 1; whole && k < length; ++k) {
+                const auto next = static_cast<unsigned char>(text[i + k]);
+                whole = (next & 0xC0U) == 0x80U;
+                code = (code << 6) | (next & 0x3FU);
+            }
+            if (whole && code >= least && code <= 0x10FFFF && !(code >= 0xD800 && code <= 0xDFFF)) {
+                out.append(text.substr(i, length));
+                i += length;
+            } else {
+                appendUtf8(out, lead);
+                ++i;
+            }
+        }
+        return out;
+    }
+
 }  // namespace kicad::detail

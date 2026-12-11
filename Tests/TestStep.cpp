@@ -655,6 +655,39 @@ TEST_CASE("board step: every part, with thickness") {
     CHECK(has(file, "MATERIAL_DESIGNATION('Solder mask',"));
 }
 
+TEST_CASE("board step: through-hole solder as a washer on each pad's far side") {
+    auto board = kicad::Board::read(std::filesystem::path(KICAD_RW_TEST_DATA_DIR) / "Step" / "throughHole.kicad_pcb");
+    REQUIRE_OK(board);
+    kicad::Environment environment;
+    auto options = everything();
+    options.components = false;
+    options.solderThroughHole = true;
+    const auto data = board->stepData(environment, options);
+    REQUIRE_OK(data);
+    const std::string file = text(*data);
+    CHECK(closedShells(file));
+    // Each plated pad of a through-hole footprint, whatever stands in it,
+    // and those of a surface-mount one sharing no number with its
+    // surface-mount pads; not its thermal via, nor a mounting hole's pad.
+    for (const std::string pin : {"J1/Solder/Pin 1", "J1/Solder/Pin 2", "J2/Solder/Pin 1", "J2/Solder/Pin 2", "J3/Solder/Pin 1", "J4/Solder/Pin 1",
+                                  "J5/Solder/Pin 1", "J6/Solder/Pin 1"}) {
+        CHECK_EQ(solidsIn(file, "PCB/Components/" + pin), std::size_t{1});
+    }
+    for (const std::string pin : {"U1/Solder/Pin 1", "J6/Solder/Pin 2", "H1/Solder/Pin 1"}) {
+        CHECK_EQ(solidsIn(file, "PCB/Components/" + pin), std::size_t{0});
+    }
+    // On the back for the front's components, as thick as the stencil, and
+    // on the front for the back's.
+    const Extent extent = extentOf(file);
+    CHECK(near(extent.low[2], -0.035 - 0.005 - 0.005 - 0.12));
+    CHECK(near(extent.high[2], 1.545 + 0.005 + 0.005 + 0.12));
+    // Without it, none.
+    options.solderThroughHole = false;
+    const auto without = board->stepData(environment, options);
+    REQUIRE_OK(without);
+    CHECK_EQ(solidsIn(text(*without), "PCB/Components/J1/Solder/Pin 1"), std::size_t{0});
+}
+
 namespace {
 
     /// How many solids the part `name` has.
@@ -993,6 +1026,48 @@ TEST_CASE("board step: unfused, round ends touching a ring leave no edge shorter
     CHECK(shortestEdge(file) >= uncertainty);
     // B's arc and track, each a body.
     CHECK(solidsIn(file, "PCB/Nets/B/Copper") >= 2);
+}
+
+TEST_CASE("board step: the paste printed past the layer's openings by the stylesheet's margin") {
+    // The 1 by 2 pad at (20, 10), its paste from the copper's face at 1.55
+    // (its top face's vertices, the rest of the board lying lower).
+    const kicad::Board board = stepBoard();
+    auto options = stepOptions();
+    options.solder = true;
+    kicad::Environment environment;
+    const auto paste = [&]() {
+        const auto data = board.stepData(environment, options);
+        Extent out;
+        if (!data) {
+            test::fail(__FILE__, __LINE__, data.error().message);
+            return out;
+        }
+        for (const auto& [number, at] : verticesOf(text(*data))) {
+            if (at[2] > 1.55 + 1e-6) {
+                for (std::size_t i = 0; i < 3; ++i) {
+                    out.low[i] = std::min(out.low[i], at[i]);
+                    out.high[i] = std::max(out.high[i], at[i]);
+                }
+            }
+        }
+        return out;
+    };
+    // By default 0.07 past it all round, 0.12 thick.
+    Extent extent = paste();
+    CHECK(near(extent.low[0], 19.43));
+    CHECK(near(extent.high[0], 20.57));
+    CHECK(near(extent.low[1], -11.07));
+    CHECK(near(extent.high[1], -8.93));
+    CHECK(near(extent.high[2], 1.55 + 0.12));
+    // None, and short of it.
+    environment.stylesheet.materials.pasteMargin = 0.0;
+    extent = paste();
+    CHECK(near(extent.low[0], 19.5));
+    CHECK(near(extent.high[1], -9.0));
+    environment.stylesheet.materials.pasteMargin = -0.1;
+    extent = paste();
+    CHECK(near(extent.low[0], 19.6));
+    CHECK(near(extent.high[1], -9.1));
 }
 
 TEST_CASE("board step: the stylesheet sets the mask's thickness") {
@@ -1944,6 +2019,44 @@ TEST_CASE("board step: which footprints' models are exported") {
     CHECK(exported(options).empty());
 }
 
+TEST_CASE("board step: a footprint with no 3D model is listed") {
+    const Scratch scratch("models_missing");
+    scratch.write("tetra.step", tetrahedron());
+    const std::string model = "(model \"tetra.step\")";
+    const auto board = modelBoard(modelFootprint("R1", "5 5", "(attr smd) " + model) + modelFootprint("R2", "10 5", "(attr smd)") +
+                                  modelFootprint("R3", "15 5", "(attr smd) (model \"tetra.step\" (hide yes))") +
+                                  modelFootprint("R4", "20 5", "(attr smd dnp)") + modelFootprint("R5", "25 5", "(attr smd) (model \"\")") +
+                                  modelFootprint("R6", "30 5", ""));
+    std::vector<kicad::board::StepWarning> warnings;
+    REQUIRE_OK(board.stepData(scratch.environment(), stepOptions(), &warnings));
+    // R2 and R5 name none; R3's is hidden by choice; R4 (DNP) and R6
+    // (neither SMD nor through-hole) are exported, and named none.
+    std::set<std::string> listed;
+    for (const auto& w : warnings) {
+        CHECK(w.model.empty());
+        CHECK_EQ(w.message(), w.reference + ": the footprint L:F has no 3D model");
+        listed.insert(w.reference);
+    }
+    CHECK((listed == std::set<std::string>{"R2", "R4", "R5", "R6"}));
+    // Only those the options select.
+    auto options = stepOptions();
+    options.includeDnp = false;
+    options.includeUnspecified = false;
+    warnings.clear();
+    REQUIRE_OK(board.stepData(scratch.environment(), options, &warnings));
+    listed.clear();
+    for (const auto& w : warnings) {
+        listed.insert(w.reference);
+    }
+    CHECK((listed == std::set<std::string>{"R2", "R5"}));
+    CHECK(warnings.front().position == kicad::Point2d(10.0, 5.0));
+    // None without footprints' models.
+    options.components = false;
+    warnings.clear();
+    REQUIRE_OK(board.stepData(scratch.environment(), options, &warnings));
+    CHECK(warnings.empty());
+}
+
 TEST_CASE("board step: where models are found") {
     const Scratch scratch("models_found");
     scratch.write("sub/tetra.step", tetrahedron());
@@ -2321,6 +2434,7 @@ TEST_CASE("board step: countersinks cut cones from their face") {
     kicad::Environment environment;
     auto options = everything();
     options.fillAllVias = false;
+    options.components = false;  // the footprints name no models
     struct Exported {
         std::string file;
         std::vector<CircleAt> circles;

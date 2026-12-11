@@ -963,7 +963,13 @@ namespace kicad {
         // their barrels and fill at that foil, whose land there is solid,
         // hole and all: stacked vias are made filled and capped where they
         // meet, as they must be to be stacked (this library's convention),
-        // so the stack is copper through its lands.
+        // so the stack is copper through its lands.  This library's
+        // convention too: a via in a pad (a plated through-hole pad of a
+        // footprint not marked through-hole, numbered as one of its
+        // surface-mount pads is, as thermal vias in an exposed pad are) is
+        // filled and plated over as a via is, by `fillAllVias` or the
+        // board's `filling` (a pad has no setting of its own), its fill in
+        // its net's `Via Fill` when pads are exported.
         //
         // Footprints' 3D models join the assembly when `components` is set
         // and `boardOnly` is not: each visible `model` (not `hide`, its path
@@ -1004,7 +1010,10 @@ namespace kicad {
         // product with a shape, of another format (IGES and VRML among
         // them), or scaled unevenly or not positively.  Each footprint whose
         // model is left out says why in `warnings` when given: its reference
-        // and position, the model and the reason (board::StepWarning).
+        // and position, the model and the reason (board::StepWarning).  So
+        // does each footprint the options select that names no model at all
+        // (`R1: the footprint Resistor_SMD:R_0603 has no 3D model`); one whose
+        // models are all hidden is left out without a word.
         //
         // A pad's or via's `backdrill` and `tertiary_drill` are cylinders, as
         // docs/STEP Export.md says: their stored `size` across (a footprint's
@@ -1098,7 +1107,10 @@ namespace kicad {
         // colours (tinned leads' light grey, plated contacts' gold, moulded
         // bodies' near black): metals metallic, each as rough as it is likely
         // to be, named for it and the colour (`tin (#D2D1C7)`); a colour that
-        // suggests nothing is plastic, clear when it lets light through.  What a
+        // suggests nothing is plastic, clear when it lets light through.  A
+        // few makers' colours are known too, and where a maker tints a metal
+        // (a grey-blue steel shell, an orange gold), it is shown in the
+        // metal's own colour, though named for the file's.  What a
         // file holds that cannot be meshed (a face whose surface or loops this
         // library cannot follow) is left out, listed in `warnings` once for the
         // first footprint using the file.
@@ -1106,9 +1118,24 @@ namespace kicad {
         // Materials of the board's parts are the stylesheet's (Stylesheet::materials), as metallic,
         // rough glTF materials: the albedo (the stackup's colour in its place
         // where the material takes that), its alpha (blended when less than
-        // 1), roughness and metallic.  A texture's image gives its mean, as for
-        // STEP; a normal map and height are not used.  A Phong appearance is
-        // its diffuse colour, not metallic, as rough as its highlight is broad.
+        // 1), roughness and metallic.  A Phong appearance is its diffuse
+        // colour, not metallic, as rough as its highlight is broad.  Images
+        // the material gives are in the file (embedded), mapped onto the part
+        // with texture coordinates (TEXCOORD_0) and tiled, one copy reaching
+        // the material's `textureSize` (else 10 mm) each way: on a flat face
+        // as seen from above, x across and y up the image; on a side along its
+        // length as seen from outside, and up its height; on a countersink's
+        // cone or molten solder as seen along whichever axis its normal lies
+        // nearest.  An albedo or diffuse image is the base colour's texture
+        // (a JPEG as it is, a PNG as sRGB PNG); roughness and metallic images
+        // make glTF's one image of both (green and blue, from each image's
+        // first channel); a normal map is the normal texture (+x across, +y
+        // up the image, as glTF has it), with a height image's slopes worked
+        // into it (its first channel, from 0 to 1, millimetres high), or those
+        // slopes alone; a Phong specular image is the specular colour of
+        // KHR_materials_specular.  Each texture's factor is then 1.  An image
+        // that cannot be read is left out, its mean kept as for STEP, and
+        // listed in `warnings`.  Phong's ambient colour is not used.
         // Parts that look the same share a material, named for the physical
         // material (else the part); each node's `extras` give its physical
         // `material` and `density` (g/cm³) where the stylesheet does.

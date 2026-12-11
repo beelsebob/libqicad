@@ -21,10 +21,13 @@ namespace kicad::detail::gltf {
         reflow::Physics physics;
     };
 
-    /// A deposit (by place in Melting::deposits) left as printed, and why.
+    /// A deposit (by place in Melting::deposits) left as printed, and why; or
+    /// melted, with something to tell of it.
     struct Unmelted {
         std::size_t deposit = 0;
         std::string problem;
+        /// Melted after all, `problem` saying how (Melted::notice).
+        bool melted = false;
     };
 
     /// Something in one of a model's components (by place in
@@ -70,8 +73,24 @@ namespace kicad::detail::gltf {
     /// `estimateMaterials` takes them), or all of a component's faces when
     /// none do.  A deposit that cannot be melted keeps its paste, and adds
     /// to `unmelted`.
+    ///
+    /// A part with `textures` has its images in the file, mapped onto it with
+    /// coordinates each point has (TEXCOORD_0): one copy of each image
+    /// reaches the textures' `size` each way, tiled, on a flat face as seen
+    /// from above (x across, y up the image), on a side along its length as
+    /// seen from outside and up its height, elsewhere as seen along the axis
+    /// its normal lies nearest.  An albedo or diffuse image is the base
+    /// colour's (a JPEG as it is, a PNG made sRGB); roughness and metallic
+    /// images make one image, roughness its green and metallic its blue,
+    /// each image's first channel; a normal image is the normal texture,
+    /// +y up the image, with a height image (millimetres) worked into it as
+    /// the slopes it gives; a Blinn-Phong specular image is the specular
+    /// colour of KHR_materials_specular.  A texture's factor is then 1.  An
+    /// image that cannot be read keeps the part's single value for it and
+    /// adds a message to `textureProblems`.
     [[nodiscard]] std::vector<std::uint8_t> write(const step::Model& model, double maxError, bool binary, bool estimateMaterials = false,
                                                   std::vector<std::size_t>* uncut = nullptr, std::vector<ComponentProblem>* problems = nullptr,
-                                                  const Melting* melting = nullptr, std::vector<Unmelted>* unmelted = nullptr);
+                                                  const Melting* melting = nullptr, std::vector<Unmelted>* unmelted = nullptr,
+                                                  std::vector<std::string>* textureProblems = nullptr);
 
 }  // namespace kicad::detail::gltf
