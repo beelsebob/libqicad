@@ -593,7 +593,11 @@ The user's answers to §7:
 2. **Metal** (`metalNear`, `Gltf.cpp`). Each component's file is meshed once
    (as it already was). Its faces whose colour suggests a metal (metallic ≥
    0.5, as `--estimate-materials` takes them) are placed as the glTF nodes
-   place them. A file with no metal colours counts all of its faces. A grid
+   place them. A file with no metal colours counts all of its faces. Its
+   sheet metal counts either way: a light colour the table does not know,
+   of which some closed body of the file is folded sheet (walls 0.4 mm thick
+   or less, its box more than three walls deep; `sheetMetal()`,
+   `ModelMaterials.hpp`), as a module's shield or a jack's shell is. A grid
    (`Neighbourhoods`) keeps the triangles that come within 0.05 mm of a
    deposit, from 0.2 mm under its face to 1 mm above.
    - **Pieces of metal.** Each placed file's metal faces are joined where

@@ -1578,6 +1578,9 @@ namespace kicad::detail::gltf {
         struct ComponentLook {
             std::optional<step::Colour> colour;
             bool doubleSided = false;
+            /// Whether it is sheet metal by the shape of a body of its file in
+            /// its colour (sheetMetal()).
+            bool sheet = false;
 
             friend bool operator==(const ComponentLook&, const ComponentLook&) = default;
         };
@@ -1601,6 +1604,54 @@ namespace kicad::detail::gltf {
             std::vector<std::string> problems;
         };
 
+        /// The colour of a body's faces that are sheet metal by its shape
+        /// (sheetMetal()): its commonest colour, if the body is closed and
+        /// its triangles (`triangles`, of the file's faces, at `scale`) make
+        /// it so; none otherwise.
+        std::optional<step::Colour> sheetColour(const step::Geometry& geometry, const step::Geometry::Body& body, const step::Triangles& triangles,
+                                                double scale) {
+            if (triangles.triangles.empty() ||
+                !std::ranges::all_of(body.shells, [](const step::Geometry::Shell& shell) { return shell.closed; })) {
+                return std::nullopt;
+            }
+            std::vector<std::pair<std::optional<step::Colour>, double>> areas;
+            double area = 0.0;
+            double volume = 0.0;
+            Vector3d low = triangles.positions[triangles.triangles.front()[0]];
+            Vector3d high = low;
+            for (std::size_t t = 0; t < triangles.triangles.size(); ++t) {
+                const auto& corner = triangles.triangles[t];
+                const Vector3d& a = triangles.positions[corner[0]];
+                const Vector3d& b = triangles.positions[corner[1]];
+                const Vector3d& c = triangles.positions[corner[2]];
+                const double piece = (b - a).cross(c - a).magnitude() / 2.0;
+                area += piece;
+                volume += a.dot(b.cross(c)) / 6.0;
+                for (const Vector3d* p : {&a, &b, &c}) {
+                    low = Vector3d{std::min(low.x(), p->x()), std::min(low.y(), p->y()), std::min(low.z(), p->z())};
+                    high = Vector3d{std::max(high.x(), p->x()), std::max(high.y(), p->y()), std::max(high.z(), p->z())};
+                }
+                const step::Geometry::Face& face = geometry.faces[triangles.faces[t]];
+                const std::optional<step::Colour> colour = face.colour ? face.colour : body.colour;
+                auto at = std::ranges::find_if(areas, [&](const auto& e) { return e.first == colour; });
+                if (at == areas.end()) {
+                    areas.emplace_back(colour, 0.0);
+                    at = areas.end() - 1;
+                }
+                at->second += piece;
+            }
+            const auto commonest = std::ranges::max_element(areas, {}, [](const auto& e) { return e.second; });
+            if (!commonest->first || !(area > 0.0) || !(volume > 0.0)) {
+                return std::nullopt;
+            }
+            const Vector3d extent = high - low;
+            const BodyShape shape{commonest->second / area, 2.0 * volume / area * scale, std::min({extent.x(), extent.y(), extent.z()}) * scale};
+            if (!sheetMetal(commonest->first->rgb, commonest->first->transparency, shape)) {
+                return std::nullopt;
+            }
+            return commonest->first;
+        }
+
         ComponentMeshes meshedComponent(const step::Component& component, double maxError) {
             ComponentMeshes out;
             const step::Geometry geometry = step::geometryOf(*component.source);
@@ -1610,9 +1661,21 @@ namespace kicad::detail::gltf {
             // The component is scaled up afterwards, so meshed more finely.
             step::Mesher mesher(geometry, maxError / component.scale);
             out.bodies.resize(geometry.bodies.size());
+            std::vector<step::Triangles> meshes;
+            meshes.reserve(geometry.bodies.size());
+            // The colours some body shows to be sheet metal: all the file's
+            // faces of them are, as a file draws one material in one colour.
+            std::vector<step::Colour> sheets;
+            for (std::size_t b = 0; b < geometry.bodies.size(); ++b) {
+                meshes.push_back(mesher.body(b));
+                const std::optional<step::Colour> sheet = sheetColour(geometry, geometry.bodies[b], meshes.back(), component.scale);
+                if (sheet && std::ranges::find(sheets, *sheet) == sheets.end()) {
+                    sheets.push_back(*sheet);
+                }
+            }
             for (std::size_t b = 0; b < geometry.bodies.size(); ++b) {
                 const step::Geometry::Body& body = geometry.bodies[b];
-                const step::Triangles triangles = mesher.body(b);
+                const step::Triangles& triangles = meshes[b];
                 BodyMesh& mesh = out.bodies[b];
                 mesh.name = body.name;
                 const bool doubleSided = std::ranges::any_of(body.shells, [](const step::Geometry::Shell& shell) { return !shell.closed; });
@@ -1626,7 +1689,8 @@ namespace kicad::detail::gltf {
                 }
                 for (std::size_t t = 0; t < triangles.triangles.size(); ++t) {
                     const step::Geometry::Face& face = geometry.faces[triangles.faces[t]];
-                    const ComponentLook look{face.colour ? face.colour : body.colour, doubleSided};
+                    const std::optional<step::Colour> colour = face.colour ? face.colour : body.colour;
+                    const ComponentLook look{colour, doubleSided, colour && std::ranges::find(sheets, *colour) != sheets.end()};
                     auto part = std::ranges::find_if(mesh.parts, [&](const auto& p) { return p.first == look; });
                     if (part == mesh.parts.end()) {
                         mesh.parts.emplace_back(look, std::vector<std::uint32_t>{});
@@ -1657,8 +1721,8 @@ namespace kicad::detail::gltf {
             return out + "]";
         }
 
-        /// Whether a component's faces of `look` are wettable metal: of a
-        /// colour that suggests a metal.
+        /// Whether a component's faces of `look` are of a colour that
+        /// suggests a metal.
         bool metallic(const ComponentLook& look) {
             return look.colour && estimatedMaterial(look.colour->rgb, look.colour->transparency).metallic >= 0.5;
         }
@@ -1688,7 +1752,8 @@ namespace kicad::detail::gltf {
                 const step::Component& component = model.components[i];
                 const ComponentMeshes& file = meshed[i];
                 Found& out = found[i];
-                // All of a file's faces when none look metallic.
+                // The faces of metal colours and sheet metal; all of a file's
+                // faces when no colour looks metallic.
                 bool anyMetal = false;
                 for (const BodyMesh& body : file.bodies) {
                     for (const auto& [look, indices] : body.parts) {
@@ -1698,7 +1763,7 @@ namespace kicad::detail::gltf {
                 std::vector<reflow::Facet> facets;
                 const auto addBody = [&](const BodyMesh& body, const Matrix4x4d& placement) {
                     for (const auto& [look, indices] : body.parts) {
-                        if (anyMetal && !metallic(look)) {
+                        if (anyMetal && !metallic(look) && !look.sheet) {
                             continue;
                         }
                         for (std::size_t k = 0; k + 2 < indices.size(); k += 3) {
@@ -2190,13 +2255,15 @@ namespace kicad::detail::gltf {
         }
 
         // Components.
-        std::map<std::pair<std::optional<std::tuple<double, double, double, double>>, bool>, std::size_t> componentMaterialOf;
+        std::map<std::tuple<std::optional<std::tuple<double, double, double, double>>, bool, bool>, std::size_t> componentMaterialOf;
         const auto componentMaterial = [&](const ComponentLook& look) {
             std::optional<std::tuple<double, double, double, double>> key;
             if (look.colour) {
                 key.emplace(look.colour->rgb.red, look.colour->rgb.green, look.colour->rgb.blue, look.colour->transparency);
             }
-            auto [found, added] = componentMaterialOf.try_emplace(std::pair{key, look.doubleSided}, materials.size());
+            // Sheet metal is a material of its own only when estimated.
+            const bool sheet = estimateMaterials && look.colour && look.sheet;
+            auto [found, added] = componentMaterialOf.try_emplace(std::tuple{key, look.doubleSided, sheet}, materials.size());
             if (!added) {
                 return found->second;
             }
@@ -2213,7 +2280,7 @@ namespace kicad::detail::gltf {
             EstimatedMaterial surface{"", 0.0, 0.5, std::nullopt, std::nullopt};
             Images maps;
             if (estimateMaterials && look.colour) {
-                surface = estimatedMaterial(colour, 1.0 - alpha);
+                surface = sheet ? sheetMetalMaterial() : estimatedMaterial(colour, 1.0 - alpha);
                 name = std::format("{} ({})", surface.name, name);
                 colour = surface.colour.value_or(colour);
                 if (surface.surface) {

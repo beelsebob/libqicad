@@ -51,4 +51,39 @@ namespace kicad::detail {
     /// plastic, ceramic and ink have none.  These are this library's own.
     [[nodiscard]] EstimatedMaterial estimatedMaterial(const step::Rgb& colour, double transparency);
 
+    /// A closed body's shape, in millimetres: how much of its surface its
+    /// commonest colour covers (0 to 1), how thick its walls are on average
+    /// (twice its volume over its area: a sheet's own thickness however it
+    /// is folded), and the least extent of its box in its own axes.
+    struct BodyShape {
+        double share = 0.0;
+        double wall = 0.0;
+        double least = 0.0;
+    };
+
+    /// Whether a closed body of `shape`, mostly of `colour`, is sheet metal
+    /// though its colour says plastic: a shield, a can or a stamped contact
+    /// drawn in a light grey or white that estimatedMaterial() does not know.
+    ///
+    /// A moulding's walls are thicker than a sheet's.  Among KiCad's
+    /// library's models and a few makers', every light body mostly of one
+    /// colour that is folded, with walls 0.4 mm thick or less, is metal (a
+    /// module's shield, a jack's shell, connectors' contacts, lead frames),
+    /// and no light plastic's walls are thinner than 0.48 mm (a toroid's
+    /// base).  So a body is sheet metal when at least 90% of its surface is
+    /// one opaque colour that the table does not know, light (no channel
+    /// under 170/255) and unsaturated (its channels within 45/255 of each
+    /// other); its walls are 0.4 mm thick or less on average; and its box is
+    /// at least 3.15 walls deep each way.  So not a flat plate, whose
+    /// thickness says nothing of what it is made of (a label, a pad), nor a
+    /// small solid: a solid box, cylinder or ball is three walls deep at
+    /// most, and the folded sheets among those models 3.2 or more.  These
+    /// are this library's own.
+    [[nodiscard]] bool sheetMetal(const step::Rgb& colour, double transparency, const BodyShape& shape);
+
+    /// The material of sheet metal (sheetMetal()): metallic, 0.35 rough,
+    /// with the metals' grain, in the model's own colour (an aluminium
+    /// shield's white a bright silver).
+    [[nodiscard]] EstimatedMaterial sheetMetalMaterial();
+
 }  // namespace kicad::detail

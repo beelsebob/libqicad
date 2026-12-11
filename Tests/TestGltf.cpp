@@ -26,6 +26,7 @@
 #include "Detail/ModelMaterials.hpp"
 #include "Detail/SolderJoints.hpp"
 #include "Detail/SolderReflow.hpp"
+#include "Detail/Step.hpp"
 #include "Detail/StepEvaluation.hpp"
 #include "Detail/StepGeometry.hpp"
 #include "Detail/StepMeshing.hpp"
@@ -2297,6 +2298,49 @@ TEST_CASE("model materials: guessed from the library's colours") {
     CHECK_EQ(material.metallic, 0.0);
 }
 
+TEST_CASE("model materials: thin, folded bodies of a light colour no table knows are sheet metal") {
+    using kicad::detail::BodyShape;
+    using kicad::detail::sheetMetal;
+    const auto rgb = [](int red, int green, int blue) { return kicad::detail::step::Rgb{red / 255.0, green / 255.0, blue / 255.0}; };
+    const auto white = rgb(255, 255, 255);
+    // A module's white shield: walls 0.2 mm thick, its box 2.3 mm deep at
+    // the least.
+    const BodyShape shield{1.0, 0.2, 2.3};
+    CHECK(sheetMetal(white, 0.0, shield));
+    // A light grey and a cream likewise: no channel under 170, and the
+    // channels within 45 of each other.
+    CHECK(sheetMetal(rgb(199, 199, 204), 0.0, shield));
+    CHECK(sheetMetal(rgb(228, 227, 207), 0.0, shield));
+    CHECK(sheetMetal(rgb(170, 170, 215), 0.0, shield));
+    // Darker, more coloured, letting light through, or a colour the table
+    // knows (nickel): not.
+    CHECK(!sheetMetal(rgb(169, 169, 169), 0.0, shield));
+    CHECK(!sheetMetal(rgb(170, 170, 216), 0.0, shield));
+    CHECK(!sheetMetal(rgb(255, 239, 35), 0.0, shield));
+    CHECK(!sheetMetal(white, 0.5, shield));
+    CHECK(!sheetMetal(rgb(204, 204, 204), 0.0, shield));
+    // Walls 0.4 mm thick at most: a moulding's are thicker.
+    CHECK(sheetMetal(white, 0.0, {1.0, 0.4, 2.3}));
+    CHECK(!sheetMetal(white, 0.0, {1.0, 0.41, 2.3}));
+    CHECK(!sheetMetal(white, 0.0, {1.0, 0.0, 2.3}));
+    // At least 90% of it the colour.
+    CHECK(sheetMetal(white, 0.0, {0.9, 0.2, 2.3}));
+    CHECK(!sheetMetal(white, 0.0, {0.89, 0.2, 2.3}));
+    // Folded, its box 3.15 walls deep each way: a flat plate's thickness
+    // says nothing of what it is, and a small solid cube is three walls deep.
+    CHECK(sheetMetal(white, 0.0, {1.0, 0.2, 0.64}));
+    CHECK(!sheetMetal(white, 0.0, {1.0, 0.2, 0.62}));
+    CHECK(!sheetMetal(white, 0.0, {1.0, 1.0 / 3.0, 1.0}));
+    // Metallic, a little rough, grained as the metals are, in the model's
+    // own colour.
+    const auto material = kicad::detail::sheetMetalMaterial();
+    CHECK_EQ(material.name, "sheet metal");
+    CHECK_EQ(material.metallic, 1.0);
+    CHECK_EQ(material.roughness, 0.35);
+    CHECK(!material.colour);
+    CHECK(material.surface == kicad::detail::estimatedMaterial(rgb(210, 209, 199), 0.0).surface);
+}
+
 TEST_CASE("board gltf: footprints' models' materials estimated from their colours") {
     // The assembly with its blue blocks in the library's tin.
     std::ifstream in(stepModels / "assembly.step", std::ios::binary);
@@ -2384,6 +2428,159 @@ TEST_CASE("board gltf: footprints' models' materials estimated from their colour
     CHECK(std::abs((*tinted)["pbrMetallicRoughness"]["baseColorFactor"][2].get<double>() - kicad::detail::srgbToLinear(238.0 / 255.0)) < 1e-9);
     std::filesystem::remove(tinned);
     std::filesystem::remove(steeled);
+}
+
+namespace {
+
+    /// The region inside the polygon through `points`, anticlockwise.
+    kicad::geo::BRep2d polygon(const std::vector<kicad::Point2d>& points) {
+        kicad::geo::BRep2d::Loop loop;
+        for (std::size_t i = 0; i < points.size(); ++i) {
+            loop.edges.emplace_back(kicad::geo::Line2d{points[i], points[(i + 1) % points.size()]});
+        }
+        return kicad::geo::BRep2d{{loop}};
+    }
+
+    /// The names of the materials of the meshes at and beneath `node`.
+    std::set<std::string> materialsBeneath(const json& document, const json& node) {
+        std::set<std::string> out;
+        if (node.contains("mesh")) {
+            for (const json& primitive : document["meshes"][node["mesh"].get<std::size_t>()]["primitives"]) {
+                out.insert(document["materials"][primitive["material"].get<std::size_t>()]["name"].get<std::string>());
+            }
+        }
+        for (const json& child : node.value("children", json::array())) {
+            out.merge(materialsBeneath(document, document["nodes"][child.get<std::size_t>()]));
+        }
+        return out;
+    }
+
+}  // namespace
+
+TEST_CASE("board gltf: a model's thin folded bodies of a light colour no table knows are sheet metal, all its faces of the colour, and wettable") {
+    namespace step = kicad::detail::step;
+    const auto part = [](const std::string& name, const kicad::geo::BRep2d& region, double bottom, double top, const step::Rgb& colour) {
+        step::Part out;
+        out.name = name;
+        out.solids = {step::Prism{region, bottom, top}};
+        out.appearance.colour = colour;
+        return out;
+    };
+    const auto box = [](double x0, double y0, double x1, double y1) { return polygon({{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}}); };
+    // Three walls `wall` thick round 3 by 2, open to +y, centred on (0, `y`).
+    const auto fence = [](double wall, double y) {
+        return polygon({{-1.5, y - 1.0},
+                        {1.5, y - 1.0},
+                        {1.5, y + 1.0},
+                        {1.5 - wall, y + 1.0},
+                        {1.5 - wall, y - 1.0 + wall},
+                        {-1.5 + wall, y - 1.0 + wall},
+                        {-1.5 + wall, y + 1.0},
+                        {-1.5, y + 1.0}});
+    };
+    const auto rgb = [](int red, int green, int blue) { return step::Rgb{red / 255.0, green / 255.0, blue / 255.0}; };
+    const std::filesystem::path scratch = std::filesystem::temp_directory_path() / "kicad_rw_gltf_sheet_metal";
+    std::filesystem::create_directories(scratch);
+    const auto write = [&](const std::string& name, const std::vector<step::Part>& parts) {
+        step::Model model;
+        model.parts = parts;
+        std::ofstream(scratch / name, std::ios::binary) << step::write(model);
+        return (scratch / name).generic_string();
+    };
+    // A shield standing on the pad, its walls 0.2 mm thick, in white, and a
+    // solid lid beside it in the same white; a housing's walls 0.6 mm thick
+    // in cream; a flat label 0.2 mm thick in light grey; and a tinned lead
+    // away from the pad, so the file has a metal colour.  The same with the
+    // shield in a dark blue; and a solid block in the shield's white.
+    const auto others = std::vector<step::Part>{part("lid", box(-6.0, -1.0, -5.0, 0.0), 0.0, 1.0, rgb(255, 255, 255)),
+                                                part("housing", fence(0.6, 5.0), 0.0, 1.0, rgb(228, 227, 207)),
+                                                part("label", box(-1.5, 8.0, 1.5, 10.0), 0.0, 0.2, rgb(220, 220, 220)),
+                                                part("lead", box(4.0, -0.25, 4.5, 0.25), 0.0, 0.5, rgb(210, 209, 199))};
+    std::vector<step::Part> parts = others;
+    parts.push_back(part("shield", fence(0.2, 0.0), 0.0, 1.0, rgb(255, 255, 255)));
+    const std::string shielded = write("shielded.step", parts);
+    parts.back().appearance.colour = rgb(48, 48, 128);
+    const std::string dull = write("dull.step", parts);
+    const std::string block = write("block.step", {part("block", box(0.0, 0.0, 2.0, 2.0), 0.0, 2.0, rgb(255, 255, 255))});
+    const auto footprint = [](const std::string& reference, const std::string& at, const std::string& model) {
+        return "  (footprint \"Test:Shielded\" (layer \"F.Cu\") (at " + at + ")\n    (property \"Reference\" \"" + reference +
+               "\" (at 0 0) (layer \"F.Fab\"))\n    (attr smd)\n"
+               "    (pad \"1\" smd rect (at 0 0) (size 4 3) (layers \"F.Cu\" \"F.Paste\" \"F.Mask\") (net \"A\"))\n    (model \"" +
+               model + "\"))\n";
+    };
+    auto board = kicad::Board::parse(
+        "(kicad_pcb (version 20260206) (generator \"libkicad_rw test\")\n"
+        "  (general (thickness 1.6))\n"
+        "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (1 \"F.Mask\" user) (3 \"B.Mask\" user) (13 \"F.Paste\" user) (15 \"B.Paste\" user)\n"
+        "    (5 \"F.SilkS\" user) (25 \"Edge.Cuts\" user))\n"
+        "  (setup (stackup (layer \"F.Mask\" (type \"Top Solder Mask\") (thickness 0.01))\n"
+        "      (layer \"F.Cu\" (type \"copper\") (thickness 0.035)) (layer \"dielectric 1\" (type \"core\") (thickness 1.51))\n"
+        "      (layer \"B.Cu\" (type \"copper\") (thickness 0.035)) (layer \"B.Mask\" (type \"Bottom Solder Mask\") (thickness 0.01))))\n"
+        "  (net 0 \"\") (net 1 \"A\")\n"
+        "  (gr_rect (start 0 0) (end 60 40) (stroke (width 0.05) (type solid)) (fill no) (layer \"Edge.Cuts\"))\n" +
+        footprint("U1", "15 15", shielded) + footprint("U2", "15 30", dull) +
+        "  (footprint \"Test:Block\" (layer \"F.Cu\") (at 45 20)\n    (property \"Reference\" \"U3\" (at 0 0) (layer \"F.Fab\"))\n"
+        "    (attr smd)\n    (model \"" +
+        block + "\")))\n");
+    REQUIRE_OK(board);
+    kicad::board::GltfOptions options = gltfOptions();
+    options.maxError = 0.01;
+    options.estimateMaterials = true;
+    std::vector<kicad::board::StepWarning> warnings;
+    auto data = board->gltfData(stepModelEnvironment(), options, &warnings);
+    REQUIRE_OK(data);
+    CHECK(warnings.empty());
+    auto asset = readGlb(*data);
+    REQUIRE(asset.has_value());
+    const json& document = asset->document;
+
+    // The shield sheet metal, metallic and grained in its own white, and
+    // with it the lid of its colour; the housing, the label and the block
+    // elsewhere plastic.
+    const json* sheet = materialNamed(document, "sheet metal (#FFFFFF)");
+    REQUIRE(sheet != nullptr);
+    CHECK_EQ((*sheet)["pbrMetallicRoughness"]["metallicFactor"].get<double>(), 1.0);
+    CHECK((*sheet)["pbrMetallicRoughness"].contains("metallicRoughnessTexture"));
+    CHECK_EQ((*sheet)["pbrMetallicRoughness"]["baseColorFactor"][0].get<double>(), 1.0);
+    const json* shieldedNode = nodeAt(document, {"PCB", "Components", "U1", "shielded"});
+    const json* dullNode = nodeAt(document, {"PCB", "Components", "U2", "dull"});
+    const json* blockNode = nodeAt(document, {"PCB", "Components", "U3", "block"});
+    REQUIRE(shieldedNode != nullptr);
+    REQUIRE(dullNode != nullptr);
+    REQUIRE(blockNode != nullptr);
+    const std::set<std::string> shieldedLooks{"sheet metal (#FFFFFF)", "plastic (#E4E3CF)", "plastic (#DCDCDC)", "tin (#D2D1C7)"};
+    const std::set<std::string> dullLooks{"plastic (#FFFFFF)", "plastic (#303080)", "plastic (#E4E3CF)", "plastic (#DCDCDC)", "tin (#D2D1C7)"};
+    const std::set<std::string> blockLooks{"plastic (#FFFFFF)"};
+    CHECK(materialsBeneath(document, *shieldedNode) == shieldedLooks);
+    CHECK(materialsBeneath(document, *dullNode) == dullLooks);
+    CHECK(materialsBeneath(document, *blockNode) == blockLooks);
+
+    // The solder climbs the shield's walls standing in it, though the file
+    // has a metal colour of its own; the dull shield it does not wet, and
+    // lies flat round it.
+    const double front = 1.545 + 0.005 + 0.005;
+    const json* climbing = nodeAt(document, {"PCB", "Components", "U1", "Paste", "Pin 1"});
+    const json* flat = nodeAt(document, {"PCB", "Components", "U2", "Paste", "Pin 1"});
+    REQUIRE(climbing != nullptr);
+    REQUIRE(flat != nullptr);
+    const double climbed = heightsOf(*asset, *climbing).second - front;
+    const double lying = heightsOf(*asset, *flat).second - front;
+    CHECK(climbed > 0.5);
+    CHECK(lying < 0.2);
+
+    // Unasked, the colours alone.
+    options.estimateMaterials = false;
+    data = board->gltfData(stepModelEnvironment(), options);
+    REQUIRE_OK(data);
+    asset = readGlb(*data);
+    REQUIRE(asset.has_value());
+    std::size_t whites = 0;
+    for (const json& material : asset->document["materials"]) {
+        whites += material["name"] == "#FFFFFF" ? 1 : 0;
+        CHECK(!material["name"].get<std::string>().starts_with("sheet metal"));
+    }
+    CHECK_EQ(whites, std::size_t{1});
+    std::filesystem::remove_all(scratch);
 }
 
 TEST_CASE("board gltf: what a model's file holds that cannot be meshed is left out, and listed once") {

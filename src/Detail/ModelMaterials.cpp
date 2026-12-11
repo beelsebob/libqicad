@@ -1,5 +1,6 @@
 #include "Detail/ModelMaterials.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 
@@ -33,10 +34,10 @@ namespace kicad::detail {
         constexpr EstimatedMaterial nickel{"nickel", 1.0, 0.3, std::nullopt, grain};
         constexpr EstimatedMaterial steel{"steel", 1.0, 0.4, std::nullopt, grain};
         constexpr EstimatedMaterial epoxy{"epoxy", 0.0, 0.75, std::nullopt, stipple};
-        constexpr EstimatedMaterial ceramic{"ceramic", 0.0, 0.75};
-        constexpr EstimatedMaterial ink{"ink", 0.0, 0.8};
+        constexpr EstimatedMaterial ceramic{"ceramic", 0.0, 0.75, std::nullopt, std::nullopt};
+        constexpr EstimatedMaterial ink{"ink", 0.0, 0.8, std::nullopt, std::nullopt};
         constexpr EstimatedMaterial plastic{"plastic", 0.0, 0.7, std::nullopt, stipple};
-        constexpr EstimatedMaterial clearPlastic{"clear plastic", 0.0, 0.05};
+        constexpr EstimatedMaterial clearPlastic{"clear plastic", 0.0, 0.05, std::nullopt, std::nullopt};
 
         // Where each lies in the library's models, by the models' names.
         constexpr std::array known{
@@ -82,17 +83,45 @@ namespace kicad::detail {
 
     }  // namespace
 
+    namespace {
+
+        /// The table's entry for `colour`, if it has one.
+        const Known* listed(const step::Rgb& colour) {
+            const auto near = [](double value, int known) { return std::abs(value * 255.0 - known) <= 2.0; };
+            for (const Known& k : known) {
+                if (near(colour.red, k.red) && near(colour.green, k.green) && near(colour.blue, k.blue)) {
+                    return &k;
+                }
+            }
+            return nullptr;
+        }
+
+        constexpr EstimatedMaterial sheet{"sheet metal", 1.0, 0.35, std::nullopt, grain};
+
+    }  // namespace
+
     EstimatedMaterial estimatedMaterial(const step::Rgb& colour, double transparency) {
         if (transparency > 0.0) {
             return clearPlastic;
         }
-        const auto near = [](double value, int known) { return std::abs(value * 255.0 - known) <= 2.0; };
-        for (const Known& k : known) {
-            if (near(colour.red, k.red) && near(colour.green, k.green) && near(colour.blue, k.blue)) {
-                return k.material;
-            }
+        const Known* k = listed(colour);
+        return k ? k->material : plastic;
+    }
+
+    bool sheetMetal(const step::Rgb& colour, double transparency, const BodyShape& shape) {
+        if (transparency > 0.0 || listed(colour)) {
+            return false;
         }
-        return plastic;
+        // Channels 0 to 255, allowing for a file's decimals.
+        const double least = std::min({colour.red, colour.green, colour.blue}) * 255.0;
+        const double most = std::max({colour.red, colour.green, colour.blue}) * 255.0;
+        constexpr double slack = 1e-6;
+        return least >= 170.0 - slack && most - least <= 45.0 + slack && shape.share >= 0.9 && shape.wall > 0.0 && shape.wall <= 0.4 &&
+               shape.least >= 3.15 * shape.wall;
+    }
+
+    EstimatedMaterial sheetMetalMaterial() {
+        return sheet;
     }
 
 }  // namespace kicad::detail

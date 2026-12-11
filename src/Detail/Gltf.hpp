@@ -64,7 +64,9 @@ namespace kicad::detail::gltf {
     /// is left out, each problem once in `problems`.  With
     /// `estimateMaterials`, a styled face's material is the one its colour
     /// suggests (ModelMaterials.hpp), named for it and the colour, with its
-    /// surface's images (below) one copy reaching estimatedTextureSize.
+    /// surface's images (below) one copy reaching estimatedTextureSize; or
+    /// sheet metal, where its colour is one that some closed body of its
+    /// file is mostly of and sheetMetal() takes that body for sheet metal.
     ///
     /// With `melting`, each deposit's paste (solids of a part) is melted
     /// (reflow::melt()): in its place in its part's mesh, the molten
@@ -72,8 +74,8 @@ namespace kicad::detail::gltf {
     /// termination as a prism.  The metal the solder wets is the
     /// components' faces whose colours suggest a metal (as
     /// `estimateMaterials` takes them), or all of a component's faces when
-    /// none do.  A deposit that cannot be melted keeps its paste, and adds
-    /// to `unmelted`.
+    /// none do, and their sheet metal (as above) either way.  A deposit
+    /// that cannot be melted keeps its paste, and adds to `unmelted`.
     ///
     /// A part with `textures` has its images in the file, mapped onto it with
     /// coordinates each point has (TEXCOORD_0): one copy of each image

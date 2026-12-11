@@ -156,23 +156,24 @@
 // and of what in a model's file cannot be meshed.  `--estimate-materials`
 // gives the models' surfaces the materials their colours suggest (tinned
 // leads, gold contacts, moulded bodies: metals metallic, each as rough as it
-// is likely to be, plastics stippled and metals grained), as their files
-// name none (Board::gltfData()).  The board's materials have the
-// stylesheet's surfaces, by default each subtle.  The
-// solder paste is shown melted (GltfOptions::meltSolder): each deposit the
-// shape its molten solder takes on its pad, climbing the leads standing in it
-// (the models' metal-coloured faces), to within `--solder-max-error`
-// millimetres (0.005 unless given), as the stylesheet's `3d.reflow` says it
-// melts; paste that would bridge two pieces of metal, or that it cannot
-// melt, is left as printed with a warning.  With `--solder-through-hole` each
-// through-hole pad's washer is melted too: the solder fills the barrel round
-// the pin standing in the hole and makes a fillet from the pad's edge up the
-// part of the pin that pokes through, or with no pin fills the barrel and
-// domes over the pad; it holds the barrel's gap round the pin and a fillet as
-// wide as the pad's ring (docs/SolderReflow.md, §11), and any paste on
-// that side of the pad.  A pin that ends inside its hole, crosses its edge or
-// runs off its pad, or metal joining another pad's, keeps its washer, with a
-// warning.
+// is likely to be, plastics stippled and metals grained), and takes a light
+// grey or white body folded from a sheet 0.4 mm thick or less for sheet metal
+// (a shield, a jack's shell), as their files name none (Board::gltfData()).
+// The board's materials have the stylesheet's surfaces, by default each
+// subtle.  The solder paste is shown melted (GltfOptions::meltSolder): each
+// deposit the shape its molten solder takes on its pad, climbing the leads
+// standing in it (the models' metal-coloured faces and sheet metal), to
+// within `--solder-max-error` millimetres (0.005 unless given), as the
+// stylesheet's `3d.reflow` says it melts; paste that would bridge two pieces
+// of metal, or that it cannot melt, is left as printed with a warning.  With
+// `--solder-through-hole` each through-hole pad's washer is melted too: the
+// solder fills the barrel round the pin standing in the hole and makes a
+// fillet from the pad's edge up the part of the pin that pokes through, or
+// with no pin fills the barrel and domes over the pad; it holds the barrel's
+// gap round the pin and a fillet as wide as the pad's ring
+// (docs/SolderReflow.md, §11), and any paste on that side of the pad.  A pin
+// that ends inside its hole, crosses its edge or runs off its pad, or metal
+// joining another pad's, keeps its washer, with a warning.
 // `--no-melt-solder` leaves all of it as printed.
 // `--stylesheet` draws in the styles of a stylesheet file (see
 // Stylesheet.hpp) instead: its pages, layer groups, colours and drawing

@@ -1110,7 +1110,13 @@ namespace kicad {
         // suggests nothing is plastic, clear when it lets light through.  A
         // few makers' colours are known too, and where a maker tints a metal
         // (a grey-blue steel shell, an orange gold), it is shown in the
-        // metal's own colour, though named for the file's.  Each such
+        // metal's own colour, though named for the file's.  A light grey or
+        // white the table does not know is sheet metal (`sheet metal
+        // (#FFFFFF)`: metallic, in the file's colour) where a closed body of
+        // it is folded sheet, its walls 0.4 mm thick or less on average and
+        // its box more than three walls deep each way (a module's shield, a
+        // jack's shell), and so are the file's other faces of that colour.
+        // Each such
         // material but clear plastic, ceramic and ink has a surface of this
         // library's own, mapped as the board's are (below), 1.6 mm to a copy:
         // moulded bodies (0.75 rough) and other plastic (0.7) a fine moulded
