@@ -21,10 +21,13 @@ namespace kicad::detail::gltf {
         reflow::Physics physics;
     };
 
-    /// A deposit (by place in Melting::deposits) left as printed, and why.
+    /// A deposit (by place in Melting::deposits) left as printed, and why; or
+    /// melted, with something to tell of it.
     struct Unmelted {
         std::size_t deposit = 0;
         std::string problem;
+        /// Melted after all, `problem` saying how (Melted::notice).
+        bool melted = false;
     };
 
     /// Something in one of a model's components (by place in

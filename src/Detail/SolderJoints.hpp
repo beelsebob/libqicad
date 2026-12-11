@@ -6,14 +6,23 @@
 //
 // A deposit is solved in its own frame: its metal's face the plane z = 0,
 // the solder above it, on either side of the board alike (gravity pulling
-// it onto the pad).  A component's metal there is taken as a termination
-// standing on the pad: vertical rays cast up through the metal's triangles
-// give where it stands (the convex hull of where it comes down to within
-// 0.1 mm of its lowest), how high above the pad it starts (the gap beneath
-// it, which the solder fills first, as a film) and how high it rises (where
-// the rays leave it).  The solder climbs its sides as walls (joint()).  With
-// no metal low enough for the solder to reach, the solder is a dome on its
-// pad.
+// it onto the pad).  A component's metal is in pieces, each a solid of its
+// model (a lead, a case); a piece is taken over a pad only if it comes down
+// near its footprint's lowest metal on its pads.  The metal there is taken as
+// terminations standing on the pad: vertical rays cast up through the metal's
+// triangles give where each stands (where it comes down to within 0.1 mm of
+// the lowest, side by side, its outline followed closely, so that a
+// castellation's half-hole stays open), how high above the pad it starts
+// (the gap beneath it, which the solder fills first, as a film) and how high
+// each side of it rises (where a ray just inside that side leaves the metal,
+// or where a ray finds the metal open above, the highest metal beside it).
+// Where more than one piece of metal stands on a pad, each little of which
+// lies over it is told of.  The solder climbs the terminations' sides as
+// walls, each to its own height (joint()); failing that, their outlines'
+// convex hulls, as high as most of the metal rises.  Where they lie across
+// the pad, the pieces they leave bare are one liquid, joined through the
+// film beneath them, solved together at one pressure.  With no metal low
+// enough for the solder to reach, the solder is a dome on its pad.
 //
 // Solder on a plated through-hole pad's far side (StepOptions::
 // solderThroughHole) is a deposit with a hole: the pin standing in it is
@@ -61,6 +70,12 @@ namespace kicad::detail::reflow {
             double depth = 0.0;
         };
         std::optional<Hole> hole;
+        /// Paste's: the open vias in its metal (`region` with their holes
+        /// filled), each its bore and how deep its barrel runs from `face`.
+        /// Their barrels draw solder down from the pad, after the film
+        /// beneath a component's lead and before its fillet, each as deep as
+        /// the rest, until they are full or the solder runs out.
+        std::vector<Hole> vias;
         /// Its paste: (part, solid) pairs, by place in Model::parts and in
         /// the part's solids.  The molten solder goes in the first's part.
         std::vector<std::pair<std::size_t, std::size_t>> paste;
@@ -84,6 +99,40 @@ namespace kicad::detail::reflow {
     /// A triangle of the components' wettable metal, in the model's frame,
     /// turning anticlockwise seen from outside the metal.
     using Facet = std::array<Vector3d, 3>;
+
+    /// How far above a lead's lowest metal it stands on its pad (mm): where
+    /// it comes down to within this of its lowest.
+    inline constexpr double leadStanding = 0.1;
+
+    /// A piece of a component's wettable metal: facets joined corner to
+    /// corner, in one placed copy of a model, as a lead's faces are.
+    struct Piece {
+        /// Whose it is: pieces of the same owner are one footprint's, whose
+        /// lowest metal on its pads a lead of it must come down to.
+        std::size_t owner = 0;
+        /// How low and high it reaches, in the model's frame.
+        double low = 0.0;
+        double high = 0.0;
+        /// Its area seen from below where it comes down to within 0.1 mm of
+        /// `low` (its faces looking down there), and from above where it
+        /// rises to within 0.1 mm of `high`: where it would stand on a pad,
+        /// on the board's front and on its back.
+        double below = 0.0;
+        double above = 0.0;
+        /// Whether all of its model was taken for metal (it has no metal
+        /// colours), so that the piece may be a whole component.
+        bool assumed = false;
+        /// For warnings: its footprint's reference (empty for none).
+        std::string footprint;
+    };
+
+    /// The components' wettable metal near a deposit (Neighbourhoods): its
+    /// facets, and the piece each is part of (`pieces[k]` facets[k]'s, by
+    /// place in melt()'s pieces).
+    struct Metal {
+        std::vector<Facet> facets;
+        std::vector<std::size_t> pieces;
+    };
 
     /// Which deposits each of the components' facets comes near enough to
     /// matter: within 0.05 mm of a deposit's metal seen from above, and from
@@ -112,12 +161,16 @@ namespace kicad::detail::reflow {
     };
 
     /// A deposit melted, in the model's frame: closed surfaces of triangles,
-    /// with normals, and prisms (the film in the gap beneath a termination);
-    /// or why it could not be, to be left as printed.
+    /// with normals, and prisms (the film in the gap beneath a termination,
+    /// the solder down a barrel); or why it could not be, to be left as
+    /// printed.
     struct Melted {
         std::vector<Surface> surfaces;
         std::vector<step::Prism> prisms;
         std::optional<std::string> problem;
+        /// Melted, but worth telling of: as its open vias starve the joint
+        /// (worded to follow "the solder on pad 1").
+        std::optional<std::string> notice;
     };
 
     /// How much solder a through-hole joint holds above its pad, beyond the
@@ -134,8 +187,10 @@ namespace kicad::detail::reflow {
     ///     V = (1 − π/4)·w²·(pinPerimeter + 2π·c·w).
     [[nodiscard]] double filletVolume(double area, double padPerimeter, double pinPerimeter);
 
-    /// Each of `deposits` melted, `metal[i]` the facets near deposit i
-    /// (Neighbourhoods), the deposits and joints worked on side by side.
-    [[nodiscard]] std::vector<Melted> melt(const std::vector<Deposit>& deposits, const std::vector<std::vector<Facet>>& metal, const Physics& physics);
+    /// Each of `deposits` melted, `metal[i]` the metal near deposit i
+    /// (Neighbourhoods), the pieces it is of `pieces`, the deposits and joints
+    /// worked on side by side.
+    [[nodiscard]] std::vector<Melted> melt(const std::vector<Deposit>& deposits, const std::vector<Metal>& metal, const std::vector<Piece>& pieces,
+                                           const Physics& physics);
 
 }  // namespace kicad::detail::reflow

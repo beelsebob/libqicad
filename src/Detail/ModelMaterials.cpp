@@ -60,6 +60,11 @@ namespace kicad::detail {
             // this orange, shown in the library's gold.
             Known{202, 209, 238, shownIn(steel, 210, 210, 210)},
             Known{255, 207, 128, shownIn(gold, 219, 188, 126)},
+            // Not the library's: a maker's ESP32 module (SolidWorks) draws its
+            // gold pads this ochre, and its castellations' plating this darker
+            // gold; both shown in the library's gold.
+            Known{212, 176, 56, shownIn(gold, 219, 188, 126)},
+            Known{165, 132, 0, shownIn(gold, 219, 188, 126)},
             // Moulded bodies of packages, resistors' coats.
             Known{38, 37, 37, epoxy},
             Known{37, 36, 36, epoxy},

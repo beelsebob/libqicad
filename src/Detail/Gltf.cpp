@@ -1530,14 +1530,29 @@ namespace kicad::detail::gltf {
 
         /// For each deposit, the components' wettable metal near it
         /// (reflow::Neighbourhoods), in the model's frame: each instance's
-        /// bodies placed as the glTF nodes place them.
-        std::vector<std::vector<reflow::Facet>> metalNear(const step::Model& model, const std::vector<ComponentMeshes>& meshed,
-                                                         const std::vector<reflow::Deposit>& deposits) {
+        /// bodies placed as the glTF nodes place them, its facets joined into
+        /// pieces (`pieces`) where their corners meet.  A piece's owner is
+        /// its instance's footprint: its designator, or with none the
+        /// instance alone.
+        std::vector<reflow::Metal> metalNear(const step::Model& model, const std::vector<ComponentMeshes>& meshed,
+                                             const std::vector<reflow::Deposit>& deposits, std::vector<reflow::Piece>& pieces) {
             const reflow::Neighbourhoods neighbourhoods(deposits);
-            std::vector<std::vector<std::pair<std::size_t, reflow::Facet>>> found(model.components.size());
+            struct Near {
+                std::size_t deposit = 0;
+                reflow::Facet facet;
+                std::size_t piece = 0;
+            };
+            struct Found {
+                std::vector<Near> near;
+                std::vector<reflow::Piece> pieces;
+                // The instance each piece is of.
+                std::vector<std::size_t> instances;
+            };
+            std::vector<Found> found(model.components.size());
             threadPool().forEach(model.components.size(), [&](std::size_t i) {
                 const step::Component& component = model.components[i];
                 const ComponentMeshes& file = meshed[i];
+                Found& out = found[i];
                 // All of a file's faces when none look metallic.
                 bool anyMetal = false;
                 for (const BodyMesh& body : file.bodies) {
@@ -1545,7 +1560,7 @@ namespace kicad::detail::gltf {
                         anyMetal = anyMetal || metallic(look);
                     }
                 }
-                std::vector<std::size_t> near;
+                std::vector<reflow::Facet> facets;
                 const auto addBody = [&](const BodyMesh& body, const Matrix4x4d& placement) {
                     for (const auto& [look, indices] : body.parts) {
                         if (anyMetal && !metallic(look)) {
@@ -1557,11 +1572,7 @@ namespace kicad::detail::gltf {
                                 const std::size_t v = 3 * static_cast<std::size_t>(indices[k + c]);
                                 facet[c] = geo::transformPoint(placement, Vector3d{body.positions[v], body.positions[v + 1], body.positions[v + 2]});
                             }
-                            near.clear();
-                            neighbourhoods.near(facet, near);
-                            for (const std::size_t d : near) {
-                                found[i].emplace_back(d, facet);
-                            }
+                            facets.push_back(facet);
                         }
                     }
                 };
@@ -1578,20 +1589,116 @@ namespace kicad::detail::gltf {
                         self(child.shape, placement * child.placement, depth + 1);
                     }
                 };
-                for (const step::Instance& instance : component.instances) {
+                std::vector<std::size_t> near;
+                for (std::size_t j = 0; j < component.instances.size(); ++j) {
+                    const step::Instance& instance = component.instances[j];
                     Matrix4x4d placement = instance.placement;
                     for (std::size_t x = 0; x < 3; ++x) {
                         placement[x] *= component.scale;
                     }
+                    facets.clear();
                     for (const std::size_t root : file.roots) {
                         visit(root, placement, 0);
                     }
+                    // Joined where their corners meet: each edge is divided
+                    // alike in both faces it bounds (step::Mesher), so the
+                    // faces of a solid meet at the same points.
+                    std::map<std::array<std::int64_t, 3>, std::uint32_t> corners;
+                    std::vector<std::uint32_t> parent;
+                    const auto find = [&](std::uint32_t a) {
+                        while (parent[a] != a) {
+                            parent[a] = parent[parent[a]];
+                            a = parent[a];
+                        }
+                        return a;
+                    };
+                    std::vector<std::uint32_t> first(facets.size());
+                    for (std::size_t f = 0; f < facets.size(); ++f) {
+                        std::array<std::uint32_t, 3> ids{};
+                        for (std::size_t c = 0; c < 3; ++c) {
+                            const Vector3d& p = facets[f][c];
+                            const std::array<std::int64_t, 3> key{std::llround(p.x() * 1e6), std::llround(p.y() * 1e6), std::llround(p.z() * 1e6)};
+                            const auto [at, added] = corners.try_emplace(key, static_cast<std::uint32_t>(parent.size()));
+                            if (added) {
+                                parent.push_back(at->second);
+                            }
+                            ids[c] = at->second;
+                        }
+                        parent[find(ids[1])] = find(ids[0]);
+                        parent[find(ids[2])] = find(ids[0]);
+                        first[f] = ids[0];
+                    }
+                    // Each piece numbered, and how low and high it reaches.
+                    std::map<std::uint32_t, std::size_t> pieceOf;
+                    std::vector<std::size_t> pieceOfFacet(facets.size());
+                    const std::size_t base = out.pieces.size();
+                    for (std::size_t f = 0; f < facets.size(); ++f) {
+                        const auto [at, added] = pieceOf.try_emplace(find(first[f]), base + pieceOf.size());
+                        if (added) {
+                            reflow::Piece piece;
+                            piece.low = std::numeric_limits<double>::max();
+                            piece.high = std::numeric_limits<double>::lowest();
+                            piece.assumed = !anyMetal;
+                            out.pieces.push_back(piece);
+                            out.instances.push_back(j);
+                        }
+                        pieceOfFacet[f] = at->second;
+                        reflow::Piece& piece = out.pieces[at->second];
+                        for (const Vector3d& p : facets[f]) {
+                            piece.low = std::min(piece.low, p.z());
+                            piece.high = std::max(piece.high, p.z());
+                        }
+                    }
+                    // Its area facing down near its lowest, and up near its
+                    // highest.
+                    for (std::size_t f = 0; f < facets.size(); ++f) {
+                        const reflow::Facet& t = facets[f];
+                        reflow::Piece& piece = out.pieces[pieceOfFacet[f]];
+                        const double z = ((t[1] - t[0]).cross(t[2] - t[0])).z() / 2.0;
+                        const double z0 = std::min({t[0].z(), t[1].z(), t[2].z()});
+                        const double z1 = std::max({t[0].z(), t[1].z(), t[2].z()});
+                        if (z < 0.0 && z1 <= piece.low + reflow::leadStanding) {
+                            piece.below -= z;
+                        } else if (z > 0.0 && z0 >= piece.high - reflow::leadStanding) {
+                            piece.above += z;
+                        }
+                    }
+                    for (std::size_t f = 0; f < facets.size(); ++f) {
+                        near.clear();
+                        neighbourhoods.near(facets[f], near);
+                        for (const std::size_t d : near) {
+                            out.near.push_back(Near{d, facets[f], pieceOfFacet[f]});
+                        }
+                    }
                 }
             });
-            std::vector<std::vector<reflow::Facet>> out(deposits.size());
-            for (const auto& list : found) {
-                for (const auto& [d, facet] : list) {
-                    out[d].push_back(facet);
+            // Each component's pieces after the last's, each owned by its
+            // instance's footprint.
+            std::vector<reflow::Metal> out(deposits.size());
+            std::map<std::string, std::size_t> footprints;
+            std::size_t owners = 0;
+            for (std::size_t i = 0; i < found.size(); ++i) {
+                const std::size_t base = pieces.size();
+                std::map<std::size_t, std::size_t> ownerOf;
+                for (std::size_t k = 0; k < found[i].pieces.size(); ++k) {
+                    reflow::Piece piece = found[i].pieces[k];
+                    const std::size_t j = found[i].instances[k];
+                    const std::string& designator = model.components[i].instances[j].designator;
+                    piece.footprint = designator;
+                    if (designator.empty()) {
+                        const auto [at, added] = ownerOf.try_emplace(j, owners);
+                        owners += added ? 1 : 0;
+                        piece.owner = at->second;
+                    } else {
+                        const auto [at, added] = footprints.try_emplace(designator, owners);
+                        owners += added ? 1 : 0;
+                        piece.owner = at->second;
+                    }
+                    pieces.push_back(piece);
+                }
+                for (const Near& n : found[i].near) {
+                    out[n.deposit].facets.push_back(n.facet);
+                    out[n.deposit].pieces.push_back(base + n.piece);
                 }
             }
             return out;
@@ -1615,8 +1722,9 @@ namespace kicad::detail::gltf {
         };
         std::map<std::size_t, Replacement> replaced;
         if (melting && !melting->deposits.empty()) {
-            const std::vector<std::vector<reflow::Facet>> metal = metalNear(model, meshed, melting->deposits);
-            const std::vector<reflow::Melted> melted = reflow::melt(melting->deposits, metal, melting->physics);
+            std::vector<reflow::Piece> pieces;
+            const std::vector<reflow::Metal> metal = metalNear(model, meshed, melting->deposits, pieces);
+            const std::vector<reflow::Melted> melted = reflow::melt(melting->deposits, metal, pieces, melting->physics);
             for (std::size_t d = 0; d < melted.size(); ++d) {
                 const reflow::Deposit& deposit = melting->deposits[d];
                 if (melted[d].problem) {
@@ -1624,6 +1732,9 @@ namespace kicad::detail::gltf {
                         unmelted->push_back(Unmelted{d, *melted[d].problem});
                     }
                     continue;
+                }
+                if (melted[d].notice && unmelted) {
+                    unmelted->push_back(Unmelted{d, *melted[d].notice, true});
                 }
                 if (deposit.paste.empty()) {
                     continue;
@@ -1771,7 +1882,19 @@ namespace kicad::detail::gltf {
                         const Vector3d n = k < surface.normals.size() ? surface.normals[k] : Vector3d{0.0, 0.0, 1.0};
                         mesh.add(Point2d{at.x(), at.y()}, at.z(), n.x(), n.y(), n.z());
                     }
+                    // Two points closer than a float tells apart (a point of
+                    // the edge a rounding error above the pad, and the pad's
+                    // beneath it) become one: a triangle between them is left
+                    // out, its other two sides then one side run both ways.
+                    const auto stored = [&](std::uint32_t k) {
+                        const Vector3d& at = surface.points[k];
+                        return std::array<float, 3>{static_cast<float>(at.x()), static_cast<float>(at.y()), static_cast<float>(at.z())};
+                    };
                     for (const auto& t : surface.triangles) {
+                        const std::array<std::array<float, 3>, 3> corner{stored(t[0]), stored(t[1]), stored(t[2])};
+                        if (corner[0] == corner[1] || corner[1] == corner[2] || corner[2] == corner[0]) {
+                            continue;
+                        }
                         mesh.indices.insert(mesh.indices.end(), {first + t[0], first + t[1], first + t[2]});
                     }
                 }

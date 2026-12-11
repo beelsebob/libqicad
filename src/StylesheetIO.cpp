@@ -927,6 +927,11 @@ namespace kicad {
                     readMaterial(ctx, *v, members->pathOf(name), base, stackupThickness, materials.*member);
                 }
             }
+            if (const Json* v = members->get("paste_margin")) {
+                if (const auto read = detail::RealParser{.min = -1.0, .max = 1.0}(ctx, *v, members->pathOf("paste_margin"))) {
+                    materials.pasteMargin = *read;
+                }
+            }
             if (const Json* v = members->get("reflow")) {
                 readReflow(ctx, *v, members->pathOf("reflow"), materials.reflow);
             }
@@ -1342,6 +1347,9 @@ namespace kicad {
                 if (!(materials.*member == defaults.*member)) {
                     out[std::string(name)] = materialJson(materials.*member, defaults.*member);
                 }
+            }
+            if (materials.pasteMargin != defaults.pasteMargin) {
+                out["paste_margin"] = number(materials.pasteMargin);
             }
             OrderedJson reflow = OrderedJson::object();
             for (const auto& [name, member, least, open, most] : reflowMembers) {

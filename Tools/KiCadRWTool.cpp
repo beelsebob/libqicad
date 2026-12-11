@@ -115,8 +115,9 @@
 // thicknesses can also be set.  Unlike `kicad-cli`, it exports by default the
 // tracks, pads, zones, inner copper, silkscreen, solder mask, exposed copper's surface
 // finish and solder on the paste openings (the last two this library's
-// additions), each via cut through the board and filled; `--no-tracks`,
-// `--no-pads`, `--no-zones`, `--no-inner-copper`, `--no-silkscreen`,
+// additions), each via cut through the board and filled, as is each via in a
+// pad (thermal vias in an exposed pad, plated over: this library's addition);
+// `--no-tracks`, `--no-pads`, `--no-zones`, `--no-inner-copper`, `--no-silkscreen`,
 // `--no-soldermask`, `--no-finish`, `--no-solder`, `--no-cut-vias-in-body`
 // and `--no-fill-all-vias` leave each out.  `--solder-through-hole` adds solder on plated
 // through-hole pads, on the side of the board opposite their component, where

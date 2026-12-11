@@ -590,7 +590,14 @@ namespace kicad {
             std::size_t first = 0;
             std::size_t last = 0;
             std::optional<NetName> net;
-            /// A via's: filled, and open (neither filled, capped nor tented) on each side.
+            /// A via in a pad: a plated through-hole pad of a footprint not
+            /// marked through-hole, numbered as one of its surface-mount pads
+            /// is (as thermal vias in an exposed pad are).  Filled as a via
+            /// is by `fillAllVias` or the board's `filling`, its pad having
+            /// no say of its own.
+            bool inPad = false;
+            /// A via's, or a via in a pad's: filled; a via's: open (neither
+            /// filled, capped nor tented) on each side.
             bool filled = false;
             bool openFront = false;
             bool openBack = false;
@@ -782,6 +789,23 @@ namespace kicad {
                 return [surface = std::move(surface)](const std::string& number) { return !surface.contains(number); };
             }
 
+            /// Which of a footprint's plated through-hole pads are vias in its
+            /// pads (Hole::inPad): by number, those sharing it with a
+            /// surface-mount pad, in a footprint not marked through-hole.
+            static std::function<bool(const std::string&)> viaPadNumbers(const board::FootprintInstanceItem& footprint) {
+                const auto& attributes = footprint.footprint.attributes;
+                if (std::ranges::find(attributes, "through_hole") != attributes.end()) {
+                    return [](const std::string&) { return false; };
+                }
+                std::set<std::string> surface;
+                for (const board::FootprintItem& child : footprint.footprint.items) {
+                    if (const auto* pad = kicad::getIf<board::PadItem>(&child); pad && pad->type == board::PadType::Smd) {
+                        surface.insert(pad->number);
+                    }
+                }
+                return [surface = std::move(surface)](const std::string& number) { return surface.contains(number); };
+            }
+
             /// A footprint's pad's land, with its number and reference.
             static Land landOf(const board::Item& item, std::optional<std::size_t> child, const BRep2d& shape) {
                 Land out{shape, {}, {}};
@@ -880,6 +904,7 @@ namespace kicad {
                         continue;
                     }
                     const auto soldered = solderedPadNumbers(*footprint);
+                    const auto viaPad = viaPadNumbers(*footprint);
                     for (auto& [child, shape] : detail::drilledHoles(item, _stack.front(), _stack)) {
                         if (!child || *child >= footprint->footprint.items.size() || shape.loops.empty()) {
                             continue;
@@ -891,6 +916,10 @@ namespace kicad {
                         hole.first = 0;
                         hole.last = _stack.size() - 1;
                         hole.net = pad ? pad->net : std::nullopt;
+                        if (pad && pad->type == board::PadType::ThroughHole && viaPad(pad->number)) {
+                            hole.inPad = true;
+                            hole.filled = _options.fillAllVias || (setup && setup->filling.value_or(false));
+                        }
                         // Solder on the other side from the component.
                         if (pad && _options.solderThroughHole && pad->type == board::PadType::ThroughHole && soldered(pad->number) &&
                             detail::footprintSelected(*footprint, _options)) {
@@ -953,12 +982,12 @@ namespace kicad {
                         }
                     }
                 }
-                // A filled via is plated over where it reaches the outer copper, as
-                // fabricators cap filled vias: its barrel and fill stop under the
-                // foil, and the foil, and the finish and paste on it, run on over
-                // it.  Not where a backdrill opens that side.
+                // A filled via, or via in a pad, is plated over where it reaches
+                // the outer copper, as fabricators cap filled vias: its barrel and
+                // fill stop under the foil, and the foil, and the finish and paste
+                // on it, run on over it.  Not where a backdrill opens that side.
                 for (Hole& hole : _holes) {
-                    if (!hole.via || !hole.plated || !hole.filled) {
+                    if (!(hole.via || hole.inPad) || !hole.plated || !hole.filled) {
                         continue;
                     }
                     const auto opened = [&](std::size_t k) {
@@ -1094,7 +1123,7 @@ namespace kicad {
                     }
                     if (barrelled(hole)) {
                         cuts.push_back(drilled(hole));
-                    } else if (!(hole.via && _options.fillAllVias)) {
+                    } else if (!((hole.via || hole.inPad) && _options.fillAllVias)) {
                         cuts.push_back(hole.shape);
                     }
                 }
@@ -1620,7 +1649,7 @@ namespace kicad {
                     // Backdrills take away the barrel, and the fill (this library's own
                     // part, which the docs' export does not have), where they reach.
                     extrudeCut(drilled(hole).subtracted(hole.shape).intersected(_outline), bottom, top, drills, (*barrel)->solids);
-                    if (hole.via && hole.filled) {
+                    if (hole.filled) {
                         auto fill = partNamed(nets, netFolder(net), "Via Fill", materials.viaFill, std::nullopt, true);
                         if (!fill) {
                             return std::unexpected(fill.error());
@@ -1934,10 +1963,13 @@ namespace kicad {
                     const double from = copperFace + outward * (raise + (_options.copperFinish ? finish : 0.0));
                     const double stencil = thicknessOf(materials.solder, defaults.solder);
                     const auto [bottom, top] = span(from, stencil);
+                    // The stencil's apertures reach past the layer's openings
+                    // by the stylesheet's margin.
+                    const BRep2d printed = materials.pasteMargin == 0.0 ? std::move(*image) : image->expanded(materials.pasteMargin);
                     // Each piece named for the pad it lies on, else the net's
                     // copper it lies on, else the board.
                     Parts pastes;
-                    const std::vector<BRep2d> pieces = image->intersected(_outline).subtracted(allHoles).components();
+                    const std::vector<BRep2d> pieces = printed.intersected(_outline).subtracted(allHoles).components();
                     // Where each piece's solids are: its part in `pastes`, and
                     // the first and end of its solids there.
                     std::vector<std::array<std::size_t, 3>> placed;
@@ -2248,13 +2280,41 @@ namespace kicad {
                     }
                     detail::reflow::Deposit deposit;
                     const BRep2d& region = metal[joined.front()];
-                    BRep2d moved = detail::placedShape(region, _transform);
-                    if (moved.signedArea() < 0.0) {
-                        for (auto& loop : moved.loops) {
-                            loop = loop.reversed();
+                    const auto upright = [&](const BRep2d& shape) {
+                        BRep2d moved = detail::placedShape(shape, _transform);
+                        if (moved.signedArea() < 0.0) {
+                            for (auto& loop : moved.loops) {
+                                loop = loop.reversed();
+                            }
+                        }
+                        return moved;
+                    };
+                    // The open vias in it (a hole of its own, a via's or a
+                    // via in a pad's, neither filled nor capped here), whose
+                    // barrels draw the solder down: each one's bore, and how
+                    // far it runs into the board from the solder's face to
+                    // the copper's far face; the metal taken with them filled.
+                    BRep2d filled = region;
+                    for (const Hole& hole : _holes) {
+                        if (!hole.plated || !(hole.via || hole.inPad) || hole.filled || k < hole.first || k > hole.last || hole.cappedAt(k)) {
+                            continue;
+                        }
+                        const BRep2d drill = drilled(hole);
+                        if (!boxesMeet(drill, region)) {
+                            continue;
+                        }
+                        BRep2d merged = filled.united(drill);
+                        if (merged.components().size() != 1 || merged.loops.size() >= filled.loops.size()) {
+                            continue;
+                        }
+                        const auto [bottom, top] = barrelSpanOf(hole);
+                        const double depth = std::abs(face - (front ? bottom : top));
+                        if (depth > 0.0) {
+                            deposit.vias.push_back(detail::reflow::Deposit::Hole{upright(hole.shape), depth});
+                            filled = std::move(merged);
                         }
                     }
-                    deposit.region = std::move(moved);
+                    deposit.region = upright(filled);
                     deposit.face = face;
                     deposit.front = front;
                     double area = 0.0;
@@ -2420,10 +2480,11 @@ namespace kicad {
             }
         }
         if (warnings && melting) {
-            for (const auto& [index, problem] : unmelted) {
+            for (const auto& [index, problem, melted] : unmelted) {
                 const detail::reflow::Deposit& deposit = melting->deposits[index];
                 warnings->push_back(board::StepWarning{deposit.reference, deposit.position, {},
-                                                       std::format("the solder on {} is left as printed: {}", deposit.pads, problem)});
+                                                       melted ? std::format("the solder on {} {}", deposit.pads, problem)
+                                                              : std::format("the solder on {} is left as printed: {}", deposit.pads, problem)});
             }
         }
         std::ranges::sort(uncut);

@@ -360,3 +360,251 @@ TEST_CASE("A joint with too little solder to climb far lies pressed onto its pad
         CHECK(p.z() >= -1e-12);
     }
 }
+
+TEST_CASE("A joint climbs a castellation's plating past the land beside it") {
+    // A module's edge at x = 0, the module beyond it: its land, 0.035 thick,
+    // reaching 0.8 along the edge, notched by a half-hole of 0.275 whose
+    // plating rises the module's height.  The board's pad runs under it and
+    // out past the edge.
+    reflow::Settings settings;
+    settings.contactAngle = 30.0 * degrees;
+    settings.maxError = 0.005;
+    constexpr double radius = 0.275;
+    constexpr double bottom = 0.04;
+    constexpr double land = bottom + 0.035;
+    constexpr double plating = 0.9;
+    std::vector<Point2d> notch;
+    for (int k = 0; k <= 18; ++k) {
+        const double a = std::numbers::pi * (1.5 - static_cast<double>(k) / 18.0);
+        notch.push_back(Point2d{radius * std::cos(a), radius * std::sin(a)});
+    }
+    notch.front() = Point2d{0.0, -radius};
+    notch.back() = Point2d{0.0, radius};
+    reflow::Wall castellation;
+    castellation.profile = {{-0.85, -0.4}, {0.0, -0.4}};
+    castellation.tops = {land, land};
+    for (std::size_t k = 0; k + 1 < notch.size(); ++k) {
+        castellation.profile.push_back(notch[k]);
+        castellation.tops.push_back(plating);
+    }
+    castellation.profile.push_back(notch.back());
+    castellation.profile.push_back(Point2d{0.0, 0.4});
+    castellation.profile.push_back(Point2d{-0.85, 0.4});
+    castellation.tops.insert(castellation.tops.end(), {land, land, land});
+    castellation.closed = true;
+    castellation.bottom = bottom;
+    castellation.top = plating;
+    REQUIRE(castellation.tops.size() == castellation.profile.size());
+    // The pad less the land: past the edge, the strips beside the land, and
+    // the half-hole.
+    std::vector<Point2d> region{{-0.6, -0.45}, {0.5, -0.45}, {0.5, 0.45}, {-0.6, 0.45}, {-0.6, 0.4}, {0.0, 0.4}};
+    for (auto p = notch.rbegin(); p != notch.rend(); ++p) {
+        region.push_back(*p);
+    }
+    region.push_back(Point2d{0.0, -0.4});
+    region.push_back(Point2d{-0.6, -0.4});
+    const double volume = 0.08;
+    const auto joint = reflow::joint({region}, castellation, volume, settings);
+    REQUIRE(joint.has_value());
+    const reflow::Report& r = joint->report;
+    CHECK(std::abs(r.volume - volume) < 1e-12);
+    CHECK(watertight(joint->surface));
+    CHECK(std::abs(enclosed(joint->surface) - volume) < 1e-9);
+    // Up the plating, well past the land; on the land's sides, no higher
+    // than the land.
+    CHECK(r.wallHigh > 0.3);
+    CHECK(r.wallHigh <= plating + 1e-9);
+    const auto onLandSide = [&](const kicad::Vector3d& p) {
+        const Point2d q{p.x(), p.y()};
+        const auto near = [&](Point2d a, Point2d b) {
+            const kicad::Vector2d d = b - a;
+            const double t = std::clamp((q - a).dot(d) / d.dot(d), 0.0, 1.0);
+            return (q - (a + d * t)).magnitude() < 1e-7;
+        };
+        // Not the lips, where the plating rises.
+        return (near({-0.6, 0.4}, {0.0, 0.4}) || near({-0.6, -0.4}, {0.0, -0.4}) || near({0.0, 0.29}, {0.0, 0.4}) ||
+                near({0.0, -0.4}, {0.0, -0.29}));
+    };
+    for (const auto& p : joint->surface.points) {
+        if (onLandSide(p)) {
+            CHECK(p.z() <= land + 1e-9);
+        }
+    }
+
+    // As high as the land all round, it climbs no further.
+    reflow::Wall flat = castellation;
+    flat.tops.clear();
+    flat.top = land;
+    const auto low = reflow::joint({region}, flat, volume, settings);
+    REQUIRE(low.has_value());
+    CHECK(low->report.wallHigh <= land + 1e-9);
+}
+
+TEST_CASE("A joint climbs a termination along two stretches, an open via's hole between them") {
+    // The chip's termination crossing its pad's edge, the pad bitten beside
+    // its end face (a via's hole breaking into it): the solder meets the
+    // face either side of the bite, pinned to the pad round the bite.
+    reflow::Settings settings;
+    settings.contactAngle = 30.0 * degrees;
+    settings.maxError = 0.005;
+    reflow::Wall termination;
+    termination.profile = rectangle(0.3, -0.4, 0.8, 0.4);
+    termination.closed = true;
+    termination.bottom = 0.05;
+    termination.top = 0.5;
+    const std::vector<Point2d> region{{0.425, -0.475}, {1.225, -0.475}, {1.225, 0.475}, {0.425, 0.475}, {0.425, 0.4}, {0.8, 0.4},
+                                      {0.8, 0.1},      {0.85, 0.1},     {0.85, -0.1},    {0.8, -0.1},     {0.8, -0.4},  {0.425, -0.4}};
+    const double volume = (0.8 * 0.95 - 0.05 * 0.2) * 0.12 * 0.51 - 0.375 * 0.8 * 0.05;
+    const auto joint = reflow::joint({region}, termination, volume, settings);
+    REQUIRE(joint.has_value());
+    const reflow::Report& r = joint->report;
+    CHECK(std::abs(r.volume - volume) < 1e-12);
+    CHECK(watertight(joint->surface));
+    CHECK(std::abs(enclosed(joint->surface) - volume) < 1e-9);
+    // Pinned at the face's foot either side of the bite, and up it beyond
+    // as high as with no bite (0.28 to 0.33), a little less so near.
+    CHECK(std::abs(r.wallLow - termination.bottom) < 1e-9);
+    CHECK(r.wallHigh > 0.25);
+    CHECK(r.wallHigh < 0.33);
+    // The same either side of the bite, as the pad and termination are.
+    double above = 0.0;
+    double below = 0.0;
+    for (const auto& p : joint->surface.points) {
+        if (std::abs(p.x() - 0.8) < 1e-9) {
+            (p.y() > 0.0 ? above : below) = std::max(p.y() > 0.0 ? above : below, p.z());
+        }
+    }
+    CHECK(above > 0.25);
+    CHECK(std::abs(above - below) < 0.01);
+}
+
+TEST_CASE("A joint takes no notice of a slit of no width in its region") {
+    // A termination as wide as its pad, its sides on the pad's edges: cut
+    // from the pad, the region left can run out along one of them and back.
+    reflow::Settings settings;
+    settings.contactAngle = 30.0 * degrees;
+    settings.maxError = 0.005;
+    reflow::Wall termination;
+    termination.profile = rectangle(0.3, -0.4, 0.8, 0.4);
+    termination.closed = true;
+    termination.bottom = 0.05;
+    termination.top = 0.5;
+    // The same loop, but for the slit out from (0.8, -0.4) to (0.6, -0.4).
+    const std::vector<Point2d> clean{{1.225, -0.4}, {1.225, 0.4}, {0.8, 0.4}, {0.8, -0.4}};
+    const std::vector<Point2d> slit{{1.225, -0.4}, {1.225, 0.4}, {0.8, 0.4}, {0.8, -0.4}, {0.6, -0.4}};
+    const double volume = 0.425 * 0.8 * 0.12 * 0.51;
+    const auto expected = reflow::joint({clean}, termination, volume, settings);
+    const auto joint = reflow::joint({slit}, termination, volume, settings);
+    REQUIRE(expected.has_value());
+    REQUIRE(joint.has_value());
+    CHECK(watertight(joint->surface));
+    CHECK(std::abs(enclosed(joint->surface) - volume) < 1e-9);
+    CHECK(joint->surface.points.size() == expected->surface.points.size());
+    CHECK(std::abs(joint->report.wallHigh - expected->report.wallHigh) < 1e-12);
+    CHECK(std::abs(joint->report.pressure - expected->report.pressure) < 1e-9);
+}
+
+TEST_CASE("A joint climbs two leads standing on one pad, each from its own gap") {
+    // Two lands of a module standing on one pad, the solder round both: the
+    // same either side when they stand alike, and up each from its own gap.
+    reflow::Settings settings;
+    settings.contactAngle = 30.0 * degrees;
+    settings.maxError = 0.005;
+    reflow::Wall left;
+    left.profile = rectangle(0.3, 0.3, 0.7, 0.7);
+    left.closed = true;
+    left.bottom = 0.05;
+    left.top = 0.4;
+    reflow::Wall right = left;
+    right.profile = rectangle(1.3, 0.3, 1.7, 0.7);
+    const std::vector<Point2d> pad = rectangle(0.0, 0.0, 2.0, 1.0);
+    const double volume = (2.0 - 2.0 * 0.16) * 0.06;
+    const auto alike = reflow::joint({pad, reversed(left.profile), reversed(right.profile)}, std::vector<reflow::Wall>{left, right}, volume, settings);
+    REQUIRE(alike.has_value());
+    CHECK(std::abs(alike->report.volume - volume) < 1e-12);
+    CHECK(watertight(alike->surface));
+    CHECK(std::abs(enclosed(alike->surface) - volume) < 1e-9);
+    const auto highest = [](const reflow::Surface& surface, double x0, double x1) {
+        double high = 0.0;
+        for (const auto& p : surface.points) {
+            if (p.x() > x0 && p.x() < x1) {
+                high = std::max(high, p.z());
+            }
+        }
+        return high;
+    };
+    CHECK(highest(alike->surface, 0.0, 1.0) > 0.1);
+    CHECK(std::abs(highest(alike->surface, 0.0, 1.0) - highest(alike->surface, 1.0, 2.0)) < 0.005);
+    // The right one higher off the pad: its wall's foot, and the solder's
+    // edge there, no lower than its gap.
+    reflow::Wall raised = right;
+    raised.bottom = 0.08;
+    const auto apart = reflow::joint({pad, reversed(left.profile), reversed(raised.profile)}, std::vector<reflow::Wall>{left, raised}, volume, settings);
+    REQUIRE(apart.has_value());
+    CHECK(std::abs(apart->report.volume - volume) < 1e-12);
+    CHECK(watertight(apart->surface));
+    CHECK(std::abs(enclosed(apart->surface) - volume) < 1e-9);
+    double lowestOnRaised = 1.0;
+    for (const auto& p : apart->surface.points) {
+        if (p.x() > 1.3 - 1e-9 && p.x() < 1.7 + 1e-9 && p.y() > 0.3 - 1e-9 && p.y() < 0.7 + 1e-9 && p.z() > 0.0) {
+            lowestOnRaised = std::min(lowestOnRaised, p.z());
+        }
+    }
+    CHECK(lowestOnRaised >= 0.08 - 1e-9);
+}
+
+TEST_CASE("A pad's pieces either side of a lead settle at one pressure") {
+    // A lead across a pad 2 by 1, leaving a strip 0.05 wide at one end and
+    // a piece 0.8 wide at the other: the solder of both one liquid, joined
+    // through the film beneath the lead.  Each piece holds what it would
+    // alone at the joint's pressure, not a share by area.
+    reflow::Settings settings;
+    settings.contactAngle = 30.0 * degrees;
+    settings.maxError = 0.005;
+    reflow::Wall lead;
+    lead.profile = rectangle(0.05, -0.2, 1.2, 1.2);
+    lead.closed = true;
+    lead.bottom = 0.04;
+    lead.top = 0.3;
+    const std::vector<Point2d> strip = rectangle(0.0, 0.0, 0.05, 1.0);
+    const std::vector<Point2d> wide = rectangle(1.2, 0.0, 2.0, 1.0);
+    const double volume = 0.1;
+    const auto joined = reflow::joint({strip, wide}, std::vector<reflow::Wall>{lead}, volume, settings);
+    REQUIRE(joined.has_value());
+    CHECK(std::abs(joined->report.volume - volume) < 1e-12);
+    CHECK(watertight(joined->surface));
+    CHECK(std::abs(enclosed(joined->surface) - volume) < 1e-9);
+    // What each piece holds: the volume its own closed surface encloses (all
+    // of the strip's at x ≤ 0.05, all of the other's at x ≥ 1.2).
+    const auto held = [&](bool inStrip) {
+        double total = 0.0;
+        for (const auto& t : joined->surface.triangles) {
+            const auto& points = joined->surface.points;
+            if ((points[t[0]].x() + points[t[1]].x() + points[t[2]].x() < 1.8) == inStrip) {
+                total += points[t[0]].dot(points[t[1]].cross(points[t[2]])) / 6.0;
+            }
+        }
+        return total;
+    };
+    const double inStrip = held(true);
+    const double inWide = held(false);
+    CHECK(std::abs(inStrip + inWide - volume) < 1e-9);
+    double highest = 0.0;
+    for (const auto& p : joined->surface.points) {
+        if (p.x() < 0.6) {
+            highest = std::max(highest, p.z());
+        }
+    }
+    // The strip's surface all but flat from its pinned edge to the lead,
+    // holding far less than its share by area (which would bulge it into a
+    // ridge), and no higher than the lead.
+    CHECK(inStrip < 0.5 * volume * 0.05 / 0.85);
+    CHECK(highest < lead.top);
+    // The wide piece alone with what it holds: the joint's pressure.  (Not
+    // the strip: its shape set by its pinned edge and its angle at the
+    // lead, what it holds barely changes with the pressure, so the pressure
+    // follows it too sharply to compare.)
+    const auto wideAlone = reflow::joint({wide}, std::vector<reflow::Wall>{lead}, inWide, settings);
+    REQUIRE(wideAlone.has_value());
+    CHECK(std::abs(wideAlone->report.pressure - joined->report.pressure) < 0.02 * joined->report.pressure);
+}

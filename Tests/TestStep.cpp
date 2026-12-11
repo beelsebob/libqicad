@@ -1028,6 +1028,48 @@ TEST_CASE("board step: unfused, round ends touching a ring leave no edge shorter
     CHECK(solidsIn(file, "PCB/Nets/B/Copper") >= 2);
 }
 
+TEST_CASE("board step: the paste printed past the layer's openings by the stylesheet's margin") {
+    // The 1 by 2 pad at (20, 10), its paste from the copper's face at 1.55
+    // (its top face's vertices, the rest of the board lying lower).
+    const kicad::Board board = stepBoard();
+    auto options = stepOptions();
+    options.solder = true;
+    kicad::Environment environment;
+    const auto paste = [&]() {
+        const auto data = board.stepData(environment, options);
+        Extent out;
+        if (!data) {
+            test::fail(__FILE__, __LINE__, data.error().message);
+            return out;
+        }
+        for (const auto& [number, at] : verticesOf(text(*data))) {
+            if (at[2] > 1.55 + 1e-6) {
+                for (std::size_t i = 0; i < 3; ++i) {
+                    out.low[i] = std::min(out.low[i], at[i]);
+                    out.high[i] = std::max(out.high[i], at[i]);
+                }
+            }
+        }
+        return out;
+    };
+    // By default 0.07 past it all round, 0.12 thick.
+    Extent extent = paste();
+    CHECK(near(extent.low[0], 19.43));
+    CHECK(near(extent.high[0], 20.57));
+    CHECK(near(extent.low[1], -11.07));
+    CHECK(near(extent.high[1], -8.93));
+    CHECK(near(extent.high[2], 1.55 + 0.12));
+    // None, and short of it.
+    environment.stylesheet.materials.pasteMargin = 0.0;
+    extent = paste();
+    CHECK(near(extent.low[0], 19.5));
+    CHECK(near(extent.high[1], -9.0));
+    environment.stylesheet.materials.pasteMargin = -0.1;
+    extent = paste();
+    CHECK(near(extent.low[0], 19.6));
+    CHECK(near(extent.high[1], -9.1));
+}
+
 TEST_CASE("board step: the stylesheet sets the mask's thickness") {
     const kicad::Board board = stepBoard();
     auto options = stepOptions();

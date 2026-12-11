@@ -66,14 +66,18 @@ namespace kicad::detail::reflow {
 
     /// A component's wettable metal: walls standing straight up from the pad's
     /// plane along `profile` (seen from above, the solder on its right as it
-    /// runs), from `bottom` to `top`.  With `closed` the profile is a loop.
-    /// With a `radius`, the wall is instead a round pin's: the circle of that
-    /// radius about `centre`, closed.
+    /// runs), from `bottom` to `top`, or with `tops`, to each side's own
+    /// height (side k from point k to the next; `top` then the greatest): as
+    /// where a castellation's plating rises past the land beside it.  Where
+    /// two sides meet, the wall rises as high as the higher.  With `closed`
+    /// the profile is a loop.  With a `radius`, the wall is instead a round
+    /// pin's: the circle of that radius about `centre`, closed.
     struct Wall {
         std::vector<Point2d> profile;
         bool closed = false;
         double bottom = 0.0;
         double top = 0.0;
+        std::vector<double> tops;
         double radius = 0.0;
         Point2d centre{0.0, 0.0};
     };
@@ -149,11 +153,15 @@ namespace kicad::detail::reflow {
     /// anticlockwise (or a round pin's circle), from `bottom` to `top`.  The
     /// region is what of the pad it leaves, so the wall stands on the region's
     /// edge along those of the loops' sides that lie on it: all of a hole (the
-    /// solder a ring round the wall), or one run of a loop's sides (the wall
-    /// crossing the pad's edge, at whose two crossings the solder's edge
-    /// rises from the pad straight up to the wall).  Wall sides anywhere else
-    /// give none.  The volume is what stands on the region (the gap's beneath
-    /// a termination, and a hole's, counted apart).
+    /// solder a ring round the wall), or runs of the loops' sides (the wall
+    /// crossing the pad's edge, at each run's two crossings the solder's edge
+    /// rising from the pad straight up to the wall; more than one where the
+    /// pad's edge comes between, as an open via's hole breaking in at the
+    /// wall).  Wall sides anywhere else give none.  Slits of no width in the
+    /// loops (out and straight back along one line, as a cut along an edge
+    /// the pad and wall share can leave) are taken out first.  The volume is
+    /// what stands on the region (the gap's beneath a termination, and a
+    /// hole's, counted apart).
     ///
     /// The surface is found from a constrained Delaunay triangulation of the
     /// region, refined as for dome() but until 99% of its edges are within
@@ -167,6 +175,13 @@ namespace kicad::detail::reflow {
     /// or wall is not as described, or the solder does not settle (its volume
     /// not held, or more than a sliver of its surface folding over).
     [[nodiscard]] std::optional<Joint> joint(const std::vector<std::vector<Point2d>>& loops, const std::optional<Wall>& wall, double volume,
+                                             const Settings& settings);
+
+    /// The same, the solder meeting any of `walls` (none touching another):
+    /// as several leads standing on one pad, each climbed as `wall` is.
+    /// `loops` may hold more than one piece of region (outer loops and their
+    /// holes): one liquid, joined elsewhere, at one pressure.
+    [[nodiscard]] std::optional<Joint> joint(const std::vector<std::vector<Point2d>>& loops, const std::vector<Wall>& walls, double volume,
                                              const Settings& settings);
 
     /// The volume of a spherical cap on a circle of `radius` that rises to

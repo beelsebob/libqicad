@@ -963,7 +963,13 @@ namespace kicad {
         // their barrels and fill at that foil, whose land there is solid,
         // hole and all: stacked vias are made filled and capped where they
         // meet, as they must be to be stacked (this library's convention),
-        // so the stack is copper through its lands.
+        // so the stack is copper through its lands.  This library's
+        // convention too: a via in a pad (a plated through-hole pad of a
+        // footprint not marked through-hole, numbered as one of its
+        // surface-mount pads is, as thermal vias in an exposed pad are) is
+        // filled and plated over as a via is, by `fillAllVias` or the
+        // board's `filling` (a pad has no setting of its own), its fill in
+        // its net's `Via Fill` when pads are exported.
         //
         // Footprints' 3D models join the assembly when `components` is set
         // and `boardOnly` is not: each visible `model` (not `hide`, its path

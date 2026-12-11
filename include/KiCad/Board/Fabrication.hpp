@@ -186,7 +186,12 @@ namespace kicad::board {
         /// `cut_vias_in_body`: drill vias through the dielectrics, and model
         /// their plating and fill.
         bool cutViasInBody = false;
-        /// `fill_all_vias`: treat every via as filled.
+        /// `fill_all_vias`: treat every via as filled; and, this library's
+        /// addition, every via in a pad (thermal vias in an exposed pad:
+        /// a plated through-hole pad numbered as one of its footprint's
+        /// surface-mount pads is), filled and plated over, the paste and its
+        /// solder running on over it.  Open, a via in a pad draws the molten
+        /// solder down its barrel (docs/SolderReflow.md §10).
         bool fillAllVias = false;
         /// `extra_pad_thickness`: outer pad copper 0.005 mm thicker outward.
         bool extraPadThickness = true;

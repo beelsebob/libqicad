@@ -510,6 +510,28 @@ TEST_CASE("stylesheet: how the solder paste melts") {
     CHECK(!Stylesheet::parse(R"json({ "3d": { "reflow": { "viscosity": 1 } } })json").has_value());
 }
 
+TEST_CASE("stylesheet: the stencil, 0.12 thick, printing 0.07 past the paste's openings") {
+    const kicad::BoardMaterials defaults;
+    CHECK(defaults.solder.thickness == std::optional<double>(0.12));
+    CHECK(defaults.pasteMargin == 0.07);
+    // Read, written only where it differs, and read back.
+    auto read = Stylesheet::parse(R"json({ "version": 2, "3d": { "paste_margin": -0.05 } })json");
+    REQUIRE_OK(read);
+    CHECK(read->materials.pasteMargin == -0.05);
+    auto text = read->serialize();
+    REQUIRE_OK(text);
+    CHECK(text->find("\"paste_margin\"") != std::string::npos);
+    auto again = Stylesheet::parse(*text);
+    REQUIRE_OK(again);
+    CHECK(again->materials.pasteMargin == -0.05);
+    text = Stylesheet{}.serialize();
+    REQUIRE_OK(text);
+    CHECK(text->find("\"paste_margin\"") == std::string::npos);
+    // At most a millimetre either way, and a number.
+    CHECK(!Stylesheet::parse(R"json({ "3d": { "paste_margin": 1.5 } })json").has_value());
+    CHECK(!Stylesheet::parse(R"json({ "3d": { "paste_margin": "wide" } })json").has_value());
+}
+
 TEST_CASE("stylesheet: 3d materials refuse what they cannot be") {
     // Both kinds at once.
     CHECK(!Stylesheet::parse(R"json({ "3d": { "copper": { "albedo": "#ffffff", "diffuse": "#ffffff" } } })json").has_value());

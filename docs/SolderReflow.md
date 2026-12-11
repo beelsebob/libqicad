@@ -23,7 +23,8 @@ solutions:
 **Status (2026-12-09):** built into the glTF export, on by default; STEP
 keeps the printed paste. §10 says what was built and how, and what it leaves
 out. **(2026-12-10):** through-hole joints, behind `--solder-through-hole`,
-are in §11.
+are in §11; vias in pads, filled, or open and drawing solder down their
+barrels, in §10.2.
 
 The hard part of making it a feature is not the solver. It is two other
 things:
@@ -125,6 +126,12 @@ last melted upside down while the top side reflows, so they hang (`hanging`).
 - **t_stencil**: the board file does not record it. The export already uses the
   stylesheet's solder thickness (`materials.solder`, 0.12 mm by default) as the
   paste's thickness, and should use the same here.
+- **A_aperture**: the paste layer's opening, grown by the stylesheet's
+  `paste_margin` (`3d.paste_margin`, 0.07 mm by default). **(convention)**
+  The stencil's apertures reach that far past the layer's openings in the 3D
+  model only; the board's plots draw the layer as it is. A small overprint
+  gives a joint more solder, as assemblers print for castellated modules and
+  the like, and pulls back onto the pad when melted (below).
 - **η_transfer**: printing transfers 70 to 95% of an aperture's volume,
   depending on its area ratio. Make it a setting, default 1, so as not to
   invent a loss.
@@ -567,6 +574,21 @@ The user's answers to §7:
      piece of metal, so paste printed over the mask pulls back.
    - Paste joining several pieces of metal stays as printed. The warning
      names the nets it would bridge, if they differ.
+   - **Vias in the pad.** A via in a pad is a plated through-hole pad of a
+     footprint not marked through-hole, numbered as one of its surface-mount
+     pads is: thermal vias in an exposed pad. A pad has no fill or cap
+     setting of its own in the file, so **(convention)** it takes the
+     board's `filling`, or `fillAllVias` (`--fill-all-vias`, the tool's
+     default), as a via does. Filled, it is plated over like a filled via:
+     the copper, finish and paste run on over it, and the solder covers it.
+   - **Open vias draw solder down their barrels.** Each open via in a
+     deposit's metal (a via in a pad, or a board via, neither filled nor
+     capped there) is a barrel from the solder's face to the copper's far
+     face. The deposit's region is its metal with those holes filled.
+     Capillary pull in a barrel 0.2–0.3 mm across would lift solder far
+     higher than a board is thick, so only the supply limits it. Fabricators
+     leave such holes open unless filling and capping are ordered, and
+     assemblers know the solder lost down them as wicking.
    - Paste on no metal stays as printed, with a warning.
 2. **Metal** (`metalNear`, `Gltf.cpp`). Each component's file is meshed once
    (as it already was). Its faces whose colour suggests a metal (metallic ≥
@@ -574,15 +596,61 @@ The user's answers to §7:
    place them. A file with no metal colours counts all of its faces. A grid
    (`Neighbourhoods`) keeps the triangles that come within 0.05 mm of a
    deposit, from 0.2 mm under its face to 1 mm above.
-3. **The lead** (`leadOn`, `SolderJoints.cpp`). In the deposit's frame
+   - **Pieces of metal.** Each placed file's metal faces are joined where
+     their corners meet (to 1 nm): a lead, a case, a shield, each a piece.
+     The mesher divides each edge alike in both faces it bounds, so a solid's
+     faces meet at the same points. Each piece knows its footprint, how low
+     and high it reaches, and its area facing the board within 0.1 mm of its
+     nearest point (from below on the front, from above on the back).
+   - **(convention) Which pieces may be leads.** A piece is taken over a pad
+     only if it comes down there to within 0.1 mm of the lowest its
+     footprint's metal comes over any of its pads (pins into holes aside).
+     A case or shield standing higher than the leads beside it is not. On
+     OSSM2 the pieces over pads came down level with their footprint's
+     lowest, within 0.04 mm of it, or 0.3 mm and more above it. The middle
+     group holds exposed pads and tabs as well as Y1's lid, so height alone
+     cannot tell them apart; the coverage below does.
+3. **The leads** (`leadsOn`, `SolderJoints.cpp`). In the deposit's frame
    (its face at z = 0, turned over on the back), vertical rays are cast up
-   through the metal on a grid of up to 120 cells across the pad. Each ray
-   records where it first passes through metal above the pad: bottom and
-   top. Then:
+   through the metal on a grid of up to 120 cells across the pad and its
+   margin. Each ray records where it first passes through metal above the
+   pad, bottom and top, and which piece that is. Then:
    - The cells whose metal comes down to within 0.1 mm of the lowest are
-     where the lead stands. They must be one piece. Their convex hull is the
-     wall. The median bottom is the gap, and the median top (at most 1 mm) is
-     the wall's top.
+     where leads stand. Each group of them joined side to side is a lead,
+     but for groups wholly off the pad and its margin. There may be more
+     than one, as a module's ground lands sharing one pad. Each lead's median
+     bottom is its gap.
+   - **(convention) Metal little of which lies over the pad.** Where two or
+     more pieces stand on a pad, each less than half of whose face toward the
+     board lies over the pad is told of. It may not be metal (a model
+     coloured wrongly), it may be a short, or the pad may be the wrong shape.
+     Y1, a crystal on OSSM2, has a metal lid overhanging its base; seen from
+     the pad, a sliver of it lies beside the lead: `the solder on pad 1
+     touches a piece of metal only 28% of whose face toward the board lies
+     over the pad: it may not be metal, it may be a short, or the pad may be
+     the wrong shape`. The joint is solved all the same, against it too. A
+     piece of a file with no metal colours (all of it taken for metal) is
+     not told of.
+   - **The wall** is their outline, followed closely: between each cell
+     standing and each beside it that does not, more rays halve the distance
+     to where the metal ends (eight times). The points found are thinned to
+     within a quarter of a cell. So the wall is not convex where the metal is
+     not: a castellation's half-hole stays open, notched into the land.
+   - **Each side of the wall rises** as high as the metal does just inside
+     it: where the ray there leaves the metal (at most 1 mm), the median of
+     the side's points. A castellation's plating rises the module's height;
+     the land beside it, its own thickness. **(convention)** Where a ray
+     enters metal it never leaves (a lead's model running into its body
+     with no top, as in some QFN and diode models), the side rises to the
+     highest metal within 1.5 cells of it instead. **(convention)** A side
+     is broken where the height along it steps by more than 0.05 mm, the
+     step holding for two points either side. So a lead's side running on
+     from over the pad to over a taller body behind it (U17, a QFN on OSSM2
+     whose model has no metal colours, its body taken for metal) rises as
+     the lead does where it faces the solder.
+   - If a wall cannot be followed (too few points, or it crosses itself),
+     or the joint will not solve on the walls, the convex hull of each lead's
+     cells is its wall, rising to their median top (at most 1 mm), as before.
    - Metal out of the solder's reach (higher than its dome) is ignored: a
      dome.
    - Metal in one of the pad's holes is a pin through it, and that paste
@@ -590,10 +658,48 @@ The user's answers to §7:
    - A ray leaving metal it never entered (an unclosed lead, as in some
      library QFPs where the lead runs into the body) is ignored.
 4. **The joint** (`joint()`, `SolderReflow.cpp`), solved on the pad less the
-   wall:
-   - The gap film beneath the wall comes out of the volume first, as a prism.
+   walls:
+   - The gap film beneath each wall comes out of the volume first, each a
+     prism as thick as its gap. Short of solder, the films are as thick as it
+     allows, alike beneath each lead but no thicker than its gap.
+   - **(convention)** Then the open vias' barrels take what they hold, each
+     filled from the pad to the same depth until it is full. A gap of
+     0.05 mm pulls harder than a barrel 0.3 mm across (capillary pressure
+     goes as one over the gap or the radius), and both harder than the
+     fillet's free surface. The joint gets what is left. If that is under
+     2% of the volume, the joint is the film and the barrels alone. Where
+     the barrels drew at least 2% of it (rather than the film taking it
+     nearly all), a warning says so, as for the vias test's U1: `the solder on pad 1 runs
+     down its 4 open vias, which would hold 0.450 mm³: they draw 0.221 of its
+     0.221 mm³, starving its joint`.
+   - Each wall point may climb only to its side's height; where two sides
+     meet, to the higher.
    - If the wall covers the pad, or that leaves under 2% of the volume, the
      joint is the film alone (starved, or a BGA ball's pad).
+   - **A lead lying across its pad** leaves the bare metal in more than one
+     piece: a QFN terminal crossing a narrow pad, bare at its toe and heel; a
+     terminal filling all but a rim of its pad and reaching the edge; a pad
+     bitten by an open via beside a module's land. Pieces under 1% of the
+     bare metal are slivers where the lead's outline meets the pad's edge,
+     and get none. The others are one liquid, joined through the film
+     beneath the lead, and are solved together with what the film and vias
+     leave: one volume, so one pressure, each piece holding what that
+     pressure leaves it. A strip 0.05 mm wide between the pad's edge and a
+     lead holds little more than the slope from its pinned edge up the lead
+     (in L1 on OSSM2, shared by area, such a strip once stood in a sheet
+     1.1 mm tall).
+   - **Where the solder meets a wall:** all of a hole round it, or runs of
+     the region's edge along it, each from where the edge crosses onto the
+     wall to where it leaves. There may be more than one run, as where an
+     open via's hole breaks into the pad at the lead's edge and leaves pad
+     edge between two stretches of wall. At each crossing the solder's edge
+     rises straight up from the pad to the wall. One run takes that stretch
+     of wall alone. More take the whole wall, started away from them all.
+     With several leads, the solder meets each wall so; no two may touch.
+   - **Slits of no width** are taken out of the region first. Where a lead's
+     side lies on the pad's edge, cutting the one from the other can leave
+     the region running out along the shared line and straight back, which
+     would otherwise count as more wall met.
    - Otherwise a constrained Delaunay mesh of the region (holes allowed)
      relaxes as in §3.2. Interior points move only up and down (a height
      field over the pad), which converges in tens to hundreds of steps. Wall
@@ -609,9 +715,9 @@ The user's answers to §7:
    pad, volume and lead. Distinct joints are solved once, on the thread pool,
    and placed back.
 6. **Output.** In its paste part's mesh, each melted deposit's prisms give
-   way to its surface and film. A deposit that fails (the solver does not
-   settle, its lead divides the pad, more than one piece of metal stands on
-   it) keeps its prisms, with a warning.
+   way to its surface and films. A deposit that fails (the solver does not
+   settle, the leads leave nothing but slivers bare) keeps its prisms, with
+   a warning.
 
 ### 10.3 Checks
 
@@ -620,8 +726,21 @@ The user's answers to §7:
   - the pin against the axisymmetric fillet: climb within 2 µm, pressure
     within 1%, angle within 4°;
   - a chip termination standing inside its pad and crossing its edge;
+  - the termination crossing its pad's edge with the pad bitten beside its
+    end face: up the face either side of the bite, the two sides alike to
+    0.01 mm;
+  - a slit of no width in the region: the same joint as without it;
+  - two leads standing on one pad, each from its own gap: the two sides
+    climbing alike, and a lead raised higher wetted no lower than its gap;
+  - a lead across a pad leaving a strip 0.05 wide at one end and a piece 0.8
+    wide at the other: the strip holding under half its share by area and
+    no higher than the lead, the wide piece solved alone with what it holds
+    coming back at the joint's pressure within 2%;
   - a notched pad with a via hole;
-  - a starved joint pressed onto its pad.
+  - a starved joint pressed onto its pad;
+  - a castellation: up its plating past 0.3 mm, no higher than the land
+    beside it on the land's sides, and no higher than the land with the
+    whole wall that height.
 
   Every surface is closed and encloses its volume to 10⁻⁹ mm³.
 - **Board test** (`Tests/TestGltf.cpp`, fixture `Tests/Data/Step/solder.kicad_pcb`):
@@ -633,6 +752,24 @@ The user's answers to §7:
   - leaner paste;
   - `meltSolder` off;
   - a bad tolerance.
+- **Board test, vias in pads** (`Tests/Data/Step/viasInPads.kicad_pcb`):
+  two 2 mm exposed pads, one with four 0.3 mm vias and one with a 0.2 mm
+  via. Filled: the via fill there, the solder over the vias, all of the
+  paste's volume. Open: the four barrels take all of the solder, each to
+  the depth that volume gives, with the warning; the one barrel fills to the
+  far face and the rest domes on the pad. Every surface closed.
+- **Board test, leads** (`Tests/Data/Step/leads.kicad_pcb`, models
+  `castellation.step` and `openTermination.step`): solder in a castellation's
+  half-hole, up its plating and no higher than the land on the module's edge
+  beside it; up an open-topped termination to its top and no further; and a
+  termination lying across a pad 0.3 wide, the solder's volume, the film
+  beneath it and half the rest at each end (the ends alike, so at one
+  pressure), measured by integrating the surface's height.
+- **Board test, pieces of metal** (`Tests/Data/Step/pieces.kicad_pcb`, model
+  `tinnedBox.step`): two lands on one pad, a film beneath each and the
+  solder up both alike; a case raised 0.03 overhanging a pad's corner,
+  told of, the film beneath its corner rising to it; the same case raised
+  0.3, not a lead and not told of.
 - **By hand, with KiCad's installed model library** (renders not in the
   repository): a scratch board with 0603, 0805, SOIC-8, QFN-32 (window-paned
   EP), LQFP-48 and an underside 0603, 97 deposits.
@@ -644,9 +781,16 @@ The user's answers to §7:
 
 ### 10.4 Limits
 
-- **Leads are upright prisms:** the convex hull of where they stand. Chip
-  terminations, QFN flanks and gull-wing feet fit. A gull-wing's heel and a
-  J-lead's bend are not wetted above the foot.
+- **Leads are upright prisms:** the outline of where they stand, each side
+  rising as high as the metal just inside it. Chip terminations, QFN flanks,
+  castellations and gull-wing feet fit. A steep gull-wing leg (as SOT-23's)
+  is wetted up its heel; a J-lead's bend, or a leg leaning far from upright,
+  is not wetted above the foot.
+- **Leads are told from other metal by colour, height and coverage alone.**
+  A case down level with the leads and lying mostly over a pad is taken
+  for a lead, without warning. Metal of a footprint coming down below its
+  leads over one of its pads (a standoff coloured as metal) would leave out
+  leads more than 0.1 mm above it.
 - **A lead that covers its pad** (a BGA ball, a bottom-only termination on a
   pad no larger than it) gets the film the gap holds. The rest of the solder
   is taken to have joined the lead and is not shown.
@@ -657,6 +801,10 @@ The user's answers to §7:
   unless `--solder-through-hole` is given: then paste on the side away from
   the component joins that pad's joint (§11). Paste on the component's side
   of a through-hole pad still stays as printed.
+- **Barrels fill flat**, from the pad down: no meniscus at the solder's lower
+  end, no voids, and none pushed out of the far side, the solder stopping
+  flush with the copper's far face even when the barrels would take more.
+  Paste on both ends of one barrel would each fill it.
 - **Components do not self-align or tombstone.**
 - **The off-metal paste warning names no footprint**, as that paste lies on
   no pad.

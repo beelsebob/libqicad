@@ -363,7 +363,8 @@ namespace kicad {
     /// gold surface finish 0.005 mm thick, named by the stackup's
     /// `copper_finish`, for a finish whose layers the export does not know
     /// (Board::stepData() says which it does), and for every finish once
-    /// changed from this default; SAC305 solder 0.12 mm thick, 7.38 g/cm³; and white
+    /// changed from this default; SAC305 solder 0.12 mm thick (the stencil),
+    /// 7.38 g/cm³, printed 0.07 mm past the paste layer's openings; and white
     /// silkscreen 0.015 mm thick, 1.5 g/cm³.  The dielectrics, masks and
     /// silkscreen take the stackup's colours where it gives them.
     struct BoardMaterials {
@@ -375,8 +376,17 @@ namespace kicad {
         Material3d maskBack;
         /// Exposed copper's finish: HASL, ENIG and the like.
         Material3d copperSurface;
+        /// The solder paste, as thick as the stencil that prints it.
         Material3d solder;
         Material3d silkscreen;
+        /// How far the stencil's apertures reach past the paste layer's
+        /// openings, in millimetres (negative: short of them): the paste the
+        /// 3D model prints, not the layer the board's plots draw.  A positive
+        /// margin prints paste onto the mask round each pad, which melting
+        /// pulls back onto the pad (GltfOptions::meltSolder), as an overprint
+        /// gives a joint more solder.  Openings it brings together print as
+        /// one.
+        double pasteMargin = 0.07;
         /// How the solder paste melts.
         SolderReflow reflow;
 
@@ -529,6 +539,11 @@ namespace kicad {
         //    file's name, `normal` an image file's name.  Giving `albedo` or
         //    `diffuse` without `stackup_colour` turns the stackup's colour
         //    off.
+        //
+        //    `3d.paste_margin` is how far the stencil's apertures reach past
+        //    the paste layer's openings, in millimetres (-1 to 1):
+        //
+        //      "paste_margin": 0.07
         //
         //    `3d.reflow` says how the solder paste melts (SolderReflow):
         //
