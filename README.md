@@ -618,3 +618,7 @@ The library was written in three steps, keeping KiCad's source code out of it:
    completely independently of KiCad's original source.
 3. A lot of cleanup was then done to make the library into something
    consistent, C++ish and usable.
+
+## License
+
+kicad_rw is released under the MIT License; see [LICENSE](LICENSE).
