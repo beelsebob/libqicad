@@ -162,7 +162,7 @@ namespace qicad::detail {
         return document;
     }
 
-    static Result<Json> buildDocument(const LocalState& state, bool allowDowngrade, bool omitGit) {
+    static Result<Json> buildDocument(const LocalState& state, bool allowDowngrade, bool upgradeVersions, bool omitGit) {
         if (auto error = checkVersion(state.metadata(), localState::versions::current, "/meta/version", allowDowngrade)) {
             return std::unexpected(*error);
         }
@@ -171,7 +171,7 @@ namespace qicad::detail {
         if (ctx.failed()) {
             return std::unexpected(*ctx.error());
         }
-        stampRootVersion(document, localState::versions::current, allowDowngrade);
+        stampRootVersion(document, localState::versions::current, allowDowngrade, upgradeVersions);
         return document;
     }
 
@@ -184,7 +184,7 @@ namespace qicad {
         if (auto error = detail::checkWriteOptions(options)) {
             return std::unexpected(*error);
         }
-        auto document = detail::buildDocument(state, options.allowVersionDowngrade, options.omitGitSettings);
+        auto document = detail::buildDocument(state, options.allowVersionDowngrade, options.upgradeVersions, options.omitGitSettings);
         if (!document) {
             return document;
         }
@@ -208,10 +208,10 @@ namespace qicad {
                 problems.push_back(std::move(error));
             }
         };
-        auto document = detail::buildDocument(state, /*allowDowngrade=*/false, /*omitGit=*/false);
+        auto document = detail::buildDocument(state, /*allowDowngrade=*/false, /*upgradeVersions=*/false, /*omitGit=*/false);
         if (!document) {
             add(document.error());
-            document = detail::buildDocument(state, /*allowDowngrade=*/true, /*omitGit=*/false);
+            document = detail::buildDocument(state, /*allowDowngrade=*/true, /*upgradeVersions=*/false, /*omitGit=*/false);
             if (!document) {
                 add(document.error());
                 return problems;

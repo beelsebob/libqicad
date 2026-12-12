@@ -710,7 +710,7 @@ namespace qicad::detail {
     }
 
     /// Encode with version handling; returns the document or the first hard error.
-    static Result<Json> buildDocument(const Project& project, bool allowDowngrade) {
+    static Result<Json> buildDocument(const Project& project, bool allowDowngrade, bool upgradeVersions) {
         if (auto error = checkVersion(project.metadata(), project::versions::current, "/meta/version", allowDowngrade)) {
             return std::unexpected(*error);
         }
@@ -726,10 +726,12 @@ namespace qicad::detail {
             return std::unexpected(*ctx.error());
         }
 
-        stampRootVersion(document, project::versions::current, allowDowngrade);
-        if (allowDowngrade) {
+        stampRootVersion(document, project::versions::current, allowDowngrade, upgradeVersions);
+        if (allowDowngrade || upgradeVersions) {
             for (const auto& group : groupVersions(project)) {
-                if (group.metadata && group.metadata->version && *group.metadata->version > group.supported) {
+                // An upgrade stamps every group that has a `meta`; a downgrade
+                // replaces only one newer than the supported version.
+                if (group.metadata && (upgradeVersions || (group.metadata->version && *group.metadata->version > group.supported))) {
                     document[Json::json_pointer(std::string(group.pointer))]["version"] = group.supported;
                 }
             }
@@ -746,7 +748,7 @@ namespace qicad {
         if (auto error = detail::checkWriteOptions(options)) {
             return std::unexpected(*error);
         }
-        auto document = detail::buildDocument(project, options.allowVersionDowngrade);
+        auto document = detail::buildDocument(project, options.allowVersionDowngrade, options.upgradeVersions);
         if (!document) {
             return document;
         }
@@ -770,11 +772,11 @@ namespace qicad {
                 problems.push_back(std::move(error));
             }
         };
-        auto document = detail::buildDocument(project, /*allowDowngrade=*/false);
+        auto document = detail::buildDocument(project, /*allowDowngrade=*/false, /*upgradeVersions=*/false);
         if (!document) {
             add(document.error());
             // Validate the content regardless of the version problem.
-            document = detail::buildDocument(project, /*allowDowngrade=*/true);
+            document = detail::buildDocument(project, /*allowDowngrade=*/true, /*upgradeVersions=*/false);
             if (!document) {
                 add(document.error());
                 return problems;

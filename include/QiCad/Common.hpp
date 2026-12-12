@@ -135,6 +135,14 @@ namespace qicad {
         /// protected, so a file that cannot be read, or that declares no usable
         /// version, is replaced.
         bool allowVersionDowngrade = false;
+        /// Write the root schema version as this library's current version even
+        /// when the document declares an older one, and a project's versioned
+        /// setting groups theirs: an explicit format upgrade, for a document
+        /// whose ordinary write would retain the older version (a project file
+        /// and a local-state file; every other format's writer already declares
+        /// the current version).  An upgrade never replaces a newer version:
+        /// that is the downgrade allowVersionDowngrade permits.
+        bool upgradeVersions = false;
         /// JSON indentation in spaces (0..16), or -1 for compact output.
         int indent = 2;
         /// Writing over an existing file is version-control friendly by default:

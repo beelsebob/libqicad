@@ -231,6 +231,42 @@ TEST_CASE("project: writer retains an existing version and stamps a missing one"
     CHECK((*empty)["meta"]["version"] == qicad::project::versions::current);
 }
 
+TEST_CASE("project: upgradeVersions stamps the root and the setting groups") {
+    auto project = qicad::Project::parse(R"({
+        "meta": {"version": 1},
+        "net_settings": {"meta": {"version": 3}, "classes": []},
+        "erc": {"meta": {"version": 1}},
+        "board": {"design_settings": {"meta": {"version": 1}}}
+    })");
+    REQUIRE_OK(project);
+
+    const auto upgraded = project->toJson(qicad::WriteOptions{.upgradeVersions = true});
+    REQUIRE_OK(upgraded);
+    CHECK((*upgraded)["meta"]["version"] == qicad::project::versions::current);
+    CHECK((*upgraded)["net_settings"]["meta"]["version"] == qicad::project::versions::netSettings);
+    CHECK((*upgraded)["board"]["design_settings"]["meta"]["version"] == qicad::project::versions::designSettings);
+    CHECK((*upgraded)["erc"]["meta"]["version"] == qicad::project::versions::erc);
+
+    // An ordinary write retains the older versions.
+    const auto plain = project->toJson();
+    REQUIRE_OK(plain);
+    CHECK((*plain)["meta"]["version"] == 1);
+    CHECK((*plain)["net_settings"]["meta"]["version"] == 3);
+}
+
+TEST_CASE("project: upgradeVersions does not overwrite a newer version") {
+    auto project = qicad::Project::parse(R"({"meta": {"version": 5}, "net_settings": {"meta": {"version": 6}}})");
+    REQUIRE_OK(project);
+    const auto refused = project->toJson(qicad::WriteOptions{.upgradeVersions = true});
+    REQUIRE(!refused);
+    CHECK(refused.error().code == qicad::ErrorCode::UnsupportedVersion);
+    // With the downgrade allowed, both are written as the current versions.
+    const auto written = project->toJson(qicad::WriteOptions{.allowVersionDowngrade = true, .upgradeVersions = true});
+    REQUIRE_OK(written);
+    CHECK((*written)["meta"]["version"] == qicad::project::versions::current);
+    CHECK((*written)["net_settings"]["meta"]["version"] == qicad::project::versions::netSettings);
+}
+
 TEST_CASE("project: a new project emits the minimal interoperable members") {
     const auto json = qicad::Project().toJson();
     REQUIRE_OK(json);

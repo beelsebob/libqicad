@@ -1,4 +1,4 @@
-// qicad: validate or round-trip KiCad files, draw a board to PDF,
+// qicad: validate, round-trip or upgrade KiCad files, draw a board to PDF,
 // PostScript, SVG or PNG, export its Gerber and drill files, or check its
 // design rules.
 //
@@ -8,6 +8,7 @@
 //
 //   validate [--lenient] FILE|DIRECTORY...
 //   roundtrip [--lenient] INPUT OUTPUT
+//   upgrade [--lenient] FILE|DIRECTORY...
 //   exportPdf [--lenient] [--refill-zones] [--net-colours]
 //             [--project FILE.kicad_pro] [--stylesheet FILE.json] BOARD.kicad_pcb OUTPUT.pdf
 //   exportPdf [--lenient] [--project FILE.kicad_pro] [--stylesheet FILE.json]
@@ -72,6 +73,14 @@
 // there alone.  A design block is written as OUTPUT (named after it); a design-block library's blocks
 // are written into OUTPUT (created if missing), leaving other entries there alone.  A block with
 // problems (lenient mode) is reported and not written.
+//
+// `upgrade` reads each FILE or DIRECTORY and writes it back in place as the
+// latest version of its format: legacy forms are converted as reading converts
+// them, and a project's or local-state file's schema version, and a project's
+// setting groups', is stamped with the current one, which an ordinary write
+// would retain; every other format's writer already declares the current
+// version.  A file whose version is newer than this library supports is
+// reported and left alone, as an ordinary write leaves it.
 //
 // `exportPdf` draws the zone fills cached in the file.  With `--refill-zones` it
 // first refills every zone (Board::refillZones()), so the plot shows the
@@ -408,11 +417,22 @@ namespace {
         return problems == 0 ? std::string() : std::format(" ({} problem(s) skipped)", problems);
     }
 
+    /// Reports a completed write: `input -> output`, or, writing in place, that
+    /// the file was upgraded.
+    void logWritten(const fs::path& input, const fs::path& output) {
+        if (input == output) {
+            writeLogger.info("{}: upgraded", input.string());
+        } else {
+            writeLogger.info("{} -> {}", input.string(), output.string());
+        }
+    }
+
     int usage() {
         std::cerr << "usage: qicad [--timing] COMMAND ...\n"
                      "commands:\n"
                      "  validate [--lenient] FILE|DIRECTORY...\n"
                      "  roundtrip [--lenient] INPUT OUTPUT\n"
+                     "  upgrade [--lenient] FILE|DIRECTORY...\n"
                      "  exportPdf [--lenient] [--refill-zones] [--net-colours]\n"
                      "            [--project FILE.kicad_pro] [--stylesheet FILE.json] BOARD.kicad_pcb OUTPUT.pdf\n"
                      "  exportPdf [--lenient] [--project FILE.kicad_pro] [--stylesheet FILE.json]\n"
@@ -469,7 +489,8 @@ namespace {
 
     /// Reads `input`; writes it to `output` when given.  Returns success.
     template <class Doc, class Reader, class Writer>
-    bool processFile(const fs::path& input, const std::optional<fs::path>& output, const qicad::ReadOptions& options, Reader read, Writer write) {
+    bool processFile(const fs::path& input, const std::optional<fs::path>& output, const qicad::ReadOptions& options, const qicad::WriteOptions& writeOptions,
+                     Reader read, Writer write) {
         auto result = timed("read " + input.string(), [&] { return read(input, options); });
         if (!result) {
             logError(readLogger, input, result.error());
@@ -480,18 +501,18 @@ namespace {
             readLogger.info("{}: OK{}", input.string(), skipped(result->diagnostics.size()));
             return true;
         }
-        const qicad::WriteOptions writeOptions{.validation = options.validation};
         if (auto written = timed("write " + output->string(), [&] { return write(*output, result->value, writeOptions); }); !written) {
             logError(writeLogger, *output, written.error());
             return false;
         }
-        writeLogger.info("{} -> {}", input.string(), output->string());
+        logWritten(input, *output);
         return true;
     }
 
     /// Reads the library at `input`; writes its items into `output` when given.
     /// Returns success: members that could not be read (lenient mode) are failures.
-    bool processLibrary(const fs::path& input, const std::optional<fs::path>& output, const qicad::ReadOptions& options) {
+    bool processLibrary(const fs::path& input, const std::optional<fs::path>& output, const qicad::ReadOptions& options,
+                        const qicad::WriteOptions& writeOptions) {
         auto result = timed("read " + input.string(), [&] { return qicad::FootprintLibrary::read(input, options); });
         if (!result) {
             logError(readLogger, input, result.error());
@@ -517,7 +538,6 @@ namespace {
                 return false;
             }
         }
-        const qicad::WriteOptions writeOptions{.validation = options.validation};
         for (const auto& item : result->value.items()) {
             if (auto written = qicad::Footprint(item.file).writeToLibrary(*output, item.name, writeOptions); !written) {
                 logError(writeLogger, *output, written.error());
@@ -526,7 +546,7 @@ namespace {
         }
         writing.stop();
         if (ok) {
-            writeLogger.info("{} -> {}", input.string(), output->string());
+            logWritten(input, *output);
         }
         return ok;
     }
@@ -534,7 +554,8 @@ namespace {
     /// Reads the symbol library directory at `input`; writes it to `output` when
     /// given.  Returns success: members that could not be read (lenient mode) are
     /// failures.
-    bool processSymbolDirectory(const fs::path& input, const std::optional<fs::path>& output, const qicad::ReadOptions& options) {
+    bool processSymbolDirectory(const fs::path& input, const std::optional<fs::path>& output, const qicad::ReadOptions& options,
+                                const qicad::WriteOptions& writeOptions) {
         auto result = timed("read " + input.string(), [&] { return qicad::SymbolLibraryDirectory::read(input, options); });
         if (!result) {
             logError(readLogger, input, result.error());
@@ -561,14 +582,27 @@ namespace {
                 return false;
             }
         }
-        const qicad::WriteOptions writeOptions{.validation = options.validation};
-        if (auto written = result->value.write(*output, writeOptions); !written) {
+        // Writing to the very directory the members were read from (an in-place
+        // upgrade) rewrites every member: SymbolLibraryDirectory::write leaves a
+        // member whose content still equals what it read from the file it would
+        // be written to alone, and those files are the members' sources.  A copy
+        // with each member's source cleared is written instead, so every member
+        // is converted.
+        qicad::SymbolLibraryDirectory directory = std::move(result->value);
+        if (*output == input) {
+            auto content = directory.content();
+            for (auto& member : content.members) {
+                member.source.reset();
+            }
+            directory = qicad::SymbolLibraryDirectory(std::move(content));
+        }
+        if (auto written = directory.write(*output, writeOptions); !written) {
             logError(writeLogger, *output, written.error());
             return false;
         }
         writing.stop();
         if (ok) {
-            writeLogger.info("{} -> {}", input.string(), output->string());
+            logWritten(input, *output);
         }
         return ok;
     }
@@ -587,7 +621,8 @@ namespace {
     }
 
     /// Reads the design block at `input`; writes it as `output` when given.
-    bool processDesignBlock(const fs::path& input, const std::optional<fs::path>& output, const qicad::ReadOptions& options) {
+    bool processDesignBlock(const fs::path& input, const std::optional<fs::path>& output, const qicad::ReadOptions& options,
+                            const qicad::WriteOptions& writeOptions) {
         auto result = timed("read " + input.string(), [&] { return qicad::DesignBlock::read(input, options); });
         if (!result) {
             logError(readLogger, input, result.error());
@@ -603,21 +638,21 @@ namespace {
         }
         const std::string name = directoryName(*output).stem().string();
         const fs::path library = output->has_filename() ? output->parent_path() : output->parent_path().parent_path();
-        const qicad::WriteOptions writeOptions{.validation = options.validation};
         if (auto written = timed("write " + output->string(),
                                  [&] { return qicad::DesignBlock(result->value.block).writeToLibrary(library.empty() ? fs::path(".") : library, name, writeOptions); });
             !written) {
             logError(writeLogger, *output, written.error());
             return false;
         }
-        writeLogger.info("{} -> {}", input.string(), output->string());
+        logWritten(input, *output);
         return true;
     }
 
     /// Reads the design-block library at `input`; writes its blocks into `output`
     /// when given.  Returns success: blocks that could not be read, or only in
     /// part (lenient mode), are failures and are not written.
-    bool processDesignBlockLibrary(const fs::path& input, const std::optional<fs::path>& output, const qicad::ReadOptions& options) {
+    bool processDesignBlockLibrary(const fs::path& input, const std::optional<fs::path>& output, const qicad::ReadOptions& options,
+                                   const qicad::WriteOptions& writeOptions) {
         auto result = timed("read " + input.string(), [&] { return qicad::DesignBlockLibrary::read(input, options); });
         if (!result) {
             logError(readLogger, input, result.error());
@@ -649,7 +684,6 @@ namespace {
                 return false;
             }
         }
-        const qicad::WriteOptions writeOptions{.validation = options.validation};
         for (const auto& item : result->value.items()) {
             if (!item.problems.empty()) {
                 continue;
@@ -661,49 +695,49 @@ namespace {
         }
         writing.stop();
         if (ok) {
-            writeLogger.info("{} -> {}", input.string(), output->string());
+            logWritten(input, *output);
         }
         return ok;
     }
 
-    bool handle(const fs::path& input, const std::optional<fs::path>& output, const qicad::ReadOptions& options) {
+    bool handle(const fs::path& input, const std::optional<fs::path>& output, const qicad::ReadOptions& options, const qicad::WriteOptions& writeOptions) {
         if (std::error_code ec; fs::is_directory(input, ec)) {
             if (directoryName(input).extension() == qicad::designBlockSuffix) {
-                return processDesignBlock(input, output, options);
+                return processDesignBlock(input, output, options, writeOptions);
             }
             if (directoryName(input).extension() == qicad::designBlockLibrarySuffix) {
-                return processDesignBlockLibrary(input, output, options);
+                return processDesignBlockLibrary(input, output, options, writeOptions);
             }
             if (input.extension() == qicad::symbolLibraryDirectorySuffix ||
                 (!input.has_filename() && input.parent_path().extension() == qicad::symbolLibraryDirectorySuffix)) {
-                return processSymbolDirectory(input, output, options);
+                return processSymbolDirectory(input, output, options, writeOptions);
             }
-            return processLibrary(input, output, options);
+            return processLibrary(input, output, options, writeOptions);
         }
         if (const auto kind = qicad::libraryTable::kindOf(input)) {
             return processFile<qicad::LibraryTable>(
-                input, output, options, [kind](const fs::path& p, const qicad::ReadOptions& o) { return qicad::LibraryTable::read(p, *kind, o); },
+                input, output, options, writeOptions, [kind](const fs::path& p, const qicad::ReadOptions& o) { return qicad::LibraryTable::read(p, *kind, o); },
                 [](const fs::path& p, const qicad::LibraryTable& v, const qicad::WriteOptions& o) { return v.write(p, o); });
         }
         const auto extension = input.extension();
         if (extension == ".kicad_pro") {
             return processFile<qicad::Project>(
-                input, output, options, [](const fs::path& p, const qicad::ReadOptions& o) { return qicad::Project::read(p, o); },
+                input, output, options, writeOptions, [](const fs::path& p, const qicad::ReadOptions& o) { return qicad::Project::read(p, o); },
                 [](const fs::path& p, const qicad::Project& v, const qicad::WriteOptions& o) { return v.write(p, o); });
         }
         if (extension == ".kicad_prl") {
             return processFile<qicad::LocalState>(
-                input, output, options, [](const fs::path& p, const qicad::ReadOptions& o) { return qicad::LocalState::read(p, o); },
+                input, output, options, writeOptions, [](const fs::path& p, const qicad::ReadOptions& o) { return qicad::LocalState::read(p, o); },
                 [](const fs::path& p, const qicad::LocalState& v, const qicad::WriteOptions& o) { return v.write(p, o); });
         }
         if (extension == ".kicad_pcb") {
             return processFile<qicad::Board>(
-                input, output, options, [](const fs::path& p, const qicad::ReadOptions& o) { return qicad::Board::read(p, o); },
+                input, output, options, writeOptions, [](const fs::path& p, const qicad::ReadOptions& o) { return qicad::Board::read(p, o); },
                 [](const fs::path& p, const qicad::Board& v, const qicad::WriteOptions& o) { return v.write(p, o); });
         }
         if (extension == ".kicad_mod") {
             return processFile<qicad::Footprint>(
-                input, output, options, [](const fs::path& p, const qicad::ReadOptions& o) { return qicad::Footprint::read(p, o); },
+                input, output, options, writeOptions, [](const fs::path& p, const qicad::ReadOptions& o) { return qicad::Footprint::read(p, o); },
                 [](const fs::path& p, const qicad::Footprint& v, qicad::WriteOptions o) {
                     o.keepBoardInstanceData = true;
                     return v.write(p, o);
@@ -711,32 +745,32 @@ namespace {
         }
         if (extension == ".kicad_sch") {
             return processFile<qicad::Schematic>(
-                input, output, options, [](const fs::path& p, const qicad::ReadOptions& o) { return qicad::Schematic::read(p, o); },
+                input, output, options, writeOptions, [](const fs::path& p, const qicad::ReadOptions& o) { return qicad::Schematic::read(p, o); },
                 [](const fs::path& p, const qicad::Schematic& v, const qicad::WriteOptions& o) { return v.write(p, o); });
         }
         if (extension == ".kicad_sym") {
             return processFile<qicad::SymbolLibrary>(
-                input, output, options, [](const fs::path& p, const qicad::ReadOptions& o) { return qicad::SymbolLibrary::read(p, o); },
+                input, output, options, writeOptions, [](const fs::path& p, const qicad::ReadOptions& o) { return qicad::SymbolLibrary::read(p, o); },
                 [](const fs::path& p, const qicad::SymbolLibrary& v, const qicad::WriteOptions& o) { return v.write(p, o); });
         }
         if (extension == ".kicad_dru") {
             return processFile<qicad::CustomRules>(
-                input, output, options, [](const fs::path& p, const qicad::ReadOptions& o) { return qicad::CustomRules::read(p, o); },
+                input, output, options, writeOptions, [](const fs::path& p, const qicad::ReadOptions& o) { return qicad::CustomRules::read(p, o); },
                 [](const fs::path& p, const qicad::CustomRules& v, const qicad::WriteOptions& o) { return v.write(p, o); });
         }
         if (extension == ".kicad_wks") {
             return processFile<qicad::Worksheet>(
-                input, output, options, [](const fs::path& p, const qicad::ReadOptions& o) { return qicad::Worksheet::read(p, o); },
+                input, output, options, writeOptions, [](const fs::path& p, const qicad::ReadOptions& o) { return qicad::Worksheet::read(p, o); },
                 [](const fs::path& p, const qicad::Worksheet& v, const qicad::WriteOptions& o) { return v.write(p, o); });
         }
         if (extension == ".kicad_jobset") {
             return processFile<qicad::Jobset>(
-                input, output, options, [](const fs::path& p, const qicad::ReadOptions& o) { return qicad::Jobset::read(p, o); },
+                input, output, options, writeOptions, [](const fs::path& p, const qicad::ReadOptions& o) { return qicad::Jobset::read(p, o); },
                 [](const fs::path& p, const qicad::Jobset& v, const qicad::WriteOptions& o) { return v.write(p, o); });
         }
         if (extension == ".kicad_dbl") {
             return processFile<qicad::DatabaseLibrary>(
-                input, output, options, [](const fs::path& p, const qicad::ReadOptions& o) { return qicad::DatabaseLibrary::read(p, o); },
+                input, output, options, writeOptions, [](const fs::path& p, const qicad::ReadOptions& o) { return qicad::DatabaseLibrary::read(p, o); },
                 [](const fs::path& p, const qicad::DatabaseLibrary& v, const qicad::WriteOptions& o) { return v.write(p, o); });
         }
         readLogger.error(
@@ -2331,9 +2365,10 @@ int main(int argc, char* argv[]) {
     }
 
     if (command == "validate" && !args.empty()) {
+        const qicad::WriteOptions writeOptions{.validation = options.validation};
         bool ok = true;
         for (const auto arg : args) {
-            ok = handle(fs::path(arg), std::nullopt, options) && ok;
+            ok = handle(fs::path(arg), std::nullopt, options, writeOptions) && ok;
         }
         return ok ? EXIT_SUCCESS : EXIT_FAILURE;
     }
@@ -2345,7 +2380,21 @@ int main(int argc, char* argv[]) {
             Logger("roundtrip").error("input and output must be files of the same type");
             return EXIT_FAILURE;
         }
-        return handle(input, output, options) ? EXIT_SUCCESS : EXIT_FAILURE;
+        const qicad::WriteOptions writeOptions{.validation = options.validation};
+        return handle(input, output, options, writeOptions) ? EXIT_SUCCESS : EXIT_FAILURE;
+    }
+    if (command == "upgrade" && !args.empty()) {
+        // Every format is written as the current version: the project and
+        // local-state writers stamp their schema versions with it, and every
+        // other writer already declares the current version.  A file of a
+        // newer version is refused by the write, as an ordinary save refuses
+        // it: upgrading it would be a downgrade.
+        const qicad::WriteOptions writeOptions{.validation = options.validation, .upgradeVersions = true};
+        bool ok = true;
+        for (const auto arg : args) {
+            ok = handle(fs::path(arg), fs::path(arg), options, writeOptions) && ok;
+        }
+        return ok ? EXIT_SUCCESS : EXIT_FAILURE;
     }
     if (command == "exportPdf" || command == "exportPs" || command == "exportSvg" || command == "exportPng") {
         using Format = DrawingOptions::Format;

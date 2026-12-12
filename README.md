@@ -442,7 +442,7 @@ values (they are reported as warnings on stderr).
 ./build/kicad_show path/to/project.kicad_pro
 ```
 
-`qicad` validates or round-trips any of the ten file types (footprints
+`qicad` validates, round-trips or upgrades any of the ten file types (footprints
 keep their pads' net assignments and their children's UUIDs), library tables, footprint library directories (whose items
 are written in library context into the output directory) and symbol library
 directories (any directory named `*.kicad_symdir`; written member by member
@@ -456,6 +456,18 @@ could only be read in part are reported and not written):
 
 ```bash
 ./build/qicad roundtrip --lenient in.kicad_pro out.kicad_pro
+```
+
+`qicad upgrade` reads each file or directory and writes it back in place as
+the latest version of its format: legacy forms are converted as reading
+converts them, and a project's or local-state file's schema version, and a
+project's setting groups', is stamped with the current one, which an ordinary
+write would retain; every other format's writer already declares the current
+version. A file whose version is newer than this library supports is reported
+and left alone, as an ordinary write leaves it:
+
+```bash
+./build/qicad upgrade path/to/project.kicad_pro path/to/board.kicad_pcb
 ```
 
 `qicad erc` checks a schematic hierarchy's electrical rules, under the project

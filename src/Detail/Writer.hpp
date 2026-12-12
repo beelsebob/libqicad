@@ -171,9 +171,10 @@ namespace qicad::detail {
     std::optional<Error> checkWriteOptions(const WriteOptions& options);
 
     /// Root `meta.version` policy: an existing version is retained (lossless
-    /// editing); a missing one is set to `current`; with `allowDowngrade`, a
-    /// version newer than `current` is replaced by it.
-    void stampRootVersion(Json& document, std::int64_t current, bool allowDowngrade);
+    /// editing); a missing one is set to `current`; with `upgradeVersions`, an
+    /// older one is replaced by it; with `allowDowngrade`, a version newer than
+    /// `current` is replaced by it.  An upgrade never replaces a newer version.
+    void stampRootVersion(Json& document, std::int64_t current, bool allowDowngrade, bool upgradeVersions);
 
     /// Check a stored schema version against the supported one.
     std::optional<Error> checkVersion(const std::optional<Metadata>& metadata, std::int64_t supported, const std::string& path, bool allowDowngrade);

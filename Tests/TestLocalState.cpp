@@ -114,6 +114,24 @@ TEST_CASE("local state: newer version is not written") {
     CHECK((*allowed)["meta"]["version"] == 7);
 }
 
+TEST_CASE("local state: upgradeVersions stamps an older version") {
+    const auto state = qicad::LocalState::parse(R"({"meta": {"version": 5}})");
+    REQUIRE_OK(state);
+    const auto upgraded = state->toJson(qicad::WriteOptions{.upgradeVersions = true});
+    REQUIRE_OK(upgraded);
+    CHECK((*upgraded)["meta"]["version"] == qicad::localState::versions::current);
+    // An ordinary write retains the older version.
+    const auto plain = state->toJson();
+    REQUIRE_OK(plain);
+    CHECK((*plain)["meta"]["version"] == 5);
+    // A newer version is still refused: upgrading it would be a downgrade.
+    const auto newer = qicad::LocalState::parse(R"({"meta": {"version": 8}})");
+    REQUIRE_OK(newer);
+    const auto refused = newer->toJson(qicad::WriteOptions{.upgradeVersions = true});
+    REQUIRE(!refused);
+    CHECK(refused.error().code == qicad::ErrorCode::UnsupportedVersion);
+}
+
 TEST_CASE("local state: visible_layers hexadecimal layer sets") {
     const auto read = [](const std::string& value) {
         return qicad::LocalState::parse(R"({"board": {"visible_layers": ")" + value + R"("}})");

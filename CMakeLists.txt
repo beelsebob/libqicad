@@ -352,6 +352,18 @@ if(QICAD_BUILD_TESTS)
         set_tests_properties(kicad_show_board_normalized PROPERTIES PASS_REGULAR_EXPRESSION "\\(kicad_pcb")
         add_test(NAME qicad_tool_board COMMAND qicad_tool validate ${board_fixture}
                  ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/legacy.kicad_pcb)
+        # `upgrade` writes each file back in place at the latest version of its
+        # format: the legacy board (20221018) is converted and its version
+        # stamped with the current one, 20260206 (board::versions::current).
+        add_test(NAME qicad_tool_upgrade_copy COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                 ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/legacy.kicad_pcb ${CMAKE_CURRENT_BINARY_DIR}/upgrade.kicad_pcb)
+        set_tests_properties(qicad_tool_upgrade_copy PROPERTIES FIXTURES_SETUP qicad_upgrade)
+        add_test(NAME qicad_tool_upgrade COMMAND qicad_tool upgrade ${CMAKE_CURRENT_BINARY_DIR}/upgrade.kicad_pcb)
+        set_tests_properties(qicad_tool_upgrade PROPERTIES FIXTURES_REQUIRED qicad_upgrade FIXTURES_SETUP qicad_upgrade_done
+                             PASS_REGULAR_EXPRESSION "upgrade\\.kicad_pcb: upgraded")
+        add_test(NAME qicad_tool_upgrade_shown COMMAND kicad_show ${CMAKE_CURRENT_BINARY_DIR}/upgrade.kicad_pcb)
+        set_tests_properties(qicad_tool_upgrade_shown PROPERTIES FIXTURES_REQUIRED "qicad_upgrade;qicad_upgrade_done"
+                             PASS_REGULAR_EXPRESSION "format version: 20260206" FAIL_REGULAR_EXPRESSION "20221018")
         add_test(NAME qicad_tool_export_pdf COMMAND qicad_tool exportPdf ${board_fixture} ${CMAKE_CURRENT_BINARY_DIR}/copper.pdf)
         add_test(NAME qicad_tool_export_gerbers COMMAND qicad_tool exportGerbers --layers "*.Cu,Edge.Cuts" ${board_fixture}
                  ${CMAKE_CURRENT_BINARY_DIR}/gerbers)

@@ -116,7 +116,7 @@ namespace qicad::detail {
         return std::nullopt;
     }
 
-    void stampRootVersion(Json& document, std::int64_t current, bool allowDowngrade) {
+    void stampRootVersion(Json& document, std::int64_t current, bool allowDowngrade, bool upgradeVersions) {
         Json& metadata = document["meta"];
         if (metadata.is_null()) {
             metadata = Json::object();
@@ -125,9 +125,8 @@ namespace qicad::detail {
             return;  // Left for validation to report.
         }
         Json& version = metadata["version"];
-        if (version.is_null()) {
-            version = current;
-        } else if (allowDowngrade && version.is_number_integer() && version > Json(current)) {
+        const bool newer = version.is_number_integer() && version > Json(current);
+        if (version.is_null() || (allowDowngrade && newer) || (upgradeVersions && !newer)) {
             version = current;
         }
     }
