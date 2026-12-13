@@ -16,8 +16,10 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -40,6 +42,7 @@
 #include "QiCad/Schematic/Netlist.hpp"
 #include "QiCad/Schematic/PageNumbers.hpp"
 #include "QiCad/Schematic/Property.hpp"
+#include "QiCad/Schematic/SymbolModification.hpp"
 #include "QiCad/Schematic/Versions.hpp"
 #include "QiCad/Symbol.hpp"
 #include "QiCad/Unrecognized.hpp"
@@ -382,6 +385,101 @@ namespace qicad {
         [[nodiscard]] std::optional<std::size_t> indexOfTrailingComment(ItemId id) const { return indexIn(&schematic::Content::trailingComments, id); }
 
         [[nodiscard]] const Comment* findTrailingComment(ItemId id) const { return findIn(&schematic::Content::trailingComments, id); }
+
+        // --- choosing and changing placed symbols -----------------------------------
+        //
+        // This document's placed symbols are chosen by a test of each, which
+        // gives a range that finds them as it is walked, and changed by a
+        // function of each, in one transaction:
+        //
+        //     Schematic::SymbolRange chosen = schematic.filterSymbols([](const schematic::SymbolInstanceItem& symbol) { ... });
+        //     schematic.mapSymbols([](const schematic::SymbolInstanceItem& symbol) { auto out = symbol; ...; return out; }, chosen);
+        //
+        // These see the symbols as stored.  modifySymbols() takes instead the
+        // structured predicates and transforms of Schematic/SymbolModification.hpp,
+        // which read each use of a sheet with its text variables expanded, and
+        // works on the sheets of the project as annotate() does:
+        //
+        //     Result<schematic::SymbolModificationReport> report = schematic.modifySymbols(environment,
+        //         *schematic::parseSymbolPredicate("Value == '100nF'"), *schematic::parseSymbolTransform("Value = '1µF'"));
+        //     for (const schematic::ChangedSheet& sheet : report->sheets) {
+        //         sheet.schematic->write(sheet.path);
+        //     }
+        //     schematic.write("root.kicad_sch");
+
+        /// A test of a placed symbol.
+        using SymbolFilter = std::function<bool(const schematic::SymbolInstanceItem&)>;
+
+        /// The placed symbols of a document that pass a SymbolFilter, in
+        /// document order: a forward range, which tests each item as it is
+        /// walked.  Changing the document invalidates it.
+        using SymbolRange = ItemIterator<schematic::Item, schematic::SymbolInstanceItem,
+                                         itemFilter::OfTypeIf<schematic::Item, static_cast<std::size_t>(schematic::ItemType::SymbolInstance), SymbolFilter>>;
+
+        /// A function of a placed symbol giving what is to replace it.
+        using SymbolMap = std::function<schematic::SymbolInstanceItem(const schematic::SymbolInstanceItem&)>;
+
+        /// The placed symbols for which `predicate` returns true.
+        [[nodiscard]] SymbolRange filterSymbols(SymbolFilter predicate) const { return {content().items, {std::move(predicate)}}; }
+
+        /// Replaces every placed symbol with what `transform` returns for it, as
+        /// mapSymbols(transform, symbols) does.
+        Result<std::size_t> mapSymbols(const SymbolMap& transform);
+
+        /// Replaces each of `symbols`, placed symbols of this document (as
+        /// filterSymbols() gives), with what `transform` returns for it,
+        /// calling it once for each, in the order given (a symbol given twice
+        /// counts once), all in one transaction named "Modify symbols".  A
+        /// symbol for which it returns an equal one is left as it is.  Returns
+        /// how many changed.  Fails with ErrorCode::InvalidArgument, having
+        /// changed nothing, if one of `symbols` is not an item of this
+        /// document (a copy of one is not).
+        template <std::ranges::input_range Symbols>
+            requires std::is_lvalue_reference_v<std::ranges::range_reference_t<Symbols>> &&
+                     std::is_same_v<std::remove_cvref_t<std::ranges::range_reference_t<Symbols>>, schematic::SymbolInstanceItem>
+        Result<std::size_t> mapSymbols(const SymbolMap& transform, Symbols&& symbols) {
+            std::vector<const schematic::SymbolInstanceItem*> chosen;
+            for (const schematic::SymbolInstanceItem& symbol : symbols) {
+                chosen.push_back(&symbol);
+            }
+            return _mapSymbols(transform, chosen);
+        }
+
+        // Choosing and changing placed symbols across a project, by
+        // modifySymbols():
+        //
+        // The project's top-level sheets and those below them are all read, this
+        // schematic is changed and the other sheets' documents are copied, as for
+        // annotate(), and nothing is written.  The predicate and every expression
+        // read the symbols as they were before any changed, on each use, with
+        // the text variables that use shows (detail::inSymbolScope()).
+        //
+        // A symbol passes when the predicate passes on any of its uses in
+        // scope, and is changed on those uses: its fields take the value the
+        // transform gives on each (which must agree), and the reference
+        // recorded for each takes what `Reference` is set to there.
+        //
+        // What may surprise:
+        //
+        //  * A field is shared by every use of the sheet, those outside the
+        //    scope too, and changes there as well.
+        //  * When a reference changes, the symbol then records all its uses
+        //    (those with no record were read from its Reference property), and
+        //    its Reference property is that of its first use in page-number
+        //    order, as after annotate().
+        //  * Unlike annotate(), the ends of net chains naming a symbol by a
+        //    reference it no longer has are left as they are.
+
+        /// Applies `transform` to the placed symbols in `scope` that pass
+        /// `predicate` on a use of their sheet, as above.  Fails with
+        /// ErrorCode::InvalidArgument when one of the scope's files is not a
+        /// sheet of the project, as an expression does (see assignments()),
+        /// and when a field shared by every use would take different values on
+        /// two; and as annotate() does when a sheet cannot be read.  When it
+        /// fails nothing has changed.
+        [[nodiscard]] Result<schematic::SymbolModificationReport> modifySymbols(const Environment& environment, const schematic::SymbolPredicate& predicate,
+                                                                                const schematic::SymbolTransform& transform,
+                                                                                const schematic::SymbolScope& scope = {});
 
         // --- reading and writing --------------------------------------------------
         //
@@ -817,6 +915,9 @@ namespace qicad {
 
         /// The nets this file names, each once, in order of first use.
         [[nodiscard]] const std::vector<SheetNet>& sheetNets() const;
+
+        /// mapSymbols() of `symbols`, which are to be items of this document.
+        Result<std::size_t> _mapSymbols(const SymbolMap& transform, const std::vector<const schematic::SymbolInstanceItem*>& symbols);
 
         detail::Cache<std::vector<NetName>> _nets;
         detail::Cache<std::vector<SheetNet>> _sheetNets;

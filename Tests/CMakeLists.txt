@@ -42,6 +42,7 @@ add_executable(qicad_tests
     TestElectricalRules.cpp
     TestSchematicAnnotation.cpp
     TestSchematicPageNumbers.cpp
+    TestSymbolModification.cpp
     TestDowngrade.cpp
     TestSchematicUpgrade.cpp
     TestSettingsConversion.cpp

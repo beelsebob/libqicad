@@ -133,6 +133,20 @@ namespace qicad {
             [[nodiscard]] const Item* operator()(const Item& item) const noexcept { return types.test(item.index()) ? &item : nullptr; }
         };
 
+        /// Accepts the items holding alternative `index` whose value `predicate`
+        /// returns true for, yielding that value (as OfType does).
+        template <class Item, std::size_t index, class UnaryPredicate>
+        struct OfTypeIf {
+            using Value = typename OfType<Item, index>::Value;
+
+            UnaryPredicate predicate;
+
+            [[nodiscard]] const Value* operator()(const Item& item) const {
+                const Value* value = OfType<Item, index>{}(item);
+                return value && predicate(*value) ? value : nullptr;
+            }
+        };
+
         /// Accepts the items for which `predicate` returns true.
         template <class Item, class UnaryPredicate>
         struct If {

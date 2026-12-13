@@ -37,6 +37,9 @@
 //            PROJECT.kicad_pro | SCHEMATIC.kicad_sch [--project PROJECT.kicad_pro]
 //   renumberPages [--lenient] [--dry-run]
 //                 PROJECT.kicad_pro | SCHEMATIC.kicad_sch [--project PROJECT.kicad_pro]
+//   modifySymbols [--lenient] [--dry-run] [--recursive | --project]
+//                 PREDICATE TRANSFORM SCHEMATIC.kicad_sch...
+//   modifySymbols [--lenient] [--dry-run] --project PREDICATE TRANSFORM PROJECT.kicad_pro...
 //   exportGerbers [--lenient] [--refill-zones] [--project FILE.kicad_pro]
 //                 [--layers LIST] [--common-layers LIST] [--precision 5|6] [--no-protel-ext]
 //                 [--no-x2] [--no-netlist] [--no-job-file] [--subtract-soldermask]
@@ -65,7 +68,7 @@
 //
 // Progress, warnings and errors are logged on standard error, a line each
 // giving the time, the level, the component (read, write, zones, export, drc,
-// annotate, pages, upgrade or timing) and the message.
+// annotate, pages, symbols, upgrade or timing) and the message.
 //
 // `--timing`, an option of the tool that comes before the command, logs the
 // wall-clock time each stage took as it ends (reading each file, filling zones,
@@ -369,6 +372,31 @@
 // It writes to standard output a line for each number changed and a summary,
 // and its exit status is 0, or 2 when it could not be done.
 //
+// `modifySymbols` changes the fields of the placed symbols PREDICATE chooses as
+// TRANSFORM says, with Schematic::modifySymbols(), and writes the files that
+// change in place, each in the format `annotate` would write it in.  PREDICATE
+// and TRANSFORM are in the text forms `QiCad/Schematic/SymbolModification.hpp`
+// describes:
+//
+//   qicad modifySymbols "Value == '100nF' && Reference ~~ 'C.*' && Reference != 'C12'"
+//       '[Value = "1µF", "Modification Count" = 1 + $("Modification Count")]' power.kicad_sch
+//
+// (one command line).  A shell expands `$(...)` and `$$` between double quotes,
+// so a TRANSFORM reading a field is best put between single ones, its strings
+// between double.  The symbols looked at are those on each SCHEMATIC; with
+// `--recursive`, and those on the sheets below it; with `--project`, all those
+// of its project, which can then be named by its PROJECT.kicad_pro instead.
+// (Unlike other commands' `--project`, this one takes no file.)  A symbol is
+// looked at on every use of its sheet, with the text variables that use shows,
+// so each SCHEMATIC is read as a sheet of its project: that whose file, or a
+// top-level sheet's, it is (as for `annotate`); else, for a sheet below
+// those, the project in the nearest directory, from its own up, that has any
+// whose hierarchy has it; else by itself, with a warning.  Every file is read
+// and changed before any is written, and none is if any cannot be.
+// `--dry-run` writes nothing.  It writes to standard output a line for each
+// field changed and a summary, and its exit status is 0, or 2 when it could
+// not be done.
+//
 // `installLibrary` fetches the library, or collection of libraries (symbol,
 // footprint and 3D model `.3dshapes` libraries), at URL and
 // installs it with LibraryManager::install: an archive over http, https or ftp
@@ -406,6 +434,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <span>
 #include <string>
@@ -557,6 +586,9 @@ namespace {
         "           PROJECT.kicad_pro | SCHEMATIC.kicad_sch [--project PROJECT.kicad_pro]\n"
         "  renumberPages [--lenient] [--dry-run]\n"
         "                PROJECT.kicad_pro | SCHEMATIC.kicad_sch [--project PROJECT.kicad_pro]\n"
+        "  modifySymbols [--lenient] [--dry-run] [--recursive | --project]\n"
+        "                PREDICATE TRANSFORM SCHEMATIC.kicad_sch...\n"
+        "  modifySymbols [--lenient] [--dry-run] --project PREDICATE TRANSFORM PROJECT.kicad_pro...\n"
         "  exportGerbers [--lenient] [--refill-zones] [--project FILE.kicad_pro]\n"
         "                [--layers LIST] [--common-layers LIST] [--precision 5|6] [--no-protel-ext]\n"
         "                [--no-x2] [--no-netlist] [--no-job-file] [--subtract-soldermask]\n"
@@ -1252,26 +1284,29 @@ namespace {
         std::optional<fs::path> project;  ///< None for the schematic's namesake, if there is one.
     };
 
+    /// The files of the top-level sheets the project `read`, read from `path`,
+    /// lists, in its order.
+    std::vector<fs::path> topLevelFiles(const qicad::Project& read, const fs::path& path) {
+        std::vector<fs::path> out;
+        qicad::Environment environment;
+        environment.project = &read;
+        environment.projectPath = path;
+        if (const auto& settings = read.schematicSettings(); settings && settings->topLevelSheets) {
+            for (const auto& sheet : *settings->topLevelSheets) {
+                if (sheet.filename && !sheet.filename->empty()) {
+                    out.push_back(environment.resolvePath(*sheet.filename));
+                }
+            }
+        }
+        return out;
+    }
+
     /// Finds the schematic and project for `input`, either of which it can be;
     /// none, having logged why, if there is no telling.  A schematic without a
     /// project of its name is looked for in the lists of top-level sheets of
     /// those beside it, as it would otherwise be taken apart from the rest.
     std::optional<ProjectFiles> projectFiles(const fs::path& input, const std::optional<fs::path>& project, const qicad::ReadOptions& options,
                                              const Logger& logger) {
-        const auto topLevelFiles = [](const qicad::Project& read, const fs::path& path) {
-            std::vector<fs::path> out;
-            qicad::Environment environment;
-            environment.project = &read;
-            environment.projectPath = path;
-            if (const auto& settings = read.schematicSettings(); settings && settings->topLevelSheets) {
-                for (const auto& sheet : *settings->topLevelSheets) {
-                    if (sheet.filename && !sheet.filename->empty()) {
-                        out.push_back(environment.resolvePath(*sheet.filename));
-                    }
-                }
-            }
-            return out;
-        };
         if (input.extension() == ".kicad_pro") {
             const auto read = qicad::Project::read(input, options);
             if (!read) {
@@ -2321,6 +2356,190 @@ namespace {
             return couldNotCheck;
         }
         std::cout << std::format("{}: {} page number(s) changed; {}\n", file, done->changes.size(), writtenSummary(dryRun, written));
+        return boardClean;
+    }
+
+    // --- changing placed symbols' fields ------------------------------------------------
+
+    const Logger symbolsLogger("symbols");
+
+    /// Whether `a` and `b` are one file that exists.
+    bool isFile(const fs::path& a, const fs::path& b) {
+        std::error_code error;
+        return fs::equivalent(a, b, error);
+    }
+
+    /// Whether the schematic at `input` is a sheet of `root`'s project: one of
+    /// its top-level sheets, or below one.  Sheets that cannot be read are
+    /// passed over.
+    bool holdsSheet(const ProjectSchematic& root, const fs::path& input, const qicad::ReadOptions& options) {
+        bool found = isFile(root.path, input);
+        const auto visit = [&](const qicad::Schematic& /*document*/, const qicad::SchematicSheet& sheet) {
+            found = found || (sheet.filePath && isFile(*sheet.filePath, input));
+        };
+        const qicad::Environment environment = root.environment();
+        root.schematic.forEachSheet(environment, visit);
+        if (!root.files.project) {
+            return found;
+        }
+        qicad::ReadOptions sheetOptions = options;
+        sheetOptions.projectName = root.files.projectPath.stem().string();
+        for (const fs::path& other : topLevelFiles(*root.files.project, root.files.projectPath)) {
+            if (found || isFile(other, root.path)) {
+                continue;
+            }
+            auto read = qicad::Schematic::read(other, sheetOptions);
+            if (!read) {
+                continue;
+            }
+            qicad::Environment theirs = environment;
+            theirs.schematic = &read->value;
+            theirs.schematicPath = other;
+            found = isFile(other, input);
+            read->value.forEachSheet(theirs, visit);
+        }
+        return found;
+    }
+
+    /// The schematic of the project that has the schematic at `input` as a
+    /// sheet, read as `modifySymbols` finds it; none, having logged why, if it
+    /// cannot be.
+    std::optional<ProjectSchematic> projectHolding(const fs::path& input, const qicad::ReadOptions& options) {
+        const auto found = projectFiles(input, std::nullopt, options, symbolsLogger);
+        if (!found) {
+            return std::nullopt;
+        }
+        if (input.extension() == ".kicad_sch" && !found->project && !fs::exists(fs::path(input).replace_extension(".kicad_pro"))) {
+            // Not a top-level sheet, so perhaps below one: our convention.
+            std::error_code error;
+            for (fs::path directory = fs::absolute(input, error).parent_path();; directory = directory.parent_path()) {
+                std::vector<fs::path> projects;
+                for (const auto& entry : fs::directory_iterator(directory, error)) {
+                    if (entry.path().extension() == ".kicad_pro") {
+                        projects.push_back(entry.path());
+                    }
+                }
+                if (!projects.empty()) {
+                    std::ranges::sort(projects);
+                    std::vector<ProjectSchematic> holding;
+                    for (const fs::path& project : projects) {
+                        auto root = readProjectSchematic(project, std::nullopt, options, symbolsLogger);
+                        if (root && holdsSheet(*root, input, options)) {
+                            holding.push_back(std::move(*root));
+                        }
+                    }
+                    if (holding.size() > 1) {
+                        symbolsLogger.error("{}: {} projects in {} have it as a sheet, so there is no telling which it is changed in", input.string(),
+                                            holding.size(), directory.string());
+                        return std::nullopt;
+                    }
+                    if (holding.size() == 1) {
+                        symbolsLogger.info("{}: a sheet of {}", input.string(), holding.front().files.projectPath.string());
+                        return std::move(holding.front());
+                    }
+                    break;
+                }
+                if (directory.empty() || directory == directory.root_path()) {
+                    break;
+                }
+            }
+        }
+        auto root = readProjectSchematic(input, std::nullopt, options, symbolsLogger);
+        if (root) {
+            warnWithoutProject(*root, symbolsLogger);
+        }
+        return root;
+    }
+
+    /// What `modifySymbols` is to do.
+    struct SymbolsRequest {
+        qicad::schematic::SymbolScope::Extent extent = qicad::schematic::SymbolScope::Extent::Files;
+        bool dryRun = false;
+    };
+
+    /// Changes the placed symbols that `predicate` chooses, from `files` as
+    /// `request` says, as `transform` says, writes the files that changes unless
+    /// it is a dry run, and says what changed.
+    /// Returns `modifySymbols`'s exit status.
+    int modifySymbols(const std::vector<std::string_view>& files, const qicad::ReadOptions& options, const qicad::schematic::SymbolPredicate& predicate,
+                      const qicad::schematic::SymbolTransform& transform, const SymbolsRequest& request) {
+        // The files of one project are changed together, from its schematic.
+        struct Project {
+            ProjectSchematic root;
+            qicad::schematic::SymbolScope scope;
+        };
+
+        std::vector<Project> projects;
+        bool ready = true;
+        for (const std::string_view file : files) {
+            const fs::path input(file);
+            auto root = projectHolding(input, options);
+            if (!root) {
+                ready = false;
+                continue;
+            }
+            auto same = std::ranges::find_if(projects, [&](const Project& project) { return isFile(project.root.path, root->path); });
+            if (same == projects.end()) {
+                projects.push_back(Project{std::move(*root), {request.extent, {}}});
+                same = projects.end() - 1;
+            }
+            if (input.extension() == ".kicad_sch") {
+                same->scope.files.push_back(input);
+            }
+        }
+
+        if (!ready) {
+            symbolsLogger.error("nothing written, as not every file could be read");
+            return couldNotCheck;
+        }
+
+        // Every project is changed, and its files made ready, before any is
+        // written.  The reports hold the sheets changed.
+        std::vector<qicad::schematic::SymbolModificationReport> reports;
+        std::vector<InPlaceWrite> writes;
+        std::string lines;
+        std::size_t matched = 0;
+        std::size_t changed = 0;
+        for (Project& project : projects) {
+            auto done = timed("modify symbols of " + project.root.path.string(),
+                              [&] { return project.root.schematic.modifySymbols(project.root.environment(), predicate, transform, project.scope); });
+            if (!done) {
+                logError(symbolsLogger, project.root.path, done.error());
+                ready = false;
+                continue;
+            }
+            for (const auto& warning : done->warnings) {
+                symbolsLogger.warning("{}: {}", project.root.path.string(), warning.message);
+            }
+            for (const auto& change : done->changes) {
+                std::error_code error;
+                const fs::path file = fs::proximate(change.file ? *change.file : project.root.path, error);
+                const std::string symbol = !change.reference.empty() ? change.reference
+                                           : change.uuid             ? change.uuid->str()
+                                                                     : std::string("(a symbol without a reference or UUID)");
+                lines += std::format("{}: {} on {}: {}: {} -> '{}'\n", file.string(), symbol, change.sheetName, change.field,
+                                     change.before ? "'" + *change.before + "'" : std::string("(none)"), change.after);
+            }
+            matched += done->matched;
+            changed += done->changed;
+            const auto schematics = changedSchematics(project.root, done->sheets, options.validation, request.dryRun);
+            reports.push_back(std::move(*done));
+            if (!schematics) {
+                ready = false;
+                continue;
+            }
+            writes.insert(writes.end(), schematics->begin(), schematics->end());
+        }
+        if (!ready) {
+            symbolsLogger.error("nothing written, as not every file could be changed");
+            return couldNotCheck;
+        }
+        std::cout << lines;
+        std::size_t written = 0;
+        if (!request.dryRun && !writeSchematics(writes, written)) {
+            return couldNotCheck;
+        }
+        std::cout << std::format("{} symbol(s) matched, {} changed; {}\n", matched, changed, writtenSummary(request.dryRun, written));
         return boardClean;
     }
 
@@ -4224,6 +4443,60 @@ int main(int argc, char* argv[]) {
             return wrongArguments(command, input.error());
         }
         return renumberPages(*input, options, project, dryRun);
+    }
+    if (command == "modifySymbols") {
+        using Extent = qicad::schematic::SymbolScope::Extent;
+        SymbolsRequest request;
+        bool recursive = false;
+        bool wholeProject = false;
+        std::vector<std::string_view> operands;
+        for (std::size_t i = 0; i < args.size(); ++i) {
+            if (args[i] == "--dry-run") {
+                request.dryRun = true;
+            } else if (args[i] == "--recursive") {
+                recursive = true;
+            } else if (args[i] == "--project") {
+                wholeProject = true;
+            } else if (args[i] == "--lenient") {
+                options.validation = qicad::Validation::Lenient;
+            } else if (args[i].starts_with("--")) {
+                return wrongArguments(command, unknownOption(args[i], false));
+            } else {
+                operands.push_back(args[i]);
+            }
+        }
+        if (recursive && wholeProject) {
+            return wrongArguments(command, "give only one of --recursive and --project");
+        }
+        request.extent = wholeProject ? Extent::Project : recursive ? Extent::Hierarchy : Extent::Files;
+        const auto isFileName = [](std::string_view operand) {
+            return operand.ends_with(".kicad_sch") || operand.ends_with(".kicad_pro");
+        };
+        if (std::ranges::any_of(operands | std::views::take(2), isFileName)) {
+            return wrongArguments(command, "give the predicate and the transform first, then the files (--project here takes no file)");
+        }
+        if (operands.size() < 3) {
+            return wrongArguments(command, "give the predicate choosing symbols, the transform changing them, and the schematics");
+        }
+        const auto predicate = qicad::schematic::parseSymbolPredicate(operands[0]);
+        if (!predicate) {
+            return wrongArguments(command, std::format("the predicate {}", predicate.error().message));
+        }
+        const auto transform = qicad::schematic::parseSymbolTransform(operands[1]);
+        if (!transform) {
+            return wrongArguments(command, std::format("the transform {}", transform.error().message));
+        }
+        const std::vector<std::string_view> files(operands.begin() + 2, operands.end());
+        for (const std::string_view file : files) {
+            const fs::path path(file);
+            if (path.extension() == ".kicad_pro" && !wholeProject) {
+                return wrongArguments(command, std::format("{} is a project: give --project to change all of it, or name its schematics", file));
+            }
+            if (path.extension() != ".kicad_sch" && path.extension() != ".kicad_pro") {
+                return wrongArguments(command, std::format("{} is not a .kicad_sch or .kicad_pro file", file));
+            }
+        }
+        return modifySymbols(files, options, *predicate, *transform, request);
     }
     if (command == "installLibrary") {
         std::optional<fs::path> to;
