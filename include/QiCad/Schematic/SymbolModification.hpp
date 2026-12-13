@@ -278,15 +278,17 @@ namespace qicad::schematic {
     ///    prefix (`f`, `p`, `n`, `u` or `µ`, `m`, `k` or `K`, `M`, `G` or `T`)
     ///    and a unit, which is any other text: `100mF` is 0.1, `1e6pΩ` 1e-6.
     ///    In RKM notation a prefix or a one-letter unit is the decimal point:
-    ///    `4k7` is 4700, `3V3` 3.3, and `R47` (a prefix or R first) 0.47.  A
-    ///    unit `R`, as RKM notation writes ohms, is read as `Ω`.  Other text,
-    ///    empty text and spaces too, fails.
+    ///    `4k7` is 4700, `3V3` 3.3, and `R47` (a prefix or R first) 0.47.
+    ///    Ohms are read as `Ω` (U+03A9), however written: `R`, as RKM notation
+    ///    writes them, `Ohm` or `Ohms` in any case, or the ohm sign (U+2126):
+    ///    `10kOhm` is 10000 Ω, `100 ohms` 100 Ω.  Other text, empty text and
+    ///    spaces too, fails.
     ///  * `isNumeric` takes what `number` takes, and gives true or false:
     ///    whether `number` reads it.  A number is, as `number` writes it and
     ///    reads it back; text is when SI or RKM notation says so.
     ///  * `unit` gives the unit `number` reads past the number and prefix: ''
     ///    for `100`, `F` for `100mF`, `Poop` for `56nPoop`, `V` for `3V3`, `Ω`
-    ///    for `2R2`.
+    ///    for `2R2` and `4.7kOhm`.
     ///  * `inferredUnit` takes a field's name, and gives the unit of that
     ///    field's value on the use; when it has none, or is not a number, the
     ///    unit the symbol's kind gives that field (inferredUnit()), else ''.
@@ -301,15 +303,17 @@ namespace qicad::schematic {
     ///  * `siString` takes a number, rounded to its place, and optionally a unit ('' unless given)
     ///    and whether micro is written as plain `u` (false unless given, for
     ///    `µ`), and writes the number in SI notation: with the prefix, `f` to
-    ///    `T`, that leaves 1 to 999 before it, then the unit.  siString(1000)
-    ///    is `1k`, siString(4.7e-6, 'F') `4.7µF`.
+    ///    `T`, that leaves 1 to 999 before it, then the unit, ohms written
+    ///    `Ω` as `number` reads them.  siString(1000) is `1k`, siString(4.7e-6,
+    ///    'F') `4.7µF`, siString(1000, 'Ohm') `1kΩ`.
     ///  * `rkm` takes a number, rounded to its place, and a unit, and
     ///    optionally whether micro is
     ///    written as plain `u`, and writes the number in RKM notation: as
     ///    siString does, without the unit, the prefix standing for the decimal
     ///    point, or without a prefix the unit's first letter (`R` for `Ω`).
     ///    rkm(4700, 'Ω') is `4k7`, rkm(2.2, 'Ω') `2R2`, rkm(100, 'Ω') `100R`,
-    ///    rkm(3.3, 'V') `3V3`.  A fraction with neither prefix nor unit fails.
+    ///    rkm(3.3, 'V') `3V3`; ohms are `R` however the unit writes them, as
+    ///    rkm(2.2, 'Ohm') `2R2`.  A fraction with neither prefix nor unit fails.
     ///  * `round`, `floor` and `ceil` take a number, and optionally a whole
     ///    number of decimal places (0 unless given; negative for tens and
     ///    above), and round the number there: to the nearest, halves away from

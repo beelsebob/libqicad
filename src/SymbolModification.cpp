@@ -265,7 +265,21 @@ namespace qicad {
             /// Whether `unit` may stand for the decimal point in RKM notation
             /// without a prefix (our choice of those in use).
             bool isRkmUnit(std::string_view unit) {
-                return unit == "R" || unit == "V" || unit == "A" || unit == "W" || unit == "H" || unit == "F" || unit == omega;
+                return unit == "R" || unit == "V" || unit == "A" || unit == "W" || unit == "H" || unit == "F" || unit == omega || unit == ohm;
+            }
+
+            /// `unit` as it is read: ohms, written `R` as RKM notation writes them,
+            /// `Ohm` or `Ohms` in any case, or with the ohm sign, as Ω (our
+            /// convention); others as they are.
+            std::string_view unitRead(std::string_view unit) {
+                if (unit == "R" || unit == ohm) {
+                    return omega;
+                }
+                std::string lower;
+                for (const char c : unit) {
+                    lower += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                }
+                return lower == "ohm" || lower == "ohms" ? omega : unit;
             }
 
             bool isDigit(char c) {
@@ -406,8 +420,7 @@ namespace qicad {
                     }
                 }
                 return Reading{
-                    sign + (whole.empty() ? "0" : whole) + (fraction.empty() ? "" : "." + fraction), exponentValue, power,
-                    std::string(unit == "R" ? omega : unit)};
+                    sign + (whole.empty() ? "0" : whole) + (fraction.empty() ? "" : "." + fraction), exponentValue, power, std::string(unitRead(unit))};
             }
 
             /// The value of `reading`, its prefix applied when `prefixed`, else taken
@@ -2553,7 +2566,7 @@ namespace qicad {
             const Decimal decimal = decimalOf(value);
             const int power = decimal.digits == "0" ? 0 : engineeringPower(decimal.exponent);
             return (decimal.negative ? "-" : "") + written(decimal.digits, decimal.exponent - power) + std::string(prefixFor(power, plainMicro)) +
-                   std::string(unit);
+                   std::string(unitRead(unit));
         }
 
         Result<std::string> rkmString(double value, std::string_view unit, bool plainMicro) {
@@ -2561,8 +2574,8 @@ namespace qicad {
             const int power = decimal.digits == "0" ? 0 : engineeringPower(decimal.exponent);
             std::string marker(prefixFor(power, plainMicro));
             if (marker.empty()) {
-                const std::string_view first = characterAt(unit, 0);
-                marker = first == omega || first == ohm ? std::string("R") : std::string(first);
+                const std::string_view first = characterAt(unitRead(unit), 0);
+                marker = first == omega ? std::string("R") : std::string(first);
             }
             const std::string number = plain(decimal.digits, decimal.exponent - power);
             const std::size_t point = number.find('.');

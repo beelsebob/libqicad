@@ -539,6 +539,17 @@ TEST_CASE("number, isNumeric and unit read SI and RKM notation") {
     CHECK((read("R47") == Quantity{0.47, "\u03A9"}));
     CHECK((read("100R") == Quantity{100.0, "\u03A9"}));
     CHECK((read("1kR") == Quantity{1000.0, "\u03A9"}));
+    // Ohms, however written, are Ω.
+    CHECK((read("10kOhm") == Quantity{10000.0, "\u03A9"}));
+    CHECK((read("10 kOhm") == Quantity{10000.0, "\u03A9"}));
+    CHECK((read("100 ohms") == Quantity{100.0, "\u03A9"}));
+    CHECK((read("4.7 MOHM") == Quantity{4.7e6, "\u03A9"}));
+    CHECK((read("50mOhm") == Quantity{0.05, "\u03A9"}));
+    CHECK((read("4k7Ohm") == Quantity{4700.0, "\u03A9"}));
+    CHECK((read("2.2\u2126") == Quantity{2.2, "\u03A9"}));
+    CHECK((read("4\u21267") == Quantity{4.7, "\u03A9"}));
+    CHECK((read("1 Ohmic") == Quantity{1.0, "Ohmic"}));
+    CHECK((read("1 Rpm") == Quantity{1.0, "Rpm"}));
     CHECK((read("10 Rpm") == Quantity{10.0, "Rpm"}));
     CHECK((read("4µ7") == Quantity{4.7e-6, ""}));
     CHECK((read("4u7F") == Quantity{4.7e-6, "F"}));
@@ -571,6 +582,8 @@ TEST_CASE("number, isNumeric and unit read SI and RKM notation") {
     CHECK_EQ(evaluated("unit('56nPoop')"), std::string("Poop"));
     CHECK_EQ(evaluated("unit('3V3')"), std::string("V"));
     CHECK_EQ(evaluated("unit('2R2')"), std::string("\u03A9"));
+    CHECK_EQ(evaluated("unit('4.7kOhm')"), std::string("\u03A9"));
+    CHECK(truth("number('10kOhm') == number('10k') && '10kOhm' == 10000 && '100 ohms' == number('100R')"));
     CHECK_EQ(evaluationError("number('4,7')"), std::string("number reads SI or RKM notation, and '4,7' is not a number"));
     CHECK_EQ(evaluationError("unit($(Value))"), std::string("unit reads SI or RKM notation, and 'v' is not a number"));
 
@@ -623,6 +636,15 @@ TEST_CASE("siString and rkm write numbers in SI and RKM notation") {
     CHECK_EQ(rkm(0.47, "Ω"), std::string("470m"));
     CHECK_EQ(rkm(-2.2, "Ω"), std::string("-2R2"));
     CHECK_EQ(rkm(0, "Ω"), std::string("0R"));
+    // Ohms are R however the unit writes them, and Ω in SI notation.
+    CHECK_EQ(rkm(2.2, "Ohm"), std::string("2R2"));
+    CHECK_EQ(rkm(100, "ohms"), std::string("100R"));
+    CHECK_EQ(rkm(2.2, "\u2126"), std::string("2R2"));
+    CHECK_EQ(rkm(2.2, "R"), std::string("2R2"));
+    CHECK_EQ(siString(1000, "Ohm"), std::string("1k\u03A9"));
+    CHECK_EQ(siString(1000, "R"), std::string("1k\u03A9"));
+    CHECK_EQ(siString(1000, "\u2126"), std::string("1k\u03A9"));
+    CHECK_EQ(siString(1000, "Ohmic"), std::string("1kOhmic"));
     CHECK_EQ(rkm(3.3, "V"), std::string("3V3"));
     CHECK_EQ(rkm(4.7e-9, "F"), std::string("4n7"));
     CHECK_EQ(rkm(4.7e-6, "F"), std::string("4µ7"));
@@ -643,6 +665,9 @@ TEST_CASE("siString and rkm write numbers in SI and RKM notation") {
     CHECK_EQ(evaluated("siString(4.7e-6, 'F', true)"), std::string("4.7uF"));
     CHECK_EQ(evaluated("siString(number('1,000.0'), 'Ω')"), std::string("1kΩ"));
     CHECK_EQ(evaluated("rkm(number('4k7') * 2, 'Ω')"), std::string("9k4"));
+    CHECK_EQ(evaluated("rkm(2.2, 'Ohm')"), std::string("2R2"));
+    CHECK_EQ(evaluated("siString(number('4k7Ohm'), unit('4k7Ohm'))"), std::string("4.7k\u03A9"));
+    CHECK_EQ(evaluated("siString(4700, 'ohm')"), std::string("4.7k\u03A9"));
     CHECK_EQ(evaluated("rkm(4.7e-6, 'F', '1')"), std::string("4u7"));
     CHECK_EQ(evaluationError("rkm(3.3, '')"), lost.error().message);
     CHECK_EQ(evaluationError("rkm(3.3, 'V', 'maybe')"),
@@ -827,7 +852,8 @@ TEST_CASE("e3 to e192 give standard values") {
 }
 
 TEST_CASE("inferredUnit takes a field's own unit, or its kind's") {
-    const qicad::Schematic schematic = parsed({{1, "C1", "100n"}, {2, "R5", "10kohm"}, {3, "RT1", "10k"}, {4, "BT1", "3V"}, {5, "U1", "LM358"}});
+    const qicad::Schematic schematic =
+        parsed({{1, "C1", "100n"}, {2, "R5", "10kohm"}, {3, "RT1", "10k"}, {4, "BT1", "3V"}, {5, "U1", "LM358"}, {6, "R6", "0.1 V/A"}});
     const auto unit = [&](std::size_t index, const std::string& field) {
         return inferredUnit(SymbolUse(symbolAt(schematic, index)), field);
     };
@@ -835,7 +861,8 @@ TEST_CASE("inferredUnit takes a field's own unit, or its kind's") {
     CHECK_EQ(unit(0, "Voltage"), std::string("V"));
     CHECK_EQ(unit(0, "maximum voltage"), std::string("V"));  // names ignore case
     CHECK_EQ(unit(0, "Tolerance"), std::string());
-    CHECK_EQ(unit(1, "Value"), std::string("ohm"));  // its own first
+    CHECK_EQ(unit(1, "Value"), std::string("\u03A9"));  // ohm, read as Ω
+    CHECK_EQ(unit(5, "Value"), std::string("V/A"));     // its own first
     CHECK_EQ(unit(1, "Power"), std::string("W"));
     CHECK_EQ(unit(2, "Value"), std::string("\u03A9"));
     CHECK_EQ(unit(3, "Value"), std::string("V"));
