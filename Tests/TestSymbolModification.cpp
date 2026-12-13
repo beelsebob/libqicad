@@ -372,7 +372,7 @@ TEST_CASE("symbol expressions are text, true or false, or numbers, and say which
     CHECK_EQ(transformError("A = concat('a')"), std::string("at column 5: there is no function concat: ++ joins texts"));
     CHECK_EQ(transformError("A = frob(1)"),
              std::string("at column 5: there is no function frob: there are number, isNumeric, unit, inferredUnit, string, siString, "
-                         "rkm, round, floor, ceil, e3 to e192, floorE3 to floorE192, ceilE3 to ceilE192, nearestExp, filter, map, containsMatching, "
+                         "rkm, round, floor, ceil, e3 to e192, e3Exp to e192Exp, floorE3 to floorE192, ceilE3 to ceilE192, filter, map, containsMatching, "
                          "contains, any, all and none, besides the operators"));
     CHECK_EQ(transformError("A = e5(1)").substr(0, 41), std::string("at column 5: there is no function e5: the"));
     CHECK_EQ(transformError("A = round()"), std::string("at column 5: round takes one or two arguments, not 0"));
@@ -784,20 +784,28 @@ TEST_CASE("e3 to e192 give standard values") {
     CHECK_EQ(e192[185], 920L);
     CHECK_EQ(e192[191], 988L);
 
-    // nearestExp is nearest by ratio: it turns at the geometric mean.
-    CHECK_EQ(evaluated("nearestExp(5140, 12)"), std::string("5600"));  // e12: 4700
-    CHECK_EQ(evaluated("nearestExp(5120, 12)"), std::string("4700"));
-    CHECK_EQ(evaluated("nearestExp(1.1495, 24)"), std::string("1.2"));  // e24: 1.1
-    CHECK_EQ(evaluated("nearestExp(9080, 12)"), std::string("10000"));  // e12: 8200
-    CHECK_EQ(evaluated("nearestExp(9000, 12)"), std::string("8200"));
-    CHECK_EQ(evaluated("nearestExp(4.7e-9, 192)"), std::string("4.7e-9"));
-    CHECK_EQ(evaluated("nearestExp(-5140, 12)"), std::string("-5600"));
-    CHECK_EQ(evaluated("nearestExp(0, 3)"), std::string("0"));
-    CHECK_EQ(evaluated("rkm(nearestExp(number('4k7') * 1.5, 24), 'R')"), std::string("6k8"));  // e24: 7k5
-    CHECK((valueOf("nearestExp(5140, 12)") == SymbolValue(Number{5600.0, 2})));
-    CHECK_EQ(evaluationError("nearestExp(1, 5)"), std::string("nearestExp's second argument is a series, 3, 6, 12, 24, 48, 96 or 192, and 5 is not one"));
-    CHECK_EQ(evaluationError("nearestExp(1, 12.5)"), std::string("nearestExp's second argument is a series, 3, 6, 12, 24, 48, 96 or 192, and 12.5 is not one"));
-    CHECK_EQ(transformError("A = nearestExp(1)"), std::string("at column 5: nearestExp takes two arguments, not 1"));
+    // e3Exp to e192Exp are nearest by ratio: they turn at the geometric mean.
+    CHECK_EQ(evaluated("e12Exp(5140)"), std::string("5600"));  // e12: 4700
+    CHECK_EQ(evaluated("e12Exp(5120)"), std::string("4700"));
+    CHECK_EQ(evaluated("e24Exp(1.1495)"), std::string("1.2"));  // e24: 1.1
+    CHECK_EQ(evaluated("e12Exp(9080)"), std::string("10000"));  // e12: 8200
+    CHECK_EQ(evaluated("e12Exp(9000)"), std::string("8200"));
+    CHECK_EQ(evaluated("e3Exp(3.3)"), std::string("4.7"));       // above √(2.2 × 4.7), about 3.22; e3: 2.2
+    CHECK_EQ(evaluated("e6Exp(1.83)"), std::string("2.2"));      // above √(1.5 × 2.2), about 1.82; e6: 1.5
+    CHECK_EQ(evaluated("e48Exp(1.0249)"), std::string("1.05"));  // above √1.05, about 1.02470; e48: 1
+    CHECK_EQ(evaluated("e48(1.0249)"), std::string("1"));
+    CHECK_EQ(evaluated("e96Exp(1.012)"), std::string("1.02"));
+    CHECK_EQ(evaluated("e192Exp(4.7e-9)"), std::string("4.7e-9"));
+    CHECK_EQ(evaluated("e12Exp(-5140)"), std::string("-5600"));
+    CHECK_EQ(evaluated("e3Exp(0)"), std::string("0"));
+    CHECK_EQ(evaluated("rkm(e24Exp(number('4k7') * 1.5), 'R')"), std::string("6k8"));  // e24: 7k5
+    CHECK((valueOf("e12Exp(5140)") == SymbolValue(Number{5600.0, 2})));
+    CHECK_EQ(transformError("A = e12Exp(1, 2)"), std::string("at column 5: e12Exp takes one argument, not 2"));
+    CHECK_EQ(transformError("A = e12Exp('1k')"), std::string("at column 12: e12Exp takes a number, but '1k' is text: number(...) reads text as one"));
+    // No series E5, and floor and ceil are the same by ratio.
+    for (const std::string missing : {"e5Exp", "eExp", "e012Exp", "floorE12Exp", "ceilE12Exp", "nearestExp"}) {
+        CHECK_EQ(transformError("A = " + missing + "(1)").substr(0, 36 + missing.size()), "at column 5: there is no function " + missing + ": ");
+    }
     // Each turns just past the geometric mean of each two neighbours, the next
     // decade's first included.
     for (const int series : {3, 6, 12, 24, 48, 96, 192}) {

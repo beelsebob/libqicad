@@ -848,11 +848,12 @@ namespace qicad {
             }
 
             /// The series the function `function` gives a value of, and how, if it
-            /// is one of `e3` to `e192`, `floorE3` to `floorE192` and `ceilE3` to
-            /// `ceilE192`.
+            /// is one of `e3` to `e192`, `e3Exp` to `e192Exp`, `floorE3` to
+            /// `floorE192` and `ceilE3` to `ceilE192`.
             struct SeriesFunction {
                 int series = 0;
                 Rounding how = Rounding::Nearest;
+                bool byRatio = false;  ///< Nearest by ratio, not by difference.
             };
 
             std::optional<SeriesFunction> seriesFunctionOf(std::string_view function) {
@@ -865,6 +866,10 @@ namespace qicad {
                     function.remove_prefix(5);
                 } else if (function.starts_with("e")) {
                     function.remove_prefix(1);
+                    if (function.ends_with("Exp")) {
+                        out.byRatio = true;
+                        function.remove_suffix(3);
+                    }
                 } else {
                     return std::nullopt;
                 }
@@ -942,9 +947,6 @@ namespace qicad {
                 if (roundingOf(function)) {
                     return Signature{{Number}, 1, 2, Number};
                 }
-                if (function == "nearestExp") {
-                    return Signature{{Number}, 2, 2, Number};
-                }
                 if (seriesFunctionOf(function)) {
                     return Signature{{Number}, 1, 1, Number};
                 }
@@ -975,7 +977,7 @@ namespace qicad {
                         ErrorCode::InvalidArgument,
                         function == "concat" ? std::string("there is no function concat: ++ joins texts")
                                              : std::format("there is no function {}: there are number, isNumeric, unit, inferredUnit, string, siString, "
-                                                           "rkm, round, floor, ceil, e3 to e192, floorE3 to floorE192, ceilE3 to ceilE192, nearestExp, "
+                                                           "rkm, round, floor, ceil, e3 to e192, e3Exp to e192Exp, floorE3 to floorE192, ceilE3 to ceilE192, "
                                                            "filter, map, containsMatching, contains, any, all and none, besides the operators",
                                                            function)});
                 }
@@ -1377,25 +1379,9 @@ namespace qicad {
                     const Number out = rounded(number, *how, places);
                     return finite(out.value, out.place, std::format("{}({}, {})", function, writtenNumber(number), places));
                 }
-                if (function == "nearestExp") {
-                    const Number series = numberIn(values[1]);
-                    const Decimal decimal = decimalAt(series);
-                    const bool whole = decimal.exponent - static_cast<int>(decimal.digits.size()) + 1 >= 0 && decimal.exponent <= 2;
-                    const int count = whole ? static_cast<int>(valueOf(decimal)) : 0;
-                    if (!seriesOf(count)) {
-                        return std::unexpected(Error{
-                            ErrorCode::InvalidArgument, std::format("nearestExp's second argument is a series, 3, 6, 12, 24, 48, 96 "
-                                                                    "or 192, and {} is not one",
-                                                                    writtenNumber(series))});
-                    }
-                    auto value = standardValueByRatio(numberIn(values[0]), count);
-                    if (!value) {
-                        return std::unexpected(std::move(value.error()));
-                    }
-                    return *value;
-                }
                 if (const auto series = seriesFunctionOf(function)) {
-                    auto value = standardValue(numberIn(values[0]), series->series, series->how);
+                    auto value = series->byRatio ? standardValueByRatio(numberIn(values[0]), series->series)
+                                                 : standardValue(numberIn(values[0]), series->series, series->how);
                     if (!value) {
                         return std::unexpected(std::move(value.error()));
                     }

@@ -320,11 +320,11 @@ namespace qicad::schematic {
     ///    powers of ten) to it; `floorE3` to `floorE192` the greatest no greater
     ///    than it, and `ceilE3` to `ceilE192` the least no less
     ///    (standardValue()).  e12(5140) is 4700, ceilE12(4701) 5600.
-    ///  * `nearestExp` takes a number and a series, 3, 6, 12, 24, 48, 96 or 192,
-    ///    and gives the value of that series nearest the number by ratio
-    ///    (standardValueByRatio()): so the point between two values where it
-    ///    turns from one to the other is their geometric mean, not their
-    ///    arithmetic one as for `e12` and the rest.  nearestExp(5140, 12) is
+    ///  * `e3Exp`, `e6Exp`, `e12Exp`, `e24Exp`, `e48Exp`, `e96Exp` and
+    ///    `e192Exp` take a number, and give the value of the series nearest it
+    ///    by ratio (standardValueByRatio()): so the point between two values
+    ///    where they turn from one to the other is their geometric mean, not
+    ///    their arithmetic one as for `e12` and the rest.  e12Exp(5140) is
     ///    5600, as 5140 is above √(4700 × 5600), about 5130.
     ///  * `[]`, which `ARRAY[N]` names, takes an array and a number, and gives
     ///    the array's element of that number, counting from 0: `[4, 5][1]` is
@@ -493,7 +493,7 @@ namespace qicad::schematic {
     /// The value of the IEC 60063 series E`series` nearest `number`, which is
     /// finite, by ratio: of the two around it, the one it is the smaller
     /// multiple of (the greater when it is as much a multiple of each), as the
-    /// function `nearestExp` gives.  Otherwise as standardValue() with
+    /// functions `e3Exp` to `e192Exp` give.  Otherwise as standardValue() with
     /// Rounding::Nearest.
     [[nodiscard]] Result<Number> standardValueByRatio(Number number, int series);
 
