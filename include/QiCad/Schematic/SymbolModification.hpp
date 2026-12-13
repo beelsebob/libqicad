@@ -1,6 +1,6 @@
 // Choosing placed symbols by their fields, and changing those fields: the
-// expressions Schematic::modifySymbols() takes, as predicates and in
-// transforms, what they read (SymbolUse), and the text forms `qicad
+// expressions Schematic::modifySymbols() takes, as a predicate and in a
+// transform, what they read (SymbolUse), and the text forms `qicad
 // modifySymbols` reads.  The conventions of Schematic.hpp apply.
 //
 // A placed symbol is looked at on each use of its sheet, as the same symbol
@@ -16,30 +16,61 @@
 // The text forms are of one expression language:
 //
 //     $(Value) == '100nF' && $(Reference) ~~ 'C.*' && $(Reference) != 'C12'
-//     [$(Value) = '1µF', $('Modification Count') = 1 + $('Modification Count')]
+//     [Value = '1µF', Modification Count = 1 if $(Modification Count) == '' else number($(Modification Count)) + 1]
 //
-// An expression is text or true or false.  Text is a quoted string, a
-// number (as written: `4.50` is not `4.5`), a field's value `$(FIELD)` or as
-// stored `$$(FIELD)` (FIELD a name, or quoted), text joined by `concat(...)`,
-// or arithmetic on text with `+`, `-`, `*` and `/` (and `-` negating).  True
-// or false is a comparison of two texts, by `==`, `!=`, `~~` (matches a
-// regular expression) and `!~` (does not), or with every field in either
-// read as stored, by `===`, `!==`, `~~~` and `!~~`; or true and false
-// combined by `&&`, `||` and `!`.  Loosest first: `||`, `&&`, `!`, the
-// comparisons, `+` and `-`, `*` and `/`, then negation; parentheses group.
-// Each operator and function takes only the type it says, and text is never
-// true or false, nor the other way, so a comparison cannot be text.
+// A value is text, true or false, or a number:
 //
-// A predicate is an expression that is true or false.  A transform is a
-// statement `$(FIELD) = EXPRESSION`, whose expression is text, or a
-// bracketed, comma-separated list of them.  Every expression is evaluated
-// against the symbol as it was, before any field is set, so `[$(A) = $(B),
-// $(B) = $(A)]` swaps them, and no field may be set twice.
+//  * Text is a quoted string, a field's value `$(FIELD)` or as stored
+//    `$$(FIELD)`, or texts joined by `++`.
+//  * True or false is `true` or `false`; a comparison of two values by `==`,
+//    `!=`, `~~` (the first matches the regular expression the second is) or
+//    `!~` (does not), or with every field in either read as stored by `===`,
+//    `!==`, `~~~` or `!~~`; a comparison of two numbers by `<`, `<=`, `>` or
+//    `>=`; or trues and falses combined by `&&`, `||` and `!`.
+//  * A number is written in decimal (`4.7`, `1e-6`), or worked out from others
+//    with `+`, `-`, `*` and `/`, and `-` negating.  It is a value and the place
+//    of its last digit (Number), which arithmetic keeps track of: `1.00` is 1
+//    to hundredths, and `1.00 * 3` 3 to hundredths.
+//  * `X if CONDITION else Y` is X when CONDITION is true, else Y.  When X and Y
+//    differ in type, it has the type of the one chosen, which is checked where
+//    it is used as it is worked out: `1 if C else 'x'` may be added to only
+//    when C is true.
+//  * Functions, written `NAME(ARGUMENT, ...)`, read and write numbers in SI
+//    and RKM notation: see FunctionApplicationExpression.
 //
-// Strings are quoted with `'` or `"`; within one, a backslash before its quote
-// or another backslash stands for that (`'it\'s'`), and any other is kept, as
-// regular expressions have them (`'C\d+'`).  Names are letters, digits and
-// `_`, not starting with a digit.
+// Where true or false is wanted, text is taken as one: true when, trimmed and
+// in lower case, it is `true` or `1`, false when `false` or `0`; other text
+// fails there.  Where text is wanted, a number is taken as text, written as
+// `string(...)` writes it.  There are no other conversions: `number(...)`
+// reads text as a number, and `string(...)` writes true or false as text.  But
+// `==` finds text equal to a number when it reads as that number with its SI
+// prefix or without it: `'100µF' == 100` and `'100µF' == 0.0001` are both true.
+//
+// A number's value is a double, which holds most decimals only nearly, so its
+// digits past its place are taken for that error: a number is written rounded
+// to its place, `0.1 + 0.2` as `0.3`, and `==` finds two numbers equal when
+// they agree to one decimal place past the finer of them: `29.9 ==
+// 29.89999999999965`, `'30R0' == 29.99999999999951`, `0.1 + 0.2 - 0.3 == 0`,
+// but not `29.9 == '30R0'` nor `'1k' == 1020`.  See
+// FunctionApplicationExpression.
+//
+// Loosest first: `if` and `else` (whose last part may be another), `||`, `&&`,
+// the comparisons, `++`, `+` and `-`, `*` and `/`, then `!` and negation;
+// parentheses group.  So `!$(A) == 'x'` is `(!$(A)) == 'x'`.
+//
+// A predicate is an expression that is true or false, or text taken as one.
+// A transform is a statement `FIELD = EXPRESSION`, whose expression is text or
+// a number, or a bracketed, comma-separated list of them.  Every expression is
+// evaluated against the symbol as it was, before any field is set, so `[A =
+// $(B), B = $(A)]` swaps them, and no field may be set twice.
+//
+// A field's name, before `=` and in `$(...)`, is as it is, spaces and all, up
+// to the `=` (or `,` or `]`) or `)`, trimmed; or quoted, as it must be to hold
+// those.  Strings are quoted with `'` or `"`; within one, a backslash before
+// its quote or another backslash stands for that (`'it\'s'`), and any other is
+// kept, as regular expressions have them (`'C\d+'`).  Functions' names and
+// `true`, `false`, `if` and `else` are words: letters, digits and `_`, not
+// starting with a digit.
 #pragma once
 
 #include <cstddef>
@@ -100,14 +131,53 @@ namespace qicad::schematic {
     enum class SymbolValueType {
         Text,
         Boolean,  ///< True or false.
+        Number,
+        /// Decided as it is worked out: an `if` whose values differ in type.
+        Dynamic,
+    };
+
+    /// A number: its value, and the place of its last digit, as a power of ten,
+    /// where the decimal it stands for ends.  `4k7` is 4700 to hundreds (place
+    /// 2), `30R0` 30 to tenths (place -1).  The value's digits past the place
+    /// are taken for the error arithmetic on doubles leaves.
+    ///
+    /// Read from text, a number is as precise as it is written; worked out, as
+    /// precise as the decimal arithmetic would give: a sum or difference to the
+    /// finer place of the two, a product to the sum of their places (`4k7 *
+    /// 1.5` to tens).  A quotient seldom ends, so it, and every number, is
+    /// precise to 12 significant digits at most (our convention: more than
+    /// values are written with, with room for the error of many operations).
+    struct Number {
+        double value = 0.0;
+        int place = 0;
+
+        /// `value` as precise as the function `string` would write it, to 12
+        /// significant digits at most: 4700 to units, 0.25 to hundredths, 1e6 to
+        /// millions.
+        [[nodiscard]] static Number of(double value);
+
+        friend bool operator==(const Number&, const Number&) = default;
     };
 
     /// The value of an expression.
-    using SymbolValue = std::variant<std::string, bool>;
+    using SymbolValue = std::variant<std::string, bool, Number>;
 
-    /// A value as written: text.
+    /// A value as written.
     struct ConstantExpression {
-        std::string value;
+        ConstantExpression() = default;
+
+        explicit ConstantExpression(std::string text) : value(std::move(text)) {}
+
+        explicit ConstantExpression(const char* text) : value(std::string(text)) {}
+
+        explicit ConstantExpression(bool truth) : value(truth) {}
+
+        /// Number::of(number).
+        explicit ConstantExpression(double number) : value(Number::of(number)) {}
+
+        explicit ConstantExpression(Number number) : value(number) {}
+
+        SymbolValue value;
 
         friend bool operator==(const ConstantExpression&, const ConstantExpression&) = default;
     };
@@ -126,34 +196,98 @@ namespace qicad::schematic {
     /// A value computed from a placed symbol's fields.
     using SymbolExpression = std::variant<ConstantExpression, FieldValueExpression, Indirect<FunctionApplicationExpression>>;
 
-    /// An expression that is true or false: a test of a placed symbol on one use
-    /// of its sheet.
+    /// An expression that is true or false, or text taken as one: a test of a
+    /// placed symbol on one use of its sheet.
     using SymbolPredicate = SymbolExpression;
 
-    /// `function` applied to the values of `arguments`.  The functions, which
-    /// the operators of the text form name:
+    /// `function` applied to the values of `arguments`, each converted to the
+    /// type the function takes as the top of this file says.  The functions,
+    /// which the operators of the text form name:
     ///
     ///  * `+`, `-`, `*` and `/` take two numbers, and `-` also one, which it
-    ///    negates, giving text.  A number is decimal, as `12`, `-0.5` or `1e3`,
-    ///    and the empty string counts as 0, so that a field not yet set can be
-    ///    counted from; other text fails.  Integers are added, subtracted,
-    ///    multiplied and divided exactly when the answer is an integer; other
-    ///    answers are written as briefly as gives back the same double.
-    ///  * `concat` joins any number of texts.
-    ///  * `==`, `!=`, `~~` and `!~` compare two texts, giving true or false:
-    ///    equal, not equal, the whole of the first matches the ECMAScript
-    ///    regular expression the second is, or it does not.  `===`, `!==`,
-    ///    `~~~` and `!~~` compare them as those do, with every field in either
-    ///    read as stored.
+    ///    negates, each as precise as Number says.  An answer too large for a
+    ///    double fails, as does division by zero.
+    ///  * `++` joins any number of texts.
+    ///  * `==` and `!=` compare two values.  Two numbers are equal when the
+    ///    decimals they stand for, each rounded to its place, are, or when they
+    ///    agree to one decimal place past the finer of their places, to within
+    ///    half a unit there.  So numbers that differ in a digit written are not
+    ///    equal (1 is not 1.04, `1k` not 1020), but those that differ only in
+    ///    the error past their places are (0.1 + 0.2 is 0.3, and
+    ///    29.9999999999957 is 30.0000000000036, as both are precise to 12
+    ///    significant digits).  A number and text are equal when the text reads as the number so (as
+    ///    `number` reads it), or would were its prefix part of its unit (so
+    ///    `'4k7'` is 4700 and 4.7, and text that is not a number equals none).
+    ///    True or false is compared with true or false (text taken as one), but
+    ///    never with a number.  Others are compared as text.  `~~` and
+    ///    `!~` match the whole of one text against the ECMAScript regular
+    ///    expression another is.  `===`, `!==`, `~~~` and `!~~` do as those do,
+    ///    with every field in either argument read as stored.  `<`, `<=`, `>`
+    ///    and `>=` compare two numbers, those that `==` finds equal as equal.
     ///  * `&&` and `||` take any number of trues and falses: true when all are
     ///    (so when there are none), or when any is (so never when there are
     ///    none), looking at no more than they need.  `!` takes one, and gives
     ///    the other.
+    ///  * `if` takes a condition and two values, and gives the first when the
+    ///    condition is true, else the second, looking at no other.  When the two
+    ///    differ in type, so may what it gives (SymbolValueType::Dynamic), and
+    ///    what takes it checks it as it is worked out.
+    ///  * `number` reads text in SI notation: an optional sign; digits, in
+    ///    groups of three after a `,` (`1,000.5`, but not `4,7`); an optional
+    ///    fraction and exponent; then, after optional spaces, an optional SI
+    ///    prefix (`f`, `p`, `n`, `u` or `µ`, `m`, `k` or `K`, `M`, `G` or `T`)
+    ///    and a unit, which is any other text: `100mF` is 0.1, `1e6pΩ` 1e-6.
+    ///    In RKM notation a prefix or a one-letter unit is the decimal point:
+    ///    `4k7` is 4700, `3V3` 3.3, and `R47` (a prefix or R first) 0.47.  A
+    ///    unit `R`, as RKM notation writes ohms, is read as `Ω`.  Other text,
+    ///    empty text and spaces too, fails.
+    ///  * `unit` gives the unit `number` reads past the number and prefix: ''
+    ///    for `100`, `F` for `100mF`, `Poop` for `56nPoop`, `V` for `3V3`, `Ω`
+    ///    for `2R2`.
+    ///  * `inferredUnit` takes a field's name, and gives the unit of that
+    ///    field's value on the use; when it has none, or is not a number, the
+    ///    unit the symbol's kind gives that field (inferredUnit()), else ''.
+    ///    Given none, it gives the unit of the field holding the quantity the
+    ///    symbol's kind is chosen by (inferredUnit()), else Value's.
+    ///  * `string` writes any value as text: true or false as `true` or
+    ///    `false`, and a number rounded to its place, without zeros after its
+    ///    last digit but those before the decimal point: in decimal (`4700`,
+    ///    `0.5`), or in scientific notation (`1e6`, `1.5e-7`) when decimal would
+    ///    need more than five zeros besides its digits.  So `0.1 + 0.2` is
+    ///    written `0.3`, and `1.00` `1`.
+    ///  * `siString` takes a number, rounded to its place, and optionally a unit ('' unless given)
+    ///    and whether micro is written as plain `u` (false unless given, for
+    ///    `µ`), and writes the number in SI notation: with the prefix, `f` to
+    ///    `T`, that leaves 1 to 999 before it, then the unit.  siString(1000)
+    ///    is `1k`, siString(4.7e-6, 'F') `4.7µF`.
+    ///  * `rkm` takes a number, rounded to its place, and a unit, and
+    ///    optionally whether micro is
+    ///    written as plain `u`, and writes the number in RKM notation: as
+    ///    siString does, without the unit, the prefix standing for the decimal
+    ///    point, or without a prefix the unit's first letter (`R` for `Ω`).
+    ///    rkm(4700, 'Ω') is `4k7`, rkm(2.2, 'Ω') `2R2`, rkm(100, 'Ω') `100R`,
+    ///    rkm(3.3, 'V') `3V3`.  A fraction with neither prefix nor unit fails.
+    ///  * `round`, `floor` and `ceil` take a number, and optionally a whole
+    ///    number of decimal places (0 unless given; negative for tens and
+    ///    above), and round the number there: to the nearest, halves away from
+    ///    zero, down or up (rounded()).  round(2.675, 2) is 2.68, as 2.675 is
+    ///    the decimal the number stands for.
+    ///  * `e3`, `e6`, `e12`, `e24`, `e48`, `e96` and `e192` take a number, and
+    ///    give the nearest value of the IEC 60063 series E3 to E192 (and its
+    ///    powers of ten) to it; `floorE3` to `floorE192` the greatest no greater
+    ///    than it, and `ceilE3` to `ceilE192` the least no less
+    ///    (standardValue()).  e12(5140) is 4700, ceilE12(4701) 5600.
+    ///  * `nearestExp` takes a number and a series, 3, 6, 12, 24, 48, 96 or 192,
+    ///    and gives the value of that series nearest the number by ratio
+    ///    (standardValueByRatio()): so the point between two values where it
+    ///    turns from one to the other is their geometric mean, not their
+    ///    arithmetic one as for `e12` and the rest.  nearestExp(5140, 12) is
+    ///    5600, as 5140 is above √(4700 × 5600), about 5130.
     ///
     /// Others fail with ErrorCode::InvalidArgument, as do wrong numbers or
-    /// types of arguments (typeOf()), text that is not a number, and division
-    /// by zero; a pattern that is not a regular expression fails with
-    /// ErrorCode::InvalidValue.
+    /// types of arguments (typeOf()), text that is wanted as true or false or a
+    /// number and is not one, and the failures above; a pattern that is not a
+    /// regular expression fails with ErrorCode::InvalidValue.
     struct FunctionApplicationExpression {
         std::string function;
         std::vector<SymbolExpression> arguments;
@@ -163,10 +297,11 @@ namespace qicad::schematic {
 
     // --- transforms ------------------------------------------------------------------
 
-    /// Sets field `field` to the value of `value`, which is to be text, adding
-    /// the field when the symbol has none by that name.  A new field is hidden,
-    /// at the symbol's position, unrotated, in the default font (1.27 mm), and
-    /// follows the others.
+    /// Sets field `field` to the value of `value`, which is to be text or a
+    /// number (written as `string` writes it), adding the field when the
+    /// symbol has none by that name.  A new field is hidden, at the symbol's
+    /// position, unrotated, in the default font (1.27 mm), and follows the
+    /// others.
     ///
     /// Every field but `Reference` is one for every use of the symbol's sheet.
     /// `Reference` sets the reference recorded for the use (see transformed()).
@@ -198,9 +333,111 @@ namespace qicad::schematic {
         friend bool operator==(const FieldAssignment&, const FieldAssignment&) = default;
     };
 
+    // --- numbers ---------------------------------------------------------------------
+
+    /// A number read in SI or RKM notation, and the unit after it.
+    struct Quantity {
+        double value = 0.0;
+        std::string unit;
+        /// Of its last digit, as Number's: as it is written, but to 12
+        /// significant digits at most.
+        int place = 0;
+
+        friend bool operator==(const Quantity&, const Quantity&) = default;
+    };
+
+    /// `text` as the functions `number` and `unit` read it (see
+    /// FunctionApplicationExpression); none for text that is not a number.
+    [[nodiscard]] std::optional<Quantity> parseQuantity(std::string_view text);
+
+    /// `number`, which is finite, as the function `string` writes it: rounded
+    /// to its place.
+    [[nodiscard]] std::string numberString(Number number);
+
+    /// `value`, which is finite, as the function `string` writes a number, but
+    /// to the last digit that reads back as the same double.
+    [[nodiscard]] std::string numberString(double value);
+
+    /// `number`, which is finite, as the function `siString` writes it.
+    [[nodiscard]] std::string siString(Number number, std::string_view unit = {}, bool plainMicro = false);
+
+    /// `value`, which is finite, as the function `siString` writes a number,
+    /// but to the last digit that reads back as the same double.
+    [[nodiscard]] std::string siString(double value, std::string_view unit = {}, bool plainMicro = false);
+
+    /// `number`, which is finite, as the function `rkm` writes it.  Fails with
+    /// ErrorCode::InvalidArgument for a fraction with neither prefix nor unit
+    /// to stand for its decimal point.
+    [[nodiscard]] Result<std::string> rkmString(Number number, std::string_view unit, bool plainMicro = false);
+
+    /// `value`, which is finite, as the function `rkm` writes a number, but to
+    /// the last digit that reads back as the same double; fails as that does.
+    [[nodiscard]] Result<std::string> rkmString(double value, std::string_view unit, bool plainMicro = false);
+
+    /// Which way a number is rounded.
+    enum class Rounding {
+        Nearest,  ///< Halves away from zero.
+        Down,     ///< Toward minus infinity.
+        Up,       ///< Toward infinity.
+    };
+
+    /// `number`, which is finite, rounded `how` to `places` decimal places
+    /// (negative for tens and above): the decimal it stands for, rounded to its
+    /// place, rounded again.  The answer is as precise as that place, or as
+    /// `number`, were it less.  The functions `round`, `floor` and `ceil`.
+    [[nodiscard]] Number rounded(Number number, Rounding how, int places = 0);
+
+    /// A value of the IEC 60063 series E`series` (3, 6, 12, 24, 48, 96 or 192),
+    /// at any power of ten, near `number`, which is finite: the nearest, by
+    /// difference (halves up), the greatest no greater, or the least no less,
+    /// as `how` says, in the decimal `number` stands for.  The answer is
+    /// precise to the series' last digit (2 to E24, 3 beyond); 0 gives 0, and
+    /// a negative number the negative of a value, so that Down is still toward
+    /// minus infinity.  The functions `e3`, `floorE3`, `ceilE3` and the rest.
+    /// Fails with ErrorCode::InvalidArgument for another series.
+    [[nodiscard]] Result<Number> standardValue(Number number, int series, Rounding how = Rounding::Nearest);
+
+    /// The value of the IEC 60063 series E`series` nearest `number`, which is
+    /// finite, by ratio: of the two around it, the one it is the smaller
+    /// multiple of (the greater when it is as much a multiple of each), as the
+    /// function `nearestExp` gives.  Otherwise as standardValue() with
+    /// Rounding::Nearest.
+    [[nodiscard]] Result<Number> standardValueByRatio(Number number, int series);
+
+    /// The unit the function `inferredUnit` gives field `field` on `use`, read
+    /// as stored when `literal`: that of the field's value (parseQuantity()),
+    /// else the one the symbol's kind gives the field, else ''.
+    ///
+    /// The kind is told by the letters the use's reference starts with, read as
+    /// IEEE 315-1975's class designation letters, and gives units to some
+    /// fields, by name, ignoring case (our own table):
+    ///
+    ///  * C, capacitor: Value and Capacitance F; Voltage, Rated Voltage and
+    ///    Maximum Voltage V.
+    ///  * R, resistor, and RT, thermistor: Value and Resistance Ω; Power and
+    ///    Power Dissipation W.
+    ///  * L, inductor: Value and Inductance H; Current, Rated Current and
+    ///    Saturation Current A; DC Resistance Ω.
+    ///  * F, fuse: Value, Current and Rated Current A; Voltage and Rated
+    ///    Voltage V.
+    ///  * BT, battery: Value and Voltage V; Capacity Ah.
+    ///  * Y, crystal: Value and Frequency Hz; Load Capacitance F.
+    ///  * D and CR, diode: Voltage, Reverse Voltage and Forward Voltage V;
+    ///    Current and Forward Current A.
+    ///  * VR, voltage regulator (as a Zener diode): Value and Voltage V; Power W.
+    [[nodiscard]] std::string inferredUnit(const SymbolUse& use, std::string_view field, bool literal = false);
+
+    /// The unit the function `inferredUnit` gives given no field: inferredUnit()
+    /// of the field holding the quantity the symbol's kind is chosen by, if it
+    /// has one and that gives a unit, else of Value.  Those fields, by kind
+    /// (our own table): R and RT, Resistance; C, Capacitance; L, Inductance;
+    /// F, Current; BT, Capacity; Y, Frequency.
+    [[nodiscard]] std::string inferredUnit(const SymbolUse& use);
+
     // --- using them ------------------------------------------------------------------
 
-    /// What `expression` gives.  Fails with ErrorCode::InvalidArgument, saying
+    /// What `expression` gives, Dynamic when that is decided only as it is
+    /// worked out.  Fails with ErrorCode::InvalidArgument, saying
     /// what is wrong, for a function that does not exist, or is given the wrong
     /// number or types of arguments.
     [[nodiscard]] Result<SymbolValueType> typeOf(const SymbolExpression& expression);
@@ -210,7 +447,7 @@ namespace qicad::schematic {
 
     /// `predicate` made ready to test uses with, the regular expressions written
     /// in it compiled.  Fails as typeOf() does, and with
-    /// ErrorCode::InvalidArgument when it is not true or false; and with
+    /// ErrorCode::InvalidArgument when it is a number; and with
     /// ErrorCode::InvalidValue for a pattern written in it that is not a
     /// regular expression.  The test fails as evaluate() does.
     [[nodiscard]] Result<SymbolTest> compile(const SymbolPredicate& predicate);
@@ -225,7 +462,7 @@ namespace qicad::schematic {
 
     /// The fields `transform` sets on `use`, and their values, in order, all
     /// evaluated against `use`.  Fails, with the field and reason, when an
-    /// expression cannot be evaluated or is not text; and with
+    /// expression cannot be evaluated or is true or false; and with
     /// ErrorCode::InvalidArgument when a field has no name or is set twice.
     [[nodiscard]] Result<std::vector<FieldAssignment>> assignments(const SymbolTransform& transform, const SymbolUse& use);
 

@@ -113,23 +113,61 @@ namespace {
         return "(no record)";
     }
 
-    /// The value of `expression`, text, for a symbol C1 with Value "v".
-    std::string evaluated(const std::string& expression) {
-        const auto transform = parseSymbolTransform("$(X) = " + expression);
+    /// `value` as text, as a field set to it would be.
+    std::string shown(const SymbolValue& value) {
+        if (const auto* text = std::get_if<std::string>(&value)) {
+            return *text;
+        }
+        if (const auto* number = std::get_if<Number>(&value)) {
+            return numberString(*number);
+        }
+        return std::get<bool>(value) ? "true" : "false";
+    }
+
+    /// The expression the transform `X = EXPRESSION` sets X to.
+    SymbolExpression transformValue(const std::string& expression) {
+        const auto transform = parseSymbolTransform("X = " + expression);
         REQUIRE_OK(transform);
+        return std::get<FieldTransform>(*transform).value;
+    }
+
+    /// The value of `expression`, text or a number, for a symbol C1 with Value "v".
+    SymbolValue valueOf(const std::string& expression) {
         const qicad::Schematic schematic = parsed({{1, "C1", "v"}});
-        const auto value = evaluate(std::get<FieldTransform>(*transform).value, SymbolUse(symbolAt(schematic, 0)));
+        auto value = evaluate(transformValue(expression), SymbolUse(symbolAt(schematic, 0)));
         REQUIRE_OK(value);
-        return std::get<std::string>(*value);
+        return std::move(*value);
+    }
+
+    /// That value as text.
+    std::string evaluated(const std::string& expression) {
+        return shown(valueOf(expression));
     }
 
     /// The error evaluating `expression` gives, or "" if it gives none.
     std::string evaluationError(const std::string& expression) {
-        const auto transform = parseSymbolTransform("$(X) = " + expression);
-        REQUIRE_OK(transform);
         const qicad::Schematic schematic = parsed({{1, "C1", "v"}});
-        const auto value = evaluate(std::get<FieldTransform>(*transform).value, SymbolUse(symbolAt(schematic, 0)));
+        const auto value = evaluate(transformValue(expression), SymbolUse(symbolAt(schematic, 0)));
         return value ? std::string() : value.error().message;
+    }
+
+    /// Whether predicate `text` passes a symbol C1 with Value "v".
+    bool truth(const std::string& text) {
+        const auto read = parseSymbolPredicate(text);
+        REQUIRE_OK(read);
+        const qicad::Schematic schematic = parsed({{1, "C1", "v"}});
+        const auto passes = matches(*read, SymbolUse(symbolAt(schematic, 0)));
+        REQUIRE_OK(passes);
+        return *passes;
+    }
+
+    /// The error testing that gives, or "" if it gives none.
+    std::string truthError(const std::string& text) {
+        const auto read = parseSymbolPredicate(text);
+        REQUIRE_OK(read);
+        const qicad::Schematic schematic = parsed({{1, "C1", "v"}});
+        const auto passes = matches(*read, SymbolUse(symbolAt(schematic, 0)));
+        return passes ? std::string() : passes.error().message;
     }
 
     /// The error parsing `text` as a predicate gives, or "" if it gives none.
@@ -235,81 +273,114 @@ TEST_CASE("symbol predicates are read into their structure") {
           }};
     CHECK(*literal == stored);
 
-    // Either side is any text: a field, as stored too, or worked out.
-    const auto computed = parseSymbolPredicate("$(A) != $$(B) || $(N) + 1 == 3 * 2");
+    // Either side is any value: a field, as stored too, or worked out.
+    const auto computed = parseSymbolPredicate("$(A) != $$(B) || number($(N)) + 1 >= 3 * 2 || true");
     REQUIRE_OK(computed);
-    const SymbolPredicate both = F{"||", {F{"!=", {V{"A"}, V{"B", true}}}, F{"==", {F{"+", {V{"N"}, C{"1"}}}, F{"*", {C{"3"}, C{"2"}}}}}}};
+    const SymbolPredicate both =
+        F{"||", {F{"!=", {V{"A"}, V{"B", true}}}, F{">=", {F{"+", {F{"number", {V{"N"}}}, C{1.0}}}, F{"*", {C{3.0}, C{2.0}}}}}, C{true}}};
     CHECK(*computed == both);
 }
 
-TEST_CASE("symbol predicates bind comparisons before ! before && before ||") {
-    const auto predicate = parseSymbolPredicate("$(A) == '1' || $(B) == \"2\" && !$(C) !~ 'x' || ($('D E') == 4.5 && !($(F) == -3))");
+TEST_CASE("symbol expressions bind ! and - tightest, and if loosest") {
+    const auto tight = parseSymbolPredicate("!$(A) == 'x'");
+    REQUIRE_OK(tight);
+    CHECK(*tight == SymbolPredicate(F{"==", {F{"!", {V{"A"}}}, C{"x"}}}));
+
+    const auto predicate = parseSymbolPredicate("$(A) == '1' || $(B) == \"2\" && !$(C) || !($(D) == 4.5)");
     REQUIRE_OK(predicate);
     const SymbolPredicate expected =
         F{"||",
           {
               F{"==", {V{"A"}, C{"1"}}},
-              F{"&&", {F{"==", {V{"B"}, C{"2"}}}, F{"!", {F{"!~", {V{"C"}, C{"x"}}}}}}},
-              F{"&&", {F{"==", {V{"D E"}, C{"4.5"}}}, F{"!", {F{"==", {V{"F"}, C{"-3"}}}}}}},
+              F{"&&", {F{"==", {V{"B"}, C{"2"}}}, F{"!", {V{"C"}}}}},
+              F{"!", {F{"==", {V{"D"}, C{4.5}}}}},
           }};
     CHECK(*predicate == expected);
+
+    // ++ is looser than + and -, which are looser than * and /, left to right.
+    const auto joined = parseSymbolPredicate("'a' ++ 1 - 2 - 3 * -number($(Y)) / 4 ++ $(B) == 'x'");
+    REQUIRE_OK(joined);
+    const SymbolExpression three = C{3.0};
+    const SymbolExpression sum = F{"-", {F{"-", {C{1.0}, C{2.0}}}, F{"/", {F{"*", {three, F{"-", {F{"number", {V{"Y"}}}}}}}, C{4.0}}}}};
+    CHECK(*joined == SymbolPredicate(F{"==", {F{"++", {C{"a"}, sum, V{"B"}}}, C{"x"}}}));
+
+    // `X if C else Y`, whose Y may be another; X and C are as loose as ||.
+    const auto chosen = transform("Note = 'a' if $(A) == '1' else 'b' if $(B) || $(C) else 'c'");
+    const SymbolExpression conditional = F{"if", {F{"==", {V{"A"}, C{"1"}}}, C{"a"}, F{"if", {F{"||", {V{"B"}, V{"C"}}}, C{"b"}, C{"c"}}}}};
+    CHECK(std::get<FieldTransform>(chosen).value == conditional);
+    const auto either = parseSymbolPredicate("$(A) || $(B) if $(C) else false");
+    REQUIRE_OK(either);
+    CHECK(*either == SymbolPredicate(F{"if", {V{"C"}, F{"||", {V{"A"}, V{"B"}}}, C{false}}}));
 }
 
 TEST_CASE("symbol transforms are read into their structure") {
-    const auto transform = parseSymbolTransform("[$(Value) = '1µF', $('Modification Count') = 1 + $('Modification Count'), $(Note) = $$(Value)]");
+    const auto transform =
+        parseSymbolTransform("[Value = '1µF', Modification Count = number($(Modification Count)) + 1, Note = $$( Value ), 'Odd = Name' = $('Voltage (max)')]");
     REQUIRE_OK(transform);
     const SymbolTransform expected = MultiTransform{{
         FieldTransform{"Value", C{"1µF"}},
-        FieldTransform{"Modification Count", F{"+", {C{"1"}, V{"Modification Count"}}}},
+        FieldTransform{"Modification Count", F{"+", {F{"number", {V{"Modification Count"}}}, C{1.0}}}},
         FieldTransform{"Note", V{"Value", true}},
+        FieldTransform{"Odd = Name", V{"Voltage (max)"}},
     }};
     CHECK(*transform == expected);
 
     // One change may leave its brackets off.
-    const auto single = parseSymbolTransform("$(Footprint) = concat($(Footprint), \"_HandSolder\")");
+    const auto single = parseSymbolTransform("Footprint = $(Footprint) ++ \"_HandSolder\"");
     REQUIRE_OK(single);
-    const SymbolTransform one = FieldTransform{"Footprint", F{"concat", {V{"Footprint"}, C{"_HandSolder"}}}};
+    const SymbolTransform one = FieldTransform{"Footprint", F{"++", {V{"Footprint"}, C{"_HandSolder"}}}};
     CHECK(*single == one);
 }
 
-TEST_CASE("symbol expressions bind * and / before + and -, left to right") {
-    const SymbolExpression three = C{"3"};
-    const SymbolExpression expected = F{"-", {F{"-", {C{"1"}, C{"2"}}}, F{"/", {F{"*", {three, F{"-", {V{"Y"}}}}}, C{"4"}}}}};
-    CHECK(std::get<FieldTransform>(transform("$(X) = 1 - 2 - 3 * -$(Y) / 4")).value == expected);
-
-    // A negative number is as written; a negated one is worked out.
-    CHECK((std::get<FieldTransform>(transform("$(X) = -4.50")).value == SymbolExpression(C{"-4.50"})));
-    CHECK((std::get<FieldTransform>(transform("$(X) = -(4.50)")).value == SymbolExpression(F{"-", {C{"4.50"}}})));
-    CHECK_EQ(evaluated("-(4.50)"), std::string("-4.5"));
-}
-
-TEST_CASE("symbol expressions are text or true or false, and say which they take") {
-    CHECK_EQ(predicateError("$(Value)"), std::string("at column 1: a predicate must be true or false, but $(Value) is text: compare it, with ==, !=, ~~ "
-                                                     "or !~, or as stored ===, !==, ~~~ or !~~"));
-    CHECK_EQ(predicateError("$(A) == 'x' && $(B)"), std::string("at column 16: && takes true or false, but $(B) is text"));
-    CHECK_EQ(predicateError("!$(A)"), std::string("at column 2: ! takes true or false, but $(A) is text"));
-    CHECK_EQ(predicateError("$(A) == 'x' == 'y'"), std::string("at column 1: == takes text, but $(A) == 'x' is true or false"));
-    CHECK_EQ(predicateError("($(A) == 'x') + 1 == 2"), std::string("at column 1: + takes text, but ($(A) == 'x') is true or false"));
-    CHECK_EQ(predicateError("concat($(A) == 'x') == 'true'"), std::string("at column 8: concat takes text, but $(A) == 'x' is true or false"));
-    CHECK_EQ(transformError("$(A) = $(B) == 'x'"), std::string("at column 8: a field is set to text, but $(B) == 'x' is true or false"));
-    CHECK(parseSymbolTransform("$(A) = !$(B)").error().code == qicad::ErrorCode::InvalidArgument);
+TEST_CASE("symbol expressions are text, true or false, or numbers, and say which they take") {
+    CHECK_EQ(predicateError("number($(Value))"), std::string("at column 1: a predicate must be true or false, but number($(Value)) is a number"));
+    CHECK(predicateError("$(DNP)").empty());  // text, taken as true or false
+    CHECK_EQ(predicateError("$(A) == 'x' && 1"), std::string("at column 16: && takes true or false, but 1 is a number"));
+    CHECK_EQ(predicateError("number($(A)) == true"),
+             std::string("at column 17: == compares like with like, but number($(A)) is a number, and true is true or false"));
+    CHECK_EQ(predicateError("$(A) < 2"), std::string("at column 1: < takes a number, but $(A) is text: number(...) reads text as one"));
+    CHECK_EQ(transformError("A = $(B) + 1"), std::string("at column 5: + takes a number, but $(B) is text: number(...) reads text as one"));
+    CHECK_EQ(transformError("A = $(B) == 'x'"),
+             std::string("at column 5: a field is set to text or a number, but $(B) == 'x' is true or false: string(...) writes it as text"));
+    CHECK(transformError("A = string($(B) == 'x')").empty());
+    CHECK(transformError("A = 1 if true else 'x'").empty());  // checked as it is worked out
+    CHECK(transformError("A = 1 if true else false").empty());
+    CHECK(predicateError("1 if true else $(A)").empty());
+    CHECK_EQ(transformError("A = 'x' if 1 else 'y'"), std::string("at column 12: if takes true or false, but 1 is a number"));
+    CHECK_EQ(transformError("A = siString('4700')"), std::string("at column 14: siString takes a number, but '4700' is text: number(...) reads text as one"));
+    CHECK_EQ(transformError("A = rkm(1)"), std::string("at column 5: rkm takes two or three arguments, not 1"));
+    CHECK_EQ(transformError("A = siString(1, 'F', true, 2)"), std::string("at column 5: siString takes one to three arguments, not 4"));
+    CHECK_EQ(transformError("A = inferredUnit('a', 'b')"), std::string("at column 5: inferredUnit takes one argument or none, not 2"));
+    CHECK_EQ(transformError("A = concat('a')"), std::string("at column 5: there is no function concat: ++ joins texts"));
+    CHECK_EQ(transformError("A = frob(1)"),
+             std::string("at column 5: there is no function frob: there are number, unit, inferredUnit, string, siString, rkm, "
+                         "round, floor, ceil, e3 to e192, floorE3 to floorE192, ceilE3 to ceilE192 and nearestExp, besides the operators"));
+    CHECK_EQ(transformError("A = e5(1)").substr(0, 41), std::string("at column 5: there is no function e5: the"));
+    CHECK_EQ(transformError("A = round()"), std::string("at column 5: round takes one or two arguments, not 0"));
+    CHECK_EQ(transformError("A = ceilE12('1k')"), std::string("at column 13: ceilE12 takes a number, but '1k' is text: number(...) reads text as one"));
+    CHECK(parseSymbolTransform("A = !1").error().code == qicad::ErrorCode::InvalidArgument);
 
     // Built by hand, they are checked too.
-    CHECK(typeOf(F{"==", {C{"1"}, V{"A"}}}).value_or(SymbolValueType::Text) == SymbolValueType::Boolean);
-    CHECK(typeOf(F{"concat", {}}).value_or(SymbolValueType::Boolean) == SymbolValueType::Text);
-    CHECK(typeOf(F{"&&", {}}).value_or(SymbolValueType::Text) == SymbolValueType::Boolean);
-    const auto mixed = typeOf(F{"||", {F{"==", {C{"1"}, C{"1"}}}, C{"x"}}});
+    CHECK(typeOf(F{"==", {C{1.0}, V{"A"}}}).value_or(SymbolValueType::Text) == SymbolValueType::Boolean);
+    CHECK(typeOf(F{"if", {C{true}, C{1.0}, C{2.0}}}).value_or(SymbolValueType::Text) == SymbolValueType::Number);
+    CHECK(typeOf(F{"if", {C{true}, C{1.0}, C{"x"}}}).value_or(SymbolValueType::Text) == SymbolValueType::Dynamic);
+    CHECK(typeOf(F{"if", {C{true}, C{true}, C{"x"}}}).value_or(SymbolValueType::Text) == SymbolValueType::Dynamic);
+    CHECK(typeOf(F{"+", {F{"if", {C{true}, C{true}, C{"x"}}}, C{1.0}}}).value_or(SymbolValueType::Text) == SymbolValueType::Number);
+    CHECK(typeOf(F{"inferredUnit", {}}).value_or(SymbolValueType::Number) == SymbolValueType::Text);
+    CHECK_EQ(typeOf(F{"==", {C{true}, C{2.0}}}).error().message,
+             std::string("== compares like with like, but argument 1 is true or false, and argument 2 is a number"));
+    CHECK(typeOf(F{"number", {C{"1k"}}}).value_or(SymbolValueType::Text) == SymbolValueType::Number);
+    const auto mixed = typeOf(F{"||", {C{true}, C{2.0}}});
     REQUIRE(!mixed);
     CHECK(mixed.error().code == qicad::ErrorCode::InvalidArgument);
-    CHECK_EQ(mixed.error().message, std::string("|| takes true or false, but argument 2 is text"));
+    CHECK_EQ(mixed.error().message, std::string("|| takes true or false, but argument 2 is a number"));
     CHECK_EQ(typeOf(F{"!", {}}).error().message, std::string("! takes one argument, not 0"));
-    CHECK_EQ(typeOf(F{"frob", {}}).error().message, std::string("there is no function frob: there is concat, besides the operators"));
-    CHECK_EQ(compile(C{"x"}).error().message, std::string("a predicate must be true or false, but it is text"));
+    CHECK_EQ(compile(C{1.0}).error().message, std::string("a predicate must be true or false, but it is a number"));
 
     const qicad::Schematic schematic = parsed({{1, "C1", "v"}});
-    const auto answer = assignments(FieldTransform{"A", F{"==", {C{"1"}, C{"1"}}}}, SymbolUse(symbolAt(schematic, 0)));
+    const auto answer = assignments(FieldTransform{"A", C{true}}, SymbolUse(symbolAt(schematic, 0)));
     REQUIRE(!answer);
-    CHECK_EQ(answer.error().message, std::string("setting A: its value must be text, but it is true or false"));
+    CHECK_EQ(answer.error().message, std::string("setting A: its value must be text, but it is true or false: string(...) writes it as text"));
     const auto truth = evaluate(F{"!", {F{"~~", {V{"Value"}, C{"w.*"}}}}}, SymbolUse(symbolAt(schematic, 0)));
     REQUIRE_OK(truth);
     CHECK(*truth == SymbolValue(true));
@@ -318,41 +389,43 @@ TEST_CASE("symbol expressions are text or true or false, and say which they take
 TEST_CASE("symbol text forms say where they are wrong") {
     CHECK_EQ(predicateError("$(Value) = '10k'"),
              std::string("at column 10: expected an operator or the end (== compares; = sets a field, in a transform), found ="));
-    CHECK_EQ(predicateError("$(Value) <> '10k'"), std::string("at column 10: unexpected <>"));
+    CHECK_EQ(predicateError("$(Value) # '10k'"), std::string("at column 10: unexpected #"));
     CHECK_EQ(predicateError("$(Value) ~ '10k'"), std::string("at column 10: unexpected ~"));
-    CHECK_EQ(predicateError("$(Value) == 10k"), std::string("at column 13: 10k is not a number: quote text, as '10k'"));
-    // Fields are written $(...) everywhere.
+    CHECK_EQ(predicateError("$(Value) == 10k"), std::string("at column 13: 10k is not a number: number('10k') reads it as one"));
+    // Fields' values are written $(...).
     CHECK_EQ(predicateError("Value == '10k'"), std::string("at column 1: Value is not a value: a field's value is written $(Value), and text is quoted"));
     CHECK_EQ(predicateError("$(Value) == Footprint"),
              std::string("at column 13: Footprint is not a value: a field's value is written $(Footprint), and text is quoted"));
-    // A quoted name is text, so this compares two texts, if pointlessly.
-    CHECK(predicateError("'Value' == '10k'").empty());
     CHECK_EQ(predicateError("$Value == 'x'"), std::string("at column 2: expected ( after $, found Value"));
+    CHECK_EQ(predicateError("$() == 'x'"), std::string("at column 3: expected a field's name, found )"));
+    CHECK_EQ(predicateError("$(Value == 'x'"), std::string("at column 15: expected ), found the end"));
     CHECK_EQ(predicateError("($(Value) == '1'"), std::string("at column 17: expected an operator or ), found the end"));
     CHECK_EQ(predicateError("$(Value) == 'open"), std::string("at column 13: the string is not closed with '"));
     CHECK_EQ(predicateError("$('') == 'x'"), std::string("at column 3: a field name cannot be empty"));
+    CHECK_EQ(predicateError("'a' if $(A)"), std::string("at column 12: expected else, found the end"));
+    CHECK_EQ(predicateError("if"),
+             std::string("at column 1: expected a value: a quoted string, a number, true, false, $(FIELD), $$(FIELD), a function or (, found if"));
     // Columns count characters, not bytes.
     CHECK_EQ(predicateError("$(Value) == 'µ' $(Value)"), std::string("at column 17: expected an operator or the end, found $"));
 
-    CHECK_EQ(transformError("$(Value) == '1'"), std::string("at column 10: expected = (== compares), found =="));
-    CHECK_EQ(transformError("Value = '1'"), std::string("at column 1: a field to set is written $(Value), not Value"));
-    CHECK_EQ(transformError("'Modification Count' = 1"),
-             std::string("at column 1: a field to set is written $('Modification Count'), not 'Modification Count'"));
-    CHECK_EQ(transformError("$$(A) = 1"),
-             std::string("at column 1: a field to set is written $(...): $$(...) only reads one as stored, and every field is set as stored"));
-    CHECK_EQ(transformError("$(Value) = Footprint"),
-             std::string("at column 12: Footprint is not a value: a field's value is written $(Footprint), and text is quoted"));
-    CHECK_EQ(transformError("$(Value) = frob(1)"), std::string("at column 12: there is no function frob: there is concat, besides the operators"));
-    CHECK_EQ(transformError("$(Value) = '1', $(B) = '2'"), std::string("at column 15: expected the end (a list of changes is bracketed), found ,"));
-    CHECK_EQ(transformError("[]"), std::string("at column 2: expected $(FIELD), the field to set, found ]"));
-    CHECK_EQ(transformError("[$(A) = 1"), std::string("at column 10: expected , or ], found the end"));
-    CHECK_EQ(transformError("$(A) = 1 +"),
-             std::string("at column 11: expected a value: a quoted string, a number, $(FIELD), $$(FIELD), a function or (, found the end"));
-    CHECK_EQ(transformError("$(A) = $$A"), std::string("at column 10: expected ( after $$, found A"));
-    const auto twice = parseSymbolTransform("[$(A) = 1, $(B) = $(A), $(A) = 2]");
+    // A field to set is named as it is.
+    CHECK_EQ(transformError("Value == '1'"), std::string("at column 7: expected = (== compares), found =="));
+    CHECK_EQ(transformError("$(Value) = '1'"), std::string("at column 1: a field to set is named as it is, as Value, not $(Value)"));
+    CHECK_EQ(transformError("$$( Value ) = '1'"), std::string("at column 1: a field to set is named as it is, as Value, not $$( Value )"));
+    CHECK_EQ(transformError("A"), std::string("at column 2: expected = after the field's name, found the end"));
+    CHECK_EQ(transformError("[A, B = 1]"), std::string("at column 3: expected = after the field's name, found ,"));
+    CHECK_EQ(transformError("Value = Footprint"),
+             std::string("at column 9: Footprint is not a value: a field's value is written $(Footprint), and text is quoted"));
+    CHECK_EQ(transformError("Value = '1', B = '2'"), std::string("at column 12: expected the end (a list of changes is bracketed), found ,"));
+    CHECK_EQ(transformError("[]"), std::string("at column 2: expected the name of a field to set, found ]"));
+    CHECK_EQ(transformError("[A = 1"), std::string("at column 7: expected , or ], found the end"));
+    CHECK_EQ(transformError("A = 1 +"),
+             std::string("at column 8: expected a value: a quoted string, a number, true, false, $(FIELD), $$(FIELD), a function or (, found the end"));
+    CHECK_EQ(transformError("A = $$A"), std::string("at column 7: expected ( after $$, found A"));
+    const auto twice = parseSymbolTransform("[A = 1, B = $(A), A = 2]");
     REQUIRE(!twice);
     CHECK(twice.error().code == qicad::ErrorCode::InvalidArgument);
-    CHECK_EQ(twice.error().message, std::string("at column 25: A is set twice: every change reads the symbol as it was, so set each field once"));
+    CHECK_EQ(twice.error().message, std::string("at column 19: A is set twice: every change reads the symbol as it was, so set each field once"));
 
     // A backslash stands for the quote or a backslash after it; others are kept.
     CHECK_EQ(evaluated("'it\\'s'"), std::string("it's"));
@@ -363,37 +436,452 @@ TEST_CASE("symbol text forms say where they are wrong") {
 
 // --- evaluating ----------------------------------------------------------------------
 
-TEST_CASE("symbol expressions do arithmetic on text") {
+TEST_CASE("symbol expressions work out numbers, and write them as text") {
     CHECK_EQ(evaluated("1 + 2 * -3"), std::string("-5"));
     CHECK_EQ(evaluated("7 / 2"), std::string("3.5"));
     CHECK_EQ(evaluated("6 / 3"), std::string("2"));
-    CHECK_EQ(evaluated("0.1 + 0.2"), std::string("0.30000000000000004"));
+    CHECK_EQ(evaluated("0.1 + 0.2"), std::string("0.3"));  // to its place
     CHECK_EQ(evaluated("1e3 + 1"), std::string("1001"));
-    CHECK_EQ(evaluated("999999 + 1"), std::string("1000000"));
     CHECK_EQ(evaluated("2.5 * 2"), std::string("5"));
-    CHECK_EQ(evaluated("'-0' * 1"), std::string("0"));
-    CHECK_EQ(evaluated("9007199254740993 + 0"), std::string("9007199254740993"));  // past a double's exact integers
-    CHECK_EQ(evaluated("1e300 * 10"), std::string("1e+301"));
+    CHECK_EQ(evaluated("-(0)"), std::string("0"));
+    // Scientific notation past five zeros besides the digits.
+    CHECK_EQ(evaluated("99999 + 1"), std::string("100000"));
+    CHECK_EQ(evaluated("999999 + 1"), std::string("1e6"));
+    CHECK_EQ(evaluated("0.00001"), std::string("0.00001"));
+    CHECK_EQ(evaluated("0.000001"), std::string("1e-6"));
+    CHECK_EQ(evaluated("1.5e-7"), std::string("1.5e-7"));
+    CHECK_EQ(evaluated("123456789"), std::string("123456789"));
+    CHECK_EQ(evaluated("1e300 * 10"), std::string("1e301"));
     // A field the symbol does not have is empty, and so 0.
-    CHECK_EQ(evaluated("$(Count) + 1"), std::string("1"));
+    CHECK_EQ(evaluationError("number($(Count)) + 1"), std::string("number reads SI or RKM notation, and '' is not a number"));
+    CHECK_EQ(evaluated("1 if $(Count) == '' else number($(Count)) + 1"), std::string("1"));
     CHECK_EQ(evaluated("$(Count)"), std::string());
-    CHECK_EQ(evaluated("concat($(Reference), '-', $(Value), 2)"), std::string("C1-v2"));
-    CHECK_EQ(evaluated("concat()"), std::string());
+    // ++ joins text, numbers written as text.
+    CHECK_EQ(evaluated("$(Reference) ++ '-' ++ $(Value) ++ 2"), std::string("C1-v2"));
+    CHECK_EQ(evaluated("'x' ++ 1e6 ++ 0.5"), std::string("x1e60.5"));
+    CHECK_EQ(evaluated("string(1 == 1) ++ string(4700) ++ string('t')"), std::string("true4700t"));
 
-    CHECK_EQ(evaluationError("$(Value) + 1"), std::string("+ takes numbers, and 'v' is not one"));
-    CHECK_EQ(evaluationError("'inf' + 1"), std::string("+ takes numbers, and 'inf' is not one"));
-    CHECK_EQ(evaluationError("1 / 0"), std::string("'1' / '0' divides by zero"));
-    CHECK_EQ(evaluationError("1 / ''"), std::string("'1' / '' divides by zero"));
-    CHECK_EQ(evaluationError("1e300 * 1e10"), std::string("'1e300' * '1e10' is too large to be written"));
+    CHECK_EQ(evaluationError("1 / 0"), std::string("1 / 0 divides by zero"));
+    CHECK_EQ(evaluationError("1e300 * 1e10"), std::string("1e300 * 1e10 is too large to be written"));
+
+    // Each value of an if is looked at only when it is chosen.
+    CHECK_EQ(evaluated("'big' if 2 > 1 else 'small'"), std::string("big"));
+    CHECK_EQ(evaluated("'ok' if true else 1 / 0"), std::string("ok"));
+    CHECK_EQ(evaluated("1 if true else 'x'"), std::string("1"));
+    CHECK_EQ(evaluated("1 if '0' else 'x'"), std::string("x"));
+    // When the values differ in type, the one chosen is checked where it is used.
+    CHECK((valueOf("1 if true else 'x'") == SymbolValue(Number{1.0, 0})));
+    CHECK((valueOf("1 if false else 'x'") == SymbolValue(std::string("x"))));
+    CHECK_EQ(evaluated("(1 if true else 'x') + 1"), std::string("2"));
+    CHECK_EQ(evaluationError("(1 if false else 'x') + 1"), std::string("+ takes a number, but 'x' is text: number(...) reads text as one"));
+    CHECK_EQ(evaluated("'a' ++ (2 if true else false)"), std::string("a2"));
+    CHECK_EQ(evaluationError("'a' ++ (2 if false else false)"), std::string("++ takes text, but false is true or false: string(...) writes it as text"));
+    CHECK_EQ(evaluationError("siString(1, 'V', 1 if true else true)"), std::string("siString's third argument is true or false, but 1 is a number"));
+    CHECK_EQ(evaluationError("number(true if true else 'x')"), std::string("number takes text, but true is true or false: string(...) writes it as text"));
+    CHECK_EQ(evaluationError("'a' ++ (true if true else 1) * 2"), std::string("* takes a number, but true is true or false"));
+
+    CHECK_EQ(numberString(100), std::string("100"));
+    CHECK_EQ(numberString(0.1), std::string("0.1"));
+    CHECK_EQ(numberString(-2.5), std::string("-2.5"));
+    CHECK_EQ(numberString(-0.0), std::string("0"));
+    CHECK_EQ(numberString(123456.5), std::string("123456.5"));
+    CHECK_EQ(numberString(1.25e21), std::string("1.25e21"));
 }
 
 TEST_CASE("structured symbol expressions are checked as they are applied") {
     const qicad::Schematic schematic = parsed({{1, "C1", "v"}});
-    const SymbolExpression wrong = F{"*", {C{"1"}}};
+    const SymbolExpression wrong = F{"*", {C{1.0}}};
     const auto value = evaluate(wrong, SymbolUse(symbolAt(schematic, 0)));
     REQUIRE(!value);
     CHECK(value.error().code == qicad::ErrorCode::InvalidArgument);
     CHECK_EQ(value.error().message, std::string("* takes two arguments, not 1"));
+}
+
+TEST_CASE("number and unit read SI and RKM notation") {
+    // Value and unit; the place apart.
+    const auto read = [](const std::string& text) {
+        const Quantity quantity = parseQuantity(text).value_or(Quantity{-1.0, "(not a number)"});
+        return Quantity{quantity.value, quantity.unit};
+    };
+    CHECK((read("100") == Quantity{100.0, ""}));
+    CHECK((read("100.0") == Quantity{100.0, ""}));
+    CHECK((read("1,000.0") == Quantity{1000.0, ""}));
+    CHECK((read("12,345,678") == Quantity{12345678.0, ""}));
+    CHECK((read("1e9") == Quantity{1e9, ""}));
+    CHECK((read("100mF") == Quantity{0.1, "F"}));
+    CHECK((read("1e6pΩ") == Quantity{1e-6, "Ω"}));
+    CHECK((read("3V3") == Quantity{3.3, "V"}));
+    CHECK((read("56nPoop") == Quantity{56e-9, "Poop"}));
+    CHECK((read("4k7") == Quantity{4700.0, ""}));
+    CHECK((read("4K7Ω") == Quantity{4700.0, "Ω"}));
+    // R, as RKM notation writes ohms, is read as GREEK CAPITAL LETTER OMEGA.
+    CHECK((read("2R2") == Quantity{2.2, "\u03A9"}));
+    CHECK((read("R47") == Quantity{0.47, "\u03A9"}));
+    CHECK((read("100R") == Quantity{100.0, "\u03A9"}));
+    CHECK((read("1kR") == Quantity{1000.0, "\u03A9"}));
+    CHECK((read("10 Rpm") == Quantity{10.0, "Rpm"}));
+    CHECK((read("4µ7") == Quantity{4.7e-6, ""}));
+    CHECK((read("4u7F") == Quantity{4.7e-6, "F"}));
+    CHECK((read("100 nF") == Quantity{1e-7, "F"}));
+    CHECK((read(" -1.5k ") == Quantity{-1500.0, ""}));
+    CHECK((read("10 %") == Quantity{10.0, "%"}));
+    // Not numbers: a comma not before three digits (a decimal comma, perhaps),
+    // a unit with digits, and others.
+    for (const std::string text : {"", "  ", "4,7", "1,0000", "abc", "1N4148", "2N2222", ".", "-", "10k 1%", "inf", "1e999", "V5"}) {
+        CHECK_EQ(parseQuantity(text) ? text : std::string(), std::string());
+    }
+
+    CHECK_EQ(evaluated("number('100mF')"), std::string("0.1"));
+    CHECK((valueOf("number('1e6pΩ')") == SymbolValue(Number{1e-6, -6})));
+    // As precise as written, but to 12 significant digits at most.
+    const auto place = [](const std::string& text) {
+        return parseQuantity(text).value_or(Quantity{0.0, "", 999}).place;
+    };
+    CHECK_EQ(place("4k7"), 2);
+    CHECK_EQ(place("4.70k"), 1);
+    CHECK_EQ(place("30R0"), -1);
+    CHECK_EQ(place("100nF"), -9);
+    CHECK_EQ(place("100"), 0);
+    CHECK_EQ(place("1e3"), 3);
+    CHECK_EQ(place("1,000.00"), -2);
+    CHECK_EQ(place("29.99999999999951"), -10);
+    CHECK_EQ(evaluated("unit('100')"), std::string());
+    CHECK_EQ(evaluated("unit('100mF')"), std::string("F"));
+    CHECK_EQ(evaluated("unit('1e6pΩ')"), std::string("Ω"));
+    CHECK_EQ(evaluated("unit('56nPoop')"), std::string("Poop"));
+    CHECK_EQ(evaluated("unit('3V3')"), std::string("V"));
+    CHECK_EQ(evaluated("unit('2R2')"), std::string("\u03A9"));
+    CHECK_EQ(evaluationError("number('4,7')"), std::string("number reads SI or RKM notation, and '4,7' is not a number"));
+    CHECK_EQ(evaluationError("unit($(Value))"), std::string("unit reads SI or RKM notation, and 'v' is not a number"));
+}
+
+TEST_CASE("siString and rkm write numbers in SI and RKM notation") {
+    CHECK_EQ(siString(1000), std::string("1k"));
+    CHECK_EQ(siString(4700), std::string("4.7k"));
+    CHECK_EQ(siString(12345), std::string("12.345k"));
+    CHECK_EQ(siString(999), std::string("999"));
+    CHECK_EQ(siString(0.1), std::string("100m"));
+    CHECK_EQ(siString(1e-6), std::string("1µ"));
+    CHECK_EQ(siString(1e-6, "", true), std::string("1u"));
+    CHECK_EQ(siString(4.7e-6, "F"), std::string("4.7µF"));
+    CHECK_EQ(siString(-3300, "Ω"), std::string("-3.3kΩ"));
+    CHECK_EQ(siString(3.3, "V"), std::string("3.3V"));
+    CHECK_EQ(siString(0), std::string("0"));
+    CHECK_EQ(siString(0, "V"), std::string("0V"));
+    // Past the prefixes, more digits.
+    CHECK_EQ(siString(1e15), std::string("1000T"));
+    CHECK_EQ(siString(1e18), std::string("1e6T"));
+    CHECK_EQ(siString(1e-18), std::string("0.001f"));
+
+    const auto rkm = [](double value, const std::string& unit, bool plainMicro = false) {
+        const auto out = rkmString(value, unit, plainMicro);
+        REQUIRE_OK(out);
+        return *out;
+    };
+    CHECK_EQ(rkm(4700, "Ω"), std::string("4k7"));
+    CHECK_EQ(rkm(2.2, "Ω"), std::string("2R2"));
+    CHECK_EQ(rkm(100, "Ω"), std::string("100R"));
+    CHECK_EQ(rkm(1000, "Ω"), std::string("1k"));
+    CHECK_EQ(rkm(0.47, "Ω"), std::string("470m"));
+    CHECK_EQ(rkm(-2.2, "Ω"), std::string("-2R2"));
+    CHECK_EQ(rkm(0, "Ω"), std::string("0R"));
+    CHECK_EQ(rkm(3.3, "V"), std::string("3V3"));
+    CHECK_EQ(rkm(4.7e-9, "F"), std::string("4n7"));
+    CHECK_EQ(rkm(4.7e-6, "F"), std::string("4µ7"));
+    CHECK_EQ(rkm(4.7e-6, "F", true), std::string("4u7"));
+    CHECK_EQ(rkm(47, ""), std::string("47"));
+    CHECK_EQ(rkm(1e-6, ""), std::string("1µ"));
+    const auto lost = rkmString(3.3, "");
+    REQUIRE(!lost);
+    CHECK(lost.error().code == qicad::ErrorCode::InvalidArgument);
+    CHECK_EQ(lost.error().message, std::string("rkm: 3.3 has a fraction and no prefix, so needs a unit, whose letter stands for its decimal point"));
+    // What they write reads back.
+    for (const double value : {4.7e-9, 2.2, 0.47, 4700.0, 1e-6, 12345.0, 1e18}) {
+        CHECK(parseQuantity(siString(value, "F")).value_or(Quantity{}).value == value);
+        CHECK(parseQuantity(rkm(value, "Ω")).value_or(Quantity{}).value == value);
+    }
+
+    CHECK_EQ(evaluated("siString(1000)"), std::string("1k"));
+    CHECK_EQ(evaluated("siString(4.7e-6, 'F', true)"), std::string("4.7uF"));
+    CHECK_EQ(evaluated("siString(number('1,000.0'), 'Ω')"), std::string("1kΩ"));
+    CHECK_EQ(evaluated("rkm(number('4k7') * 2, 'Ω')"), std::string("9k4"));
+    CHECK_EQ(evaluated("rkm(4.7e-6, 'F', '1')"), std::string("4u7"));
+    CHECK_EQ(evaluationError("rkm(3.3, '')"), lost.error().message);
+    CHECK_EQ(evaluationError("rkm(3.3, 'V', 'maybe')"),
+             std::string("rkm's third argument is true or false, and 'maybe' is neither (true and 1 are true, false and 0 false)"));
+}
+
+TEST_CASE("numbers keep track of where their digits end") {
+    // As written, or as string() would write them.
+    CHECK((valueOf("1.00") == SymbolValue(Number{1.0, -2})));
+    CHECK((valueOf("4700") == SymbolValue(Number{4700.0, 0})));
+    CHECK((valueOf("1e3") == SymbolValue(Number{1000.0, 3})));
+    CHECK((Number::of(4700) == Number{4700.0, 0}));
+    CHECK((Number::of(0.25) == Number{0.25, -2}));
+    CHECK((Number::of(1e6) == Number{1e6, 6}));
+    CHECK((Number::of(0) == Number{0.0, 0}));
+    CHECK((Number::of(0.30000000000000004) == Number{0.30000000000000004, -1}));
+    CHECK((ConstantExpression(4.5) == ConstantExpression(Number{4.5, -1})));
+
+    // Sums to the finer place, products to the sum of the places, quotients to
+    // 12 significant digits; negation keeps it.
+    CHECK((valueOf("0.1 + 0.25") == SymbolValue(Number{0.35, -2})));
+    CHECK((valueOf("1.00 * 3") == SymbolValue(Number{3.0, -2})));
+    CHECK((valueOf("number('4.70k') * 2") == SymbolValue(Number{9400.0, 1})));
+    CHECK((valueOf("number('4k7') * 1.5") == SymbolValue(Number{7050.0, 1})));
+    CHECK((valueOf("-number('4k7')") == SymbolValue(Number{-4700.0, 2})));
+    CHECK((valueOf("number('1k') + 4.7") == SymbolValue(Number{1004.7, -1})));
+    CHECK((valueOf("4700 / 2") == SymbolValue(Number{2350.0, -8})));
+    CHECK((valueOf("0 / 7") == SymbolValue(Number{0.0, 0})));
+
+    // Written rounded to the place, without zeros past the last digit.
+    CHECK_EQ(evaluated("4700 / 3"), std::string("1566.66666667"));
+    CHECK_EQ(evaluated("1 / 3"), std::string("0.333333333333"));
+    CHECK_EQ(evaluated("number('4k7') / 3 * 3"), std::string("4700"));
+    CHECK_EQ(evaluated("1.00 * 3"), std::string("3"));
+    CHECK_EQ(evaluated("(0.1 + 0.2) * 10"), std::string("3"));
+    CHECK_EQ(evaluated("siString(0.1 + 0.2)"), std::string("300m"));
+    CHECK_EQ(evaluated("siString(number('100n') / 3, 'F')"), std::string("33.3333333333nF"));
+    CHECK_EQ(evaluated("rkm(number('4k7') * 1.5, 'R')"), std::string("7k05"));
+    CHECK_EQ(numberString(Number{0.30000000000000004, -1}), std::string("0.3"));
+    CHECK_EQ(numberString(Number{4700.0, 2}), std::string("4700"));
+    CHECK_EQ(numberString(Number{1.0, -2}), std::string("1"));
+    CHECK_EQ(numberString(Number{2.675, -2}), std::string("2.68"));  // the decimal 2.675 stands for
+    CHECK_EQ(numberString(Number{1.6e7, 5}), std::string("1.6e7"));
+    CHECK_EQ(siString(Number{4.7000000000000002e-6, -7}, "F"), std::string("4.7\u00B5F"));
+    CHECK_EQ(rkmString(Number{0.47000000000000003, -2}, "\u03A9").value_or(""), std::string("470m"));
+    CHECK_EQ(rkmString(Number{2.2000000000000002, -1}, "\u03A9").value_or(""), std::string("2R2"));
+}
+
+TEST_CASE("round, floor and ceil round to decimal places") {
+    CHECK_EQ(evaluated("round(2.5)"), std::string("3"));
+    CHECK_EQ(evaluated("round(-2.5)"), std::string("-3"));  // halves away from zero
+    CHECK_EQ(evaluated("round(2.675, 2)"), std::string("2.68"));
+    CHECK_EQ(evaluated("round(1234, -2)"), std::string("1200"));
+    CHECK_EQ(evaluated("round(0.4)"), std::string("0"));
+    CHECK_EQ(evaluated("round(9.96, 1)"), std::string("10"));
+    CHECK_EQ(evaluated("floor(2.7)"), std::string("2"));
+    CHECK_EQ(evaluated("floor(-0.4)"), std::string("-1"));
+    CHECK_EQ(evaluated("ceil(-0.4)"), std::string("0"));
+    CHECK_EQ(evaluated("ceil(1.2345, 2)"), std::string("1.24"));
+    CHECK_EQ(evaluated("floor(-1.2345, 2)"), std::string("-1.24"));
+    CHECK_EQ(evaluated("ceil(number('4.7u'), 6)"), std::string("5e-6"));
+    CHECK_EQ(evaluated("ceil(number('4.7u'), 5)"), std::string("0.00001"));
+    CHECK_EQ(evaluated("floor(number('100n') / 3, 9)"), std::string("3.3e-8"));
+    CHECK_EQ(evaluated("ceil((0.1 + 0.2) * 10)"), std::string("3"));  // not 4: 3 to its place
+    CHECK((valueOf("round(2.5)") == SymbolValue(Number{3.0, 0})));
+    CHECK((valueOf("round(number('4k7'))") == SymbolValue(Number{4700.0, 2})));  // no more precise than it was
+    CHECK((valueOf("round(1234, -2)") == SymbolValue(Number{1200.0, 2})));
+    CHECK_EQ(evaluationError("round(1.5, 0.5)"), std::string("round's second argument is a whole number of decimal places, fewer than 1000, and 0.5 is not"));
+    CHECK_EQ(evaluationError("floor(1.5, 1000)"), std::string("floor's second argument is a whole number of decimal places, fewer than 1000, and 1000 is not"));
+    CHECK_EQ(evaluationError("ceil(1e300, -400)"), std::string("ceil(1e300, -400) is too large to be written"));
+
+    CHECK((rounded(Number{2.675, -3}, Rounding::Nearest, 2) == Number{2.68, -2}));
+    CHECK((rounded(Number{-0.4, -1}, Rounding::Down) == Number{-1.0, 0}));
+    CHECK((rounded(Number{-0.4, -1}, Rounding::Up) == Number{0.0, 0}));
+    CHECK((rounded(Number{4700.0, 2}, Rounding::Up, 1) == Number{4700.0, 2}));
+}
+
+TEST_CASE("e3 to e192 give standard values") {
+    CHECK_EQ(evaluated("e12(5140)"), std::string("4700"));
+    CHECK_EQ(evaluated("e12(5160)"), std::string("5600"));  // nearest by difference
+    CHECK_EQ(evaluated("e24(1.15)"), std::string("1.2"));   // halves up
+    CHECK_EQ(evaluated("e12(4700)"), std::string("4700"));
+    CHECK_EQ(evaluated("e3(9000)"), std::string("10000"));
+    CHECK_EQ(evaluated("e12(9600)"), std::string("10000"));
+    CHECK_EQ(evaluated("ceilE12(4701)"), std::string("5600"));
+    CHECK_EQ(evaluated("ceilE12(4700)"), std::string("4700"));
+    CHECK_EQ(evaluated("ceilE12(8300)"), std::string("10000"));
+    CHECK_EQ(evaluated("floorE12(4699)"), std::string("3900"));
+    CHECK_EQ(evaluated("floorE12(4700)"), std::string("4700"));
+    CHECK_EQ(evaluated("floorE12(1)"), std::string("1"));
+    CHECK_EQ(evaluated("e96(4.9e-9)"), std::string("4.87e-9"));
+    CHECK_EQ(evaluated("e192(0.0919)"), std::string("0.092"));
+    CHECK_EQ(evaluated("e48(1)"), std::string("1"));
+    CHECK_EQ(evaluated("e6(number('4k7') * 1.5)"), std::string("6800"));
+    CHECK_EQ(evaluated("e12(0)"), std::string("0"));
+    CHECK_EQ(evaluated("e12(-5140)"), std::string("-4700"));
+    CHECK_EQ(evaluated("floorE12(-4701)"), std::string("-5600"));  // toward minus infinity
+    CHECK_EQ(evaluated("ceilE12(-4701)"), std::string("-4700"));
+    CHECK_EQ(evaluated("ceilE12(number('4k7') / 3 * 3)"), std::string("4700"));  // 4700 to its place
+    CHECK_EQ(evaluated("rkm(e24(number('4k7') * 1.5), 'R')"), std::string("6k8"));
+    CHECK_EQ(evaluated("siString(e24(number('100n') / 3), 'F')"), std::string("33nF"));
+    // As precise as the series' digits.
+    CHECK((valueOf("e12(5140)") == SymbolValue(Number{4700.0, 2})));
+    CHECK((valueOf("e12(9600)") == SymbolValue(Number{10000.0, 3})));
+    CHECK((valueOf("e96(4.9e-9)") == SymbolValue(Number{4.87e-9, -11})));
+
+    // Each series, walked up a decade.
+    const auto walked = [](int series) {
+        std::vector<long> out;
+        const int figures = series <= 24 ? 2 : 3;
+        const double scale = figures == 2 ? 10.0 : 100.0;
+        double value = 1.0;
+        while (value < 10.0) {
+            out.push_back(std::lround(value * scale));
+            const auto next = standardValue(Number{value + 1e-6, -9}, series, Rounding::Up);
+            REQUIRE_OK(next);
+            value = next->value;
+        }
+        CHECK(value == 10.0);
+        return out;
+    };
+    CHECK((walked(3) == std::vector<long>{10, 22, 47}));
+    CHECK((walked(6) == std::vector<long>{10, 15, 22, 33, 47, 68}));
+    CHECK((walked(12) == std::vector<long>{10, 12, 15, 18, 22, 27, 33, 39, 47, 56, 68, 82}));
+    CHECK((walked(24) == std::vector<long>{10, 11, 12, 13, 15, 16, 18, 20, 22, 24, 27, 30, 33, 36, 39, 43, 47, 51, 56, 62, 68, 75, 82, 91}));
+    CHECK((walked(48) == std::vector<long>{100, 105, 110, 115, 121, 127, 133, 140, 147, 154, 162, 169, 178, 187, 196, 205,
+                                           215, 226, 237, 249, 261, 274, 287, 301, 316, 332, 348, 365, 383, 402, 422, 442,
+                                           464, 487, 511, 536, 562, 590, 619, 649, 681, 715, 750, 787, 825, 866, 909, 953}));
+    const std::vector<long> e96 = {100, 102, 105, 107, 110, 113, 115, 118, 121, 124, 127, 130, 133, 137, 140, 143, 147, 150, 154, 158, 162, 165, 169, 174,
+                                   178, 182, 187, 191, 196, 200, 205, 210, 215, 221, 226, 232, 237, 243, 249, 255, 261, 267, 274, 280, 287, 294, 301, 309,
+                                   316, 324, 332, 340, 348, 357, 365, 374, 383, 392, 402, 412, 422, 432, 442, 453, 464, 475, 487, 499, 511, 523, 536, 549,
+                                   562, 576, 590, 604, 619, 634, 649, 665, 681, 698, 715, 732, 750, 768, 787, 806, 825, 845, 866, 887, 909, 931, 953, 976};
+    CHECK(walked(96) == e96);
+    const std::vector<long> e192 = walked(192);
+    REQUIRE(e192.size() == 192);
+    for (std::size_t i = 0; i < e96.size(); ++i) {
+        CHECK_EQ(e192[2 * i], e96[i]);
+    }
+    CHECK_EQ(e192[185], 920L);
+    CHECK_EQ(e192[191], 988L);
+
+    // nearestExp is nearest by ratio: it turns at the geometric mean.
+    CHECK_EQ(evaluated("nearestExp(5140, 12)"), std::string("5600"));  // e12: 4700
+    CHECK_EQ(evaluated("nearestExp(5120, 12)"), std::string("4700"));
+    CHECK_EQ(evaluated("nearestExp(1.1495, 24)"), std::string("1.2"));  // e24: 1.1
+    CHECK_EQ(evaluated("nearestExp(9080, 12)"), std::string("10000"));  // e12: 8200
+    CHECK_EQ(evaluated("nearestExp(9000, 12)"), std::string("8200"));
+    CHECK_EQ(evaluated("nearestExp(4.7e-9, 192)"), std::string("4.7e-9"));
+    CHECK_EQ(evaluated("nearestExp(-5140, 12)"), std::string("-5600"));
+    CHECK_EQ(evaluated("nearestExp(0, 3)"), std::string("0"));
+    CHECK_EQ(evaluated("rkm(nearestExp(number('4k7') * 1.5, 24), 'R')"), std::string("6k8"));  // e24: 7k5
+    CHECK((valueOf("nearestExp(5140, 12)") == SymbolValue(Number{5600.0, 2})));
+    CHECK_EQ(evaluationError("nearestExp(1, 5)"), std::string("nearestExp's second argument is a series, 3, 6, 12, 24, 48, 96 or 192, and 5 is not one"));
+    CHECK_EQ(evaluationError("nearestExp(1, 12.5)"), std::string("nearestExp's second argument is a series, 3, 6, 12, 24, 48, 96 or 192, and 12.5 is not one"));
+    CHECK_EQ(transformError("A = nearestExp(1)"), std::string("at column 5: nearestExp takes two arguments, not 1"));
+    // Each turns just past the geometric mean of each two neighbours, the next
+    // decade's first included.
+    for (const int series : {3, 6, 12, 24, 48, 96, 192}) {
+        double value = 1.0;
+        while (value < 10.0) {
+            const double next = standardValue(Number{value + 1e-6, -9}, series, Rounding::Up).value_or(Number{100.0, 0}).value;
+            const double mean = std::sqrt(value * next);
+            CHECK_EQ(standardValueByRatio(Number::of(mean * (1 - 1e-9)), series).value_or(Number{}).value, value);
+            CHECK_EQ(standardValueByRatio(Number::of(mean * (1 + 1e-9)), series).value_or(Number{}).value, next);
+            value = next;
+        }
+    }
+    CHECK(!standardValueByRatio(Number{1.0, 0}, 5));
+
+    const auto none = standardValue(Number{1.0, 0}, 5);
+    REQUIRE(!none);
+    CHECK(none.error().code == qicad::ErrorCode::InvalidArgument);
+    CHECK_EQ(none.error().message, std::string("there is no series E5: there are E3, E6, E12, E24, E48, E96 and E192"));
+}
+
+TEST_CASE("inferredUnit takes a field's own unit, or its kind's") {
+    const qicad::Schematic schematic = parsed({{1, "C1", "100n"}, {2, "R5", "10kohm"}, {3, "RT1", "10k"}, {4, "BT1", "3V"}, {5, "U1", "LM358"}});
+    const auto unit = [&](std::size_t index, const std::string& field) {
+        return inferredUnit(SymbolUse(symbolAt(schematic, index)), field);
+    };
+    CHECK_EQ(unit(0, "Value"), std::string("F"));
+    CHECK_EQ(unit(0, "Voltage"), std::string("V"));
+    CHECK_EQ(unit(0, "maximum voltage"), std::string("V"));  // names ignore case
+    CHECK_EQ(unit(0, "Tolerance"), std::string());
+    CHECK_EQ(unit(1, "Value"), std::string("ohm"));  // its own first
+    CHECK_EQ(unit(1, "Power"), std::string("W"));
+    CHECK_EQ(unit(2, "Value"), std::string("\u03A9"));
+    CHECK_EQ(unit(3, "Value"), std::string("V"));
+    CHECK_EQ(unit(3, "Capacity"), std::string("Ah"));
+    CHECK_EQ(unit(4, "Value"), std::string());  // not a number, and U says nothing
+
+    const auto onC1 =
+        evaluate(transformValue("rkm(number($(Value)), inferredUnit('Value')) ++ ' ' ++ inferredUnit('Voltage')"), SymbolUse(symbolAt(schematic, 0)));
+    REQUIRE_OK(onC1);
+    CHECK((*onC1 == SymbolValue(std::string("100n V"))));
+
+    // With no field, that of the field holding the quantity the kind is chosen
+    // by, else Value's.
+    const auto principal = [&](std::size_t index) {
+        return inferredUnit(SymbolUse(symbolAt(schematic, index)));
+    };
+    CHECK_EQ(principal(0), std::string("F"));       // Capacitance, from C
+    CHECK_EQ(principal(1), std::string("\u03A9"));  // Resistance, from R, not Value's own
+    CHECK_EQ(principal(2), std::string("\u03A9"));  // Resistance, from RT
+    CHECK_EQ(principal(3), std::string("Ah"));      // Capacity, from BT, not Value's V
+    CHECK_EQ(principal(4), std::string());          // U has none, nor has Value
+    // Others' fields are not looked at.
+    const auto clocked = transformed(transform("[Frequency = '16 MHz', Capacitance = '1nF', Value = '3V3']"), SymbolUse(symbolAt(schematic, 4)));
+    REQUIRE_OK(clocked);
+    CHECK_EQ(inferredUnit(SymbolUse(*clocked)), std::string("V"));
+    const auto capacitor = transformed(transform("[Capacitance = '1 mAh', Resistance = '1R']"), SymbolUse(symbolAt(schematic, 0)));
+    REQUIRE_OK(capacitor);
+    CHECK_EQ(inferredUnit(SymbolUse(*capacitor)), std::string("Ah"));  // its own, past the prefix, though odd
+    const qicad::Schematic others = parsed({{1, "VR1", "5V"}, {2, "Y1", "16M"}, {3, "L1", "10u"}, {4, "F1", "500m"}, {5, "D1", "1N4148"}});
+    CHECK_EQ(inferredUnit(SymbolUse(symbolAt(others, 0))), std::string("V"));  // Value, from VR
+    CHECK_EQ(inferredUnit(SymbolUse(symbolAt(others, 1))), std::string("Hz"));
+    CHECK_EQ(inferredUnit(SymbolUse(symbolAt(others, 2))), std::string("H"));
+    CHECK_EQ(inferredUnit(SymbolUse(symbolAt(others, 3))), std::string("A"));
+    CHECK_EQ(inferredUnit(SymbolUse(symbolAt(others, 4))), std::string());
+    const auto onR5 = evaluate(transformValue("siString(number($(Value)) * 2, inferredUnit())"), SymbolUse(symbolAt(schematic, 1)));
+    REQUIRE_OK(onR5);
+    CHECK((*onR5 == SymbolValue(std::string("20k\u03A9"))));
+}
+
+TEST_CASE("text is taken as true or false where one is wanted") {
+    CHECK(truth("' TRUE ' && '1' && !'0' && !' False'"));
+    CHECK(!truth("false && 'yes'"));  // not looked at
+    CHECK_EQ(truthError("'yes' && true"), std::string("&& takes true or false, and 'yes' is neither (true and 1 are true, false and 0 false)"));
+    CHECK_EQ(truthError("!$(Value) == 'x'"), std::string("! takes true or false, and 'v' is neither (true and 1 are true, false and 0 false)"));
+
+    // == compares numbers as numbers, true or false as such, and others as text.
+    CHECK(truth("1 == 1.0 && '1.0' != '1' && true == '1' && false != ' true '"));
+    CHECK(truth("number('4k7') > 4699 && number('4k7') <= 4700 && number('1k') == 1000 && -1 < 0"));
+    CHECK_EQ(truthError("true == 'x'"), std::string("== takes true or false, and 'x' is neither (true and 1 are true, false and 0 false)"));
+    CHECK_EQ(truthError("(1 if true else 'x') == true"), std::string("== compares like with like, but 1 is a number, and true is true or false"));
+    CHECK_EQ(truthError("(true if true else 'x') ~~ 'x'"), std::string("~~ takes text, but true is true or false: string(...) writes it as text"));
+    CHECK_EQ(truthError("1 if true else 'x'"), std::string("a predicate must be true or false, but 1 is a number"));
+    CHECK_EQ(truthError("true && (2 if true else 'x')"), std::string("&& takes true or false, but 2 is a number"));
+    CHECK(truth("'1' if true else 2"));
+
+    // A number and text, when the text reads as the number, with its prefix or
+    // without.
+    CHECK(truth("'100' == 100 && '100µF' == 100 && '23u6' == 0.0000236 && '3V3' == 3.3"));
+    CHECK(truth("100 == ' 100.0 ' && 1 == '1.0' && 1.5 == '1.50' && '1,000' == 1000 && '1e3' == 1000"));
+    CHECK(truth("'100µF' == 0.0001 && '4k7' == 4700 && '4k7' == 4.7 && '1e6pΩ' == 1e-6 && '1e6pΩ' == 1e6 && '2R2' == 2.2"));
+    CHECK(truth("'10k' != 10.5 && '4,7' != 4.7 && 'abc' != 0 && '' != 0 && ' ' != 0 && '-1k' == -1000"));
+
+    // Numbers agree to one place past the finer: those differing in a digit
+    // written are not equal.
+    CHECK(truth("29.9 == 29.89999999999965 && 29.99999999999951 == '30R0' && 29.9 != '30R0' && 29.9 != 30"));
+    CHECK(truth("0.1 + 0.2 == 0.3 && number('4k7') * 3 / 3 == 4700 && 1 / 3 != 0.3333 && 1 / 3 == 0.3333333333333333"));
+    CHECK(truth("1 != 1.04 && 1 != 1.004 && 1000 != 1040 && 1000 != 1001 && 1e6 != 1000001 && 4700 != 4700.04"));
+    CHECK(truth("'4k7' != 4700.04 && '4k7' != 4704 && '1k' != 1020 && '1k' != 1000.5 && '1k02' == 1020 && '100nF' == 1.0000000000000001e-7"));
+    CHECK(truth("'4k75' == 4.75 && '4k75' == 4750 && '4k75' != 4751 && '4.70k' != 4700.004 && '4.70k' == 4700 && '1.000k' != 1000.4"));
+    CHECK(truth("1e17 == 100000000000000016 && 1e17 != 100000000001000000 && 1e17 == 100000000000000100"));  // past 12 digits is error
+    CHECK(truth("2.5e-9 == 2.5e-9 && 2.5e-9 != 2.6e-9 && 1e-300 != 2e-300"));
+    // A number is precise to 12 significant digits at most: past them is the
+    // error arithmetic leaves, which may be on both sides.
+    CHECK(truth("29.9999999999957 == 30.00000000000000016 && 29.9999999999957 == 30.0000000000036"));
+    CHECK(truth("29.9999999999957 == 30 && 29.9999999999957 != 30.04 && 29.89999999999965 == 29.90000000000041"));
+    CHECK(truth("29.89999999999965 != 29.91 && 0.09999999999999964 == 0.1000000000000036 && 0.0999999999 != 0.1000000001"));
+    CHECK(truth("(1.1 - 1) * 1000 == 100 && number('4k7') / 7 * 7 == number('4k7') / 3 * 3 && 1 == 1.0000000000001"));
+    // As is error past where arithmetic's digits end, as subtracting nearly
+    // equal numbers leaves.
+    CHECK(truth("1e6 + 0.1 - 1e6 == 0.1 && 0.1 + 0.2 - 0.3 == 0 && 1.00 != 1.004"));
+    CHECK(truth("123456.789012 != 123456.789013 && 1234567.89012 == 1234567.890123 && 1234567.890123 == 1234567.8901234 && 2.5e-9 == 2.4999999999997e-9"));
+    // Orders take those == finds equal as equal.
+    CHECK(truth("0.1 + 0.2 <= 0.3 && !(0.1 + 0.2 > 0.3) && 0.3 >= 0.1 + 0.2 && !(0.3 < 0.1 + 0.2) && 1 < 1.04 && !(1 < 1.0000000000001)"));
+    CHECK(truth("'100nF' === 100 && !('100nF' !== 1e-7)"));
+
+    const qicad::Schematic schematic = parsed({{1, "C1", "1"}, {2, "C2", "v"}});
+    CHECK(matches(predicate("$(Value)"), SymbolUse(symbolAt(schematic, 0))).value_or(false));
+    CHECK(matches(predicate("!$(Value) == 'false'"), SymbolUse(symbolAt(schematic, 0))).value_or(false));
+    const auto neither = matches(predicate("$(Value)"), SymbolUse(symbolAt(schematic, 1)));
+    REQUIRE(!neither);
+    CHECK(neither.error().code == qicad::ErrorCode::InvalidArgument);
+    CHECK_EQ(neither.error().message, std::string("a predicate must be true or false, and 'v' is neither (true and 1 are true, false and 0 false)"));
 }
 
 TEST_CASE("symbol predicates compare text") {
@@ -411,26 +899,26 @@ TEST_CASE("symbol predicates compare text") {
     CHECK(check("$(Missing) == ''", 0));
     CHECK(!check("$(Missing) ~~ '.+'", 0));
     CHECK(check("!($(Value) == '100nF') || $(Reference) == 'C1'", 0));
-    CHECK(check("!$(Value) == '10nF'", 0));
     // Fields with fields, and with what is worked out.
-    CHECK(check("$(Reference) == concat('C', 6 * 2)", 1));
+    CHECK(check("$(Reference) == 'C' ++ 6 * 2", 1));
     CHECK(!check("$(Reference) == $(Value)", 1));
-    CHECK(check("$(Reference) ~~ concat('[', 'C', ']', '\\d+')", 1));
-    CHECK(check("concat($(Reference), $(Value)) == 'C12100nF'", 1));
+    CHECK(check("$(Reference) ~~ '[' ++ 'C' ++ ']' ++ '\\d+'", 1));
+    CHECK(check("$(Reference) ++ $(Value) == 'C12100nF'", 1));
+    CHECK(check("number($(Value)) == 100e-9 && unit($(Value)) == 'F'", 1));
 
     // && and || look no further than they need, and give up when what they
     // need cannot be worked out.
-    CHECK(!check("$(Value) == 'x' && $(Value) + 1 == 2", 0));
-    CHECK(check("$(Value) == '100nF' || $(Value) + 1 == 2", 0));
-    const auto failing = matches(predicate("$(Value) == '100nF' && $(Value) + 1 == 2"), SymbolUse(symbolAt(schematic, 0)));
+    CHECK(!check("$(Value) == 'x' && number($(Reference)) == 2", 0));
+    CHECK(check("$(Value) == '100nF' || number($(Reference)) == 2", 0));
+    const auto failing = matches(predicate("$(Value) == '100nF' && number($(Reference)) == 2"), SymbolUse(symbolAt(schematic, 0)));
     REQUIRE(!failing);
-    CHECK_EQ(failing.error().message, std::string("+ takes numbers, and '100nF' is not one"));
+    CHECK_EQ(failing.error().message, std::string("number reads SI or RKM notation, and 'C1' is not a number"));
 
     // A pattern is compiled once when it is written, else when it is worked out.
     const auto bad = compile(F{"~~", {V{"Value"}, C{"(unclosed"}}});
     REQUIRE(!bad);
     CHECK(bad.error().code == qicad::ErrorCode::InvalidValue);
-    const auto test = compile(predicate("$(Reference) ~~ concat('(', $(Value))"));
+    const auto test = compile(predicate("$(Reference) ~~ '(' ++ $(Value)"));
     REQUIRE_OK(test);
     const auto badLater = (*test)(SymbolUse(symbolAt(schematic, 0)));
     REQUIRE(!badLater);
@@ -473,8 +961,11 @@ TEST_CASE("a symbol's fields are read expanded on a use, or as stored") {
     // A literal comparison reads every field in either side as stored.
     CHECK(!check("$(Value) == $$(Value)", onA));
     CHECK(check("$(Value) === $$(Value)", onA));
-    CHECK(check("concat($(Value), '!') === '${CAP}!'", onA));
+    CHECK(check("$(Value) ++ '!' === '${CAP}!'", onA));
     CHECK(check("$(Value) == '100nF' && $(Value) === '${CAP}'", onA));
+    CHECK(check("number($(Value)) == 1e-7", onA));
+    CHECK(check("$(Value) == 1e-7 && $(Value) == 100", onA));
+    CHECK(!check("$(Value) === 100", onA));  // ${CAP} is not a number
 
     const auto expanded = evaluate(V{"Value"}, onA);
     const auto stored = evaluate(V{"Value", true}, onA);
@@ -487,13 +978,13 @@ TEST_CASE("a symbol's fields are read expanded on a use, or as stored") {
 TEST_CASE("every change a transform makes reads the symbol as it was") {
     const qicad::Schematic schematic = parsed({{1, "C1", "1"}});
     const SymbolUse use(symbolAt(schematic, 0));
-    const auto swapped = transformed(transform("[$(Value) = $(Reference), $(Reference) = $(Value), $(Count) = $(Value) + 1]"), use);
+    const auto swapped = transformed(transform("[Value = $(Reference), Reference = $(Value), Count = number($(Value)) + 1]"), use);
     REQUIRE_OK(swapped);
     CHECK_EQ(field(*swapped, "Value"), std::string("C1"));
     CHECK_EQ(field(*swapped, "Reference"), std::string("1"));
     CHECK_EQ(field(*swapped, "Count"), std::string("2"));
 
-    const auto made = assignments(transform("[$(B) = 1, $(A) = $(B)]"), use);
+    const auto made = assignments(transform("[B = 1, A = $(B)]"), use);
     REQUIRE_OK(made);
     CHECK((*made == std::vector<FieldAssignment>{{"B", "1"}, {"A", ""}}));
 
@@ -504,14 +995,14 @@ TEST_CASE("every change a transform makes reads the symbol as it was") {
     const auto unnamed = transformed(FieldTransform{"", C{"1"}}, use);
     REQUIRE(!unnamed);
     CHECK(unnamed.error().code == qicad::ErrorCode::InvalidArgument);
-    const auto failing = transformed(transform("[$(A) = 1, $(B) = $(Value) / 0]"), use);
+    const auto failing = transformed(transform("[A = 1, B = number($(Value)) / 0]"), use);
     REQUIRE(!failing);
-    CHECK_EQ(failing.error().message, std::string("setting B: '1' / '0' divides by zero"));
+    CHECK_EQ(failing.error().message, std::string("setting B: 1 / 0 divides by zero"));
 }
 
 TEST_CASE("setting a symbol's Reference on a use sets that use's") {
     const qicad::Schematic schematic = parsed({{1, "C1", "1"}, {2, "C2", "2", {{rootPath + "/a", "C2"}, {rootPath + "/b", "C102"}}}, {3, "C3", "3", {}}});
-    const SymbolTransform rename = transform("$(Reference) = concat('C', $(Value) + 10)");
+    const SymbolTransform rename = transform("Reference = 'C' ++ number($(Value)) + 10");
 
     // With one use, the record and the property.
     const auto one = transformed(rename, SymbolUse(symbolAt(schematic, 0)));
@@ -627,7 +1118,7 @@ TEST_CASE("mapSymbols changes nothing when given what is not its own placed symb
 
 TEST_CASE("modifySymbols changes the fields of the symbols chosen") {
     qicad::Schematic schematic = example();
-    const SymbolTransform count = transform("[$(Value) = '1µF', $('Modification Count') = 1 + $('Modification Count')]");
+    const SymbolTransform count = transform("[Value = '1µF', Modification Count = 1 if $(Modification Count) == '' else number($(Modification Count)) + 1]");
     const auto report = schematic.modifySymbols({}, predicate("$(Value) == '100nF' && $(Reference) ~~ 'C.*' && $(Reference) != 'C12'"), count);
     REQUIRE_OK(report);
     CHECK_EQ(report->matched, std::size_t{1});
@@ -675,14 +1166,14 @@ TEST_CASE("modifySymbols reads text variables expanded") {
     REQUIRE_OK(project);
     qicad::Environment environment;
     environment.project = &*project;
-    const auto expanded = schematic.modifySymbols(environment, predicate("$(Value) == '100nF'"), transform("$(Note) = concat($(Value), '/', $$(Value))"));
+    const auto expanded = schematic.modifySymbols(environment, predicate("$(Value) == '100nF'"), transform("Note = $(Value) ++ '/' ++ $$(Value)"));
     REQUIRE_OK(expanded);
     CHECK_EQ(expanded->matched, std::size_t{2});
     CHECK_EQ(field(symbolAt(schematic, 0), "Note"), std::string("100nF/${CAP}"));
     CHECK_EQ(field(symbolAt(schematic, 1), "Note"), std::string("100nF/100nF"));
     CHECK_EQ(field(symbolAt(schematic, 2), "Note"), std::string());
 
-    const auto literal = schematic.modifySymbols(environment, predicate("$(Value) ~~~ '\\$\\{.*\\}'"), transform("$(Value) = '10nF'"));
+    const auto literal = schematic.modifySymbols(environment, predicate("$(Value) ~~~ '\\$\\{.*\\}'"), transform("Value = '10nF'"));
     REQUIRE_OK(literal);
     CHECK_EQ(literal->changed, std::size_t{2});
     CHECK_EQ(field(symbolAt(schematic, 0), "Value"), std::string("10nF"));
@@ -692,20 +1183,20 @@ TEST_CASE("modifySymbols reads text variables expanded") {
 
 TEST_CASE("modifySymbols changes nothing when a symbol cannot be changed") {
     qicad::Schematic schematic = parsed({{1, "C1", "1"}, {2, "C2", "two"}, {3, "C3", "3"}});
-    const auto changed = schematic.modifySymbols({}, F{"&&", {}}, transform("$(Value) = $(Value) * 2"));
+    const auto changed = schematic.modifySymbols({}, F{"&&", {}}, transform("Value = number($(Value)) * 2"));
     REQUIRE(!changed);
-    CHECK_EQ(changed.error().message, std::string("C2 on /: setting Value: * takes numbers, and 'two' is not one"));
+    CHECK_EQ(changed.error().message, std::string("C2 on /: setting Value: number reads SI or RKM notation, and 'two' is not a number"));
     CHECK(!schematic.canUndo());
     CHECK_EQ(field(symbolAt(schematic, 0), "Value"), std::string("1"));
 
-    const auto badPattern = schematic.modifySymbols({}, F{"~~", {V{"Value"}, C{"["}}}, transform("$(Value) = 1"));
+    const auto badPattern = schematic.modifySymbols({}, F{"~~", {V{"Value"}, C{"["}}}, transform("Value = 1"));
     REQUIRE(!badPattern);
     CHECK(badPattern.error().code == qicad::ErrorCode::InvalidValue);
 }
 
 TEST_CASE("modifySymbols looks at each use of a sheet") {
     Hierarchy project;
-    const auto passed = project.schematic.modifySymbols(project.environment, predicate("$(Value) == '2'"), transform("$(Reference) = concat('G', $(Value))"),
+    const auto passed = project.schematic.modifySymbols(project.environment, predicate("$(Value) == '2'"), transform("Reference = 'G' ++ $(Value)"),
                                                         project.files({project.childPath()}));
     REQUIRE_OK(passed);
     CHECK_EQ(passed->matched, std::size_t{1});
@@ -721,7 +1212,7 @@ TEST_CASE("modifySymbols looks at each use of a sheet") {
     CHECK_EQ(field(x, "Reference"), std::string("X1"));  // A's, first by page number
 
     // Y1 is recorded on A only: once a reference changes, every use is.
-    const auto renamed = project.schematic.modifySymbols(project.environment, predicate("$(Reference) == 'Y1'"), transform("$(Reference) = 'Z9'"),
+    const auto renamed = project.schematic.modifySymbols(project.environment, predicate("$(Reference) == 'Y1'"), transform("Reference = 'Z9'"),
                                                          project.files({project.childPath()}));
     REQUIRE_OK(renamed);
     CHECK_EQ(renamed->changes.size(), std::size_t{2});
@@ -733,7 +1224,7 @@ TEST_CASE("modifySymbols looks at each use of a sheet") {
 
 TEST_CASE("modifySymbols refuses to give a shared field two values") {
     Hierarchy project;
-    const auto clash = project.schematic.modifySymbols(project.environment, predicate("$(Reference) ~~ 'X.*'"), transform("$(Note) = $(Value)"),
+    const auto clash = project.schematic.modifySymbols(project.environment, predicate("$(Reference) ~~ 'X.*'"), transform("Note = $(Value)"),
                                                        project.files({project.childPath()}));
     REQUIRE(!clash);
     CHECK(clash.error().code == qicad::ErrorCode::InvalidArgument);
@@ -741,7 +1232,7 @@ TEST_CASE("modifySymbols refuses to give a shared field two values") {
     CHECK_EQ(field(symbolAt(*project.child(), 0), "Note"), std::string());
 
     // As stored, they agree.
-    const auto stored = project.schematic.modifySymbols(project.environment, predicate("$(Reference) ~~ 'X.*'"), transform("$(Note) = $$(Value)"),
+    const auto stored = project.schematic.modifySymbols(project.environment, predicate("$(Reference) ~~ 'X.*'"), transform("Note = $$(Value)"),
                                                         project.files({project.childPath()}));
     REQUIRE_OK(stored);
     CHECK_EQ(stored->changes.size(), std::size_t{1});
@@ -751,7 +1242,7 @@ TEST_CASE("modifySymbols refuses to give a shared field two values") {
 
 TEST_CASE("modifySymbols takes the files, the hierarchy below them, or the project") {
     const SymbolPredicate all = F{"&&", {}};
-    const SymbolTransform mark = transform("$(Mark) = 'yes'");
+    const SymbolTransform mark = transform("Mark = 'yes'");
     {
         Hierarchy project;
         const auto root = project.schematic.modifySymbols(project.environment, all, mark);

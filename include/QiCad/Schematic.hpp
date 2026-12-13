@@ -401,7 +401,7 @@ namespace qicad {
         // expanded, and works on the sheets of the project as annotate() does:
         //
         //     Result<schematic::SymbolModificationReport> report = schematic.modifySymbols(environment,
-        //         *schematic::parseSymbolPredicate("$(Value) == '100nF'"), *schematic::parseSymbolTransform("$(Value) = '1µF'"));
+        //         *schematic::parseSymbolPredicate("$(Value) == '100nF'"), *schematic::parseSymbolTransform("Value = '1µF'"));
         //     for (const schematic::ChangedSheet& sheet : report->sheets) {
         //         sheet.schematic->write(sheet.path);
         //     }

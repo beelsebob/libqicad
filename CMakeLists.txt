@@ -587,7 +587,7 @@ if(QICAD_BUILD_TESTS)
                  ${symbols_fixture})
         set_tests_properties(qicad_tool_modify_symbols_copy PROPERTIES FIXTURES_SETUP symbols)
         set(modify_predicate "$(Value) == '10k' && $(Reference) ~~ 'R.*' && $(Reference) != 'R5'")
-        set(modify_transform "[$(Value) = '4k7', $('Modification Count') = 1 + $('Modification Count')]")
+        set(modify_transform "[Value = '4k7', Modification Count = 1 if $(Modification Count) == '' else number($(Modification Count)) + 1]")
         set(modified_first "demo.kicad_sch: R\\? on /: Value: '10k' -> '4k7'\n.*demo.kicad_sch: R\\? on /: Modification Count: \\(none\\) -> '1'\n.*1 symbol\\(s\\) matched, 1 changed")
         add_test(NAME qicad_tool_modify_symbols_dry_run COMMAND qicad_tool modifySymbols --dry-run "${modify_predicate}" "${modify_transform}"
                  ${symbols_fixture}/demo.kicad_sch)
@@ -604,39 +604,46 @@ if(QICAD_BUILD_TESTS)
                              "demo.kicad_sch: R\\? on /: Modification Count: '1' -> '2'\n.*channel.kicad_sch: R\\? on /Left/: Value: '1k' -> '4k7'\n.*channel.kicad_sch: R\\? on /Left/: Modification Count: \\(none\\) -> '1'\n.*2 symbol\\(s\\) matched, 2 changed. 2 file\\(s\\) written")
         # A sheet named alone is found in the project beside it, and its symbols
         # read on each use: the sheet name a field holds is each use's own.
-        add_test(NAME qicad_tool_modify_symbols_note COMMAND qicad_tool modifySymbols "$(Reference) == 'R?'" "$(Note) = '\${SHEETNAME}'"
+        add_test(NAME qicad_tool_modify_symbols_note COMMAND qicad_tool modifySymbols "$(Reference) == 'R?'" "Note = '\${SHEETNAME}'"
                  ${symbols_fixture}/channel.kicad_sch)
         set_tests_properties(qicad_tool_modify_symbols_note PROPERTIES DEPENDS qicad_tool_modify_symbols_again PASS_REGULAR_EXPRESSION
                              "channel.kicad_sch: a sheet of .*demo.kicad_pro\n.*channel.kicad_sch: R\\? on /Left/: Note: \\(none\\) -> '\\$.SHEETNAME.'\n.*1 symbol\\(s\\) matched, 1 changed. 1 file\\(s\\) written")
         add_test(NAME qicad_tool_modify_symbols_per_use COMMAND qicad_tool modifySymbols "$(Note) === '\${SHEETNAME}'"
-                 "$(Reference) = concat('R', $(Note), 1)" ${symbols_fixture}/channel.kicad_sch)
+                 "Reference = 'R' ++ $(Note) ++ 1" ${symbols_fixture}/channel.kicad_sch)
         set_tests_properties(qicad_tool_modify_symbols_per_use PROPERTIES DEPENDS qicad_tool_modify_symbols_note PASS_REGULAR_EXPRESSION
                              "channel.kicad_sch: R\\? on /Left/: Reference: 'R\\?' -> 'RLeft1'\n.*channel.kicad_sch: R\\? on /Right/: Reference: 'R\\?' -> 'RRight1'\n.*1 symbol\\(s\\) matched, 1 changed. 1 file\\(s\\) written")
         add_test(NAME qicad_tool_modify_symbols_per_use_written COMMAND ${CMAKE_COMMAND} -E cat ${symbols_fixture}/channel.kicad_sch)
         set_tests_properties(qicad_tool_modify_symbols_per_use_written PROPERTIES DEPENDS qicad_tool_modify_symbols_per_use PASS_REGULAR_EXPRESSION
                              "\\(property \"Reference\" \"RLeft1\".*\\(reference \"RLeft1\"\\).*\\(reference \"RRight1\"\\)")
         # A field is one for every use, so cannot be given each use's sheet name.
-        add_test(NAME qicad_tool_modify_symbols_shared COMMAND qicad_tool modifySymbols --dry-run "$(Note) ~~ '.+'" "$(Value) = $(Note)"
+        add_test(NAME qicad_tool_modify_symbols_shared COMMAND qicad_tool modifySymbols --dry-run "$(Note) ~~ '.+'" "Value = $(Note)"
                  ${symbols_fixture}/channel.kicad_sch)
         set_tests_properties(qicad_tool_modify_symbols_shared PROPERTIES DEPENDS qicad_tool_modify_symbols_per_use PASS_REGULAR_EXPRESSION
                              "RLeft1: Value would be 'Left' on /Left/ and 'Right' on /Right/, but it is one field, shared by every use of the sheet\n.*nothing written, as not every file could be changed")
-        add_test(NAME qicad_tool_modify_symbols_project COMMAND qicad_tool modifySymbols --project --dry-run "$(Value) ~~ '\\d+k\\d*'" "$(Value) = 'x'"
+        add_test(NAME qicad_tool_modify_symbols_project COMMAND qicad_tool modifySymbols --project --dry-run "$(Value) ~~ '\\d+k\\d*'" "Value = 'x'"
                  ${symbols_fixture}/demo.kicad_pro)
         set_tests_properties(qicad_tool_modify_symbols_project PROPERTIES DEPENDS qicad_tool_modify_symbols_shared PASS_REGULAR_EXPRESSION
                              "3 symbol\\(s\\) matched, 3 changed. dry run, nothing written")
-        # A value that is not a number cannot be counted, so nothing is written.
-        add_test(NAME qicad_tool_modify_symbols_not_a_number COMMAND qicad_tool modifySymbols "$(Value) == '10k'" "$(Value) = $(Value) + 1"
+        # A value that cannot be worked out on one symbol, so nothing is written.
+        add_test(NAME qicad_tool_modify_symbols_not_a_number COMMAND qicad_tool modifySymbols "$(Value) == '10k'" "Value = 1 / (number($(Value)) - 10000)"
                  ${symbols_fixture}/demo.kicad_sch)
         set_tests_properties(qicad_tool_modify_symbols_not_a_number PROPERTIES DEPENDS qicad_tool_modify_symbols_project PASS_REGULAR_EXPRESSION
-                             "R5 on /: setting Value: \\+ takes numbers, and '10k' is not one\n.*nothing written, as not every file could be changed")
+                             "R5 on /: setting Value: 1 / 0 divides by zero\n.*nothing written, as not every file could be changed")
+        # Values read in SI notation, worked on, and written in RKM and SI notation
+        # with the unit a resistor's value has.
+        add_test(NAME qicad_tool_modify_symbols_si COMMAND qicad_tool modifySymbols --project --dry-run "$(Reference) ~~ 'R.*'"
+                 "[Value = rkm(number($(Value)) * 2, inferredUnit('Value')), Note = siString(number($(Value)), inferredUnit()) if $(Value) == 10000 else 'small']"
+                 ${symbols_fixture}/demo.kicad_pro)
+        set_tests_properties(qicad_tool_modify_symbols_si PROPERTIES DEPENDS qicad_tool_modify_symbols_not_a_number PASS_REGULAR_EXPRESSION
+                             "R\\? on /: Value: '4k7' -> '9k4'\n.*R\\? on /: Note: \\(none\\) -> 'small'\n.*R5 on /: Value: '10k' -> '20k'\n.*R5 on /: Note: \\(none\\) -> '10kΩ'\n.*channel.kicad_sch: RLeft1 on /Left/: Value: '4k7' -> '9k4'\n.*3 symbol\\(s\\) matched, 3 changed. dry run, nothing written")
         add_test(NAME qicad_tool_modify_symbols_usage COMMAND qicad_tool modifySymbols "$(Value) = '10k'" "${modify_transform}" ${symbols_fixture}/demo.kicad_sch)
         set_tests_properties(qicad_tool_modify_symbols_usage PROPERTIES PASS_REGULAR_EXPRESSION
                              "qicad modifySymbols: the predicate at column 10: expected an operator or the end \\(== compares. = sets a field, in a transform\\), found =\nusage: qicad")
-        # A field is written $(...) wherever it is, and the predicate is true or false.
-        add_test(NAME qicad_tool_modify_symbols_types COMMAND qicad_tool modifySymbols "concat($(Value), 'x')" "${modify_transform}"
+        # A field's value is written $(...), and the predicate is true or false.
+        add_test(NAME qicad_tool_modify_symbols_types COMMAND qicad_tool modifySymbols "number($(Value))" "${modify_transform}"
                  ${symbols_fixture}/demo.kicad_sch)
         set_tests_properties(qicad_tool_modify_symbols_types PROPERTIES PASS_REGULAR_EXPRESSION
-                             "the predicate at column 1: a predicate must be true or false, but concat.\\$.Value., 'x'. is text")
+                             "the predicate at column 1: a predicate must be true or false, but number.\\$.Value.. is a number")
         add_test(NAME qicad_tool_modify_symbols_bare COMMAND qicad_tool modifySymbols "Value == '10k'" "${modify_transform}" ${symbols_fixture}/demo.kicad_sch)
         set_tests_properties(qicad_tool_modify_symbols_bare PROPERTIES PASS_REGULAR_EXPRESSION
                              "the predicate at column 1: Value is not a value: a field's value is written .\\(Value\\), and text is quoted")
@@ -646,7 +653,8 @@ if(QICAD_BUILD_TESTS)
                              "qicad modifySymbols: give only one of --recursive and --project\nusage: qicad")
         set_tests_properties(qicad_tool_modify_symbols_dry_run qicad_tool_modify_symbols qicad_tool_modify_symbols_again qicad_tool_modify_symbols_note
                              qicad_tool_modify_symbols_per_use qicad_tool_modify_symbols_per_use_written qicad_tool_modify_symbols_shared
-                             qicad_tool_modify_symbols_project qicad_tool_modify_symbols_not_a_number qicad_tool_modify_symbols_usage
+                             qicad_tool_modify_symbols_project qicad_tool_modify_symbols_not_a_number qicad_tool_modify_symbols_si
+                             qicad_tool_modify_symbols_usage
                              qicad_tool_modify_symbols_types qicad_tool_modify_symbols_bare qicad_tool_modify_symbols_scopes
                              PROPERTIES FIXTURES_REQUIRED symbols RESOURCE_LOCK symbols)
         # A schematic changed in place keeps its KiCad major version: KiCad 10's is

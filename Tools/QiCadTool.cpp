@@ -379,7 +379,7 @@
 // describes:
 //
 //   qicad modifySymbols '$(Value) == "100nF" && $(Reference) ~~ "C.*" && $(Reference) != "C12"'
-//       '[$(Value) = "1µF", $("Modification Count") = 1 + $("Modification Count")]' power.kicad_sch
+//       '[Value = "1µF", Modification Count = 1 if $(Modification Count) == "" else number($(Modification Count)) + 1]' power.kicad_sch
 //
 // (one command line).  A shell expands `$(...)` and `$$` between double quotes,
 // so PREDICATE and TRANSFORM are best put between single ones, and their
