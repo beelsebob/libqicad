@@ -26,12 +26,17 @@ namespace qicad::schematic {
         inline constexpr std::int64_t perSymbolInstances = 20221002;      ///< Symbol instances under each symbol
         inline constexpr std::int64_t perSheetInstances = 20221110;       ///< Sheet instances under each sheet
         inline constexpr std::int64_t instanceValueFootprint = 20221126;  ///< Instance value/footprint removed
+        inline constexpr std::int64_t descriptionField = 20230620;        ///< `ki_description` -> `Description`
+        inline constexpr std::int64_t simulationFlag = 20230808;          ///< `Sim.Enable` 0 -> `exclude_from_sim`
         inline constexpr std::int64_t barDelimitsAtoms = 20240620;        ///< `|` delimits atoms
         inline constexpr std::int64_t normalizedHide = 20241004;          ///< Bare `hide` before this
         inline constexpr std::int64_t literalTilde = 20250318;            ///< `~` meant "empty" before this
         inline constexpr std::int64_t tableCellUuids = 20250425;          ///< Table-cell UUIDs introduced
+        inline constexpr std::int64_t bodyStyle = 20250827;               ///< `convert` -> `body_style`
         inline constexpr std::int64_t variantBomSemantics = 20260306;     ///< Variant `in_bom` inverted before this
         inline constexpr std::int64_t imageScale = 20260623;              ///< Image-scale correction
+        inline constexpr std::int64_t closedFill = 20260803;              ///< Normalized polygon closing edge
+        inline constexpr std::int64_t fontBaseThickness = 20260826;       ///< Bold stroke-font thickness is the base width
     }  // namespace versions
 
 }  // namespace qicad::schematic

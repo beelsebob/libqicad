@@ -1,0 +1,5 @@
+(kicad_pcb
+	(version 20261018)
+	(generator "qicad_tests")
+	(layers (0 "F.Cu" signal) (2 "B.Cu" signal))
+)

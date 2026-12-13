@@ -8,6 +8,7 @@
 
 #include "Detail/SchematicDrawing.hpp"
 #include "Detail/SchematicJobs.hpp"
+#include "NumberedSheets.hpp"
 #include "QiCad/Environment.hpp"
 #include "QiCad/Project.hpp"
 #include "QiCad/Schematic.hpp"
@@ -298,6 +299,39 @@ TEST_CASE("schematic connectivity: sheet pins join their sheet's hierarchical la
     // A child's items keep their own local name under the parent's.
     CHECK(c.sheets[1].itemLocalNames.at(0) == "IN");
     CHECK(c.sheets[0].itemLocalNames.at(2) == "TOP");
+}
+
+TEST_CASE("schematic connectivity: the nets are the same whatever order the pages are in") {
+    const test::NumberedSheets sheets("connectivity");
+    const auto plotted = qicad::detail::schematicPages(sheets.root, sheets.environment);
+    const auto numbered = qicad::detail::byPageNumber(plotted);
+    REQUIRE(numbered.size() == 4);
+    CHECK(plotted.front().sheetPath == "/");
+    CHECK(numbered.front().sheetPath == "/B/N/");
+    REQUIRE(numbered.front().parent.has_value());
+    CHECK(numbered[*numbered.front().parent].sheetPath == "/B/");
+    const auto first = qicad::detail::schematicConnectivity(plotted, sheets.environment);
+    const auto second = qicad::detail::schematicConnectivity(numbered, sheets.environment);
+    REQUIRE(first.has_value());
+    REQUIRE(second.has_value());
+    CHECK(first->nets.size() == second->nets.size());
+    for (const auto& here : first->sheets) {
+        const auto* there = second->sheet(here.path);
+        REQUIRE(there != nullptr);
+        REQUIRE(here.items.size() == there->items.size());
+        for (const auto& [item, net] : here.items) {
+            CHECK(first->nets[net] == second->nets[there->items.at(item)]);
+        }
+        REQUIRE(here.symbolPins.size() == there->symbolPins.size());
+        for (const auto& [pin, net] : here.symbolPins) {
+            CHECK(first->nets[net] == second->nets[there->symbolPins.at(pin)]);
+        }
+    }
+    CHECK(second->netOf(sheets.pathN, 1)->name == "/B/N/X");
+    // Of the two definitions of PAIR, A's is the last loaded.
+    const auto* bus = second->netOf(sheets.rootPath, 0);
+    REQUIRE(bus != nullptr);
+    CHECK((bus->members == std::vector<std::string>{"/V.P", "/V.Q"}));
 }
 
 TEST_CASE("schematic connectivity: the job derives it in the background") {

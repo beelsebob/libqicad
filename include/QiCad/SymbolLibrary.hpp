@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "QiCad/Common.hpp"
+#include "QiCad/Compatibility.hpp"
 #include "QiCad/Document.hpp"
 #include "QiCad/Symbol.hpp"
 #include "QiCad/SymbolLibrary/Entry.hpp"
@@ -160,6 +161,9 @@ namespace qicad {
 
         /// Every problem strict writing would report for this SymbolLibrary.
         [[nodiscard]] std::vector<Error> validate() const;
+
+        /// What writing this for `release` (WriteOptions::release) has no place for.
+        [[nodiscard]] Compatibility compatibility(KiCadRelease release) const;
 
         /// A member's document as SymbolLibraryDirectory::write writes it.  As
         /// SymbolLibrary::serialize, except that a derived symbol's parent need not

@@ -1,0 +1,12 @@
+{
+  "meta": {
+    "filename": "pair.kicad_pro",
+    "version": 3
+  },
+  "schematic": {
+    "top_level_sheets": [
+      { "uuid": "a0000000-0000-4000-8000-000000000011", "name": "Power", "filename": "power.kicad_sch" },
+      { "uuid": "a0000000-0000-4000-8000-000000000012", "name": "Logic", "filename": "logic/logic.kicad_sch" }
+    ]
+  }
+}

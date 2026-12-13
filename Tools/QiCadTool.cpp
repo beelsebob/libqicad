@@ -1,4 +1,4 @@
-// qicad: validate, round-trip or upgrade KiCad files, draw a board to PDF,
+// qicad: validate or round-trip KiCad files, draw a board to PDF,
 // PostScript, SVG or PNG, export its Gerber and drill files, or check its
 // design rules.
 //
@@ -8,7 +8,8 @@
 //
 //   validate [--lenient] FILE|DIRECTORY...
 //   roundtrip [--lenient] INPUT OUTPUT
-//   upgrade [--lenient] FILE|DIRECTORY...
+//   upgrade [--lenient] [--dry-run] [--project FILE.kicad_pro] FILE|DIRECTORY...
+//   downgrade --to VERSION [--lenient] [--force] [--dry-run] [--project FILE.kicad_pro] FILE|DIRECTORY...
 //   exportPdf [--lenient] [--refill-zones] [--net-colours]
 //             [--project FILE.kicad_pro] [--stylesheet FILE.json] BOARD.kicad_pcb OUTPUT.pdf
 //   exportPdf [--lenient] [--project FILE.kicad_pro] [--stylesheet FILE.json]
@@ -25,9 +26,17 @@
 //       [--kicad-quirk NAME]... [--kicad-quirks]
 //       [--project FILE.kicad_pro] [--rules FILE.kicad_dru] BOARD.kicad_pcb
 //   erc [--lenient] [--json | --rpt | --rpt-json] [--units mm|in|mils] [--all]
-//       [--colour auto|always|never] [--project FILE.kicad_pro]
+//       [--colour auto|always|never]
 //       [--sym-lib-table FILE] [--fp-lib-table FILE] [--var NAME=VALUE]... [--no-libraries]
-//       SCHEMATIC.kicad_sch
+//       PROJECT.kicad_pro | SCHEMATIC.kicad_sch [--project PROJECT.kicad_pro]
+//   annotate [--lenient] [--dry-run] [--sheet PATH [--no-recurse]]
+//            [--reset [--regroup]] [--sort x|y] [--numbering first-free|sheet-x100|sheet-x1000]
+//            [--after N] [--reuse | --no-reuse]
+//            PROJECT.kicad_pro | SCHEMATIC.kicad_sch [--project PROJECT.kicad_pro]
+//   annotate --clear [--lenient] [--dry-run] [--sheet PATH [--no-recurse]]
+//            PROJECT.kicad_pro | SCHEMATIC.kicad_sch [--project PROJECT.kicad_pro]
+//   renumberPages [--lenient] [--dry-run]
+//                 PROJECT.kicad_pro | SCHEMATIC.kicad_sch [--project PROJECT.kicad_pro]
 //   exportGerbers [--lenient] [--refill-zones] [--project FILE.kicad_pro]
 //                 [--layers LIST] [--common-layers LIST] [--precision 5|6] [--no-protel-ext]
 //                 [--no-x2] [--no-netlist] [--no-job-file] [--subtract-soldermask]
@@ -55,8 +64,8 @@
 //   installLibrary [--to DIRECTORY] URL
 //
 // Progress, warnings and errors are logged on standard error, a line each
-// giving the time, the level, the component (read, write, zones, export, drc or
-// timing) and the message.
+// giving the time, the level, the component (read, write, zones, export, drc,
+// annotate, pages, upgrade or timing) and the message.
 //
 // `--timing`, an option of the tool that comes before the command, logs the
 // wall-clock time each stage took as it ends (reading each file, filling zones,
@@ -74,13 +83,64 @@
 // are written into OUTPUT (created if missing), leaving other entries there alone.  A block with
 // problems (lenient mode) is reported and not written.
 //
-// `upgrade` reads each FILE or DIRECTORY and writes it back in place as the
-// latest version of its format: legacy forms are converted as reading converts
-// them, and a project's or local-state file's schema version, and a project's
-// setting groups', is stamped with the current one, which an ordinary write
-// would retain; every other format's writer already declares the current
-// version.  A file whose version is newer than this library supports is
-// reported and left alone, as an ordinary write leaves it.
+// `upgrade` writes each file that is in an older format in the newest one this
+// library writes (the versions README.md lists), in place, keeping its layout where
+// it can, and leaves alone those already in it, and any in a newer one, with a
+// warning.  DIRECTORY is a library or a design block, whose files are all read and
+// converted before any is written.  What an older root schematic records for its
+// whole project is moved to the symbols and sheets it is for, under the project's
+// name (FILE.kicad_pro's, else that of the one `exportPdf` finds), and the files
+// below it that this changes are written with it; a root that records anything
+// for other files is refused without a project.  Projects and local state
+// (.kicad_pro, .kicad_prl) have their settings converted, each versioned group
+// from its own version, by the documented migrations; those without a version, or
+// older than the first migration, are refused, as are projects whose mask and
+// paste settings have since moved to the board.  `--dry-run` converts everything
+// but writes nothing.  What `--lenient` skips on reading, each with a warning, is
+// not always written.  It writes to standard output a line for each file
+// upgraded, with its versions, and a summary.  Its exit status is 0, or 1 if any
+// FILE or DIRECTORY could not be upgraded; the others still are.
+//
+// `downgrade` writes each file that is in a newer format than KiCad VERSION (a
+// major version: 10 is the only one) reads in the newest one it does, in place,
+// as `upgrade` does, and leaves the others alone.  What that version has no place
+// for is refused, with the reason, and nothing of that FILE or DIRECTORY is
+// written.  Whether KiCad VERSION understands some things is not documented, such
+// as which item properties its design rules read beyond the documented baseline:
+// those are refused too, unless `--lenient`, which writes them as they are, with a
+// warning.  KiCad 10 reads no editing-lock member on schematic items, fields or
+// groups, so removing an effective lock is a known loss of editing behavior:
+// refused, or written with a warning under `--lenient`.  Projects and local state
+// are checked member by member even when their schemas already match the target,
+// as a file at them can still carry settings KiCad 10 ignores or interprets
+// differently, and one whose root version is missing or 0 has no usable schema at
+// all; those fail an exact run, and `--lenient` passes them through unchanged with
+// a warning.  Jobsets are checked the same way: a saved job option, such as an
+// IPC-2581 export's data set or variant selection, can be later than the baseline
+// whatever the jobset's schema, and a job whose type has no documented 10.0.0
+// execution schema is unverified even when KiCad registers it.  Members this
+// library does not interpret are kept as opaque data, and their effect in either
+// release is not established; those fail an exact run too, and `--lenient` passes
+// them through unchanged with a warning.  What is left out without changing the
+// design, such as later visibility categories in local state, is said in a warning.
+// Design rules are checked whatever their version, as it does not say what they
+// need, and are written with the version KiCad 10 uses; their area tests are judged
+// against its dedicated DRC checks, and other callers of a rule, such as rule
+// inspection, previews, router queries and zone refill, are outside that claim.
+// A standalone rule file cannot settle what an area selector matches, so those
+// calls are reported with the receiver verified and the rest conditional on the
+// board.  `--project FILE.kicad_pro` names the project whose board, the one of
+// the same name beside it, the selectors are matched against: one that matches
+// none of its zones and rule areas is false in both releases, and one that
+// matches only rule areas, the board's own or those of footprints turned by a
+// whole number of right angles, keeps its result; a copper zone, or a rule area
+// whose outline the frame conversion rounds, is reported.  The run fails without
+// the project or its board.  `--force` writes each file whatever the checks find,
+// each finding said in a warning: what KiCad VERSION cannot read, such as net
+// chains, ellipses, rules it cannot compile and forms unknown here from a newer
+// file, is left out so that it can open the file, and the rest is written as it
+// is.  The exit status then follows the files it could not read or write, not
+// the findings.  Its output and exit status are as `upgrade`'s.
 //
 // `exportPdf` draws the zone fills cached in the file.  With `--refill-zones` it
 // first refills every zone (Board::refillZones()), so the plot shows the
@@ -94,11 +154,13 @@
 // one scale across the pages, each layer filled in the plain copper colour,
 // vias in it too, and non-plated holes in dark grey (plated holes show the
 // page).
-// `exportPdf` of a schematic draws its hierarchy, it the root, with
-// Schematic::exportPdf: a page for each use of a sheet, in the stylesheet's
-// schematic styles (the library's defaults without `--stylesheet`), under the
-// project (FILE.kicad_pro, else the schematic's namesake beside it, if there
-// is one).  `--refill-zones` and `--net-colours` do not apply.
+// `exportPdf` of a schematic draws its project's top-level sheets and those below
+// them with Schematic::exportPdf: a page for each use of a sheet, in the
+// stylesheet's schematic styles (the library's defaults without `--stylesheet`).
+// The project is FILE.kicad_pro, else the schematic's namesake beside it, else the
+// one there that has it as a top-level sheet, if there is one; without any, the
+// schematic and the sheets below it are drawn.  `--refill-zones` and
+// `--net-colours` do not apply.
 // `exportPs` draws the same as PostScript with Board::exportPostScript.
 // `exportSvg` draws page `--page` (from 0, default 0) of the same as an SVG
 // with Board::exportSvg.
@@ -240,14 +302,17 @@
 // Its exit status is 0 if the board has no errors, 1 if it has, and 2 if it could not
 // be checked.  Warnings, ignored and excluded violations do not make it fail.
 //
-// `erc` checks the electrical rules of the hierarchy with SCHEMATIC as its root,
-// under the project (FILE.kicad_pro, else the schematic's namesake beside it), the
-// annotation checks included, and writes what it finds to standard output: by sheet
+// `erc` checks the electrical rules of the project's top-level sheets and those
+// below them, the annotation checks included, under the project.  That is PROJECT
+// (with `--project` before it or not, when no schematic is given), else SCHEMATIC's
+// namesake beside it, else the one there that has it as a top-level sheet, if there
+// is one; without any, it checks SCHEMATIC and the sheets below it.  It writes what it finds to standard output: by sheet
 // in page order, errors then warnings, a line each with the file's name, its label,
 // its position to 0.01 mm, the sheet's path and the violation (erc::describe());
 // then a summary as `drc`'s.  `--all` lists ignored and excluded violations, and
 // the checks that could not run, too; `--json` writes the whole report instead (see
-// erc::encode()), with the schematic's path as `schematic`.  `--rpt` writes it as a
+// erc::encode()), with the schematic's path (the first top-level sheet's, for
+// PROJECT) as `schematic`.  `--rpt` writes it as a
 // report file in the text form KiCad writes one (see erc::reportFile()), and
 // `--rpt-json` in its JSON form (erc::reportJson()), each created at the local time,
 // positioned in `--units` (millimetres unless asked), listing the checks the rules
@@ -268,6 +333,42 @@
 // KIPRJMOD is the project's directory.
 // `--no-libraries` reads no table, and so does not run those checks.
 //
+// `annotate` gives a reference to each symbol without a number in the hierarchy
+// with SCHEMATIC as its root, and in those of the project's other top-level
+// sheets, with Schematic::annotate(), and writes the schematic files that change
+// in place, as KiCad saves them: the top-level sheets', their sheets', and the
+// project's, which keeps the references given.  The project is as for `erc`.
+// Each schematic is written in the newest format of the KiCad major version its
+// own is in, so that an edit does not take it to a newer one: one in KiCad 10's
+// format is written in it, with a warning that it is out of date and `upgrade`
+// is recommended, and one in a newer format than KiCad 10's in the current one
+// (with a warning if that converts it).  One in an older format than KiCad 10's
+// is not written, and the run fails: `upgrade` it first.  The project file keeps
+// its schemas' versions.  `--dry-run` writes nothing.  `--sheet` looks at one sheet and those below it,
+// or with `--no-recurse` it alone, by its path as `erc` writes it (`/Power/`;
+// `/Logic/Power/` when the project has several top-level sheets, Logic one) or its
+// instance path.  `--reset` numbers again the symbols that have a number,
+// keeping together the units that share a reference unless `--regroup`.
+// Symbols are numbered by page, then left to right (`--sort x`) or top to bottom
+// (`--sort y`), from the first free number after N (`--after`), or after the
+// page number times 100 or 1000 (N can be negative, but a symbol whose turn comes
+// below 0 is left without a number); `--no-reuse` gives no number given before that
+// no symbol has now.  Without these options the project's settings count.
+// `--clear` takes the number from every reference instead, leaving `R?`.
+// It writes to standard output a line for each reference changed, one for each
+// problem the annotation check then finds, and a summary.  Its exit status is
+// as `drc`'s, 1 when that check finds errors (the files are still written).
+//
+// `renumberPages` gives each sheet of the project its own page number, with
+// Schematic::renumberPages(), and writes the schematic files that change in
+// place.  The project, its files, the formats they are written in and
+// `--dry-run` are as for `annotate`.  KiCad
+// finds these numbers whenever it loads a schematic with missing or repeated
+// ones, as plots, `erc` and netlists here do, and only its editor saves them.
+// Other page numbers are left alone, so a second run changes nothing.
+// It writes to standard output a line for each number changed and a summary,
+// and its exit status is 0, or 2 when it could not be done.
+//
 // `installLibrary` fetches the library, or collection of libraries (symbol,
 // footprint and 3D model `.3dshapes` libraries), at URL and
 // installs it with LibraryManager::install: an archive over http, https or ftp
@@ -286,17 +387,19 @@
 // `exportStep` and `exportGltf` look in installed 3D model libraries for a
 // footprint's model `.../NAME.3dshapes/FILE` found nowhere else.
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <charconv>
-#include <array>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <expected>
 #include <filesystem>
 #include <format>
+#include <functional>
 #include <iostream>
 #include <limits>
 #include <map>
@@ -341,6 +444,8 @@
 #include "QiCad/LocalState.hpp"
 #include "QiCad/Project.hpp"
 #include "QiCad/Schematic.hpp"
+#include "QiCad/Schematic/SheetItem.hpp"
+#include "QiCad/Schematic/SymbolInstanceItem.hpp"
 #include "QiCad/SymbolLibraries.hpp"
 #include "QiCad/SymbolLibrary.hpp"
 #include "QiCad/Stylesheet.hpp"
@@ -417,67 +522,123 @@ namespace {
         return problems == 0 ? std::string() : std::format(" ({} problem(s) skipped)", problems);
     }
 
-    /// Reports a completed write: `input -> output`, or, writing in place, that
-    /// the file was upgraded.
-    void logWritten(const fs::path& input, const fs::path& output) {
-        if (input == output) {
-            writeLogger.info("{}: upgraded", input.string());
-        } else {
-            writeLogger.info("{} -> {}", input.string(), output.string());
+    /// What each command takes: its first line indented by two spaces, and those
+    /// after it by more.
+    constexpr std::string_view commandUsage =
+        "  validate [--lenient] FILE|DIRECTORY...\n"
+        "  roundtrip [--lenient] INPUT OUTPUT\n"
+        "  upgrade [--lenient] [--dry-run] [--project FILE.kicad_pro] FILE|DIRECTORY...\n"
+        "  downgrade --to VERSION [--lenient] [--force] [--dry-run] [--project FILE.kicad_pro]\n"
+        "            FILE|DIRECTORY...\n"
+        "  exportPdf [--lenient] [--refill-zones] [--net-colours]\n"
+        "            [--project FILE.kicad_pro] [--stylesheet FILE.json] BOARD.kicad_pcb OUTPUT.pdf\n"
+        "  exportPdf [--lenient] [--project FILE.kicad_pro] [--stylesheet FILE.json]\n"
+        "            SCHEMATIC.kicad_sch OUTPUT.pdf\n"
+        "  exportPs [--lenient] [--refill-zones] [--net-colours]\n"
+        "           [--project FILE.kicad_pro] [--stylesheet FILE.json] BOARD.kicad_pcb OUTPUT.ps\n"
+        "  exportSvg [--lenient] [--refill-zones] [--net-colours]\n"
+        "            [--project FILE.kicad_pro] [--stylesheet FILE.json] [--page N]\n"
+        "            BOARD.kicad_pcb OUTPUT.svg\n"
+        "  exportPng [--lenient] [--refill-zones] [--net-colours]\n"
+        "            [--project FILE.kicad_pro] [--stylesheet FILE.json] [--page N] [--dpi DPI]\n"
+        "            BOARD.kicad_pcb OUTPUT.png\n"
+        "  drc [--lenient] [--refill-zones] [--json | --rpt] [--all] [--colour auto|always|never]\n"
+        "      [--kicad-quirk NAME]... [--kicad-quirks]\n"
+        "      [--project FILE.kicad_pro] [--rules FILE.kicad_dru] BOARD.kicad_pcb\n"
+        "  erc [--lenient] [--json | --rpt | --rpt-json] [--units mm|in|mils] [--all]\n"
+        "      [--colour auto|always|never]\n"
+        "      [--sym-lib-table FILE] [--fp-lib-table FILE] [--var NAME=VALUE]... [--no-libraries]\n"
+        "      PROJECT.kicad_pro | SCHEMATIC.kicad_sch [--project PROJECT.kicad_pro]\n"
+        "  annotate [--lenient] [--dry-run] [--sheet PATH [--no-recurse]]\n"
+        "           [--reset [--regroup]] [--sort x|y] [--numbering first-free|sheet-x100|sheet-x1000]\n"
+        "           [--after N] [--reuse | --no-reuse]\n"
+        "           PROJECT.kicad_pro | SCHEMATIC.kicad_sch [--project PROJECT.kicad_pro]\n"
+        "  annotate --clear [--lenient] [--dry-run] [--sheet PATH [--no-recurse]]\n"
+        "           PROJECT.kicad_pro | SCHEMATIC.kicad_sch [--project PROJECT.kicad_pro]\n"
+        "  renumberPages [--lenient] [--dry-run]\n"
+        "                PROJECT.kicad_pro | SCHEMATIC.kicad_sch [--project PROJECT.kicad_pro]\n"
+        "  exportGerbers [--lenient] [--refill-zones] [--project FILE.kicad_pro]\n"
+        "                [--layers LIST] [--common-layers LIST] [--precision 5|6] [--no-protel-ext]\n"
+        "                [--no-x2] [--no-netlist] [--no-job-file] [--subtract-soldermask]\n"
+        "                [--use-drill-file-origin] [--exclude-refdes] [--exclude-value]\n"
+        "                [--sketch-pads-on-fab-layers] [--hide-dnp-on-fab] [--no-crossout-dnp-on-fab]\n"
+        "                [--variant NAME] BOARD.kicad_pcb DIRECTORY\n"
+        "  exportDrill [--lenient] [--project FILE.kicad_pro] [--format excellon|gerber]\n"
+        "              [--drill-origin absolute|plot] [--units mm|in]\n"
+        "              [--zeros decimal|suppressleading|suppresstrailing|keep] [--mirror-y]\n"
+        "              [--minimal-header] [--separate-th] [--oval-format alternate|route]\n"
+        "              [--gerber-precision 5|6] [--report] [--report-path FILE]\n"
+        "              BOARD.kicad_pcb DIRECTORY\n"
+        "  exportStep [--lenient] [--refill-zones] [--project FILE.kicad_pro] [--stylesheet FILE.json]\n"
+        "             [--no-board-body] [--no-tracks] [--no-pads] [--no-zones]\n"
+        "             [--no-inner-copper] [--no-silkscreen] [--no-soldermask]\n"
+        "             [--no-finish] [--no-solder] [--solder-through-hole] [--net-filter LIST] [--no-cut-vias-in-body]\n"
+        "             [--no-fill-all-vias] [--no-extra-pad-thickness] [--fuse-shapes | --no-fuse-shapes]\n"
+        "             [--drill-origin | --grid-origin]\n"
+        "             [--user-origin XxY[mm|in]] [--variant NAME] [--no-components] [--board-only]\n"
+        "             [--no-unspecified] [--no-dnp] [--subst-models] [--component-filter LIST]\n"
+        "             [--fp-lib-table FILE] [--var NAME=VALUE]... BOARD.kicad_pcb OUTPUT.step|OUTPUT.stpz\n"
+        "  exportGltf [the options of exportStep] [--max-error MM] [--estimate-materials]\n"
+        "             [--no-melt-solder] [--solder-max-error MM] [--image-cache DIRECTORY]\n"
+        "             BOARD.kicad_pcb OUTPUT.glb|OUTPUT.gltf\n"
+        "  installLibrary [--to DIRECTORY] URL\n";
+
+    /// Says how to use `command`, or without one, or one there is not, them all.
+    /// Returns the exit status of a command that is not understood.
+    int usage(std::string_view command = {}) {
+        std::string own;
+        bool taken = false;
+        for (std::size_t start = 0; start < commandUsage.size();) {
+            const std::size_t end = commandUsage.find('\n', start) + 1;
+            const std::string_view line = commandUsage.substr(start, end - start);
+            if (line[2] != ' ') {
+                taken = line.substr(2, line.find(' ', 2) - 2) == command;
+            }
+            if (taken) {
+                own += line;
+            }
+            start = end;
         }
+        std::cerr << "usage: qicad [--timing] COMMAND ...\n"
+                  << (own.empty() ? "commands:\n" : "where COMMAND ... is\n") << (own.empty() ? commandUsage : std::string_view(own));
+        return 2;
     }
 
-    int usage() {
-        std::cerr << "usage: qicad [--timing] COMMAND ...\n"
-                     "commands:\n"
-                     "  validate [--lenient] FILE|DIRECTORY...\n"
-                     "  roundtrip [--lenient] INPUT OUTPUT\n"
-                     "  upgrade [--lenient] FILE|DIRECTORY...\n"
-                     "  exportPdf [--lenient] [--refill-zones] [--net-colours]\n"
-                     "            [--project FILE.kicad_pro] [--stylesheet FILE.json] BOARD.kicad_pcb OUTPUT.pdf\n"
-                     "  exportPdf [--lenient] [--project FILE.kicad_pro] [--stylesheet FILE.json]\n"
-                     "            SCHEMATIC.kicad_sch OUTPUT.pdf\n"
-                     "  exportPs [--lenient] [--refill-zones] [--net-colours]\n"
-                     "           [--project FILE.kicad_pro] [--stylesheet FILE.json] BOARD.kicad_pcb OUTPUT.ps\n"
-                     "  exportSvg [--lenient] [--refill-zones] [--net-colours]\n"
-                     "            [--project FILE.kicad_pro] [--stylesheet FILE.json] [--page N]\n"
-                     "            BOARD.kicad_pcb OUTPUT.svg\n"
-                     "  exportPng [--lenient] [--refill-zones] [--net-colours]\n"
-                     "            [--project FILE.kicad_pro] [--stylesheet FILE.json] [--page N] [--dpi DPI]\n"
-                     "            BOARD.kicad_pcb OUTPUT.png\n"
-                     "  drc [--lenient] [--refill-zones] [--json | --rpt] [--all] [--colour auto|always|never]\n"
-                     "      [--kicad-quirk NAME]... [--kicad-quirks]\n"
-                     "      [--project FILE.kicad_pro] [--rules FILE.kicad_dru] BOARD.kicad_pcb\n"
-                     "  erc [--lenient] [--json | --rpt | --rpt-json] [--units mm|in|mils] [--all]\n"
-                     "      [--colour auto|always|never] [--project FILE.kicad_pro]\n"
-                     "      [--sym-lib-table FILE] [--fp-lib-table FILE] [--var NAME=VALUE]... [--no-libraries]\n"
-                     "      SCHEMATIC.kicad_sch\n"
-                     "  exportGerbers [--lenient] [--refill-zones] [--project FILE.kicad_pro]\n"
-                     "                [--layers LIST] [--common-layers LIST] [--precision 5|6] [--no-protel-ext]\n"
-                     "                [--no-x2] [--no-netlist] [--no-job-file] [--subtract-soldermask]\n"
-                     "                [--use-drill-file-origin] [--exclude-refdes] [--exclude-value]\n"
-                     "                [--sketch-pads-on-fab-layers] [--hide-dnp-on-fab] [--no-crossout-dnp-on-fab]\n"
-                     "                [--variant NAME] BOARD.kicad_pcb DIRECTORY\n"
-                     "  exportDrill [--lenient] [--project FILE.kicad_pro] [--format excellon|gerber]\n"
-                     "              [--drill-origin absolute|plot] [--units mm|in]\n"
-                     "              [--zeros decimal|suppressleading|suppresstrailing|keep] [--mirror-y]\n"
-                     "              [--minimal-header] [--separate-th] [--oval-format alternate|route]\n"
-                     "              [--gerber-precision 5|6] [--report] [--report-path FILE]\n"
-                     "              BOARD.kicad_pcb DIRECTORY\n"
-                     "  exportStep [--lenient] [--refill-zones] [--project FILE.kicad_pro] [--stylesheet FILE.json]\n"
-                     "             [--no-board-body] [--no-tracks] [--no-pads] [--no-zones]\n"
-                     "             [--no-inner-copper] [--no-silkscreen] [--no-soldermask]\n"
-                     "             [--no-finish] [--no-solder] [--solder-through-hole] [--net-filter LIST] [--no-cut-vias-in-body]\n"
-                     "             [--no-fill-all-vias] [--no-extra-pad-thickness] [--fuse-shapes | --no-fuse-shapes]\n"
-                     "             [--drill-origin | --grid-origin]\n"
-                     "             [--user-origin XxY[mm|in]] [--variant NAME] [--no-components] [--board-only]\n"
-                     "             [--no-unspecified] [--no-dnp] [--subst-models] [--component-filter LIST]\n"
-                     "             [--fp-lib-table FILE] [--var NAME=VALUE]... BOARD.kicad_pcb OUTPUT.step|OUTPUT.stpz\n"
-                     "  exportGltf [the options of exportStep] [--max-error MM] [--estimate-materials]\n"
-                     "             [--no-melt-solder] [--solder-max-error MM] [--image-cache DIRECTORY]\n"
-                     "             BOARD.kicad_pcb OUTPUT.glb|OUTPUT.gltf\n"
-                     "  installLibrary [--to DIRECTORY] URL\n";
-        return 2;
+    /// As usage(command), after saying what is wrong with the arguments given.
+    int wrongArguments(std::string_view command, std::string_view problem) {
+        std::cerr << "qicad " << command << ": " << problem << "\n";
+        return usage(command);
+    }
+
+    /// What is wrong with `option`, which a command does not take as it stands.
+    std::string unknownOption(std::string_view option, bool last) {
+        return std::format("{} is not an option of this command{}", option, last ? ", or needs a value after it" : "");
+    }
+
+    /// The file a command on a whole project is to start from: the schematic or
+    /// project that is the one of `files`, else `project`, which is then taken from
+    /// there.  What is wrong, if there is no such file or more than one.
+    std::expected<fs::path, std::string> projectInput(const std::vector<std::string_view>& files, std::optional<fs::path>& project) {
+        const auto isProject = [](const fs::path& path) {
+            return path.extension() == ".kicad_pro";
+        };
+        if (files.size() > 1) {
+            return std::unexpected(std::format("give one schematic or project, not both {} and {}", files[0], files[1]));
+        }
+        if (files.empty()) {
+            if (!project) {
+                return std::unexpected("give a schematic or a project");
+            }
+            if (!isProject(*project)) {
+                return std::unexpected(std::format("{} does not end in .kicad_pro, so give the schematic too", project->string()));
+            }
+            return *std::exchange(project, std::nullopt);
+        }
+        const fs::path input(files.front());
+        if (project && isProject(input) && input != *project) {
+            return std::unexpected(std::format("give one project, not both {} and {}", input.string(), project->string()));
+        }
+        return input;
     }
 
     template <class T>
@@ -489,8 +650,7 @@ namespace {
 
     /// Reads `input`; writes it to `output` when given.  Returns success.
     template <class Doc, class Reader, class Writer>
-    bool processFile(const fs::path& input, const std::optional<fs::path>& output, const qicad::ReadOptions& options, const qicad::WriteOptions& writeOptions,
-                     Reader read, Writer write) {
+    bool processFile(const fs::path& input, const std::optional<fs::path>& output, const qicad::ReadOptions& options, Reader read, Writer write) {
         auto result = timed("read " + input.string(), [&] { return read(input, options); });
         if (!result) {
             logError(readLogger, input, result.error());
@@ -501,18 +661,18 @@ namespace {
             readLogger.info("{}: OK{}", input.string(), skipped(result->diagnostics.size()));
             return true;
         }
+        const qicad::WriteOptions writeOptions{.validation = options.validation};
         if (auto written = timed("write " + output->string(), [&] { return write(*output, result->value, writeOptions); }); !written) {
             logError(writeLogger, *output, written.error());
             return false;
         }
-        logWritten(input, *output);
+        writeLogger.info("{} -> {}", input.string(), output->string());
         return true;
     }
 
     /// Reads the library at `input`; writes its items into `output` when given.
     /// Returns success: members that could not be read (lenient mode) are failures.
-    bool processLibrary(const fs::path& input, const std::optional<fs::path>& output, const qicad::ReadOptions& options,
-                        const qicad::WriteOptions& writeOptions) {
+    bool processLibrary(const fs::path& input, const std::optional<fs::path>& output, const qicad::ReadOptions& options) {
         auto result = timed("read " + input.string(), [&] { return qicad::FootprintLibrary::read(input, options); });
         if (!result) {
             logError(readLogger, input, result.error());
@@ -538,6 +698,7 @@ namespace {
                 return false;
             }
         }
+        const qicad::WriteOptions writeOptions{.validation = options.validation};
         for (const auto& item : result->value.items()) {
             if (auto written = qicad::Footprint(item.file).writeToLibrary(*output, item.name, writeOptions); !written) {
                 logError(writeLogger, *output, written.error());
@@ -546,7 +707,7 @@ namespace {
         }
         writing.stop();
         if (ok) {
-            logWritten(input, *output);
+            writeLogger.info("{} -> {}", input.string(), output->string());
         }
         return ok;
     }
@@ -554,8 +715,7 @@ namespace {
     /// Reads the symbol library directory at `input`; writes it to `output` when
     /// given.  Returns success: members that could not be read (lenient mode) are
     /// failures.
-    bool processSymbolDirectory(const fs::path& input, const std::optional<fs::path>& output, const qicad::ReadOptions& options,
-                                const qicad::WriteOptions& writeOptions) {
+    bool processSymbolDirectory(const fs::path& input, const std::optional<fs::path>& output, const qicad::ReadOptions& options) {
         auto result = timed("read " + input.string(), [&] { return qicad::SymbolLibraryDirectory::read(input, options); });
         if (!result) {
             logError(readLogger, input, result.error());
@@ -582,27 +742,14 @@ namespace {
                 return false;
             }
         }
-        // Writing to the very directory the members were read from (an in-place
-        // upgrade) rewrites every member: SymbolLibraryDirectory::write leaves a
-        // member whose content still equals what it read from the file it would
-        // be written to alone, and those files are the members' sources.  A copy
-        // with each member's source cleared is written instead, so every member
-        // is converted.
-        qicad::SymbolLibraryDirectory directory = std::move(result->value);
-        if (*output == input) {
-            auto content = directory.content();
-            for (auto& member : content.members) {
-                member.source.reset();
-            }
-            directory = qicad::SymbolLibraryDirectory(std::move(content));
-        }
-        if (auto written = directory.write(*output, writeOptions); !written) {
+        const qicad::WriteOptions writeOptions{.validation = options.validation};
+        if (auto written = result->value.write(*output, writeOptions); !written) {
             logError(writeLogger, *output, written.error());
             return false;
         }
         writing.stop();
         if (ok) {
-            logWritten(input, *output);
+            writeLogger.info("{} -> {}", input.string(), output->string());
         }
         return ok;
     }
@@ -621,8 +768,7 @@ namespace {
     }
 
     /// Reads the design block at `input`; writes it as `output` when given.
-    bool processDesignBlock(const fs::path& input, const std::optional<fs::path>& output, const qicad::ReadOptions& options,
-                            const qicad::WriteOptions& writeOptions) {
+    bool processDesignBlock(const fs::path& input, const std::optional<fs::path>& output, const qicad::ReadOptions& options) {
         auto result = timed("read " + input.string(), [&] { return qicad::DesignBlock::read(input, options); });
         if (!result) {
             logError(readLogger, input, result.error());
@@ -638,21 +784,21 @@ namespace {
         }
         const std::string name = directoryName(*output).stem().string();
         const fs::path library = output->has_filename() ? output->parent_path() : output->parent_path().parent_path();
+        const qicad::WriteOptions writeOptions{.validation = options.validation};
         if (auto written = timed("write " + output->string(),
                                  [&] { return qicad::DesignBlock(result->value.block).writeToLibrary(library.empty() ? fs::path(".") : library, name, writeOptions); });
             !written) {
             logError(writeLogger, *output, written.error());
             return false;
         }
-        logWritten(input, *output);
+        writeLogger.info("{} -> {}", input.string(), output->string());
         return true;
     }
 
     /// Reads the design-block library at `input`; writes its blocks into `output`
     /// when given.  Returns success: blocks that could not be read, or only in
     /// part (lenient mode), are failures and are not written.
-    bool processDesignBlockLibrary(const fs::path& input, const std::optional<fs::path>& output, const qicad::ReadOptions& options,
-                                   const qicad::WriteOptions& writeOptions) {
+    bool processDesignBlockLibrary(const fs::path& input, const std::optional<fs::path>& output, const qicad::ReadOptions& options) {
         auto result = timed("read " + input.string(), [&] { return qicad::DesignBlockLibrary::read(input, options); });
         if (!result) {
             logError(readLogger, input, result.error());
@@ -684,6 +830,7 @@ namespace {
                 return false;
             }
         }
+        const qicad::WriteOptions writeOptions{.validation = options.validation};
         for (const auto& item : result->value.items()) {
             if (!item.problems.empty()) {
                 continue;
@@ -695,49 +842,49 @@ namespace {
         }
         writing.stop();
         if (ok) {
-            logWritten(input, *output);
+            writeLogger.info("{} -> {}", input.string(), output->string());
         }
         return ok;
     }
 
-    bool handle(const fs::path& input, const std::optional<fs::path>& output, const qicad::ReadOptions& options, const qicad::WriteOptions& writeOptions) {
+    bool handle(const fs::path& input, const std::optional<fs::path>& output, const qicad::ReadOptions& options) {
         if (std::error_code ec; fs::is_directory(input, ec)) {
             if (directoryName(input).extension() == qicad::designBlockSuffix) {
-                return processDesignBlock(input, output, options, writeOptions);
+                return processDesignBlock(input, output, options);
             }
             if (directoryName(input).extension() == qicad::designBlockLibrarySuffix) {
-                return processDesignBlockLibrary(input, output, options, writeOptions);
+                return processDesignBlockLibrary(input, output, options);
             }
             if (input.extension() == qicad::symbolLibraryDirectorySuffix ||
                 (!input.has_filename() && input.parent_path().extension() == qicad::symbolLibraryDirectorySuffix)) {
-                return processSymbolDirectory(input, output, options, writeOptions);
+                return processSymbolDirectory(input, output, options);
             }
-            return processLibrary(input, output, options, writeOptions);
+            return processLibrary(input, output, options);
         }
         if (const auto kind = qicad::libraryTable::kindOf(input)) {
             return processFile<qicad::LibraryTable>(
-                input, output, options, writeOptions, [kind](const fs::path& p, const qicad::ReadOptions& o) { return qicad::LibraryTable::read(p, *kind, o); },
+                input, output, options, [kind](const fs::path& p, const qicad::ReadOptions& o) { return qicad::LibraryTable::read(p, *kind, o); },
                 [](const fs::path& p, const qicad::LibraryTable& v, const qicad::WriteOptions& o) { return v.write(p, o); });
         }
         const auto extension = input.extension();
         if (extension == ".kicad_pro") {
             return processFile<qicad::Project>(
-                input, output, options, writeOptions, [](const fs::path& p, const qicad::ReadOptions& o) { return qicad::Project::read(p, o); },
+                input, output, options, [](const fs::path& p, const qicad::ReadOptions& o) { return qicad::Project::read(p, o); },
                 [](const fs::path& p, const qicad::Project& v, const qicad::WriteOptions& o) { return v.write(p, o); });
         }
         if (extension == ".kicad_prl") {
             return processFile<qicad::LocalState>(
-                input, output, options, writeOptions, [](const fs::path& p, const qicad::ReadOptions& o) { return qicad::LocalState::read(p, o); },
+                input, output, options, [](const fs::path& p, const qicad::ReadOptions& o) { return qicad::LocalState::read(p, o); },
                 [](const fs::path& p, const qicad::LocalState& v, const qicad::WriteOptions& o) { return v.write(p, o); });
         }
         if (extension == ".kicad_pcb") {
             return processFile<qicad::Board>(
-                input, output, options, writeOptions, [](const fs::path& p, const qicad::ReadOptions& o) { return qicad::Board::read(p, o); },
+                input, output, options, [](const fs::path& p, const qicad::ReadOptions& o) { return qicad::Board::read(p, o); },
                 [](const fs::path& p, const qicad::Board& v, const qicad::WriteOptions& o) { return v.write(p, o); });
         }
         if (extension == ".kicad_mod") {
             return processFile<qicad::Footprint>(
-                input, output, options, writeOptions, [](const fs::path& p, const qicad::ReadOptions& o) { return qicad::Footprint::read(p, o); },
+                input, output, options, [](const fs::path& p, const qicad::ReadOptions& o) { return qicad::Footprint::read(p, o); },
                 [](const fs::path& p, const qicad::Footprint& v, qicad::WriteOptions o) {
                     o.keepBoardInstanceData = true;
                     return v.write(p, o);
@@ -745,32 +892,32 @@ namespace {
         }
         if (extension == ".kicad_sch") {
             return processFile<qicad::Schematic>(
-                input, output, options, writeOptions, [](const fs::path& p, const qicad::ReadOptions& o) { return qicad::Schematic::read(p, o); },
+                input, output, options, [](const fs::path& p, const qicad::ReadOptions& o) { return qicad::Schematic::read(p, o); },
                 [](const fs::path& p, const qicad::Schematic& v, const qicad::WriteOptions& o) { return v.write(p, o); });
         }
         if (extension == ".kicad_sym") {
             return processFile<qicad::SymbolLibrary>(
-                input, output, options, writeOptions, [](const fs::path& p, const qicad::ReadOptions& o) { return qicad::SymbolLibrary::read(p, o); },
+                input, output, options, [](const fs::path& p, const qicad::ReadOptions& o) { return qicad::SymbolLibrary::read(p, o); },
                 [](const fs::path& p, const qicad::SymbolLibrary& v, const qicad::WriteOptions& o) { return v.write(p, o); });
         }
         if (extension == ".kicad_dru") {
             return processFile<qicad::CustomRules>(
-                input, output, options, writeOptions, [](const fs::path& p, const qicad::ReadOptions& o) { return qicad::CustomRules::read(p, o); },
+                input, output, options, [](const fs::path& p, const qicad::ReadOptions& o) { return qicad::CustomRules::read(p, o); },
                 [](const fs::path& p, const qicad::CustomRules& v, const qicad::WriteOptions& o) { return v.write(p, o); });
         }
         if (extension == ".kicad_wks") {
             return processFile<qicad::Worksheet>(
-                input, output, options, writeOptions, [](const fs::path& p, const qicad::ReadOptions& o) { return qicad::Worksheet::read(p, o); },
+                input, output, options, [](const fs::path& p, const qicad::ReadOptions& o) { return qicad::Worksheet::read(p, o); },
                 [](const fs::path& p, const qicad::Worksheet& v, const qicad::WriteOptions& o) { return v.write(p, o); });
         }
         if (extension == ".kicad_jobset") {
             return processFile<qicad::Jobset>(
-                input, output, options, writeOptions, [](const fs::path& p, const qicad::ReadOptions& o) { return qicad::Jobset::read(p, o); },
+                input, output, options, [](const fs::path& p, const qicad::ReadOptions& o) { return qicad::Jobset::read(p, o); },
                 [](const fs::path& p, const qicad::Jobset& v, const qicad::WriteOptions& o) { return v.write(p, o); });
         }
         if (extension == ".kicad_dbl") {
             return processFile<qicad::DatabaseLibrary>(
-                input, output, options, writeOptions, [](const fs::path& p, const qicad::ReadOptions& o) { return qicad::DatabaseLibrary::read(p, o); },
+                input, output, options, [](const fs::path& p, const qicad::ReadOptions& o) { return qicad::DatabaseLibrary::read(p, o); },
                 [](const fs::path& p, const qicad::DatabaseLibrary& v, const qicad::WriteOptions& o) { return v.write(p, o); });
         }
         readLogger.error(
@@ -1099,30 +1246,121 @@ namespace {
         return out;
     }
 
-    /// Reads the schematic at `input` and writes its hierarchy to `output` as a
-    /// PDF, a page for each use of a sheet.  Returns success.
-    bool exportSchematic(const fs::path& input, const fs::path& output, const qicad::ReadOptions& options, const DrawingOptions& colours) {
-        auto files = readBoardFiles(input, options, colours.project, std::nullopt, false);
-        if (!files) {
-            return false;
+    /// The files a command on a project's schematics is to start from.
+    struct ProjectFiles {
+        fs::path schematic;
+        std::optional<fs::path> project;  ///< None for the schematic's namesake, if there is one.
+    };
+
+    /// Finds the schematic and project for `input`, either of which it can be;
+    /// none, having logged why, if there is no telling.  A schematic without a
+    /// project of its name is looked for in the lists of top-level sheets of
+    /// those beside it, as it would otherwise be taken apart from the rest.
+    std::optional<ProjectFiles> projectFiles(const fs::path& input, const std::optional<fs::path>& project, const qicad::ReadOptions& options,
+                                             const Logger& logger) {
+        const auto topLevelFiles = [](const qicad::Project& read, const fs::path& path) {
+            std::vector<fs::path> out;
+            qicad::Environment environment;
+            environment.project = &read;
+            environment.projectPath = path;
+            if (const auto& settings = read.schematicSettings(); settings && settings->topLevelSheets) {
+                for (const auto& sheet : *settings->topLevelSheets) {
+                    if (sheet.filename && !sheet.filename->empty()) {
+                        out.push_back(environment.resolvePath(*sheet.filename));
+                    }
+                }
+            }
+            return out;
+        };
+        if (input.extension() == ".kicad_pro") {
+            const auto read = qicad::Project::read(input, options);
+            if (!read) {
+                logError(readLogger, input, read.error());
+                return std::nullopt;
+            }
+            const std::vector<fs::path> sheets = topLevelFiles(read->value, input);
+            return ProjectFiles{sheets.empty() ? fs::path(input).replace_extension(".kicad_sch") : sheets.front(), input};
         }
-        // Sheet files are found from the project's directory, and instances looked
-        // up under its name, so the namesake stands in when there is no project file.
+        if (project || fs::exists(fs::path(input).replace_extension(".kicad_pro"))) {
+            return ProjectFiles{input, project};
+        }
+        std::vector<fs::path> listing;
+        std::error_code error;
+        for (const auto& entry : fs::directory_iterator(input.has_parent_path() ? input.parent_path() : fs::path("."), error)) {
+            if (entry.path().extension() != ".kicad_pro") {
+                continue;
+            }
+            const auto read = qicad::Project::read(entry.path(), options);
+            if (read && std::ranges::any_of(topLevelFiles(read->value, entry.path()), [&input](const fs::path& sheet) {
+                    std::error_code failed;
+                    return fs::equivalent(sheet, input, failed);
+                })) {
+                listing.push_back(entry.path());
+            }
+        }
+        if (listing.size() > 1) {
+            logger.error("{}: {} projects beside it have it as a top-level sheet: name one with --project", input.string(), listing.size());
+            return std::nullopt;
+        }
+        if (listing.empty()) {
+            return ProjectFiles{input, std::nullopt};
+        }
+        logger.info("{}: a top-level sheet of {}", input.string(), listing.front().string());
+        return ProjectFiles{input, listing.front()};
+    }
+
+    /// A project's schematic read, with the project.
+    struct ProjectSchematic {
+        fs::path path;
+        BoardFiles files;
+        qicad::Schematic schematic;
+
+        /// Refers to `schematic` and to `files`' project.
+        [[nodiscard]] qicad::Environment environment() const {
+            qicad::Environment out;
+            out.projectPath = files.projectPath;
+            if (files.project) {
+                out.project = &*files.project;
+            }
+            out.schematic = &schematic;
+            out.schematicPath = path;
+            return out;
+        }
+    };
+
+    /// Reads the schematic for `input`, as projectFiles() finds it; none, having
+    /// logged why, if it cannot be.
+    std::optional<ProjectSchematic> readProjectSchematic(const fs::path& input, const std::optional<fs::path>& project, const qicad::ReadOptions& options,
+                                                         const Logger& logger) {
+        const auto found = projectFiles(input, project, options, logger);
+        if (!found) {
+            return std::nullopt;
+        }
+        const fs::path& path = found->schematic;
+        auto files = readBoardFiles(path, options, found->project, std::nullopt, false);
+        if (!files) {
+            return std::nullopt;
+        }
         qicad::ReadOptions schematicOptions = options;
         schematicOptions.projectName = files->projectPath.stem().string();
-        auto result = timed("read " + input.string(), [&] { return qicad::Schematic::read(input, schematicOptions); });
+        auto result = timed("read " + path.string(), [&] { return qicad::Schematic::read(path, schematicOptions); });
         if (!result) {
-            logError(readLogger, input, result.error());
+            logError(readLogger, path, result.error());
+            return std::nullopt;
+        }
+        logDiagnostics(path, *result);
+        return ProjectSchematic{path, std::move(*files), std::move(result->value)};
+    }
+
+    /// Reads the schematic at `input` and writes its project's top-level sheets,
+    /// and those below them, to `output` as a PDF, a page for each use of a sheet.
+    /// Returns success.
+    bool exportSchematic(const fs::path& input, const fs::path& output, const qicad::ReadOptions& options, const DrawingOptions& colours) {
+        const auto root = readProjectSchematic(input, colours.project, options, readLogger);
+        if (!root) {
             return false;
         }
-        logDiagnostics(input, *result);
-        const qicad::Schematic schematic = std::move(result->value);
-
-        qicad::Environment environment;
-        environment.projectPath = files->projectPath;
-        if (files->project) {
-            environment.project = &*files->project;
-        }
+        qicad::Environment environment = root->environment();
         if (colours.stylesheet) {
             auto read = timed("read " + colours.stylesheet->string(), [&] { return qicad::Stylesheet::read(*colours.stylesheet, options); });
             if (!read) {
@@ -1132,10 +1370,7 @@ namespace {
             logDiagnostics(*colours.stylesheet, *read);
             environment.stylesheet = std::move(read->value);
         }
-        environment.schematic = &schematic;
-        environment.schematicPath = input;
-
-        auto written = timed("draw and write " + output.string(), [&] { return schematic.exportPdf(output, environment); });
+        auto written = timed("draw and write " + output.string(), [&] { return root->schematic.exportPdf(output, environment); });
         if (!written) {
             logError(writeLogger, output, written.error());
             return false;
@@ -1771,36 +2006,24 @@ namespace {
                                                                 : Listing::Ignored;
     }
 
-    /// Checks the electrical rules of the hierarchy whose root is at `input`, and
-    /// writes what it finds.  Returns `erc`'s exit status (as `drc`'s).
+    /// Checks the electrical rules of the project whose file, or a top-level
+    /// sheet's, is at `input`, and writes what it finds.  Returns `erc`'s exit
+    /// status (as `drc`'s).
     int checkSchematic(const fs::path& input, const qicad::ReadOptions& options, const CheckOptions& asked) {
         namespace erc = qicad::erc;
         qicad::detail::logging::setColour(asked.colour);
-        auto files = readBoardFiles(input, options, asked.project, std::nullopt, false);
-        if (!files) {
+        const auto root = readProjectSchematic(input, asked.project, options, ercLogger);
+        if (!root) {
             return couldNotCheck;
         }
-        qicad::ReadOptions schematicOptions = options;
-        schematicOptions.projectName = files->projectPath.stem().string();
-        auto result = timed("read " + input.string(), [&] { return qicad::Schematic::read(input, schematicOptions); });
-        if (!result) {
-            logError(readLogger, input, result.error());
-            return couldNotCheck;
-        }
-        logDiagnostics(input, *result);
-        const qicad::Schematic schematic = std::move(result->value);
-        qicad::Environment environment;
-        environment.projectPath = files->projectPath;
-        if (files->project) {
-            environment.project = &*files->project;
-        }
-        environment.schematic = &schematic;
-        environment.schematicPath = input;
+        const qicad::Schematic& schematic = root->schematic;
+        const fs::path& projectPath = root->files.projectPath;
+        qicad::Environment environment = root->environment();
         if (asked.libraries) {
-            environment.symbolLibraries = openLibraries<qicad::SymbolLibraries>(qicad::libraryTable::Kind::Symbol, files->projectPath, environment.project,
-                                                                                asked, asked.symbolLibraryTable);
-            environment.footprintLibraries = openLibraries<qicad::FootprintLibraries>(qicad::libraryTable::Kind::Footprint, files->projectPath,
-                                                                                      environment.project, asked, asked.footprintLibraryTable);
+            environment.symbolLibraries =
+                openLibraries<qicad::SymbolLibraries>(qicad::libraryTable::Kind::Symbol, projectPath, environment.project, asked, asked.symbolLibraryTable);
+            environment.footprintLibraries = openLibraries<qicad::FootprintLibraries>(qicad::libraryTable::Kind::Footprint, projectPath, environment.project,
+                                                                                      asked, asked.footprintLibraryTable);
         }
 
         auto checked = timed("check electrical rules", [&] { return schematic.checkElectricalRulesAndWait(environment); });
@@ -1814,12 +2037,12 @@ namespace {
         }
         if (asked.json) {
             qicad::Json out = qicad::Json::object();
-            out["schematic"] = input.string();
+            out["schematic"] = root->path.string();
             out.update(erc::encode(report));
             std::cout << out.dump(2) << '\n';
         } else if (asked.rpt || asked.rptJson) {
             erc::ReportFileOptions about;
-            about.schematicName = input.filename().string();
+            about.schematicName = root->path.filename().string();
             about.created = localTimeNow();
             about.checks = schematic.electricalRules(environment).checks;
             about.exclusions = asked.all;
@@ -1857,6 +2080,1079 @@ namespace {
                                      counted.ignored, counted.excluded, checks - report.skipped.size(), checks);
         }
         return erc::totals(report).errors > 0 ? boardHasErrors : boardClean;
+    }
+
+    // --- changing the schematics of a project ----------------------------------------------
+
+    const Logger annotateLogger("annotate");
+    const Logger pagesLogger("pages");
+
+    /// Says so if `root` has no project, whose other sheets may have what it is
+    /// given, and whose name it is recorded under.
+    void warnWithoutProject(const ProjectSchematic& root, const Logger& logger) {
+        if (!root.files.project) {
+            logger.warning("{}: no project was found for it: only its own hierarchy is looked at, for a project named {} (--project names another)",
+                           root.path.string(), root.files.projectPath.stem().string());
+        }
+    }
+
+    /// A schematic to be written in place, and how.
+    struct InPlaceWrite {
+        fs::path path;
+        const qicad::Schematic* schematic = nullptr;
+        qicad::WriteOptions options;
+    };
+
+    /// The KiCad releases this library writes for, oldest first: a schematic
+    /// read in the format of one of them is written in that release's newest
+    /// format, and one newer than all of them in the current format.
+    constexpr std::array inPlaceReleases = {qicad::KiCadRelease::V10};
+
+    /// How a command that edits the schematic `schematic` in place writes it:
+    /// in the newest format of the KiCad major version it is in, so that an
+    /// edit does not take it to a newer one, which only `upgrade` does.  None,
+    /// having logged why, if it is older than every format written here, or
+    /// is not writable in its own.
+    std::optional<qicad::WriteOptions> inPlaceOptions(const fs::path& path, const qicad::Schematic& schematic, qicad::Validation validation, bool dryRun) {
+        constexpr std::int64_t current = qicad::schematic::versions::current;
+        const std::int64_t version = schematic.version();
+        const std::int64_t oldest = qicad::formatVersions(inPlaceReleases.front()).schematic;
+        if (version < oldest) {
+            writeLogger.error("{}: format version {} is older than KiCad {}'s, {}, the oldest written here: `qicad upgrade` it first", path.string(),
+                              version, static_cast<int>(inPlaceReleases.front()), oldest);
+            return std::nullopt;
+        }
+        qicad::WriteOptions options{.validation = validation};
+        const auto release = std::ranges::find_if(inPlaceReleases, [&](qicad::KiCadRelease r) { return version <= qicad::formatVersions(r).schematic; });
+        if (release != inPlaceReleases.end()) {
+            options.release = *release;
+            const std::int64_t newest = qicad::formatVersions(*release).schematic;
+            if (const auto refused = qicad::refusal(schematic.compatibility(*release), *release, validation)) {
+                logError(writeLogger, path, *refused);
+                return std::nullopt;
+            }
+            writeLogger.warning("{}: {} in KiCad {}'s format, version {}, which is out of date (the latest is {}): `qicad upgrade` is recommended",
+                                path.string(), dryRun ? "would be written" : "written", static_cast<int>(*release), newest, current);
+        } else if (version < current) {
+            writeLogger.warning("{}: {} from format version {} to {}, which older programs may not read", path.string(),
+                                dryRun ? "would be converted" : "converted", version, current);
+        }
+        return options;
+    }
+
+    /// The schematics to be written: `root`'s if it has been changed, and
+    /// `sheets`, each as inPlaceOptions() says.  None, having logged why, if
+    /// any cannot be.
+    std::optional<std::vector<InPlaceWrite>> changedSchematics(const ProjectSchematic& root, const std::vector<qicad::schematic::ChangedSheet>& sheets,
+                                                               qicad::Validation validation, bool dryRun) {
+        std::vector<InPlaceWrite> out;
+        if (root.schematic.canUndo()) {
+            out.push_back(InPlaceWrite{root.path, &root.schematic, {}});
+        }
+        for (const auto& sheet : sheets) {
+            out.push_back(InPlaceWrite{sheet.path, sheet.schematic.get(), {}});
+        }
+        bool writable = true;
+        for (auto& output : out) {
+            auto options = inPlaceOptions(output.path, *output.schematic, validation, dryRun);
+            if (!options) {
+                writable = false;
+                continue;
+            }
+            output.options = *options;
+            if (const auto text = output.schematic->serialize(output.options); !text) {
+                logError(writeLogger, output.path, text.error());
+                writable = false;
+            }
+        }
+        if (!writable) {
+            return std::nullopt;
+        }
+        return out;
+    }
+
+    /// Logs the writing of `path`, counting it in `written`, or why it failed.
+    bool wroteFile(const fs::path& path, const qicad::Result<void>& outcome, std::size_t& written) {
+        if (!outcome) {
+            logError(writeLogger, path, outcome.error());
+            return false;
+        }
+        writeLogger.info("wrote {}", path.string());
+        ++written;
+        return true;
+    }
+
+    /// Writes `schematics`, counting them in `written`, until one fails.
+    bool writeSchematics(const std::vector<InPlaceWrite>& schematics, std::size_t& written) {
+        return std::ranges::all_of(schematics, [&](const InPlaceWrite& output) {
+            return wroteFile(output.path, timed("write " + output.path.string(), [&] { return output.schematic->write(output.path, output.options); }),
+                             written);
+        });
+    }
+
+    /// The end of a command's summary.
+    std::string writtenSummary(bool dryRun, std::size_t written) {
+        return dryRun ? std::string("dry run, nothing written") : std::format("{} file(s) written", written);
+    }
+
+    /// What `annotate` is to do.
+    struct AnnotateRequest {
+        bool clear = false;
+        bool dryRun = false;
+        /// The sheet to look at, by its path as people read it or its instance
+        /// path; none for the whole hierarchy.
+        std::optional<std::string> sheet;
+        std::optional<fs::path> project;  ///< Else the schematic's namesake.
+        /// Its scope but for the path, which `sheet` gives.
+        qicad::schematic::AnnotationOptions options;
+    };
+
+    /// Annotates the project whose file, or a top-level sheet's, is at `input`,
+    /// or clears its annotation, writes the files that changes, and says what
+    /// changed.
+    /// Returns `annotate`'s exit status (as `erc`'s).
+    int annotateSchematic(const fs::path& input, const qicad::ReadOptions& options, AnnotateRequest request) {
+        namespace erc = qicad::erc;
+        using Extent = qicad::schematic::AnnotationScope::Extent;
+        auto root = readProjectSchematic(input, request.project, options, annotateLogger);
+        if (!root) {
+            return couldNotCheck;
+        }
+        warnWithoutProject(*root, annotateLogger);
+        qicad::Schematic& schematic = root->schematic;
+        BoardFiles* const files = &root->files;
+        const qicad::Environment environment = root->environment();
+
+        qicad::schematic::AnnotationScope& scope = request.options.scope;
+        if (request.sheet) {
+            scope.extent = Extent::Sheet;
+            scope.sheetPath = *request.sheet;
+        }
+        auto done = timed(request.clear ? "clear annotation" : "annotate",
+                          [&] { return request.clear ? schematic.clearAnnotation(environment, scope) : schematic.annotate(environment, request.options); });
+        if (!done) {
+            logError(annotateLogger, input, done.error());
+            return couldNotCheck;
+        }
+        for (const auto& warning : done->warnings) {
+            annotateLogger.warning("{}: {}", input.string(), warning.message);
+        }
+
+        // Every file is made ready before any is written, and before what
+        // changed is said: a schematic is written in its own major version's
+        // format, and the project keeps its schemas' versions.
+        const qicad::WriteOptions writeOptions{.validation = options.validation};
+        const auto schematics = changedSchematics(*root, done->sheets, options.validation, request.dryRun);
+        if (!schematics) {
+            return couldNotCheck;
+        }
+        const bool history = done->usedDesignators && files->project;
+        if (history) {
+            auto settings = files->project->schematicSettings().value_or(qicad::project::SchematicSettings{});
+            settings.usedDesignators = done->usedDesignators;
+            if (auto changed =
+                    files->project->transaction("Annotate schematic", [&](qicad::Mutable<qicad::Project>& m) { m.setSchematicSettings(std::move(settings)); });
+                !changed) {
+                logError(writeLogger, files->projectPath, changed.error());
+                return couldNotCheck;
+            }
+            if (const auto text = files->project->serialize(writeOptions); !text) {
+                logError(writeLogger, files->projectPath, text.error());
+                return couldNotCheck;
+            }
+        }
+
+        // What changed, and what is still wrong.
+        const std::string file = input.filename().string();
+        for (const auto& change : done->changes) {
+            std::cout << std::format("{}: ({}, {}) on {}: {}{} -> {}{}\n", file, shownCoordinate(change.position.x()), shownCoordinate(change.position.y()),
+                                     change.sheetName, change.before, change.unitSuffix, change.after, change.unitSuffix);
+        }
+        const Painter paint(qicad::detail::logging::wantsColour(stdout) ? terminalDepth() : ColourDepth::None, environment.project, environment.stylesheet);
+        std::size_t errors = 0;
+        for (const auto& problem : done->problems) {
+            errors += problem.severity == qicad::Severity::Error ? 1 : 0;
+            const auto& at = problem.locations.front();
+            std::cout << std::format("{}: {}: ({}, {}) on {}: {}\n", file, paint.label(listingOf(problem)), shownCoordinate(at.point.x()),
+                                     shownCoordinate(at.point.y()), done->sheetNames[at.sheet], erc::describe(problem));
+        }
+
+        std::size_t written = 0;
+        if (!request.dryRun) {
+            if (!writeSchematics(*schematics, written) ||
+                (history && !wroteFile(files->projectPath, files->project->write(files->projectPath, writeOptions), written))) {
+                return couldNotCheck;
+            }
+        }
+        std::cout << std::format("{}: {} reference(s) changed, {} problem(s); {}\n", file, done->changes.size(), done->problems.size(),
+                                 writtenSummary(request.dryRun, written));
+        return errors > 0 ? boardHasErrors : boardClean;
+    }
+
+    /// Gives each sheet of the project whose file, or a top-level sheet's, is at
+    /// `input` its own page number, writes the files that changes unless
+    /// `dryRun`, and says what changed.
+    /// Returns `renumberPages`'s exit status.
+    int renumberPages(const fs::path& input, const qicad::ReadOptions& options, const std::optional<fs::path>& project, bool dryRun) {
+        auto root = readProjectSchematic(input, project, options, pagesLogger);
+        if (!root) {
+            return couldNotCheck;
+        }
+        warnWithoutProject(*root, pagesLogger);
+        const auto done = timed("renumber pages", [&] { return root->schematic.renumberPages(root->environment()); });
+        if (!done) {
+            logError(pagesLogger, input, done.error());
+            return couldNotCheck;
+        }
+        for (const auto& warning : done->warnings) {
+            pagesLogger.warning("{}: {}", input.string(), warning.message);
+        }
+        const auto schematics = changedSchematics(*root, done->sheets, options.validation, dryRun);
+        if (!schematics) {
+            return couldNotCheck;
+        }
+        const std::string file = input.filename().string();
+        for (const auto& change : done->changes) {
+            const std::string before = change.before.value_or("");
+            std::cout << std::format("{}: {}: {} -> {}\n", file, change.sheetName, before.empty() ? std::string("no page") : "page " + before, change.after);
+        }
+        std::size_t written = 0;
+        if (!dryRun && !writeSchematics(*schematics, written)) {
+            return couldNotCheck;
+        }
+        std::cout << std::format("{}: {} page number(s) changed; {}\n", file, done->changes.size(), writtenSummary(dryRun, written));
+        return boardClean;
+    }
+
+    // --- upgrading and downgrading files ------------------------------------------------
+
+    const Logger upgradeLogger("upgrade");
+    const Logger downgradeLogger("downgrade");
+
+    /// What `upgrade` is to do.
+    struct UpgradeRequest {
+        bool dryRun = false;
+        std::optional<fs::path> project;  ///< Else the one found beside an older schematic.
+    };
+
+    /// A file in another format than the one it is to have.
+    struct OlderFile {
+        fs::path path;
+        std::optional<std::int64_t> version;  ///< None if it declares none.
+        std::int64_t newest = 0;              ///< The version it is to have.
+        std::string_view schema{};            ///< The group of settings these are of; empty for the document's own.
+    };
+
+    /// Files read, and known to convert, and what writes them in the format
+    /// they are to have.
+    struct Upgrade {
+        fs::path path;  ///< What is written: a file, or the directory they are all in.
+        std::vector<OlderFile> files;
+        std::function<qicad::Result<void>()> write;
+    };
+
+    /// What becomes of a file or directory given to `upgrade` or `downgrade`.
+    struct Upgrades {
+        std::vector<Upgrade> ready;
+        std::size_t current = 0;  ///< How many files have the format they are to have, or an older one for `downgrade`.
+        std::size_t newer = 0;    ///< How many `upgrade` leaves in a newer one than that.
+    };
+
+    /// Whether a file declaring `version` is older than `newest`; counts it if it
+    /// is not.
+    bool isOlder(const fs::path& path, const std::optional<std::int64_t>& version, std::int64_t newest, Upgrades& out) {
+        if (!version || *version < newest) {
+            return true;
+        }
+        if (*version > newest) {
+            upgradeLogger.warning("{}: format version {} is newer than {}, the newest this library writes: left as it is", path.string(), *version, newest);
+        }
+        ++(*version > newest ? out.newer : out.current);
+        return false;
+    }
+
+    /// Adds to `out` the upgrade of the document `read` from `path`, if it is
+    /// older than `newest`.  Returns whether it could be read and converts.
+    template <class Doc>
+    bool prepareUpgrade(const fs::path& path, qicad::Result<qicad::ReadResult<Doc>> read, std::int64_t newest, const qicad::WriteOptions& options,
+                        Upgrades& out) {
+        if (!read) {
+            logError(readLogger, path, read.error());
+            return false;
+        }
+        logDiagnostics(path, *read);
+        const std::optional<std::int64_t> version = read->value.version();
+        if (!isOlder(path, version, newest, out)) {
+            return true;
+        }
+        const auto document = std::make_shared<Doc>(std::move(read->value));
+        if (const auto text = document->serialize(options); !text) {
+            logError(writeLogger, path, text.error());
+            return false;
+        }
+        out.ready.push_back(Upgrade{path, {OlderFile{path, version, newest}}, [=] { return document->write(path, options); }});
+        return true;
+    }
+
+    /// The name that what an older schematic at `path` records for all of its
+    /// project is to be filed under: empty without a project, none, having logged
+    /// why, if there is no telling which it is.
+    std::optional<std::string> projectNameOf(const fs::path& path, const qicad::ReadOptions& options, const UpgradeRequest& request) {
+        if (request.project) {
+            return request.project->stem().string();
+        }
+        const auto found = projectFiles(path, std::nullopt, options, upgradeLogger);
+        if (!found) {
+            return std::nullopt;
+        }
+        if (found->project) {
+            return found->project->stem().string();
+        }
+        std::error_code error;
+        return fs::exists(fs::path(path).replace_extension(".kicad_pro"), error) ? path.stem().string() : std::string();
+    }
+
+    /// Whether the older root schematic `document` records references or page
+    /// numbers for the files below it, which are to be moved to them.
+    bool recordsOtherFiles(const qicad::Schematic& document) {
+        namespace versions = qicad::schematic::versions;
+        return (document.version() < versions::perSymbolInstances && !document._legacy().symbolInstances().empty()) ||
+               (document.version() < versions::perSheetInstances &&
+                std::ranges::any_of(document.sheetInstances(), [](const auto& entry) { return entry.path != "/"; }));
+    }
+
+    /// As prepareUpgrade(), for an older root schematic at `path` whose records
+    /// of its project's references and page numbers are moved to the files they
+    /// are for, which are written with it.
+    bool prepareRootUpgrade(const fs::path& path, const qicad::ReadOptions& options, const UpgradeRequest& request, const qicad::WriteOptions& writeOptions,
+                            Upgrades& out) {
+        constexpr std::int64_t newest = qicad::schematic::versions::current;
+        auto root = readProjectSchematic(path, request.project, options, upgradeLogger);
+        if (!root) {
+            return false;
+        }
+        if (!root->files.project) {
+            upgradeLogger.error("{}: it records references or page numbers for the files below it under its project's name, and it has no project, so "
+                                "they cannot be moved there (--project names it)",
+                                path.string());
+            return false;
+        }
+        const std::int64_t version = root->schematic.version();
+        auto sheets = root->schematic.upgradeInstances(root->environment());
+        if (!sheets) {
+            logError(upgradeLogger, path, sheets.error());
+            return false;
+        }
+        const auto document = std::make_shared<qicad::Schematic>(std::move(root->schematic));
+        Upgrade upgrade{path, {OlderFile{path, version, newest}}, {}};
+        std::vector<qicad::schematic::ChangedSheet> written;
+        for (auto& sheet : *sheets) {
+            if (const auto text = sheet.schematic->serialize(writeOptions); !text) {
+                logError(writeLogger, sheet.path, text.error());
+                return false;
+            }
+            upgrade.files.push_back(OlderFile{sheet.path, sheet.schematic->version(), newest});
+            written.push_back(std::move(sheet));
+        }
+        if (const auto text = document->serialize(writeOptions); !text) {
+            logError(writeLogger, path, text.error());
+            return false;
+        }
+        // The root last, so that until it is written its records stand.
+        upgrade.write = [=]() -> qicad::Result<void> {
+            for (const auto& sheet : written) {
+                if (auto done = sheet.schematic->write(sheet.path, writeOptions); !done) {
+                    return std::unexpected(qicad::Error{done.error().code, sheet.path.string() + ": " + done.error().message});
+                }
+            }
+            return document->write(path, writeOptions);
+        };
+        out.ready.push_back(std::move(upgrade));
+        return true;
+    }
+
+    /// As prepareUpgrade(), for the schematic at `path`.
+    bool prepareSchematicUpgrade(const fs::path& path, qicad::ReadOptions options, const UpgradeRequest& request, const qicad::WriteOptions& writeOptions,
+                                 Upgrades& out) {
+        namespace schematic = qicad::schematic;
+        auto read = qicad::Schematic::read(path, options);
+        // Older ones keep the references and pages of a whole project in the root
+        // schematic, without its name, which those of each symbol and sheet need.
+        if (read && read->value.version() < schematic::versions::perSheetInstances) {
+            const auto project = projectNameOf(path, options, request);
+            if (!project) {
+                return false;
+            }
+            options.projectName = *project;
+            read = qicad::Schematic::read(path, options);
+            if (read && recordsOtherFiles(read->value)) {
+                return prepareRootUpgrade(path, options, request, writeOptions, out);
+            }
+        }
+        if (read && read->value.version() < schematic::versions::current) {
+            const qicad::Schematic& document = read->value;
+            const auto nameless = [](const auto* item) {
+                return item && std::ranges::any_of(item->instances, [](const auto& project) { return project.name.empty(); });
+            };
+            if (options.projectName.empty() && std::ranges::any_of(document.items(), [&](const schematic::Item& item) {
+                    return nameless(qicad::getIf<schematic::SymbolInstanceItem>(&item)) || nameless(qicad::getIf<schematic::SheetItem>(&item));
+                })) {
+                upgradeLogger.warning("{}: no project was found for it, so its references and page numbers are recorded without one (--project names it)",
+                                      path.string());
+            }
+        }
+        return prepareUpgrade<qicad::Schematic>(path, std::move(read), schematic::versions::current, writeOptions, out);
+    }
+
+    /// The version a JSON document, or a group of its settings, declares.
+    struct SchemaVersion {
+        std::string_view group;  ///< Empty for the document itself.
+        std::optional<qicad::Metadata> metadata;
+        std::int64_t newest = 0;
+    };
+
+    std::optional<std::int64_t> declaredVersion(const SchemaVersion& schema) {
+        return schema.metadata ? schema.metadata->version : std::optional<std::int64_t>();
+    }
+
+    std::string aboutSchema(const SchemaVersion& schema) {
+        return schema.group.empty() ? std::string("its schema") : std::format("the schema of its {}", schema.group);
+    }
+
+    /// The schema versions of the project `project`, its own first, with the
+    /// newest of each that `release` reads, or this library writes without one.
+    std::vector<SchemaVersion> projectVersions(const qicad::Project& project, const std::optional<qicad::KiCadRelease>& release) {
+        namespace versions = qicad::project::versions;
+        const auto metadataOf = [](const auto& group) {
+            return group ? group->metadata : std::optional<qicad::Metadata>();
+        };
+        const qicad::FormatVersions current{.project = versions::current,
+                                            .netSettings = versions::netSettings,
+                                            .designSettings = versions::designSettings,
+                                            .schematicSettings = versions::schematic,
+                                            .ngspiceSettings = versions::ngspice,
+                                            .erc = versions::erc,
+                                            .tuningProfiles = versions::tuningProfiles,
+                                            .componentClassSettings = versions::componentClassSettings};
+        const qicad::FormatVersions& newest = release ? qicad::formatVersions(*release) : current;
+        const auto& board = project.boardSettings();
+        const auto& schematic = project.schematicSettings();
+        return {{"", project.metadata(), newest.project},
+                {"net_settings", metadataOf(project.netSettings()), newest.netSettings},
+                {"board.design_settings", board ? metadataOf(board->designSettings) : std::nullopt, newest.designSettings},
+                {"schematic", metadataOf(schematic), newest.schematicSettings},
+                {"schematic.ngspice", schematic ? metadataOf(schematic->ngspiceSettings) : std::nullopt, newest.ngspiceSettings},
+                {"erc", metadataOf(project.ercSettings()), newest.erc},
+                {"tuning_profiles", metadataOf(project.tuningProfiles()), newest.tuningProfiles},
+                {"component_class_settings", metadataOf(project.componentClassSettings()), newest.componentClassSettings}};
+    }
+
+    /// The first of `versions` (the document's own first) that is not the one it
+    /// is to have, as the file at `path` is listed.
+    OlderFile changedSchema(const fs::path& path, const std::vector<SchemaVersion>& versions) {
+        for (const auto& schema : versions) {
+            if (const auto version = declaredVersion(schema); version && *version != schema.newest) {
+                return OlderFile{path, version, schema.newest, schema.group};
+            }
+        }
+        return OlderFile{path, declaredVersion(versions.front()), versions.front().newest};
+    }
+
+    /// Whether the settings at `path`, whose versions are `versions` (the
+    /// document's own first), are to be upgraded; counts them if they are newer
+    /// or need no upgrade, and fails if they say nothing of their own version.
+    std::optional<bool> settingsAreOlder(const fs::path& path, const std::vector<SchemaVersion>& versions, Upgrades& out) {
+        for (const auto& schema : versions) {
+            if (const auto version = declaredVersion(schema); version && *version > schema.newest) {
+                upgradeLogger.warning("{}: {} has version {}, newer than {}, the newest this library writes: left as it is", path.string(),
+                                      aboutSchema(schema), *version, schema.newest);
+                ++out.newer;
+                return false;
+            }
+        }
+        if (!declaredVersion(versions.front())) {
+            upgradeLogger.error("{}: it does not say which version its schema has, so it cannot be upgraded", path.string());
+            return std::nullopt;
+        }
+        if (std::ranges::any_of(versions, [](const SchemaVersion& schema) {
+                const auto version = declaredVersion(schema);
+                return version && *version < schema.newest;
+            })) {
+            return true;
+        }
+        ++out.current;
+        return false;
+    }
+
+    /// As prepareUpgrade(), for the settings document `Doc` (a project or local
+    /// state) at `path`, whose versions `versionsOf` gives.  Older ones are read
+    /// again with their settings converted, each versioned group from its own
+    /// version (ReadOptions::upgradeSettings).
+    template <class Doc, class Versions>
+    bool prepareSettingsUpgrade(const fs::path& path, const qicad::ReadOptions& options, const qicad::WriteOptions& writeOptions, Versions versionsOf,
+                                Upgrades& out) {
+        const auto read = Doc::read(path, options);
+        if (!read) {
+            logError(readLogger, path, read.error());
+            return false;
+        }
+        logDiagnostics(path, *read);
+        const std::vector<SchemaVersion> versions = versionsOf(read->value);
+        const auto older = settingsAreOlder(path, versions, out);
+        if (!older || !*older) {
+            return older.has_value();
+        }
+        qicad::ReadOptions converting = options;
+        converting.upgradeSettings = true;
+        auto converted = Doc::read(path, converting);
+        if (!converted) {
+            logError(upgradeLogger, path, converted.error());
+            return false;
+        }
+        for (const auto& kept : converted->diagnostics) {
+            upgradeLogger.warning("{}: {}", path.string(), kept.message);
+        }
+        const auto document = std::make_shared<Doc>(std::move(converted->value));
+        if (const auto text = document->serialize(writeOptions); !text) {
+            logError(writeLogger, path, text.error());
+            return false;
+        }
+        out.ready.push_back(Upgrade{path, {changedSchema(path, versions)}, [=] { return document->write(path, writeOptions); }});
+        return true;
+    }
+
+    /// As prepareUpgrade(), for the older members of the symbol library directory
+    /// at `path`.  They are written together, as their symbols can derive from one
+    /// another's.
+    bool prepareSymbolDirectoryUpgrade(const fs::path& path, const qicad::ReadOptions& options, const qicad::WriteOptions& writeOptions, Upgrades& out) {
+        auto read = qicad::SymbolLibraryDirectory::read(path, options);
+        if (!read) {
+            logError(readLogger, path, read.error());
+            return false;
+        }
+        logDiagnostics(path, *read);
+        for (const auto& failure : read->value.failures()) {
+            logError(readLogger, path / failure.fileName, failure.error);
+        }
+        if (!read->value.failures().empty()) {
+            return false;
+        }
+        constexpr std::int64_t newest = qicad::symbolLibrary::versions::current;
+        Upgrade upgrade{path, {}, {}};
+        std::vector<qicad::symbolLibraryDirectory::Member> members = read->value.members();
+        for (auto& member : members) {
+            const fs::path file = path / member.fileName;
+            if (!isOlder(file, member.library.version, newest, out)) {
+                continue;
+            }
+            if (const auto text = qicad::SymbolLibrary(member.library).serializeAsMember(writeOptions); !text) {
+                logError(writeLogger, file, text.error());
+                return false;
+            }
+            upgrade.files.push_back(OlderFile{file, member.library.version, newest});
+            // A member from nowhere is written, though nothing in it has changed.
+            member.source.reset();
+        }
+        if (upgrade.files.empty()) {
+            return true;
+        }
+        qicad::symbolLibraryDirectory::Content content;
+        content.members = std::move(members);
+        const auto library = std::make_shared<qicad::SymbolLibraryDirectory>(std::move(content));
+        upgrade.write = [=] {
+            return library->write(path, writeOptions);
+        };
+        out.ready.push_back(std::move(upgrade));
+        return true;
+    }
+
+    /// As prepareUpgrade(), for the file at `path`, whatever it is.
+    bool prepareFileUpgrade(const fs::path& path, const qicad::ReadOptions& options, const UpgradeRequest& request, const qicad::WriteOptions& writeOptions,
+                            Upgrades& out) {
+        if (const auto kind = qicad::libraryTable::kindOf(path)) {
+            return prepareUpgrade<qicad::LibraryTable>(path, qicad::LibraryTable::read(path, *kind, options), qicad::libraryTable::versions::current,
+                                                       writeOptions, out);
+        }
+        const auto extension = path.extension();
+        if (extension == ".kicad_pro") {
+            return prepareSettingsUpgrade<qicad::Project>(
+                path, options, writeOptions, [](const qicad::Project& project) { return projectVersions(project, std::nullopt); }, out);
+        }
+        if (extension == ".kicad_prl") {
+            return prepareSettingsUpgrade<qicad::LocalState>(
+                path, options, writeOptions,
+                [](const qicad::LocalState& state) {
+                    return std::vector<SchemaVersion>{{"", state.metadata(), qicad::localState::versions::current}};
+                },
+                out);
+        }
+        if (extension == ".kicad_pcb") {
+            return prepareUpgrade<qicad::Board>(path, qicad::Board::read(path, options), qicad::board::versions::current, writeOptions, out);
+        }
+        if (extension == ".kicad_mod") {
+            // What a footprint saved from a board has of its place there is kept.
+            qicad::WriteOptions own = writeOptions;
+            own.keepBoardInstanceData = true;
+            return prepareUpgrade<qicad::Footprint>(path, qicad::Footprint::read(path, options), qicad::board::footprintVersions::current, own, out);
+        }
+        if (extension == ".kicad_sch") {
+            return prepareSchematicUpgrade(path, options, request, writeOptions, out);
+        }
+        if (extension == ".kicad_sym") {
+            return prepareUpgrade<qicad::SymbolLibrary>(path, qicad::SymbolLibrary::read(path, options), qicad::symbolLibrary::versions::current, writeOptions,
+                                                        out);
+        }
+        if (extension == ".kicad_dru") {
+            return prepareUpgrade<qicad::CustomRules>(path, qicad::CustomRules::read(path, options), qicad::customRules::versions::current, writeOptions, out);
+        }
+        if (extension == ".kicad_wks") {
+            return prepareUpgrade<qicad::Worksheet>(path, qicad::Worksheet::read(path, options), qicad::worksheet::versions::current, writeOptions, out);
+        }
+        if (extension == ".kicad_jobset") {
+            return prepareUpgrade<qicad::Jobset>(path, qicad::Jobset::read(path, options), qicad::jobset::versions::current, writeOptions, out);
+        }
+        if (extension == ".kicad_dbl") {
+            return prepareUpgrade<qicad::DatabaseLibrary>(path, qicad::DatabaseLibrary::read(path, options), qicad::databaseLibrary::versions::current,
+                                                          writeOptions, out);
+        }
+        upgradeLogger.error("{}: not a file that can be upgraded", path.string());
+        return false;
+    }
+
+    /// The files with a version in the footprint library, design block or
+    /// design-block library at `directory`; none, having logged why, if it is
+    /// not one or cannot be listed.  `command` is what it is for.
+    std::optional<std::vector<fs::path>> versionedFiles(const fs::path& directory, const Logger& logger, std::string_view command) {
+        std::vector<fs::path> out;
+        const auto addBlock = [&out](const qicad::designBlockLibrary::Member& block) {
+            for (const fs::path& payload : {block.schematicPath(), block.boardPath()}) {
+                if (std::error_code error; fs::is_regular_file(payload, error)) {
+                    out.push_back(payload);
+                }
+            }
+        };
+        const fs::path name = directoryName(directory);
+        if (name.extension() == qicad::designBlockSuffix) {
+            qicad::designBlockLibrary::Member block;
+            block.name = name.stem().string();
+            block.path = directory;
+            addBlock(block);
+        } else if (name.extension() == qicad::designBlockLibrarySuffix) {
+            const auto blocks = qicad::DesignBlockLibrary::list(directory);
+            if (!blocks) {
+                logError(readLogger, directory, blocks.error());
+                return std::nullopt;
+            }
+            std::ranges::for_each(*blocks, addBlock);
+        } else if (name.extension() == ".pretty") {
+            const auto footprints = qicad::FootprintLibrary::list(directory);
+            if (!footprints) {
+                logError(readLogger, directory, footprints.error());
+                return std::nullopt;
+            }
+            for (const auto& footprint : *footprints) {
+                out.push_back(footprint.path);
+            }
+        } else {
+            logger.error("{}: not a library or a design block: name the files in it to {}", directory.string(), command);
+            return std::nullopt;
+        }
+        return out;
+    }
+
+    /// As prepareUpgrade(), for each file or member of the directory at `input`,
+    /// with `prepareFile` for a file and `prepareDirectory` for a symbol library
+    /// directory.
+    template <class PrepareFile, class PrepareDirectory>
+    bool prepareEach(const fs::path& input, const Logger& logger, std::string_view command, PrepareFile prepareFile, PrepareDirectory prepareDirectory) {
+        if (std::error_code error; !fs::is_directory(input, error)) {
+            return prepareFile(input);
+        }
+        if (directoryName(input).extension() == qicad::symbolLibraryDirectorySuffix) {
+            return prepareDirectory(input);
+        }
+        const auto files = versionedFiles(input, logger, command);
+        if (!files) {
+            return false;
+        }
+        bool ok = true;
+        for (const auto& file : *files) {
+            ok = prepareFile(file) && ok;
+        }
+        return ok;
+    }
+
+    /// The words a conversion's output uses.
+    struct ConversionWords {
+        const Logger& logger;
+        std::string_view verb;       ///< "upgrade"
+        std::string_view unchanged;  ///< What a file that needs nothing is: "up to date".
+    };
+
+    /// Converts each of `inputs` that `prepare` makes ready, in place, unless
+    /// `dryRun`.  Every file of a directory is made ready before any is written.
+    /// Returns the command's exit status.
+    int convertFiles(const std::vector<std::string_view>& inputs, bool dryRun, const ConversionWords& words,
+                     const std::function<bool(const fs::path&, Upgrades&)>& prepare) {
+        std::size_t converted = 0;
+        std::size_t current = 0;
+        std::size_t newer = 0;
+        std::size_t failed = 0;
+        for (const std::string_view given : inputs) {
+            const fs::path input(given);
+            Upgrades found;
+            if (!timed("read " + input.string(), [&] { return prepare(input, found); })) {
+                if (!found.ready.empty()) {
+                    words.logger.error("{}: none of its files were {}d", input.string(), words.verb);
+                }
+                ++failed;
+                continue;
+            }
+            current += found.current;
+            newer += found.newer;
+            if (found.ready.empty() && found.newer == 0) {
+                words.logger.info("{}: already {}", input.string(), words.unchanged);
+            }
+            for (const auto& upgrade : found.ready) {
+                if (!dryRun) {
+                    if (const auto written = timed("write " + upgrade.path.string(), upgrade.write); !written) {
+                        logError(writeLogger, upgrade.path, written.error());
+                        ++failed;
+                        break;
+                    }
+                }
+                converted += upgrade.files.size();
+                for (const auto& file : upgrade.files) {
+                    std::cout << std::format("{}: {}{}{} -> {}\n", file.path.string(), file.schema, file.schema.empty() ? "" : " ",
+                                             file.version ? std::to_string(*file.version) : "no version", file.newest);
+                }
+            }
+        }
+        const auto counted = [](std::size_t count, std::string_view what) {
+            return count == 0 ? std::string() : std::format(", {} {}", count, what);
+        };
+        std::cout << std::format("{} file(s) {}{}, {} {}{}{}{}\n", converted, dryRun ? "to " : "", std::string(words.verb) + (dryRun ? "" : "d"),
+                                 current, words.unchanged, counted(newer, "newer"), counted(failed, "failed"), dryRun ? "; dry run, nothing written" : "");
+        return failed == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+    }
+
+    /// Writes each of `inputs` that is in an older format in the newest one this
+    /// library writes, in place, unless `request` is only to say what would be.
+    /// Returns `upgrade`'s exit status.
+    int upgradeFiles(const std::vector<std::string_view>& inputs, const qicad::ReadOptions& options, const UpgradeRequest& request) {
+        const qicad::WriteOptions writeOptions{.validation = options.validation};
+        return convertFiles(inputs, request.dryRun, {upgradeLogger, "upgrade", "up to date"}, [&](const fs::path& input, Upgrades& out) {
+            return prepareEach(
+                input, upgradeLogger, "upgrade", [&](const fs::path& file) { return prepareFileUpgrade(file, options, request, writeOptions, out); },
+                [&](const fs::path& directory) { return prepareSymbolDirectoryUpgrade(directory, options, writeOptions, out); });
+        });
+    }
+
+    /// What `downgrade` is to do.
+    struct DowngradeRequest {
+        qicad::KiCadRelease release = qicad::KiCadRelease::V10;
+        bool dryRun = false;
+        bool force = false;
+        /// The project whose board settles the area checks, when named.
+        std::optional<fs::path> project;
+    };
+
+    /// The release a KiCad major version names; none if this library cannot
+    /// write for it.
+    std::optional<qicad::KiCadRelease> releaseNamed(std::string_view major) {
+        if (major == "10") {
+            return qicad::KiCadRelease::V10;
+        }
+        return std::nullopt;
+    }
+
+    /// Logs what `compatibility` says of writing the document at `path` for
+    /// `options.release`, each reason once, and returns whether it can be.
+    bool checkCompatibility(const fs::path& path, const qicad::Compatibility& compatibility, const qicad::WriteOptions& options, bool force) {
+        const auto log = [&](const std::vector<qicad::Error>& problems, auto report) {
+            std::vector<std::string> reasons;
+            std::map<std::string, std::size_t> counts;
+            for (const auto& problem : problems) {
+                if (counts[problem.message]++ == 0) {
+                    reasons.push_back(problem.message);
+                }
+            }
+            for (const auto& reason : reasons) {
+                report(counts[reason] > 1 ? std::format("{} ({} times)", reason, counts[reason]) : reason);
+            }
+        };
+        if (force) {
+            // `--force` writes the file whatever the checks find, without what
+            // the release cannot read; each finding is said in a warning.  The
+            // run still exits on failures to read or write, not on the
+            // findings.
+            const auto warned = [&](const std::string& reason) {
+                downgradeLogger.warning("{}: {}; --force writes the file all the same", path.string(), reason);
+            };
+            log(compatibility.refused, warned);
+            log(compatibility.unverified, warned);
+            log(compatibility.dropped, [&](const std::string& reason) { downgradeLogger.warning("{}: {}", path.string(), reason); });
+            return true;
+        }
+        log(compatibility.refused, [&](const std::string& reason) { downgradeLogger.error("{}: {}", path.string(), reason); });
+        if (options.validation == qicad::Validation::Strict) {
+            log(compatibility.unverified, [&](const std::string& reason) { downgradeLogger.error("{}: {} (--lenient writes it all the same)", path.string(), reason); });
+        } else {
+            log(compatibility.unverified, [&](const std::string& reason) { downgradeLogger.warning("{}: {}; written all the same", path.string(), reason); });
+        }
+        log(compatibility.dropped, [&](const std::string& reason) { downgradeLogger.warning("{}: {}", path.string(), reason); });
+        return compatibility.writable(options.validation);
+    }
+
+    /// Adds to `out` the downgrade of the document `read` from `path` for
+    /// `options.release`, if it is newer than `target`, the newest revision of
+    /// its format the release reads.  Returns whether it could be read and
+    /// converts.
+    template <class Doc>
+    bool prepareDowngrade(const fs::path& path, qicad::Result<qicad::ReadResult<Doc>> read, std::int64_t target, const qicad::WriteOptions& options, bool force,
+                          const qicad::Board* board, Upgrades& out) {
+        if (!read) {
+            logError(readLogger, path, read.error());
+            return false;
+        }
+        logDiagnostics(path, *read);
+        const std::optional<std::int64_t> version = read->value.version();
+        if (!version || *version <= target) {
+            ++out.current;
+            return true;
+        }
+        const auto document = std::make_shared<Doc>(std::move(read->value));
+        if constexpr (requires(const Doc& held, const qicad::Board& b) { held.compatibility(qicad::KiCadRelease::V10, b); }) {
+            // Design rules: the board, when the run named one, settles their
+            // area checks.
+            const qicad::Compatibility found = board ? document->compatibility(*options.release, *board) : document->compatibility(*options.release);
+            if (!checkCompatibility(path, found, options, force)) {
+                return false;
+            }
+        } else if constexpr (requires(const Doc& held) { held.compatibility(qicad::KiCadRelease::V10); }) {
+            if (!checkCompatibility(path, document->compatibility(*options.release), options, force)) {
+                return false;
+            }
+        }
+        if (const auto text = document->serialize(options); !text) {
+            logError(writeLogger, path, text.error());
+            return false;
+        }
+        out.ready.push_back(Upgrade{path, {OlderFile{path, version, target}}, [=] { return document->write(path, options); }});
+        return true;
+    }
+
+    /// As prepareDowngrade(), for design rules: what is in them decides whether
+    /// the release can use them, not the version they declare, so they are
+    /// checked whatever it is.  A file about to be converted is checked by
+    /// prepareDowngrade.
+    bool prepareRulesDowngrade(const fs::path& path, const qicad::ReadOptions& options, const qicad::WriteOptions& writeOptions, bool force,
+                               const qicad::Board* board, Upgrades& out) {
+        auto read = qicad::CustomRules::read(path, options);
+        if (read) {
+            const std::optional<std::int64_t> version = read->value.version();
+            if (!version || *version <= qicad::formatVersions(*writeOptions.release).customRules) {
+                const qicad::Compatibility found =
+                    board ? read->value.compatibility(*writeOptions.release, *board) : read->value.compatibility(*writeOptions.release);
+                if (!checkCompatibility(path, found, writeOptions, force)) {
+                    return false;
+                }
+            }
+        }
+        return prepareDowngrade<qicad::CustomRules>(path, std::move(read), qicad::formatVersions(*writeOptions.release).customRules, writeOptions, force, board,
+                                                    out);
+    }
+
+    /// As prepareDowngrade(), for jobsets: a saved job option can be later than
+    /// the baseline whatever the jobset's schema version, so they are checked
+    /// even when the schema already matches.  A file about to be converted is
+    /// checked by prepareDowngrade.
+    bool prepareJobsetDowngrade(const fs::path& path, const qicad::ReadOptions& options, const qicad::WriteOptions& writeOptions, bool force, Upgrades& out) {
+        auto read = qicad::Jobset::read(path, options);
+        if (read) {
+            const std::optional<std::int64_t> version = read->value.version();
+            if (!version || *version <= qicad::formatVersions(*writeOptions.release).jobset) {
+                if (!checkCompatibility(path, read->value.compatibility(*writeOptions.release), writeOptions, force)) {
+                    return false;
+                }
+            }
+        }
+        return prepareDowngrade<qicad::Jobset>(path, std::move(read), qicad::formatVersions(*writeOptions.release).jobset, writeOptions, force, nullptr, out);
+    }
+
+    /// As prepareDowngrade(), for the settings document `Doc` (a project or
+    /// local state) at `path`, whose versions, with the release's, `versionsOf`
+    /// gives: it is written if any is newer than the release's.
+    template <class Doc, class Versions>
+    bool prepareSettingsDowngrade(const fs::path& path, const qicad::ReadOptions& options, const qicad::WriteOptions& writeOptions, bool force,
+                                  Versions versionsOf, Upgrades& out) {
+        auto read = Doc::read(path, options);
+        if (!read) {
+            logError(readLogger, path, read.error());
+            return false;
+        }
+        logDiagnostics(path, *read);
+        const std::vector<SchemaVersion> versions = versionsOf(read->value);
+        // Member-level checks apply whether or not a schema rewrite is needed:
+        // a file already at the target's schemas can still carry settings the
+        // target ignores or interprets differently, and one whose root version
+        // is missing or 0 has no usable schema at all.  An exact run fails on a
+        // known loss or an unverified effect; a permissive one leaves the file
+        // untouched with the warning.
+        const auto document = std::make_shared<Doc>(std::move(read->value));
+        if (!checkCompatibility(path, document->compatibility(*writeOptions.release), writeOptions, force)) {
+            return false;
+        }
+        if (std::ranges::none_of(versions, [](const SchemaVersion& schema) { return declaredVersion(schema) > schema.newest; })) {
+            ++out.current;
+            return true;
+        }
+        if (const auto text = document->serialize(writeOptions); !text) {
+            logError(writeLogger, path, text.error());
+            return false;
+        }
+        out.ready.push_back(Upgrade{path, {changedSchema(path, versions)}, [=] { return document->write(path, writeOptions); }});
+        return true;
+    }
+
+    /// As prepareDowngrade(), for the newer members of the symbol library
+    /// directory at `path`, which are written together.
+    bool prepareSymbolDirectoryDowngrade(const fs::path& path, const qicad::ReadOptions& options, const qicad::WriteOptions& writeOptions, bool force,
+                                         Upgrades& out) {
+        auto read = qicad::SymbolLibraryDirectory::read(path, options);
+        if (!read) {
+            logError(readLogger, path, read.error());
+            return false;
+        }
+        logDiagnostics(path, *read);
+        for (const auto& failure : read->value.failures()) {
+            logError(readLogger, path / failure.fileName, failure.error);
+        }
+        if (!read->value.failures().empty()) {
+            return false;
+        }
+        const std::int64_t target = qicad::formatVersions(*writeOptions.release).symbolLibrary;
+        Upgrade downgrade{path, {}, {}};
+        std::vector<qicad::symbolLibraryDirectory::Member> members = read->value.members();
+        bool ok = true;
+        for (auto& member : members) {
+            const fs::path file = path / member.fileName;
+            if (member.library.version <= target) {
+                ++out.current;
+                continue;
+            }
+            const qicad::SymbolLibrary library(member.library);
+            if (!checkCompatibility(file, library.compatibility(*writeOptions.release), writeOptions, force)) {
+                ok = false;
+                continue;
+            }
+            if (const auto text = library.serializeAsMember(writeOptions); !text) {
+                logError(writeLogger, file, text.error());
+                ok = false;
+                continue;
+            }
+            downgrade.files.push_back(OlderFile{file, member.library.version, target});
+            member.source.reset();
+        }
+        if (!ok || downgrade.files.empty()) {
+            return ok;
+        }
+        qicad::symbolLibraryDirectory::Content content;
+        content.members = std::move(members);
+        const auto library = std::make_shared<qicad::SymbolLibraryDirectory>(std::move(content));
+        downgrade.write = [=] {
+            return library->write(path, writeOptions);
+        };
+        out.ready.push_back(std::move(downgrade));
+        return true;
+    }
+
+    /// As prepareDowngrade(), for the file at `path`, whatever it is.  `board`,
+    /// when the run named a project, is its board: the design the rules files'
+    /// area checks settle against.
+    bool prepareFileDowngrade(const fs::path& path, const qicad::ReadOptions& options, const qicad::WriteOptions& writeOptions, bool force,
+                              const qicad::Board* board, Upgrades& out) {
+        const qicad::KiCadRelease release = *writeOptions.release;
+        const qicad::FormatVersions& target = qicad::formatVersions(release);
+        if (const auto kind = qicad::libraryTable::kindOf(path)) {
+            return prepareDowngrade<qicad::LibraryTable>(path, qicad::LibraryTable::read(path, *kind, options), target.libraryTable, writeOptions, force, board,
+                                                         out);
+        }
+        const auto extension = path.extension();
+        if (extension == ".kicad_pro") {
+            return prepareSettingsDowngrade<qicad::Project>(
+                path, options, writeOptions, force, [release](const qicad::Project& project) { return projectVersions(project, release); }, out);
+        }
+        if (extension == ".kicad_prl") {
+            return prepareSettingsDowngrade<qicad::LocalState>(
+                path, options, writeOptions, force,
+                [&target](const qicad::LocalState& state) { return std::vector<SchemaVersion>{{"", state.metadata(), target.localState}}; }, out);
+        }
+        if (extension == ".kicad_pcb") {
+            return prepareDowngrade<qicad::Board>(path, qicad::Board::read(path, options), target.board, writeOptions, force, board, out);
+        }
+        if (extension == ".kicad_mod") {
+            qicad::WriteOptions own = writeOptions;
+            own.keepBoardInstanceData = true;
+            return prepareDowngrade<qicad::Footprint>(path, qicad::Footprint::read(path, options), target.footprint, own, force, board, out);
+        }
+        if (extension == ".kicad_sch") {
+            return prepareDowngrade<qicad::Schematic>(path, qicad::Schematic::read(path, options), target.schematic, writeOptions, force, board, out);
+        }
+        if (extension == ".kicad_sym") {
+            return prepareDowngrade<qicad::SymbolLibrary>(path, qicad::SymbolLibrary::read(path, options), target.symbolLibrary, writeOptions, force, board,
+                                                          out);
+        }
+        if (extension == ".kicad_dru") {
+            return prepareRulesDowngrade(path, options, writeOptions, force, board, out);
+        }
+        if (extension == ".kicad_wks") {
+            return prepareDowngrade<qicad::Worksheet>(path, qicad::Worksheet::read(path, options), target.worksheet, writeOptions, force, board, out);
+        }
+        if (extension == ".kicad_jobset") {
+            return prepareJobsetDowngrade(path, options, writeOptions, force, out);
+        }
+        if (extension == ".kicad_dbl") {
+            return prepareDowngrade<qicad::DatabaseLibrary>(path, qicad::DatabaseLibrary::read(path, options), target.databaseLibrary, writeOptions, force,
+                                                            board, out);
+        }
+        downgradeLogger.error("{}: not a file that can be downgraded", path.string());
+        return false;
+    }
+
+    /// Writes each of `inputs` that is in a newer format than `request.release`
+    /// reads in the newest one it does, in place, unless `request` is only to say
+    /// what would be.  Returns `downgrade`'s exit status.
+    int downgradeFiles(const std::vector<std::string_view>& inputs, const qicad::ReadOptions& options, const DowngradeRequest& request) {
+        const qicad::WriteOptions writeOptions{.validation = options.validation, .release = request.release};
+        const std::string unchanged = std::format("readable by KiCad {}", static_cast<int>(request.release));
+        // The named project's board settles the area checks of the rules files:
+        // read once for the run, failing it without either.
+        std::optional<qicad::Board> board;
+        if (request.project) {
+            auto project = qicad::Project::read(*request.project, options);
+            if (!project) {
+                logError(readLogger, *request.project, project.error());
+                return EXIT_FAILURE;
+            }
+            logDiagnostics(*request.project, *project);
+            fs::path boardPath = *request.project;
+            boardPath.replace_extension(".kicad_pcb");
+            auto read = qicad::Board::read(boardPath, options);
+            if (!read) {
+                logError(readLogger, boardPath, read.error());
+                return EXIT_FAILURE;
+            }
+            logDiagnostics(boardPath, *read);
+            board = std::move(read->value);
+        }
+        const qicad::Board* boardContext = board ? &*board : nullptr;
+        return convertFiles(inputs, request.dryRun, {downgradeLogger, "downgrade", unchanged}, [&](const fs::path& input, Upgrades& out) {
+            return prepareEach(
+                input, downgradeLogger, "downgrade",
+                [&](const fs::path& file) { return prepareFileDowngrade(file, options, writeOptions, request.force, boardContext, out); },
+                [&](const fs::path& directory) { return prepareSymbolDirectoryDowngrade(directory, options, writeOptions, request.force, out); });
+        });
     }
 
     // --- installing libraries ------------------------------------------------------------
@@ -2365,12 +3661,73 @@ int main(int argc, char* argv[]) {
     }
 
     if (command == "validate" && !args.empty()) {
-        const qicad::WriteOptions writeOptions{.validation = options.validation};
         bool ok = true;
         for (const auto arg : args) {
-            ok = handle(fs::path(arg), std::nullopt, options, writeOptions) && ok;
+            ok = handle(fs::path(arg), std::nullopt, options) && ok;
         }
         return ok ? EXIT_SUCCESS : EXIT_FAILURE;
+    }
+    if (command == "upgrade") {
+        UpgradeRequest request;
+        std::vector<std::string_view> files;
+        for (std::size_t i = 0; i < args.size(); ++i) {
+            if (args[i] == "--dry-run") {
+                request.dryRun = true;
+            } else if (args[i] == "--project" && i + 1 < args.size()) {
+                request.project = fs::path(args[++i]);
+                if (request.project->extension() != ".kicad_pro") {
+                    return wrongArguments(command, std::format("--project takes a .kicad_pro file, not {}", args[i]));
+                }
+            } else if (args[i] == "--lenient") {
+                options.validation = qicad::Validation::Lenient;
+            } else if (args[i].starts_with("--")) {
+                return wrongArguments(command, unknownOption(args[i], i + 1 == args.size()));
+            } else {
+                files.push_back(args[i]);
+            }
+        }
+        if (files.empty()) {
+            return wrongArguments(command, "give the files or directories to upgrade");
+        }
+        return upgradeFiles(files, options, request);
+    }
+    if (command == "downgrade") {
+        std::optional<DowngradeRequest> request;
+        std::optional<fs::path> project;
+        bool dryRun = false;
+        bool force = false;
+        std::vector<std::string_view> files;
+        for (std::size_t i = 0; i < args.size(); ++i) {
+            if (args[i] == "--dry-run") {
+                dryRun = true;
+            } else if (args[i] == "--to" && i + 1 < args.size()) {
+                const auto release = releaseNamed(args[++i]);
+                if (!release) {
+                    return wrongArguments(command, std::format("--to takes a KiCad major version this library writes for, 10, not {}", args[i]));
+                }
+                request = DowngradeRequest{.release = *release};
+            } else if (args[i] == "--project" && i + 1 < args.size()) {
+                project = args[++i];
+            } else if (args[i] == "--lenient") {
+                options.validation = qicad::Validation::Lenient;
+            } else if (args[i] == "--force") {
+                force = true;
+            } else if (args[i].starts_with("--")) {
+                return wrongArguments(command, unknownOption(args[i], i + 1 == args.size()));
+            } else {
+                files.push_back(args[i]);
+            }
+        }
+        if (!request) {
+            return wrongArguments(command, "give the KiCad major version to write for with --to");
+        }
+        if (files.empty()) {
+            return wrongArguments(command, "give the files or directories to downgrade");
+        }
+        request->dryRun = dryRun;
+        request->force = force;
+        request->project = std::move(project);
+        return downgradeFiles(files, options, *request);
     }
     if (command == "roundtrip" && args.size() == 2) {
         const fs::path input(args[0]);
@@ -2380,21 +3737,7 @@ int main(int argc, char* argv[]) {
             Logger("roundtrip").error("input and output must be files of the same type");
             return EXIT_FAILURE;
         }
-        const qicad::WriteOptions writeOptions{.validation = options.validation};
-        return handle(input, output, options, writeOptions) ? EXIT_SUCCESS : EXIT_FAILURE;
-    }
-    if (command == "upgrade" && !args.empty()) {
-        // Every format is written as the current version: the project and
-        // local-state writers stamp their schema versions with it, and every
-        // other writer already declares the current version.  A file of a
-        // newer version is refused by the write, as an ordinary save refuses
-        // it: upgrading it would be a downgrade.
-        const qicad::WriteOptions writeOptions{.validation = options.validation, .upgradeVersions = true};
-        bool ok = true;
-        for (const auto arg : args) {
-            ok = handle(fs::path(arg), fs::path(arg), options, writeOptions) && ok;
-        }
-        return ok ? EXIT_SUCCESS : EXIT_FAILURE;
+        return handle(input, output, options) ? EXIT_SUCCESS : EXIT_FAILURE;
     }
     if (command == "exportPdf" || command == "exportPs" || command == "exportSvg" || command == "exportPng") {
         using Format = DrawingOptions::Format;
@@ -2420,7 +3763,7 @@ int main(int argc, char* argv[]) {
                 char* end = nullptr;
                 const unsigned long long page = std::strtoull(value.c_str(), &end, 10);
                 if (value.empty() || *end != '\0' || value.front() == '-') {
-                    return usage();
+                    return usage(command);
                 }
                 colours.page = static_cast<std::size_t>(page);
             } else if (colours.format == Format::Png && args[i] == "--dpi" && i + 1 < args.size()) {
@@ -2428,7 +3771,7 @@ int main(int argc, char* argv[]) {
                 char* end = nullptr;
                 colours.dotsPerInch = std::strtod(value.c_str(), &end);
                 if (value.empty() || *end != '\0') {
-                    return usage();
+                    return usage(command);
                 }
             } else {
                 files.push_back(args[i]);
@@ -2436,7 +3779,7 @@ int main(int argc, char* argv[]) {
         }
         if (files.size() == 2 && colours.format == Format::Pdf && fs::path(files[0]).extension() == ".kicad_sch") {
             if (refill || colours.nets) {
-                return usage();
+                return usage(command);
             }
             return exportSchematic(fs::path(files[0]), fs::path(files[1]), options, colours) ? EXIT_SUCCESS : EXIT_FAILURE;
         }
@@ -2461,7 +3804,7 @@ int main(int argc, char* argv[]) {
             } else if (args[i] == "--precision" && more) {
                 const std::string_view value = args[++i];
                 if (value != "5" && value != "6") {
-                    return usage();
+                    return usage(command);
                 }
                 gerbers.precision = value == "5" ? 5 : 6;
             } else if (args[i] == "--no-protel-ext") {
@@ -2489,7 +3832,7 @@ int main(int argc, char* argv[]) {
             } else if (args[i] == "--variant" && more) {
                 gerbers.variant = std::string(args[++i]);
             } else if (args[i].starts_with("--")) {
-                return usage();
+                return usage(command);
             } else {
                 files.push_back(args[i]);
             }
@@ -2497,7 +3840,7 @@ int main(int argc, char* argv[]) {
         if (files.size() == 2) {
             return exportFabrication(fs::path(files[0]), fs::path(files[1]), options, std::move(request)) ? EXIT_SUCCESS : EXIT_FAILURE;
         }
-        return usage();
+        return usage(command);
     }
     if (command == "exportDrill") {
         using Drill = qicad::board::DrillOptions;
@@ -2551,13 +3894,13 @@ int main(int argc, char* argv[]) {
                 files.push_back(args[i]);
             }
             if (!ok) {
-                return usage();
+                return usage(command);
             }
         }
         if (files.size() == 2) {
             return exportFabrication(fs::path(files[0]), fs::path(files[1]), options, std::move(request)) ? EXIT_SUCCESS : EXIT_FAILURE;
         }
-        return usage();
+        return usage(command);
     }
     if (command == "exportStep" || command == "exportGltf") {
         using Step = qicad::board::StepOptions;
@@ -2679,13 +4022,13 @@ int main(int argc, char* argv[]) {
                 files.push_back(args[i]);
             }
             if (!ok) {
-                return usage();
+                return usage(command);
             }
         }
         if (files.size() == 2) {
             return exportStepModel(fs::path(files[0]), fs::path(files[1]), options, std::move(request)) ? EXIT_SUCCESS : EXIT_FAILURE;
         }
-        return usage();
+        return usage(command);
     }
     if (command == "drc") {
         CheckOptions asked;
@@ -2702,7 +4045,7 @@ int main(int argc, char* argv[]) {
             } else if (args[i] == "--kicad-quirk" && i + 1 < args.size()) {
                 const auto quirk = qicad::drc::kicadQuirk(args[++i]);
                 if (!quirk) {
-                    return usage();
+                    return usage(command);
                 }
                 asked.kicadQuirks.insert(*quirk);
             } else if (args[i] == "--kicad-quirks") {
@@ -2716,7 +4059,7 @@ int main(int argc, char* argv[]) {
                 namespace logging = qicad::detail::logging;
                 const std::string_view when = args[++i];
                 if (when != "auto" && when != "always" && when != "never") {
-                    return usage();
+                    return usage(command);
                 }
                 asked.colour = when == "auto" ? logging::Colour::Automatic : when == "always" ? logging::Colour::Always : logging::Colour::Never;
             } else {
@@ -2740,7 +4083,7 @@ int main(int argc, char* argv[]) {
             } else if (args[i] == "--units" && i + 1 < args.size()) {
                 const std::string_view units = args[++i];
                 if (units != "mm" && units != "in" && units != "mils") {
-                    return usage();
+                    return wrongArguments(command, std::format("--units takes mm, in or mils, not {}", units));
                 }
                 asked.units = units == "mm" ? qicad::erc::ReportUnits::Millimetres : units == "in" ? qicad::erc::ReportUnits::Inches : qicad::erc::ReportUnits::Mils;
             } else if (args[i] == "--all") {
@@ -2755,7 +4098,7 @@ int main(int argc, char* argv[]) {
                 const std::string_view assignment = args[++i];
                 const std::size_t equals = assignment.find('=');
                 if (equals == std::string_view::npos || equals == 0) {
-                    return usage();
+                    return wrongArguments(command, std::format("--var takes NAME=VALUE, not {}", assignment));
                 }
                 asked.variables[std::string(assignment.substr(0, equals))] = std::string(assignment.substr(equals + 1));
             } else if (args[i] == "--no-libraries") {
@@ -2764,17 +4107,123 @@ int main(int argc, char* argv[]) {
                 namespace logging = qicad::detail::logging;
                 const std::string_view when = args[++i];
                 if (when != "auto" && when != "always" && when != "never") {
-                    return usage();
+                    return wrongArguments(command, std::format("--colour takes auto, always or never, not {}", when));
                 }
                 asked.colour = when == "auto" ? logging::Colour::Automatic : when == "always" ? logging::Colour::Always : logging::Colour::Never;
+            } else if (args[i] == "--lenient") {
+                options.validation = qicad::Validation::Lenient;
+            } else if (args[i].starts_with("--")) {
+                return wrongArguments(command, unknownOption(args[i], i + 1 == args.size()));
             } else {
                 files.push_back(args[i]);
             }
         }
-        const int formats = int{asked.json} + int{asked.rpt} + int{asked.rptJson};
-        if (files.size() == 1 && !files.front().starts_with("--") && formats <= 1) {
-            return checkSchematic(fs::path(files.front()), options, asked);
+        if (int{asked.json} + int{asked.rpt} + int{asked.rptJson} > 1) {
+            return wrongArguments(command, "give only one of --json, --rpt and --rpt-json");
         }
+        const auto input = projectInput(files, asked.project);
+        if (!input) {
+            return wrongArguments(command, input.error());
+        }
+        return checkSchematic(*input, options, asked);
+    }
+    if (command == "annotate") {
+        using Numbering = qicad::schematic::AnnotationNumbering;
+        using Order = qicad::schematic::AnnotationOrder;
+        AnnotateRequest request;
+        bool numbers = false;  // Whether an option that clearing does not take was given.
+        std::vector<std::string_view> files;
+        for (std::size_t i = 0; i < args.size(); ++i) {
+            const bool more = i + 1 < args.size();
+            const auto isNumbering = [&](bool is) {
+                numbers = numbers || is;
+                return is;
+            };
+            if (args[i] == "--clear") {
+                request.clear = true;
+            } else if (args[i] == "--dry-run") {
+                request.dryRun = true;
+            } else if (args[i] == "--project" && more) {
+                request.project = fs::path(args[++i]);
+            } else if (args[i] == "--sheet" && more) {
+                request.sheet = std::string(args[++i]);
+            } else if (args[i] == "--no-recurse") {
+                request.options.scope.recursive = false;
+            } else if (isNumbering(args[i] == "--reset")) {
+                request.options.reset = true;
+            } else if (isNumbering(args[i] == "--regroup")) {
+                request.options.regroupUnits = true;
+            } else if (isNumbering(args[i] == "--reuse")) {
+                request.options.reuseReferences = true;
+            } else if (isNumbering(args[i] == "--no-reuse")) {
+                request.options.reuseReferences = false;
+            } else if (isNumbering(args[i] == "--sort" && more)) {
+                const std::string_view order = args[++i];
+                if (order != "x" && order != "y") {
+                    return wrongArguments(command, std::format("--sort takes x or y, not {}", order));
+                }
+                request.options.order = order == "x" ? Order::ByX : Order::ByY;
+            } else if (isNumbering(args[i] == "--numbering" && more)) {
+                const std::string_view numbering = args[++i];
+                if (numbering != "first-free" && numbering != "sheet-x100" && numbering != "sheet-x1000") {
+                    return wrongArguments(command, std::format("--numbering takes first-free, sheet-x100 or sheet-x1000, not {}", numbering));
+                }
+                request.options.numbering = numbering == "first-free"   ? Numbering::FirstFree
+                                            : numbering == "sheet-x100" ? Numbering::SheetTimes100
+                                                                        : Numbering::SheetTimes1000;
+            } else if (isNumbering(args[i] == "--after" && more)) {
+                const std::string_view value = args[++i];
+                std::int64_t after = 0;
+                const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), after);
+                if (error != std::errc{} || end != value.data() + value.size()) {
+                    return wrongArguments(command, std::format("--after takes a whole number, not {}", value));
+                }
+                request.options.firstFreeAfter = after;
+            } else if (args[i] == "--lenient") {
+                options.validation = qicad::Validation::Lenient;
+            } else if (args[i].starts_with("--")) {
+                return wrongArguments(command, unknownOption(args[i], !more));
+            } else {
+                files.push_back(args[i]);
+            }
+        }
+        if (request.options.regroupUnits && !request.options.reset) {
+            return wrongArguments(command, "--regroup needs --reset");
+        }
+        if (request.clear && numbers) {
+            return wrongArguments(command, "--clear gives no numbers, so takes no option for how to");
+        }
+        if (!request.options.scope.recursive && !request.sheet) {
+            return wrongArguments(command, "--no-recurse needs --sheet");
+        }
+        const auto input = projectInput(files, request.project);
+        if (!input) {
+            return wrongArguments(command, input.error());
+        }
+        return annotateSchematic(*input, options, std::move(request));
+    }
+    if (command == "renumberPages") {
+        std::optional<fs::path> project;
+        bool dryRun = false;
+        std::vector<std::string_view> files;
+        for (std::size_t i = 0; i < args.size(); ++i) {
+            if (args[i] == "--dry-run") {
+                dryRun = true;
+            } else if (args[i] == "--project" && i + 1 < args.size()) {
+                project = fs::path(args[++i]);
+            } else if (args[i] == "--lenient") {
+                options.validation = qicad::Validation::Lenient;
+            } else if (args[i].starts_with("--")) {
+                return wrongArguments(command, unknownOption(args[i], i + 1 == args.size()));
+            } else {
+                files.push_back(args[i]);
+            }
+        }
+        const auto input = projectInput(files, project);
+        if (!input) {
+            return wrongArguments(command, input.error());
+        }
+        return renumberPages(*input, options, project, dryRun);
     }
     if (command == "installLibrary") {
         std::optional<fs::path> to;
@@ -2790,5 +4239,5 @@ int main(int argc, char* argv[]) {
             return installLibrary(urls.front(), to);
         }
     }
-    return usage();
+    return usage(command);
 }

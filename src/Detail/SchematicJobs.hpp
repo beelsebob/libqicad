@@ -45,8 +45,8 @@ namespace qicad::detail {
         static constexpr bool fromOwner = true;
     };
 
-    /// A snapshot of the hierarchy with `schematic` as its root, whose pages
-    /// are `pages` (walked through `inputs`' cache), under `inputs` and
+    /// A snapshot of the project `schematic` is a top-level sheet of, whose
+    /// pages are `pages` (walked through `inputs`' cache), under `inputs` and
     /// `project` (which `inputs.project` is taken to be a copy of).
     [[nodiscard]] std::shared_ptr<SchematicSnapshot> schematicSnapshot(const Schematic& schematic, const std::vector<SchematicPage>& pages,
                                                                        const Environment& inputs, std::shared_ptr<const Project> project);

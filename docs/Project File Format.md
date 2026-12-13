@@ -47,9 +47,12 @@ document was last saved.  A writer should set `meta.version` to 4 for the
 current `.kicad_pro` schema.  It should not overwrite a file with a greater
 version than it understands.
 
-Nested setting groups have independent `meta.version` members.  Current
-versions are 5 for `net_settings`, 3 for `board.design_settings`, 1 for `erc`,
-2 for `tuning_profiles`, and 0 for `component_class_settings`.  A consumer may
+Nested setting groups have independent `meta.version` members. See the
+[project and local-state migration rules](KiCad%20File-Format%20Conventions.md#project-and-local-state-migration)
+and [KiCad 10 target revisions](KiCad%20File-Format%20Conventions.md#kicad-10-compatibility-target)
+when converting. Current versions are 5 for `net_settings`, 3 for `board.design_settings`, 1 for `erc`,
+2 for `tuning_profiles`, 1 for `schematic`, and 0 for `component_class_settings`
+and `schematic.ngspice`.  A consumer may
 accept an older version by applying the semantic defaults in this document.
 
 The project path is the base for relative path values.  Environment and project
@@ -81,9 +84,18 @@ The optional `pcbnew.page_layout_descr_file` is a drawing-sheet path.
 
 ### Schematic common data
 
+`schematic.meta.version` versions the schematic preferences in the project
+file. Its value is 1 in KiCad 10.0.0 and in the current schema. Schematic
+documents and nested settings such as `schematic.ngspice` carry their own
+versions. The 0-to-1 migration copies a stored numeric
+`drawing.text_offset_ratio` to `drawing.label_size_ratio`.
+
 `schematic.top_level_sheets` is an array of objects with `uuid`, `name`, and
 `filename` strings.  The filename is normally project-relative.  The root
-sheet's display name may be empty.
+sheet's display name may be empty. In the declared project hierarchy,
+a non-nil `uuid` supplies the leading UUID for that top-level sheet's
+instance paths. The all-zero UUID keeps the file's own UUID. Pages are
+stored in each schematic file. See [Multiple top-level sheets](Schematic%20File%20Format.md#multiple-top-level-sheets).
 
 `schematic.drawing.field_names` is an array of objects with a `name` string and
 the booleans `visible` and `url`.  Older files may hold this member as a single
@@ -99,11 +111,28 @@ The `schematic` settings group may additionally contain the following.
 | --- | --- |
 | Drawing | `drawing.intersheets_ref_show`, `drawing.intersheets_ref_own_page`, `drawing.intersheets_ref_short`, and `drawing.show_dnp_markers` are booleans.  `drawing.intersheets_ref_prefix` and `drawing.intersheets_ref_suffix` are strings.  Dash and gap ratios, text/label/overbar ratios, and line/text/pin sizes are real values; the three sizes are in mils.  `junction_size_choice` and `hop_over_size_choice` are integers from 0 through 5. |
 | Operating-point overlay | Voltage/current precision are integers; voltage/current range are strings. |
-| Annotation | `annotate_start_num`, `annotation.sort_order`, and `annotation.method` are integers.  `subpart_id_separator` and `subpart_first_id` are Unicode character codes. |
+| Annotation | `annotate_start_num`, `annotation.sort_order`, and `annotation.method` are integers. `reuse_designators` is a Boolean and `used_designators` is a string. See [Schematic Annotation](Schematic%20Annotation.md#changes-diagnostics-and-settings) for their defaults and semantics. `subpart_id_separator` and `subpart_first_id` are Unicode character codes. |
 | Symbol comparison | `compare_symbols` has boolean switches for `missing_fields`, `extra_fields`, `field_texts`, `field_visibilities`, `field_styles`, `field_positions`, `pin_name_number_visibilities`, `pin_alt_function_definitions`, `exclude_from_board_flags`, `dnp_flags`, `exclude_from_bom_flags`, and `exclude_from_position_file_flags`. |
 | Connection grid | `connection_grid_size` is a real number of mils, default 50. After conversion to the nearest 100 nm, values outside 25 to 10000 mil inclusive and missing values use 50 mil for `endpoint_off_grid`. A nonnumeric JSON value is a type error in strict reading; permissive loading treats it as absent. |
 | Output and BOM | `page_layout_descr_file`, `plot_directory`, and `bom_export_filename` are strings.  `bom_settings`, `bom_presets`, `bom_fmt_settings`, and `bom_fmt_presets` are BOM-dialog persistence data and should be losslessly preserved if not implemented. |
-| Simulation | KiCad may place `ngspice` and other simulation preference objects here. They are optional application state; preserve them unchanged when unsupported. |
+| Simulation | `ngspice` holds the optional [simulator preferences](#ngspice-preferences). |
+
+#### Ngspice preferences
+
+`schematic.ngspice` is project application state with its own
+`meta.version` of 0. KiCad 10.0.0 and the current schema recognize the
+following members with the same meanings and defaults.
+
+| Member | Type and default | Meaning |
+| --- | --- | --- |
+| `workbook_filename` | String, default empty | Simulator workbook to open. Resolve a relative filename from the project directory. |
+| `fix_include_paths` | Boolean, default `true` | The simulator option to add full paths to SPICE `.include` library directives. |
+| `model_mode` | Integer 0 through 5, default 4 | Simulator compatibility mode. In order, the values select user configuration, native ngspice, PSpice, LTspice, combined LTspice/PSpice, and HSPICE. |
+
+Preserve these settings when writing for KiCad 10.0.0. Apply the usual
+unknown-member checks to additional entries in the object.
+
+#### Symbol comparison defaults
 
 The symbol comparison options are stored under `schematic.compare_symbols`.
 The default `true` switches are `missing_fields`, `field_texts`,
@@ -465,22 +494,40 @@ The sibling members `defaults.dimension_units` and
 unknown default member losslessly, but the members listed here are typed data,
 not opaque scalar groups.
 
-`teardrop_options` and `teardrop_parameters` are arrays of option objects.
-Known boolean keys are `td_onpthpad`, `td_onsmdpad`, `td_ontrackend`,
-`td_onvia`, `td_onroundshapesonly`, `td_allow_use_two_tracks`, and
-`td_on_pad_in_zone`.  `td_curve_segcount` is an integer;
-`td_height_ratio`, `td_length_ratio`, `td_maxheight`, `td_maxlen`, and
-`td_width_to_size_filter_ratio` are real numbers; and `td_target_name` is a
-string.  Preserve unknown members, including unknown `td_*` members; do not
-reject a document merely because an extension uses another type.
+`teardrop_options` and `teardrop_parameters` are arrays of objects.
+The Boolean switches in `teardrop_options` include `td_onpthpad`,
+`td_onsmdpad`, `td_ontrackend`, `td_onvia` and
+`td_onroundshapesonly`. `td_ontrackend` selects track ends for a
+teardrop editing operation.
+
+An entry in `teardrop_parameters` is selected by its string
+`td_target_name`. The recognized values are `td_round_shape` for
+round pad/via presets, `td_rect_shape` for rectangular pad presets,
+and `td_track_end` for track-to-track presets. An entry with a missing
+target name or an unrecognized target-name string supplies no preset
+in the documented reader. A target name of the wrong JSON type is
+malformed. Enable and shape members include Booleans `td_enabled`
+(from KiCad 10.0.7), `td_allow_use_two_tracks` and `td_on_pad_in_zone`,
+integer `td_curve_segcount`, and real `td_height_ratio`,
+`td_length_ratio`, `td_maxheight`, `td_maxlen` and
+`td_width_to_size_filter_ratio`. Ordinary parsing preserves unknown
+members. For compatibility with an older release, see
+[settings conversion](KiCad%20File-Format%20Conventions.md#settings-conversion-to-kicad-10).
 
 `tuning_pattern_settings` has the objects `single_track_defaults`,
 `diff_pair_defaults`, and `diff_pair_skew_defaults`.  Each has `spacing`,
 `min_amplitude`, and `max_amplitude` in millimetres; `corner_radius_percentage`
 and `corner_style` as integers; and `single_sided` as a boolean.
 
-Other board members are `zones_allow_external_fillets` (boolean),
-`layer_presets`, `viewports`, `3dviewports`, `layer_pairs`, `ipc2581`, and
+`board.design_settings.zones_allow_external_fillets` is a boolean, default
+`false`. When enabled, zone corner smoothing can retain fillets or
+chamfers at concave corners that extend beyond the zone outline. KiCad
+10.0.0 and the current schema use this path. A member of the same name
+directly under `board` has no effect on zone smoothing. Moving it into
+`design_settings` would activate the setting.
+
+Other board members are `layer_presets`, `viewports`, `3dviewports`,
+`layer_pairs`, `ipc2581`, and
 `idf_export`.  A layer preset has `name`, integer `activeLayer`, boolean
 `flipBoard`, integer-array `layers`, and string-array `renderLayers`.  A 2D
 viewport has `name`, `x`, `y`, `w`, and `h` reals.  A 3D viewport has `name`

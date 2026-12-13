@@ -595,6 +595,10 @@ namespace qicad {
             if (name == "netclass") {
                 return e.netClasses ? Value::of(e.netClass, *e.netClasses) : Value::of(e.netClass);
             }
+            if (e.zone && name == "name") {
+                // A zone's, rule area's, stored name.
+                return Value::of(e.zone->name);
+            }
             if (e.pad) {
                 if (name == "pad_number") {
                     return Value::of(e.pad->number);

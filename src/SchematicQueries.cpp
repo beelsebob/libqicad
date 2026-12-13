@@ -7,6 +7,7 @@
 #include <variant>
 #include <vector>
 
+#include "Detail/SchematicText.hpp"
 #include "QiCad/Indirect.hpp"
 #include "QiCad/Nets.hpp"
 #include "QiCad/Schematic.hpp"
@@ -117,14 +118,16 @@ namespace qicad {
             }
             return out;
         };
-        std::map<std::string, std::string> scopes;
-        forEachSheet(environment, [&](const Schematic& document, const SchematicSheet& sheet) {
-            const std::string scope = sheet.parentPath ? scopes.at(*sheet.parentPath) + escaped(sheet.name.value_or("")) + "/" : "/";
-            scopes[sheet.path] = scope;
-            for (const auto& net : document.sheetNets()) {
-                collector.note(net.local ? scope + net.name : net.name);
+        const std::vector<detail::SchematicPage> pages = detail::recordedPages(*this, environment);
+        std::vector<std::string> scopes;
+        for (const detail::SchematicPage& page : pages) {
+            // The only top-level sheet has no name.
+            const std::string name = page.sheet.name || page.parent ? escaped(page.sheet.name.value_or("")) + "/" : std::string();
+            scopes.push_back((page.parent ? scopes[*page.parent] : std::string("/")) + name);
+            for (const auto& net : page.document->sheetNets()) {
+                collector.note(net.local ? scopes.back() + net.name : net.name);
             }
-        });
+        }
         return std::move(collector.nets);
     }
 

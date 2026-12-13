@@ -56,6 +56,10 @@ namespace qicad {
         /// absolute and normal; later requests return the same result.
         [[nodiscard]] Result<std::shared_ptr<const Schematic>> get(const std::filesystem::path& path, const std::string& projectName = {});
 
+        /// Keep `schematic` as what `path` holds, which later requests for it
+        /// return without reading the file.
+        void set(const std::filesystem::path& path, std::shared_ptr<const Schematic> schematic);
+
         /// Forget every schematic read, so that later requests read the files again.
         void clear() noexcept { _schematics.clear(); }
 

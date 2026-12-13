@@ -201,7 +201,7 @@ namespace qicad::detail {
             const netlist::SpiceOptions& _options;
             bool _subcircuit;
             SpiceLibraries _libraries;
-            /// The pages exported, in hierarchy order: those of the chosen
+            /// The pages exported, in page order: those of the chosen
             /// subtree, less those excluded from simulation.
             std::vector<std::size_t> _pages;
             /// The net of each pin of each placement.
@@ -444,24 +444,14 @@ namespace qicad::detail {
             }
 
             /// The schematic-wide embedded files, which alone embedded
-            /// libraries are found in: the root's, then each other sheet
-            /// file's, in page order (the first of a name is found).
+            /// libraries are found in: each sheet file's, as a fresh load reaches
+            /// them (the first of a name is found).
             void findEmbeddedFiles() {
-                const auto add = [&](const Schematic* document) {
-                    if (document && std::ranges::find(_embedded, &document->embeddedFiles()) == _embedded.end()) {
-                        _embedded.push_back(&document->embeddedFiles());
+                for (const SchematicPage* page : pagesAsWalked(_design.pages)) {
+                    const auto* files = &page->document->embeddedFiles();
+                    if (std::ranges::find(_embedded, files) == _embedded.end()) {
+                        _embedded.push_back(files);
                     }
-                };
-                // The root, then its sheets as a fresh load reaches them:
-                // depth first, each sheet's children in item order.
-                add(_design.root);
-                std::vector<const SchematicPage*> walked;
-                for (const auto& page : _design.pages) {
-                    walked.push_back(&page);
-                }
-                std::ranges::sort(walked, {}, &SchematicPage::walk);
-                for (const auto* page : walked) {
-                    add(page->document);
                 }
             }
 

@@ -74,8 +74,10 @@ namespace qicad::customRules {
     ///
     /// Evaluation (the specification's, with conventions of this library
     /// where it is silent, marked *):
-    ///  * Names are case-insensitive.  String equality ignores case; `*` and
-    ///    `?` match only in a pattern argument, which the Subject interprets.
+    ///  * Names are case-insensitive.  String equality ignores case; a quoted
+    ///    string on the right of `==` or `!=` is a pattern: `*` and `?` match
+    ///    the whole string.  Pattern-taking function arguments match through
+    ///    the Subject, which interprets them.
     ///  * Undefined and null coerce to the number and the Boolean zero, so
     ///    `!undefined` is true and an undefined condition is false.  Both
     ///    `undefined == X` and `undefined != X` are false.  `null == null`
@@ -113,14 +115,72 @@ namespace qicad::customRules {
         /// each once).
         [[nodiscard]] const std::vector<std::string>& functions() const noexcept;
 
+        /// The functions the expression calls as it spells them (lower case, each
+        /// once): an older spelling is not its current one.
+        [[nodiscard]] const std::vector<std::string>& spelledFunctions() const noexcept;
+
+        /// The item properties the expression reads, lower case, each once, those
+        /// of a parent as `parent.NAME`.
+        [[nodiscard]] const std::vector<std::string>& properties() const noexcept;
+
+        /// One area selector call of the expression: `intersectsArea`, or
+        /// `intersectsKeepout` under any of its spellings (`insideArea` is a
+        /// deprecated one of them).  A compatibility check reads it to see what
+        /// the call's receiver and selector establish.
+        struct AreaCall {
+            /// The item the call is on.
+            enum class Receiver {
+                A,
+                B,
+                AB  ///< Undefined here, as every `AB.` function is; kept so a check can report the call.
+            };
+            Receiver receiver = Receiver::A;
+            /// The selector argument's text, when the argument is a plain string
+            /// literal.  A pattern's `*` and `?` still match several names.
+            std::string selector{};
+            /// Whether the selector argument is a plain string literal.
+            bool selectorIsLiteral = false;
+            /// The values of the positive `Type ==` comparisons that hold for
+            /// the call's own receiver whenever the call's value decides the
+            /// expression's result, as written: the receiver is one of them
+            /// wherever the call matters.  Empty when no comparison restricts
+            /// it; a guard on the other item never appears here.
+            std::vector<std::string> typeGuards{};
+        };
+
+        /// The area selector calls of the expression, in the order it writes
+        /// them.
+        [[nodiscard]] std::vector<AreaCall> areaCalls() const;
+
+        /// One read of an item property, not through a parent, with what the
+        /// expression establishes about the type of the item it is read on.
+        /// A compatibility check reads it where a property is documented for
+        /// some types of item only.
+        struct PropertyRead {
+            /// The property, lower case.
+            std::string name{};
+            /// The item it is read on.
+            AreaCall::Receiver receiver = AreaCall::Receiver::A;
+            /// As AreaCall::typeGuards, for the item the property is read on:
+            /// the item is one of these types wherever the read matters.
+            std::vector<std::string> typeGuards{};
+        };
+
+        /// The property reads of the expression, not through a parent, in the
+        /// order it writes them, each time it writes one.
+        [[nodiscard]] std::vector<PropertyRead> propertyReads() const;
+
         struct Node;
 
     private:
-        explicit Condition(std::shared_ptr<const Node> root, bool refersToB, std::vector<std::string> functions);
+        explicit Condition(std::shared_ptr<const Node> root, bool refersToB, std::vector<std::string> functions, std::vector<std::string> spellings,
+                           std::vector<std::string> properties);
 
         std::shared_ptr<const Node> _root;
         bool _refersToB = false;
         std::vector<std::string> _functions;
+        std::vector<std::string> _spellings;
+        std::vector<std::string> _properties;
     };
 
     /// Wildcard matching as pattern-taking functions use it: `*` matches any

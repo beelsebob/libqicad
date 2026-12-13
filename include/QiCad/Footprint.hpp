@@ -15,6 +15,7 @@
 #include "QiCad/Board/Versions.hpp"
 #include "QiCad/Board/ZoneItem.hpp"
 #include "QiCad/Common.hpp"
+#include "QiCad/Compatibility.hpp"
 #include "QiCad/Document.hpp"
 #include "QiCad/Drawing.hpp"
 #include "QiCad/EmbeddedFiles.hpp"
@@ -297,6 +298,9 @@ namespace qicad {
         /// Every problem strict writing (with these options' board-instance
         /// setting) would report for this footprint file.
         [[nodiscard]] std::vector<Error> validate(const WriteOptions& options = {}) const;
+
+        /// What writing this for `release` (WriteOptions::release) has no place for.
+        [[nodiscard]] Compatibility compatibility(KiCadRelease release) const;
 
         /// Write one item atomically to `directory/name.kicad_mod`, leaving every
         /// other file in the directory alone.  The directory must exist.  The item

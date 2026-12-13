@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "Detail/Compatibility.hpp"
 #include "Detail/Reader.hpp"
 #include "QiCad/Common.hpp"
 #include "QiCad/DesignRules.hpp"
@@ -191,7 +192,17 @@ namespace qicad {
             r.optional("exclude_from_position_file_flags", v.excludeFromPositionFileFlags, boolean);
         });
 
+        /// `schematic.ngspice`: the simulator preferences, schema 0, with the
+        /// same meanings and defaults in KiCad 10.0.0 and the current schema.
+        const auto ngspiceSettings = objectOf<project::NgspiceSettings>([](ObjectReader& r, project::NgspiceSettings& v) {
+            r.optional("meta", v.metadata, metadata);
+            r.optional("workbook_filename", v.workbookFilename, anyString);
+            r.optional("fix_include_paths", v.fixIncludePaths, boolean);
+            r.optional("model_mode", v.modelMode, anyInteger);
+        });
+
         const auto schematicSettings = objectOf<project::SchematicSettings>([](ObjectReader& r, project::SchematicSettings& v) {
+            r.optional("meta", v.metadata, metadata);
             r.optional("top_level_sheets", v.topLevelSheets, arrayOf(topLevelSheet));
             r.optional("variants", v.variants, arrayOf(schematicVariant));
             r.optional("drawing", v.drawing, schematicDrawing);
@@ -200,6 +211,8 @@ namespace qicad {
             r.optional("legacy_lib_list", v._legacy.libraryList, anyJson);
             r.optional("annotate_start_num", v.annotateStartNumber, anyInteger);
             r.optional("annotation", v.annotationSettings, annotationSettings);
+            r.optional("reuse_designators", v.reuseDesignators, boolean);
+            r.optional("used_designators", v.usedDesignators, anyString);
             r.optional("subpart_id_separator", v.subpartIdSeparator, anyInteger);
             r.optional("subpart_first_id", v.subpartFirstId, anyInteger);
             r.optional("compare_symbols", v.compareSymbols, symbolComparison);
@@ -211,6 +224,7 @@ namespace qicad {
             r.optional("bom_presets", v.bomPresets, anyJson);
             r.optional("bom_fmt_settings", v.bomFormatSettings, anyJson);
             r.optional("bom_fmt_presets", v.bomFormatPresets, anyJson);
+            r.optional("ngspice", v.ngspiceSettings, ngspiceSettings);
         });
 
         // --- ERC ---------------------------------------------------------------------
@@ -615,6 +629,7 @@ namespace qicad {
             r.optional("td_maxlen", v.maxLength, anyReal);
             r.optional("td_width_to_size_filter_ratio", v.widthToSizeFilterRatio, anyReal);
             r.optional("td_target_name", v.targetName, anyString);
+            r.optional("td_enabled", v.enabled, boolean);
         });
 
         const auto tuningPatternDefaults = objectOf<project::TuningPatternDefaults>([](ObjectReader& r, project::TuningPatternDefaults& v) {
@@ -651,6 +666,10 @@ namespace qicad {
             r.optional("teardrop_options", v.teardropOptions, arrayOf(teardropOptions));
             r.optional("teardrop_parameters", v.teardropParameters, arrayOf(teardropOptions));
             r.optional("tuning_pattern_settings", v.tuningPatternSettings, tuningPatternSettings);
+            // KiCad 10.0.0 and the current schema keep it here; a member of the
+            // same name directly under `board` has no effect, and nothing moves
+            // it, as moving it would activate it.
+            r.optional("zones_allow_external_fillets", v.zonesAllowExternalFillets, boolean);
         });
 
         const auto layerPreset = objectOf<project::LayerPreset>([](ObjectReader& r, project::LayerPreset& v) {
@@ -711,7 +730,6 @@ namespace qicad {
 
         const auto boardSettings = objectOf<project::BoardSettings>([](ObjectReader& r, project::BoardSettings& v) {
             r.optional("design_settings", v.designSettings, designSettings);
-            r.optional("zones_allow_external_fillets", v.zonesAllowExternalFillets, boolean);
             r.optional("layer_presets", v.layerPresets, arrayOf(layerPreset));
             r.optional("viewports", v.viewports, arrayOf(viewport));
             r.optional("3dviewports", v.viewports3d, arrayOf(viewport3d));
@@ -855,6 +873,20 @@ namespace qicad {
     Result<ReadResult<Project>> Project::fromJson(const Json& document, const ReadOptions& options) {
         if (!document.is_object()) {
             return std::unexpected(Error{ErrorCode::TypeMismatch, displayPath("") + ": expected an object, found " + describe(document)});
+        }
+        if (options.upgradeSettings) {
+            Json current = document;
+            std::vector<Error> kept;
+            if (auto done = detail::upgradeProject(current, kept); !done) {
+                return std::unexpected(std::move(done.error()));
+            }
+            ReadOptions plain = options;
+            plain.upgradeSettings = false;
+            auto read = Project::fromJson(current, plain);
+            if (read) {
+                read->diagnostics.insert(read->diagnostics.begin(), kept.begin(), kept.end());
+            }
+            return read;
         }
         ParseContext ctx(options.validation);
         auto parsed = projectDocument(ctx, document, "");

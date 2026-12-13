@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cstdlib>
 #include <deque>
 #include <filesystem>
@@ -12,6 +13,7 @@
 #include <variant>
 #include <vector>
 
+#include "Detail/ProjectSheets.hpp"
 #include "QiCad/Common.hpp"
 #include "QiCad/Environment.hpp"
 #include "QiCad/Indirect.hpp"
@@ -20,12 +22,18 @@
 
 namespace qicad {
 
-    Result<std::shared_ptr<const Schematic>> SchematicCache::get(const std::filesystem::path& path, const std::string& projectName) {
-        std::error_code ec;
-        auto key = std::filesystem::absolute(path, ec).lexically_normal();
-        if (ec) {
-            key = path.lexically_normal();
+    namespace {
+
+        std::filesystem::path normalPath(const std::filesystem::path& path) {
+            std::error_code ec;
+            auto absolute = std::filesystem::absolute(path, ec);
+            return (ec ? path : absolute).lexically_normal();
         }
+
+    }  // namespace
+
+    Result<std::shared_ptr<const Schematic>> SchematicCache::get(const std::filesystem::path& path, const std::string& projectName) {
+        auto key = normalPath(path);
         if (const auto found = _schematics.find(key); found != _schematics.end()) {
             return found->second;
         }
@@ -37,13 +45,11 @@ namespace qicad {
         return _schematics.emplace(std::move(key), std::move(read)).first->second;
     }
 
-    namespace {
+    void SchematicCache::set(const std::filesystem::path& path, std::shared_ptr<const Schematic> schematic) {
+        _schematics.insert_or_assign(normalPath(path), std::move(schematic));
+    }
 
-        std::filesystem::path normalPath(const std::filesystem::path& path) {
-            std::error_code ec;
-            auto absolute = std::filesystem::absolute(path, ec);
-            return (ec ? path : absolute).lexically_normal();
-        }
+    namespace {
 
         /// What stays the same down the whole hierarchy.
         struct Walk {
@@ -51,24 +57,32 @@ namespace qicad {
             std::optional<std::filesystem::path> projectDirectory;
             std::string projectName;
             std::shared_ptr<SchematicCache> cache;
+            /// The root's `sheet_instances`, where an older file has the pages of
+            /// the sheets in the files below it.
+            const std::vector<schematic::SheetInstance>* rootRecords = nullptr;
         };
 
         /// The page of the use of `sheet` under `parentPath`, preferring the
-        /// walk's project.  Converted legacy paths end in the sheet's own UUID.
-        std::optional<std::string> pageOf(const schematic::SheetItem& sheet, const std::string& parentPath, const std::string& path,
-                                          const std::string& projectName) {
+        /// walk's project; else the page the root has for it.  Converted legacy
+        /// paths end in the sheet's own UUID.
+        std::optional<std::string> pageOf(const Walk& walk, const schematic::SheetItem& sheet, const std::string& parentPath, const std::string& path) {
             std::optional<std::string> fallback;
             for (const auto& project : sheet.instances) {
                 for (const auto& entry : project.paths) {
                     if (entry.path != parentPath && entry.path != path) {
                         continue;
                     }
-                    if (project.name == projectName) {
+                    if (project.name == walk.projectName) {
                         return entry.page;
                     }
                     if (!fallback) {
                         fallback = entry.page;
                     }
+                }
+            }
+            if (!fallback) {
+                if (const auto record = std::ranges::find(*walk.rootRecords, path, &schematic::SheetInstance::path); record != walk.rootRecords->end()) {
+                    return record->page;
                 }
             }
             return fallback;
@@ -93,7 +107,7 @@ namespace qicad {
             node.parentPath = documentPath;
             node.path = (documentPath == "/" ? "" : documentPath) + "/" + sheet.uuid()->str();
             node.sheetId = sheet.uuid();
-            node.page = pageOf(sheet, documentPath, node.path, walk.projectName);
+            node.page = pageOf(walk, sheet, documentPath, node.path);
             node.name = sheet.sheetName();
             node.file = sheet.sheetFile();
             if (!node.file || node.file->empty()) {
@@ -123,7 +137,7 @@ namespace qicad {
 
     void Schematic::forEachSheet(const Environment& environment, const std::function<void(const Schematic& document, const SchematicSheet& sheet)>& visit,
                                  const std::function<void(const std::string& parentPath, const Error& error)>& onError, SheetOrder order) const {
-        Walk walk{environment, std::nullopt, {}, environment.schematicCache};
+        Walk walk{environment, std::nullopt, {}, environment.schematicCache, &sheetInstances()};
         walk.environment.expandEnvironmentVariables = true;
         std::set<std::filesystem::path> open;
         if (environment.projectPath) {
@@ -131,15 +145,22 @@ namespace qicad {
             walk.projectName = environment.projectPath->stem().string();
             // The project's directory, not the process environment's KIPRJMOD.
             walk.environment.environmentVariables.try_emplace("KIPRJMOD", walk.projectDirectory->string());
-            // The root schematic, so that a sheet naming it is caught.
+        }
+        // Where the root's sheets' files are found from, and its own file, so that a
+        // sheet naming it is caught.
+        std::optional<std::filesystem::path> rootDirectory = walk.projectDirectory;
+        if (const auto file = detail::topLevelFile(*this, environment)) {
+            rootDirectory = file->parent_path();
+            open.insert(*file);
+        } else if (walk.projectDirectory) {
             open.insert(*walk.projectDirectory / (walk.projectName + ".kicad_sch"));
         }
 
         SchematicSheet root;
-        root.path = rootSheetId() ? "/" + rootSheetId()->str() : "/";
-        root.sheetId = rootSheetId();
+        root.sheetId = detail::leadingUuid(*this, environment);
+        root.path = root.sheetId ? "/" + root.sheetId->str() : "/";
         for (const auto& entry : sheetInstances()) {
-            if (entry.path == "/" || entry.path == root.path) {
+            if (detail::isOwnRecord(entry, *this, root.path)) {
                 root.page = entry.page;
                 break;
             }
@@ -159,7 +180,7 @@ namespace qicad {
             const SchematicSheet& sheet = *next.sheet;
             const Schematic& document = sheet.schematic ? *sheet.schematic : *this;
             visit(document, sheet);
-            const auto directory = sheet.filePath ? std::optional(sheet.filePath->parent_path()) : walk.projectDirectory;
+            const auto directory = sheet.filePath ? std::optional(sheet.filePath->parent_path()) : rootDirectory;
             if (sheet.filePath) {
                 next.open.insert(*sheet.filePath);
             }

@@ -1,0 +1,25 @@
+{
+  "meta": {
+    "version": 0
+  },
+  "name": "Parts",
+  "source": {
+    "type": "odbc",
+    "dsn": "parts"
+  },
+  "libraries": [
+    {
+      "name": "Resistors",
+      "table": "resistors",
+      "key": "id",
+      "symbols": "symbol",
+      "footprints": "footprint",
+      "fields": [
+        {
+          "column": "description",
+          "name": "ki_description"
+        }
+      ]
+    }
+  ]
+}

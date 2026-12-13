@@ -1,0 +1,37 @@
+(kicad_sch
+	(version 20260306)
+	(generator "qicad_tests")
+	(uuid "a0000000-0000-4000-8000-000000000001")
+	(paper "A4")
+	(lib_symbols
+		(symbol "Demo:R"
+			(exclude_from_sim no)
+			(in_bom yes)
+			(on_board yes)
+			(property "Reference" "R" (at 0 2.54 0) (effects (font (size 1.27 1.27))))
+			(property "Value" "R" (at 0 -2.54 0) (effects (font (size 1.27 1.27))))
+			(symbol "R_1_1"
+				(pin passive line (at -2.54 0 0) (length 1.27) (name "" (effects (font (size 1.27 1.27)))) (number "1" (effects (font (size 1.27 1.27)))))
+			)
+		)
+	)
+	(symbol
+		(lib_id "Demo:R")
+		(at 50.8 50.8 0)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "e0000000-0000-4000-8000-000000000001")
+		(property "Reference" "R?" (at 50.8 48.26 0) (effects (font (size 1.27 1.27))))
+		(property "Value" "10k" (at 50.8 53.34 0) (effects (font (size 1.27 1.27))))
+		(instances
+			(project "ten"
+				(path "/a0000000-0000-4000-8000-000000000001" (reference "R?") (unit 1))
+			)
+		)
+	)
+	(sheet_instances (path "/" (page "1")))
+)

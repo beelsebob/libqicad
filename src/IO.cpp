@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "Detail/Board.hpp"
+#include "Detail/Compatibility.hpp"
 #include "Detail/CustomRules.hpp"
 #include "Detail/DocumentAccess.hpp"
 #include "Detail/Files.hpp"
@@ -302,7 +303,7 @@ namespace qicad {
         if (auto error = checkExtension(path, ".kicad_pro")) {
             return std::unexpected(*error);
         }
-        if (auto error = detail::existingVersionProblem(path, "project", "schema", project::versions::current, options.allowVersionDowngrade,
+        if (auto error = detail::existingVersionProblem(path, "project", "schema", project::versions::current, options.allowVersionDowngrade || options.release,
                                                         detail::jsonMetadataVersion)) {
             return std::unexpected(*error);
         }
@@ -370,7 +371,8 @@ namespace qicad {
         if (auto error = checkExtension(path, ".kicad_prl")) {
             return std::unexpected(*error);
         }
-        if (auto error = detail::existingVersionProblem(path, "local state file", "schema", localState::versions::current, options.allowVersionDowngrade,
+        if (auto error = detail::existingVersionProblem(path, "local state file", "schema", localState::versions::current,
+                                                        options.allowVersionDowngrade || options.release,
                                                         detail::jsonMetadataVersion)) {
             return std::unexpected(*error);
         }
@@ -525,13 +527,20 @@ namespace qicad {
         if (auto error = detail::checkWriteOptions(options)) {
             return std::unexpected(*error);
         }
-        const auto version = boardWriteVersion(board, options.allowVersionDowngrade);
+        const auto version = boardWriteVersion(board, options.allowVersionDowngrade || options.release);
         if (!version) {
             return std::unexpected(version.error());
         }
         auto root = detail::pcb::encodeBoard(board, *version, options.maxError);
         if (!root) {
             return std::unexpected(root.error());
+        }
+        if (options.release) {
+            // The board model is in KiCad 10's format already, and the encoder
+            // refuses the later forms it knows; those kept unread from a newer
+            // file are left out, as Board::compatibility() says.
+            static_assert(board::versions::current == 20260206);
+            detail::leaveOutKeptForms(*root, board.version(), formatVersions(*options.release).board);
         }
         if (options.validation == Validation::Strict) {
             detail::ParseContext pc(Validation::Strict);
@@ -558,7 +567,8 @@ namespace qicad {
         if (auto error = checkExtension(path, ".kicad_pcb")) {
             return std::unexpected(*error);
         }
-        if (auto error = detail::existingSexprVersionProblem(path, "kicad_pcb", board::versions::current, "board", options.allowVersionDowngrade)) {
+        if (auto error =
+                detail::existingSexprVersionProblem(path, "kicad_pcb", board::versions::current, "board", options.allowVersionDowngrade || options.release)) {
             return std::unexpected(*error);
         }
         auto text = board.serialize(options);
@@ -574,6 +584,17 @@ namespace qicad {
             markSaved();
         }
         return saved;
+    }
+
+    Compatibility Board::compatibility(KiCadRelease release) const {
+        Compatibility out;
+        auto root = detail::pcb::encodeBoard(*this, board::versions::current, WriteOptions{}.maxError);
+        if (!root) {
+            out.refused.push_back(std::move(root.error()));
+            return out;
+        }
+        detail::refuseKeptForms(*root, version(), formatVersions(release).board, out);
+        return out;
     }
 
     std::vector<Error> Board::validate() const {
@@ -689,13 +710,17 @@ namespace qicad {
         if (auto error = detail::checkWriteOptions(options)) {
             return std::unexpected(*error);
         }
-        const auto version = footprintWriteVersion(file, options.allowVersionDowngrade);
+        const auto version = footprintWriteVersion(file, options.allowVersionDowngrade || options.release);
         if (!version) {
             return std::unexpected(version.error());
         }
         auto root = detail::pcb::encodeFootprintFile(file.content(), *version, options.keepBoardInstanceData, options.maxError);
         if (!root) {
             return std::unexpected(root.error());
+        }
+        if (options.release) {
+            // As for a board: what is kept unread from a newer file is left out.
+            detail::leaveOutKeptForms(*root, file.content().version.value_or(0), formatVersions(*options.release).footprint);
         }
         if (options.validation == Validation::Strict) {
             detail::ParseContext pc(Validation::Strict);
@@ -723,7 +748,8 @@ namespace qicad {
             return std::unexpected(*error);
         }
         if (auto error =
-                detail::existingSexprVersionProblem(path, "footprint", board::footprintVersions::current, "footprint", options.allowVersionDowngrade)) {
+                detail::existingSexprVersionProblem(path, "footprint", board::footprintVersions::current, "footprint",
+                                                    options.allowVersionDowngrade || options.release)) {
             return std::unexpected(*error);
         }
         auto text = file.serialize(options);
@@ -739,6 +765,17 @@ namespace qicad {
             markSaved();
         }
         return saved;
+    }
+
+    Compatibility Footprint::compatibility(KiCadRelease release) const {
+        Compatibility out;
+        auto root = detail::pcb::encodeFootprintFile(content(), board::footprintVersions::current, WriteOptions{}.keepBoardInstanceData, WriteOptions{}.maxError);
+        if (!root) {
+            out.refused.push_back(std::move(root.error()));
+            return out;
+        }
+        detail::refuseKeptForms(*root, content().version.value_or(0), formatVersions(release).footprint, out);
+        return out;
     }
 
     std::vector<Error> Footprint::validate(const WriteOptions& options) const {
@@ -853,14 +890,24 @@ namespace qicad {
         if (auto error = detail::checkWriteOptions(options)) {
             return std::unexpected(*error);
         }
-        const auto version = schematicWriteVersion(schematic, options.allowVersionDowngrade);
+        const auto version = schematicWriteVersion(schematic, options.allowVersionDowngrade || options.release);
         if (!version) {
             return std::unexpected(version.error());
+        }
+        if (auto error = detail::sch::unmovedInstances(schematic)) {
+            return std::unexpected(std::move(*error));
         }
         std::vector<Error> violations;
         auto root = detail::sch::encodeSchematic(schematic, *version, violations);
         if (!root) {
             return std::unexpected(root.error());
+        }
+        if (options.release) {
+            // The release's member conversions; the findings they report are the
+            // caller's to enforce, through compatibility() and refusal(): the
+            // serialization writes for the release whatever they are.
+            Compatibility found;
+            detail::sch::downgradeSchematic(*root, schematic.version(), *options.release, found);
         }
         if (options.validation == Validation::Strict) {
             if (!violations.empty()) {
@@ -890,7 +937,8 @@ namespace qicad {
         if (auto error = checkExtension(path, ".kicad_sch")) {
             return std::unexpected(*error);
         }
-        if (auto error = detail::existingSexprVersionProblem(path, "kicad_sch", schematic::versions::current, "schematic", options.allowVersionDowngrade)) {
+        if (auto error = detail::existingSexprVersionProblem(path, "kicad_sch", schematic::versions::current, "schematic",
+                                                             options.allowVersionDowngrade || options.release)) {
             return std::unexpected(*error);
         }
         auto text = schematic.serialize(options);
@@ -908,11 +956,29 @@ namespace qicad {
         return saved;
     }
 
+    Compatibility Schematic::compatibility(KiCadRelease release) const {
+        Compatibility out;
+        if (auto error = detail::sch::unmovedInstances(*this)) {
+            out.refused.push_back(std::move(*error));
+        }
+        std::vector<Error> violations;
+        auto root = detail::sch::encodeSchematic(*this, schematic::versions::current, violations);
+        if (!root) {
+            out.refused.push_back(std::move(root.error()));
+            return out;
+        }
+        detail::sch::downgradeSchematic(*root, version(), release, out);
+        return out;
+    }
+
     std::vector<Error> Schematic::validate() const {
         const auto& schematic = *this;
         std::vector<Error> problems;
         if (auto version = schematicWriteVersion(schematic, false); !version) {
             problems.push_back(version.error());
+        }
+        if (auto error = detail::sch::unmovedInstances(schematic)) {
+            problems.push_back(std::move(*error));
         }
         std::vector<Error> violations;
         auto root = detail::sch::encodeSchematic(schematic, schematic::versions::current, violations);
@@ -1063,7 +1129,7 @@ namespace qicad {
             if (auto error = detail::checkWriteOptions(options)) {
                 return std::unexpected(*error);
             }
-            const auto version = symbolLibraryWriteVersion(library, options.allowVersionDowngrade);
+            const auto version = symbolLibraryWriteVersion(library, options.allowVersionDowngrade || options.release);
             if (!version) {
                 return std::unexpected(version.error());
             }
@@ -1071,6 +1137,12 @@ namespace qicad {
             auto root = detail::sch::encodeSymbolLibrary(library, *version, violations);
             if (!root) {
                 return std::unexpected(root.error());
+            }
+            if (options.release) {
+                // The release's member conversions; the findings they report are
+                // the caller's to enforce, through compatibility() and refusal().
+                Compatibility found;
+                detail::sch::downgradeSymbolLibrary(*root, library.version(), *options.release, found);
             }
             if (options.validation == Validation::Strict) {
                 if (!violations.empty()) {
@@ -1133,7 +1205,7 @@ namespace qicad {
             return std::unexpected(*error);
         }
         if (auto error = detail::existingSexprVersionProblem(path, "kicad_symbol_lib", symbolLibrary::versions::current, "symbol library",
-                                                             options.allowVersionDowngrade)) {
+                                                             options.allowVersionDowngrade || options.release)) {
             return std::unexpected(*error);
         }
         auto text = serializeLibrary(library, options, false);
@@ -1149,6 +1221,18 @@ namespace qicad {
             markSaved();
         }
         return saved;
+    }
+
+    Compatibility SymbolLibrary::compatibility(KiCadRelease release) const {
+        Compatibility out;
+        std::vector<Error> violations;
+        auto root = detail::sch::encodeSymbolLibrary(*this, symbolLibrary::versions::current, violations);
+        if (!root) {
+            out.refused.push_back(std::move(root.error()));
+            return out;
+        }
+        detail::sch::downgradeSymbolLibrary(*root, version(), release, out);
+        return out;
     }
 
     std::vector<Error> SymbolLibrary::validate() const {
@@ -1296,11 +1380,17 @@ namespace qicad {
         if (auto error = detail::checkWriteOptions(options)) {
             return std::unexpected(*error);
         }
-        if (auto error = customRulesVersionProblem(rules.version(), options.allowVersionDowngrade)) {
+        if (auto error = customRulesVersionProblem(rules.version(), options.allowVersionDowngrade || options.release)) {
             return std::unexpected(*error);
         }
         std::vector<Error> violations;
-        auto nodes = detail::dru::encodeCustomRules(rules, violations);
+        // For a release, the rules it cannot load are left out, as
+        // CustomRules::compatibility() says: one it cannot compile could leave
+        // the board without any of them.
+        const std::optional<CustomRules> loadable =
+            options.release ? std::optional<CustomRules>(detail::loadableRules(rules, *options.release)) : std::nullopt;
+        auto nodes = detail::dru::encodeCustomRules(loadable ? *loadable : rules,
+                                                    options.release ? formatVersions(*options.release).customRules : customRules::versions::current, violations);
         if (!nodes) {
             return std::unexpected(nodes.error());
         }
@@ -1331,7 +1421,8 @@ namespace qicad {
         if (auto error = checkExtension(path, ".kicad_dru")) {
             return std::unexpected(*error);
         }
-        if (auto error = detail::existingVersionProblem(path, "design-rules file", "format", customRules::versions::current, options.allowVersionDowngrade,
+        if (auto error = detail::existingVersionProblem(path, "design-rules file", "format", customRules::versions::current,
+                                                        options.allowVersionDowngrade || options.release,
                                                         existingCustomRulesVersion)) {
             return std::unexpected(*error);
         }
@@ -1357,7 +1448,7 @@ namespace qicad {
             problems.push_back(*error);
         }
         std::vector<Error> violations;
-        auto nodes = detail::dru::encodeCustomRules(rules, violations);
+        auto nodes = detail::dru::encodeCustomRules(rules, customRules::versions::current, violations);
         if (!nodes) {
             problems.push_back(nodes.error());
             return problems;

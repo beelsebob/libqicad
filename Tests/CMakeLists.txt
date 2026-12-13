@@ -40,6 +40,12 @@ add_executable(qicad_tests
     TestNetlist.cpp
     TestSpiceNetlist.cpp
     TestElectricalRules.cpp
+    TestSchematicAnnotation.cpp
+    TestSchematicPageNumbers.cpp
+    TestDowngrade.cpp
+    TestSchematicUpgrade.cpp
+    TestSettingsConversion.cpp
+    TestTopLevelSheets.cpp
     TestSchematicText.cpp
     TestJobset.cpp
     TestDatabaseLibrary.cpp

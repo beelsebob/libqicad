@@ -196,9 +196,9 @@ namespace qicad::detail {
                                                                              PageMarks* marks = nullptr,
                                                                              const schematic::Connectivity* connectivity = nullptr);
 
-    /// The hierarchy with `root` as its root drawn as pages: one for each use
-    /// of a sheet (a sheet used twice gives two), in schematicPages() order,
-    /// the root first.  Each page shows its own use's references, values and
+    /// The project `root` is a top-level sheet of drawn as pages: one for each
+    /// use of a sheet (a sheet used twice gives two), in schematicPages() order.
+    /// Each page shows its own use's references, values and
     /// page values (drawSchematicItems()) and is:
     ///
     ///  * the size of its document's paper (paperSize()), at full size, its
@@ -206,7 +206,7 @@ namespace qicad::detail {
     ///    `drawing.transform` left at the identity);
     ///  * named by its sheet's instance path (SchematicSheet::path), which
     ///    is unique, for links and a PDF's destinations;
-    ///  * titled by its human-readable sheet path (`/`, `/A/`, ...);
+    ///  * titled by its human-readable sheet path (SchematicPage::sheetPath);
     ///  * linked to from its sheet symbol's box on its parent's page.
     ///
     /// A hierarchical label leads, when clicked, to its parent page, and a
@@ -215,7 +215,7 @@ namespace qicad::detail {
     ///
     /// The drawing's outline has an entry for each page, nested as the sheets
     /// are, titled `SHEETNAME (Page PAGE)`, or `Page PAGE` for a sheet with no
-    /// name (the root's name `Root` when it has none).  Under each are a
+    /// name (that of the only top-level sheet, which has none, is `Root`).  Under each are a
     /// `Hierarchical Labels` group and a `Symbols` group (drawSchematicItems()
     /// marks, power symbols excluded), each sorted lexically and zoomed to
     /// the item's exact box, then the pages it places.

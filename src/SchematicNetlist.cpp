@@ -425,8 +425,8 @@ namespace qicad::detail {
             }
             start = end + 1;
         }
-        // The root's own UUID is left out.
-        if (!parts.empty() && pages.front().sheet.sheetId) {
+        // The top-level sheet's own UUID is left out.
+        if (!parts.empty() && pages[pageAncestry(pages, page).front()].sheet.sheetId) {
             parts.erase(parts.begin());
         }
         std::string out = "/";
@@ -532,7 +532,7 @@ namespace qicad::detail {
 
         // The override in effect: the variant's, else the base's; a delegating
         // one on a later unit takes unit 1's of the same reference, the first
-        // in hierarchy order.
+        // in page order.
         const auto ownOverride = [&](const NetlistPlacement& of) {
             schematic::PinMapOverride out = of.symbol->pinMapOverride.value_or(schematic::PinMapOverride{});
             for (const auto* record : symbolRecords(*of.symbol, pathOf(of.page), variantName)) {
@@ -631,11 +631,14 @@ namespace qicad::detail {
 
         // The hierarchy, every sheet of which must be read.
         std::optional<Error> failure;
-        design->pages = schematicPages(root, shown, [&](const std::string& parentPath, const Error& error) {
-            if (!failure) {
-                failure = Error{error.code, "a sheet placed on " + parentPath + " cannot be read: " + error.message};
-            }
-        });
+        design->pages = byPageNumber(schematicPages(
+            root, shown,
+            [&](const std::string& parentPath, const Error& error) {
+                if (!failure) {
+                    failure = Error{error.code, unreadSheetName(parentPath) + " cannot be read: " + error.message};
+                }
+            },
+            &design->warnings));
         if (failure) {
             return std::unexpected(*failure);
         }
@@ -651,11 +654,23 @@ namespace qicad::detail {
         design->base = shown;
         design->base.variant = std::nullopt;
 
-        // Human paths: each sheet's name shown where it is placed.
+        // Human paths: each sheet's name shown where it is placed, after the
+        // top-level sheet's if it is one of several, shown by the project alone.
+        StringList shownNames;
+        for (const SchematicPage& page : design->pages) {
+            const std::string name = page.sheet.name.value_or("");
+            if (page.parent) {
+                shownNames.push_back(design->sheetScope(*page.parent).shownText(name) + "/");
+            } else {
+                shownNames.push_back(page.sheet.name ? projectShownText(name, design->active) + "/" : std::string());
+            }
+        }
         for (std::size_t page = 0; page < design->pages.size(); ++page) {
-            const SchematicPage& here = design->pages[page];
-            design->humanPaths.push_back(here.parent ? design->humanPaths[*here.parent] + design->sheetScope(*here.parent).shownText(here.sheet.name.value_or("")) + "/"
-                                                     : std::string("/"));
+            std::string path = "/";
+            for (const std::size_t at : pageAncestry(design->pages, page)) {
+                path += shownNames[at];
+            }
+            design->humanPaths.push_back(std::move(path));
         }
 
         // The variants the project declares; a repeated name's last description wins.
@@ -777,13 +792,12 @@ namespace qicad::detail {
                 }
             }
         }
-        std::map<std::pair<std::size_t, std::string>, std::size_t> names;
+        std::map<std::pair<std::optional<std::size_t>, std::string>, std::size_t> names;
         for (const auto& page : design->pages) {
-            if (page.parent) {
-                if (++names[{*page.parent, page.sheet.name.value_or("")}] == 2) {
-                    design->warnings.push_back({ErrorCode::DuplicateEntry, "the sheet name \"" + page.sheet.name.value_or("") + "\" is used more than once on " +
-                                                                               design->humanPaths[*page.parent]});
-                }
+            if (++names[{page.parent, page.sheet.name.value_or("")}] == 2) {
+                design->warnings.push_back(
+                    {ErrorCode::DuplicateEntry, "the sheet name \"" + page.sheet.name.value_or("") + "\" is used more than once " +
+                                                    (page.parent ? "on " + design->humanPaths[*page.parent] : "in the project")});
             }
         }
 
@@ -977,15 +991,10 @@ namespace qicad::detail {
                         }
                     }
                 }
-                // Parents come before their descendants.
-                for (std::size_t page = 0; page < pages.size(); ++page) {
-                    if (const auto parent = pages[page].parent) {
-                        pageClasses[page].insert(pageClasses[*parent].begin(), pageClasses[*parent].end());
-                    }
-                }
                 for (std::size_t i = 0; i < _design.placements.size(); ++i) {
-                    const auto& inherited = pageClasses[_design.placements[i].page];
-                    _placementClasses[i].insert(inherited.begin(), inherited.end());
+                    for (const std::size_t page : pageAncestry(pages, _design.placements[i].page)) {
+                        _placementClasses[i].insert(pageClasses[page].begin(), pageClasses[page].end());
+                    }
                     if (std::string own = decodedBraceEscapes(_design.shownField(i, "Component Class", _fieldVariant)); !own.empty()) {
                         _placementClasses[i].insert(std::move(own));
                     }
@@ -1145,7 +1154,7 @@ namespace qicad::detail {
                 out.datasheet = gathered("Datasheet");
                 out.description = gathered("Description");
 
-                // User fields in the order they are met (hierarchy order, then
+                // User fields in the order they are met (page order, then
                 // UUID); each value nonempty first, then from the lowest unit
                 // and UUID.
                 std::vector<std::size_t> visited = units;
@@ -1552,15 +1561,26 @@ namespace qicad::detail {
 
             // --- net chains ----------------------------------------------------------------
 
-            /// The committed chains the root file declares, each name once.
+            /// The committed chains the top-level sheets' files declare, each name
+            /// once.
             std::vector<netlist::NetChain> netChains() const {
                 std::vector<netlist::NetChain> out;
                 std::set<std::string> names;
                 const project::NetSettings* settings =
                     _design.base.project && _design.base.project->netSettings() ? &*_design.base.project->netSettings() : nullptr;
-                for (const auto& item : _design.root->items()) {
-                    const auto* chain = qicad::getIf<schematic::NetChainItem>(&item);
-                    if (!chain || !names.insert(chain->name).second) {
+                std::vector<const schematic::NetChainItem*> chains;
+                for (const SchematicPage* page : pagesAsWalked(_design.pages)) {
+                    if (page->parent) {
+                        continue;
+                    }
+                    for (const auto& item : page->document->items()) {
+                        if (const auto* chain = qicad::getIf<schematic::NetChainItem>(&item)) {
+                            chains.push_back(chain);
+                        }
+                    }
+                }
+                for (const auto* chain : chains) {
+                    if (!names.insert(chain->name).second) {
                         continue;
                     }
                     netlist::NetChain entry;

@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include "Detail/DesignRules.hpp"
 #include "Detail/SchematicText.hpp"
 
 namespace qicad {
@@ -269,11 +270,11 @@ namespace qicad {
             // Internal units of 100 nm.
             out.marker.xNanometres = *x * 100;
             out.marker.yNanometres = *y * 100;
-            if (!parts[3].empty()) {
+            if (!detail::nilUuid(parts[3])) {
                 out.marker.items.emplace_back(std::string(parts[3]));
             }
             const bool childText = *type == MarkerType::GenericWarning || *type == MarkerType::GenericError || *type == MarkerType::UnresolvedVariable;
-            if (!parts[4].empty()) {
+            if (!detail::nilUuid(parts[4])) {
                 if (childText && !isCanonicalUuid(parts[4])) {
                     out.marker.child = std::string(parts[4]);
                 } else {
@@ -427,9 +428,11 @@ namespace qicad {
         }
 
         /// The sheet a report groups a violation under: its marker's main item's,
-        /// else the one its marker is specific to, else the first; without a
-        /// marker, its main item's.
+        /// else the one its marker is specific to, else the first in the
+        /// hierarchy; without a marker, its main item's.
         std::size_t sheetOf(const erc::Report& report, const erc::Violation& violation, const std::map<erc::SheetPath, std::size_t>& byPath) {
+            // Where the traversal starts; by page number it can be anywhere.
+            const auto first = static_cast<std::size_t>(std::ranges::min_element(report.sheets, {}, &erc::ReportSheet::traversal) - report.sheets.begin());
             if (violation.marker) {
                 for (const auto* path : {&violation.marker->mainItemSheetPath, &violation.marker->sheetSpecificPath}) {
                     if (*path) {
@@ -438,7 +441,7 @@ namespace qicad {
                         }
                     }
                 }
-                return 0;
+                return first;
             }
             if (!violation.items.empty()) {
                 for (std::size_t i = 0; i < report.sheets.size(); ++i) {
@@ -447,7 +450,7 @@ namespace qicad {
                     }
                 }
             }
-            return 0;
+            return first;
         }
 
         /// Whether a report file lists `violation`: errors and warnings, and the

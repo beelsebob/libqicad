@@ -35,8 +35,10 @@ The command-line export invokes the ordinary SPICE exporter with the
 simulation-command option. The configured output path defaults to the
 schematic basename with the format-specific extension.
 
-Load the hierarchy and project, apply job text-variable overrides and
-selected variant, and rebuild connectivity before export. A missing
+Load the hierarchy and project, including
+[load-time page number repair](Schematic%20File%20Format.md#load-time-page-number-repair),
+apply job text-variable overrides and the selected variant, and rebuild
+connectivity before export. A missing
 input or failed output is an error. The native CLI checks annotation
 and duplicate sheet names and emits warnings if they are invalid, but
 continues to export. A full ERC run is not a prerequisite. The editor
@@ -54,8 +56,9 @@ netlist, but its naming and connectivity effects still apply to the
 net before filtering. A placement with no resolvable cached library
 entry also does not become a component.
 
-For the native and XML formats, process sheet instances in hierarchy
-order. Within each sheet, natural case-insensitive reference order
+For the native and XML formats, process sheet instances in the
+[global page-number hierarchy](Schematic%20File%20Format.md#plotting-and-page-semantics).
+Equal-page siblings follow sheet-symbol X, Y and UUID order. Within each sheet, natural case-insensitive reference order
 selects components (numeric parts compare numerically). Equal numeric runs do not use
 a leading-zero count or textual tie-breaker. Thus `R01`, `R001`
 and `R1` compare equal, as do their case variants. If references
@@ -233,12 +236,18 @@ empty. The nested source is the basename of that sheet's schematic.
 
 The netlist UUID prefix is a **different** path representation from
 an instance path stored in a schematic or ERC JSON report. It begins
-with `/`, omits the root UUID, and appends each subsequent sheet UUID
-followed by `/`. Root prefix is `/`. A full placement identity appends
-the item's UUID to this prefix without another separator. The human
-path uses sheet names in place of UUIDs, with a leading and trailing
-slash and root `/` for a conventional single-root hierarchy. For
-multiple top-level sheets, include the actual top-level sheet name as
+with `/`, skips the first UUID of the instance path (the actual
+top-level sheet), and appends each subsequent sheet UUID followed by
+`/`. This applies independently to each top-level tree. For example,
+top-level sheets `Power` and `Logic` both have UUID prefix `/`, and
+`Power`'s child with UUID `CHILD-UUID` has prefix `/CHILD-UUID/`. This
+spelling applies to both design-sheet and component-sheetpath
+`tstamps` in the native and XML netlists. A full placement identity
+appends the item's UUID to this prefix without another separator.
+
+The human path uses a leading and trailing slash and root `/` for
+a conventional single-root hierarchy. For multiple top-level sheets,
+include the actual top-level sheet name as
 the first path component, for example `/Power/Drivers/` and `/Logic/`,
 with no synthetic virtual-root name. Resolve every sheet name in its
 parent context. The ordinary human path leaves a literal slash in a

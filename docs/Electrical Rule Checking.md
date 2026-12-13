@@ -33,6 +33,8 @@ in the following order:
 The graphical ERC dialog also runs annotation checking before these
 tests. The headless ERC job invokes the ordinary test sequence directly,
 so annotation diagnostics are not necessarily present in its report.
+It uses the page numbers assigned by the
+[shared schematic loader](Schematic%20File%20Format.md#load-time-page-number-repair).
 The editor can clean up the schematic before connectivity calculation;
 an independent read-only checker may operate directly on the stored
 geometry. A checker should distinguish a missing library, worksheet or
@@ -130,7 +132,10 @@ type, not an ordinary electrical check.
 Evaluate geometric islands and final named components separately. Most
 geometric-island tests with a name driver report only on the first
 instance in page order for a given shared screen and driver UUID,
-whereas islands without a driver are tested in every instance.
+whereas islands without a driver are tested in every instance. Where a
+check or report uses page order, it uses the
+[global page-number hierarchy](Schematic%20File%20Format.md#plotting-and-page-semantics).
+Equal-page siblings follow sheet-symbol X, Y and UUID order.
 Use published connectivity, not bounding boxes of drawn glyphs or
 hop-over shapes. Markers below identify the original schematic UUIDs.
 
@@ -370,6 +375,9 @@ does not make a pin type a driver.
   for each placed symbol report a representative off-grid active
   pin (lowest UUID), excluding electrical no_connect pins.
   Merely being off grid does not remove the pin from the graph.
+
+See [Schematic Annotation](Schematic%20Annotation.md) for the editor command
+that assigns the references being checked.
 
 The separate annotation validation sorts component references by
 reference and value and splits the numeric portion of the annotation.

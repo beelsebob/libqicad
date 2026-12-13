@@ -28,11 +28,13 @@ namespace qicad::detail::dru {
     /// except on comment lines.
     std::string expandTextVariables(ParseContext& pc, std::string_view text, const std::map<std::string, std::string>& variables);
 
-    /// Encode a document declaring customRules::versions::current.  Values that cannot be
-    /// written fail; `violations` receives writer-policy problems (a negative
-    /// spoke count, a return path without a layer or with undocumented options,
-    /// a general-evaluator value with a number lacking a unit, members the
+    /// Encode a document declaring `version`: customRules::versions::current for
+    /// an ordinary save, or the target of the release being written for.  The
+    /// header selects no rule grammar.  Values that cannot be written fail;
+    /// `violations` receives writer-policy problems (a negative spoke count, a
+    /// return path without a layer or with undocumented options, a
+    /// general-evaluator value with a number lacking a unit, members the
     /// constraint type does not use) that strict writing refuses.
-    Result<std::vector<sexpr::Node>> encodeCustomRules(const CustomRules& rules, std::vector<Error>& violations);
+    Result<std::vector<sexpr::Node>> encodeCustomRules(const CustomRules& rules, std::int64_t version, std::vector<Error>& violations);
 
 }  // namespace qicad::detail::dru

@@ -4,6 +4,7 @@
 #include <string>
 #include <utility>
 
+#include "Detail/Compatibility.hpp"
 #include "Detail/Reader.hpp"
 #include "QiCad/Common.hpp"
 #include "QiCad/LocalState.hpp"
@@ -186,6 +187,15 @@ namespace qicad {
     Result<ReadResult<LocalState>> LocalState::fromJson(const Json& document, const ReadOptions& options) {
         if (!document.is_object()) {
             return std::unexpected(Error{ErrorCode::TypeMismatch, displayPath("") + ": expected an object, found " + describe(document)});
+        }
+        if (options.upgradeSettings) {
+            Json current = document;
+            if (auto done = detail::upgradeLocalState(current); !done) {
+                return std::unexpected(std::move(done.error()));
+            }
+            ReadOptions plain = options;
+            plain.upgradeSettings = false;
+            return LocalState::fromJson(current, plain);
         }
         ParseContext ctx(options.validation);
         auto parsed = localStateDocument(ctx, document, "");

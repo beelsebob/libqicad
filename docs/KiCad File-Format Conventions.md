@@ -216,6 +216,727 @@ target-relevant data can be expressed with the same meaning. Any unsupported
 known feature or unknown extension that cannot be represented prevents a
 normalizing downgrade. The caller must opt in to the downgrade.
 
+### KiCad 10 compatibility target
+
+Use the format and vocabulary supported by **10.0.0** for a target named
+KiCad 10. The revisions below are unchanged in the release tags checked
+through 10.0.7. Some point releases recognize additional rule expressions
+without changing the file revision. KiCad 10 has CLI upgrade commands for
+boards, footprints, schematics and symbol libraries. Its CLI has no
+corresponding downgrade command.
+
+| Document | KiCad 10 output | KiCad 10 input and save behavior |
+| --- | --- | --- |
+| Board and standalone footprint | `20260206` | A later revision is rejected. An unknown construct in a supported revision can also cause a parse error. |
+| Schematic | `20260306` | A later revision is rejected. An unknown construct in a supported revision can also cause a parse error. |
+| Standalone symbol library | `20251024` | A later revision is rejected. An unknown construct in a supported revision can also cause a parse error. The schematic revision governs a schematic's cache. |
+| Worksheet | `20231118` | KiCad 10.0.5 opens a worksheet with a later header if the content parses. An unknown top-level form is an error, reported as a future-format error if the header is later. A plot can fall back to its ordinary worksheet after a load error. |
+| Design rules | `1` for KiCad 10 output | KiCad 10 accepts `2` too. The header does not select rule grammar or establish a useful maximum revision. The syntax and meaning of the rules determine compatibility. |
+| Symbol and footprint library tables | `7` | No maximum-version check on the integer. An unknown row member or top-level form fails the grammar. Canonical saving emits `7`. |
+| Jobset | `1` | The higher schema integer alone does not block reading. Unknown job or output types cannot run. An unfamiliar setting can be lost when a recognized job is saved. |
+| Database library | `1` | The JSON schema reader can load recognized settings from a file with a higher version, subject to the database library's required settings. There is no promise that a newer configuration is usable. |
+| Project root | `3` | See project settings below. |
+| Project `net_settings` | `5` | Independent schema. |
+| Project `board.design_settings` | `2` | Independent schema. |
+| Project `schematic` | `1` | Schematic preferences in the project. |
+| Project `schematic.ngspice` | `0` | Simulator preferences in the project. |
+| Project `erc` | `0` | Independent schema. |
+| Project `tuning_profiles` | `0` | Independent schema. |
+| Project `component_class_settings` | `0` | Independent schema. |
+| Local state | `5` | See project settings below. |
+
+The rejection results above for board, footprint, schematic and symbol
+library were checked with a known document and again with either a later
+header or an invented top-level member. They do not imply that every record
+is equally strict. Some records have specifically documented ignored
+members or deprecated spellings. Assume an unknown member is unsafe for a
+semantic conversion unless the target grammar and its effect are known.
+
+### Schematic and symbol-library conversion to KiCad 10
+
+The schematic milestones before and at the target include variant records
+(`20250922`), multiple top-level sheets (`20251012`), explicit field
+`do_not_autoplace` and `show_name` booleans (`20251028`), board-related
+variants and position-file inclusion (`20260101`), and the corrected
+variant `in_bom` bit (`20260306`). The corresponding field-format
+milestone for standalone symbol libraries is `20251024`. Retain these
+features in a KiCad 10 conversion when the source has them. A particular
+command-line loader may select only one top-level file even when the
+editor supports the complete hierarchy.
+
+| Schematic revision | Standalone symbol revision | Construct and KiCad 10 conversion |
+| --- | --- | --- |
+| `20260326` | — | Schematic editing locks have no readable equivalent in the KiCad 10 baseline, including group and field locks. See [schematic editing locks](#schematic-editing-locks). |
+| `20260508` | `20260508` | A circular ellipse or elliptical arc is representable as a circle or circular arc if its centre, endpoints, sweep, stroke and fill are representable exactly. General ellipses have no native equivalent. Polygonal approximations change appearance and curve geometry. |
+| `20260512` | — | Net chains cannot be stored. Dropping them can leave ordinary wire and pin connectivity intact while losing chain membership, naming, class intent and routing checks. |
+| `20260622` | `20260622` | KiCad 10 has stacked numbers but lacks the escapes for literal stacked items. See the inverse conditions below. |
+| `20260623` | — | Image scale uses the older PPI interpretation. See below. |
+| `20260629` | `20260629` | Pin maps and associated-footprint map selection have no general representation. A map can be omitted without changing pin-to-pad connectivity only when the effective KiCad 10 mapping is identical in every affected assignment. Dropping a nonidentity map can change connectivity on PCB transfer. |
+| `20260722` | — | A variant's dedicated alternate-symbol selection has no equivalent in a retained KiCad 10 variant list. Flattening a selected variant makes a different, single-variant deliverable and loses the ability to switch variants. Merely removing the override can change fields, artwork, pin mapping and BOM output. |
+| `20260803` | — | Preserve stroke and fill separately using the older point-list convention. See [polyline closure](#schematic-polyline-closure). |
+| `20260818` | `20260710` | Later graphic line endings have no corresponding style member. Drawing the ink explicitly is an appearance conversion that can lose editability. Omitting an ending loses its ink. |
+| `20260826` | `20260826` | Bold stroke-font width changed meaning. See below. |
+| `20260830` | `20260830` | Custom metadata on fields, pins and text has no equivalent. Ordinary visible properties have different semantics. Removal can change property lookups and text or rule results, even if the drawing stays unchanged. |
+| `20261015` | `20261015` | Custom metadata on shapes has the same restriction. |
+
+An explicit font, size and other effects that KiCad 10 supports can be
+retained. If a source depended on a new default, spell out the equivalent
+supported value. There is no single date or guaranteed data mapping here
+for every font-default change.
+
+#### Schematic editing locks
+
+KiCad 10.0.0 does not read an editing-lock member on schematic
+items or fields, including groups. The KiCad 10 writer can emit
+`(locked yes)` for a group, but that spelling fails to load in
+10.0.5. The test also rejected `(locked no)` and bare `locked`
+on the group. This limit concerns schematic editing locks. The
+historical symbol-library `ki_locked` property concerns unit
+interchangeability.
+
+Omitting `(locked no)` preserves the unlocked state. An effective
+`(locked yes)` is a known loss of editing behavior and blocks
+lossless output. The fact that the target has no lock for that
+object does not make its source lock ineffective. Treat an
+otherwise inert lock as exact only when the source format establishes
+that it has no effect.
+
+Keep the diagnostic for a known loss distinct from a diagnostic for
+unverified compatibility. A converter can share the same permission
+gate for both if its permissive mode explicitly accepts the relevant
+risk and the diagnostic says which case applies. Any status reported
+as warning-only in lossless mode is unsuitable for a material loss.
+
+#### Schematic polyline closure
+
+Convert the effective point sequence after interpreting the source file.
+For a filled polyline ending in two copies of the same point, the
+`20260803` normalization replaces the final duplicate with the first
+point when there are at least three points. Carry that effective closing
+edge into the older point list explicitly. An open stroke keeps its open
+point list, even if the fill encloses an area. Do not add a stroked
+closing edge solely because a fill is present.
+
+The older `polyline` can represent an open or explicitly closed stroke
+with `none`, `outline`, `background`, or `color` fill, using the original
+supported stroke width and style. For example, points `A B C` can fill
+the triangle while retaining only the stroked edges `A–B` and `B–C`.
+Use `A B C A` only when the closing stroke is required. This applies
+to dashed strokes as well as solid strokes. Repeating the endpoint
+of an unfilled open shape does not create a closing edge.
+
+Hatched sheet polylines have an additional limitation. KiCad 10.0.5
+read `hatch`, `reverse_hatch`, and `cross_hatch` in an SVG plot test
+but rendered no hatch inside the polyline, even with the first
+point repeated at the end. A later sheet polyline with visible hatching
+has no exact conversion based on rewriting the point list. Refuse it
+as a lossless conversion. A static approximation of the fill requires a
+separate loss-aware policy. This test covers polylines placed directly
+on a schematic sheet. Treat other hatch contexts as unverified unless
+their output has been checked. There is no additional known refusal
+boundary for ordinary supported stroke styles and solid fills.
+
+### Board and footprint conversion to KiCad 10
+
+| Revision | Construct | Effect of dropping it or rule for converting it |
+| --- | --- | --- |
+| `20260410` | Typed extruded 3D bodies | No native parametric equivalent. A separately supplied equivalent model is a different representation and must actually reproduce the body. Dropping it changes 3D output. |
+| `20260508` | Ellipses and elliptical arcs | The circular special case can use the matching circular primitive if all of its effects fit. General curves need an explicitly accepted approximation. On copper, a pad primitive, or an outline the change can affect fabrication or checking. |
+| `20260511` | Stackup dielectric model and specification frequency | KiCad 10 has ordinary stackup dielectric constants and losses. A genuinely frequency-dependent model cannot be replaced by one constant without changing electrical calculations. A redundant setting may be omitted only if the old model gives the same result. |
+| `20260512` | Net chains | Ordinary item nets can be kept. Chain identity, classes and chain-dependent checks or tuning cannot. |
+| `20260513` | Copper thieving | No refillable thieving equivalent. Cached copper or separate shapes alone cannot reproduce later refill, interaction or rule behavior. Dropping the feature can change copper. |
+| `20260521` | Pad simulation electrical type | No equivalent. Removal loses source/sink semantics used in electrical modeling. |
+| `20260603` | Table-cell knockout | No cell setting with the same meaning. Removal changes printed geometry and can change copper or mask output on fabrication layers. |
+| `20260616` | Affine footprint placement | Unit scale can use legacy `at` with the same anchor, orientation and side. Apply the inverse of the documented frame conversion for each child type. Text/fields use board-frame angles, and legacy zone outlines and points use board coordinates. Preserve already-board-frame fill geometry. A non-unit scale has no editable `at` equivalent. Baking it into every child requires independently checked geometry, text, drills, rules and model transforms, and is outside the general lossless mapping. |
+| `20260623` | Reference-image PPI | Use the older image scale as described below. |
+| `20260624` | Geometric constraints | Existing geometry can remain fixed when dropping the constraints. The editable relationships are lost. |
+| `20260728` | Subgrids | Removing them loses guided snapping, routing and placement settings. Existing item coordinates can stay fixed. |
+| `20260816` | Via stitching and guarding | Keeping generated copper as ordinary items can preserve geometry and connectivity. The generator and its regeneration policy are lost. |
+| `20260818` | Graphic line endings | No line-end style member in the target. Dropping an ending changes printed geometry and can change fabrication output on copper or mask. |
+| `20260826` | Bold stroke-font thickness | Convert the effective stroke width as described below. |
+| `20260828` | Footprint exclusion from simulation | No matching PCB attribute. Removal changes simulation inclusion where that attribute was used. |
+| `20260830` | Microvia stack generator | Existing vias and connecting copper can remain ordinary items. Generator ownership and editability are lost. |
+| `20260831` | Custom user properties | Removal loses metadata and can change dependent rule or text results. Previously supported ordinary fields remain available and have their own semantics. |
+| `20260901` | Drill charts and maps | No live generated object. A static drawing can preserve a particular appearance if reproduced, while losing regeneration and source links. Removing these drawings does not remove the actual drills. |
+| `20260930` | Extruded 3D body UUID | The target lacks the body itself. Removing only its UUID is insufficient. |
+| `20261017` | Explicit footprint height | No equivalent footprint member. Removal loses that value and can change checks, reports or mechanical output that use it. |
+| `20261018` | Linked placement-rule areas | Retain an otherwise supported area and existing placement where possible. Dropping an effective link loses coordinated movement or routing and ownership behavior. |
+
+For rigid footprint conversions, verify coordinates after quantization to
+the target coordinate grid. In particular, rotating a point to an old
+board-frame position and converting it back need not recover every
+internal coordinate exactly. A compatibility tolerance is a separate
+export policy, not an intrinsic guarantee of the format.
+
+### Inverse conversions
+
+- **Image scale.** To target KiCad 10 from a source using the corrected
+  interpretation, write the current scale multiplied by legacy PPI and
+  divided by corrected PPI. Compute both PPI values from the same decoded
+  image and horizontal resolution as specified in the
+  [schematic image migration](Schematic%20File%20Format.md#required-upgrade-mappings).
+  Treat omitted scale as 1. Write enough decimal precision to round-trip a
+  finite scale. If the PPI cannot be established, or matching the scale
+  after rereading is required and cannot be achieved, refuse the conversion.
+- **Bold text.** Write the current rendered bold stroke width as the
+  historical thickness, keeping the bold flag. For an explicit current
+  base thickness, the effective width is 1.6 times the base width rounded
+  to the nearest internal unit, with exact halves away from zero. Use
+  the owning format's grid (100 nm for schematic and library text, 1 nm
+  on boards). Use the effective width after any applicable width limits.
+  This preserves the width when printed by the target. It cannot recover
+  an original old width lost by upgrade rounding or clamping. Verify
+  implicit/automatic widths separately. Outline font weight is separate.
+- **Stacked pins.** There is no unconditional inverse. Compare the literal
+  pin numbers and their meaning after decoding the candidate with
+  KiCad 10's unescaped grammar. Removing an escape is safe only if the
+  older parser yields the same numbers in the same order, with the same
+  stored pin identities wherever those identities are used. In particular,
+  a literal delimiter that would turn into a list or range is unsafe.
+  Without an established equivalent, refuse. One pin record per expanded
+  number is not a general substitute for the stacked pin relationship.
+- **Variant BOM bit.** Both KiCad 10 and current schematics use the corrected
+  spelling and meaning. Preserve the bit at `20260306`. For a target that
+  both supports the variant form and predates `20260306`, write the inverse
+  of a present bit. An omitted bit keeps its inheritance/default behavior.
+  This concerns variant records, not the placed symbol's ordinary `in_bom`.
+
+### Custom rules in KiCad 10
+
+Write `(version 1)` for a KiCad 10 target, as in KiCad 10's
+[custom rules file format](https://docs.kicad.org/10.0/en/pcbnew/pcbnew.html#custom-design-rules).
+The parser accepts a `2` header with compatible rules. Changing the
+header alone cannot make a newer rule compatible.
+
+The 10.0.0 baseline does not recognize `hole_aspect_ratio`,
+`microvia_stack_depth`, `net_chain_length`, `stub_length` or `return_path`.
+It has neither the return-path layer/net subclauses nor the later
+net-chain and stack predicates. In the documented condition and
+assertion functions, `customProperty`, `hasCustomProperty`, `inNetChain`,
+`hasNetChain`, `inNetChainClass` and `isStackedVia` require later versions.
+`intersectsKeepout` is available from 10.0.7 among the releases checked.
+In 10.0.0, `insideArea` and `intersectsArea` are two names for the
+same overlap test. If the tested item (the receiver) is a copper
+zone, the test uses its filled copper against the selected area's
+outline. In 10.0.7, `insideArea` follows `intersectsKeepout` and
+retains this fill-based test. `intersectsArea` instead tests the
+receiver zone's outline. The fill-versus-outline distinction only applies to a zone receiver.
+The same non-zone test applies in both releases when the selector
+resolves to the same area, the tested layers agree, and the
+receiver and area have equivalent effective geometry. This is
+not limited to pads and tracks. For example, an ordinary item
+uses its effective body on the tested layer, a footprint uses
+its applicable courtyard geometry, and a pad or via evaluated
+as a hole uses its effective drill geometry.
+
+A non-zone type guard or a dedicated consumer can establish that
+the fill-versus-outline distinction is irrelevant. Check the
+other inputs before making an exact claim. A footprint-owned
+rule area is one example where geometry must be checked. Current
+KiCad tests the area's board-space outline, so a change of
+footprint coordinate frame or a lossy placement conversion can
+change the result even for a non-zone receiver. The same applies
+when a conversion changes a tested text outline, stroke, or
+courtyard. A receiver proven non-zone does not by itself establish
+the whole predicate's agreement.
+
+Later KiCad also handles a filled
+receiver zone in contexts where 10.0.0 can miss a collision,
+including evaluation without the prepared zone geometry used
+during DRC. Consequently an unchanged `insideArea` spelling can
+still change results. Treat a potentially relevant zone receiver
+as unverified unless the source and target are known to agree for
+that rule's scope and evaluation context. If a result difference
+is established, the rule is incompatible with lossless conversion.
+A check that only promises syntax acceptance may accept the name.
+
+A sufficient receiver restriction can come from a documented
+evaluation context or from the rule's effective Boolean condition.
+For example, `A.Type == 'Pad' && A.insideArea('K')` limits the
+successful use of that area test to pads when the guard and the
+call both refer to `A`, and `K` selects a named rule area.
+`A.Type == 'Pad' && B.insideArea('K')` places no such restriction
+on `B`. Apply the check to every branch that can affect the result
+and every evaluation of the rule, including reversed bindings for
+a pair check. Do not infer a restriction merely because a type
+name occurs in the expression.
+
+A constraint may supply the restriction when its documented
+consumer is known. For example, the routed segment-length DRC
+test uses a track or routed arc as `A`, so `A.insideArea('K')`
+has no zone receiver in that test. This does not establish the
+same restriction in other consumers of the rule, such as rule
+inspection on selected items. Clearance alone allows a zone
+receiver. Apply the receiver check to `intersectsArea` as well,
+since its zone behavior changed. If all relevant receivers and
+the selected geometry are known compatible, the rule need not
+be marked unverified on account of the area test.
+
+Use the rule expression's parsed structure when checking a guard.
+A converter can reuse the parser with a read-only tree or a visitor,
+or expose a query that returns the receiver restrictions. The file
+format imposes no public API for this. Matching fragments of the
+expression text is insufficient because of precedence, negation,
+strings and alternative branches. A guard on `A` cannot prove a
+restriction on `B`. A separate guard in another rule does not scope
+this one.
+
+An ordinary named rule area is a sufficient selector for the example
+above. If `K` instead matches a copper zone, matches several names,
+or resolves through a variable, check the actual matches before
+claiming equivalence. Without the board or required expansion context,
+an unresolved selector remains unverified. A standalone `.kicad_dru`
+file supplies neither area geometry nor ownership. A literal selector
+such as `'K'` does not establish that it names an ordinary rule area
+or that its matches are all board-level. A same-receiver guard or a
+dedicated-consumer proof can complete the receiver check on its own.
+A standalone converter can report that part as verified and state the
+remaining board-dependent condition. A whole-design exact result
+requires evidence for the condition.
+
+When checking a particular board, compare the effective selector and
+its matches in both versions, including zones and rule areas owned by
+footprints. Use the same rule variables and evaluation context.
+Verify the matched areas' effective board-space outlines, layers,
+and the effective bodies tested by the rule. A documented
+geometry-preserving conversion can establish those inputs without
+running a separate collision test for every item. Writing the
+same item data only establishes their preservation where the old
+and new readers interpret those data equivalently. For example,
+compare a footprint-owned area's effective outline after conversion
+to the target coordinate frame.
+
+If both releases are proven to find no matching area in the particular
+board and rule environment, the predicate is false in both.
+An unrestricted or reusable rule file cannot assume that proof carries
+to other boards.
+
+#### Type strings and zone receivers
+
+The KiCad 10.0.0 PCB `Type` strings are `Footprint`, `Pad`,
+`Graphic`, `Reference Image`, `Generator`, `Text`, `Text Box`,
+`Table`, `Table Cell`, `Track`, `Via`, `Dimension`, `Leader`,
+`Target`, `Point`, `Zone`, `Group` and `Barcode`. Internal PCB
+types also have `Marker`, `ItemList` and `NetInfo` labels. They
+do not imply ordinary DRC inputs. A routed arc returns `Track`
+and a footprint field returns `Text`. There is no separate `Type`
+string for a PCB rule area. It is a `Zone`. Current additions are
+listed in [Design Rules File Format](Design%20Rules%20File%20Format.md#conditions-and-assertions).
+
+A positive comparison to a single known non-zone type can constrain
+the receiver when both versions assign that type only to non-zone
+items in the relevant consumer. `Pad`, `Via` and `Footprint` are
+examples. For current-format inputs, a teardrop zone can satisfy
+`Type == 'Track'`, so use a consumer that supplies actual tracks
+or prove the teardrop case separately. `Type != 'Zone'` has the
+same limitation. A quoted wildcard such as `'*'` does not prove a
+non-zone type.
+
+#### Receiver domains of the dedicated checks
+
+This table describes the normal DRC or output consumer for the named
+constraint. The subjects are the items bound while selecting the
+rule, which can differ from the items named in a finding. For a pair,
+the expression can see the reverse binding as well. A unary check
+only supplies `A`. Rule inspection, rule-match previews, router
+queries and other callers can supply different objects. The table
+does not establish a complete receiver domain for those callers or
+for every point release.
+
+If the compatibility claim explicitly covers dedicated DRC only, use
+the DRC rows to establish the receiver domain for that claim. Router
+queries, rule inspection and match previews are outside that proof.
+Zone refill and other non-DRC output consumers likewise require their
+own checks if the claim includes them. A receiver guard can establish
+the same restriction across consumers when it holds for every relevant
+binding in both releases. In either case, verify the predicate's other
+inputs and behavior before calling the rule exact.
+
+| Constraint | Subjects in its dedicated consumer | Can a subject be a zone? |
+| --- | --- | --- |
+| `track_width`, `track_segment_length` | One routed track or arc in the corresponding DRC test | No |
+| `track_angle` | Two connected routed segments in the angle test | No |
+| `diff_pair_gap`, `diff_pair_uncoupled` | Routed tracks, arcs and vias in per-item rule collection. Gap checking can re-evaluate the two coupled route pieces as a pair. | No in that pass |
+| `length`, `skew`, `via_count` | The matched-length provider selects rules on individual tracks, arcs, vias and pads, then aggregates them | No in that pass |
+| `annular_width`, `hole_size` | One via or drilled pad, as applicable | No |
+| `hole_to_hole` | Two hole-bearing pads or vias | No in the dedicated drill-pair test |
+| `via_diameter`, `via_dangling` | One via | No |
+| `courtyard_clearance` | Two footprints in the courtyard overlap check | No |
+| `text_height`, `text_thickness` | One eligible text item, including footprint fields, text boxes, table cells and dimensions | No |
+| `solder_paste_abs_margin`, `solder_paste_rel_margin` | One pad in paste-opening calculation | No |
+| `solder_mask_expansion` | Pad, eligible routed item or copper graphic whose opening margin is being resolved | No in opening-margin calculation |
+| `bridged_mask` | Each mask-opening or copper participant is tested separately in the native item-pair bridge evaluation. Separate aperture-to-zone geometry does not establish a zone-free domain for other callers. | No for that item-pair override lookup |
+| `solder_mask_sliver` | The normal web pass uses the board's minimum web setting. There is no DRC rule-subject binding in that pass. | Not evaluated by that pass |
+| `clearance`, `hole_clearance` | Electrical copper pairs, or a drilled item and nearby copper, including applicable zone fills | Yes |
+| `edge_clearance` | Board-edge geometry and an item that can include copper zone fill | Yes |
+| `physical_clearance`, `physical_hole_clearance` | Physical bodies, or a drilled item and a tested body. Zone fill can be a tested body. | Yes |
+| `connection_width` | The first one or two contributing copper items selected around a candidate span | Yes |
+| `zone_connection`, `thermal_relief_gap`, `thermal_spoke_width`, `min_resolved_spokes` | The tested pad or applicable via and the zone involved in the connection. The minimum-spoke check tests a pad and a zone. | Yes |
+| `silk_clearance` | Depends on silk collision path. It can involve silk with edge, mask, copper or other silk geometry. Some paths supply only one item. | Do not exclude zones using this constraint alone |
+| `assertion`, `disallow` | The eligible item selected for the assertion or prohibition. A condition can test a zone. The prohibited kind is not a general prefilter for all condition evaluation. | Yes in general |
+| `creepage` | KiCad 10.0.0 uses track-like subjects representing the two nets. Current conditional checks can also use the actual conducting endpoints. | No baseline zone binding in that pass. Check current endpoint types and changed selection semantics before inferring equivalence. |
+| `hole_aspect_ratio`, `microvia_stack_depth`, `net_chain_length`, `stub_length`, `return_path` | The KiCad 10.0.0 target lacks these constraints. | No compatibility inference from their current subject types |
+
+The old `mechanical_clearance`, `mechanical_hole_clearance` and
+`hole` spellings use the same domains as `physical_clearance`,
+`physical_hole_clearance` and `hole_size` respectively.
+
+The 10.0.0 function names supported in rule expressions are:
+
+- `enclosedByArea`, `existsOnLayer`, `fromTo`, `getField`,
+  `hasComponentClass`, `hasExactNetclass`, `hasNetclass`, `inDiffPair`.
+- `insideArea`, `insideCourtyard`, `insideFrontCourtyard`,
+  `insideBackCourtyard`, `intersectsArea`, `intersectsCourtyard`,
+  `intersectsFrontCourtyard`, `intersectsBackCourtyard`.
+- `isBlindBuriedVia`, `isBlindVia`, `isBuriedVia`, `isCoupledDiffPair`,
+  `isMicroVia`, `isPlated`, `memberOf`, `memberOfFootprint`,
+  `memberOfGroup`, `memberOfSheet`, `memberOfSheetOrChildren`.
+
+Call them with the supported receiver and arguments for the selected
+test. Availability by name is independent of applicable geometry and
+of behavior changes between releases.
+
+`A.Type == 'Pad'` and the corresponding test on `B` are supported in
+10.0.0. A pad has `Type` with value `Pad`. This is distinct from
+`Pad_Type`, which identifies its mounting or hole category. Common
+baseline properties include `Type` and `Layer` on board items,
+`Net`, `NetName` and `NetClass` on net-bearing items, and
+`Pad_Number`, `Pad_Type`, `Pad_Shape`, `Hole_Size_X` and
+`Hole_Size_Y` on pads. Zones, including rule areas, support `Name`
+for their stored zone name. The baseline supports comparisons such
+as `A.Name == '*FP'` when `A` is a zone. Keep a pad type test without special
+permission when the rest of the rule is compatible. Explicit
+`A.Parent.NAME` and `B.Parent.NAME` navigation was added after
+the KiCad 10 baseline and is unsupported in 10.0.0 through
+10.0.7, including `A.Parent.Type`. Treat such expressions as
+unsupported unless a separately verified rewrite preserves the
+same result. Implicit parent lookup of an unqualified property
+and functions such as `memberOfFootprint` are separate cases.
+Check implicit parent lookup per property and point release.
+For example, `Scale_X`, `Scale_Y` and `Exclude_From_Simulation` on a
+footprint require later data and rule support. Do not blacklist a name
+globally when the target has another property with that name, such as
+`Height` on a text item. Conversely, a property name that can be parsed
+may still be undefined for the tested type. In particular, the presence of
+an enum-valued property does not establish that numeric comparisons to it
+work. The old `Origin_X` and `Origin_Y` property aliases are available
+from 10.0.6 among the tags checked. A hex/string literal containing a
+newer-looking word does not use that newer property or function.
+
+Actual rule incompatibilities are errors, not permission to silently keep
+the rest of the custom rules in force. The rule editor can report several
+errors from a file. A load or compilation that fails can leave board
+checking without any user rules. Some inapplicable properties instead
+produce undefined values or conditions that never match. Keep the whole
+rule, including its condition, severity and constraint, only when it has
+the same meaning in the target release. A full release-by-release matrix
+of every display-property alias and item-specific enum value has not been
+established. Refuse any rule whose target behavior remains unverified.
+
+### Upgrading schematic instances
+
+The modern placed-symbol syntax dates to `20200310` and already had a
+`unit` member. A missing placed unit means 1, subject to the unit on the
+matching hierarchical instance when there is one. An explicit 0 retains
+its own meaning. `body_style` superseded `convert` at `20250827`. Read an
+old `(convert N)` as the same selected style number and write
+`(body_style N)`. An absent style is 1.
+
+| Placed-symbol flag | First format milestone | Effective value when absent |
+| --- | --- | --- |
+| `in_bom` | `20200512` | `yes` |
+| `on_board` | `20200602` | `yes` |
+| `dnp` | `20220914` | `no` |
+| `exclude_from_sim` | `20230409` | `no`, subject to the legacy simulation field |
+| `in_pos_files` | `20260101` | `yes` |
+
+The four sheet flags other than `in_pos_files` arrived at `20240602` and
+have the same defaults. Old `Sim.Enable` text `0` excludes a placed
+symbol from simulation; migrate that setting to `exclude_from_sim`
+(the `20230808` field migration). Legacy sheet fields `Sheet name` and
+`Sheet file`, matched case-insensitively, become `Sheetname` and
+`Sheetfile`. The old `page` paper-size spelling became `paper` at
+`20200506`. Other documented field migrations include `Description` in
+place of `ki_description` (`20230620`), dropping historical property IDs
+(`20220929`), and the field visibility booleans described in the
+[schematic format](Schematic%20File%20Format.md). A legacy
+`default_instance` supplies local reference, unit, value and footprint
+fallbacks. Preserve the effective fields and local unit as well as the
+actual per-project instances. There is no exhaustive inventory of every
+historical alias. An unknown member is insufficient evidence of an alias.
+
+For an old root `symbol_instances` entry, the path as stored ends in the
+symbol UUID and omits the root UUID. Match the complete placement in
+its old project. The destination's `instances` path names the containing
+sheet. Prepend the effective root UUID and remove the final symbol UUID.
+For example, old `/CHILD/SYMBOL` becomes `/ROOT/CHILD` on `SYMBOL`. An
+old `/SYMBOL` becomes `/ROOT`. Match the entire path, since one symbol
+in a shared sheet can have a different reference for each use. A
+current entry ending in the symbol UUID does not match the sheet path.
+KiCad can still display a fallback reference from an existing instance
+or the placed symbol's Reference field. This can make a single instance
+appear correct while losing distinct annotations in reused sheets.
+Write the reference and unit to the corresponding project and sheet path. A
+nonempty historical Value or Footprint supplies that field; empty
+historical overrides leave the local field alone. If different instances
+require different values for a single shared field, preserve the
+difference with a verified representation or refuse the conversion.
+
+For historical root `sheet_instances`, prepend the root UUID where the
+legacy syntax omitted it (before `20221002`). The full resulting path
+identifies the sheet, including its final UUID, when locating the
+destination. A per-sheet `instances` record stores that sheet placement's
+**parent path**, so remove the final sheet UUID when moving the page to
+the sheet symbol. Store the actual root's own page under the empty
+parent path `/`. Keep the owning project's name on the project-specific
+records.
+
+The hierarchy loader applies legacy `symbol_instances` from a root
+below `20221002`. Raising that root's header while leaving the old
+annotation store in place loses those annotations from the loaded
+design. KiCad 10.0.5 exported an annotation supplied by the old store
+on an unmodified legacy test file and omitted it when only the header
+was raised. Its CLI `sch upgrade --force` also failed to carry that
+annotation forward on the fixture. A preserving upgrade must write
+annotations into the files that own the placed symbols, including
+subsheets. For a shared file, add or update only the entries for the
+known project and matched instance paths, and retain the entries of
+other projects. The same hierarchy-wide requirement applies to moving
+pages into placed sheet symbols. If some destination file, instance or
+project identity cannot be resolved, leave the legacy set intact in its
+old format or refuse a current-format rewrite.
+
+### Project and local-state migration
+
+Project and local-state JSON may load a recognizable subset when their
+schema is newer. KiCad's settings diagnostics can flag the newer
+version. A later nested schema is independently significant. Saving
+generally retains unfamiliar object members outside rewritten settings,
+but arrays or tables reconstructed from recognized data can lose
+unfamiliar children. A newer schema integer may also be replaced.
+Successful load or save gives no guarantee of preservation or equivalent
+interpretation.
+
+KiCad 10 can use recognizable current settings from valid JSON
+with a missing schema version or an explicit root/local-state version
+of 0. It skips numbered migrations when it has no usable version
+and has no 0 → 1 migration for either of these two documents.
+Versioned child groups still have their own migration rules.
+KiCad 10.0.5 was verified to expand a project text variable with
+either project-root spelling. The associated schematic opened with
+both local-state spellings as well. That plot does not establish that
+every local UI setting was applied.
+
+Accepting a file and applying the expected settings are separate
+compatibility checks. A converter may copy such a file unchanged
+and report that its effective settings are unverified. An exact
+downgrade should require evidence that all material settings have
+the same meaning. An unknown source schema cannot justify relabeling
+the file or applying a migration. An explicit permissive mode can
+allow warned pass-through. The schema-0 restriction here applies to
+the project root and local state. Schema 0 remains a defined version
+of groups such as `erc` and `tuning_profiles`.
+
+These are the numbered JSON migration steps for the groups in scope.
+An optional setting first appearing within an existing schema does not
+necessarily have a version step. Use the documented default when the
+field is absent, subject to the historical exceptions shown here.
+
+| Object | From → to | Migration |
+| --- | --- | --- |
+| Project root | 1 → 2 | In `board.layer_presets` remap `layers` and `activeLayer` from KiCad 8 numeric board-layer IDs to the IDs of the same named KiCad 9 layers. |
+| Project root | 2 → 3 | Replace the numeric `renderLayers` entries of each layer preset with the names of corresponding visibility controls. Unmapped render categories have no new visibility name. |
+| Project root | 3 → 4 | An empty object at `schematic.bus_aliases` becomes absent or null so old per-sheet aliases can be imported. This is different from turning a nonempty alias table into an empty one. |
+| `schematic` | 0 → 1 | Copy the stored numeric `drawing.text_offset_ratio` to `drawing.label_size_ratio` if present. |
+| `net_settings` | 0 → 1 | Rewrite old overbar markup in each class's `nets` strings. |
+| `net_settings` | 1 → 2 | No JSON rewrite is needed. Bus names cease to serve as class member nets. |
+| `net_settings` | 2 → 3 | Turn the old class `nets` lists into `netclass_patterns` entries. Use the stored net string as the pattern and its containing class name as the assignment. |
+| `net_settings` | 3 → 4 | Give non-Default classes priorities 0 upward in array order and Default priority `2147483647`. Change each `netclass_assignments` value from one string to a list containing that string, or an empty list if it was empty. |
+| `net_settings` | 4 → 5 | Set each class's `tuning_profile` to the empty string. |
+| `board.design_settings` | 0 → 1 | Change `defaults.dimension_precision` from a unit-dependent enum to the number of fractional digits. Add 3 for inches (units 0), 0 for mils (1), or 2 for millimetres (2). Apply this to the legacy pair of integer settings. |
+| `board.design_settings` | 1 → 2 | Move the four global mask/paste settings from the project `rules` object to the board `setup`. See below. |
+| `board.design_settings` | 2 → 3 | Resolve legacy DRC exclusions to structured exclusions. Read a bare marker string or a two-string marker/comment pair; preserve already-structured objects. |
+| `erc` | 0 → 1 | Resolve the old ERC marker string and optional comment against the schematic hierarchy. Write structured exclusions with item and sheet paths. Migration requires enough schematic context to identify the referenced items. |
+| `tuning_profiles` | 0 → 1 | In each `tuning_profiles_impedance_geometric` entry set `frequency` to 1 GHz and `model_solder_mask` to false. |
+| `tuning_profiles` | 1 → 2 | In each geometric profile set `net_chain_bridge_prop_delay` to 0. |
+| `component_class_settings` | — | Schema 0. No earlier numbered migration is defined. |
+| Local state | 1 → 2 | Add Pads and Zones to an existing `board.visible_items` array. An invalid non-array value is cleared. |
+| Local state | 2 → 3 | Remap the old numeric visible-item offsets to their corrected categories. See below. |
+| Local state | 3 → 4 | Add Filled Shapes to a nonempty `board.visible_items` array. Clear an empty or invalid value to use defaults. |
+| Local state | 4 → 5 | Translate the supported historical numeric categories into named visibility controls. Categories with no named control are omitted. |
+| Local state | 5 → 6 | Add the subgrid visibility control to a nonempty named list. Clear an empty or invalid value to use defaults. |
+| Local state | 6 → 7 | Add the via-stitching visibility control to a nonempty named list. Clear an empty or invalid value to use defaults. |
+
+For board-settings 1 → 2, `rules.solder_mask_clearance` becomes
+`pad_to_mask_clearance`, `rules.solder_mask_min_width` becomes
+`solder_mask_min_width`, `rules.solder_paste_clearance` becomes
+`pad_to_paste_clearance` and `rules.solder_paste_margin_ratio` becomes
+`pad_to_paste_clearance_ratio`. The three lengths use millimetres in both
+files. Native migration truncates towards zero to a whole nanometre.
+The ratio is unchanged. Remove the old project settings only after
+transferring them to the owning board.
+
+For the project layer-preset 1 → 2 conversion, old IDs 0 and 31 denote
+`F.Cu` and `B.Cu`, and 1–30 denote the corresponding inner layers. IDs
+32–49 denote, in order, back/front adhesive, back/front paste,
+back/front silkscreen, back/front mask, drawings, comments, Eco1, Eco2,
+Edge.Cuts, Margin, back/front courtyard and back/front fabrication.
+IDs 50–58 are User.1–User.9. Translate by layer identity. An unverified
+legacy ID must not be reused as a new ID. For 2 → 3, the old
+`renderLayers` numbers use a different namespace from board layers.
+For the migration to the KiCad 10 baseline, subtract 125 from an old
+preset's render number and use the named tokens in the table below.
+For presets, offset 6 selects `footprint_text` in place of 5, and
+offsets 44 and 45 select `board_outline_area` and `ly_points`.
+Other offsets have no named counterpart in the baseline migration.
+
+For local state 2 → 3, the old-to-corrected changes are
+`22→34, 23→22, 24→35, 25→23, 26→36, 27→37, 28→38, 29→24, 30→25,
+31→26, 32→27, 33→28, 34→29, 35→30, 39→32, 40→33`.
+Other integer values are unchanged. The version-4 numeric list denotes
+these named categories in version 5:
+
+| Old offset | Stored token | Old offset | Stored token |
+| --- | --- | --- | --- |
+| 0 | `vias` | 5 | `footprint_text` |
+| 8 | `footprint_anchors` | 11 | `ratsnest` |
+| 12 | `grid` | 15 | `footprints_front` |
+| 16 | `footprints_back` | 17 | `footprint_values` |
+| 18 | `footprint_references` | 19 | `tracks` |
+| 23 | `drc_errors` | 24 | `drawing_sheet` |
+| 30 | `bitmaps` | 32 | `pads` |
+| 33 | `zones` | 36 | `drc_warnings` |
+| 37 | `drc_exclusions` | 39 | `locked_item_shadows` |
+| 40 | `conflict_shadows` | 41 | `shapes` |
+
+The new legacy visibility entries for Pads and Zones in 1 → 2 are
+39 and 40 before that remap. The Shapes entry in 3 → 4 is 41. The later named tokens for local-state 5 → 6 and 6 → 7 are
+`subgrids` and `via_stitching`. Project root 0 and local state 0 have
+no complete documented JSON migration into the first version listed
+above.
+
+### Settings conversion to KiCad 10
+
+Apply the member-level compatibility checks regardless of whether
+the schema versions already equal the target. A file with no schema
+rewrite needed can still carry settings that the target ignores or
+interprets differently. Report compatibility only after checking
+their effective values. If an unsupported value is equivalent to
+absence, it can stay in an unchanged file. If the value has a
+known effect that the target loses, fail exact compatibility.
+If the effect is unverified, fail exact compatibility and report
+the uncertainty. An explicitly permissive check can leave the file
+untouched and warn about either case. Successful parsing alone
+does not establish that the target applies the settings.
+
+- Write legacy exclusion strings and their optional comments for board
+  schema 2 and ERC schema 0. Preserve every representable marker's
+  identity and scope. A structured exclusion beyond the legacy marker's
+  capacity, or for a check KiCad 10 lacks, has no exact downgrade.
+  See [DRC exclusions](Design%20Rule%20Checking.md#zones-keepouts-exclusions-and-skips)
+  and [ERC exclusions](Electrical%20Rule%20Checking.md#exclusions-and-reports).
+- In tuning profile schema 0, the frequency, mask-model and chain bridge
+  delay settings have no corresponding members. Their upgrade defaults
+  are `1000000000`, `false` and `0` respectively. Different values can
+  change tuning results. Preserve supported tuning profiles and
+  net-class references to them.
+- Net-chain class definitions and per-chain class assignments have no
+  effect in KiCad 10. Likewise, later via-stack presets, footprint/BOM
+  export options, later zone-default members, and newer symbol comparison
+  switches need per-member compatibility checks. Existing shared settings
+  and ordinary component classes can remain.
+- For local state 5 remove the later subgrid and via-stitching visibility
+  categories only as an explicit loss of UI state. Keep recognized
+  named categories. Later net-chain grouping in the net inspector
+  likewise has no equivalent.
+- Before writing project schema 3, verify how `schematic.bus_aliases`
+  interacts with any legacy per-sheet aliases in the affected project.
+  Retain a compatible nonempty alias table when the expansion is the
+  same. Do not generate an empty table that suppresses expected import
+  of aliases from the sheets.
+
+Several settings need a member-level check even if the target
+accepts the declared schema. Examples include:
+
+| Path | KiCad 10 baseline behavior |
+| --- | --- |
+| `net_settings.net_chain_classes`, `net_settings.net_chain_netclasses` | The baseline uses the same net settings schema 5 but has no chain class semantics. Nonempty mappings have no equivalent. |
+| `board.design_settings.teardrop_parameters[].td_enabled` | Absent from 10.0.0 through 10.0.6. The setting is read from 10.0.7 with the same board-settings schema 2. `false` is equivalent to absence. `true` in the entry with `td_target_name: "td_track_end"` enables track-to-track regeneration that the baseline does not enable from the saved project. Pad and via enables on the board itself are separate. |
+| `board.ipc2581.mode`, `sections`, `custom_sections`, `net_names`, `ref_des` under `board.ipc2581` | These later options are outside the 10.0.0 export settings. A non-default value can affect IPC-2581 output. |
+| `pcbnew.last_paths.step` | Project schema 3, read as a saved STEP export path from 10.0.5. An empty path has the same effect as absence. A nonempty path is a saved export preference the baseline does not apply. |
+| `schematic.ngspice` | Schema 0 supports `workbook_filename`, `fix_include_paths` and `model_mode` with the same types, values and defaults. Valid settings can pass exact conversion. This checks the saved preferences and does not establish identical numerical simulation results. See [Ngspice preferences](Project%20File%20Format.md#ngspice-preferences). |
+| `schematic.compare_symbols` and `schematic.drawing.show_dnp_markers` | Later schematic settings. KiCad 10 does not use these switches. Their presence in a project with schema 3 does not make the selected comparison or display behavior available. |
+| `net_inspector_panel.group_by_net_chain` in local state | The target cannot group the inspector by chain. This is a UI-state loss. |
+
+For `board.ipc2581`, consider the five options together. Native
+KiCad 10 exports its legacy data set with net names and reference
+designators included. The following saved choices in the newer
+exporter select that behavior:
+
+| Member | Equivalent to the KiCad 10 behavior |
+| --- | --- |
+| `mode` | Absent, `""`, or `"USERDEF"` (case-insensitive). |
+| `sections` and `custom_sections` | Absent or `""` for `sections` with `custom_sections` absent or `false`. This leaves section selection to the default data set. An explicit selection also qualifies if it resolves to the legacy section set, whose canonical key is `KBCASUMPLRDOIEF`. An empty string with `custom_sections: true` is an explicit empty selection and does not qualify. |
+| `net_names` | Absent, `""`, or `"include"`. |
+| `ref_des` | Absent, `""`, or `"include"`. |
+
+A different data set, different effective sections, anonymized net
+names or omitted reference designators are outside this exact mapping.
+An unknown token needs validation even where a particular importer
+would fall back to a default. Apply these rules to the project
+settings. Check `pcb_export_ipc2581` jobset records separately
+using the [IPC-2581 job settings](Jobset%20File%20Format.md#pcb_export_ipc2581-settings).
+The project dialog's preferences and the job's saved options are
+independent.
+
+For `td_enabled`, identify the preset by `td_target_name` in
+`teardrop_parameters`. The `teardrop_options` key `td_ontrackend` does
+not identify that preset. A missing target name or an unrecognized
+target-name string makes the whole entry inactive in the known
+source reader. In that case even `td_enabled: true` is equivalent
+to absence for behavior. Keep the entry as extension data if it
+can be preserved safely. If the source version assigns an unknown
+target its own meaning, or that version's treatment is unverified,
+this equivalence cannot be assumed.
+
+For the `td_round_shape` and `td_rect_shape` presets, omission of
+a true value requires verification that the preset enable cannot
+affect source behavior. A pad or via that is already enabled in
+the board keeps that state in its own board record.
+For `schematic.bus_aliases`, KiCad 10 already reads the project
+alias table. Compare the effective alias definitions, including
+whether an empty table changes import of legacy sheet aliases.
+
+This list is partial. For an exact compatibility claim, check
+known members even when they are absent from this inventory.
+For whole-document semantic compatibility, review unknown members
+at the root and in nested settings, including groups that are being
+converted. Opaque retention preserves their encoding. It does not
+establish their effect in either release. An arbitrary root member
+such as `"future": 1` is unverified under that claim.
+
+Evidence of equivalence can be a documented or tested source and
+target behavior for that member, including its type, defaults and
+dependencies. For example, an omitted or documented default value
+qualifies if both versions give it the same effective result and
+presence does not select a different mode, suppress migration or
+alter inheritance. A valid-looking value or equality to one
+release's default is insufficient on its own. A documented but
+obsolete field can be inert when the source and target both ignore
+it in the relevant workload. A scope exclusion must follow from
+what the compatibility command actually promises. For example, an
+explicitly fabrication-only check may exclude personal UI state.
+An unknown member name alone is insufficient evidence that it
+falls outside that scope.
+
+Keep the same distinction for job types and their settings. An
+explicit permissive pass-through can retain opaque data with a
+warning. Ordinary lossless editing and a check that only claims
+container readability may preserve unknown members without claiming
+equivalent behavior. A diagnostic should distinguish unverified
+behavior from a known unsupported feature and identify the path
+of the affected setting.
+
 ## Unknown data and extension safety
 
 Unknown list forms and unknown child lists of recognized S-expression forms

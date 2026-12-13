@@ -14,6 +14,7 @@
 
 #include "Detail/DocumentAccess.hpp"
 #include "Detail/ImageResolution.hpp"
+#include "Detail/Netlist.hpp"
 #include "Detail/SExpressionBind.hpp"
 #include "Detail/Schematic.hpp"
 #include "Detail/Shapes.hpp"
@@ -214,6 +215,28 @@ namespace qicad::detail::sch {
             p.position = geo::RigidTransform{s.position().position, Angled::degrees(0.0)};
             p.hide = true;
             s.properties.push_back(std::move(p));
+        }
+
+        /// The text of a placed symbol's field; empty without one of that name.
+        std::string fieldText(const schematic::SymbolInstanceItem& s, std::string_view name) {
+            const auto field = std::ranges::find(s.properties, name, &schematic::Property::name);
+            return field == s.properties.end() ? std::string() : field->text.text;
+        }
+
+        schematic::Property* propertyIn(schematic::Property& property) {
+            return &property;
+        }
+
+        const schematic::Property* propertyIn(const schematic::Property& property) {
+            return &property;
+        }
+
+        schematic::Property* propertyIn(schematic::SymbolItem& item) {
+            return qicad::getIf<schematic::Property>(&item);
+        }
+
+        const schematic::Property* propertyIn(const schematic::SymbolItem& item) {
+            return qicad::getIf<schematic::Property>(&item);
         }
 
         /// After the members were read: allocate a UUID for an object that predates
@@ -1270,29 +1293,80 @@ namespace qicad::detail::sch {
         }
 
         /// Before 20221126 a symbol's instance entries also carried `value` and
-        /// `footprint`: they move to the symbol's Value and Footprint fields.
+        /// `footprint`: they move to the symbol's Value and Footprint fields, an
+        /// empty one leaving its field as it is.  The symbol has one field for all
+        /// its instances, so where they need different texts they keep theirs, and
+        /// cannot be written in the current format.
         void moveInstanceFields(Ctx& c, schematic::SymbolInstanceItem& s, const std::string& path) {
-            for (auto& project : s.instances) {
-                for (auto& entry : project.paths) {
-                    Extra kept;
-                    for (auto& keptItem : entry.extra) {
-                        const auto* u = qicad::getIf<Unrecognized>(&keptItem);
-                        if (u && nodeOf(*u).isList() && (u->name() == "value" || u->name() == "footprint")) {
-                            const List& field = nodeOf(*u).list();
-                            if (auto text = singleString(c, field, path + "/instances/" + field.head)) {
-                                if (field.head == "value") {
-                                    setField(s, "Value", valueText(c, std::move(*text)));
-                                } else {
-                                    setField(s, "Footprint", untilde(c, std::move(*text)));
-                                }
-                                continue;
-                            }
+            const auto textIn = [&](const ExtraItem& item, std::string_view member) -> std::optional<std::string> {
+                const auto* u = qicad::getIf<Unrecognized>(&item);
+                if (!u || !nodeOf(*u).isList() || u->name() != member) {
+                    return std::nullopt;
+                }
+                auto text = singleString(c, nodeOf(*u).list(), path + "/instances/" + std::string(member));
+                if (text) {
+                    *text = member == "value" ? valueText(c, std::move(*text)) : untilde(c, std::move(*text));
+                }
+                return text;
+            };
+            for (const auto& [member, name] : {std::pair{"value", "Value"}, std::pair{"footprint", "Footprint"}}) {
+                const std::string local = fieldText(s, name);
+                std::set<std::string> texts;
+                for (const auto& project : s.instances) {
+                    for (const auto& entry : project.paths) {
+                        std::string text;
+                        for (const auto& item : entry.extra) {
+                            text = textIn(item, member).value_or(text);
                         }
-                        kept.push_back(std::move(keptItem));
+                        texts.insert(text.empty() ? local : text);
                     }
-                    entry.extra = std::move(kept);
+                }
+                if (texts.size() != 1) {
+                    continue;
+                }
+                if (*texts.begin() != local) {
+                    setField(s, name, *texts.begin());
+                }
+                for (auto& project : s.instances) {
+                    for (auto& entry : project.paths) {
+                        std::erase_if(entry.extra, [&](const ExtraItem& item) { return textIn(item, member).has_value(); });
+                    }
                 }
             }
+        }
+
+        /// Before 20230620 the Description field was also `ki_description`, which
+        /// gives that field its text and nothing else.  Of the two the last in the
+        /// file counts.
+        template <class Item, class Added>
+        void renameDescription(std::vector<Item>& items, const Added& added) {
+            const auto named = [&items](std::string_view name) {
+                return std::ranges::find_if(items, [name](const Item& item) {
+                    const auto* property = propertyIn(item);
+                    return property && property->name == name;
+                });
+            };
+            for (auto old = named("ki_description"); old != items.end(); old = named("ki_description")) {
+                const auto current = named("Description");
+                if (current == items.end()) {
+                    *old = added(propertyIn(*old)->text.text);
+                    continue;
+                }
+                if (current < old) {
+                    propertyIn(*current)->text.text = propertyIn(*old)->text.text;
+                }
+                items.erase(old);
+            }
+        }
+
+        /// A field that has nothing but its text, hidden.
+        schematic::Property hiddenField(std::string_view name, std::string text, const Point2d& position) {
+            schematic::Property p;
+            p.name = std::string(name);
+            p.text.text = std::move(text);
+            p.position = geo::RigidTransform{position, Angled::degrees(0.0)};
+            p.hide = true;
+            return p;
         }
 
         std::optional<schematic::SymbolInstancePin> symbolPin(Ctx& c, const List& l, const std::string& path) {
@@ -1337,6 +1411,10 @@ namespace qicad::detail::sch {
             atMember(c, m, s, withAngle);
             m.integer("unit", s.unit);
             m.integer("body_style", s.bodyStyle);
+            std::optional<std::int64_t> convert;
+            if (c.version < schematic::versions::bodyStyle) {
+                m.integer("convert", convert);  // its name before
+            }
             m.on("mirror", [&](const List& v, const std::string& at) {
                 if (!arity(c, v, at, 1, 2)) {
                     return false;
@@ -1404,6 +1482,22 @@ namespace qicad::detail::sch {
             }
             if (c.version < schematic::versions::instanceValueFootprint && !s.instances.empty()) {
                 moveInstanceFields(c, s, path);
+            }
+            if (c.version < schematic::versions::current) {
+                // Absent, each is the first.
+                if (!s.bodyStyle) {
+                    s.bodyStyle = convert.value_or(1);
+                }
+                if (!s.unit) {
+                    s.unit = 1;
+                }
+            }
+            if (c.version < schematic::versions::descriptionField) {
+                renameDescription(s.properties, [&s](std::string text) { return hiddenField("Description", std::move(text), s.position().position); });
+            }
+            if (c.version < schematic::versions::simulationFlag && fieldText(s, "Sim.Enable") == "0") {
+                s.excludeFromSimulation = true;
+                std::erase_if(s.properties, [](const schematic::Property& property) { return property.name == "Sim.Enable"; });
             }
             if (c.version >= schematic::versions::current) {
                 // Required in current writer output.
@@ -1480,6 +1574,15 @@ namespace qicad::detail::sch {
                 }
                 if (s.properties.size() > 1) {
                     s.properties[1].name = "Sheetfile";
+                }
+            }
+            if (c.version < schematic::versions::current) {
+                for (const auto& [old, name] : {std::pair{"sheet name", "Sheetname"}, std::pair{"sheet file", "Sheetfile"}}) {
+                    const auto field =
+                        std::ranges::find_if(s.properties, [old](const schematic::Property& property) { return asciiLowered(property.name) == old; });
+                    if (field != s.properties.end() && std::ranges::find(s.properties, name, &schematic::Property::name) == s.properties.end()) {
+                        field->name = name;
+                    }
                 }
             }
             if (!m.valid()) {
@@ -2032,6 +2135,15 @@ namespace qicad::detail::sch {
                     s.pinMaps() = pinMaps(c, v, at);
                     return s.pinMaps().has_value();
                 });
+                // The cache's outer definitions own their font-embedding flag
+                // and resource records too, as the symbol library documents
+                // them, from the schematic format's 20240620; placed symbol
+                // instances and nested bodies have no such member, and this
+                // parser reads only the outer definitions.
+                m.boolean("embedded_fonts", s.embeddedFonts(), /*legacy=*/false);
+                m.on("embedded_files", [&](const List& v, const std::string& at) {
+                    return assign(s.embeddedFiles(), embeddedFiles(c, v, at));  // old checksums are kept verbatim
+                });
             }
             // A derived symbol's other members are non-canonical extension material:
             // kept verbatim in place, never applied.
@@ -2098,6 +2210,9 @@ namespace qicad::detail::sch {
                     true);
             }
             m.run(1, [&s](const Node& n) { s.items().push_back(keptAs<schematic::SymbolItem>(n)); });
+            if (c.version < (c.library ? symbolLibrary::versions::descriptionField : schematic::versions::descriptionField)) {
+                renameDescription(s.items(), [](std::string text) { return hiddenField("Description", std::move(text), {}); });
+            }
             if (!m.valid()) {
                 return std::nullopt;
             }
@@ -2299,53 +2414,79 @@ namespace qicad::detail::sch {
             return *entry;
         }
 
-        /// Move historical root instance stores to the sheets and symbols they name.
-        /// Entries for objects in other files of the hierarchy stay at the root.
+        /// Move what a historical root records of the uses of its own sheets and
+        /// symbols to them, each under the path of the sheet it is on: that of the
+        /// root.  What it records of others, in the files below it, stays, with
+        /// those paths starting with the root UUID too (they omitted it before
+        /// 20221002); Schematic::upgradeInstances() moves it.
         void upgradeInstances(Ctx& c, schematic::Content& s) {
-            if (!s.sheetInstances.empty() && c.version < schematic::versions::perSheetInstances) {
-                std::vector<schematic::SheetInstance> kept;
-                for (auto& entry : s.sheetInstances) {
-                    if (c.version < schematic::versions::perSymbolInstances && s.rootSheetId) {
-                        entry.path = "/" + s.rootSheetId->str() + (entry.path == "/" ? "" : entry.path);
-                    }
-                    auto* sheet = itemWithUuid<schematic::SheetItem>(s, finalUuid(entry.path));
-                    if (!sheet) {
-                        kept.push_back(std::move(entry));
-                        continue;
-                    }
-                    auto& target = instanceEntry(sheet->instances, c.projectName, entry.path);
-                    if (entry.page) {
-                        target.page = std::move(entry.page);
-                    }
-                    target.extra.insert(target.extra.end(), entry.extra.begin(), entry.extra.end());
-                }
-                s.sheetInstances = std::move(kept);
+            if (!s.rootSheetId || c.version >= schematic::versions::perSheetInstances) {
+                return;
             }
-            if (!s._legacy.symbolInstances().empty() && c.version < schematic::versions::current) {
-                std::vector<schematic::LegacySymbolSheetInstance> kept;
-                for (auto& entry : s._legacy.symbolInstances()) {
-                    auto* symbol = itemWithUuid<schematic::SymbolInstanceItem>(s, finalUuid(entry.path));
-                    if (!symbol) {
-                        kept.push_back(std::move(entry));
-                        continue;
-                    }
-                    auto& target = instanceEntry(symbol->instances, c.projectName, entry.path);
-                    if (entry.reference) {
-                        target.reference = std::move(entry.reference);
-                    }
-                    if (entry.unit) {
-                        target.unit = entry.unit;
-                    }
-                    target.extra.insert(target.extra.end(), entry.extra.begin(), entry.extra.end());
-                    if (entry.value) {
-                        setField(*symbol, "Value", valueText(c, std::move(*entry.value)));
-                    }
-                    if (entry.footprint) {
-                        setField(*symbol, "Footprint", untilde(c, std::move(*entry.footprint)));
-                    }
+            const std::string root = "/" + s.rootSheetId->str();
+            const auto fullPath = [&](std::string path) {
+                if (c.version >= schematic::versions::perSymbolInstances) {
+                    return path;
                 }
-                s._legacy.symbolInstances() = std::move(kept);
+                return path == "/" ? root : root + path;
+            };
+            // The UUID of what is on the root sheet itself, else none.
+            const auto onRoot = [&root](std::string_view path) {
+                const std::string_view id = finalUuid(path);
+                return path.size() == root.size() + 1 + id.size() && path.starts_with(root) ? id : std::string_view();
+            };
+            std::vector<schematic::SheetInstance> sheets;
+            for (auto& entry : s.sheetInstances) {
+                entry.path = fullPath(std::move(entry.path));
+                if (entry.path == root) {
+                    entry.path = "/";
+                }
+                auto* sheet = itemWithUuid<schematic::SheetItem>(s, onRoot(entry.path));
+                if (!sheet) {
+                    sheets.push_back(std::move(entry));
+                    continue;
+                }
+                auto& target = instanceEntry(sheet->instances, c.projectName, root);
+                if (entry.page) {
+                    target.page = std::move(entry.page);
+                }
+                target.extra.insert(target.extra.end(), entry.extra.begin(), entry.extra.end());
             }
+            s.sheetInstances = std::move(sheets);
+            // Ones this library does not know the meaning of any more stay as they are.
+            if (c.version >= schematic::versions::perSymbolInstances) {
+                return;
+            }
+            std::vector<schematic::LegacySymbolSheetInstance> symbols;
+            for (auto& entry : s._legacy.symbolInstances()) {
+                entry.path = fullPath(std::move(entry.path));
+                if (entry.value) {
+                    entry.value = valueText(c, std::move(*entry.value));
+                }
+                if (entry.footprint) {
+                    entry.footprint = untilde(c, std::move(*entry.footprint));
+                }
+                auto* symbol = itemWithUuid<schematic::SymbolInstanceItem>(s, onRoot(entry.path));
+                if (!symbol) {
+                    symbols.push_back(std::move(entry));
+                    continue;
+                }
+                auto& target = instanceEntry(symbol->instances, c.projectName, root);
+                if (entry.reference) {
+                    target.reference = std::move(entry.reference);
+                }
+                if (entry.unit) {
+                    target.unit = entry.unit;
+                }
+                target.extra.insert(target.extra.end(), entry.extra.begin(), entry.extra.end());
+                if (!entry.value.value_or("").empty()) {
+                    setField(*symbol, "Value", std::move(*entry.value));
+                }
+                if (!entry.footprint.value_or("").empty()) {
+                    setField(*symbol, "Footprint", std::move(*entry.footprint));
+                }
+            }
+            s._legacy.symbolInstances() = std::move(symbols);
         }
 
         void upgradeSpellings(Ctx& c, List& root, const std::string& path) {
@@ -2397,7 +2538,7 @@ namespace qicad::detail::sch {
 
         /// Before 20260826 a bold stroke font's `thickness` was its rendered width;
         /// the current format stores the base width, which bold text renders at 1.6
-        /// times.  The stored width is rounded to a whole internal unit (1e-6 mm),
+        /// times.  The stored width is rounded to a whole internal unit (1e-4 mm),
         /// then divided by 1.6 and rounded to the nearest unit again.  A font without a `face`, or with `KiCad
         /// Font` or `Default Font`, is a stroke font; other faces are outline fonts.
         void baseBoldThickness(Ctx& c, List& font, const std::string& path) {
@@ -2432,9 +2573,9 @@ namespace qicad::detail::sch {
             thickness.position = position;
             // In internal units the base is exactly rendered * 5 / 8: rounded to the
             // nearest unit (an exact half away from zero), then at least two units.
-            const auto units = static_cast<std::int64_t>(std::llround(*rendered * 1e6));
+            const auto units = static_cast<std::int64_t>(std::llround(*rendered * 1e4));
             const std::int64_t base = units > 0 ? (units * 5 + 4) / 8 : 0;
-            thickness.number(static_cast<double>(std::max<std::int64_t>(base, 2)) / 1e6);
+            thickness.number(static_cast<double>(std::max<std::int64_t>(base, 2)) / 1e4);
         }
 
         /// Apply baseBoldThickness() to every font in the tree.
@@ -2456,6 +2597,10 @@ namespace qicad::detail::sch {
         }
 
     }  // namespace
+
+    std::string modernOverbar(std::string_view text) {
+        return convertOverbar(text, false);
+    }
 
     std::optional<schematic::Content> bindSchematic(Ctx& c, const List& root) {
         const std::string path = "kicad_sch";
@@ -2497,6 +2642,9 @@ namespace qicad::detail::sch {
         }
         List current = root;
         upgradeSpellings(c, current, path);
+        if (c.version < schematic::versions::fontBaseThickness) {
+            upgradeFonts(c, current, path);
+        }
         if (c.pc.failed()) {
             return std::nullopt;
         }

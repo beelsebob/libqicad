@@ -1,0 +1,19 @@
+{
+  "meta": {
+    "version": 3
+  },
+  "board": {
+    "design_settings": {
+      "meta": {
+        "version": 2
+      },
+      "teardrop_parameters": [
+        {
+          "td_target_name": "td_track_end",
+          "td_ontrackend": true,
+          "td_enabled": true
+        }
+      ]
+    }
+  }
+}

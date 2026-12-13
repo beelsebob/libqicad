@@ -189,6 +189,25 @@ need generated data that no file holds. Every other
 check is listed in `Report::skipped`, so a report with no violations does not yet mean a board
 passes everything KiCad checks.
 
+### Projects with several top-level sheets
+
+A KiCad project can list several top-level sheets, each with a hierarchy of its own below
+it, which make one design. Given the project, every operation on a whole schematic covers
+them all, and gives the same from whichever of them it is asked: plots, connectivity, the
+electrical rules, netlists, annotation and page numbers. The environment says which project,
+and which of its sheets the schematic is:
+
+```cpp
+environment.project = &project;
+environment.projectPath = "amp.kicad_pro";
+auto written = logic->exportPdf("amp.pdf", environment.forSchematic(*logic, "logic/logic.kicad_sch"));
+```
+
+The other top-level sheets are read from where the project has them. Names and paths then
+start with each one's name, as in KiCad: the net `/Logic/Timing/CLK`, where the only
+top-level sheet's would be `/Timing/CLK`. `Schematic::hierarchy()` and `forEachSheet()` are
+still of the one schematic and what is below it.
+
 ### Checking electrical rules
 
 A schematic hierarchy's electrical rules are checked in the same way, under the rules
@@ -233,6 +252,49 @@ waiting, and the `ElectricalRules` job keeps the authoritative report up to date
 `erc::reportFile()` and `erc::reportJson()` write a report in the text and JSON forms
 KiCad writes its own in, with KiCad's English messages and item descriptions
 (`erc::kicadItemDescription()`).
+
+### Annotating
+
+`Schematic::annotate()` gives a project's symbols their references, as `docs/Schematic
+Annotation.md` describes: in the whole schematic, one sheet or a selection
+(`schematic::AnnotationScope`), keeping the references there are or numbering afresh, in
+the order and from the numbers the project's settings or `schematic::AnnotationOptions`
+choose. Each placement of a sheet has references of its own, and a project's top-level
+sheets are numbered together. Net chains go on naming the symbols they did.
+`Schematic::clearAnnotation()` takes the numbers away.
+
+```cpp
+auto report = schematic->annotate(environment.forSchematic(*schematic, "root.kicad_sch"), {.reset = true});
+for (const auto& change : report->changes) {
+    std::println("{}: {} -> {}", change.sheetName, change.before, change.after);
+}
+```
+
+The schematic itself is changed by one transaction, which can be undone. Other sheets'
+documents are shared, so those that change are copied: `report->sheets` has the new ones and
+their paths, for the caller to write, and the environment's cache gives them from then on.
+`report->usedDesignators` is the project's new history of references, when it has changed,
+and `report->problems` is what the electrical rules' annotation checks still find.
+
+### Numbering pages
+
+KiCad gives a page number to each sheet without one, and a new one to each whose number
+another sheet has, whenever it loads a schematic, and so do plots, ERC, netlists and
+annotation here: sheets are taken by the numbers they have, so the first sheet to claim one
+keeps it. If two top-level sheets claim one, the one the project lists first keeps it here,
+where KiCad's choice can vary between its builds. None of them saves the numbers.
+`Schematic::renumberPages()` does, across all of a project's top-level sheets, leaving
+alone every number that is neither missing nor repeated:
+
+```cpp
+auto report = schematic->renumberPages(environment.forSchematic(*schematic, "root.kicad_sch"));
+for (const auto& change : report->changes) {
+    std::println("{}: {} -> {}", change.sheetName, change.before.value_or("none"), change.after);
+}
+```
+
+As for annotating, the schematic is changed by one transaction, `report->sheets` has the
+other documents that change, and nothing is written.
 
 ### Exporting netlists
 
@@ -458,22 +520,72 @@ could only be read in part are reported and not written):
 ./build/qicad roundtrip --lenient in.kicad_pro out.kicad_pro
 ```
 
-`qicad upgrade` reads each file or directory and writes it back in place as
-the latest version of its format: legacy forms are converted as reading
-converts them, and a project's or local-state file's schema version, and a
-project's setting groups', is stamped with the current one, which an ordinary
-write would retain; every other format's writer already declares the current
-version. A file whose version is newer than this library supports is reported
-and left alone, as an ordinary write leaves it:
+`qicad upgrade` writes each file that is in an older format in the newest one libqicad
+writes (the table at the top lists them), in place, keeping its layout where it can. It
+takes files, libraries (`.pretty`, `.kicad_symdir`, `.kicad_blocks`) and design blocks, and
+converts all of a directory's files before it writes any. It leaves alone files that are
+up to date, and, with a warning, those in a newer format than it writes. `--dry-run` only
+says what would change. A root schematic from before November 2022 is given its project's name
+for the references it records: the project's beside it, or the one `--project` names.
+Projects and local state in an older schema have their settings converted by the migrations
+`docs/` documents, each versioned group from its own version; those without a version, or
+older than the first migration, are refused, as are projects whose mask and paste settings
+have since moved to the board. It exits with 0, or 1 if any file could not be upgraded:
 
 ```bash
-./build/qicad upgrade path/to/project.kicad_pro path/to/board.kicad_pcb
+./build/qicad upgrade --dry-run path/to/root.kicad_sch path/to/library.pretty
 ```
 
-`qicad erc` checks a schematic hierarchy's electrical rules, under the project
-beside it (or the one `--project` names), listing errors and then warnings by sheet;
-`--json` writes the whole report, and `--rpt` or `--rpt-json` a report file in KiCad's
-text or JSON form (positions in `--units mm|in|mils`). It compares placed symbols with
+`qicad downgrade --to VERSION` writes each file that is in a newer format than KiCad VERSION
+reads, in the newest one it does, in place, as `upgrade` does, and leaves the others alone.
+10 is the only major version this library writes for; the revisions it targets are in
+`docs/KiCad File-Format Conventions.md` ("KiCad 10 compatibility target"). It takes the same
+files and directories as `upgrade`. What that version has no place for, such as net chains,
+ellipses, graphic line endings and custom properties, is refused with the reason, and
+nothing of that file or directory is written. Whether it understands some things is not
+documented, such as item properties its design rules read beyond the documented baseline:
+those are refused too, unless `--lenient`, which keeps them as they are with a warning.
+KiCad 10 reads no editing-lock member on schematic items, fields or groups, so removing an
+effective lock is a known loss of editing behavior: refused, or kept with a warning under
+`--lenient`. Projects and local state are checked member by member even when their schemas
+already match the target, as a file at them can still carry settings KiCad 10 ignores or
+interprets differently, and one whose root schema version is missing or 0 has no usable
+schema at all; those fail an exact run, and `--lenient` passes them through unchanged with
+a warning. Jobsets are checked the same way: a saved job option, such as an IPC-2581
+export's data set or variant selection, can be later than the baseline whatever the
+jobset's schema, and a job whose type has no documented 10.0.0 execution schema is
+unverified even when KiCad registers it. Members this library does not interpret are
+kept as opaque data, and their effect in either release is not established; those fail
+an exact run too, and `--lenient` passes them through unchanged with a warning. What
+is left out without changing the design, such as later visibility categories in local
+state, is said in a warning. Design rules are checked whatever their version, as the
+version does not say what they need, and are written with the version KiCad 10 uses;
+their area tests are judged against its dedicated DRC checks, and other callers of a
+rule, such as rule inspection, previews, router queries and zone refill, are outside
+that claim. A standalone rule file cannot settle what an area selector matches, so
+those calls are reported with the receiver verified and the rest conditional on the
+board. `--project FILE.kicad_pro` names the project whose board, the one of the same
+name beside it, the selectors are matched against: one that matches none of its zones
+and rule areas is false in both releases, and one that matches only rule areas, the
+board's own or those of footprints turned by a whole number of right angles, keeps its
+result; a copper zone, or a footprint's rule area whose outline the frame conversion
+rounds, is reported. The run fails without the project or its board. `--force` writes
+each file whatever the checks find, each finding said in a warning: what KiCad 10
+cannot read, such as net chains, ellipses, rules it cannot compile and forms unknown
+here from a newer file, is left out so that it can open the file, and the rest is
+written as it is. The exit status then follows the files it could not read or write,
+not the findings. Its output and exit status are as `upgrade`'s:
+
+```bash
+./build/qicad downgrade --to 10 path/to/board.kicad_pcb path/to/root.kicad_sch
+```
+
+`qicad erc` checks the electrical rules of a project's top-level sheets and those below
+them. It takes the project, or a top-level sheet, whose project is then the one beside it
+(or the one `--project` names); `qicad exportPdf` finds a schematic's project in the same
+way. It lists errors and then warnings by sheet; `--json` writes the whole report, and
+`--rpt` or `--rpt-json` a report file in KiCad's text or JSON form (positions in
+`--units mm|in|mils`). It compares placed symbols with
 their libraries through KiCad's global symbol library table (in its settings directory,
 `KICAD_CONFIG_HOME/10.0` when that is set; or the table `--sym-lib-table` names) and the
 project's, with KiCad's path variables, the project's text variables and any
@@ -481,6 +593,36 @@ project's, with KiCad's path variables, the project's text variables and any
 
 ```bash
 ./build/qicad erc path/to/root.kicad_sch
+```
+
+`qicad annotate` gives a project's symbols their references, in all its top-level sheets
+and those below them, and writes the files that change in place: the schematics and the
+project's history of references. It takes the project, or a top-level sheet, whose project
+is then the one beside it (or the one `--project` names). `--dry-run` only says what would
+change. It keeps the references there are unless `--reset` is given (`--regroup` then also
+chooses afresh which units share a package), and `--clear` takes their numbers away
+instead. `--sheet /PATH/` keeps to one sheet and those below it, or with `--no-recurse` to
+that one alone. The project's numbering can be overridden with `--sort x|y`, `--numbering
+first-free|sheet-x100|sheet-x1000`, `--after N` and `--reuse` or `--no-reuse`. Each
+schematic it writes keeps the KiCad major version of its format: one in KiCad 10's is
+written in KiCad 10's, with a warning that it is out of date and `upgrade` is
+recommended, and one in an older format than KiCad 10's is not written at all, so the
+run fails until it is upgraded. The project file keeps its own versions. It exits
+with 0 if the annotation is then sound, 1 if it has errors left, such as two symbols with
+one reference, and 2 if it could not be done:
+
+```bash
+./build/qicad annotate --dry-run path/to/root.kicad_sch
+```
+
+`qicad renumberPages` saves the page numbers that plots, ERC and netlists give to sheets
+with none, or with one another sheet has, which KiCad can only do from its Schematic
+Editor. It finds the project as `annotate` does, changes no other number, writes each
+schematic in its own KiCad major version's format as `annotate` does, and takes
+`--dry-run` too. It exits with 0, or 2 if it could not be done:
+
+```bash
+./build/qicad renumberPages --dry-run path/to/root.kicad_sch
 ```
 
 `qicad installLibrary` installs a library, or collection of them, from a URL as

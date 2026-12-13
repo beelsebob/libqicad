@@ -277,6 +277,8 @@ namespace qicad {
         /// (`F.Cu` is `BL_F_Cu`); none for any other name, as this is an enumeration
         /// and not a rule for spelling them.
         [[nodiscard]] std::optional<std::string_view> markerLayer(std::string_view layer);
+        /// The layer whose markerLayer() is `name`; none if it is no layer's.
+        [[nodiscard]] std::optional<std::string_view> layerOfMarker(std::string_view name);
 
         /// `check`'s compatibility; Unstable for via_stitch_overlap.
         [[nodiscard]] MarkerCompatibility markerCompatibility(Check check) noexcept;

@@ -21,6 +21,7 @@
 #include <utility>
 #include <vector>
 
+#include "Detail/Annotation.hpp"
 #include "Detail/ElectricalRules.hpp"
 #include "Detail/SchematicDrawing.hpp"
 #include "Detail/SchematicGraph.hpp"
@@ -979,9 +980,10 @@ namespace qicad {
                 void prepare() {
                     const std::size_t count = _pages.size();
                     _report.warnings = _in.rules.warnings;
+                    const std::vector<std::size_t> walked = projectWalk(_pages);
                     for (std::size_t page = 0; page < count; ++page) {
                         const SchematicSheet& sheet = _pages[page].sheet;
-                        _report.sheets.push_back({sheet.path, _pages[page].sheetPath, sheet.page, uuidPath(sheet.path)});
+                        _report.sheets.push_back({sheet.path, _pages[page].sheetPath, sheet.page, uuidPath(sheet.path), walked[page]});
                         Environment scope = inSheetScope(_in.environment, _pages, page);
                         scope.connectivity = &_graph.connectivity;
                         _scopes.push_back(std::move(scope));
@@ -989,7 +991,6 @@ namespace qicad {
                     }
                     std::set<const Schematic*> seen;
                     _placingItem.assign(count, std::nullopt);
-                    // The hierarchy's depth-first traversal: each document's sheets in its item order.
                     _children.assign(count, {});
                     for (std::size_t page = 0; page < count; ++page) {
                         _firstUse.push_back(seen.insert(_pages[page].document).second);
@@ -1002,18 +1003,6 @@ namespace qicad {
                                     break;
                                 }
                             }
-                        }
-                    }
-                    std::size_t visited = 0;
-                    const std::function<void(std::size_t)> traverse = [&](std::size_t page) {
-                        _report.sheets[page].traversal = visited++;
-                        for (const auto& [item, child] : _children[page]) {
-                            traverse(child);
-                        }
-                    };
-                    for (std::size_t page = 0; page < count; ++page) {
-                        if (!_pages[page].parent) {
-                            traverse(page);
                         }
                     }
                     const std::size_t islands = _graph.offset.back();
@@ -1219,41 +1208,26 @@ namespace qicad {
                 }
 
                 void annotation() {
-                    // By reference and then value.
-                    std::vector<Use> all = uses();
-                    std::ranges::stable_sort(all, [](const Use& a, const Use& b) {
-                        if (const int c = naturalCompare(a.base, b.base); c != 0) {
-                            return c < 0;
-                        }
-                        return naturalCompare(a.value, b.value) < 0;
-                    });
-                    // The first unannotated reference, or unit beyond its definition's
-                    // count, ends the first pass.
+                    const std::vector<Use> all = uses();
+                    std::vector<AnnotatedUse> seen;
                     for (const auto& use : all) {
-                        const bool unannotated = !annotated(use.base);
-                        if (unannotated || use.unit > use.units) {
-                            const Check check = unannotated ? Check::Unannotated : Check::ExtraUnits;
-                            if (runs(check)) {
-                                emit(check, {itemAt(use.page, use.item)}, {symbolLocation(use.page, use.item)});
-                            }
-                            break;
-                        }
+                        seen.push_back({use.base, use.unit, use.units, use.value});
                     }
-                    std::erase_if(all, [](const Use& use) { return !annotated(use.base); });
-                    for (std::size_t i = 0; i + 1 < all.size(); ++i) {
-                        const Use& a = all[i];
-                        const Use& b = all[i + 1];
-                        if (a.base != b.base) {
+                    for (const auto& finding : annotationFindings(seen)) {
+                        if (!runs(finding.check)) {
                             continue;
                         }
-                        if (a.units != b.units || a.units == 1 || a.unit == b.unit) {
-                            if (runs(Check::DuplicateReference)) {
-                                emit(Check::DuplicateReference, {itemAt(a.page, a.item), itemAt(b.page, b.item)}, {symbolLocation(a.page, a.item)});
+                        const Use& a = all[finding.first];
+                        std::vector<erc::ViolationItem> items{itemAt(a.page, a.item)};
+                        erc::Detail detail = erc::NoDetail{};
+                        if (finding.second) {
+                            const Use& b = all[*finding.second];
+                            items.push_back(itemAt(b.page, b.item));
+                            if (finding.check == Check::UnitValueMismatch) {
+                                detail = erc::Names{{a.value, b.value}};
                             }
-                        } else if (a.value != b.value && a.unit <= a.units && b.unit <= b.units && runs(Check::UnitValueMismatch)) {
-                            emit(Check::UnitValueMismatch, {itemAt(a.page, a.item), itemAt(b.page, b.item)}, {symbolLocation(a.page, a.item)},
-                                 erc::Names{{a.value, b.value}});
                         }
+                        emit(finding.check, std::move(items), {symbolLocation(a.page, a.item)}, std::move(detail));
                     }
                 }
 
@@ -1445,7 +1419,7 @@ namespace qicad {
                 /// The pin-map override in effect for a placed symbol on a page: a
                 /// delegating one on a later unit is unit 1's of the same base
                 /// reference (compared without regard to case), the first such
-                /// placement in hierarchy order; library default when there is
+                /// placement in page order; library default when there is
                 /// none, or it delegates too, or the symbol is unit 1 itself.
                 schematic::PinMapOverride effectiveOverride(std::size_t page, std::size_t item) {
                     schematic::PinMapOverride own = ownOverride(page, item);
@@ -3588,9 +3562,12 @@ namespace qicad {
             ErcRequest out;
             Environment shown = inputs;
             shown.schematic = &schematic;
-            const auto pages = detail::schematicPages(schematic, shown, [&](const std::string& parentPath, const Error& error) {
-                out.warnings.push_back({error.code, "a sheet placed on " + parentPath + " could not be read, so is not checked: " + error.message});
-            });
+            const auto pages = detail::byPageNumber(detail::schematicPages(
+                schematic, shown,
+                [&](const std::string& parentPath, const Error& error) {
+                    out.warnings.push_back({error.code, detail::unreadSheetName(parentPath) + " could not be read, so is not checked: " + error.message});
+                },
+                &out.warnings));
             out.snapshot = detail::schematicSnapshot(schematic, pages, inputs, std::move(project));
             out.rules = std::make_shared<const erc::RuleSet>(std::move(rules));
             out.revision = revision;

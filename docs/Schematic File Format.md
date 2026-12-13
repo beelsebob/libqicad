@@ -107,6 +107,7 @@ Sheet pins use `input`, `output`, `bidirectional`, `tri_state`, or `passive`. Gl
 | body styles | `(body_styles [demorgan] [STYLE-NAME...])` |
 | assembly flags | `(exclude_from_sim yes|no)`, `(in_bom yes|no)`, `(on_board yes|no)`, `(in_pos_files yes|no)` |
 | other flags | `(duplicate_pin_numbers_are_jumpers yes|no)`, properties, associated footprints, pin maps, and nested bodies |
+| embedded resources | `(embedded_fonts yes|no)` and `embedded_files` belong to the outer cached definition. |
 
 `power` with no value means global; the bare values, when present, are `global` or `local`. The four assembly flags are explicit yes/no in a current file. `pin_names`’ `offset` is a length. `body_styles` contains the optional bare atom `demorgan` followed by zero or more style names.
 
@@ -147,6 +148,9 @@ The pin name and number are not positional: each is a child list with its string
 Library graphics use the shape forms below. A placed symbol refers to the definition via `lib_id`; if no matching cached definition is present, retain the placed symbol and its raw members as unresolved data rather than inventing geometry.
 
 ## Placed symbols and symbol instances
+
+See [Schematic Annotation](Schematic%20Annotation.md) for how the editor
+assigns and clears instance references.
 
 A placed symbol is `(symbol [(lib_name STRING)] (lib_id LIBRARY-ID) (at X Y ANGLE) (unit INTEGER) (body_style INTEGER) [(mirror x [y])] (exclude_from_sim yes|no) (in_bom yes|no) (on_board yes|no) (in_pos_files yes|no) (dnp yes|no) [(fields_autoplaced yes)] (uuid U) (property ...) (pin ...) [(instances ...)] [(custom_property NAME VALUE)]...)`.
 
@@ -220,6 +224,51 @@ Its child file is the value of property `Sheetfile`, normally interpreted relati
 
 Per-sheet instance data is `(instances (project PROJECT-NAME (path UUID-PATH (page PAGE) [(variant ...)]...)...)...)`. At the root, current writers emit `(sheet_instances (path UUID-PATH (page PAGE)) ...)`. An empty root path is serialized as `"/"`. A non-root canonical sheet path begins with `/` and contains slash-separated sheet UUIDs. Treat it as an identity path, not a filesystem path.
 
+### Multiple top-level sheets
+
+The project's `schematic.top_level_sheets` lists the top-level files.
+When loading the declared project hierarchy, a non-nil project entry's
+`uuid` supplies the leading UUID of that sheet's instance paths, even
+if the file header contains a different UUID. An all-zero entry keeps
+the UUID loaded from the file. The file's header UUID still identifies
+the schematic document and is written from that document's UUID. The
+native loader does not warn specifically about the mismatch or rewrite
+existing instance paths as part of applying the project override. Paths
+that use the displaced UUID may therefore fail to match. A standalone
+schematic load uses the file UUID. The shared headless loader likewise
+uses the file UUID on its single-file fallback path, and applies the
+project override when loading the declared multi-root hierarchy.
+
+Every top-level file stores its own page, including the second and
+later top-level sheets. Its root-level record uses the empty parent path,
+for example `(sheet_instances (path "/" (page "5")))`. Here `/` selects
+that file's own root instance, independently of the UUID at the start of
+symbol or descendant sheet paths. The project entry stores no page
+number. A top-level sheet's index in the project list does not set its page.
+
+### Load-time page number repair
+
+KiCad assigns missing page numbers and repairs duplicates across the
+complete hierarchy, including in command-line schematic plots, ERC and
+netlist exports. It numbers the hierarchy from 1 if all pages are missing.
+Otherwise it reserves every existing nonempty page string, keeps the
+first claim to each string, and gives each missing or duplicate entry
+the lowest unused positive decimal page number. Duplicate detection
+compares the exact strings, so `1` and `01` can both be kept.
+
+Repair scans the project's global page-number order. To break ties in
+the page comparison, KiCad gives each top-level tree its own depth-first
+sequence starting at 1. The root comes first, and sibling sheet symbols
+are visited by ascending anchor X, Y and UUID. The lower sequence number
+wins. If two instances in different top-level trees have the same
+sequence number, the winner can vary between KiCad builds. This includes
+two top-level roots claiming the same page. An independent reader may
+use project-list order for that final tie and document it as its own
+convention.
+
+The command-line jobs apply these changes in memory. A plot's
+`--pages` selection matches the resulting page strings.
+
 ## Plotting and page semantics
 
 This section specifies which stored schematic data contributes to a plotted
@@ -237,7 +286,7 @@ the instance-specific reference, field, page, and sheet values resolved anew
 on each page.
 
 KiCad's PDF plotter first builds the hierarchy and then sorts it
-hierarchically by the persisted sheet `page` values. A parent precedes all of
+hierarchically by the sheet `page` values after load-time repair. A parent precedes all of
 its descendants. At their first divergence, sibling subtrees are ordered by
 the two sibling page strings: equal strings compare equal; complete signed
 integer strings compare numerically and sort before every non-integer string;
@@ -248,12 +297,24 @@ integer conversion accepts its platform's `ToLong` spelling; writers should
 use uncomplicated decimal page strings rather than rely on whitespace,
 overflow, or different spellings of the same number. Equal page comparisons
 fall back to the original depth-first virtual-page order, then to KiCad's
-internal sheet-path hash—not to a lexicographic UUID path. Thus the whole
-subtree of sibling `B` page `3` precedes the whole subtree of sibling `A` page
-`5`, even where a child of `A` has page `2`. It is therefore not simply raw
-file order or an unsorted depth-first traversal. A selected-pages plot filters
-that ordered list by stored page number. A current-sheet plot contains only
-its selected instance.
+internal sheet-path hash. The initial walk visits a parent before its
+children, with child sheet symbols sorted by anchor X, then Y, then UUID.
+The whole subtree of sibling `B` page `3` precedes the whole subtree of
+sibling `A` page `5`, even where a child of `A` has page `2`. A
+selected-pages plot filters that ordered list by effective page string.
+A current-sheet plot contains only its selected instance. In KiCad 10.0.5,
+command-line SVG export with `--pages` takes the current-sheet path
+instead. The PDF export in that release applies the page filter.
+
+The editor's global page-number hierarchy compares each instance's own
+page string across the whole project. It supplies [annotation](Schematic%20Annotation.md#order-and-numbering),
+netlist sheet traversal and ERC report sheet order. It also breaks equal
+page comparisons by the initial depth-first number, then the path hash.
+The initial walk starts at 1 for each top-level tree. The sort then
+assigns consecutive virtual page numbers across the whole project. Thus
+equal-page siblings use X, Y and UUID order in both kinds of traversal,
+while sheets on different branches need not occur in the same order as
+in a plot.
 
 The native PDF writer also creates a page outline independently of the
 hierarchical-link option. A page is titled `SHEETNAME (Page PAGE)` when it has
@@ -324,8 +385,10 @@ to (paper width,paper height), using X right and Y down, before any common
 plot scaling to the output paper. The title block is worksheet text and
 geometry, with its variables resolved from that instance's title block and
 project context. It has no independently positioned schematic rectangle.
-For worksheet page1only/notonpage1, the first page is virtual page 1 of the
-complete hierarchy, regardless of which pages are exported. Draw worksheet
+For worksheet `page1only` and `notonpage1`, the first page is virtual
+page 1 in the complete project's page-number hierarchy. If the plot
+omits that instance, `page1only` draws on none of its pages and
+`notonpage1` can draw even on its first output page. Draw worksheet
 bitmaps first, then its remaining generated items in worksheet order, before
 the schematic item passes. Use the worksheet layer colour (black in
 monochrome), with explicit worksheet text colours in colour output. Plot
@@ -1006,8 +1069,12 @@ Build a map from each global label's resolved displayed text to the set of
 virtual page numbers containing a global label with that text. Include
 every sheet instance in the hierarchy, including repeated instances of
 the same schematic file. Multiple matching labels on a page produce one
-entry. Sort by virtual page number and then replace each virtual number
-with its stored page string. With `drawing.intersheets_ref_own_page` false,
+entry. Sort in the complete project's virtual page order and then replace
+each virtual number with its effective page string. Plot selection leaves
+this list intact. For example, if the same label is on pages `1` and `7`,
+plotting only page `7` can still display `[1]` with the default
+delimiters and own-page display disabled.
+With `drawing.intersheets_ref_own_page` false,
 remove the current instance's number before formatting (default true).
 Join the strings with commas and no spaces. With
 `drawing.intersheets_ref_short` true (default false), a list longer than
@@ -1067,13 +1134,15 @@ angle, and justification; overlong text is not clipped merely because it
 extends beyond the box.  A portable renderer may add wrapping only as an
 explicit application option, not as an interpretation of the stored file.
 
-There is an intentional historical-conversion exception. Converted legacy symbol entries retain their complete legacy path, including the final symbol UUID. Converted legacy sheet entries likewise retain their complete path, including the final sheet UUID. Do not remove that final component merely because a current canonical path is described in terms of sheet UUIDs. Likewise, when the historical conversion says to prefix a root path with the generated or read root UUID, convert legacy `/` to `/ROOT-UUID` exactly; do not normalize it back to current writer output `/`.
-
-`symbol_instances` is a legacy root-level annotation store: `(symbol_instances (path FULL-INSTANCE-PATH (reference REFERENCE) (unit INTEGER) [(value STRING)] [(footprint STRING)] ...)...)`. `FULL-INSTANCE-PATH` ends in the placed symbol UUID; preceding UUIDs identify the sheet hierarchy. To convert an entry, locate the placed symbol by that final UUID, attach an `instances` entry to it, and retain the full path unchanged. The project name is not stored in the legacy entry: use the current project name supplied by the host project context, or the empty string when no project context is available.
-
-If the final UUID cannot name a placed symbol in this file, do not discard or attach the entry to an arbitrary object. Keep it in a root-level legacy-instance store and write it back there. This is required for a root document that carries entries for other files in its hierarchy. Apply the same rule to a legacy `sheet_instances` entry whose final UUID names no sheet in this file.
-
-Move legacy `value` and `footprint` to the placed symbol's Value and Footprint fields, then omit them from the current instance entry. If the destination field is absent, create a hidden field at the symbol position with angle `0`. Apply legacy entries in file order; when more than one supplies a value for the same destination field, the last one wins. Current writers place resolvable symbol instance data under each placed symbol and do not normally emit `symbol_instances`.
+A legacy root `symbol_instances` store has entries of the form
+`(path FULL-INSTANCE-PATH (reference REFERENCE) (unit INTEGER) [(value STRING)] [(footprint STRING)] ...)`.
+The path ends in the placed symbol UUID. For a current per-symbol
+instance, the path instead names the containing sheet and begins with
+the effective top-level UUID. A current per-sheet instance uses the
+parent sheet's path. The top-level sheet's own `sheet_instances` entry
+uses `/`. See the [hierarchy-wide upgrade rules](KiCad%20File-Format%20Conventions.md#upgrading-schematic-instances)
+for resolving the legacy paths and moving the annotation and pages into
+the files that own the placed symbols and sheet symbols.
 
 Netlists derived from this format are specified in [Netlist Export](Netlist%20Export.md).
 
@@ -1121,7 +1190,26 @@ An image is `(image (at X Y) [(scale NUMBER)] (uuid U) (data BASE64-CHUNK...) [(
 
 ### Embedded resources
 
-`(embedded_fonts yes|no)` is the schematic-wide font-embedding flag. Embedded resources have the layout `(embedded_files (file (name STRING) (type TYPE) [(data | BASE64-CHUNK... |)] (checksum STRING))...)`, where `TYPE` is `datasheet`, `font`, `model`, `worksheet`, or `other`. The literal vertical-bar atoms delimit the base64 chunks. The data is standard base64 encoding of a Zstandard-compressed frame. Concatenate the chunks before decoding. A lossless interchange reader may preserve the payload and checksum verbatim without materializing it. Where an application needs the resource (for example for SPICE export), decode, decompress and validate it using the rules below. This is distinct from image `data`.
+At the schematic root, `(embedded_fonts yes|no)` is the
+schematic-wide font-embedding preference. The same spelling as an
+immediate child of an outer `(lib_symbols (symbol LIBRARY-ID ...))`
+definition is that definition's own font-embedding preference. It
+controls whether KiCad embeds eligible fonts for that definition on
+save. With `no`, an ordinary KiCad save clears the definition's font
+resources. The flag is independent of the schematic-wide preference
+and does not certify that any font payload is present.
+
+The value is one bare Boolean atom, `yes` or `no`. The absent
+definition flag defaults to `no`. KiCad accepts and writes it in
+cached definitions at the KiCad 10.0.0 baseline (`20260306`).
+The schematic flag and the cached-definition flag date to `20240620`.
+A placed `(symbol (lib_id ...) ...)` and a nested unit/body `symbol`
+have no `embedded_fonts` member. For downgrade to KiCad 10,
+preserve the flags at their existing valid owners and retain their
+resource records. A format-only conversion does not need to
+re-embed the fonts.
+
+Embedded resources have the layout `(embedded_files (file (name STRING) (type TYPE) [(data | BASE64-CHUNK... |)] (checksum STRING))...)`, where `TYPE` is `datasheet`, `font`, `model`, `worksheet`, or `other`. The literal vertical-bar atoms delimit the base64 chunks. The data is standard base64 encoding of a Zstandard-compressed frame. Concatenate the chunks before decoding. A lossless interchange reader may preserve the payload and checksum verbatim without materializing it. Where an application needs the resource (for example for SPICE export), decode, decompress and validate it using the rules below. This is distinct from image `data`.
 
 The native writer uses one Zstandard frame compressed at level 15. Its reader requires the first frame to declare an uncompressed size no greater than 1,000,000,000 bytes, allocates that many bytes and decompresses the entire decoded input with that capacity. A concatenation of frames producing more data fails. Additional empty or skippable frames that do not exceed this capacity may be accepted by the decompressor. The checksum covers all returned decompressed bytes. Plain base64-encoded bytes and other compression formats are invalid. A resource without data can be retained as a record but cannot supply a usable binary file from that record alone.
 
@@ -1132,6 +1220,18 @@ The checksum's validated spelling is hexadecimal (32 uppercase or 64 lowercase c
 A group is `(group NAME (uuid U) [(locked yes)] [(lib_id LIBRARY-ID)] (members UUID...) [(custom_property NAME VALUE)]...)`. Its name is positional and members are UUID strings, not nested member records. A bus alias is `(bus_alias NAME (members MEMBER-STRING...))`.
 
 A net chain is `(net_chain NAME (from REFERENCE PIN-NUMBER) (to REFERENCE PIN-NUMBER) [(net_class NAME)] [(color R G B A)] [(nets NET-NAME...)])`.
+
+On load, restoring a committed net chain requires each saved terminal's
+exact base reference and pin number to identify one active pin in one
+sheet instance. A temporary connectivity lookup can encounter several
+matches while looking for a possible chain. Before committing the chain,
+KiCad resolves both terminals again across the whole hierarchy and
+rejects a second match, even if both matches are on the same net. For
+example, several `R?` placements with the specified pin number leave
+that terminal ambiguous. The chain is not restored as a live committed
+chain and the normal writer emits only committed chains. A lossless
+reader can retain the unresolved record without binding either ambiguous
+terminal.
 
 ## UUIDs, ordering, and validation
 
@@ -1167,15 +1267,35 @@ The oldest current S-expression schematic baseline is `20200310`. A reader shoul
 | `20230221` | `(power local)` introduced; empty `(power)` remains global. |
 | `20240101` | Tables introduced. |
 | `20240417` | Rule areas introduced. |
-| `20240620` | Embedded files and the vertical-bar atom delimiter introduced. |
+| `20240620` | Embedded files, root and cached-symbol font-embedding flags, and the vertical-bar atom delimiter introduced. |
 | `20241004` | Display `hide` members normalized to `(hide yes|no)`. Before this, bare `hide` in `pin_names`, `pin_numbers`, and library pins meant hidden. |
 | `20250318` | Literal `~` stopped meaning an empty property/pin string. |
 | `20250425` | Table-cell UUIDs introduced. |
-| `20250513`–`20250922` | Group library IDs, custom symbol bodies, rounded rectangles, and stacked-pin notation introduced; preserve if unsupported. |
-| `20251012`–`20260326` | Flat hierarchy, updated property members, variants, and corrected variant BOM semantics introduced. Write current variant lists. |
-| `20260508` / `20260512` | Ellipses/ellipse arcs and net chains introduced. |
-| `20260623` | Image PPI calculation was corrected. Use the image-scale conversion stated below. |
-| `20260722`–`20261015` | Dedicated variant overrides, pin maps, polyline closing behavior, ending shapes, font defaults, and custom user properties introduced. Polyline closing behavior and font defaults do not require a data conversion; preserve the stored geometry and explicit font members. |
+| `20250513` | Group library IDs. |
+| `20250610` | Rule-area assembly flags. |
+| `20250827` | Custom body styles. |
+| `20250829` | Rounded rectangles. |
+| `20250901` | Unescaped stacked-pin notation. |
+| `20250922` | Schematic variants. |
+| `20251012` | Multiple top-level sheets. |
+| `20251028` | Updated field `do_not_autoplace` and `show_name` booleans. |
+| `20260101` | Board-related variants and position-file inclusion. |
+| `20260306` | Corrected variant BOM bit. |
+| `20260326` | Item and field locks. |
+| `20260508` | Ellipses and elliptical arcs. |
+| `20260512` | Net chains. |
+| `20260622` | Escaped stacked-pin notation. |
+| `20260623` | Corrected image PPI calculation. |
+| `20260629` | Pin maps. |
+| `20260722` | Dedicated variant symbol overrides. |
+| `20260803` | Normalized polygon closing edge. |
+| `20260818` | Graphic line endings. |
+| `20260826` | Bold stroke-font thickness stores the base width. |
+| `20260830` | Custom user properties. |
+| `20261015` | Custom user properties on shapes. |
+
+See [KiCad 10 conversion](KiCad%20File-Format%20Conventions.md#schematic-and-symbol-library-conversion-to-kicad-10)
+for the target representations and losses.
 
 The historical bare/presence boolean acceptance is intentionally narrow. Before `20241004`, bare `hide` is valid only in library `pin_names`, library `pin_numbers`, and library pins. Current readers may additionally accept legacy absent-value forms for `show_name`, `do_not_autoplace`, `locked`, and `fields_autoplaced` as true; current writers use explicit `yes` or `no`. `exclude_from_sim`, `in_bom`, `on_board`, `in_pos_files`, and `dnp` require explicit `yes` or `no`; do not infer them from presence.
 
@@ -1183,7 +1303,12 @@ The historical bare/presence boolean acceptance is intentionally narrow. Before 
 
 For versions before `20210606`, an overbar is delimited by a single tilde: `~TEXT~`. Convert an opening tilde to `~{`, the matching closing tilde to `}`, and close an unclosed overbar at end of string. A space, closing brace, or closing parenthesis terminates an open old-style overbar before that character. A doubled tilde means one literal tilde. Do not convert a string only when it begins with `~{`; apply the conversion everywhere else, including a later `~{` sequence. Thus the old text `a ~{x}` converts exactly to `a ~{{x}}`. Apply this to schematic drawing text, labels, sheet-pin text, library text, library pin names/numbers, and Value-field text; do not apply it blindly to arbitrary property names or values. `20210621` additionally applies the same rule to bus aliases and members.
 
-For legacy root `(symbol_instances ...)`, use the conversion rule in the sheet-instances section: the final UUID in each path identifies the placed symbol, but the full path is retained in that symbol's current instance entry. Its project name is supplied by the containing project; use empty string when unavailable. For a root `(sheet_instances ...)` read before `20221002`, prefix the path with the root UUID that was generated or read for that schematic. In particular, legacy `/` becomes `/ROOT-UUID`; do not collapse it to `/`. For historical sheet instance records stored at the root, attach each path to the sheet named by the final sheet UUID; retain the full hierarchy path and page. If that symbol or sheet is not in this file, retain the entry in the root-level legacy store rather than dropping it. For symbol and sheet records already carrying `(instances (project ...))`, no structural conversion is needed: retain the project group, path, reference/unit or page, and move only the obsolete `value`/`footprint` members to symbol properties at `20221126`. Create a hidden field at the symbol position with angle `0` when the destination field is absent; when multiple historical entries supply the same field, the final entry wins.
+Move legacy symbol and sheet instances using the
+[hierarchy-wide upgrade rules](KiCad%20File-Format%20Conventions.md#upgrading-schematic-instances).
+Existing per-item `instances` records keep their project names and
+paths. Legacy nonempty Value and Footprint overrides become the placed
+symbol's fields when that representation preserves each instance.
+Omit the obsolete instance members in current output.
 
 For image scale, let `S` be the stored scale, `P` the corrected PPI, and `Pold` the pre-`20260623` PPI. A missing `scale` means `S = 1`. To write current scale while preserving displayed size: for file versions through `20230121`, write `S × P / 300`; for versions `20230122` through `20260622`, write `S × P / Pold`; for `20260623` and later, write `S` unchanged. If the resulting scale is exactly `1`, omit the `scale` member; otherwise write it.
 

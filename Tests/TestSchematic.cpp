@@ -149,7 +149,7 @@ TEST_CASE("schematic: full fixture parses with typed values") {
     CHECK_EQ(pins[0].customProperties.at(0).value, std::string("test"));
     CHECK(pins[1].style == qicad::schematic::PinGraphicStyle::Clock);
     CHECK_EQ(*pins[1].hide, true);
-    CHECK_EQ(rawLists(library.items(), "embedded_fonts").size(), 1U);  // unknown member kept
+    CHECK_EQ(*library.embeddedFonts(), false);  // the definition's own font-embedding flag, claimed from 20240620
 
     // Sheet content.
     const auto junction = all_of<qicad::schematic::JunctionItem>(s.items()).at(0);
@@ -611,7 +611,7 @@ TEST_CASE("schematic: legacy symbol_instances move into each symbol") {
                                      SYM +
                                      "\" (reference \"R7\") (unit 2) (value \"4k7\") (footprint \"R_0603\"))"
                                      " (path \"/" +
-                                     SHEET + "/a0000000-0000-4000-8000-0000000000e1\" (reference \"R8\")))",
+                                     SHEET + "/" + SYM + "\" (reference \"R8\")))",
                                  "20220101");
     const auto read = qicad::Schematic::parse(text, qicad::ReadOptions{.projectName = "proj"});
     REQUIRE_OK(read);
@@ -620,7 +620,7 @@ TEST_CASE("schematic: legacy symbol_instances move into each symbol") {
     REQUIRE(!symbol.instances.empty() && symbol.instances.size() == 1U);
     CHECK_EQ(symbol.instances.at(0).name, std::string("proj"));
     const auto& entry = symbol.instances.at(0).paths.at(0);
-    CHECK_EQ(entry.path, "/" + SYM);  // the full path is retained
+    CHECK_EQ(entry.path, "/" + ROOT);  // the sheet it is on
     CHECK_EQ(*entry.reference, std::string("R7"));
     CHECK_EQ(*entry.unit, 2);
     CHECK(entry.extra.empty());
@@ -630,11 +630,22 @@ TEST_CASE("schematic: legacy symbol_instances move into each symbol") {
     CHECK_EQ(footprint->text.text, std::string("R_0603"));
     CHECK_EQ(*footprint->hide, true);
     CHECK((footprint->position == qicad::geo::RigidTransform{{10, 20}, qicad::Angled::degrees(0.0)}));
-    // The entry for a symbol in another file of the hierarchy stays at the root.
+    // The entry for a symbol in another file of the hierarchy stays at the root,
+    // though one with the same UUID is here, and then the root cannot be written.
     REQUIRE(!s._legacy().symbolInstances().empty() && s._legacy().symbolInstances().size() == 1U);
     CHECK_EQ(*s._legacy().symbolInstances().at(0).reference, std::string("R8"));
+    CHECK_EQ(s._legacy().symbolInstances().at(0).path, "/" + ROOT + "/" + SHEET + "/" + SYM);
+    const auto refused = s.serialize();
+    REQUIRE(!refused);
+    CHECK(refused.error().code == qicad::ErrorCode::ConversionRefused);
+    CHECK(!s.validate().empty());
 
-    const auto written = s.serialize();
+    const std::string own = sch(symbolWithUuid(SYM) + "(symbol_instances (path \"/" + SYM + "\" (reference \"R7\") (value \"\")))", "20220101");
+    const auto alone = qicad::Schematic::parse(own, qicad::ReadOptions{.projectName = "proj"});
+    REQUIRE_OK(alone);
+    // An empty value leaves the symbol its own.
+    CHECK_EQ(field(all_of<qicad::schematic::SymbolInstanceItem>(alone->value.items()).at(0), "Value")->text.text, std::string("old"));
+    const auto written = alone->value.serialize();
     REQUIRE_OK(written);
     CHECK(written->find("(project \"proj\"") != std::string::npos);
     CHECK(written->find("(value") == std::string::npos);
@@ -653,23 +664,26 @@ TEST_CASE("schematic: legacy symbol_instances move into each symbol") {
 
 TEST_CASE("schematic: root sheet_instances move into each sheet") {
     const std::string store = "(sheet_instances (path \"/\" (page \"1\")) (path \"/" + SHEET + "\" (page \"2\")))";
-    // Before 20221002 the paths are first prefixed with the root UUID.
+    // Before 20221002 the paths omit the root UUID.
     const auto early = qicad::Schematic::parse(sch(sheetWithUuid(SHEET) + store, "20220101"), qicad::ReadOptions{.projectName = "proj"});
     REQUIRE_OK(early);
     REQUIRE(!early->value.sheetInstances().empty() && early->value.sheetInstances().size() == 1U);
-    CHECK_EQ(early->value.sheetInstances().at(0).path, "/" + ROOT);
+    CHECK_EQ(early->value.sheetInstances().at(0).path, std::string("/"));
     CHECK_EQ(*early->value.sheetInstances().at(0).page, std::string("1"));
     const auto sheet = all_of<qicad::schematic::SheetItem>(early->value.items()).at(0);
     REQUIRE(!sheet.instances.empty());
     CHECK_EQ(sheet.instances.at(0).name, std::string("proj"));
-    CHECK_EQ(sheet.instances.at(0).paths.at(0).path, "/" + ROOT + "/" + SHEET);
+    CHECK_EQ(sheet.instances.at(0).paths.at(0).path, "/" + ROOT);  // the sheet it is on
     CHECK_EQ(*sheet.instances.at(0).paths.at(0).page, std::string("2"));
+    CHECK(early->value.serialize().has_value());
 
-    // From 20221002 to 20221110 the paths are attached as they are.
-    const auto mid = qicad::Schematic::parse(sch(sheetWithUuid(SHEET) + store, "20221105"));
+    // From 20221002 to 20221110 they are whole.
+    const std::string whole = "(sheet_instances (path \"/" + ROOT + "\" (page \"1\")) (path \"/" + ROOT + "/" + SHEET + "\" (page \"2\")))";
+    const auto mid = qicad::Schematic::parse(sch(sheetWithUuid(SHEET) + whole, "20221105"));
     REQUIRE_OK(mid);
+    REQUIRE(mid->sheetInstances().size() == 1U);
     CHECK_EQ(mid->sheetInstances().at(0).path, std::string("/"));
-    CHECK_EQ(all_of<qicad::schematic::SheetItem>(mid->items()).at(0).instances.at(0).paths.at(0).path, "/" + SHEET);
+    CHECK_EQ(all_of<qicad::schematic::SheetItem>(mid->items()).at(0).instances.at(0).paths.at(0).path, "/" + ROOT);
 
     // From 20221110 the root store is the current form.
     const auto current = qicad::Schematic::parse(sch(sheetWithUuid(SHEET) + store, "20221110"));
@@ -701,12 +715,46 @@ TEST_CASE("schematic: historical per-symbol instance data") {
     CHECK(m.instances.at(0).paths.at(0).extra.empty());
     CHECK_EQ(field(m, "Value")->text.text, std::string("1k"));
     CHECK_EQ(field(m, "Footprint")->text.text, std::string("R_0805"));
+    // Instances that need different ones keep them, as the symbol has one field
+    // for them all; one with none has the symbol's own.
+    const std::string several = "(instances (project \"p\" (path \"/" + ROOT + "/a\" (reference \"R1\") (unit 1) (value \"1k\") (footprint \"R_0805\")) (path \"/" +
+                                ROOT + "/b\" (reference \"R2\") (unit 1) (value \"\") (footprint \"R_0805\"))))";
+    const auto differing = qicad::Schematic::parse(sch(symbolWithUuid(SYM, several), "20221010"));
+    REQUIRE_OK(differing);
+    const auto d = all_of<qicad::schematic::SymbolInstanceItem>(differing->items()).at(0);
+    CHECK_EQ(field(d, "Value")->text.text, std::string("old"));
+    CHECK_EQ(field(d, "Footprint")->text.text, std::string("R_0805"));
+    CHECK_EQ(d.instances.at(0).paths.at(0).extra.size(), 1U);
+    const auto refused = differing->serialize();
+    REQUIRE(!refused);
+    CHECK(refused.error().code == qicad::ErrorCode::ConversionRefused);
     // From 20221126 they are unknown members, kept.
     const auto kept = qicad::Schematic::parse(sch(symbolWithUuid(SYM, entry), "20221126"));
     REQUIRE_OK(kept);
     const auto k = all_of<qicad::schematic::SymbolInstanceItem>(kept->items()).at(0);
     CHECK_EQ(k.instances.at(0).paths.at(0).extra.size(), 2U);
     CHECK_EQ(field(k, "Value")->text.text, std::string("old"));
+}
+
+TEST_CASE("schematic: an older placed symbol without a body style has the normal one") {
+    const std::string placed =
+        "(symbol (lib_id \"L:S\") (at 10 20 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (in_pos_files yes) (dnp no) (uuid \"" + SYM + "\")";
+    const auto old = qicad::Schematic::parse(sch(placed + ")", "20211123"));
+    REQUIRE_OK(old);
+    CHECK(all_of<qicad::schematic::SymbolInstanceItem>(old->items()).at(0).bodyStyle == 1);
+    CHECK(old->serialize().has_value());
+
+    // `convert` is what it was called.
+    const auto converted = qicad::Schematic::parse(sch(placed + " (convert 2))", "20250826"));
+    REQUIRE_OK(converted);
+    CHECK(all_of<qicad::schematic::SymbolInstanceItem>(converted->items()).at(0).bodyStyle == 2);
+    CHECK(converted->serialize()->find("convert") == std::string::npos);
+    const auto later = qicad::Schematic::parse(sch(placed + " (convert 2))", "20250827"));
+    REQUIRE_OK(later);
+    CHECK(all_of<qicad::schematic::SymbolInstanceItem>(later->items()).at(0).bodyStyle == 1);
+
+    // The current format requires it.
+    expectError(sch(placed + ")"), qicad::ErrorCode::MissingRequiredField, "body_style");
 }
 
 TEST_CASE("schematic: variant in_bom is inverted before 20260306") {
@@ -838,11 +886,69 @@ TEST_CASE("schematic: writer policy and current-file requirements") {
     CHECK(!(*qicad::Schematic::parse(sch(placed("", "30")))).serialize().has_value());
     CHECK((*qicad::Schematic::parse(sch(placed("", "-90")))).serialize().has_value());
 
-    // Members required in current output are optional in older files.
+    // Members required in current output are optional in older files, and have
+    // the values those gave them.
     const auto older = qicad::Schematic::parse(sch("(symbol (lib_id \"L:S\") (at 0 0 0) " + U + ")", "20250101"));
     REQUIRE_OK(older);
-    // ...but must be supplied before the schematic can be written.
-    CHECK(!older->serialize().has_value());
+    const auto text = older->serialize();
+    REQUIRE_OK(text);
+    CHECK(test::flat(*text).find("(unit 1) (body_style 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (in_pos_files yes) (dnp no)") !=
+          std::string::npos);
+}
+
+TEST_CASE("schematic: bold stroke-font thickness becomes the base width") {
+    const std::string note = "(text \"N\" (exclude_from_sim no) (at 0 0 0) (effects (font (size 1 1) (thickness 0.32) (bold yes))) " + U + ")";
+    const auto thickness = [&](const std::string& version) {
+        const auto read = qicad::Schematic::parse(sch(note, version));
+        REQUIRE_OK(read);
+        return *all_of<qicad::schematic::TextItem>(read->items()).at(0).text.font.thickness;
+    };
+    CHECK_EQ(thickness("20260825"), 0.2);
+    CHECK_EQ(thickness("20260826"), 0.32);
+}
+
+TEST_CASE("schematic: fields an older format named otherwise") {
+    const std::string fields =
+        "(property \"Sim.Enable\" \"0\" (at 0 0 0)) (property \"ki_description\" \"Resistor\" (at 5 5 0))";
+    const auto old = qicad::Schematic::parse(sch(symbolWithUuid(SYM, fields) + "(sheet (at 0 0) (size 1 1) (uuid \"" + SHEET +
+                                                     "\") (property \"Sheet name\" \"S\" (at 0 0 0)) (property \"Sheet File\" \"s.kicad_sch\" (at 0 0 0)))",
+                                                 "20221126"));
+    REQUIRE_OK(old);
+    const auto symbol = all_of<qicad::schematic::SymbolInstanceItem>(old->items()).at(0);
+    CHECK(symbol.excludeFromSimulation);
+    CHECK(field(symbol, "Sim.Enable") == nullptr);
+    CHECK(field(symbol, "ki_description") == nullptr);
+    REQUIRE(field(symbol, "Description") != nullptr);
+    CHECK_EQ(field(symbol, "Description")->text.text, std::string("Resistor"));
+    const auto sheet = all_of<qicad::schematic::SheetItem>(old->items()).at(0);
+    CHECK(sheet.sheetName() == "S");
+    CHECK(sheet.sheetFile() == "s.kicad_sch");
+
+    // Later ones use those names for fields of their own.
+    const auto later = qicad::Schematic::parse(sch(symbolWithUuid(SYM, fields), "20230808"));
+    REQUIRE_OK(later);
+    const auto kept = all_of<qicad::schematic::SymbolInstanceItem>(later->items()).at(0);
+    CHECK(!kept.excludeFromSimulation);
+    CHECK(field(kept, "Sim.Enable") != nullptr);
+    CHECK(field(kept, "ki_description") != nullptr);
+
+    // Of a library symbol's two descriptions, the last counts.
+    const auto described = [](const std::string& properties) {
+        const auto library = qicad::SymbolLibrary::parse("(kicad_symbol_lib (version 20220914) (generator \"test\") (symbol \"A\" " + properties + "))");
+        REQUIRE_OK(library);
+        std::string out;
+        for (const auto& item : qicad::get<qicad::Symbol>(library->symbols().at(0)).items()) {
+            if (const auto* property = qicad::getIf<qicad::schematic::Property>(&item)) {
+                out += (out.empty() ? "" : ", ") + property->name + " " + property->text.text;
+            }
+        }
+        return out;
+    };
+    const std::string before = "(property \"ki_description\" \"old\" (at 0 0 0))";
+    const std::string after = "(property \"Description\" \"new\" (at 0 0 0))";
+    CHECK_EQ(described(before), std::string("Description old"));
+    CHECK_EQ(described(before + after), std::string("Description new"));
+    CHECK_EQ(described(after + before), std::string("Description old"));
 }
 
 TEST_CASE("schematic: versions and the vertical bar") {

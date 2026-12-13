@@ -309,8 +309,8 @@ namespace qicad::detail {
         }
 
         /// The bus aliases: the project's map when it has one, else every
-        /// sheet's `bus_alias` records (the last of a name winning), names and
-        /// members trimmed.
+        /// sheet's `bus_alias` records (the last of a name winning, the sheets
+        /// as a fresh load reaches them: SchematicPage::walk), names and members trimmed.
         Aliases busAliases(const std::vector<SchematicPage>& pages, const Environment& environment) {
             const auto trimmed = [](const std::string& s) {
                 const std::size_t a = s.find_first_not_of(" \t");
@@ -333,11 +333,11 @@ namespace qicad::detail {
                 return out;
             }
             std::set<const Schematic*> seen;
-            for (const auto& page : pages) {
-                if (!seen.insert(page.document).second) {
+            for (const SchematicPage* page : pagesAsWalked(pages)) {
+                if (!seen.insert(page->document).second) {
                     continue;
                 }
-                for (const auto& item : page.document->items()) {
+                for (const auto& item : page->document->items()) {
                     if (const auto* alias = qicad::getIf<schematic::BusAliasItem>(&item)) {
                         add(alias->name, std::vector<std::string>(alias->members.begin(), alias->members.end()));
                     }
@@ -653,21 +653,25 @@ namespace qicad::detail {
         const Aliases aliases = busAliases(pages, environment);
 
         // Each page's net path (sheet names escaped) and depth, and the page
-        // each sheet symbol places.
+        // each sheet symbol places.  The only top-level sheet is `/`; of several,
+        // each is under its name.
         std::vector<std::string> netPath(pages.size());
         std::vector<std::size_t> depth(pages.size());
         std::map<std::pair<std::size_t, const schematic::SheetItem*>, std::size_t> childOf;
         for (std::size_t i = 0; i < pages.size(); ++i) {
-            if (const auto parent = pages[i].parent) {
-                std::string name;
-                for (const char c : pages[i].sheet.name.value_or("")) {
-                    name += c == '/' ? std::string("{slash}") : std::string(1, c);
+            netPath[i] = "/";
+            for (const std::size_t at : pageAncestry(pages, i)) {
+                if (!pages[at].parent && !pages[at].sheet.name) {
+                    continue;
                 }
-                netPath[i] = netPath[*parent] + name + "/";
-                depth[i] = depth[*parent] + 1;
+                for (const char c : pages[at].sheet.name.value_or("")) {
+                    netPath[i] += c == '/' ? std::string("{slash}") : std::string(1, c);
+                }
+                netPath[i] += "/";
+                ++depth[i];
+            }
+            if (const auto parent = pages[i].parent) {
                 childOf[{*parent, pages[i].placing}] = i;
-            } else {
-                netPath[i] = "/";
             }
         }
 

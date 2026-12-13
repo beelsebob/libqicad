@@ -770,6 +770,10 @@ namespace qicad {
 
             [[nodiscard]] std::vector<std::string>& calledFunctions() { return _functions; }
 
+            [[nodiscard]] std::vector<std::string>& usedProperties() { return _properties; }
+
+            [[nodiscard]] std::vector<std::string>& calledSpellings() { return _spellings; }
+
         private:
             using Op = Node::Op;
 
@@ -940,9 +944,16 @@ namespace qicad {
                 if (!accept("(")) {
                     out.op = Op::Property;
                     out.name = std::move(member);
+                    const std::string used = (out.parent ? "parent." : "") + out.name;
+                    if (std::ranges::find(_properties, used) == _properties.end()) {
+                        _properties.push_back(used);
+                    }
                     return out;
                 }
                 out.op = Op::Call;
+                if (std::ranges::find(_spellings, member) == _spellings.end()) {
+                    _spellings.push_back(member);
+                }
                 const auto& table = functions();
                 const auto it = std::ranges::find(table, std::string_view(member), &Function::name);
                 out.name = it != table.end() && !it->current.empty() ? lower(it->current) : std::move(member);
@@ -962,6 +973,8 @@ namespace qicad {
             std::size_t _position = 0;
             bool _refersToB = false;
             std::vector<std::string> _functions;
+            std::vector<std::string> _properties;
+            std::vector<std::string> _spellings;
         };
 
         /// The number a value reads as: a number, or a string that is wholly a
@@ -1013,7 +1026,10 @@ namespace qicad {
 
             [[nodiscard]] const customRules::Subject* other(const Node& node) const { return node.object == Node::Object::A ? b : &a; }
 
-            Value compare(Node::Op op, const Value& l, const Value& r) const {
+            /// `quotedRight` says the right operand is a quoted string: the
+            /// equality matches it as a pattern, its `*` and `?` against the
+            /// whole string, ignoring case.
+            Value compare(Node::Op op, const Value& l, const Value& r, bool quotedRight) const {
                 using Op = Node::Op;
                 const bool equality = op == Op::Equal || op == Op::NotEqual;
                 if (equality) {
@@ -1036,7 +1052,10 @@ namespace qicad {
                                 return wild ? customRules::wildcardMatch(wanted, lower(part)) : lower(part) == wanted;
                             });
                         };
-                        const bool same = !l.parts.empty() ? equals(l, r.text) : !r.parts.empty() ? equals(r, l.text) : lower(l.text) == lower(r.text);
+                        const bool same = !l.parts.empty()   ? equals(l, r.text)
+                                          : !r.parts.empty() ? equals(r, l.text)
+                                          : quotedRight      ? customRules::wildcardMatch(lower(r.text), lower(l.text))
+                                                             : lower(l.text) == lower(r.text);
                         return Value::of(same == (op == Op::Equal));
                     }
                     const auto x = numeric(l);
@@ -1111,7 +1130,9 @@ namespace qicad {
                     case Op::Divide:
                         return arithmetic(node.op, (*this)(node.children[0]), (*this)(node.children[1]));
                     default:
-                        return compare(node.op, (*this)(node.children[0]), (*this)(node.children[1]));
+                        // The right operand, when a quoted string, is a pattern.
+                        return compare(node.op, (*this)(node.children[0]), (*this)(node.children[1]),
+                                       node.children[1].op == Node::Op::Constant && node.children[1].constant.kind == Value::Kind::String);
                 }
             }
         };
@@ -1221,10 +1242,114 @@ namespace qicad {
         return out;
     }
 
+    namespace {
+
+        using Node = customRules::Condition::Node;
+
+        /// The type restrictions a subexpression's positive `Type ==`
+        /// comparisons place on `A` and on `B` when it is true: the literal
+        /// values each item is constrained to, or nothing when no comparison
+        /// restricts it.
+        struct TypeGuards {
+            std::optional<std::vector<std::string>> a;
+            std::optional<std::vector<std::string>> b;
+        };
+
+        /// A conjunction that is true has both sides true: whichever side
+        /// restricts an item, that restriction holds.
+        TypeGuards mergeAnd(const TypeGuards& held, const TypeGuards& sibling) {
+            return {held.a ? held.a : sibling.a, held.b ? held.b : sibling.b};
+        }
+
+        /// A disjunction that is true may be true through either side: an item
+        /// is restricted only when both sides restrict it.
+        TypeGuards mergeOr(const TypeGuards& held, const TypeGuards& sibling) {
+            const auto both = [](const std::optional<std::vector<std::string>>& x,
+                                 const std::optional<std::vector<std::string>>& y) -> std::optional<std::vector<std::string>> {
+                if (!x || !y) {
+                    return std::nullopt;
+                }
+                std::vector<std::string> out = *x;
+                out.insert(out.end(), y->begin(), y->end());
+                return out;
+            };
+            return {both(held.a, sibling.a), both(held.b, sibling.b)};
+        }
+
+        /// The type restrictions that hold when `node` is true.  A negation's
+        /// inner expression being false restricts nothing.
+        TypeGuards guardsWhenTrue(const Node& node) {
+            if (node.children.size() == 2) {
+                if (node.op == Node::Op::And) {
+                    return mergeAnd(guardsWhenTrue(node.children[0]), guardsWhenTrue(node.children[1]));
+                }
+                if (node.op == Node::Op::Or) {
+                    return mergeOr(guardsWhenTrue(node.children[0]), guardsWhenTrue(node.children[1]));
+                }
+                if (node.op == Node::Op::Equal) {
+                    // `X.Type == 'value'`, in either operand order, and not
+                    // through a parent.
+                    const Node& lhs = node.children[0];
+                    const Node& rhs = node.children[1];
+                    const bool lhsIsType = lhs.op == Node::Op::Property && !lhs.parent && lhs.name == "type" && lhs.object != Node::Object::AB;
+                    const bool rhsIsValue = rhs.op == Node::Op::Constant && rhs.constant.kind == customRules::Value::Kind::String;
+                    const bool rhsIsType = rhs.op == Node::Op::Property && !rhs.parent && rhs.name == "type" && rhs.object != Node::Object::AB;
+                    const bool lhsIsValue = lhs.op == Node::Op::Constant && lhs.constant.kind == customRules::Value::Kind::String;
+                    const Node* type = lhsIsType ? &lhs : rhsIsType ? &rhs : nullptr;
+                    const Node* value = type == &lhs ? &rhs : &lhs;
+                    if (type && ((type == &lhs && rhsIsValue) || (type == &rhs && lhsIsValue))) {
+                        TypeGuards out;
+                        auto& slot = type->object == Node::Object::A ? out.a : out.b;
+                        slot = std::vector<std::string>{value->constant.text};
+                        return out;
+                    }
+                }
+            }
+            return {};
+        }
+
+        /// Visits `node` and everything under it with the type restrictions
+        /// that hold where each node's value decides the expression's result:
+        /// into a conjunction, the sibling's restrictions hold; a disjunction's
+        /// other branch says nothing positive; and a negation restricts
+        /// nothing.
+        template <class Visit>
+        void visitGuarded(const Node& node, const TypeGuards& held, const Visit& visit) {
+            visit(node, held);
+            if (node.op == Node::Op::And && node.children.size() == 2) {
+                visitGuarded(node.children[0], mergeAnd(held, guardsWhenTrue(node.children[1])), visit);
+                visitGuarded(node.children[1], mergeAnd(held, guardsWhenTrue(node.children[0])), visit);
+                return;
+            }
+            for (const Node& child : node.children) {
+                visitGuarded(child, held, visit);
+            }
+        }
+
+        using Receiver = customRules::Condition::AreaCall::Receiver;
+
+        Receiver receiverOf(const Node& node) {
+            return node.object == Node::Object::A ? Receiver::A : node.object == Node::Object::B ? Receiver::B : Receiver::AB;
+        }
+
+        /// The restrictions of `held` on the item `receiver`, if any: a guard
+        /// on `A` proves nothing about `B`, and `AB` has none.
+        std::vector<std::string> guardsOn(const TypeGuards& held, Receiver receiver) {
+            const std::optional<std::vector<std::string>>& guards = receiver == Receiver::B ? held.b : receiver == Receiver::A ? held.a : std::nullopt;
+            return guards ? *guards : std::vector<std::string>{};
+        }
+
+    }  // namespace
+
     customRules::Condition::Condition() = default;
 
-    customRules::Condition::Condition(std::shared_ptr<const Node> root, bool refersToB, std::vector<std::string> functions)
-        : _root(std::move(root)), _refersToB(refersToB), _functions(std::move(functions)) {}
+    customRules::Condition::Condition(std::shared_ptr<const Node> root, bool refersToB, std::vector<std::string> functions,
+                                      std::vector<std::string> spellings, std::vector<std::string> properties)
+        : _root(std::move(root))
+        , _refersToB(refersToB)
+        , _functions(std::move(functions))
+        , _spellings(std::move(spellings))
+        , _properties(std::move(properties)) {}
 
     Result<customRules::Condition> customRules::Condition::compile(std::string_view expression) {
         if (auto checked = checkExpression(expression); !checked) {
@@ -1236,7 +1361,8 @@ namespace qicad {
         }
         Compiler compiler(std::move(*tokens));
         auto root = std::make_shared<const Node>(compiler.run());
-        return Condition{std::move(root), compiler.refersToB(), std::move(compiler.calledFunctions())};
+        return Condition{std::move(root), compiler.refersToB(), std::move(compiler.calledFunctions()), std::move(compiler.calledSpellings()),
+                         std::move(compiler.usedProperties())};
     }
 
     customRules::Value customRules::Condition::evaluate(const Subject& a, const Subject* b, std::string_view layer) const {
@@ -1257,6 +1383,50 @@ namespace qicad {
 
     const std::vector<std::string>& customRules::Condition::functions() const noexcept {
         return _functions;
+    }
+
+    const std::vector<std::string>& customRules::Condition::spelledFunctions() const noexcept {
+        return _spellings;
+    }
+
+    const std::vector<std::string>& customRules::Condition::properties() const noexcept {
+        return _properties;
+    }
+
+    std::vector<customRules::Condition::AreaCall> customRules::Condition::areaCalls() const {
+        std::vector<customRules::Condition::AreaCall> out;
+        if (!_root) {
+            return out;
+        }
+        visitGuarded(*_root, {}, [&](const Node& node, const TypeGuards& held) {
+            if (node.op != Node::Op::Call || (node.name != "intersectsarea" && node.name != "intersectskeepout")) {
+                return;
+            }
+            AreaCall call;
+            call.receiver = receiverOf(node);
+            if (node.children.size() == 1 && node.children[0].op == Node::Op::Constant && node.children[0].constant.kind == Value::Kind::String) {
+                call.selector = node.children[0].constant.text;
+                call.selectorIsLiteral = true;
+            }
+            call.typeGuards = guardsOn(held, call.receiver);
+            out.push_back(std::move(call));
+        });
+        return out;
+    }
+
+    std::vector<customRules::Condition::PropertyRead> customRules::Condition::propertyReads() const {
+        std::vector<PropertyRead> out;
+        if (!_root) {
+            return out;
+        }
+        visitGuarded(*_root, {}, [&](const Node& node, const TypeGuards& held) {
+            if (node.op != Node::Op::Property || node.parent) {
+                return;
+            }
+            const Receiver receiver = receiverOf(node);
+            out.push_back(PropertyRead{.name = node.name, .receiver = receiver, .typeGuards = guardsOn(held, receiver)});
+        });
+        return out;
     }
 
     bool customRules::wildcardMatch(std::string_view pattern, std::string_view text) {

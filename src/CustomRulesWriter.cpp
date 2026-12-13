@@ -30,12 +30,12 @@ namespace qicad::detail::dru {
         public:
             explicit Encoder(std::vector<Error>& violations) : _violations(violations) {}
 
-            Result<std::vector<Node>> document(const CustomRules& rules) {
+            Result<std::vector<Node>> document(const CustomRules& rules, std::int64_t version) {
                 std::vector<Node> out;
                 for (const auto& c : rules.leadingComments()) {
                     out.push_back(nodeOf(c));
                 }
-                out.emplace_back(List("version").integer(customRules::versions::current));
+                out.emplace_back(List("version").integer(version));
                 std::size_t index = 0;
                 for (const auto& item : rules.items()) {
                     if (isKept(item)) {
@@ -220,8 +220,8 @@ namespace qicad::detail::dru {
 
     }  // namespace
 
-    Result<std::vector<sexpr::Node>> encodeCustomRules(const CustomRules& rules, std::vector<Error>& violations) {
-        return Encoder(violations).document(rules);
+    Result<std::vector<sexpr::Node>> encodeCustomRules(const CustomRules& rules, std::int64_t version, std::vector<Error>& violations) {
+        return Encoder(violations).document(rules, version);
     }
 
 }  // namespace qicad::detail::dru

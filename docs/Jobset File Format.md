@@ -112,19 +112,82 @@ The conventional description, output_filename, and output_dir names above
 must likewise be preserved rather than inferred or defaulted by a generic
 jobset reader. This rule intentionally means that registration of a type name
 alone is not sufficient to call that type “supported.” It guarantees lossless
-interchange without pretending that a version-1 container documents KiCad's
-application-specific job options.
+interchange without treating the version-1 envelope as an execution schema.
+
+For an exact KiCad 10.0.0 execution-compatibility check, verify the saved
+job's effective settings, including defaults for omitted keys. Check the
+documented JSON type and applicable value domain of every present setting.
+A known wrong type blocks exact mode as an invalid setting. An unsupported
+enum value or an unverified coercion also blocks an exact claim. An omitted
+key uses its default. Do not silently give that default to an invalid
+present value. Permissive pass-through may preserve the original value
+with a diagnostic, subject to the jobset envelope's own validation.
+
+A valid non-default value passes the settings check when the source
+and baseline support that option with the same meaning for that value.
+Use the documented common behavior to establish this once for a value
+domain. There is no need to test every value in that domain separately.
+A shared key and JSON type alone do not establish that its meaning,
+units, or dependencies agree. Flag a difference or an unverified
+interaction when it affects the saved selection.
+
+If there is no applicable execution schema or equivalent evidence for that job and
+its settings, mark the job unverified, even if KiCad registers its type.
+Exact execution compatibility then fails. A job known to be unavailable
+in the target is unsupported. In a permissive pass-through, keep the job
+record and its settings with a warning. A container-only check can instead
+report preservation of the job record, with no claim about execution.
+
+### `pcb_export_ipc2581` settings
+
+The `pcb_export_ipc2581` job stores its export options under
+`jobs[].settings`. Check these options when targeting KiCad 10.0.0
+even if the jobset already has schema version 1. The stored job
+options do not come from the project's IPC-2581 dialog preferences.
+
+These are all the recognized KiCad 10.0.0 keys inside this job's
+`settings` object:
+
+| JSON member | Type and default |
+| --- | --- |
+| `description`, `output_filename` | Strings, empty by default. Omitted or empty output name lets the job choose its board-derived filename. |
+| `drawing_sheet` | String, empty. |
+| `units` | `"mm"` (default) or `"in"`. |
+| `version` | IPC revision `"C"` (default) or `"B"`. |
+| `precision` | Integer, default `6`. |
+| `compress` | Boolean, default `false`. |
+| `bom_rev` | String, empty. An empty value falls back to the project IPC-2581 BOM revision and then its schematic revision setting. |
+| `field_bom_map.internal_id`, `field_bom_map.mfg_pn`, `field_bom_map.mfg`, `field_bom_map.dist_pn`, `field_bom_map.dist` | Strings, each defaulting to empty. These are literal dotted keys directly under `settings`. |
+
+The file job uses `output_filename`. The top-level job description is
+a separate envelope member. A nested `field_bom_map` object is not the
+saved job mapping. Check any key outside the baseline list before
+claiming equivalent execution. Use the following checks for the known
+later execution settings:
+
+| Setting | Equivalent to the KiCad 10.0.0 job |
+| --- | --- |
+| `data_set` | Absent or `"userdef"`, with legacy sections. Some development builds used `mode` instead. The newer job uses that alias only if `data_set` is absent. An absent or empty alias or the case-insensitive value `USERDEF` selects the legacy mode. |
+| `sections`, `custom_sections` | Default selection from the legacy mode, or a selection equivalent to the legacy section set `KBCASUMPLRDOIEF`. The default is represented by absent or empty `sections` with `custom_sections` absent or `false`. Empty `sections` with `custom_sections: true` is an explicitly empty selection. |
+| `net_names`, `ref_des` | Absent or `"include"` for each. Anonymizing nets or omitting reference designators changes output. |
+| `check_zones` | Absent or `false`. `true` requests a zone refill before export. |
+| `variant_names` and legacy `variant` | An empty effective selection leaves the board's active variant unchanged. The newer job uses the first string of `variant_names`, or the legacy `variant` if that list member is absent. A nonempty selection has no saved job option in 10.0.0. KiCad 10.0.2 and later point releases checked accept a single saved `variant` string. |
+
+The table gives exact defaults for valid option values. Verify a
+non-default option against the effective baseline output before
+omitting it. A schema-1 pass-through is a transport operation. To
+claim the job can execute equivalently, apply the [settings compatibility
+rules](KiCad%20File-Format%20Conventions.md#settings-conversion-to-kicad-10).
 
 ### `sch_export_plot_pdf` settings
 
-The current KiCad schematic-PDF job recognizes the following settings.  They
-are an execution schema for that job implementation, not a change to the
-generic jobset preservation rule above.  A reader for another implementation
-must preserve unfamiliar settings rather than assign them these meanings.
+The current KiCad schematic-PDF job recognizes the following settings.
+The KiCad 10.0.0 differences are listed after the table. Preserve
+unfamiliar settings in ordinary lossless editing.
 
 | Setting | Type and default | Effect |
 | --- | --- | --- |
-| `format` | string, `"pdf"` | The plot format. The `sch_export_plot_pdf` job fixes it to PDF; retain an inconsistent stored value but do not treat it as a request for a different job type. |
+| `format` | string, `"pdf"` | The job defaults to PDF. A different recognized value can affect dispatch even under this job type, so verify inconsistent records before claiming PDF compatibility. |
 | `output_filename` / `output_dir` | string | Normal job destination convention. A PDF job writes one multipage PDF when its output is a file. |
 | `drawing_sheet` | string, empty | A worksheet-file override. A nonempty, successfully loaded path takes precedence over the project's schematic drawing-sheet setting. |
 | `plot_all` | Boolean, `true` | Plot every sheet instance. When false and `sheet_path` is absent, the interactive runner plots its current sheet. |
@@ -148,6 +211,49 @@ the native plotter can filter by stored page number, but the current jobset
 parameter registry does not serialize that list.  Older or unrelated plot
 keys, including HPGL-specific keys sometimes retained in a job object, are
 opaque for a PDF job and must be preserved.
+
+#### KiCad 10.0.0 schematic-PDF jobs
+
+The complete baseline settings list is `description`, `output_filename`,
+`format`, `drawing_sheet`, `plot_all`, `plot_drawing_sheet`,
+`black_and_white`, `show_hop_over`, `page_size`, `use_background_color`,
+`min_pen_width`, `color_theme`, `pdf_property_popups`,
+`pdf_hierarchical_links`, `pdf_metadata` and `variant_name`.
+The baseline registers this job as a file job. `output_dir` is not an
+output setting of that registration. The defaults for the common plot
+settings are those in the table. The two file-job strings `description`
+and `output_filename` default to empty. A generated filename is then
+derived from the schematic. Use `"pdf"` or omit `format` for ordinary
+PDF output.
+
+`sheet_path` and `variant_names` are later jobset members. Empty
+`sheet_path` and an empty `variant_names` list are equivalent to
+omission. An explicit `sheet_path` is inactive when `plot_all` is true.
+For single-sheet mode, a nonempty path has no saved baseline equivalent
+unless the baseline's current-sheet selection is proven to pick the
+same instance. An array variant choice can be written as `variant_name`
+when that scalar yields the same effective variant for this job.
+A valid nonempty `variant_name` takes precedence over a well-typed
+`variant_names` list in the current job, even when the list is nonempty
+or names a different variant. Preserve the scalar in the KiCad 10.0.0
+job and omit the list exactly. There is no list-versus-scalar comparison
+to make in that case. If the scalar is empty or absent, the selected
+list entry must be representable by the baseline scalar with the same
+effect. Neither version's jobset saves a `plot_pages` list.
+
+The baseline and current PDF jobs both support non-default options
+such as `black_and_white: true`, a valid `drawing_sheet` override,
+and `plot_all: false`. Keep them within their shared semantics.
+For `plot_all: false`, check any explicit `sheet_path` as described
+above. A worksheet override also requires an available, compatible
+worksheet when verifying the complete job output.
+
+The same principle applies to IPC-2581. For example, `units: "in"`
+and `version: "B"` keep their meanings and can pass the exact
+settings check. Apply the later-option checks separately. The
+settings check establishes equivalence of the requested options.
+The generated output also depends on the input design, project,
+and selected KiCad release.
 
 ## Output records
 

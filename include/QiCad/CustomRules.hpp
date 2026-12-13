@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "QiCad/Common.hpp"
+#include "QiCad/Compatibility.hpp"
 #include "QiCad/CustomRules/Constraint.hpp"
 #include "QiCad/CustomRules/Expressions.hpp"
 #include "QiCad/CustomRules/Item.hpp"
@@ -54,6 +55,8 @@ namespace qicad {
         };
 
     }  // namespace customRules
+
+    class Board;
 
     /// A whole `.kicad_dru` document.  Rules apply in item order: a later
     /// matching rule replaces the values supplied by an earlier one.
@@ -137,6 +140,20 @@ namespace qicad {
 
         /// Every problem strict writing would report for these rules.
         [[nodiscard]] std::vector<Error> validate() const;
+
+        /// What writing this for `release` (WriteOptions::release) has no place for.
+        [[nodiscard]] Compatibility compatibility(KiCadRelease release) const;
+
+        /// The same check with `board` as the design the rules belong to: an
+        /// area selector call is matched against the board's zones and rule
+        /// areas, its own and its footprints'.  A call that can match none of
+        /// them is false in both releases.  One whose receiver is established
+        /// as non-zone keeps its result when everything it can match is a rule
+        /// area of the board's own, or of a footprint turned by a whole number
+        /// of right angles; a copper zone, or a footprint's rule area whose
+        /// outline the conversion rounds, is reported.  A standalone check
+        /// leaves those calls conditional on the board.
+        [[nodiscard]] Compatibility compatibility(KiCadRelease release, const Board& board) const;
 
         friend bool operator==(const CustomRules&, const CustomRules&) = default;
     };

@@ -68,6 +68,7 @@ namespace qicad::project {
         std::optional<double> maxLength;
         std::optional<double> widthToSizeFilterRatio;
         std::optional<std::string> targetName;
+        std::optional<bool> enabled;  ///< `td_enabled`, read from 10.0.7 under the same schema.
         Json extra = Json::object();
 
         friend bool operator==(const TeardropOptions&, const TeardropOptions&) = default;
@@ -109,6 +110,12 @@ namespace qicad::project {
         std::optional<std::vector<TeardropOptions>> teardropOptions;
         std::optional<std::vector<TeardropOptions>> teardropParameters;
         std::optional<TuningPatternSettings> tuningPatternSettings;
+        /// `zones_allow_external_fillets`, false by default: whether zone corner
+        /// smoothing can retain fillets or chamfers at concave corners that
+        /// extend beyond the zone outline.  A member of the same name directly
+        /// under `board` has no effect; nothing moves it, as moving it into
+        /// `design_settings` would activate it.
+        std::optional<bool> zonesAllowExternalFillets;
         Json extra = Json::object();
 
         friend bool operator==(const DesignSettings&, const DesignSettings&) = default;

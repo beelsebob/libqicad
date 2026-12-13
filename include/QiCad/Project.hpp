@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "QiCad/Common.hpp"
+#include "QiCad/Compatibility.hpp"
 #include "QiCad/Document.hpp"
 #include "QiCad/Json.hpp"
 #include "QiCad/Nets.hpp"
@@ -200,6 +201,9 @@ namespace qicad {
         /// Every problem that strict writing would report for this Project (an
         /// empty vector means the project is valid).
         [[nodiscard]] std::vector<Error> validate() const;
+
+        /// What writing this for `release` (WriteOptions::release) has no place for.
+        [[nodiscard]] Compatibility compatibility(KiCadRelease release) const;
 
         friend bool operator==(const Project& a, const Project& b) { return static_cast<const Document&>(a) == static_cast<const Document&>(b); }
 

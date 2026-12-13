@@ -1,0 +1,6 @@
+(kicad_symbol_lib (version 20211014) (generator qicad_tests)
+  (symbol "R_Small" (extends "R")
+    (property "Reference" "R" (id 0) (at 0 2.54 0) (effects (font (size 1.27 1.27))))
+    (property "Value" "R_Small" (id 1) (at 0 -2.54 0) (effects (font (size 1.27 1.27))))
+  )
+)

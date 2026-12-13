@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include "NumberedSheets.hpp"
 #include "QiCad/Environment.hpp"
 #include "QiCad/FootprintLibraries.hpp"
 #include "QiCad/Project.hpp"
@@ -539,6 +540,56 @@ TEST_CASE("netlist: each use of a sheet, its paths, properties and classes") {
     REQUIRE_OK(files);
     CHECK(files->text.find(" ( /" + std::string(Hierarchy::s1) + "/" + symbolUuid(1) + " R:R_0603  R1 1k\n") != std::string::npos);
     CHECK(files->text.find(" ( /" + std::string(Hierarchy::s2) + "/" + symbolUuid(1) + " R:R_0603  R2 1k\n") != std::string::npos);
+}
+
+TEST_CASE("netlist: sheets and components are in the order of their page numbers") {
+    const test::NumberedSheets sheets("netlist");
+    auto made = sheets.root.netlist(sheets.environment, options());
+    REQUIRE_OK(made);
+    // N is before the sheet placing it, and the root last.
+    std::vector<std::string> names;
+    for (const auto& sheet : made->design.sheets) {
+        CHECK(sheet.number == static_cast<std::int64_t>(names.size()) + 1);
+        names.push_back(sheet.names);
+    }
+    CHECK((names == std::vector<std::string>{"/B/N/", "/A/", "/B/", "/"}));
+    CHECK(made->design.sheets[0].tstamps == sheets.pathN.substr(std::string(sheets.rootPath).size()) + "/");
+    CHECK(made->design.sheets[3].tstamps == "/");
+
+    std::vector<std::string> components;
+    for (const auto& c : made->components) {
+        components.push_back(c.reference + " " + c.value + " " + c.sheetNames);
+    }
+    CHECK((components == std::vector<std::string>{"R1 1k /B/N/", "R9 on N /B/N/", "R2 1k /A/", "R9 on A /A/", "R3 1k /B/", "R4 1k /"}));
+
+    // What a sheet takes from those placing it does not depend on the order.
+    CHECK((net(*made, "/B/N/X").nodes == std::vector<qicad::netlist::Node>{{"R1", "1", std::nullopt, "passive"}}));
+    CHECK((component(*made, "R1").componentClasses == qicad::StringList{"Analog"}));
+    CHECK((component(*made, "R3").componentClasses == qicad::StringList{"Analog"}));
+    CHECK(component(*made, "R2").componentClasses.empty());
+    CHECK(component(*made, "R4").componentClasses.empty());
+
+    // The legacy formats take them in the same order.
+    auto files = sheets.root.netlistFiles(sheets.environment, options(Format::OrcadPcb2));
+    REQUIRE_OK(files);
+    std::vector<std::size_t> at;
+    for (const char* reference : {"  R1 1k", "  R2 1k", "  R3 1k", "  R4 1k"}) {
+        at.push_back(files->text.find(reference));
+    }
+    CHECK(at.back() != std::string::npos);
+    CHECK(std::ranges::is_sorted(at));
+
+    // With A's page number, or none, B has the first one free: 2.
+    for (const char* page : {"3", ""}) {
+        const test::NumberedSheets repaired("netlist", page);
+        const auto again = repaired.root.netlist(repaired.environment, options());
+        REQUIRE_OK(again);
+        names.clear();
+        for (const auto& sheet : again->design.sheets) {
+            names.push_back(sheet.names);
+        }
+        CHECK((names == std::vector<std::string>{"/B/N/", "/B/", "/A/", "/"}));
+    }
 }
 
 TEST_CASE("netlist: variants record what differs from base") {

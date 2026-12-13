@@ -460,7 +460,7 @@ namespace qicad {
                                                        quotedName(file.fileName) + " on this filesystem"});
                 }
             }
-            if (auto error = detail::checkSymbolLibraryOverwrite(path, options.allowVersionDowngrade)) {
+            if (auto error = detail::checkSymbolLibraryOverwrite(path, options.allowVersionDowngrade || options.release)) {
                 return std::unexpected(*error);
             }
         }

@@ -8,6 +8,7 @@
 #include <string>
 #include <variant>
 
+#include "Detail/Compatibility.hpp"
 #include "Detail/Writer.hpp"
 #include "QiCad/Common.hpp"
 #include "QiCad/Json.hpp"
@@ -41,6 +42,7 @@ namespace qicad::detail {
     static Json encode(WriteContext& ctx, const std::string& path, const project::SchematicDrawing& v);
     static Json encode(WriteContext& ctx, const std::string& path, const project::AnnotationSettings& v);
     static Json encode(WriteContext& ctx, const std::string& path, const project::SymbolComparison& v);
+    static Json encode(WriteContext& ctx, const std::string& path, const project::NgspiceSettings& v);
     static Json encode(WriteContext& ctx, const std::string& path, const project::SchematicSettings& v);
     static Json encode(WriteContext& ctx, const std::string& path, project::PinConflict v);
     static Json encode(WriteContext& ctx, const std::string& path, const project::ErcSettings& v);
@@ -178,8 +180,18 @@ namespace qicad::detail {
         return w.take();
     }
 
+    static Json encode(WriteContext& ctx, const std::string& path, const project::NgspiceSettings& v) {
+        ObjectWriter w(ctx, path, v.extra);
+        w.optional("meta", v.metadata);
+        w.optional("workbook_filename", v.workbookFilename);
+        w.optional("fix_include_paths", v.fixIncludePaths);
+        w.optional("model_mode", v.modelMode);
+        return w.take();
+    }
+
     static Json encode(WriteContext& ctx, const std::string& path, const project::SchematicSettings& v) {
         ObjectWriter w(ctx, path, v.extra);
+        w.optional("meta", v.metadata);
         w.optional("top_level_sheets", v.topLevelSheets);
         w.optional("variants", v.variants);
         w.optional("drawing", v.drawing);
@@ -188,6 +200,8 @@ namespace qicad::detail {
         w.optional("legacy_lib_list", v._legacy.libraryList);
         w.optional("annotate_start_num", v.annotateStartNumber);
         w.optional("annotation", v.annotationSettings);
+        w.optional("reuse_designators", v.reuseDesignators);
+        w.optional("used_designators", v.usedDesignators);
         w.optional("subpart_id_separator", v.subpartIdSeparator);
         w.optional("subpart_first_id", v.subpartFirstId);
         w.optional("compare_symbols", v.compareSymbols);
@@ -199,6 +213,7 @@ namespace qicad::detail {
         w.optional("bom_presets", v.bomPresets);
         w.optional("bom_fmt_settings", v.bomFormatSettings);
         w.optional("bom_fmt_presets", v.bomFormatPresets);
+        w.optional("ngspice", v.ngspiceSettings);
         return w.take();
     }
 
@@ -520,6 +535,7 @@ namespace qicad::detail {
         w.optional("td_maxlen", v.maxLength);
         w.optional("td_width_to_size_filter_ratio", v.widthToSizeFilterRatio);
         w.optional("td_target_name", v.targetName);
+        w.optional("td_enabled", v.enabled);
         return w.take();
     }
 
@@ -555,6 +571,7 @@ namespace qicad::detail {
         w.optional("teardrop_options", v.teardropOptions);
         w.optional("teardrop_parameters", v.teardropParameters);
         w.optional("tuning_pattern_settings", v.tuningPatternSettings);
+        w.optional("zones_allow_external_fillets", v.zonesAllowExternalFillets);
         return w.take();
     }
 
@@ -629,7 +646,6 @@ namespace qicad::detail {
     static Json encode(WriteContext& ctx, const std::string& path, const project::BoardSettings& v) {
         ObjectWriter w(ctx, path, v.extra);
         w.optional("design_settings", v.designSettings);
-        w.optional("zones_allow_external_fillets", v.zonesAllowExternalFillets);
         w.optional("layer_presets", v.layerPresets);
         w.optional("viewports", v.viewports);
         w.optional("3dviewports", v.viewports3d);
@@ -700,9 +716,13 @@ namespace qicad::detail {
             return group ? group->metadata : none;
         };
         const std::optional<Metadata>& design = p.boardSettings() && p.boardSettings()->designSettings ? p.boardSettings()->designSettings->metadata : none;
+        const std::optional<Metadata>& ngspice =
+            p.schematicSettings() && p.schematicSettings()->ngspiceSettings ? p.schematicSettings()->ngspiceSettings->metadata : none;
         return {
             {metadataOf(p.netSettings()), "/net_settings/meta", project::versions::netSettings},
             {design, "/board/design_settings/meta", project::versions::designSettings},
+            {metadataOf(p.schematicSettings()), "/schematic/meta", project::versions::schematic},
+            {ngspice, "/schematic/ngspice/meta", project::versions::ngspice},
             {metadataOf(p.ercSettings()), "/erc/meta", project::versions::erc},
             {metadataOf(p.tuningProfiles()), "/tuning_profiles/meta", project::versions::tuningProfiles},
             {metadataOf(p.componentClassSettings()), "/component_class_settings/meta", project::versions::componentClassSettings},
@@ -710,7 +730,9 @@ namespace qicad::detail {
     }
 
     /// Encode with version handling; returns the document or the first hard error.
-    static Result<Json> buildDocument(const Project& project, bool allowDowngrade, bool upgradeVersions) {
+    /// `unknownMembers`, when given, collects the path of every member the model
+    /// does not interpret, for a compatibility check to report.
+    static Result<Json> buildDocument(const Project& project, bool allowDowngrade, bool upgradeVersions, std::vector<std::string>* unknownMembers = nullptr) {
         if (auto error = checkVersion(project.metadata(), project::versions::current, "/meta/version", allowDowngrade)) {
             return std::unexpected(*error);
         }
@@ -721,6 +743,7 @@ namespace qicad::detail {
         }
 
         WriteContext ctx;
+        ctx.unknownMembers = unknownMembers;
         Json document = encode(ctx, "", project);
         if (ctx.failed()) {
             return std::unexpected(*ctx.error());
@@ -748,9 +771,16 @@ namespace qicad {
         if (auto error = detail::checkWriteOptions(options)) {
             return std::unexpected(*error);
         }
-        auto document = detail::buildDocument(project, options.allowVersionDowngrade, options.upgradeVersions);
+        auto document = detail::buildDocument(project, options.allowVersionDowngrade || options.release, options.upgradeVersions);
         if (!document) {
             return document;
+        }
+        if (options.release) {
+            // The release's member conversions; the findings they report are the
+            // caller's to enforce, through compatibility() and refusal(): the
+            // serialization writes for the release whatever they are.
+            Compatibility found;
+            detail::downgradeProject(*document, *options.release, found);
         }
         if (auto error = detail::checkRepresentable(*document)) {
             return std::unexpected(*error);
@@ -762,6 +792,21 @@ namespace qicad {
             }
         }
         return document;
+    }
+
+    Compatibility Project::compatibility(KiCadRelease release) const {
+        Compatibility out;
+        if (const auto entry = detail::unverifiedRootVersion(metadata())) {
+            out.unverified.push_back(std::move(*entry));
+        }
+        std::vector<std::string> unknownMembers;
+        if (auto document = detail::buildDocument(*this, /*allowDowngrade=*/true, /*upgradeVersions=*/false, &unknownMembers)) {
+            detail::recordUnknownMembers(unknownMembers, out);
+            detail::downgradeProject(*document, release, out);
+        } else {
+            out.refused.push_back(std::move(document.error()));
+        }
+        return out;
     }
 
     std::vector<Error> Project::validate() const {

@@ -44,7 +44,8 @@ The notation below uses `[]` for optional material and `{}` for repetition.  Lit
 
 `rule-name`, `expression-string`, a named layer, and a net name may be either a quoted atom or an unquoted atom where that atom contains no separators.  For portable output, quote them.
 
-The version list must be the first top-level list.  A reader should require it, retain its integer, and still validate all actual clauses and vocabulary.  Current output is `(version 2)`; do not use the version number by itself to assume a later vocabulary is understood.
+The version list must be the first top-level list.  A reader should require it, retain its integer, and still validate all actual clauses and vocabulary.  Current output is `(version 2)`. For a KiCad 10 target, see the
+[rule compatibility and diagnostics](KiCad%20File-Format%20Conventions.md#custom-rules-in-kicad-10).
 
 Each rule may contain any number of constraints, at most one `layer` clause, and at most one `severity` clause.  A rule must not contain the same constraint type twice.  The current parser accepts more than one `condition` clause and uses the last one; every supplied condition is parsed and must be syntactically valid even though an earlier one is superseded.  A writer must emit at most one.  A missing or empty condition means that the rule is unconditional.  A missing layer clause means all layers.  A missing severity leaves the board `rule_severities` setting for the emitted report identifier in force; that setting defaults to error when it is absent.  The empty string is a valid rule name, and repeated item kinds in `disallow` are harmless duplicates.
 
@@ -192,6 +193,11 @@ underscores in an expression property name stand for spaces in its display
 name.  Thus `Pad_Type` addresses `Pad Type`, while `Net_Name` is not an alias
 for `NetName`.
 
+On a zone, including a rule area, `Name` is the string from its
+`(name ...)` member. KiCad 10.0.0 supports this property. For example,
+`A.Name == '*FP'` matches a zone named `KeepoutFP`. Use `NetName` for
+the name of the assigned net.
+
 `A.Net` is the numeric board net code, not the net name. `A.NetName` is the
 displayed net name. Comparing two `NetName` values tests net identity; comparing
 one with a quoted literal compares the name.  A property not applicable to an
@@ -245,9 +251,10 @@ for checks whose traversal is specifically over tracks.  See [Design Rule
 Checking](Design%20Rule%20Checking.md#constraint-resolution) for the resulting
 clearance, filling, and `disallow` behaviour.
 
-String equality is exact under KiCad's case-insensitive string comparison.
-Only arguments to a documented pattern-taking function use wildcard matching;
-`*` and `?` are not special in an ordinary string comparison.  Missing,
+Ordinary string comparisons with `==` and `!=` ignore case. A quoted
+pattern on the right can use `*` for any sequence of characters and
+`?` for one character. The pattern is matched against the whole
+string. Missing,
 inapplicable, or absent optional properties are undefined (or `null` for an
 absent optional numeric property). They do not become a stored zero, empty
 string, or default enum, although their Boolean/numeric coercion is zero.

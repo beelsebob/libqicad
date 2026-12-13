@@ -115,9 +115,27 @@ namespace qicad::project {
         friend bool operator==(const SchematicSettingsLegacy&, const SchematicSettingsLegacy&) = default;
     };
 
-    /// `schematic`.  Simulation settings (e.g. `ngspice`) are kept in `extra`, as
-    /// are any other members not listed here.
+    /// `schematic.ngspice`: the simulator preferences, its own schema 0, with
+    /// the same meanings and defaults in KiCad 10.0.0 and the current schema.
+    struct NgspiceSettings {
+        std::optional<Metadata> metadata;
+        /// Simulator workbook to open, resolved from the project directory when
+        /// relative; empty by default.
+        std::optional<std::string> workbookFilename;
+        /// The simulator option to add full paths to SPICE `.include` library
+        /// directives; true by default.
+        std::optional<bool> fixIncludePaths;
+        /// Simulator compatibility mode, 0 through 5, default 4.
+        std::optional<std::int64_t> modelMode;
+        Json extra = Json::object();
+
+        friend bool operator==(const NgspiceSettings&, const NgspiceSettings&) = default;
+    };
+
+    /// `schematic`.  The simulation preferences are `ngspice`, with their own
+    /// schema; any other members not listed here are kept in `extra`.
     struct SchematicSettings {
+        std::optional<Metadata> metadata;
         std::optional<std::vector<TopLevelSheet>> topLevelSheets;
         std::optional<std::vector<SchematicVariant>> variants;
         std::optional<SchematicDrawing> drawing;
@@ -126,6 +144,11 @@ namespace qicad::project {
 
         std::optional<std::int64_t> annotateStartNumber;
         std::optional<AnnotationSettings> annotationSettings;
+        /// Whether annotating may give a reference in `usedDesignators` that no
+        /// symbol has any more; true if unset.
+        std::optional<bool> reuseDesignators;
+        /// Every reference annotating has given, as `C1-3,R2,R5-7`.
+        std::optional<std::string> usedDesignators;
         std::optional<std::int64_t> subpartIdSeparator;  ///< Historical integer character code.
         std::optional<std::int64_t> subpartFirstId;      ///< Historical integer character code.
 
@@ -142,6 +165,7 @@ namespace qicad::project {
         std::optional<Json> bomPresets;         ///< BOM-dialog persistence; retained verbatim.
         std::optional<Json> bomFormatSettings;  ///< BOM-dialog persistence; retained verbatim.
         std::optional<Json> bomFormatPresets;   ///< BOM-dialog persistence; retained verbatim.
+        std::optional<NgspiceSettings> ngspiceSettings;
         /// Kept only for older files; the leading underscore marks it as legacy.
         SchematicSettingsLegacy _legacy;
         Json extra = Json::object();

@@ -806,7 +806,7 @@ namespace qicad::detail {
             for (const std::size_t i : package.placements) {
                 const NetlistPlacement& p = design.placements[i];
                 std::string room;
-                if (!design.pages[p.page].parent) {
+                if (design.humanPaths[p.page] == "/") {
                     room = design.base.schematicPath ? design.base.schematicPath->stem().string() : std::string();
                 } else {
                     std::string path = design.humanPaths[p.page];

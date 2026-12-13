@@ -1,0 +1,16 @@
+(kicad_pcb
+  (version 20261018)
+  (generator "qicad_tests")
+  (layers
+    (0 "F.Cu" signal)
+    (2 "B.Cu" signal)
+    (25 "Edge.Cuts" user)
+  )
+  (zone
+    (layers "F.Cu")
+    (uuid "00000000-0000-4000-8000-000000000001")
+    (name "K")
+    (keepout (tracks not_allowed) (vias not_allowed) (copperpour allowed) (pads allowed) (footprints allowed))
+    (polygon (pts (xy 0 0) (xy 10 0) (xy 10 10) (xy 0 10)))
+  )
+)

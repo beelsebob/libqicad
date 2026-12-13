@@ -21,44 +21,120 @@
 
 namespace qicad::detail {
 
-    /// One use of a sheet in a hierarchy: a page of its plot.
+    /// One use of a sheet in a project's hierarchy: a page of its plot.  A
+    /// top-level sheet is the root of a tree of them; a project can have
+    /// several.
     struct SchematicPage {
+        /// Its `page` is the number the sheet has once repaired
+        /// (schematicPages()), or only as recorded (recordedPages()).  A
+        /// top-level sheet of several has its name in the project's list, and
+        /// each but the one the pages were found from its file and document.
         SchematicSheet sheet;
-        /// The document shown on the page; the root's is the schematic the
-        /// pages were found from, which must outlive them.
+        /// The document shown on the page: the schematic the pages were found
+        /// from, which must outlive them, or `sheet.schematic`.
         const Schematic* document = nullptr;
         /// The sheet symbol placing it, in its parent's document; null for
-        /// the root.
+        /// a top-level sheet.
         const schematic::SheetItem* placing = nullptr;
-        /// The index in the list of the page placing this one; none for the
-        /// root.
+        /// The index in the list of the page placing this one; none for a
+        /// top-level sheet.
         std::optional<std::size_t> parent;
         /// The human-readable sheet path: `/`, then each sheet name from the
-        /// root down followed by `/` (so `/A/B/`), names inserted literally.
+        /// top-level sheet down followed by `/`, names inserted literally: the
+        /// names of the sheets below it (so `/A/B/`), after its own if it is one
+        /// of several (`/Logic/A/B/`).
         std::string sheetPath;
-        /// Its place in the depth-first walk of the hierarchy, the root
-        /// first and each sheet's children in the order of its items.
+        /// Its place in the depth-first walk of the files, each top-level sheet's
+        /// hierarchy in turn, in the order of the project's list, and each
+        /// sheet's children in the order of its items.
         std::size_t walk = 0;
     };
 
-    /// The pages of the hierarchy with `root` as its root. A parent is before
-    /// all of its descendants; sibling subtrees are ordered by the placed
-    /// sheet's page value using KiCad's integer-then-natural comparison, then
-    /// by the original depth-first walk.
+    /// Given the error in reading a sheet, with the instance path of the sheet
+    /// placing it, empty for a top-level sheet.
+    using UnreadSheet = std::function<void(const std::string& parentPath, const Error& error)>;
+
+    /// What to call a sheet passed to UnreadSheet in a message.
+    [[nodiscard]] std::string unreadSheetName(const std::string& parentPath);
+
+    /// The pages of the project `root` is a top-level sheet of, in the order of
+    /// the walk (SchematicPage::walk), their page numbers as recorded.  They are
+    /// those of its own hierarchy, and when `environment.project` lists it with
+    /// others, of theirs (projectTrees()).
     /// A sheet that cannot be read is left out, with the sheets it would
-    /// place, and passed to `onError` (when given) with the path of the
-    /// sheet placing it.
-    [[nodiscard]] std::vector<SchematicPage> schematicPages(const Schematic& root, const Environment& environment,
-                                                            const std::function<void(const std::string& parentPath, const Error& error)>& onError = {});
+    /// place, and passed to `onError` (when given).  `warnings` (when given)
+    /// gets what is odd in the project's list.
+    [[nodiscard]] std::vector<SchematicPage> recordedPages(const Schematic& root, const Environment& environment, const UnreadSheet& onError = {},
+                                                           std::vector<Error>* warnings = nullptr);
+
+    /// `pages` in the order of the walk (SchematicPage::walk), whatever order
+    /// they are in.
+    [[nodiscard]] std::vector<const SchematicPage*> pagesAsWalked(const std::vector<SchematicPage>& pages);
+
+    /// The page number each of `pages` has once those missing or repeated are
+    /// repaired, as KiCad does on loading: in pageNumberOrder() of the numbers
+    /// recorded, each is kept by the first page to have it, as it is written,
+    /// and every other page takes the lowest whole number from 1 that none
+    /// records.
+    ///
+    /// Our convention: two sheet symbols with one UUID on one sheet are one use
+    /// of it, with one number, as nothing tells their records apart.
+    [[nodiscard]] std::vector<std::string> repairedPageNumbers(const std::vector<SchematicPage>& pages);
+
+    /// The pages of the project `root` is a top-level sheet of (recordedPages()),
+    /// their page numbers repaired (repairedPageNumbers()), in the order it is
+    /// plotted (inPlotOrder()).
+    [[nodiscard]] std::vector<SchematicPage> schematicPages(const Schematic& root, const Environment& environment, const UnreadSheet& onError = {},
+                                                            std::vector<Error>* warnings = nullptr);
+
+    /// `pages` as they are plotted.  A parent is before all of its descendants;
+    /// sibling subtrees, and those of several top-level sheets, are ordered by the
+    /// sheet's page number using KiCad's integer-then-natural comparison, then
+    /// as pageNumberOrder() breaks ties.
+    [[nodiscard]] std::vector<SchematicPage> inPlotOrder(std::vector<SchematicPage> pages);
+
+    /// The index of the root above `pages[index]`, then of each page placing the
+    /// next, down to `index` itself.
+    [[nodiscard]] std::vector<std::size_t> pageAncestry(const std::vector<SchematicPage>& pages, std::size_t index);
+
+    /// Each page's place, counted from 0, in the depth-first walk of its
+    /// top-level sheet's hierarchy that takes each sheet's children by increasing
+    /// X, then Y, then UUID.  Each top-level sheet has a walk of its own.
+    [[nodiscard]] std::vector<std::size_t> hierarchyWalk(const std::vector<SchematicPage>& pages);
+
+    /// Each page's place, counted from 0, in those walks one after another, in
+    /// the order of the project's list.
+    [[nodiscard]] std::vector<std::size_t> projectWalk(const std::vector<SchematicPage>& pages);
+
+    /// The indices of `pages` in the order of their page values alone, whatever
+    /// sheet places them (schematicPages() keeps subtrees together), then of
+    /// hierarchyWalk().  A sheet can so be before the one placing it, and the
+    /// root need not be first.
+    ///
+    /// Our convention: equal places in two top-level sheets' walks are in the
+    /// order of the project's list.  KiCad's can vary between its builds, so the
+    /// documents leave this last tie to the reader.
+    [[nodiscard]] std::vector<std::size_t> pageNumberOrder(const std::vector<SchematicPage>& pages);
+
+    /// The place of each of `pages` in pageNumberOrder(), counted from 0: one
+    /// less than its virtual page number.
+    [[nodiscard]] std::vector<std::size_t> pageNumberPlaces(const std::vector<SchematicPage>& pages);
+
+    /// `pages` in pageNumberOrder(): the order ERC and netlists take them in.
+    [[nodiscard]] std::vector<SchematicPage> byPageNumber(std::vector<SchematicPage> pages);
+
+    /// The number annotation counts each page as: its page value when that is a
+    /// whole number; else its one-based place in pageNumberOrder().
+    [[nodiscard]] std::vector<std::int64_t> sheetNumbers(const std::vector<SchematicPage>& pages);
 
     /// `environment` for text drawn on `pages[index]`, searched before its
-    /// other sources: the page's values (`#`, its stored page, empty without
-    /// one; `##`, the number of pages; `SHEETNAME`, `Root` on the root, which
-    /// has none; `SHEETPATH`; `FILENAME`, of the page's own file, or of
-    /// `environment.schematicPath` on the root), its document's title block
-    /// (each name, empty when it has no value, so the root's is never
-    /// inherited), and the fields of the sheet symbol placing it; then the
-    /// fields of the sheet symbols placing each ancestor in turn.
+    /// other sources: the page's values (`#`, its page number, empty without
+    /// one; `##`, the number of pages; `SHEETNAME`, `Root` on the only
+    /// top-level sheet, which has none; `SHEETPATH`; `FILENAME`, of the page's
+    /// own file, or of `environment.schematicPath` on the schematic shown), its
+    /// document's title block (each name, empty when it has no value, so the
+    /// root's is never inherited), and the fields of the sheet symbol placing
+    /// it; then the fields of the sheet symbols placing each ancestor in turn.
     [[nodiscard]] Environment inSheetScope(const Environment& environment, const std::vector<SchematicPage>& pages, std::size_t index);
 
     /// The suffix that names unit `unit` of `definition` in a reference: none
@@ -140,8 +216,9 @@ namespace qicad::detail {
     /// and sheet scope (without the scopes `environment` adds for the text
     /// asking).  TARGET is, first, a symbol's instance path (its sheet's
     /// path, then its UUID); else its displayed reference; else, the last
-    /// symbol (in page order, then document order) whose displayed
-    /// reference is TARGET followed by one letter `A` to `Z`.
+    /// symbol whose displayed reference is TARGET followed by one letter `A`
+    /// to `Z`.  Symbols are looked through in pageNumberOrder(), whatever
+    /// order `pages` are in, then document order.
     ///
     /// A target without MEMBER shows `<Unresolved: TARGET:MEMBER>`; a
     /// reference naming no symbol shows `<Unresolved: TARGET>`, and an
@@ -180,7 +257,7 @@ namespace qicad::detail {
     /// from `environment.connectivity`; none when `member` is not one.  PIN
     /// is the complete stored number, matched exactly.  It is looked for
     /// among the symbol's active pins, then its definition's other units,
-    /// resolved on the first placed symbol (page order, then document
+    /// resolved on the first placed symbol (pageNumberOrder(), then document
     /// order) with the same base reference showing that unit, whatever its
     /// `lib_id`; a legacy `~` number is empty (`NET_NAME()`):
     /// `<Unit U not placed>` when none is, `<Unresolved: pin PIN>` when no

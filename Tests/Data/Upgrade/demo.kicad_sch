@@ -1,0 +1,46 @@
+(kicad_sch (version 20211123) (generator qicad_tests)
+
+  (uuid a0000000-0000-4000-8000-000000000001)
+
+  (paper "A4")
+
+  (lib_symbols
+    (symbol "Demo:R" (pin_names hide) (in_bom yes) (on_board yes)
+      (property "Reference" "R" (id 0) (at 0 2.54 0) (effects (font (size 1.27 1.27))))
+      (property "Value" "R" (id 1) (at 0 -2.54 0) (effects (font (size 1.27 1.27))))
+      (symbol "R_1_1"
+        (pin passive line (at -2.54 0 0) (length 1.27) (name "~" (effects (font (size 1.27 1.27)))) (number "1" (effects (font (size 1.27 1.27)))))
+      )
+    )
+  )
+
+  (symbol (lib_id "Demo:R") (at 50.8 50.8 0) (unit 1)
+    (in_bom yes) (on_board yes)
+    (uuid e0000000-0000-4000-8000-000000000001)
+    (property "Reference" "R?" (id 0) (at 50.8 48.26 0) (effects (font (size 1.27 1.27))))
+    (property "Value" "10k" (id 1) (at 50.8 53.34 0) (effects (font (size 1.27 1.27))))
+    (pin "1" (uuid e0000000-0000-4000-8000-000000000011))
+  )
+
+  (sheet (at 25.4 76.2) (size 25.4 12.7)
+    (stroke (width 0.1524) (type solid) (color 0 0 0 0))
+    (fill (color 0 0 0 0))
+    (uuid a0000000-0000-4000-8000-00000000000a)
+    (property "Sheetname" "Left" (id 0) (at 25.4 75.4 0) (effects (font (size 1.27 1.27))))
+    (property "Sheetfile" "channel.kicad_sch" (id 1) (at 25.4 89.7 0) (effects (font (size 1.27 1.27))))
+  )
+
+  (sheet_instances
+    (path "/" (page "1"))
+    (path "/a0000000-0000-4000-8000-00000000000a" (page "2"))
+  )
+
+  (symbol_instances
+    (path "/e0000000-0000-4000-8000-000000000001"
+      (reference "R7") (unit 1) (value "4k7") (footprint "")
+    )
+    (path "/a0000000-0000-4000-8000-00000000000a/e0000000-0000-4000-8000-000000000002"
+      (reference "R8") (unit 1) (value "1k") (footprint "")
+    )
+  )
+)

@@ -96,7 +96,8 @@ namespace qicad::detail {
         Environment active;
         std::vector<SchematicPage> pages;
         /// The human-readable path of each page: `/`, then each sheet's name
-        /// shown in its parent's scope, followed by `/`.
+        /// shown in its parent's scope, followed by `/`; the first is its
+        /// top-level sheet's, shown by the project alone, if it is one of several.
         std::vector<std::string> humanPaths;
         SchematicGraph graph;
         /// Page by page, in document order.
@@ -118,8 +119,9 @@ namespace qicad::detail {
         [[nodiscard]] const Schematic& documentOf(std::size_t page) const { return *pages[page].document; }
         [[nodiscard]] const std::string& pathOf(std::size_t page) const { return pages[page].sheet.path; }
 
-        /// The UUID prefix of a page: `/`, then each sheet UUID below the
-        /// root followed by `/`.
+        /// The UUID prefix of a page: `/`, then each sheet UUID below its
+        /// top-level sheet followed by `/`.  That of every top-level sheet is so
+        /// `/`: only human paths tell several apart.
         [[nodiscard]] std::string uuidPrefix(std::size_t page) const;
 
         /// The scope a placement's text is shown in under `variantName` (none for
@@ -161,16 +163,16 @@ namespace qicad::detail {
         mutable std::map<std::pair<std::string, std::string>, std::string> _referenceFootprints;
     };
 
-    /// The design a netlist of the hierarchy with `root` as its root is made
-    /// from, under `environment` and `options`.  Fails with the error of a
-    /// sheet that cannot be read.
+    /// The design a netlist of the project `root` is a top-level sheet of
+    /// (schematicPages()) is made from, under `environment` and `options`.
+    /// Fails with the error of a sheet that cannot be read.
     ///
     /// Our conventions, where the documents leave a choice open:
     ///
-    ///  * A multi-unit component's fields are met in hierarchy order, then
+    ///  * A multi-unit component's fields are met in page order, then
     ///    placement UUID, for their order of first encounter.
-    ///  * A schematic has one root: the project's top-level sheet list is not
-    ///    read, so human paths always start at `/`.
+    ///  * The net chains are those of every top-level sheet's file, the first in
+    ///    the order of the project's list to have a name giving it.
     ///  * Net names the natural comparator finds equal (`/A01`, `/A1`) are
     ///    ordered by their bytes.
     [[nodiscard]] Result<std::unique_ptr<NetlistDesign>> netlistDesign(const Schematic& root, const Environment& environment, const netlist::Options& options);

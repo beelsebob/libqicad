@@ -81,7 +81,7 @@ namespace qicad::schematic {
     /// The nets of a hierarchy, and where they are.
     struct Connectivity {
         std::vector<ConnectedNet> nets;
-        /// One for each use of a sheet, in page order (the root first).
+        /// One for each use of a sheet; find one by its path with sheet().
         std::vector<SheetConnections> sheets;
 
         /// The connections of the sheet instance whose path is `path`, or null.

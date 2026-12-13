@@ -112,6 +112,15 @@ TEST_CASE("rule conditions: wildcards") {
     CHECK(wildcardMatch("a*b*c", "aXXbYbc"));
     CHECK(!wildcardMatch("a*b*c", "aXXbYbcd"));
     CHECK(!wildcardMatch("u1", "U1"));
+    // A quoted string on the right of `==` or `!=` is a pattern: `*` and `?`
+    // match the whole string, ignoring case.
+    CHECK(holds("A.Type == 'Pad*'", pad));
+    CHECK(holds("A.Type == '*ad'", pad));
+    CHECK(holds("A.Type == 'Pa?'", pad));
+    CHECK(holds("A.NetClass == 'Pow*'", pad));
+    CHECK(holds("A.Type != 'Via*'", pad));
+    CHECK(!holds("A.Type == 'Track*'", pad));
+    CHECK(!holds("A.Type == 'Pad?'", pad));  // `?` wants one more character
 }
 
 namespace {
@@ -294,6 +303,27 @@ TEST_CASE("clearances: a teardrop is a track to conditions, of either kind, and 
     // Any other zone is a zone to conditions.
     const qicad::ClearanceResolver ordinary(board(zone + items), environment, &r);
     CHECK(ordinary.clearance({0, std::nullopt}, {1, std::nullopt}, "F.Cu")->rule == "zones");
+}
+
+TEST_CASE("clearances: a zone's name is a condition's property") {
+    const qicad::Project p = project();
+    qicad::Environment environment;
+    environment.project = &p;
+    const qicad::CustomRules r = rules("(rule \"named\" (constraint clearance (min 3mm)) (condition \"A.Type == 'Zone' && A.Name == '*FP'\"))\n");
+    const auto namedZone = [](const std::string& name) {
+        return "(zone (net \"GND\") (name \"" + name +
+               "\") (layers \"F.Cu\") (uuid \"00000000-0000-0000-0000-000000000001\")"
+               " (connect_pads (clearance 0.25)) (polygon (pts (xy 0 0) (xy 20 0) (xy 20 20) (xy 0 20))))\n";
+    };
+    // The pattern matches the stored name, ignoring case: the rule applies.
+    const qicad::ClearanceResolver resolver(board(namedZone("KeepoutFP") + items), environment, &r);
+    const auto against = resolver.clearance({0, std::nullopt}, {1, std::nullopt}, "F.Cu");
+    REQUIRE(against);
+    CHECK(against->rule == "named");
+    CHECK(against->value == 3.0);
+    // A name the pattern does not match leaves the net class's clearance.
+    const qicad::ClearanceResolver other(board(namedZone("Keepout") + items), environment, &r);
+    CHECK(other.clearance({0, std::nullopt}, {1, std::nullopt}, "F.Cu")->value == 0.5);
 }
 
 TEST_CASE("clearances: groups, sheets and component classes in conditions") {

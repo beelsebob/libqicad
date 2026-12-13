@@ -1,10 +1,13 @@
 // The text variables of a schematic's pages and symbols.
 #include "Detail/SchematicText.hpp"
+#include "Detail/ProjectSheets.hpp"
 #include "Detail/SchematicDrawing.hpp"
+#include "Detail/SchematicGraph.hpp"
 
 #include <algorithm>
-#include <charconv>
 #include <cctype>
+#include <charconv>
+#include <functional>
 #include <map>
 #include <numeric>
 #include <set>
@@ -166,16 +169,6 @@ namespace qicad::detail {
             return naturalPageCompare(left, right);
         }
 
-        /// The sheet symbol whose UUID is `id` in `document`, or null.
-        const schematic::SheetItem* sheetItem(const Schematic& document, const Uuid& id) {
-            for (const schematic::Item& item : document.items()) {
-                if (const auto* sheet = qicad::getIf<schematic::SheetItem>(&item); sheet && sheet->uuid() == id) {
-                    return sheet;
-                }
-            }
-            return nullptr;
-        }
-
         /// The instance recorded for `symbol` on the use of its sheet at
         /// `sheetPath`, in any project, or null.
         const schematic::SymbolSheetInstance* instanceOf(const schematic::SymbolInstanceItem& symbol, std::string_view sheetPath) {
@@ -317,9 +310,10 @@ namespace qicad::detail {
 
         /// The symbol `target` names among `pages` (see schematicCrossReference()).
         std::optional<Target> findTarget(const std::vector<SchematicPage>& pages, const Environment& environment, const std::string& target) {
+            const std::vector<std::size_t> order = pageNumberOrder(pages);
             std::optional<Target> byParent;
             for (const bool byPath : {true, false}) {
-                for (std::size_t index = 0; index < pages.size(); ++index) {
+                for (const std::size_t index : order) {
                     const SchematicPage& page = pages[index];
                     for (const schematic::Item& item : page.document->items()) {
                         const auto* symbol = qicad::getIf<schematic::SymbolInstanceItem>(&item);
@@ -403,49 +397,104 @@ namespace qicad::detail {
         return out + letters;
     }
 
-    std::vector<SchematicPage> schematicPages(const Schematic& root, const Environment& environment,
-                                              const std::function<void(const std::string& parentPath, const Error& error)>& onError) {
-        std::vector<SchematicPage> pages;
-        std::map<std::string, std::size_t> byPath;
-        root.forEachSheet(
-            environment,
-            [&](const Schematic& document, const SchematicSheet& sheet) {
-                SchematicPage page{sheet, &document, nullptr, std::nullopt, "/", pages.size()};
-                if (sheet.parentPath) {
-                    if (const auto found = byPath.find(*sheet.parentPath); found != byPath.end()) {
-                        page.parent = found->second;
-                        const SchematicPage& parent = pages[found->second];
-                        page.placing = sheet.sheetId ? sheetItem(*parent.document, *sheet.sheetId) : nullptr;
-                        page.sheetPath = parent.sheetPath + sheet.name.value_or("") + "/";
-                    }
-                }
-                // A sheet's own document lives as long as its page holds it.
-                page.document = sheet.schematic ? sheet.schematic.get() : &root;
-                byPath[sheet.path] = pages.size();
-                pages.push_back(std::move(page));
-            },
-            [&](const std::string& parentPath, const Error& error) {
-                if (onError) {
-                    onError(parentPath, error);
-                }
-            });
+    namespace {
 
+        /// `pages` in `order`, each still with its own parent.
+        std::vector<SchematicPage> reordered(std::vector<SchematicPage> pages, const std::vector<std::size_t>& order) {
+            std::vector<std::size_t> newIndex(pages.size());
+            for (std::size_t index = 0; index < order.size(); ++index) {
+                newIndex[order[index]] = index;
+            }
+            std::vector<SchematicPage> out;
+            out.reserve(pages.size());
+            for (const std::size_t page : order) {
+                out.push_back(std::move(pages[page]));
+                if (out.back().parent) {
+                    out.back().parent = newIndex[*out.back().parent];
+                }
+            }
+            return out;
+        }
+
+    }  // namespace
+
+    std::string unreadSheetName(const std::string& parentPath) {
+        return parentPath.empty() ? std::string("a top-level sheet of the project") : "a sheet placed on " + parentPath;
+    }
+
+    std::vector<SchematicPage> recordedPages(const Schematic& root, const Environment& environment, const UnreadSheet& onError, std::vector<Error>* warnings) {
+        std::vector<Error> unused;
+        const auto trees = projectTrees(root, environment, warnings ? *warnings : unused, [&onError](const Error& error) {
+            if (onError) {
+                onError({}, error);
+            }
+        });
+        return joinedPages(trees, onError);
+    }
+
+    std::vector<const SchematicPage*> pagesAsWalked(const std::vector<SchematicPage>& pages) {
+        std::vector<const SchematicPage*> out;
+        for (const SchematicPage& page : pages) {
+            out.push_back(&page);
+        }
+        std::ranges::sort(out, {}, &SchematicPage::walk);
+        return out;
+    }
+
+    std::vector<std::string> repairedPageNumbers(const std::vector<SchematicPage>& pages) {
+        std::set<std::string> recorded;
+        for (const SchematicPage& page : pages) {
+            recorded.insert(page.sheet.page.value_or(""));
+        }
+
+        // By the document holding its record, and the use it is of: a sheet
+        // placed twice with one UUID has one record, so one number.
+        std::map<std::pair<const Schematic*, std::string>, std::string> numbers;
+        std::set<std::string> claimed;
+        std::int64_t lowest = 1;
+        std::vector<std::string> out(pages.size());
+        for (const std::size_t page : pageNumberOrder(pages)) {
+            const Schematic* holder = pages[page].parent ? pages[*pages[page].parent].document : pages[page].document;
+            const auto [number, first] = numbers.try_emplace({holder, pages[page].sheet.path});
+            if (first) {
+                const std::string own = pages[page].sheet.page.value_or("");
+                if (!own.empty() && claimed.insert(own).second) {
+                    number->second = own;
+                } else {
+                    while (recorded.contains(std::to_string(lowest))) {
+                        ++lowest;
+                    }
+                    number->second = std::to_string(lowest++);
+                }
+            }
+            out[page] = number->second;
+        }
+        return out;
+    }
+
+    std::vector<SchematicPage> schematicPages(const Schematic& root, const Environment& environment, const UnreadSheet& onError, std::vector<Error>* warnings) {
+        std::vector<SchematicPage> pages = recordedPages(root, environment, onError, warnings);
+        const std::vector<std::string> numbers = repairedPageNumbers(pages);
+        for (std::size_t page = 0; page < pages.size(); ++page) {
+            pages[page].sheet.page = numbers[page];
+        }
+        return inPlotOrder(std::move(pages));
+    }
+
+    std::vector<SchematicPage> inPlotOrder(std::vector<SchematicPage> pages) {
         // KiCad's plotter sorts the complete hierarchy by the page number at
         // the first divergent sheet.  Consequently a parent's whole subtree
         // stays together, even if a child page number crosses a sibling's.
-        std::vector<std::size_t> original(pages.size());
-        std::iota(original.begin(), original.end(), 0);
-        const auto ancestry = [&pages](std::size_t page) {
-            std::vector<std::size_t> result;
-            for (std::optional<std::size_t> at = page; at; at = pages[*at].parent) {
-                result.push_back(*at);
-            }
-            std::reverse(result.begin(), result.end());
-            return result;
-        };
-        std::stable_sort(original.begin(), original.end(), [&](std::size_t left, std::size_t right) {
-            const std::vector<std::size_t> leftPath = ancestry(left);
-            const std::vector<std::size_t> rightPath = ancestry(right);
+        const std::vector<std::size_t> walked = hierarchyWalk(pages);
+        std::vector<std::vector<std::size_t>> ancestry;
+        for (std::size_t page = 0; page < pages.size(); ++page) {
+            ancestry.push_back(pageAncestry(pages, page));
+        }
+        std::vector<std::size_t> order(pages.size());
+        std::iota(order.begin(), order.end(), 0);
+        std::ranges::stable_sort(order, [&](std::size_t left, std::size_t right) {
+            const std::vector<std::size_t>& leftPath = ancestry[left];
+            const std::vector<std::size_t>& rightPath = ancestry[right];
             std::size_t common = 0;
             while (common < leftPath.size() && common < rightPath.size() && leftPath[common] == rightPath[common]) {
                 ++common;
@@ -453,41 +502,113 @@ namespace qicad::detail {
             if (common == leftPath.size() || common == rightPath.size()) {
                 return leftPath.size() < rightPath.size();
             }
-            const std::string& leftPage = pages[leftPath[common]].sheet.page.value_or("");
-            const std::string& rightPage = pages[rightPath[common]].sheet.page.value_or("");
-            if (const int comparison = comparePageNumbers(leftPage, rightPage); comparison != 0) {
+            const std::size_t leftSibling = leftPath[common];
+            const std::size_t rightSibling = rightPath[common];
+            const int comparison = comparePageNumbers(pages[leftSibling].sheet.page.value_or(""), pages[rightSibling].sheet.page.value_or(""));
+            if (comparison != 0) {
                 return comparison < 0;
             }
-            // The initial depth-first traversal is KiCad's virtual-page
-            // tie-breaker.  It is unique for a well-formed built hierarchy.
-            return left < right;
+            return std::pair(walked[leftSibling], pages[leftPath.front()].walk) < std::pair(walked[rightSibling], pages[rightPath.front()].walk);
         });
+        return reordered(std::move(pages), order);
+    }
 
-        std::vector<std::size_t> newIndex(pages.size());
-        for (std::size_t index = 0; index < original.size(); ++index) {
-            newIndex[original[index]] = index;
+    std::vector<std::size_t> pageAncestry(const std::vector<SchematicPage>& pages, std::size_t index) {
+        std::vector<std::size_t> out;
+        for (std::optional<std::size_t> at = index; at; at = pages[*at].parent) {
+            out.push_back(*at);
         }
-        std::vector<SchematicPage> sorted;
-        sorted.reserve(pages.size());
-        for (const std::size_t oldIndex : original) {
-            sorted.push_back(std::move(pages[oldIndex]));
-            if (sorted.back().parent) {
-                sorted.back().parent = newIndex[*sorted.back().parent];
+        std::ranges::reverse(out);
+        return out;
+    }
+
+    std::vector<std::size_t> hierarchyWalk(const std::vector<SchematicPage>& pages) {
+        // Each page's children as they are walked; one with no sheet symbol to
+        // place it by goes last.
+        std::vector<std::vector<std::size_t>> children(pages.size());
+        std::vector<std::size_t> roots;
+        for (std::size_t page = 0; page < pages.size(); ++page) {
+            (pages[page].parent ? children[*pages[page].parent] : roots).push_back(page);
+        }
+        const auto place = [&pages](std::size_t page) {
+            const schematic::SheetItem* sheet = pages[page].placing;
+            const ConnectionPoint at = sheet ? connectionPoint(sheet->position().position) : ConnectionPoint();
+            return std::tuple(sheet == nullptr, at, sheet && sheet->uuid() ? sheet->uuid()->str() : std::string(), pages[page].walk);
+        };
+        std::vector<std::size_t> walked(pages.size());
+        for (const std::size_t root : roots) {
+            std::vector<std::size_t> waiting{root};
+            for (std::size_t next = 0; !waiting.empty(); ++next) {
+                const std::size_t page = waiting.back();
+                waiting.pop_back();
+                walked[page] = next;
+                std::ranges::sort(children[page], std::ranges::greater(), place);
+                waiting.insert(waiting.end(), children[page].begin(), children[page].end());
             }
         }
-        return sorted;
+        return walked;
+    }
+
+    std::vector<std::size_t> projectWalk(const std::vector<SchematicPage>& pages) {
+        // Each tree starts where those before it end.
+        std::map<std::size_t, std::size_t> sizes;
+        std::vector<std::size_t> roots;
+        for (std::size_t page = 0; page < pages.size(); ++page) {
+            roots.push_back(pages[pageAncestry(pages, page).front()].walk);
+            ++sizes[roots.back()];
+        }
+        std::size_t start = 0;
+        for (auto& [root, size] : sizes) {
+            size = std::exchange(start, start + size);
+        }
+        std::vector<std::size_t> out = hierarchyWalk(pages);
+        for (std::size_t page = 0; page < pages.size(); ++page) {
+            out[page] += sizes.at(roots[page]);
+        }
+        return out;
+    }
+
+    std::vector<std::size_t> pageNumberOrder(const std::vector<SchematicPage>& pages) {
+        const std::vector<std::size_t> walked = hierarchyWalk(pages);
+        const std::vector<std::size_t> joined = projectWalk(pages);
+        std::vector<std::size_t> order(pages.size());
+        std::iota(order.begin(), order.end(), 0);
+        std::ranges::sort(order, [&](std::size_t left, std::size_t right) {
+            const int comparison = comparePageNumbers(pages[left].sheet.page.value_or(""), pages[right].sheet.page.value_or(""));
+            return comparison != 0 ? comparison < 0 : std::pair(walked[left], joined[left]) < std::pair(walked[right], joined[right]);
+        });
+        return order;
+    }
+
+    std::vector<std::size_t> pageNumberPlaces(const std::vector<SchematicPage>& pages) {
+        const std::vector<std::size_t> order = pageNumberOrder(pages);
+        std::vector<std::size_t> out(pages.size());
+        for (std::size_t place = 0; place < order.size(); ++place) {
+            out[order[place]] = place;
+        }
+        return out;
+    }
+
+    std::vector<SchematicPage> byPageNumber(std::vector<SchematicPage> pages) {
+        const std::vector<std::size_t> order = pageNumberOrder(pages);
+        return reordered(std::move(pages), order);
+    }
+
+    std::vector<std::int64_t> sheetNumbers(const std::vector<SchematicPage>& pages) {
+        const std::vector<std::size_t> places = pageNumberPlaces(pages);
+        std::vector<std::int64_t> numbers(pages.size());
+        for (std::size_t page = 0; page < pages.size(); ++page) {
+            numbers[page] = integerPageNumber(pages[page].sheet.page.value_or("")).value_or(static_cast<std::int64_t>(places[page]) + 1);
+        }
+        return numbers;
     }
 
     Environment inSheetScope(const Environment& environment, const std::vector<SchematicPage>& pages, std::size_t index) {
         // Outermost first, as each scope is searched before those already added.
-        std::vector<std::size_t> chain;
-        for (std::optional<std::size_t> at = index; at; at = pages[*at].parent) {
-            chain.push_back(*at);
-        }
         Environment out = environment;
-        for (auto at = chain.rbegin(); at != chain.rend(); ++at) {
-            if (pages[*at].placing) {
-                out = out.withTextScope(fieldsOf(pages[*at].placing->properties));
+        for (const std::size_t at : pageAncestry(pages, index)) {
+            if (pages[at].placing) {
+                out = out.withTextScope(fieldsOf(pages[at].placing->properties));
             }
         }
         const SchematicPage& page = pages[index];
@@ -758,7 +879,7 @@ namespace qicad::detail {
             return "<Unresolved: pin " + number + ">";
         }
         const auto reference = baseReferenceOf(symbol, pages[page].sheet.path);
-        for (std::size_t index = 0; index < pages.size(); ++index) {
+        for (const std::size_t index : pageNumberOrder(pages)) {
             for (const schematic::Item& item : pages[index].document->items()) {
                 const auto* other = qicad::getIf<schematic::SymbolInstanceItem>(&item);
                 if (other && baseReferenceOf(*other, pages[index].sheet.path) == reference &&

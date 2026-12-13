@@ -479,10 +479,10 @@ namespace qicad::detail {
         }
 
         /// For each shown text of a global label, the pages showing one, in
-        /// order and each once.
+        /// pageNumberOrder() and each once.
         std::map<std::string, std::vector<std::size_t>> globalLabelPages(const std::vector<SchematicPage>& pages, const Environment& environment) {
             std::map<std::string, std::vector<std::size_t>> out;
-            for (std::size_t index = 0; index < pages.size(); ++index) {
+            for (const std::size_t index : pageNumberOrder(pages)) {
                 const Environment scope = inSheetScope(environment, pages, index);
                 for (const auto& item : pages[index].document->items()) {
                     const auto* text = qicad::getIf<schematic::TextItem>(&item);
@@ -2096,6 +2096,7 @@ namespace qicad::detail {
         if (*sheet) {
             worksheetPainter.emplace(**sheet, environment.stylesheet.schematic.worksheetLines, environment, images);
         }
+        const std::vector<std::size_t> places = pageNumberPlaces(pages);
         for (std::size_t index = 0; index < pages.size(); ++index) {
             const SchematicPage& page = pages[index];
             auto paper = paperSize(page.document->pageSetup());
@@ -2110,9 +2111,9 @@ namespace qicad::detail {
             DrawnPage drawn;
             if (worksheetPainter) {
                 const Environment pageScope = worksheetScope(environment, pages, index);
-                auto lines = worksheetPainter->draw(
-                    WorksheetPage{*paper, static_cast<std::int64_t>(index + 1), [&](std::string_view text) { return pageScope.shownText(std::string(text)); },
-                                  drawingSettings(environment.project).defaultPen});
+                auto lines = worksheetPainter->draw(WorksheetPage{
+                    *paper, static_cast<std::int64_t>(places[index]) + 1, [&](std::string_view text) { return pageScope.shownText(std::string(text)); },
+                    drawingSettings(environment.project).defaultPen});
                 if (!lines) {
                     return std::unexpected(lines.error());
                 }
@@ -2133,8 +2134,8 @@ namespace qicad::detail {
                 const Point2d at = page.placing->position().position;
                 drawing.pages[*page.parent].annotations.push_back(DrawnPage::PageLink{transformedBox(geo::Box2d{at, at + page.placing->size}, transform), page.sheet.path});
             }
-            // `SHEETNAME (Page PAGE)`, or `Page PAGE` without a name; the
-            // root's name is `Root` when it has none.
+            // `SHEETNAME (Page PAGE)`, or `Page PAGE` without a name; that of
+            // the only top-level sheet, which has none, is `Root`.
             const std::string sheetName = page.sheet.name.value_or(page.parent ? "" : "Root");
             const std::string pageTitle = "Page " + page.sheet.page.value_or("");
             entry.title = sheetName.empty() ? pageTitle : sheetName + " (" + pageTitle + ")";
@@ -2175,8 +2176,10 @@ namespace qicad::detail {
                 siblings.insert(siblings.begin() + static_cast<std::ptrdiff_t>(groups[*parent]), std::move(entries[index]));
             }
         }
-        if (!pages.empty()) {
-            drawing.outline.push_back(std::move(entries[0]));
+        for (std::size_t index = 0; index < pages.size(); ++index) {
+            if (!pages[index].parent) {
+                drawing.outline.push_back(std::move(entries[index]));
+            }
         }
         drawing.images = images.take();
         return drawing;

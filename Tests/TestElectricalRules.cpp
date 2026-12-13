@@ -10,6 +10,7 @@
 #include <variant>
 #include <vector>
 
+#include "NumberedSheets.hpp"
 #include "QiCad/ElectricalRules.hpp"
 #include "QiCad/Environment.hpp"
 #include "QiCad/FootprintLibraries.hpp"
@@ -707,6 +708,79 @@ TEST_CASE("erc: sheet pins and hierarchical labels must match on each use of a s
     const qicad::OrderedJson json = erc::reportJson(report, options);
     REQUIRE(json["sheets"].size() == 3);
     CHECK(json["sheets"][1]["path"] == "/S1/");
+}
+
+TEST_CASE("erc: sheets are in the order of their page numbers, and in the JSON report as they are walked") {
+    test::NumberedSheets sheets("erc");
+    auto made = sheets.root.checkElectricalRulesAndWait(sheets.environment);
+    REQUIRE(made.has_value());
+    const erc::Report& report = *made;
+    std::vector<std::string> names;
+    std::vector<std::size_t> traversal;
+    for (const auto& sheet : report.sheets) {
+        names.push_back(sheet.name);
+        traversal.push_back(sheet.traversal);
+    }
+    // N is before the sheet placing it, and the root last.
+    CHECK((names == std::vector<std::string>{"/B/N/", "/A/", "/B/", "/"}));
+    CHECK((traversal == std::vector<std::size_t>{3, 1, 2, 0}));
+
+    // Violations are found sheet by sheet in that order.
+    std::vector<std::size_t> unconnected;
+    for (const auto& violation : report.violations) {
+        if (violation.check == Check::PinNotConnected && violation.items.at(0).kind == erc::ItemKind::Pin) {
+            unconnected.push_back(
+                static_cast<std::size_t>(std::ranges::find(report.sheets, violation.items[0].sheet, &erc::ReportSheet::path) - report.sheets.begin()));
+        }
+    }
+    CHECK(unconnected.size() == 8);
+    CHECK(std::ranges::is_sorted(unconnected));
+
+    // The root's hierarchical label, whose marker names no sheet, is the root's.
+    const auto label = std::ranges::find_if(
+        report.violations, [](const erc::Violation& v) { return v.check == Check::PinNotConnected && v.items.at(0).kind == erc::ItemKind::HierarchicalLabel; });
+    REQUIRE(label != report.violations.end());
+    REQUIRE(label->marker.has_value());
+    CHECK(!label->marker->mainItemSheetPath);
+    const auto groups = erc::bySheet(report);
+    REQUIRE(!groups.empty());
+    CHECK(groups.back().sheet == 3);
+    CHECK(std::ranges::find(groups.back().violations, static_cast<std::size_t>(label - report.violations.begin())) != groups.back().violations.end());
+
+    const std::string text = erc::reportFile(report, {});
+    std::vector<std::size_t> at;
+    for (const char* name : {"/B/N/", "/A/", "/B/", "/"}) {
+        at.push_back(text.find("\n***** Sheet " + std::string(name) + "\n"));
+    }
+    CHECK(at.back() != std::string::npos);
+    CHECK(std::ranges::is_sorted(at));
+    const qicad::OrderedJson json = erc::reportJson(report, {});
+    std::vector<std::string> walked;
+    for (const auto& sheet : json["sheets"]) {
+        walked.push_back(sheet["path"].get<std::string>());
+    }
+    CHECK((walked == std::vector<std::string>{"/", "/A/", "/B/", "/B/N/"}));
+
+    // The background job takes them in the same order.
+    sheets.root.setStandardInputs(sheets.environment);
+    sheets.root.ensureJob(qicad::schematic::JobKind::ElectricalRules);
+    sheets.root.waitForJobs();
+    const auto job = sheets.root.electricalRuleReport();
+    REQUIRE(job != nullptr);
+    CHECK(job->sheets == report.sheets);
+    CHECK(job->violations == report.violations);
+
+    // With A's page number, or none, B has the first one free: 2.
+    for (const char* page : {"3", ""}) {
+        const test::NumberedSheets repaired("erc", page);
+        const auto again = repaired.root.checkElectricalRulesAndWait(repaired.environment);
+        REQUIRE(again.has_value());
+        std::vector<std::string> pages;
+        for (const auto& sheet : again->sheets) {
+            pages.push_back(sheet.name + " " + sheet.page.value_or("none"));
+        }
+        CHECK((pages == std::vector<std::string>{"/B/N/ 1", "/B/ 2", "/A/ 3", "/ 5"}));
+    }
 }
 
 namespace {

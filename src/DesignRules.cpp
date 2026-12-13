@@ -892,6 +892,11 @@ namespace qicad {
             return found == boardLayers().end() ? std::nullopt : std::optional<std::string_view>(found->second);
         }
 
+        std::optional<std::string_view> layerOfMarker(std::string_view name) {
+            const auto found = std::ranges::find(boardLayers(), name, [](const auto& layer) -> std::string_view { return layer.second; });
+            return found == boardLayers().end() ? std::nullopt : std::optional<std::string_view>(found->first);
+        }
+
         MarkerCompatibility markerCompatibility(Check check) noexcept {
             return rowOf(check).compatibility;
         }

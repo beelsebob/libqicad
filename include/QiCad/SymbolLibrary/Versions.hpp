@@ -16,6 +16,7 @@ namespace qicad::symbolLibrary {
         inline constexpr std::int64_t modernArcs = 20211014;          ///< start/mid/end arcs
         inline constexpr std::int64_t textBoxAtSize = 20220328;       ///< Text box start/end -> at/size
         inline constexpr std::int64_t fieldIdsDropped = 20220914;     ///< Fields stopped writing numeric ids
+        inline constexpr std::int64_t descriptionField = 20230620;    ///< `ki_description` -> `Description`
         inline constexpr std::int64_t barDelimitsAtoms = 20240529;    ///< `|` delimits atoms; embedded files
         inline constexpr std::int64_t embeddedChecksum = 20240819;    ///< Embedded-file checksum algorithm changed (kept verbatim)
         inline constexpr std::int64_t normalizedHide = 20241004;      ///< Bare `hide` before this

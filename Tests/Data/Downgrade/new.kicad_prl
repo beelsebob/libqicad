@@ -1,0 +1,12 @@
+{
+  "meta": {
+    "filename": "new.kicad_prl",
+    "version": 7
+  },
+  "board": {
+    "visible_items": [
+      "vias",
+      "subgrids"
+    ]
+  }
+}

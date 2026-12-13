@@ -446,6 +446,8 @@ namespace {
             p.field("method", a.method);
             p.unknown(a.extra);
         });
+        p.field("reuse_designators", s.reuseDesignators);
+        p.field("used_designators", s.usedDesignators);
         p.field("subpart_id_separator", s.subpartIdSeparator, "(character code)");
         p.field("subpart_first_id", s.subpartFirstId, "(character code)");
         p.group("Symbol comparison", s.compareSymbols, [&](const qicad::project::SymbolComparison& c) {
@@ -787,12 +789,12 @@ namespace {
             p.group("Differential pair skew", s.differentialPairSkewDefaults, defaults);
             p.unknown(s.extra);
         });
+        p.field("zones_allow_external_fillets", d.zonesAllowExternalFillets);
         p.unknown(d.extra);
     }
 
     void showBoard(Printer& p, const qicad::project::BoardSettings& b) {
         p.group("Design settings", b.designSettings, [&](const qicad::project::DesignSettings& d) { showDesignSettings(p, d); });
-        p.field("zones_allow_external_fillets", b.zonesAllowExternalFillets);
         if (!b.layerPresets.empty()) {
             for (const auto& l : b.layerPresets) {
                 p.section(std::format("Layer preset {}", l.name ? fmt(*l.name) : "(unnamed)"), [&] {

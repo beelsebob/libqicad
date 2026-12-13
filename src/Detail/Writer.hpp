@@ -25,6 +25,12 @@ namespace qicad::detail {
 
     class WriteContext {
     public:
+        /// When set, the path of every `extra` member `beginObject` is given is
+        /// appended: a compatibility check reports those members as ones this
+        /// library does not interpret (conventions, "Settings conversion to
+        /// KiCad 10").
+        std::vector<std::string>* unknownMembers = nullptr;
+
         void fail(ErrorCode code, std::string_view path, std::string_view detail) {
             if (!_error) {
                 _error = Error{code, displayPath(path) + ": " + std::string(detail)};

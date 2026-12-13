@@ -92,6 +92,12 @@ namespace qicad {
     template <class T>
     using Result = std::expected<T, Error>;
 
+    /// A release of KiCad whose formats, older than the newest this library
+    /// writes, a document can be written in.
+    enum class KiCadRelease {
+        V10 = 10,
+    };
+
     /// How strictly a document is checked.
     enum class Validation {
         /// Any invalid value fails the whole operation with an Error.
@@ -119,6 +125,15 @@ namespace qicad {
         /// When absent, a rule that uses a text variable is kept as written and
         /// not validated.
         std::optional<std::map<std::string, std::string>> textVariables{};
+        /// Projects and local state only: convert settings in an older schema to the
+        /// newest one, each versioned group of them from its own version, which
+        /// is then the newest too.  Without it they are read as they are, and
+        /// writing them leaves them so.  Reading fails if a version is missing or
+        /// too old for the conversion to be documented, or if a setting has since
+        /// moved to the board, which has to be given it first.  Design- and
+        /// electrical-rule exclusions that are not understood are kept as they are,
+        /// and reported in the diagnostics, strict or not.
+        bool upgradeSettings = false;
     };
 
     struct WriteOptions {
@@ -135,6 +150,19 @@ namespace qicad {
         /// protected, so a file that cannot be read, or that declares no usable
         /// version, is replaced.
         bool allowVersionDowngrade = false;
+        /// Write the newest formats this release of KiCad reads, instead of the
+        /// newest of all (see formatVersions()), whatever is newer in the document
+        /// or file being converted or, if the release has nothing for it, refused:
+        /// the document's compatibility() says what and why.  This permits the
+        /// older version, so needs no `allowVersionDowngrade`.  With
+        /// Validation::Lenient, what is not known to be understood is written.
+        /// Serializing does not enforce the findings: `refusal()` is the check
+        /// to compose with it, and its `force` is the caller's decision to
+        /// write whatever the findings are.  What the release cannot read (a
+        /// form it has no place for, a design rule it cannot compile) is left
+        /// out, so that it can open what is written; the rest is written as it
+        /// is.
+        std::optional<KiCadRelease> release{};
         /// Write the root schema version as this library's current version even
         /// when the document declares an older one, and a project's versioned
         /// setting groups theirs: an explicit format upgrade, for a document

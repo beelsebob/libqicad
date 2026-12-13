@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 
+#include "Detail/Compatibility.hpp"
 #include "Detail/Writer.hpp"
 #include "QiCad/Common.hpp"
 #include "QiCad/LocalState.hpp"
@@ -162,11 +163,16 @@ namespace qicad::detail {
         return document;
     }
 
-    static Result<Json> buildDocument(const LocalState& state, bool allowDowngrade, bool upgradeVersions, bool omitGit) {
+    /// Encode with version handling; returns the document or the first hard error.
+    /// `unknownMembers`, when given, collects the path of every member the model
+    /// does not interpret, for a compatibility check to report.
+    static Result<Json> buildDocument(const LocalState& state, bool allowDowngrade, bool upgradeVersions, bool omitGit,
+                                      std::vector<std::string>* unknownMembers = nullptr) {
         if (auto error = checkVersion(state.metadata(), localState::versions::current, "/meta/version", allowDowngrade)) {
             return std::unexpected(*error);
         }
         WriteContext ctx;
+        ctx.unknownMembers = unknownMembers;
         Json document = encode(ctx, "", state, omitGit);
         if (ctx.failed()) {
             return std::unexpected(*ctx.error());
@@ -184,9 +190,16 @@ namespace qicad {
         if (auto error = detail::checkWriteOptions(options)) {
             return std::unexpected(*error);
         }
-        auto document = detail::buildDocument(state, options.allowVersionDowngrade, options.upgradeVersions, options.omitGitSettings);
+        auto document = detail::buildDocument(state, options.allowVersionDowngrade || options.release, options.upgradeVersions, options.omitGitSettings);
         if (!document) {
             return document;
+        }
+        if (options.release) {
+            // The release's member conversions; the findings they report are the
+            // caller's to enforce, through compatibility() and refusal(): the
+            // serialization writes for the release whatever they are.
+            Compatibility found;
+            detail::downgradeLocalState(*document, *options.release, found);
         }
         if (auto error = detail::checkRepresentable(*document)) {
             return std::unexpected(*error);
@@ -198,6 +211,21 @@ namespace qicad {
             }
         }
         return document;
+    }
+
+    Compatibility LocalState::compatibility(KiCadRelease release) const {
+        Compatibility out;
+        if (const auto entry = detail::unverifiedRootVersion(metadata())) {
+            out.unverified.push_back(std::move(*entry));
+        }
+        std::vector<std::string> unknownMembers;
+        if (auto document = detail::buildDocument(*this, /*allowDowngrade=*/true, /*upgradeVersions=*/false, /*omitGit=*/false, &unknownMembers)) {
+            detail::recordUnknownMembers(unknownMembers, out);
+            detail::downgradeLocalState(*document, release, out);
+        } else {
+            out.refused.push_back(std::move(document.error()));
+        }
+        return out;
     }
 
     std::vector<Error> LocalState::validate() const {

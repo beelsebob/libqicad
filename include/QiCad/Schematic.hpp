@@ -23,12 +23,14 @@
 #include <vector>
 
 #include "QiCad/Common.hpp"
+#include "QiCad/Compatibility.hpp"
 #include "QiCad/Document.hpp"
 #include "QiCad/Drawing.hpp"
 #include "QiCad/ElectricalRules.hpp"
 #include "QiCad/EmbeddedFiles.hpp"
 #include "QiCad/ItemIterator.hpp"
 #include "QiCad/Nets.hpp"
+#include "QiCad/Schematic/Annotation.hpp"
 #include "QiCad/Schematic/Connectivity.hpp"
 #include "QiCad/Schematic/FootprintAssociation.hpp"
 #include "QiCad/Schematic/Instances.hpp"
@@ -36,6 +38,7 @@
 #include "QiCad/Schematic/Legacy.hpp"
 #include "QiCad/Schematic/LibraryPin.hpp"
 #include "QiCad/Schematic/Netlist.hpp"
+#include "QiCad/Schematic/PageNumbers.hpp"
 #include "QiCad/Schematic/Property.hpp"
 #include "QiCad/Schematic/Versions.hpp"
 #include "QiCad/Symbol.hpp"
@@ -120,11 +123,13 @@ namespace qicad {
         std::optional<std::string> parentPath;
         /// The sheet's instance path: `/` followed by the slash-separated sheet
         /// UUIDs from the root, including this sheet's own (just `/` for a root
-        /// without a UUID).
+        /// without a UUID).  A root that `Environment::project` lists as one of
+        /// several top-level sheets has the UUID given there, if any.
         std::string path;
         /// The final UUID of `path`; absent only for a root without a UUID.
         std::optional<Uuid> sheetId;
-        /// The page recorded for this use of the sheet, if any.
+        /// The page recorded for this use of the sheet, if any; another sheet may
+        /// have the same (see Schematic::renumberPages()).
         std::optional<std::string> page;
         /// The `Sheetname` and `Sheetfile` of the sheet symbol; absent for the root.
         std::optional<std::string> name;
@@ -143,11 +148,13 @@ namespace qicad {
     struct SchematicTree {
         /// The sheet's instance path: `/` followed by the slash-separated sheet
         /// UUIDs from the root, including this sheet's own (just `/` for a root
-        /// without a UUID).
+        /// without a UUID).  A root that `Environment::project` lists as one of
+        /// several top-level sheets has the UUID given there, if any.
         std::string path;
         /// The final UUID of `path`; absent only for a root without a UUID.
         std::optional<Uuid> sheetId;
-        /// The page recorded for this use of the sheet, if any.
+        /// The page recorded for this use of the sheet, if any; another sheet may
+        /// have the same (see Schematic::renumberPages()).
         std::optional<std::string> page;
         /// The `Sheetname` and `Sheetfile` of the sheet symbol; absent for the root.
         std::optional<std::string> name;
@@ -216,10 +223,11 @@ namespace qicad {
         /// `text_variables` of `environment.project`.
         ///
         /// A cross-reference `${TARGET:MEMBER}` is MEMBER of the symbol in the
-        /// hierarchy of `environment.schematic` (else of this one) whose
-        /// instance path, else displayed reference, is TARGET, shown in its
-        /// own place (see detail::schematicCrossReference for the fallback and
-        /// the unresolved markers).  The built-in names are `FILENAME` (of
+        /// project `environment.schematic` (else this one) is a top-level sheet of
+        /// (see "top-level sheets" below) whose instance path, else displayed
+        /// reference, is TARGET, shown in its own place (see
+        /// detail::schematicCrossReference for the fallback and the unresolved
+        /// markers).  The built-in names are `FILENAME` (of
         /// `environment.schematicPath`), `VARIANT`, `PROJECTNAME`,
         /// `CURRENT_DATE`, `CURRENT_TIME_HH_MM_SS`, `CURRENT_TIME_LOCALE`,
         /// `VCSHASH` and `VCSSHORTHASH`, as for a board; a page's own values
@@ -236,7 +244,9 @@ namespace qicad {
         /// its text and environment variables expanded (with `KIPRJMOD` the
         /// directory of `environment.projectPath`) and, when relative, is
         /// found from the directory of the file placing it; the root's
-        /// directory is that of `environment.projectPath`.  Pages come from the
+        /// directory is that of `environment.projectPath`, or of its own file if
+        /// the project lists it as one of several top-level sheets, the others of
+        /// which are not in the hierarchy.  Pages come from the
         /// instance entries for the parent's path, preferring the project named
         /// by the stem of `environment.projectPath`.
         [[nodiscard]] SchematicTree hierarchy(const Environment& environment) const;
@@ -273,16 +283,16 @@ namespace qicad {
         /// searching the items, and cached until the content next changes.
         [[nodiscard]] const std::vector<NetName>& nets() const;
 
-        /// The nets of the whole hierarchy with this schematic as its root (see
-        /// hierarchy()), sheet by sheet in depth-first document order, each net
-        /// once, in order of first use.  Global labels and global power symbols
+        /// The nets of the project this schematic is a top-level sheet of (see
+        /// "top-level sheets" below), sheet by sheet in depth-first document order,
+        /// each net once, in order of first use.  Global labels and global power symbols
         /// name a net as written.  Local and hierarchical labels and local power
         /// symbols name one only within their sheet, so their names are
         /// qualified by the sheet's path of sheet names: "/SDA" on the root,
-        /// "/A/SDA" in sheet A placed on it, a `/` within a sheet name
-        /// spelled `{slash}`.  A power
-        /// symbol is one whose cached definition (by `lib_name`, else `lib_id`)
-        /// has `power`; its net is its `Value` property.  Sheets that cannot be
+        /// "/A/SDA" in sheet A placed on it, or "/Logic/A/SDA" if the root is
+        /// Logic, one of several, a `/` within a sheet name spelled `{slash}`.
+        /// A power symbol is one whose cached definition (by `lib_name`, else
+        /// `lib_id`) has `power`; its net is its `Value` property.  Sheets that cannot be
         /// read are skipped.  Each sheet's own nets are cached on its schematic
         /// (sheets are shared through `environment.schematicCache`) until its
         /// content next changes; the hierarchy is walked afresh on every call.
@@ -394,19 +404,55 @@ namespace qicad {
         /// Every problem strict writing would report for this Schematic.
         [[nodiscard]] std::vector<Error> validate() const;
 
+        /// What writing this for `release` (WriteOptions::release) has no place for.
+        [[nodiscard]] Compatibility compatibility(KiCadRelease release) const;
+
+        // --- top-level sheets -------------------------------------------------------
+        //
+        // A project can have several top-level sheets
+        // (project::SchematicSettings::topLevelSheets), each with a hierarchy below
+        // it, which make one design: global labels join their nets, and references
+        // and page numbers are given once among them all.  When
+        // `environment.project` lists this schematic with others, what follows
+        // (drawing, jobs, connectivity, electrical rules, annotation, page numbers
+        // and netlists) is of them all, and is the same whichever of them it is
+        // asked of.
+        //
+        // This one is that whose file is `environment.schematicPath`, or without
+        // one that with this root UUID.  The others are read through
+        // `environment.schematicCache`, from where `environment.projectPath` puts
+        // them.  Each starts the names and paths of what is on it and below it:
+        // `/Logic/`, `/Logic/Timing/`, where the only top-level sheet is `/` and
+        // a sheet on it `/Timing/`.
+        //
+        // Our conventions:
+        //
+        //  * A top-level sheet the project gives no name has its file's, without
+        //    the extension.
+        //  * A schematic the list does not have is by itself, with a warning where
+        //    there is somewhere to give one.
+        //  * Where two sheets with one page number have the same place in the walks
+        //    below their own top-level sheets, as two top-level sheets do, that
+        //    below the one the project lists first is first, and keeps the number.
+        //    Which it is in KiCad can vary between its builds.
+
         // --- drawing ----------------------------------------------------------------
 
-        // The hierarchy with this schematic as its root drawn as a PDF: a page
-        // for each use of a sheet (a sheet used twice gives two), the root
-        // first, then sibling subtrees by KiCad's page-number order (integer
-        // pages before natural-sorted strings), ties retaining document-order
-        // depth-first traversal. Sheets are found and read as for hierarchy().
+        // The project's top-level sheets and those below them drawn as a PDF: a
+        // page for each use of a sheet (a sheet used twice gives two), a sheet
+        // before those placed on it, sibling subtrees and the top-level sheets'
+        // by KiCad's page-number order (integer pages before natural-sorted
+        // strings), equal ones by their sheet symbols' X, then Y, then UUID.
+        // Missing and repeated page numbers are replaced first, as
+        // renumberPages() does, but changing nothing.  Sheets are found and read
+        // as for hierarchy().
         // Each page is its document's paper (its
         // `paper`, A4 landscape without one; see detail::paperSize for the
         // named sizes) at full size, schematic millimetres the paper's from
         // its top-left corner, filled with the stylesheet's schematic
         // background.  Each page is a named destination, its sheet's instance
         // path, and titled by its human-readable sheet path (`/`, `/A/`, ...).
+        // The outline nests the sheets as they are placed.
         //
         // On each page, in the styles of `environment.stylesheet.schematic`
         // and mapped by its drawing transform, the items are drawn in the
@@ -427,7 +473,11 @@ namespace qicad {
         // Each page shows the worksheet first (the project's schematic
         // drawing sheet, none for `empty.kicad_wks`, else the stylesheet's,
         // when the stylesheet's `drawing.worksheet` is on), its variables the
-        // page's.  Global labels' intersheet references are calculated.
+        // page's.  Global labels' intersheet references are calculated.  The
+        // first page, for what a worksheet has on it alone or on all others, and
+        // the order of those references are by page number across the whole
+        // project, so a sheet can be before the one placing it, and the
+        // first page need not be a top-level sheet's.
         //
         // Wires, buses, bus entries, junctions and label text take their net
         // class's colour, width and style where they have none of their own
@@ -446,8 +496,8 @@ namespace qicad {
 
         // --- jobs ------------------------------------------------------------------
         //
-        // Jobs derive results from the hierarchy with this schematic as its root
-        // in the background, as a Board's do (see Board's `jobs` section).  Each
+        // Jobs derive results from the project's top-level sheets and those below
+        // them in the background, as a Board's do (see Board's `jobs` section).  Each
         // runs on a snapshot: a copy of this schematic, the other sheets'
         // documents as the cache holds them, and the standard inputs.
         //
@@ -505,8 +555,8 @@ namespace qicad {
 
         // --- checking electrical rules ------------------------------------------------
         //
-        // A check looks at the hierarchy with this schematic as its root as it
-        // stands, under an erc::RuleSet (see ElectricalRules.hpp), and says what
+        // A check looks at the project's top-level sheets and those below them as
+        // they stand, under an erc::RuleSet (see ElectricalRules.hpp), and says what
         // breaks it, as `docs/Electrical Rule Checking.md` describes.  As for a
         // board's design rules, there are two ways to ask:
         //
@@ -581,11 +631,132 @@ namespace qicad {
         /// since the schematic last changed, or if it failed (see jobError()).
         [[nodiscard]] std::shared_ptr<const erc::Report> electricalRuleReport() const noexcept;
 
+        // --- upgrading ------------------------------------------------------------------
+        //
+        // An older root schematic holds the references of every symbol of its
+        // project (before format 20221002) and the page numbers of every sheet
+        // (before 20221110), which the current format has in the files those are in.
+        // Reading one moves those of the root sheet itself; the others need the
+        // files below it, and until they are moved the root cannot be written:
+        //
+        //     Result<std::vector<schematic::ChangedSheet>> sheets = schematic.upgradeInstances(environment);
+        //     for (const schematic::ChangedSheet& sheet : *sheets) {
+        //         sheet.schematic->write(sheet.path);
+        //     }
+        //     schematic.write("root.kicad_sch");
+        //
+        // This schematic is changed and the other sheets' documents are copied as
+        // for annotate(), and nothing is written.
+
+        /// Moves the references, values, footprints and page numbers an older root
+        /// holds for its project to the symbols and sheets they are for, under the
+        /// project named by the stem of `environment.projectPath`.  Returns the
+        /// other documents changed; none, having done nothing, if it holds none.
+        /// Fails, with nothing changed, if there is no project path, a sheet cannot
+        /// be read, or one of them is for nothing in the hierarchy; and with
+        /// ErrorCode::ConversionRefused if a symbol on a sheet used more than once
+        /// has a different value or footprint in each, as it now has but one.
+        [[nodiscard]] Result<std::vector<schematic::ChangedSheet>> upgradeInstances(const Environment& environment);
+
+        // --- annotating -----------------------------------------------------------------
+        //
+        // Gives the placed symbols of the project this schematic is a top-level
+        // sheet of their reference designators, or clears them, as
+        // `docs/Schematic Annotation.md` describes:
+        //
+        //     Result<schematic::AnnotationReport> report = schematic.annotate(environment);
+        //     for (const schematic::ChangedSheet& sheet : report->sheets) {
+        //         sheet.schematic->write(sheet.path);
+        //     }
+        //     schematic.write("root.kicad_sch");
+        //
+        // The project's top-level sheets and those below them are all read (see
+        // "top-level sheets"), so that no reference is given twice.
+        //
+        // This schematic is changed by one transaction (none if nothing in it
+        // changes).  The other sheets' documents are shared and not changed:
+        // each that would be is copied, the copy changed by one transaction of
+        // its own, returned in the report and put in
+        // `environment.schematicCache`, so the hierarchy then read shows it.
+        // Undoing this schematic's change leaves those as they are.  Nothing is
+        // written, the project's settings included (see
+        // AnnotationReport::usedDesignators).  A sheet that cannot be read fails
+        // either with nothing changed, as the references on it are unknown.
+        //
+        // What may surprise, as the document has it:
+        //
+        //  * A symbol whose definition the schematic does not hold is not
+        //    numbered, and does not keep its number from others.  The check
+        //    afterwards finds any two symbols that share one.
+        //  * `R1?` is given the first number free after `R1`, so may become a
+        //    second `R11`, which that check finds too.
+        //  * Numbers can start below 1, after a negative number or page: 0 is
+        //    given like any other, and a symbol whose turn comes at a negative
+        //    one is left as `R?`.
+        //  * A net chain's ends name the symbols they did by their new
+        //    references.  Expressions in text (`${R1:VALUE}`) are left as written.
+        //  * The symbol's Reference field and own unit are those of its first
+        //    use in page-number order.
+        //
+        // Our own conventions:
+        //
+        //  * Where the project has another UUID for a top-level sheet than its
+        //    file, which then starts the paths references are recorded under,
+        //    there is a warning, as those recorded under the file's are lost.
+        //  * References are recorded under the project named by the stem of
+        //    `environment.projectPath` (else where one is already, else under the
+        //    empty name).
+        //  * Of items with one UUID, the first in the order of the files and
+        //    then in its file keeps it.  Groups in the same file follow a UUID
+        //    replaced.  A sheet symbol keeps a repeated one, with a warning,
+        //    though KiCad replaces it, as that would lose the references
+        //    recorded below it.
+        //  * The end of a net chain that does not name just one symbol, by its
+        //    reference and pin, is left with a warning if its reference changed.
+
+        /// Numbers the placed symbols in `options.scope` that have no number,
+        /// or with `options.reset` all of them.  Fails with
+        /// ErrorCode::InvalidArgument when the project has no sheet at the
+        /// scope's path, or more than one.
+        [[nodiscard]] Result<schematic::AnnotationReport> annotate(const Environment& environment, const schematic::AnnotationOptions& options = {});
+
+        /// Replaces the number of every reference in `scope` with `?`, those
+        /// starting with `#` included.  Fails as annotate() does.
+        [[nodiscard]] Result<schematic::AnnotationReport> clearAnnotation(const Environment& environment, const schematic::AnnotationScope& scope = {});
+
+        // --- numbering pages ------------------------------------------------------------
+        //
+        // Whenever KiCad loads a schematic it numbers the sheets with no page
+        // number, and numbers again those with one that another has (`docs/Schematic
+        // File Format.md`, "Load-time page number repair").  So do plots, ERC,
+        // netlists and annotation here (see detail::repairedPageNumbers()), which,
+        // like KiCad's command line, save none of it.  This does:
+        //
+        //     Result<schematic::PageNumberReport> report = schematic.renumberPages(environment);
+        //     for (const schematic::ChangedSheet& sheet : report->sheets) {
+        //         sheet.schematic->write(sheet.path);
+        //     }
+        //     schematic.write("root.kicad_sch");
+        //
+        // The project's top-level sheets are all read, this schematic is changed and
+        // the other sheets' documents are copied as for annotate(), and nothing is
+        // written.  A top-level sheet's number is recorded in its own file, any
+        // other's in the sheet symbol placing it.
+        //
+        // Numbers that are neither missing nor repeated are left alone, even if they
+        // have gaps or follow no order, so a second time nothing changes.  The
+        // rest are given theirs in page-number order, as for a netlist: repeated
+        // numbers, lowest first, then sheets with none.
+
+        /// Gives each use of a sheet in the project its own page number.  Fails,
+        /// with nothing changed, if a sheet cannot be read.
+        [[nodiscard]] Result<schematic::PageNumberReport> renumberPages(const Environment& environment);
+
         // --- netlists ------------------------------------------------------------------
         //
-        // The hierarchy with this schematic as its root exported as a netlist,
-        // as `docs/Netlist Export.md` describes it (see netlist::Format).  The
-        // hierarchy is read through `environment` (its schematic replaced by
+        // The project's top-level sheets and those below them exported as a
+        // netlist, as `docs/Netlist Export.md` describes it (see
+        // netlist::Format).  They are read through `environment` (its schematic replaced by
         // this one, its `schematicPath` the root's file and the design's
         // source); the job's text-variable overrides and the variant exported
         // (netlist::Options) are applied, and connectivity is derived afresh
@@ -594,6 +765,12 @@ namespace qicad {
         // mapping pins to pads, from `environment.footprintLibraries`; without
         // them those parts are left out (no library entries), unchanged (no
         // alternate fields) or taken as identity (each pin its own pad).
+        //
+        // Its sheets, and their components, are in the order of the sheets'
+        // page numbers across the whole project, missing and repeated ones
+        // replaced as for a plot and equal ones as it has them, so a sheet can be
+        // before the one placing it.  With several top-level sheets, the paths of
+        // each start with its name.
         //
         // Annotation (references left unannotated or used twice for one unit)
         // and duplicate sheet names among siblings are reported as warnings,

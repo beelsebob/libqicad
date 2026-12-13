@@ -1,0 +1,10 @@
+{
+  "meta": {
+    "filename": "demo.kicad_pro",
+    "version": 3
+  },
+  "schematic": {
+    "reuse_designators": false,
+    "used_designators": "R1-2,R5"
+  }
+}

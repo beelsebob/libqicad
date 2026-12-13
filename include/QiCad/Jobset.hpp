@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "QiCad/Common.hpp"
+#include "QiCad/Compatibility.hpp"
 #include "QiCad/Document.hpp"
 #include "QiCad/Jobset/Entries.hpp"
 #include "QiCad/Jobset/Job.hpp"
@@ -142,6 +143,11 @@ namespace qicad {
 
         /// Every problem strict writing would report for this jobset.
         [[nodiscard]] std::vector<Error> validate() const;
+
+        /// What becomes of the jobset written for `release`: the saved options
+        /// of its jobs, checked even at the release's schema version, as a
+        /// saved job option can be later than the baseline independently of it.
+        [[nodiscard]] Compatibility compatibility(KiCadRelease release) const;
 
         friend bool operator==(const Jobset&, const Jobset&) = default;
     };

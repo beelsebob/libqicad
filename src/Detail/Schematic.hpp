@@ -4,12 +4,14 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "Detail/SExpression.hpp"
 #include "Detail/SExpressionBind.hpp"
 #include "QiCad/Common.hpp"
+#include "QiCad/Compatibility.hpp"
 #include "QiCad/Schematic.hpp"
 #include "QiCad/SymbolLibrary.hpp"
 
@@ -40,6 +42,24 @@ namespace qicad::detail::sch {
     /// Values that cannot be written fail; `violations` receives writer-policy
     /// problems (such as non-cardinal label angles) that strict writing refuses.
     Result<sexpr::List> encodeSchematic(const Schematic& schematic, std::int64_t version, std::vector<Error>& violations);
+
+    /// `text`, in the overbar notation schematics had before format 20210606, in
+    /// the current one.
+    std::string modernOverbar(std::string_view text);
+
+    /// Why `schematic` cannot be written in the current format: it is older, and
+    /// what it records of the uses of symbols and sheets has nowhere to go in it
+    /// alone (see Schematic::upgradeInstances()).  None if it can be.
+    std::optional<Error> unmovedInstances(const Schematic& schematic);
+
+    /// Converts `root`, a schematic encoded in the current format from one that
+    /// declared `source`, to `release`'s format, and declares that.  What it
+    /// cannot hold goes into `out`, which the tree is not to be written without
+    /// (see refusal()).
+    void downgradeSchematic(sexpr::List& root, std::int64_t source, KiCadRelease release, Compatibility& out);
+
+    /// As downgradeSchematic(), for a symbol library.
+    void downgradeSymbolLibrary(sexpr::List& root, std::int64_t source, KiCadRelease release, Compatibility& out);
 
     /// Lexical options for symbol libraries: lists without a head are accepted
     /// (and then refused everywhere but in `jumper_pin_groups`).

@@ -58,6 +58,7 @@
 #include "QiCad/Board/ZoneFills.hpp"
 #include "QiCad/Board/ZoneItem.hpp"
 #include "QiCad/Common.hpp"
+#include "QiCad/Compatibility.hpp"
 #include "QiCad/Document.hpp"
 #include "QiCad/Drawing.hpp"
 #include "QiCad/EmbeddedFiles.hpp"
@@ -2132,6 +2133,9 @@ namespace qicad {
 
         /// Every problem strict writing would report for this Board.
         [[nodiscard]] std::vector<Error> validate() const;
+
+        /// What writing this for `release` (WriteOptions::release) has no place for.
+        [[nodiscard]] Compatibility compatibility(KiCadRelease release) const;
 
         /// Whether the document has changes since it was last read or saved, in
         /// its content (see Document::documentModificationState()) or its zones' fills.

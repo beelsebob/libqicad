@@ -1,0 +1,17 @@
+(kicad_pcb
+  (version 20261018)
+  (generator "qicad_tests")
+  (layers
+    (0 "F.Cu" signal)
+    (2 "B.Cu" signal)
+    (25 "Edge.Cuts" user)
+  )
+  (zone
+    (net "GND")
+    (layers "F.Cu")
+    (uuid "00000000-0000-4000-8000-000000000002")
+    (name "K")
+    (connect_pads (clearance 0.25))
+    (polygon (pts (xy 0 0) (xy 10 0) (xy 10 10) (xy 0 10)))
+  )
+)

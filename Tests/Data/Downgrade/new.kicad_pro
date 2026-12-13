@@ -1,0 +1,19 @@
+{
+  "meta": {
+    "filename": "new.kicad_pro",
+    "version": 4
+  },
+  "tuning_profiles": {
+    "meta": {
+      "version": 2
+    },
+    "tuning_profiles_impedance_geometric": [
+      {
+        "profile_name": "P",
+        "frequency": 1000000000,
+        "model_solder_mask": false,
+        "net_chain_bridge_prop_delay": 0
+      }
+    ]
+  }
+}

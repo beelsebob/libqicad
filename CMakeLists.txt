@@ -155,6 +155,7 @@ add_library(qicad
     src/Calculator.cpp
     src/Repository.cpp
     src/ComponentClasses.cpp
+    src/CustomRulesConversion.cpp
     src/CustomRulesDiagnostics.cpp
     src/CustomRulesReader.cpp
     src/CustomRulesWriter.cpp
@@ -214,6 +215,9 @@ add_library(qicad
     src/ProjectReader.cpp
     src/ProjectWriter.cpp
     src/QrCode.cpp
+    src/ProjectSheets.cpp
+    src/SchematicAnnotation.cpp
+    src/SchematicPageNumbers.cpp
     src/SchematicEditing.cpp
     src/SchematicHierarchy.cpp
     src/SchematicJobs.cpp
@@ -224,7 +228,10 @@ add_library(qicad
     src/SchematicQueries.cpp
     src/SchematicReader.cpp
     src/SchematicText.cpp
+    src/SchematicConversion.cpp
+    src/SchematicUpgrade.cpp
     src/SchematicWriter.cpp
+    src/SettingsConversion.cpp
     src/SExpression.cpp
     src/Unrecognized.cpp
     src/SymbolLibraryDirectory.cpp
@@ -352,18 +359,6 @@ if(QICAD_BUILD_TESTS)
         set_tests_properties(kicad_show_board_normalized PROPERTIES PASS_REGULAR_EXPRESSION "\\(kicad_pcb")
         add_test(NAME qicad_tool_board COMMAND qicad_tool validate ${board_fixture}
                  ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/legacy.kicad_pcb)
-        # `upgrade` writes each file back in place at the latest version of its
-        # format: the legacy board (20221018) is converted and its version
-        # stamped with the current one, 20260206 (board::versions::current).
-        add_test(NAME qicad_tool_upgrade_copy COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                 ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/legacy.kicad_pcb ${CMAKE_CURRENT_BINARY_DIR}/upgrade.kicad_pcb)
-        set_tests_properties(qicad_tool_upgrade_copy PROPERTIES FIXTURES_SETUP qicad_upgrade)
-        add_test(NAME qicad_tool_upgrade COMMAND qicad_tool upgrade ${CMAKE_CURRENT_BINARY_DIR}/upgrade.kicad_pcb)
-        set_tests_properties(qicad_tool_upgrade PROPERTIES FIXTURES_REQUIRED qicad_upgrade FIXTURES_SETUP qicad_upgrade_done
-                             PASS_REGULAR_EXPRESSION "upgrade\\.kicad_pcb: upgraded")
-        add_test(NAME qicad_tool_upgrade_shown COMMAND kicad_show ${CMAKE_CURRENT_BINARY_DIR}/upgrade.kicad_pcb)
-        set_tests_properties(qicad_tool_upgrade_shown PROPERTIES FIXTURES_REQUIRED "qicad_upgrade;qicad_upgrade_done"
-                             PASS_REGULAR_EXPRESSION "format version: 20260206" FAIL_REGULAR_EXPRESSION "20221018")
         add_test(NAME qicad_tool_export_pdf COMMAND qicad_tool exportPdf ${board_fixture} ${CMAKE_CURRENT_BINARY_DIR}/copper.pdf)
         add_test(NAME qicad_tool_export_gerbers COMMAND qicad_tool exportGerbers --layers "*.Cu,Edge.Cuts" ${board_fixture}
                  ${CMAKE_CURRENT_BINARY_DIR}/gerbers)
@@ -497,11 +492,375 @@ if(QICAD_BUILD_TESTS)
         set_tests_properties(qicad_tool_timing_after_export PROPERTIES PASS_REGULAR_EXPRESSION "usage: qicad \\[--timing\\] COMMAND")
         add_test(NAME qicad_tool_timing_alone COMMAND qicad_tool --timing)
         set_tests_properties(qicad_tool_timing_alone PROPERTIES PASS_REGULAR_EXPRESSION "usage: qicad \\[--timing\\] COMMAND")
+        # `annotate` writes in place, so it has a copy of its fixture, made afresh each time.
+        set(annotation_fixture ${CMAKE_CURRENT_BINARY_DIR}/annotation)
+        add_test(NAME qicad_tool_annotate_copy COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/Annotation
+                 ${annotation_fixture})
+        set_tests_properties(qicad_tool_annotate_copy PROPERTIES FIXTURES_SETUP annotation)
+        add_test(NAME qicad_tool_annotate_dry_run COMMAND qicad_tool annotate --dry-run ${annotation_fixture}/demo.kicad_sch)
+        # The project's R1, R2 and R5 were given before, and it does not reuse them.
+        add_test(NAME qicad_tool_annotate COMMAND qicad_tool annotate ${annotation_fixture}/demo.kicad_sch)
+        # Only once everything is written, its history included, is there nothing to do.
+        add_test(NAME qicad_tool_annotate_again COMMAND qicad_tool annotate ${annotation_fixture}/demo.kicad_sch)
+        add_test(NAME qicad_tool_annotate_clear COMMAND qicad_tool annotate --clear --sheet /Right/ ${annotation_fixture}/demo.kicad_sch)
+        # U1 and U2 are not given again either, though no symbol has U2 now.
+        add_test(NAME qicad_tool_annotate_after_clear COMMAND qicad_tool annotate ${annotation_fixture}/demo.kicad_sch)
+        add_test(NAME qicad_tool_annotate_reset COMMAND qicad_tool annotate --reset --reuse --sort y --numbering sheet-x100
+                 ${annotation_fixture}/demo.kicad_sch)
+        set(annotated_root "demo.kicad_sch: \\(50.80, 50.80\\) on /: R. -> R3\n")
+        set(annotated_left "demo.kicad_sch: \\(25.40, 25.40\\) on /Left/: R. -> R4\ndemo.kicad_sch: \\(50.80, 25.40\\) on /Left/: U.A -> U1A\ndemo.kicad_sch: \\(50.80, 50.80\\) on /Left/: U.B -> U1B\n")
+        set(annotated_right "demo.kicad_sch: \\(25.40, 25.40\\) on /Right/: R. -> R6\ndemo.kicad_sch: \\(50.80, 25.40\\) on /Right/: U.A -> U2A\ndemo.kicad_sch: \\(50.80, 50.80\\) on /Right/: U.B -> U2B\n")
+        set_tests_properties(qicad_tool_annotate_dry_run PROPERTIES PASS_REGULAR_EXPRESSION
+                             "${annotated_root}${annotated_left}${annotated_right}demo.kicad_sch: 7 reference\\(s\\) changed, 0 problem\\(s\\). dry run, nothing written")
+        set_tests_properties(qicad_tool_annotate PROPERTIES DEPENDS qicad_tool_annotate_dry_run PASS_REGULAR_EXPRESSION
+                             "${annotated_root}${annotated_left}${annotated_right}demo.kicad_sch: 7 reference\\(s\\) changed, 0 problem\\(s\\). 3 file\\(s\\) written")
+        set_tests_properties(qicad_tool_annotate_again PROPERTIES DEPENDS qicad_tool_annotate PASS_REGULAR_EXPRESSION
+                             "demo.kicad_sch: 0 reference\\(s\\) changed, 0 problem\\(s\\). 0 file\\(s\\) written")
+        set_tests_properties(qicad_tool_annotate_clear PROPERTIES DEPENDS qicad_tool_annotate_again PASS_REGULAR_EXPRESSION
+                             "on /Right/: R6 -> R.\n.*on /Right/: U2A -> U.A\n.*demo.kicad_sch: 3 reference\\(s\\) changed, 0 problem\\(s\\). 1 file\\(s\\) written")
+        set_tests_properties(qicad_tool_annotate_after_clear PROPERTIES DEPENDS qicad_tool_annotate_clear PASS_REGULAR_EXPRESSION
+                             "on /Right/: R. -> R7\n.*on /Right/: U.A -> U3A\n.*on /Right/: U.B -> U3B\n.*3 reference\\(s\\) changed, 0 problem\\(s\\). 2 file\\(s\\) written")
+        set_tests_properties(qicad_tool_annotate_reset PROPERTIES DEPENDS qicad_tool_annotate_after_clear PASS_REGULAR_EXPRESSION
+                             "on /: R3 -> R102\n.*on /: R5 -> R101\n.*on /Right/: U3B -> U301B\n.*8 reference\\(s\\) changed")
+        # A project of two top-level sheets, Logic's files in a directory of their own: the
+        # same by the project, or by a sheet that no project is the namesake of.
+        set(annotated_pair "on /Power/: R. -> R2\n.*on /Logic/: R. -> R4\n.*on /Logic/Timing/: R. -> R3\n.*3 reference\\(s\\) changed, 0 problem\\(s\\)")
+        add_test(NAME qicad_tool_annotate_project COMMAND qicad_tool annotate --dry-run ${annotation_fixture}/TopLevel/pair.kicad_pro)
+        add_test(NAME qicad_tool_annotate_top_level COMMAND qicad_tool annotate ${annotation_fixture}/TopLevel/power.kicad_sch)
+        add_test(NAME qicad_tool_annotate_other_top_level COMMAND qicad_tool annotate --clear --sheet /Logic/ --no-recurse
+                 --project ${annotation_fixture}/TopLevel/pair.kicad_pro ${annotation_fixture}/TopLevel/logic/logic.kicad_sch)
+        set_tests_properties(qicad_tool_annotate_project PROPERTIES PASS_REGULAR_EXPRESSION "${annotated_pair}. dry run")
+        set_tests_properties(qicad_tool_annotate_top_level PROPERTIES DEPENDS qicad_tool_annotate_project PASS_REGULAR_EXPRESSION
+                             "${annotated_pair}. 4 file\\(s\\) written")
+        set_tests_properties(qicad_tool_annotate_other_top_level PROPERTIES DEPENDS qicad_tool_annotate_top_level PASS_REGULAR_EXPRESSION
+                             "on /Logic/: R1 -> R.\n.*on /Logic/: R4 -> R.\n.*2 reference\\(s\\) changed, 0 problem\\(s\\). 1 file\\(s\\) written")
+        add_test(NAME qicad_tool_annotate_two_projects COMMAND qicad_tool annotate --dry-run --project ${annotation_fixture}/demo.kicad_pro
+                 ${annotation_fixture}/TopLevel/pair.kicad_pro)
+        set_tests_properties(qicad_tool_annotate_two_projects PROPERTIES PASS_REGULAR_EXPRESSION
+                             "qicad annotate: give one project, not both .*pair.kicad_pro and .*demo.kicad_pro\nusage: qicad")
+        # `--project` is enough to say which project, if it is all there is to.
+        add_test(NAME qicad_tool_annotate_project_option COMMAND qicad_tool annotate --dry-run --project ${annotation_fixture}/TopLevel/pair.kicad_pro
+                 --sort y)
+        set_tests_properties(qicad_tool_annotate_project_option PROPERTIES DEPENDS qicad_tool_annotate_other_top_level PASS_REGULAR_EXPRESSION
+                             "pair.kicad_pro: .* on /Logic/: R. -> R.*pair.kicad_pro: 2 reference\\(s\\) changed, 0 problem\\(s\\). dry run")
+        add_test(NAME qicad_tool_annotate_nothing COMMAND qicad_tool annotate --dry-run --sort y)
+        set_tests_properties(qicad_tool_annotate_nothing PROPERTIES PASS_REGULAR_EXPRESSION
+                             "qicad annotate: give a schematic or a project\nusage: qicad .*where COMMAND ... is\n  annotate ")
+        add_test(NAME qicad_tool_annotate_bad_sort COMMAND qicad_tool annotate --sort z ${annotation_fixture}/demo.kicad_sch)
+        set_tests_properties(qicad_tool_annotate_bad_sort PROPERTIES PASS_REGULAR_EXPRESSION "qicad annotate: --sort takes x or y, not z\n")
+        # What cannot be done: exit status 2, and nothing is written.
+        add_test(NAME qicad_tool_annotate_no_sheet COMMAND qicad_tool annotate --sheet /Middle/ --dry-run ${annotation_fixture}/demo.kicad_sch)
+        set_tests_properties(qicad_tool_annotate_no_sheet PROPERTIES PASS_REGULAR_EXPRESSION "there is no sheet /Middle/")
+        add_test(NAME qicad_tool_annotate_regroup_alone COMMAND qicad_tool annotate --regroup --dry-run ${annotation_fixture}/demo.kicad_sch)
+        set_tests_properties(qicad_tool_annotate_regroup_alone PROPERTIES PASS_REGULAR_EXPRESSION "qicad annotate: --regroup needs --reset\nusage: qicad")
+        set_tests_properties(qicad_tool_annotate_dry_run qicad_tool_annotate qicad_tool_annotate_again qicad_tool_annotate_clear
+                             qicad_tool_annotate_after_clear qicad_tool_annotate_reset qicad_tool_annotate_no_sheet
+                             qicad_tool_annotate_regroup_alone qicad_tool_annotate_project qicad_tool_annotate_top_level
+                             qicad_tool_annotate_other_top_level qicad_tool_annotate_two_projects
+                             qicad_tool_annotate_project_option qicad_tool_annotate_bad_sort
+                             PROPERTIES FIXTURES_REQUIRED annotation RESOURCE_LOCK annotation)
+        # `renumberPages` has a copy of its own: Logic has no page number, and Timing has Power's.
+        set(pages_fixture ${CMAKE_CURRENT_BINARY_DIR}/pages_fixture)
+        add_test(NAME qicad_tool_renumber_pages_copy COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/Annotation
+                 ${pages_fixture})
+        set_tests_properties(qicad_tool_renumber_pages_copy PROPERTIES FIXTURES_SETUP pages)
+        set(renumbered_pair "/Logic/: no page -> 3\n[a-z]+.kicad_[a-z]+: /Logic/Timing/: page 1 -> 2\n[a-z]+.kicad_[a-z]+: 2 page number\\(s\\) changed")
+        add_test(NAME qicad_tool_renumber_pages_dry_run COMMAND qicad_tool renumberPages --dry-run --project ${pages_fixture}/TopLevel/pair.kicad_pro)
+        set_tests_properties(qicad_tool_renumber_pages_dry_run PROPERTIES PASS_REGULAR_EXPRESSION "${renumbered_pair}. dry run, nothing written")
+        # By one of its sheets, though the file that changes is the other's.
+        add_test(NAME qicad_tool_renumber_pages COMMAND qicad_tool renumberPages ${pages_fixture}/TopLevel/power.kicad_sch)
+        set_tests_properties(qicad_tool_renumber_pages PROPERTIES DEPENDS qicad_tool_renumber_pages_dry_run PASS_REGULAR_EXPRESSION
+                             "${renumbered_pair}. 1 file\\(s\\) written")
+        add_test(NAME qicad_tool_renumber_pages_again COMMAND qicad_tool renumberPages --project ${pages_fixture}/TopLevel/pair.kicad_pro
+                 ${pages_fixture}/TopLevel/logic/logic.kicad_sch)
+        set_tests_properties(qicad_tool_renumber_pages_again PROPERTIES DEPENDS qicad_tool_renumber_pages PASS_REGULAR_EXPRESSION
+                             "logic.kicad_sch: 0 page number\\(s\\) changed. 0 file\\(s\\) written")
+        add_test(NAME qicad_tool_renumber_pages_usage COMMAND qicad_tool renumberPages --sheet /Logic/ ${pages_fixture}/TopLevel/pair.kicad_pro)
+        set_tests_properties(qicad_tool_renumber_pages_usage PROPERTIES PASS_REGULAR_EXPRESSION
+                             "qicad renumberPages: --sheet is not an option of this command\nusage: qicad")
+        set_tests_properties(qicad_tool_renumber_pages_dry_run qicad_tool_renumber_pages qicad_tool_renumber_pages_again
+                             qicad_tool_renumber_pages_usage PROPERTIES FIXTURES_REQUIRED pages RESOURCE_LOCK pages)
+        # A schematic changed in place keeps its KiCad major version: KiCad 10's is
+        # written in KiCad 10's format with a warning, one older than KiCad 10's is
+        # not written, and a newer one is written in the current format.
+        set(in_place_fixture ${CMAKE_CURRENT_BINARY_DIR}/in_place)
+        add_test(NAME qicad_tool_in_place_copy COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/InPlace ${in_place_fixture})
+        set_tests_properties(qicad_tool_in_place_copy PROPERTIES FIXTURES_SETUP in_place)
+        add_test(NAME qicad_tool_in_place_ten_dry_run COMMAND qicad_tool annotate --dry-run ${in_place_fixture}/ten.kicad_sch)
+        set_tests_properties(qicad_tool_in_place_ten_dry_run PROPERTIES PASS_REGULAR_EXPRESSION
+                             "ten.kicad_sch: would be written in KiCad 10's format, version 20260306, which is out of date \\(the latest is 20261015\\): `qicad upgrade` is recommended")
+        add_test(NAME qicad_tool_in_place_ten COMMAND qicad_tool annotate ${in_place_fixture}/ten.kicad_sch)
+        set_tests_properties(qicad_tool_in_place_ten PROPERTIES DEPENDS qicad_tool_in_place_ten_dry_run PASS_REGULAR_EXPRESSION
+                             "ten.kicad_sch: 1 reference\\(s\\) changed, 0 problem\\(s\\). 1 file\\(s\\) written")
+        add_test(NAME qicad_tool_in_place_ten_written COMMAND ${CMAKE_COMMAND} -E cat ${in_place_fixture}/ten.kicad_sch)
+        set_tests_properties(qicad_tool_in_place_ten_written PROPERTIES DEPENDS qicad_tool_in_place_ten PASS_REGULAR_EXPRESSION
+                             "\\(version 20260306\\).*\\(reference \"R1\"\\)" FAIL_REGULAR_EXPRESSION "20261015")
+        add_test(NAME qicad_tool_in_place_nine COMMAND qicad_tool annotate ${in_place_fixture}/nine.kicad_sch)
+        set_tests_properties(qicad_tool_in_place_nine PROPERTIES PASS_REGULAR_EXPRESSION
+                             "nine.kicad_sch: format version 20251024 is older than KiCad 10's, 20260306, the oldest written here: `qicad upgrade` it first"
+                             FAIL_REGULAR_EXPRESSION "-> R1|file\\(s\\) written")
+        add_test(NAME qicad_tool_in_place_nine_unwritten COMMAND ${CMAKE_COMMAND} -E cat ${in_place_fixture}/nine.kicad_sch)
+        set_tests_properties(qicad_tool_in_place_nine_unwritten PROPERTIES DEPENDS qicad_tool_in_place_nine PASS_REGULAR_EXPRESSION
+                             "\\(version 20251024\\)" FAIL_REGULAR_EXPRESSION "R1")
+        add_test(NAME qicad_tool_in_place_eleven COMMAND qicad_tool annotate ${in_place_fixture}/eleven.kicad_sch)
+        set_tests_properties(qicad_tool_in_place_eleven PROPERTIES PASS_REGULAR_EXPRESSION
+                             "eleven.kicad_sch: converted from format version 20260701 to 20261015" FAIL_REGULAR_EXPRESSION "is recommended")
+        set_tests_properties(qicad_tool_in_place_ten_dry_run qicad_tool_in_place_ten qicad_tool_in_place_ten_written qicad_tool_in_place_nine
+                             qicad_tool_in_place_nine_unwritten qicad_tool_in_place_eleven PROPERTIES FIXTURES_REQUIRED in_place RESOURCE_LOCK in_place)
+        # `upgrade` has a copy too, of files of every format that has older versions.
+        set(upgrade_source ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/Upgrade)
+        set(upgrade_fixture ${CMAKE_CURRENT_BINARY_DIR}/upgrade_fixture)
+        # The root writes channel.kicad_sch too, with the references it holds for it.
+        set(upgrade_files ${upgrade_fixture}/demo.kicad_sch ${upgrade_fixture}/Old.kicad_symdir
+            ${upgrade_fixture}/Old.pretty ${upgrade_fixture}/Old.kicad_block ${upgrade_fixture}/old.kicad_dbl ${upgrade_fixture}/legacy.kicad_wks
+            ${upgrade_fixture}/drc.kicad_dru)
+        add_test(NAME qicad_tool_upgrade_copy COMMAND ${CMAKE_COMMAND} -E copy_directory ${upgrade_source} ${upgrade_fixture})
+        add_test(NAME qicad_tool_upgrade_copy_others COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/legacy.kicad_wks
+                 ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/drc.kicad_dru ${upgrade_fixture})
+        set_tests_properties(qicad_tool_upgrade_copy PROPERTIES FIXTURES_SETUP upgrade)
+        set_tests_properties(qicad_tool_upgrade_copy_others PROPERTIES FIXTURES_SETUP upgrade DEPENDS qicad_tool_upgrade_copy)
+        set(upgraded_files "demo.kicad_sch: 20211123 -> 20261015\n.*channel.kicad_sch: 20211123 -> 20261015\n.*R.kicad_sym: 20211014 -> 20261015\n.*R_Small.kicad_sym: 20211014 -> 20261015\n.*Footprint.kicad_mod: 20211014 -> 20260206\n.*Module.kicad_mod: no version -> 20260206\n.*Old.kicad_pcb: 20221018 -> 20260206\n.*old.kicad_dbl: 0 -> 1\n.*legacy.kicad_wks: 0 -> 20231118\n.*drc.kicad_dru: 1 -> 2\n")
+        add_test(NAME qicad_tool_upgrade_dry_run COMMAND qicad_tool upgrade --dry-run ${upgrade_files})
+        set_tests_properties(qicad_tool_upgrade_dry_run PROPERTIES PASS_REGULAR_EXPRESSION
+                             "${upgraded_files}10 file\\(s\\) to upgrade, 1 up to date. dry run, nothing written")
+        # Only once everything is written, and can be read again, is there nothing to do.
+        add_test(NAME qicad_tool_upgrade COMMAND qicad_tool upgrade ${upgrade_files})
+        set_tests_properties(qicad_tool_upgrade PROPERTIES DEPENDS qicad_tool_upgrade_dry_run PASS_REGULAR_EXPRESSION
+                             "${upgraded_files}10 file\\(s\\) upgraded, 1 up to date\n")
+        add_test(NAME qicad_tool_upgrade_again COMMAND qicad_tool upgrade ${upgrade_files})
+        set_tests_properties(qicad_tool_upgrade_again PROPERTIES DEPENDS qicad_tool_upgrade PASS_REGULAR_EXPRESSION
+                             "0 file\\(s\\) upgraded, 10 up to date\n")
+        add_test(NAME qicad_tool_upgrade_validate COMMAND qicad_tool validate ${upgrade_files})
+        set_tests_properties(qicad_tool_upgrade_validate PROPERTIES DEPENDS qicad_tool_upgrade)
+        # The root's records are those of the symbols and sheets they are for now, in their files, under the project beside it.
+        add_test(NAME qicad_tool_upgrade_instances COMMAND kicad_show --normalized ${upgrade_fixture}/demo.kicad_sch)
+        set_tests_properties(qicad_tool_upgrade_instances PROPERTIES DEPENDS qicad_tool_upgrade PASS_REGULAR_EXPRESSION
+                             "version 20261015.*\\(body_style 1\\).*\\(project \"demo\".*\\(reference \"R7\"\\).*\\(project \"demo\".*\\(page \"2\"\\)"
+                             FAIL_REGULAR_EXPRESSION "symbol_instances|R8")
+        add_test(NAME qicad_tool_upgrade_instances_moved COMMAND kicad_show --normalized ${upgrade_fixture}/channel.kicad_sch)
+        set_tests_properties(qicad_tool_upgrade_instances_moved PROPERTIES DEPENDS qicad_tool_upgrade PASS_REGULAR_EXPRESSION
+                             "version 20261015.*\\(property \"Value\" \"1k\".*\\(project \"demo\"[ \n]*\\(path \"/a0000000-0000-4000-8000-000000000001/a0000000-0000-4000-8000-00000000000a\"[ \n]*\\(reference \"R8\"\\)")
+        # A file newer than is written is left alone, settings in an older schema are converted, and those without one refused.
+        add_test(NAME qicad_tool_upgrade_newer COMMAND qicad_tool upgrade ${upgrade_fixture}/later.kicad_pcb)
+        set_tests_properties(qicad_tool_upgrade_newer PROPERTIES PASS_REGULAR_EXPRESSION "0 file\\(s\\) upgraded, 0 up to date, 1 newer\n")
+        add_test(NAME qicad_tool_upgrade_newer_unchanged COMMAND ${CMAKE_COMMAND} -E compare_files ${upgrade_source}/later.kicad_pcb
+                 ${upgrade_fixture}/later.kicad_pcb)
+        set_tests_properties(qicad_tool_upgrade_newer_unchanged PROPERTIES DEPENDS qicad_tool_upgrade_newer)
+        add_test(NAME qicad_tool_upgrade_settings COMMAND qicad_tool upgrade ${upgrade_fixture}/old.kicad_pro)
+        set_tests_properties(qicad_tool_upgrade_settings PROPERTIES PASS_REGULAR_EXPRESSION
+                             "old.kicad_pro: net_settings 3 -> 5\n1 file\\(s\\) upgraded, 0 up to date\n")
+        add_test(NAME qicad_tool_upgrade_settings_again COMMAND qicad_tool upgrade ${upgrade_fixture}/old.kicad_pro)
+        set_tests_properties(qicad_tool_upgrade_settings_again PROPERTIES DEPENDS qicad_tool_upgrade_settings PASS_REGULAR_EXPRESSION
+                             "0 file\\(s\\) upgraded, 1 up to date\n")
+        # A schematic settings group in an older schema is converted on its own.
+        add_test(NAME qicad_tool_upgrade_schematic_settings COMMAND qicad_tool upgrade ${upgrade_fixture}/schematic0.kicad_pro)
+        set_tests_properties(qicad_tool_upgrade_schematic_settings PROPERTIES PASS_REGULAR_EXPRESSION
+                             "schematic0.kicad_pro: schematic 0 -> 1\n1 file\\(s\\) upgraded, 0 up to date\n")
+        add_test(NAME qicad_tool_upgrade_schematic_settings_written COMMAND ${CMAKE_COMMAND} -E cat ${upgrade_fixture}/schematic0.kicad_pro)
+        set_tests_properties(qicad_tool_upgrade_schematic_settings_written PROPERTIES DEPENDS qicad_tool_upgrade_schematic_settings
+                             PASS_REGULAR_EXPRESSION "\"label_size_ratio\": 0.15")
+        add_test(NAME qicad_tool_upgrade_settings_unversioned COMMAND qicad_tool upgrade ${upgrade_fixture}/unversioned.kicad_pro)
+        set_tests_properties(qicad_tool_upgrade_settings_unversioned PROPERTIES PASS_REGULAR_EXPRESSION
+                             "unversioned.kicad_pro: it does not say which version its schema has, so it cannot be upgraded")
+        add_test(NAME qicad_tool_upgrade_settings_status COMMAND qicad_tool upgrade ${upgrade_fixture}/unversioned.kicad_pro)
+        set_tests_properties(qicad_tool_upgrade_settings_status PROPERTIES WILL_FAIL TRUE)
+        # A library is upgraded whole or not at all.
+        add_test(NAME qicad_tool_upgrade_broken COMMAND qicad_tool upgrade ${upgrade_fixture}/Broken.pretty)
+        set_tests_properties(qicad_tool_upgrade_broken PROPERTIES PASS_REGULAR_EXPRESSION "Broken.pretty: none of its files were upgraded")
+        add_test(NAME qicad_tool_upgrade_broken_unchanged COMMAND ${CMAKE_COMMAND} -E compare_files ${upgrade_source}/Broken.pretty/Footprint.kicad_mod
+                 ${upgrade_fixture}/Broken.pretty/Footprint.kicad_mod)
+        set_tests_properties(qicad_tool_upgrade_broken_unchanged PROPERTIES DEPENDS qicad_tool_upgrade_broken)
+        add_test(NAME qicad_tool_upgrade_directory COMMAND qicad_tool upgrade ${upgrade_fixture})
+        set_tests_properties(qicad_tool_upgrade_directory PROPERTIES PASS_REGULAR_EXPRESSION "not a library or a design block: name the files in it to upgrade")
+        add_test(NAME qicad_tool_upgrade_nothing COMMAND qicad_tool upgrade --dry-run)
+        set_tests_properties(qicad_tool_upgrade_nothing PROPERTIES PASS_REGULAR_EXPRESSION
+                             "qicad upgrade: give the files or directories to upgrade\nusage: qicad .*where COMMAND ... is\n  upgrade ")
+        set_tests_properties(qicad_tool_upgrade_copy qicad_tool_upgrade_copy_others PROPERTIES RESOURCE_LOCK upgrade)
+        set_tests_properties(qicad_tool_upgrade_dry_run qicad_tool_upgrade qicad_tool_upgrade_again qicad_tool_upgrade_validate
+                             qicad_tool_upgrade_instances qicad_tool_upgrade_instances_moved qicad_tool_upgrade_newer
+                             qicad_tool_upgrade_newer_unchanged qicad_tool_upgrade_settings qicad_tool_upgrade_settings_again
+                             qicad_tool_upgrade_schematic_settings qicad_tool_upgrade_schematic_settings_written
+                             qicad_tool_upgrade_settings_unversioned qicad_tool_upgrade_settings_status qicad_tool_upgrade_broken qicad_tool_upgrade_broken_unchanged
+                             qicad_tool_upgrade_directory PROPERTIES FIXTURES_REQUIRED upgrade RESOURCE_LOCK upgrade)
+        # `downgrade` writes each file that KiCad 10 cannot read in the newest one it can:
+        # the newer fixtures' versions become its targets, the older board is left alone,
+        # and what KiCad 10 has no place for is refused, with the reason, and left as it was.
+        set(downgrade_source ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/Downgrade)
+        set(downgrade_fixture ${CMAKE_CURRENT_BINARY_DIR}/downgrade_fixture)
+        set(downgrade_new ${downgrade_fixture}/new.kicad_pcb ${downgrade_fixture}/new.kicad_pro
+                         ${downgrade_fixture}/new.kicad_prl ${downgrade_fixture}/new.kicad_sch ${downgrade_fixture}/new.kicad_sym)
+        set(downgraded_files "new.kicad_pcb: 20261018 -> 20260206\n.*new.kicad_pro: 4 -> 3\n.*new.kicad_prl: 7 -> 5\n.*new.kicad_sch: 20261015 -> 20260306\n.*new.kicad_sym: 20261015 -> 20251024\n")
+        add_test(NAME qicad_tool_downgrade_copy COMMAND ${CMAKE_COMMAND} -E copy_directory ${downgrade_source} ${downgrade_fixture})
+        set_tests_properties(qicad_tool_downgrade_copy PROPERTIES FIXTURES_SETUP downgrade RESOURCE_LOCK downgrade)
+        add_test(NAME qicad_tool_downgrade_dry_run COMMAND qicad_tool downgrade --to 10 --dry-run ${downgrade_new})
+        set_tests_properties(qicad_tool_downgrade_dry_run PROPERTIES FIXTURES_REQUIRED downgrade RESOURCE_LOCK downgrade
+                             PASS_REGULAR_EXPRESSION "${downgraded_files}5 file\\(s\\) to downgrade, 0 readable by KiCad 10; dry run, nothing written")
+        add_test(NAME qicad_tool_downgrade COMMAND qicad_tool downgrade --to 10 ${downgrade_new} ${downgrade_fixture}/old.kicad_pcb)
+        set_tests_properties(qicad_tool_downgrade PROPERTIES DEPENDS qicad_tool_downgrade_dry_run FIXTURES_REQUIRED downgrade
+                             RESOURCE_LOCK downgrade
+                             PASS_REGULAR_EXPRESSION "${downgraded_files}5 file\\(s\\) downgraded, 1 readable by KiCad 10\n")
+        add_test(NAME qicad_tool_downgrade_again COMMAND qicad_tool downgrade --to 10 ${downgrade_new} ${downgrade_fixture}/old.kicad_pcb)
+        set_tests_properties(qicad_tool_downgrade_again PROPERTIES DEPENDS qicad_tool_downgrade FIXTURES_REQUIRED downgrade
+                             RESOURCE_LOCK downgrade PASS_REGULAR_EXPRESSION "0 file\\(s\\) downgraded, 6 readable by KiCad 10\n")
+        add_test(NAME qicad_tool_downgrade_validate COMMAND qicad_tool validate ${downgrade_new} ${downgrade_fixture}/old.kicad_pcb)
+        set_tests_properties(qicad_tool_downgrade_validate PROPERTIES DEPENDS qicad_tool_downgrade FIXTURES_REQUIRED downgrade
+                             RESOURCE_LOCK downgrade)
+        # What KiCad 10 has no place for is refused with the reason, and nothing of the file is written.
+        add_test(NAME qicad_tool_downgrade_refused COMMAND qicad_tool downgrade --to 10 ${downgrade_fixture}/refused.kicad_sch)
+        set_tests_properties(qicad_tool_downgrade_refused PROPERTIES FIXTURES_REQUIRED downgrade RESOURCE_LOCK downgrade
+                             PASS_REGULAR_EXPRESSION "refused.kicad_sch: net_chain \"C\": KiCad 10 has no net chains")
+        add_test(NAME qicad_tool_downgrade_refused_unchanged COMMAND ${CMAKE_COMMAND} -E compare_files
+                 ${downgrade_source}/refused.kicad_sch ${downgrade_fixture}/refused.kicad_sch)
+        set_tests_properties(qicad_tool_downgrade_refused_unchanged PROPERTIES DEPENDS qicad_tool_downgrade_refused
+                             FIXTURES_REQUIRED downgrade RESOURCE_LOCK downgrade)
+        # A compatible rule file is written with the version KiCad 10 uses.  A rule
+        # property beyond the documented baseline, an effective lock (a known loss)
+        # and a project whose root version is missing or 0 (unverified settings)
+        # are refused exactly, or written or passed through with a warning when
+        # lenient.
+        add_test(NAME qicad_tool_downgrade_rules COMMAND qicad_tool downgrade --to 10 ${downgrade_fixture}/rules.kicad_dru)
+        set_tests_properties(qicad_tool_downgrade_rules PROPERTIES DEPENDS qicad_tool_downgrade_refused FIXTURES_REQUIRED
+                             downgrade RESOURCE_LOCK downgrade
+                             PASS_REGULAR_EXPRESSION "rules.kicad_dru: 2 -> 1\n1 file\\(s\\) downgraded, 0 readable by KiCad 10\n")
+        add_test(NAME qicad_tool_downgrade_unverified_rules COMMAND qicad_tool downgrade --to 10 ${downgrade_fixture}/unverified.kicad_dru)
+        set_tests_properties(qicad_tool_downgrade_unverified_rules PROPERTIES DEPENDS qicad_tool_downgrade_rules FIXTURES_REQUIRED
+                             downgrade RESOURCE_LOCK downgrade
+                             PASS_REGULAR_EXPRESSION "rule \"Ref\": it reads `reference`, and which item properties KiCad 10 has is not documented \\(--lenient writes it all the same\\)")
+        add_test(NAME qicad_tool_downgrade_unverified_rules_lenient COMMAND qicad_tool downgrade --to 10 --lenient ${downgrade_fixture}/unverified.kicad_dru)
+        set_tests_properties(qicad_tool_downgrade_unverified_rules_lenient PROPERTIES DEPENDS qicad_tool_downgrade_unverified_rules
+                             FIXTURES_REQUIRED downgrade RESOURCE_LOCK downgrade
+                             PASS_REGULAR_EXPRESSION "rule \"Ref\": it reads `reference`, and which item properties KiCad 10 has is not documented; written all the same")
+        add_test(NAME qicad_tool_downgrade_locked COMMAND qicad_tool downgrade --to 10 ${downgrade_fixture}/locked.kicad_sch)
+        set_tests_properties(qicad_tool_downgrade_locked PROPERTIES DEPENDS qicad_tool_downgrade_unverified_rules_lenient
+                             FIXTURES_REQUIRED downgrade RESOURCE_LOCK downgrade
+                             PASS_REGULAR_EXPRESSION "known loss of editing behavior \\(--lenient writes it all the same\\)")
+        add_test(NAME qicad_tool_downgrade_locked_lenient COMMAND qicad_tool downgrade --to 10 --lenient ${downgrade_fixture}/locked.kicad_sch)
+        set_tests_properties(qicad_tool_downgrade_locked_lenient PROPERTIES DEPENDS qicad_tool_downgrade_locked
+                             FIXTURES_REQUIRED downgrade RESOURCE_LOCK downgrade
+                             PASS_REGULAR_EXPRESSION "locked.kicad_sch: 20261015 -> 20260306\n")
+        add_test(NAME qicad_tool_downgrade_unversioned COMMAND qicad_tool downgrade --to 10 ${downgrade_fixture}/unversioned.kicad_pro)
+        set_tests_properties(qicad_tool_downgrade_unversioned PROPERTIES DEPENDS qicad_tool_downgrade_locked_lenient
+                             FIXTURES_REQUIRED downgrade RESOURCE_LOCK downgrade
+                             PASS_REGULAR_EXPRESSION "whether every setting is applied is not established \\(--lenient writes it all the same\\)")
+        add_test(NAME qicad_tool_downgrade_unversioned_lenient COMMAND qicad_tool downgrade --to 10 --lenient ${downgrade_fixture}/unversioned.kicad_pro)
+        set_tests_properties(qicad_tool_downgrade_unversioned_lenient PROPERTIES DEPENDS qicad_tool_downgrade_unversioned
+                             FIXTURES_REQUIRED downgrade RESOURCE_LOCK downgrade
+                             PASS_REGULAR_EXPRESSION "0 file\\(s\\) downgraded, 1 readable by KiCad 10\n")
+        # A file already at the target's schemas is still checked member by
+        # member: the known loss fails an exact run, and a permissive one
+        # passes the file through unchanged with the warning.
+        add_test(NAME qicad_tool_downgrade_at_target COMMAND qicad_tool downgrade --to 10 ${downgrade_fixture}/at_target.kicad_pro)
+        set_tests_properties(qicad_tool_downgrade_at_target PROPERTIES DEPENDS qicad_tool_downgrade_unversioned_lenient FIXTURES_REQUIRED
+                             downgrade RESOURCE_LOCK downgrade
+                             PASS_REGULAR_EXPRESSION "td_enabled.*known loss \\(--lenient writes it all the same\\)")
+        add_test(NAME qicad_tool_downgrade_at_target_lenient COMMAND qicad_tool downgrade --to 10 --lenient ${downgrade_fixture}/at_target.kicad_pro)
+        set_tests_properties(qicad_tool_downgrade_at_target_lenient PROPERTIES DEPENDS qicad_tool_downgrade_at_target FIXTURES_REQUIRED
+                             downgrade RESOURCE_LOCK downgrade
+                             PASS_REGULAR_EXPRESSION "known loss; written all the same")
+        add_test(NAME qicad_tool_downgrade_at_target_unchanged COMMAND ${CMAKE_COMMAND} -E compare_files
+                 ${downgrade_source}/at_target.kicad_pro ${downgrade_fixture}/at_target.kicad_pro)
+        set_tests_properties(qicad_tool_downgrade_at_target_unchanged PROPERTIES DEPENDS qicad_tool_downgrade_at_target_lenient
+                             FIXTURES_REQUIRED downgrade RESOURCE_LOCK downgrade)
+        # Jobsets are checked member by member even at the target's schema: the
+        # saved variant selection of an IPC-2581 job is a known loss, and a
+        # permissive run passes the file through unchanged with the warning.
+        add_test(NAME qicad_tool_downgrade_at_target_jobset COMMAND qicad_tool downgrade --to 10 ${downgrade_fixture}/at_target.kicad_jobset)
+        set_tests_properties(qicad_tool_downgrade_at_target_jobset PROPERTIES DEPENDS qicad_tool_downgrade_at_target_unchanged FIXTURES_REQUIRED
+                             downgrade RESOURCE_LOCK downgrade
+                             PASS_REGULAR_EXPRESSION "variant.*known loss \\(--lenient writes it all the same\\)")
+        add_test(NAME qicad_tool_downgrade_at_target_jobset_lenient COMMAND qicad_tool downgrade --to 10 --lenient ${downgrade_fixture}/at_target.kicad_jobset)
+        set_tests_properties(qicad_tool_downgrade_at_target_jobset_lenient PROPERTIES DEPENDS qicad_tool_downgrade_at_target_jobset
+                             FIXTURES_REQUIRED downgrade RESOURCE_LOCK downgrade
+                             PASS_REGULAR_EXPRESSION "known loss; written all the same")
+        add_test(NAME qicad_tool_downgrade_at_target_jobset_unchanged COMMAND ${CMAKE_COMMAND} -E compare_files
+                 ${downgrade_source}/at_target.kicad_jobset ${downgrade_fixture}/at_target.kicad_jobset)
+        set_tests_properties(qicad_tool_downgrade_at_target_jobset_unchanged PROPERTIES DEPENDS qicad_tool_downgrade_at_target_jobset_lenient
+                             FIXTURES_REQUIRED downgrade RESOURCE_LOCK downgrade)
+        # A member this library does not interpret is kept as opaque data with
+        # no established effect: an exact run refuses it, and a permissive one
+        # passes the file through unchanged with the warning.
+        add_test(NAME qicad_tool_downgrade_unknown_member COMMAND qicad_tool downgrade --to 10 ${downgrade_fixture}/unknown.kicad_pro)
+        set_tests_properties(qicad_tool_downgrade_unknown_member PROPERTIES DEPENDS qicad_tool_downgrade_at_target_jobset_unchanged FIXTURES_REQUIRED
+                             downgrade RESOURCE_LOCK downgrade
+                             PASS_REGULAR_EXPRESSION "does not interpret.*\\(--lenient writes it all the same\\)")
+        add_test(NAME qicad_tool_downgrade_unknown_member_lenient COMMAND qicad_tool downgrade --to 10 --lenient ${downgrade_fixture}/unknown.kicad_pro)
+        set_tests_properties(qicad_tool_downgrade_unknown_member_lenient PROPERTIES DEPENDS qicad_tool_downgrade_unknown_member FIXTURES_REQUIRED
+                             downgrade RESOURCE_LOCK downgrade
+                             PASS_REGULAR_EXPRESSION "does not interpret.*; written all the same")
+        add_test(NAME qicad_tool_downgrade_unknown_member_unchanged COMMAND ${CMAKE_COMMAND} -E compare_files
+                 ${downgrade_source}/unknown.kicad_pro ${downgrade_fixture}/unknown.kicad_pro)
+        set_tests_properties(qicad_tool_downgrade_unknown_member_unchanged PROPERTIES DEPENDS qicad_tool_downgrade_unknown_member_lenient
+                             FIXTURES_REQUIRED downgrade RESOURCE_LOCK downgrade)
+        # An area check stands on its board: without the project's board the
+        # guarded call stays conditional and the exact run fails; with
+        # `--project` its selector matches only a rule area of the board's own,
+        # and the file converts.  A board where it can select a copper zone
+        # leaves the call unverified, and a project whose board is not there
+        # fails the run.
+        add_test(NAME qicad_tool_downgrade_area_unsettled COMMAND qicad_tool downgrade --to 10 ${downgrade_fixture}/area.kicad_dru)
+        set_tests_properties(qicad_tool_downgrade_area_unsettled PROPERTIES DEPENDS qicad_tool_downgrade_unknown_member_unchanged FIXTURES_REQUIRED
+                             downgrade RESOURCE_LOCK downgrade
+                             PASS_REGULAR_EXPRESSION "conditional on the board.*\\(--lenient writes it all the same\\)")
+        add_test(NAME qicad_tool_downgrade_area_unsettled_unchanged COMMAND ${CMAKE_COMMAND} -E compare_files
+                 ${downgrade_source}/area.kicad_dru ${downgrade_fixture}/area.kicad_dru)
+        set_tests_properties(qicad_tool_downgrade_area_unsettled_unchanged PROPERTIES DEPENDS qicad_tool_downgrade_area_unsettled
+                             FIXTURES_REQUIRED downgrade RESOURCE_LOCK downgrade)
+        add_test(NAME qicad_tool_downgrade_area_project COMMAND qicad_tool downgrade --to 10 --project ${downgrade_fixture}/area.kicad_pro
+                 ${downgrade_fixture}/area.kicad_dru)
+        set_tests_properties(qicad_tool_downgrade_area_project PROPERTIES DEPENDS qicad_tool_downgrade_area_unsettled_unchanged FIXTURES_REQUIRED
+                             downgrade RESOURCE_LOCK downgrade
+                             PASS_REGULAR_EXPRESSION "area.kicad_dru: 2 -> 1\n1 file\\(s\\) downgraded, 0 readable by KiCad 10\n")
+        add_test(NAME qicad_tool_downgrade_area_copper COMMAND qicad_tool downgrade --to 10 --project ${downgrade_fixture}/copper.kicad_pro
+                 ${downgrade_fixture}/area.kicad_dru)
+        set_tests_properties(qicad_tool_downgrade_area_copper PROPERTIES DEPENDS qicad_tool_downgrade_area_project FIXTURES_REQUIRED
+                             downgrade RESOURCE_LOCK downgrade PASS_REGULAR_EXPRESSION
+                             "rule \"Pads\": its area selector \"K\" can select the copper zone \"K\".*1 failed")
+        add_test(NAME qicad_tool_downgrade_area_no_board COMMAND qicad_tool downgrade --to 10 --project ${downgrade_fixture}/unknown.kicad_pro
+                 ${downgrade_fixture}/area.kicad_dru)
+        set_tests_properties(qicad_tool_downgrade_area_no_board PROPERTIES DEPENDS qicad_tool_downgrade_area_copper FIXTURES_REQUIRED
+                             downgrade RESOURCE_LOCK downgrade PASS_REGULAR_EXPRESSION "unknown.kicad_pcb")
+        # `--force` writes the file whatever the checks find, each finding said
+        # in a warning, without what KiCad 10 cannot read: the net chain is left
+        # out.  A dry run says the warning without writing; the real run
+        # converts the file.
+        add_test(NAME qicad_tool_downgrade_forced_dry_run COMMAND qicad_tool downgrade --to 10 --force --dry-run ${downgrade_fixture}/forced.kicad_sch)
+        set_tests_properties(qicad_tool_downgrade_forced_dry_run PROPERTIES DEPENDS qicad_tool_downgrade_unknown_member_unchanged FIXTURES_REQUIRED
+                             downgrade RESOURCE_LOCK downgrade
+                             PASS_REGULAR_EXPRESSION "no net chains. --force writes the file all the same")
+        add_test(NAME qicad_tool_downgrade_forced COMMAND qicad_tool downgrade --to 10 --force ${downgrade_fixture}/forced.kicad_sch)
+        set_tests_properties(qicad_tool_downgrade_forced PROPERTIES DEPENDS qicad_tool_downgrade_forced_dry_run FIXTURES_REQUIRED
+                             downgrade RESOURCE_LOCK downgrade
+                             PASS_REGULAR_EXPRESSION "forced.kicad_sch: 20261015 -> 20260306\n1 file\\(s\\) downgraded, 0 readable by KiCad 10\n")
+        add_test(NAME qicad_tool_downgrade_forced_written COMMAND ${CMAKE_COMMAND} -E cat ${downgrade_fixture}/forced.kicad_sch)
+        set_tests_properties(qicad_tool_downgrade_forced_written PROPERTIES DEPENDS qicad_tool_downgrade_forced FIXTURES_REQUIRED
+                             downgrade RESOURCE_LOCK downgrade PASS_REGULAR_EXPRESSION "\\(version 20260306\\).*\\(text \"Bold\""
+                             FAIL_REGULAR_EXPRESSION "net_chain|locked")
+        # --to takes a major version this library writes for, and 10 is the only one.
+        add_test(NAME qicad_tool_downgrade_bad_release COMMAND qicad_tool downgrade --to 9 ${downgrade_fixture}/new.kicad_pcb)
+        set_tests_properties(qicad_tool_downgrade_bad_release PROPERTIES FIXTURES_REQUIRED downgrade RESOURCE_LOCK downgrade
+                             WILL_FAIL TRUE)
         set(erc_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/full.kicad_sch)
         add_test(NAME qicad_tool_erc COMMAND qicad_tool erc --colour never ${erc_fixture})
         set_tests_properties(qicad_tool_erc PROPERTIES
                              PASS_REGULAR_EXPRESSION "full.kicad_sch: error: \\(103.81, 60.00\\) on /: Pin not connected: pin 1 \\(~\\) of R1.*8 error\\(s\\), 8 warning\\(s\\), 1 ignored, 0 excluded. 59 of [0-9]+ checks run")
         # The fixture's project table names its own library, whose R differs from the copy in the schematic.
+        # All of a project's top-level sheets, from its file or from one of them.
+        set(top_level_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/Annotation/TopLevel)
+        set(checked_pair "on /Power/: Symbol not annotated: symbol R.\n.*on /Logic/Timing/: Pin not connected: pin 1 of R.\n.*on /Logic/: Pin not connected: pin 1 of R1\n.*: 5 error\\(s\\), 0 warning\\(s\\)")
+        add_test(NAME qicad_tool_erc_project COMMAND qicad_tool erc --colour never --no-libraries ${top_level_fixture}/pair.kicad_pro)
+        add_test(NAME qicad_tool_erc_top_level COMMAND qicad_tool erc --colour never --no-libraries ${top_level_fixture}/power.kicad_sch)
+        add_test(NAME qicad_tool_erc_other_top_level COMMAND qicad_tool erc --colour never --no-libraries
+                 --project ${top_level_fixture}/pair.kicad_pro ${top_level_fixture}/logic/logic.kicad_sch)
+        add_test(NAME qicad_tool_erc_project_option COMMAND qicad_tool erc --colour never --no-libraries --project ${top_level_fixture}/pair.kicad_pro)
+        set_tests_properties(qicad_tool_erc_project qicad_tool_erc_top_level qicad_tool_erc_other_top_level qicad_tool_erc_project_option
+                             PROPERTIES PASS_REGULAR_EXPRESSION "${checked_pair}")
+        add_test(NAME qicad_tool_erc_project_rpt_json COMMAND qicad_tool erc --rpt-json --no-libraries ${top_level_fixture}/pair.kicad_pro)
+        set_tests_properties(qicad_tool_erc_project_rpt_json PROPERTIES PASS_REGULAR_EXPRESSION
+                             "\"source\": \"power.kicad_sch\",.*\"path\": \"/Power/\",.*\"path\": \"/Logic/\",.*\"path\": \"/Logic/Timing/\",")
+        add_test(NAME qicad_tool_export_pdf_top_level COMMAND qicad_tool exportPdf ${top_level_fixture}/power.kicad_sch
+                 ${CMAKE_CURRENT_BINARY_DIR}/top_level_sheets.pdf)
+        set_tests_properties(qicad_tool_export_pdf_top_level PROPERTIES PASS_REGULAR_EXPRESSION
+                             "power.kicad_sch: a top-level sheet of .*pair.kicad_pro\n.*power.kicad_sch -> .*top_level_sheets.pdf")
         add_test(NAME qicad_tool_erc_library_mismatch COMMAND qicad_tool erc --colour never ${erc_fixture})
         set_tests_properties(qicad_tool_erc_library_mismatch PROPERTIES PASS_REGULAR_EXPRESSION
                              "full.kicad_sch: warning: \\(100.00, 60.00\\) on /: Symbol differs from its library's \\(\"R\" in library \"Device\"\\): symbol R1\n")
@@ -530,7 +889,8 @@ if(QICAD_BUILD_TESTS)
         set_tests_properties(qicad_tool_erc_rpt_json PROPERTIES PASS_REGULAR_EXPRESSION
                              "\n{\n    \"\\$schema\": \"https://schemas.kicad.org/erc.v1.json\",\n    \"source\": \"full.kicad_sch\",.*\"coordinate_units\": \"mils\",.*\"type\": \"pin_not_connected\",.*\"ignored_checks\": \\[")
         add_test(NAME qicad_tool_erc_two_formats COMMAND qicad_tool erc --rpt --rpt-json ${erc_fixture})
-        set_tests_properties(qicad_tool_erc_two_formats PROPERTIES PASS_REGULAR_EXPRESSION "usage: qicad")
+        set_tests_properties(qicad_tool_erc_two_formats PROPERTIES PASS_REGULAR_EXPRESSION
+                             "qicad erc: give only one of --json, --rpt and --rpt-json\nusage: qicad")
         # The project's fp-lib-table has Local, with R_0603, and not Elsewhere.
         add_test(NAME qicad_tool_erc_footprints COMMAND qicad_tool erc --rpt ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/erc_footprints/footprints.kicad_sch)
         set_tests_properties(qicad_tool_erc_footprints PROPERTIES PASS_REGULAR_EXPRESSION

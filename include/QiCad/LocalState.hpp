@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "QiCad/Common.hpp"
+#include "QiCad/Compatibility.hpp"
 #include "QiCad/Document.hpp"
 #include "QiCad/Json.hpp"
 #include "QiCad/LocalState/BoardState.hpp"
@@ -97,6 +98,9 @@ namespace qicad {
         [[nodiscard]] Result<std::string> serialize(const WriteOptions& options = {}) const;
         [[nodiscard]] Result<void> write(const std::filesystem::path& path, const WriteOptions& options = {}) const;
         [[nodiscard]] std::vector<Error> validate() const;
+
+        /// What writing this for `release` (WriteOptions::release) has no place for.
+        [[nodiscard]] Compatibility compatibility(KiCadRelease release) const;
 
         friend bool operator==(const LocalState&, const LocalState&) = default;
     };

@@ -1,0 +1,4 @@
+(version 2)
+(rule "Ref"
+  (condition "A.Reference == 'R1'")
+  (constraint clearance (min 0.3mm)))

@@ -44,9 +44,12 @@ namespace qicad::schematic {
 
         std::optional<std::string> libraryName;
         std::string libraryId;
-        /// 0 selects common artwork.
+        /// 0 selects common artwork.  A symbol read from an older format without
+        /// one has 1.
         std::optional<std::int64_t> unit;
-        /// 1 is normal, 2 the De Morgan alternative when present.
+        /// 1 is normal, 2 the De Morgan alternative when present.  A symbol read
+        /// from an older format without one (`convert`, before format 20250827)
+        /// has 1.
         std::optional<std::int64_t> bodyStyle;
         std::optional<Mirror> mirror;
         bool excludeFromSimulation = false;

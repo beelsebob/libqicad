@@ -574,7 +574,7 @@ TEST_CASE("symbol library: bold stroke-font thickness becomes the base width") {
     const auto& a = symbol(*old, "A");
     const auto props = all_of<qicad::schematic::Property>(a.items());
     CHECK_EQ(*props[0].text.font.thickness, 0.2);
-    CHECK_EQ(*props[1].text.font.thickness, 0.077161);  // 123457 units * 5 / 8 = 77160.625, to the nearest unit
+    CHECK_EQ(*props[1].text.font.thickness, 0.0772);  // 1235 units * 5 / 8 = 771.875, to the nearest unit
     CHECK_EQ(*props[2].text.font.thickness, 0.1875);
     CHECK_EQ(*props[3].text.font.thickness, 0.3);  // an outline font
     CHECK_EQ(*props[4].text.font.thickness, 0.3);  // not bold
@@ -593,9 +593,9 @@ TEST_CASE("symbol library: bold stroke-font thickness becomes the base width") {
         }
         return *all_of<qicad::schematic::Property>(symbol(*parsed, "A").items()).at(0).text.font.thickness;
     };
-    CHECK_EQ(thin("0.000004"), 0.000003);  // 2.5 units
-    CHECK_EQ(thin("0.000012"), 0.000008);  // 7.5 units
-    CHECK_EQ(thin("0.000001"), 0.000002);  // clamped
+    CHECK_EQ(thin("0.0004"), 0.0003);  // 2.5 units
+    CHECK_EQ(thin("0.0012"), 0.0008);  // 7.5 units
+    CHECK_EQ(thin("0.0001"), 0.0002);  // clamped
 }
 
 namespace {

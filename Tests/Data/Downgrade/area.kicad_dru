@@ -1,0 +1,4 @@
+(version 2)
+(rule "Pads"
+  (condition "A.Type == 'Pad' && A.insideArea('K')")
+  (constraint clearance (min 0.3mm)))

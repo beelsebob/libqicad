@@ -1,0 +1,8 @@
+(kicad_symbol_lib
+	(version 20261015)
+	(generator "qicad_tests")
+	(symbol "Current"
+		(extends "R")
+		(property "Value" "Current" (at 0 0 0) (effects (font (size 1 1))))
+	)
+)

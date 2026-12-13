@@ -16,7 +16,6 @@ namespace qicad::project {
     /// `board`
     struct BoardSettings {
         std::optional<DesignSettings> designSettings;
-        std::optional<bool> zonesAllowExternalFillets;
         std::vector<LayerPreset> layerPresets;
         std::vector<Viewport> viewports;
         std::vector<Viewport3D> viewports3d;  ///< JSON: 3dviewports

@@ -10,6 +10,7 @@
   },
   "cvpcb": { "equivalence_files": ["parts.equ"] },
   "schematic": {
+    "meta": { "version": 1 },
     "top_level_sheets": [
       { "uuid": "5f1b6c2e-9a4d-4c1e-8b7a-0d2e3f4a5b6c", "name": "", "filename": "full.kicad_sch" }
     ],
@@ -163,9 +164,9 @@
                                    "corner_radius_percentage": 80, "corner_style": 1, "single_sided": false },
         "diff_pair_defaults": { "spacing": 1.0 },
         "diff_pair_skew_defaults": { "single_sided": true }
-      }
+      },
+      "zones_allow_external_fillets": false
     },
-    "zones_allow_external_fillets": false,
     "layer_presets": [ { "name": "Top", "activeLayer": 0, "flipBoard": false, "layers": [0, 31, 32], "renderLayers": ["vias", "pads"] } ],
     "viewports": [ { "name": "Center", "x": 100.5, "y": -20, "w": 50, "h": 40 } ],
     "3dviewports": [

@@ -1,0 +1,14 @@
+{
+  "meta": {
+    "filename": "schematic0.kicad_pro",
+    "version": 4
+  },
+  "schematic": {
+    "meta": {
+      "version": 0
+    },
+    "drawing": {
+      "text_offset_ratio": 0.15
+    }
+  }
+}

@@ -123,7 +123,8 @@ namespace qicad::netlist {
 
     /// A `sheet` of the design: one use of a sheet, with its file's title block.
     struct Sheet {
-        /// Counted from 1 in hierarchy order.
+        /// Counted from 1 in page order (Schematic::netlist()), whatever page
+        /// numbers the sheets have.
         std::int64_t number = 1;
         /// The human-readable path (`/`, `/A/`, ...) and the UUID prefix (`/`,
         /// `/SHEET-UUID/`, ...).

@@ -64,7 +64,11 @@ TEST_CASE("project: full fixture parses with typed values") {
     // Unknown members are preserved, not interpreted.
     CHECK(drawing.extra.at("future_drawing_member") == "kept");
     CHECK_EQ(*p.schematicSettings()->subpartFirstId, 65);
-    CHECK(p.schematicSettings()->extra.contains("ngspice"));
+    REQUIRE(p.schematicSettings()->metadata);
+    CHECK_EQ(*p.schematicSettings()->metadata->version, 1);
+    // ngspice is typed now; its unknown member is kept inside it.
+    REQUIRE(p.schematicSettings()->ngspiceSettings);
+    CHECK(p.schematicSettings()->ngspiceSettings->extra.contains("opaque"));
     CHECK_EQ(p.schematicSettings()->busAliases->at("DATA").size(), 3U);
 
     REQUIRE(p.ercSettings() && p.ercSettings()->pinMap);
@@ -205,6 +209,22 @@ TEST_CASE("project: unknown members survive and typed members win") {
     CHECK((*json)["net_settings"]["classes"][0]["name"] == "Default");
     CHECK((*json)["meta"]["x-meta"] == 1);
     CHECK((*json)["x-root"] == qicad::Json::array({1, 2}));
+}
+
+TEST_CASE("project: the zone-fillets member lives in design_settings, and a stray one stays put") {
+    // KiCad 10.0.0 and the current schema read it from design_settings; a
+    // member of the same name directly under board has no effect, and nothing
+    // moves it, as moving it into design_settings would activate it.
+    const auto project = qicad::Project::parse(R"({"meta": {"version": 4}, "board": {"zones_allow_external_fillets": true,
+        "design_settings": {"zones_allow_external_fillets": false}}})");
+    REQUIRE_OK(project);
+    REQUIRE(project->boardSettings() && project->boardSettings()->designSettings);
+    CHECK_EQ(*project->boardSettings()->designSettings->zonesAllowExternalFillets, false);
+    CHECK(project->boardSettings()->extra.contains("zones_allow_external_fillets"));
+    const auto out = project->toJson();
+    REQUIRE_OK(out);
+    CHECK_EQ((*out)["board"]["zones_allow_external_fillets"].get<bool>(), true);
+    CHECK_EQ((*out)["board"]["design_settings"]["zones_allow_external_fillets"].get<bool>(), false);
 }
 
 TEST_CASE("project: comments are accepted, output is plain JSON") {

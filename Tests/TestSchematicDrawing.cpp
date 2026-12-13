@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "Detail/SchematicDrawing.hpp"
+#include "NumberedSheets.hpp"
 #include "QiCad/Environment.hpp"
 #include "QiCad/Geometry/Transform.hpp"
 #include "QiCad/Project.hpp"
@@ -681,6 +682,70 @@ TEST_CASE("schematic drawing: a page for each use of a sheet, in hierarchy order
     CHECK(shown(drawing->pages[2].operations, "U2A") != nullptr);
     CHECK(shown(drawing->pages[2].operations, "U1A") == nullptr);
     CHECK(drawing->background == hierarchy.environment.stylesheet.schematic.background.color);
+}
+
+TEST_CASE("schematic drawing: a sheet's pages follow it, those with equal numbers by position") {
+    const test::NumberedSheets sheets("drawing");
+    const auto drawing = qicad::detail::drawSchematic(sheets.root, sheets.environment);
+    REQUIRE(drawing.has_value());
+    std::vector<std::string> titles;
+    for (const auto& page : drawing->pages) {
+        titles.push_back(page.title);
+    }
+    // A is above B on the root, though after it in the file; N follows B, though its number is the lowest.
+    CHECK((titles == std::vector<std::string>{"/", "/A/", "/B/", "/B/N/"}));
+    // A reference is still looked for by page number, as ERC and netlists do.
+    CHECK(shown(drawing->pages[0].operations, "R9 is on N") != nullptr);
+}
+
+TEST_CASE("schematic drawing: page numbers are repaired, and count across the whole hierarchy") {
+    // With A's page number, or none, B has the first one free: 2.
+    for (const char* page : {"3", ""}) {
+        test::NumberedSheets sheets("drawing", page);
+        const std::string effects = "(effects (font (size 1.27 1.27)))";
+        const auto global = qicad::Schematic::parse(
+            "(kicad_sch (version 20261015) (generator test) (uuid \"a0000000-0000-4000-8000-00000000000f\")"
+            " (paper \"A4\") (global_label \"G\" (shape input) (at 90 20 0) " +
+            effects + " (uuid \"e0000000-0000-4000-8000-00000000000f\") (property \"Intersheetrefs\"" + " \"${INTERSHEET_REFS}\" (at 100 20 0) " + effects +
+            ")) (text \"page ${#}\" (at 90 30 0) " + effects + " (uuid \"e0000000-0000-4000-8000-00000000000e\")))");
+        REQUIRE_OK(global);
+        const auto added = [&](qicad::Schematic& schematic) {
+            REQUIRE_OK(schematic.transaction("Add", [&](auto& m) {
+                for (const auto& item : global->items()) {
+                    m.addItem(item);
+                }
+            }));
+        };
+        added(sheets.root);
+        for (const char* file : {"a.kicad_sch", "b.kicad_sch", "n.kicad_sch"}) {
+            auto child = qicad::Schematic::read(sheets.directory / file);
+            REQUIRE_OK(child);
+            added(*child);
+            REQUIRE_OK(child->write(sheets.directory / file));
+        }
+        const auto worksheet = qicad::Worksheet::parse(
+            "(kicad_wks (version 20231118) (generator test) (setup (textsize 1.5 1.5) (linewidth 0.15) (textlinewidth 0.15)"
+            " (left_margin 10) (right_margin 10) (top_margin 10) (bottom_margin 10))"
+            " (tbtext \"the first\" (name \"\") (pos 50 20) (option page1only)) (tbtext \"another\" (name \"\") (pos 50 20) (option notonpage1)))");
+        REQUIRE_OK(worksheet);
+        sheets.environment.stylesheet.worksheet = worksheet->content();
+
+        const auto drawing = qicad::detail::drawSchematic(sheets.root, sheets.environment);
+        REQUIRE(drawing.has_value());
+        REQUIRE(drawing->pages.size() == 4);
+        const std::vector<std::pair<std::string, std::string>> expected{{"/", "page 5"}, {"/B/", "page 2"}, {"/B/N/", "page 1"}, {"/A/", "page 3"}};
+        for (std::size_t at = 0; at < expected.size(); ++at) {
+            const auto& drawn = drawing->pages[at];
+            CHECK(drawn.title == expected[at].first);
+            CHECK(shown(drawn.operations, expected[at].second) != nullptr);
+            // By page number, though the pages are not.
+            CHECK(shown(drawn.operations, "[1,2,3,5]") != nullptr);
+            // N, page 1, is the first page, though it is plotted third.
+            CHECK((shown(drawn.operations, "the first") != nullptr) == (at == 2));
+            CHECK((shown(drawn.operations, "another") != nullptr) == (at != 2));
+        }
+        CHECK(drawing->outline[0].title == "Root (Page 5)");
+    }
 }
 
 TEST_CASE("schematic drawing: sheet symbols link to their pages, and the outline nests sheets and symbols") {

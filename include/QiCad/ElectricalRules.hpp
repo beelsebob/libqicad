@@ -525,21 +525,28 @@ namespace qicad {
         struct ReportSheet {
             /// Its instance path (SchematicSheet::path), as violations name it.
             std::string path;
-            /// Its human-readable path: `/`, `/A/`, `/A/B/`.
+            /// Its human-readable path: `/`, `/A/`, `/A/B/`; below one of several
+            /// top-level sheets, after its name: `/Logic/`, `/Logic/A/`.
             std::string name;
-            /// Its page, if recorded.
+            /// Its page number: that recorded, or the one it is given when it has
+            /// none or another sheet's (see Schematic::renumberPages()).
             std::optional<std::string> page;
             /// Its path as a marker holds it.
             SheetPath uuidPath;
             /// Its place in the hierarchy's depth-first traversal, each document's
-            /// sheets in its item order (where Report::sheets are in page order).
+            /// sheet symbols taken by X, then Y, then UUID, and several top-level
+            /// sheets as the project lists them, the first's 0 (where
+            /// Report::sheets are in page order).
             std::size_t traversal = 0;
 
             friend bool operator==(const ReportSheet&, const ReportSheet&) = default;
         };
 
         struct Report {
-            /// The sheet instances checked, in page order, the root first.
+            /// The sheet instances checked, in page order: by page number across the
+            /// whole project (whole numbers, then other text naturally), equal ones
+            /// by their places in the traversals of their own top-level sheets.  A sheet can so be before the one
+            /// placing it, and the root need not be first.
             std::vector<ReportSheet> sheets;
             /// In the order the checks ran and found them: by check, in the
             /// specification's order of execution, and within one, by page and then
@@ -576,7 +583,8 @@ namespace qicad {
 
         /// `report`'s violations by sheet, as KiCad's reports group them: the sheet
         /// of its marker's main item, else the sheet its marker is specific to,
-        /// else the first (the root).  In page order; sheets with none left out.
+        /// else the first in the traversal.  In page order; sheets with none left
+        /// out.
         [[nodiscard]] std::vector<SheetViolations> bySheet(const Report& report);
 
         /// How far a check has got: how many of the checks to run have run.
@@ -608,7 +616,7 @@ namespace qicad {
         /// `report` as JSON for programs:
         ///
         ///     {"totals": {"errors": N, "warnings": N, "ignored": N, "excluded": N},
-        ///      "sheets": [{"path": PATH, "name": NAME, "page": PAGE?}],
+        ///      "sheets": [{"path": PATH, "name": NAME, "page": PAGE}],
         ///      "violations": [{"check": KEY, "severity": "error" | "warning" | "ignore",
         ///                      "description": TEXT (for people; not stable),
         ///                      "items": [{"kind": KIND, "sheet": PATH, "item": N, "sub": N?, "uuid": UUID?,
@@ -680,7 +688,7 @@ namespace qicad {
         ///      ** Ignored checks:
         ///         - None
         ///
-        /// A section for each sheet, in page order (by its page number), each with
+        /// A section for each sheet, in page order (Report::sheets), each with
         /// its violations as bySheet() groups them: errors, then warnings, and with
         /// `exclusions` the excluded ones too, ` (excluded)` after their severity and
         /// their comment on a line of its own.  Each violation is its check's key and

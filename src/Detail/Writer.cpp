@@ -33,6 +33,11 @@ namespace qicad::detail {
             ctx.fail(ErrorCode::TypeMismatch, path, "`extra` must be a JSON object, found " + describe(extra));
             return Json::object();
         }
+        if (ctx.unknownMembers) {
+            for (const auto& [key, value] : extra.items()) {
+                ctx.unknownMembers->push_back(childPath(path, key));
+            }
+        }
         return extra;
     }
 

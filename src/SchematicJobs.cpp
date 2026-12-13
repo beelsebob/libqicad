@@ -68,7 +68,7 @@ namespace qicad {
             Environment shown = *_inputs;
             shown.schematic = &schematic;
             if (walking) {
-                pages = schematicPages(schematic, shown);
+                pages = byPageNumber(schematicPages(schematic, shown));
                 std::vector<const Schematic*> documents;
                 std::vector<std::string> paths;
                 for (const auto& page : pages) {
@@ -99,15 +99,18 @@ namespace qicad {
             environment.schematicCache = std::make_shared<SchematicCache>();
             environment.schematic = snapshot->root.get();
             snapshot->environment = std::move(environment);
-            // The pages again, their root this copy (and the sheet symbols
-            // placed on it its own); the other documents are the cache's,
-            // which never change.
+            // The pages again, this schematic this copy (and the sheet symbols
+            // placed on it its own); the other documents are the inputs' cache's,
+            // which never change, so the copy's cache starts with them.
             snapshot->pages = pages;
             const auto& ownItems = schematic.items();
             const auto& copiedItems = snapshot->root->items();
             for (auto& page : snapshot->pages) {
                 if (page.sheet.schematic) {
                     snapshot->sheets.push_back(page.sheet.schematic);
+                    if (page.sheet.filePath) {
+                        snapshot->environment.schematicCache->set(*page.sheet.filePath, page.sheet.schematic);
+                    }
                 } else {
                     page.document = snapshot->root.get();
                 }

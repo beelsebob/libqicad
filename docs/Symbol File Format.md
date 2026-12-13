@@ -42,7 +42,7 @@ Current Boolean members use `(name yes)` or `(name no)`. Boolean absence means t
 
 `STYLE` is one of `solid`, `dash`, `dot`, `dash_dot`, `dash_dot_dot`, or `default`. The spelling uses underscores, not hyphens. `ENDING-STYLE` is independently one of `arrow`, `circle`, `square`, `arrow_open`, or `none`. `TYPE` is `none`, `outline`, `background`, `color`, `hatch`, `reverse_hatch`, or `cross_hatch`. A missing fill type means no fill. Colour channels R, G, and B are integer channels; alpha is a decimal. A reader should retain rather than reject unusual numeric values, because rendering normalization is not a file-validity rule.
 
-An effects record is `(effects (font (size HEIGHT WIDTH) [(face STRING)] [(line_spacing NUMBER)] [(thickness WIDTH)] [(bold yes|no)] [(italic yes|no)] [(color R G B ALPHA)]) [(justify [left|right] [top|bottom] [mirror])] [(hide yes|no)] [(href URL)])`. Missing horizontal and vertical justification means centred. `mirror` is ignored on library text, but is syntactically accepted. `href`, not `hyperlink`, is the serialized hyperlink member in both symbol libraries and schematics. A current writer supplies explicit Boolean values. Before `20260826`, the thickness of bold stroke-font text was its rendered thickness; from that version it is the base thickness and bold renders at 1.6 times that width. The multiplier is rounded in internal units (one million units per millimetre); a writer converting old data must divide by 1.6 with nearest-unit rounding. A font with no `face`, and the explicit faces `Default Font` and `KiCad Font`, are stroke fonts; other faces are outline fonts.
+An effects record is `(effects (font (size HEIGHT WIDTH) [(face STRING)] [(line_spacing NUMBER)] [(thickness WIDTH)] [(bold yes|no)] [(italic yes|no)] [(color R G B ALPHA)]) [(justify [left|right] [top|bottom] [mirror])] [(hide yes|no)] [(href URL)])`. Missing horizontal and vertical justification means centred. `mirror` is ignored on library text, but is syntactically accepted. `href`, not `hyperlink`, is the serialized hyperlink member in both symbol libraries and schematics. A current writer supplies explicit Boolean values. Before `20260826`, the thickness of bold stroke-font text was its rendered thickness; from that version it is the base thickness and bold renders at 1.6 times that width. The multiplier is rounded in internal units (10,000 units per millimetre); a writer converting old data must divide by 1.6 with nearest-unit rounding. A font with no `face`, and the explicit faces `Default Font` and `KiCad Font`, are stroke fonts; other faces are outline fonts.
 
 ## Top-level symbol
 
@@ -232,7 +232,17 @@ Native ellipse primitives begin at `20260508`. Line-ending shapes begin at `2026
 
 ## Embedded resources
 
-`(embedded_fonts yes|no)` declares whether the symbol elects to embed fonts. The payload records are:
+`(embedded_fonts yes|no)` is a Boolean preference on the outer
+library symbol definition, including a derived definition in KiCad
+10.0.0. The value is the unquoted atom `yes` or `no`, and omission
+means `no`. It controls embedding of eligible fonts for that symbol
+on save. Payload availability is determined separately by the stored
+resources. This flag began in library revision `20240529` and is
+supported in the KiCad 10.0.0 library revision `20251024`. It also
+appears on outer cached definitions in schematics. Preserve the
+preference and its resource records when converting to KiCad 10.
+
+The payload records are:
 
 `(embedded_files (file (name NAME) (type TYPE) [(data | BASE64-CHUNK... |)] (checksum CHECKSUM))...)`
 
@@ -240,7 +250,7 @@ Native ellipse primitives begin at `20260508`. Line-ending shapes begin at `2026
 
 ## Compatibility and writing rules
 
-The historical presence forms `(show_name)`, `(do_not_autoplace)`, `(bold)`, and `(italic)` mean `yes`. Readers accept them at every version; current writers emit explicit `yes` or `no`. For pre-`20260826` bold stroke-font migration, first round the parsed decimal thickness to the nearest internal unit (one million units per millimetre). Then divide that integer by 1.6, round to the nearest internal unit, and break an exact half away from zero; finally clamp the base thickness to at least two internal units. Do not divide the raw decimal value before its initial internal-unit rounding.
+The historical presence forms `(show_name)`, `(do_not_autoplace)`, `(bold)`, and `(italic)` mean `yes`. Readers accept them at every version; current writers emit explicit `yes` or `no`. For pre-`20260826` bold stroke-font migration, first round the parsed decimal thickness to the nearest internal unit (10,000 units per millimetre). Then divide that integer by 1.6, round to the nearest internal unit, and break an exact half away from zero; finally clamp the base thickness to at least two internal units. Do not divide the raw decimal value before its initial internal-unit rounding.
 
 | Version | Change relevant to a reader or writer |
 | --- | --- |
