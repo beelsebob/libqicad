@@ -899,6 +899,9 @@ namespace qicad {
                 if (function == "number") {
                     return Signature{{Text}, 1, 1, Number};
                 }
+                if (function == "isNumeric") {
+                    return Signature{{Text}, 1, 1, Boolean};
+                }
                 if (function == "unit" || function == "string") {
                     return Signature{{Text}, 1, 1, Text};
                 }
@@ -940,9 +943,9 @@ namespace qicad {
                     return std::unexpected(Error{
                         ErrorCode::InvalidArgument,
                         function == "concat" ? std::string("there is no function concat: ++ joins texts")
-                                             : std::format("there is no function {}: there are number, unit, inferredUnit, string, siString, rkm, "
-                                                           "round, floor, ceil, e3 to e192, floorE3 to floorE192, ceilE3 to ceilE192 and nearestExp, besides "
-                                                           "the operators",
+                                             : std::format("there is no function {}: there are number, isNumeric, unit, inferredUnit, string, siString, "
+                                                           "rkm, round, floor, ceil, e3 to e192, floorE3 to floorE192, ceilE3 to ceilE192 and nearestExp, "
+                                                           "besides the operators",
                                                            function)});
                 }
                 if (types.size() < signature->least || types.size() > signature->most) {
@@ -1114,6 +1117,11 @@ namespace qicad {
                             Error{ErrorCode::InvalidArgument, std::format("{} reads SI or RKM notation, and '{}' is not a number", function, text)});
                     }
                     return function == "number" ? SymbolValue(Number{quantity->value, quantity->place}) : SymbolValue(quantity->unit);
+                }
+                if (function == "isNumeric") {
+                    // Whether number() reads it, read the same way, without reading it.
+                    const bool numeric = parseQuantity(textOf(values[0])).has_value();
+                    return SymbolValue(numeric);
                 }
                 if (function == "inferredUnit") {
                     return values.empty() ? principalUnit(use, stored) : inferredUnit(use, textOf(values[0]), stored);

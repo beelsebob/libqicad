@@ -353,8 +353,8 @@ TEST_CASE("symbol expressions are text, true or false, or numbers, and say which
     CHECK_EQ(transformError("A = inferredUnit('a', 'b')"), std::string("at column 5: inferredUnit takes one argument or none, not 2"));
     CHECK_EQ(transformError("A = concat('a')"), std::string("at column 5: there is no function concat: ++ joins texts"));
     CHECK_EQ(transformError("A = frob(1)"),
-             std::string("at column 5: there is no function frob: there are number, unit, inferredUnit, string, siString, rkm, "
-                         "round, floor, ceil, e3 to e192, floorE3 to floorE192, ceilE3 to ceilE192 and nearestExp, besides the operators"));
+             std::string("at column 5: there is no function frob: there are number, isNumeric, unit, inferredUnit, string, siString, "
+                         "rkm, round, floor, ceil, e3 to e192, floorE3 to floorE192, ceilE3 to ceilE192 and nearestExp, besides the operators"));
     CHECK_EQ(transformError("A = e5(1)").substr(0, 41), std::string("at column 5: there is no function e5: the"));
     CHECK_EQ(transformError("A = round()"), std::string("at column 5: round takes one or two arguments, not 0"));
     CHECK_EQ(transformError("A = ceilE12('1k')"), std::string("at column 13: ceilE12 takes a number, but '1k' is text: number(...) reads text as one"));
@@ -370,6 +370,7 @@ TEST_CASE("symbol expressions are text, true or false, or numbers, and say which
     CHECK_EQ(typeOf(F{"==", {C{true}, C{2.0}}}).error().message,
              std::string("== compares like with like, but argument 1 is true or false, and argument 2 is a number"));
     CHECK(typeOf(F{"number", {C{"1k"}}}).value_or(SymbolValueType::Text) == SymbolValueType::Number);
+    CHECK(typeOf(F{"isNumeric", {C{"1k"}}}).value_or(SymbolValueType::Text) == SymbolValueType::Boolean);
     const auto mixed = typeOf(F{"||", {C{true}, C{2.0}}});
     REQUIRE(!mixed);
     CHECK(mixed.error().code == qicad::ErrorCode::InvalidArgument);
@@ -497,7 +498,7 @@ TEST_CASE("structured symbol expressions are checked as they are applied") {
     CHECK_EQ(value.error().message, std::string("* takes two arguments, not 1"));
 }
 
-TEST_CASE("number and unit read SI and RKM notation") {
+TEST_CASE("number, isNumeric and unit read SI and RKM notation") {
     // Value and unit; the place apart.
     const auto read = [](const std::string& text) {
         const Quantity quantity = parseQuantity(text).value_or(Quantity{-1.0, "(not a number)"});
@@ -553,6 +554,25 @@ TEST_CASE("number and unit read SI and RKM notation") {
     CHECK_EQ(evaluated("unit('2R2')"), std::string("\u03A9"));
     CHECK_EQ(evaluationError("number('4,7')"), std::string("number reads SI or RKM notation, and '4,7' is not a number"));
     CHECK_EQ(evaluationError("unit($(Value))"), std::string("unit reads SI or RKM notation, and 'v' is not a number"));
+
+    // isNumeric tells whether number() reads a value without reading it: the same
+    // texts as above, and a number, which number() writes and reads back.  It is
+    // true or false, so a predicate, and not a field to set.
+    for (const std::string text : {"100", "100.0", "1,000.0", "12,345,678", "1e9", "100mF", "1e6pΩ", "3V3", "56nPoop", "4k7", "4K7Ω", "2R2", "R47",
+                                   "100R", "1kR", "10 Rpm", "4µ7", "4u7F", "100 nF", " -1.5k ", "10 %", "", "  ", "4,7", "1,0000", "abc", "1N4148",
+                                   "2N2222", ".", "-", "10k 1%", "inf", "1e999", "V5"}) {
+        CHECK_EQ(truth("isNumeric('" + text + "')"), parseQuantity(text).has_value());
+    }
+    CHECK(truth("isNumeric(1.5)"));
+    CHECK(truth("isNumeric(number('4k7') * 1.5)"));
+    CHECK(!truth("isNumeric($(Value))"));  // 'v'
+    // An `if` whose values differ in type is looked at as it is worked out.
+    CHECK(truth("isNumeric(1 if true else 'x')"));
+    CHECK(!truth("isNumeric(1 if false else 'x')"));
+    CHECK_EQ(predicateError("isNumeric(true)"),
+             std::string("at column 11: isNumeric takes text, but true is true or false: string(...) writes it as text"));
+    CHECK_EQ(transformError("A = isNumeric('1k')"),
+             std::string("at column 5: a field is set to text or a number, but isNumeric('1k') is true or false: string(...) writes it as text"));
 }
 
 TEST_CASE("siString and rkm write numbers in SI and RKM notation") {

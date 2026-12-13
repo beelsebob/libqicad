@@ -241,6 +241,9 @@ namespace qicad::schematic {
     ///    `4k7` is 4700, `3V3` 3.3, and `R47` (a prefix or R first) 0.47.  A
     ///    unit `R`, as RKM notation writes ohms, is read as `Ω`.  Other text,
     ///    empty text and spaces too, fails.
+    ///  * `isNumeric` takes what `number` takes, and gives true or false:
+    ///    whether `number` reads it.  A number is, as `number` writes it and
+    ///    reads it back; text is when SI or RKM notation says so.
     ///  * `unit` gives the unit `number` reads past the number and prefix: ''
     ///    for `100`, `F` for `100mF`, `Poop` for `56nPoop`, `V` for `3V3`, `Ω`
     ///    for `2R2`.
