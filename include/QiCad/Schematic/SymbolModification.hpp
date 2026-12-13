@@ -1,7 +1,7 @@
-// Choosing placed symbols by their fields, and changing those fields: the
-// expressions Schematic::modifySymbols() takes, as a predicate and in a
-// transform, what they read (SymbolUse), and the text forms `qicad
-// modifySymbols` reads.  The conventions of Schematic.hpp apply.
+// Choosing placed symbols by their fields and attributes, and changing those,
+// or replacing the symbols: the expressions Schematic::modifySymbols() takes,
+// as a predicate and in a transform, what they read (SymbolUse), and the text
+// forms `qicad modifySymbols` reads.  The conventions of Schematic.hpp apply.
 //
 // A placed symbol is looked at on each use of its sheet, as the same symbol
 // can read differently on each: a field's value is its property's text (the
@@ -17,11 +17,15 @@
 //
 //     $(Value) == '100nF' && $(Reference) ~~ 'C.*' && $(Reference) != 'C12'
 //     [Value = '1µF', Modification Count = 1 if $(Modification Count) == '' else number($(Modification Count)) + 1]
+//     [@symbol = 'Device:C_Small', @orientation = 90, Footprint = null]
 //
-// A value is text, true or false, a number, an array or a function:
+// A value is text, true or false, a number, an array, a function or null:
 //
 //  * Text is a quoted string, a field's value `$(FIELD)` or as stored
 //    `$$(FIELD)`, or texts joined by `++`.
+//  * `@NAME` is one of the symbol's attributes (AttributeTransform): its
+//    library ID, unit, position, flags and others, each text, true or false,
+//    or a number.
 //  * True or false is `true` or `false`; a comparison of two values by `==`,
 //    `!=`, `~~` (the first matches the regular expression the second is) or
 //    `!~` (does not), or with every field in either read as stored by `===`,
@@ -49,6 +53,9 @@
 //  * Functions of the language, written `NAME(ARGUMENT, ...)`, read and write
 //    numbers in SI and RKM notation, and look through arrays: see
 //    FunctionApplicationExpression.
+//  * `null` is no value, which only a transform takes, to reset a field or
+//    attribute from the symbol's definition.  No function takes it, and `==`
+//    compares nothing with it.
 //
 // Where true or false is wanted, text is taken as one: true when, trimmed and
 // in lower case, it is `true` or `1`, false when `false` or `0`; other text
@@ -73,24 +80,27 @@
 // `-A[0]` is `-(A[0])`.
 //
 // A predicate is an expression that is true or false, or text taken as one.
-// A transform is a statement `FIELD = EXPRESSION`, whose expression is text or
-// a number, or a bracketed, comma-separated list of them.  Every expression is
-// evaluated against the symbol as it was, before any field is set, so `[A =
-// $(B), B = $(A)]` swaps them, and no field may be set twice.
+// A transform is a statement `FIELD = EXPRESSION`, whose expression is text, a
+// number or null, or `@ATTRIBUTE = EXPRESSION`, whose expression is of the
+// attribute's type or null, or a bracketed, comma-separated list of them.
+// Every expression is evaluated against the symbol as it was, before anything
+// is set, so `[A = $(B), B = $(A)]` swaps them, and nothing may be set twice.
 //
 // A field's name, before `=` and in `$(...)`, is as it is, spaces and all, up
 // to the `=` (or `,` or `]`) or `)`, trimmed; or quoted, as it must be to hold
-// those.  Strings are quoted with `'` or `"`; within one, a backslash before
+// those, or to start with `@` before `=`.  An attribute's name follows its `@`
+// directly, letters and digits.  Strings are quoted with `'` or `"`; within one, a backslash before
 // its quote or another backslash stands for that (`'it\'s'`), and any other is
 // kept, as regular expressions have them (`'C\d+'`).  Functions' and
 // parameters' names and `true`, `false`, `if` and `else` are words: letters,
 // digits and `_`, not starting with a digit.  A parameter may not be named
-// `true`, `false`, `if` or `else`, nor two of one function's alike.
+// `true`, `false`, `null`, `if` or `else`, nor two of one function's alike.
 #pragma once
 
 #include <cstddef>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -101,16 +111,17 @@
 #include "QiCad/Common.hpp"
 #include "QiCad/Indirect.hpp"
 #include "QiCad/Schematic/ChangedSheet.hpp"
+#include "QiCad/Schematic/SymbolInstanceItem.hpp"
 
 namespace qicad {
 
     struct Environment;
+    class Symbol;
 
 }  // namespace qicad
 
 namespace qicad::schematic {
 
-    struct SymbolInstanceItem;
     struct Connectivity;
 
     // --- what is read ----------------------------------------------------------------
@@ -142,6 +153,12 @@ namespace qicad::schematic {
         /// `connectedNets`.  Null for none, when `connectedNets` fails.
         const Connectivity* connectivity = nullptr;
         std::size_t item = 0;
+        /// The definition the symbol uses (Schematic::librarySymbol()), which
+        /// the attributes `@showsPinNumbers`, `@showsPinNames` and
+        /// `@pinNamePositionOffset` read, and `null` resets fields and flags
+        /// from.  Schematic::modifySymbols() gives it.  Null for none, when
+        /// those fail.
+        const Symbol* definition = nullptr;
 
         /// The value of field `name` on this use, as stored when `literal`, else
         /// expanded; empty when the symbol has no such field.
@@ -157,6 +174,7 @@ namespace qicad::schematic {
         Number,
         Array,     ///< SymbolArray.
         Function,  ///< SymbolFunction.
+        Null,      ///< SymbolNull: `null`.
         /// Decided as it is worked out: an `if` whose values differ in type, an
         /// element of an array, or a function's parameter.
         Dynamic,
@@ -188,8 +206,15 @@ namespace qicad::schematic {
     struct SymbolArray;
     struct SymbolFunction;
 
+    /// `null`: no value, which a transform sets a field or attribute to to
+    /// reset it from the symbol's definition (see FieldTransform and
+    /// AttributeTransform).  Nothing else takes it.
+    struct SymbolNull {
+        friend bool operator==(const SymbolNull&, const SymbolNull&) = default;
+    };
+
     /// The value of an expression.
-    using SymbolValue = std::variant<std::string, bool, Number, Indirect<SymbolArray>, Indirect<SymbolFunction>>;
+    using SymbolValue = std::variant<std::string, bool, Number, Indirect<SymbolArray>, Indirect<SymbolFunction>, SymbolNull>;
 
     /// An array: values in order, of any types, arrays and functions too.
     struct SymbolArray {
@@ -213,6 +238,8 @@ namespace qicad::schematic {
 
         explicit ConstantExpression(Number number) : value(number) {}
 
+        explicit ConstantExpression(SymbolNull null) : value(null) {}
+
         SymbolValue value;
 
         friend bool operator==(const ConstantExpression&, const ConstantExpression&) = default;
@@ -225,6 +252,14 @@ namespace qicad::schematic {
         bool literal = false;
 
         friend bool operator==(const FieldValueExpression&, const FieldValueExpression&) = default;
+    };
+
+    /// The value of the symbol's attribute `attribute`, named without its `@`
+    /// (see symbolAttributeType()): `@NAME`.
+    struct AttributeValueExpression {
+        std::string attribute;
+
+        friend bool operator==(const AttributeValueExpression&, const AttributeValueExpression&) = default;
     };
 
     /// The value of parameter `name` of the function (FunctionExpression) it is
@@ -241,7 +276,7 @@ namespace qicad::schematic {
 
     /// A value computed from a placed symbol's fields.
     using SymbolExpression = std::variant<ConstantExpression, FieldValueExpression, ParameterExpression, Indirect<FunctionApplicationExpression>,
-                                          Indirect<ArrayExpression>, Indirect<FunctionExpression>>;
+                                          Indirect<ArrayExpression>, Indirect<FunctionExpression>, AttributeValueExpression>;
 
     /// An expression that is true or false, or text taken as one: a test of a
     /// placed symbol on one use of its sheet.
@@ -428,6 +463,13 @@ namespace qicad::schematic {
     /// position, unrotated, in the default font (1.27 mm), and follows the
     /// others.
     ///
+    /// Or `null` resets the field from the symbol's definition (the new one,
+    /// when the transform replaces the symbol): its text, effects and
+    /// visibility become the definition's field's, and its position the
+    /// definition's, placed as the symbol is (see SymbolAttribute); a field
+    /// the definition does not have is removed.  `Reference` and `Value` may
+    /// not be reset, and a symbol with no definition cannot be.
+    ///
     /// Every field but `Reference` is one for every use of the symbol's sheet.
     /// `Reference` sets the reference recorded for the use (see transformed()).
     struct FieldTransform {
@@ -437,25 +479,92 @@ namespace qicad::schematic {
         friend bool operator==(const FieldTransform&, const FieldTransform&) = default;
     };
 
+    /// The attributes of a placed symbol, which `@NAME` reads and
+    /// `@NAME = VALUE` sets (our own names, of members of the placed symbol
+    /// and of its definition, as `docs/Schematic File Format.md` describes
+    /// them):
+    ///
+    ///  * `@symbol` (text), the library ID the symbol is of, `LIBRARY:NAME`;
+    ///    `@library` and `@name` (text), its two parts.  Setting any replaces
+    ///    the symbol: see transformed().  At most one of them may be set.
+    ///  * `@sheetPath` (text), the use's instance path; it cannot be set.
+    ///  * `@unit` (a number), the unit shown on the use: the one recorded for
+    ///    it, else the symbol's own.  Like `Reference`, it is set for the use.
+    ///  * `@bodyStyle` (a number): 1 normal, 2 the De Morgan alternative.
+    ///  * `@positionX` and `@positionY` (numbers, millimetres, y down), where
+    ///    the symbol is; `@orientation` (a number, degrees), its rotation,
+    ///    anticlockwise on the page, set as given (the format holds only 0,
+    ///    90, 180 and 270 in a strict file, which an application may require); `@mirrorX` and `@mirrorY`
+    ///    (true or false), its reflections, in that order after the rotation
+    ///    (`mirrorX` turning it upside down, `mirrorY` left to right).  Its
+    ///    fields' positions move with it, their angles kept (the format turns
+    ///    them as they are drawn).
+    ///  * `@excludeFromSimulation`, `@excludeFromBoM`, `@excludeFromBoard`,
+    ///    `@excludeFromPositionFiles` and `@doNotPopulate` (true or false), its
+    ///    flags.
+    ///  * `@showsPinNumbers` and `@showsPinNames` (true or false), and
+    ///    `@pinNamePositionOffset` (a number, millimetres; 0.508 when the
+    ///    definition gives none, our convention), of its definition.  Setting
+    ///    one gives the symbol a definition of its own when others share it
+    ///    (see Schematic::modifySymbols()).
+    ///
+    /// Only those the definition gives may be set to `null`, which resets
+    /// them to what it (the new one, when the transform replaces the symbol)
+    /// says: the four `@excludeFrom...` flags, and the pin display (already the
+    /// definition's, unless the symbol is replaced).
+    struct AttributeTransform {
+        /// Without its `@`.
+        std::string attribute;
+        SymbolExpression value;
+
+        friend bool operator==(const AttributeTransform&, const AttributeTransform&) = default;
+    };
+
+    /// The type of attribute `attribute` (named without its `@`), and whether
+    /// it can be set; none for an attribute that does not exist.
+    struct SymbolAttribute {
+        SymbolValueType type = SymbolValueType::Text;
+        bool settable = true;
+    };
+
+    [[nodiscard]] std::optional<SymbolAttribute> symbolAttribute(std::string_view attribute);
+
     struct MultiTransform;
 
     /// A change to a placed symbol.
-    using SymbolTransform = std::variant<FieldTransform, Indirect<MultiTransform>>;
+    using SymbolTransform = std::variant<FieldTransform, AttributeTransform, Indirect<MultiTransform>>;
 
     /// Makes all of `transforms`, each evaluated against the symbol as it was
-    /// before any of them.  No field may be set twice.
+    /// before any of them.  No field or attribute may be set twice.
     struct MultiTransform {
         std::vector<SymbolTransform> transforms;
 
         friend bool operator==(const MultiTransform&, const MultiTransform&) = default;
     };
 
-    /// A field, and the value a transform gives it.
+    /// A field, and the value a transform gives it; none to reset it (`null`).
     struct FieldAssignment {
         std::string field;
-        std::string value;
+        std::optional<std::string> value;
 
         friend bool operator==(const FieldAssignment&, const FieldAssignment&) = default;
+    };
+
+    /// An attribute (without its `@`), and the value a transform gives it:
+    /// text, true or false, a number, or SymbolNull.
+    struct AttributeAssignment {
+        std::string attribute;
+        SymbolValue value;
+
+        friend bool operator==(const AttributeAssignment&, const AttributeAssignment&) = default;
+    };
+
+    /// What a transform sets, each in the transform's order.
+    struct SymbolAssignments {
+        std::vector<FieldAssignment> fields;
+        std::vector<AttributeAssignment> attributes;
+
+        friend bool operator==(const SymbolAssignments&, const SymbolAssignments&) = default;
     };
 
     // --- numbers ---------------------------------------------------------------------
@@ -587,14 +696,47 @@ namespace qicad::schematic {
     /// FunctionApplicationExpression says.
     [[nodiscard]] Result<SymbolValue> evaluate(const SymbolExpression& expression, const SymbolUse& use);
 
-    /// The fields `transform` sets on `use`, and their values, in order, all
-    /// evaluated against `use`.  Fails, with the field and reason, when an
-    /// expression cannot be evaluated or is true or false; and with
-    /// ErrorCode::InvalidArgument when a field has no name or is set twice.
-    [[nodiscard]] Result<std::vector<FieldAssignment>> assignments(const SymbolTransform& transform, const SymbolUse& use);
+    /// The fields and attributes `transform` sets on `use`, and their values,
+    /// in order, all evaluated against `use`.  Fails, with the field or
+    /// attribute and reason, when an expression cannot be evaluated or is of
+    /// the wrong type (a field's true or false); and with
+    /// ErrorCode::InvalidArgument when a field has no name, an attribute does
+    /// not exist or cannot be set, or either is set twice, or more than one of
+    /// `@symbol`, `@library` and `@name` is set.
+    [[nodiscard]] Result<SymbolAssignments> assignments(const SymbolTransform& transform, const SymbolUse& use);
+
+    /// Finds the effective definition of a library ID, `LIBRARY:NAME`, for a
+    /// symbol that replaces another: as SymbolLibraries::find() does.
+    using SymbolDefinitions = std::function<Result<std::shared_ptr<const Symbol>>(std::string_view libraryId)>;
+
+    /// A placed symbol transformed, and the definition it is to use when that
+    /// is not the one it used (SymbolUse::definition): one from its library,
+    /// when it was replaced, or its own changed, with its pin display set.
+    /// The definition's library ID is the symbol's; where it is cached, and
+    /// under what name (`lib_name`), Schematic::modifySymbols() decides.
+    struct TransformedSymbol {
+        SymbolInstanceItem symbol;
+        std::shared_ptr<const Symbol> definition;
+    };
 
     /// The symbol of `use` with `transform`'s assignments() made.  (Not
     /// `apply`, which would meet std::apply by argument-dependent lookup.)
+    ///
+    /// Replacing the symbol (setting `@symbol`, `@library` or `@name`) finds
+    /// its new definition with `definitions`, and keeps its placement, flags
+    /// and fields; the fields the new definition has and the symbol did not
+    /// are added from it, placed as the symbol is.  Its pins become the new
+    /// definition's of its body style, of every unit, each numbered pin once
+    /// in the definition's order: one keeps the identity (UUID) and alternate
+    /// of the symbol's pin of its number (the alternate only when the new pin
+    /// has it), the first unmatched new pin taking the first unmatched old
+    /// identity, as `docs/Schematic File Format.md` allows; the rest are new.
+    /// Wires are not moved: what meets the new pins is what they connect to.
+    /// Its unit and body style are kept, or set, and must be the new
+    /// definition's.  Setting `@bodyStyle` alone remakes the pins so too.
+    /// Fails with ErrorCode::InvalidArgument when `definitions` is empty or
+    /// cannot find it, or a unit or body style is not the definition's.
+    ///
     /// `Reference` sets the reference recorded for `use.sheetPath` (each record
     /// of it, in any project, or a new one under `use.project` when the symbol
     /// records only other uses), and the property too when the symbol records
@@ -602,7 +744,8 @@ namespace qicad::schematic {
     /// it that of the first).  With no sheet path it sets the property, and the
     /// record of the one use the symbol records, failing with
     /// ErrorCode::InvalidArgument when it records more than one.
-    [[nodiscard]] Result<SymbolInstanceItem> transformed(const SymbolTransform& transform, const SymbolUse& use);
+    [[nodiscard]] Result<TransformedSymbol> transformed(const SymbolTransform& transform, const SymbolUse& use,
+                                                        const SymbolDefinitions& definitions = {});
 
     /// Reads a predicate's text form.  Fails with ErrorCode::InvalidSyntax,
     /// saying where and what was expected, and with ErrorCode::InvalidArgument
@@ -637,7 +780,7 @@ namespace qicad::schematic {
         friend bool operator==(const SymbolScope&, const SymbolScope&) = default;
     };
 
-    /// A field that Schematic::modifySymbols() changed.
+    /// A field or attribute that Schematic::modifySymbols() changed.
     struct FieldChange {
         /// The file of the document holding the symbol; none for the schematic
         /// itself.
@@ -651,10 +794,12 @@ namespace qicad::schematic {
         std::string sheetPath;
         std::string sheetName;
         std::string reference;
+        /// A field's name, or an attribute's with its `@` (`@symbol`).
         std::string field;
-        /// None when the symbol had no such field.
+        /// As text (true or false as `true` or `false`, numbers as `string`
+        /// writes them); none for a field the symbol had not, or has no more.
         std::optional<std::string> before;
-        std::string after;
+        std::optional<std::string> after;
 
         friend bool operator==(const FieldChange&, const FieldChange&) = default;
     };
@@ -665,9 +810,11 @@ namespace qicad::schematic {
         std::size_t matched = 0;
         /// How many of those changed.
         std::size_t changed = 0;
-        /// Each field changed: symbol by symbol, in the order of the first use
-        /// each passed on (page order, then document order); each symbol's
-        /// shared fields in the transform's order, then its references.
+        /// Each field and attribute changed: symbol by symbol, in the order of
+        /// the first use each passed on (page order, then document order);
+        /// each symbol's shared attributes in the order SymbolAttribute lists
+        /// them, its fields in its order (those added after), then its units
+        /// and references, use by use.
         std::vector<FieldChange> changes;
         /// The documents changed, other than that of the schematic itself.
         std::vector<ChangedSheet> sheets;

@@ -458,9 +458,21 @@ namespace qicad {
         // (detail::schematicConnectivity()).
         //
         // A symbol passes when the predicate passes on any of its uses in
-        // scope, and is changed on those uses: its fields take the value the
-        // transform gives on each (which must agree), and the reference
-        // recorded for each takes what `Reference` is set to there.
+        // scope, and is changed on those uses: its fields and attributes take
+        // the value the transform gives on each (which must agree), and the
+        // reference and unit recorded for each take what `Reference` and
+        // `@unit` are set to there.  Expressions read the definition each
+        // symbol uses from its document's cache (SymbolUse::definition).
+        //
+        // A symbol replaced (by `@symbol`, `@library` or `@name`) takes its
+        // new definition from `environment.symbolLibraries`.  A symbol given a
+        // definition, so, or by changing its pin display, has it cached in its
+        // document under its library ID when no other symbol there uses
+        // another under that name; else it shares an equivalent definition
+        // cached under any name, or caches its own under the first free
+        // `NAME_1`, `NAME_2` and on, named in its `lib_name` (as
+        // `docs/Schematic File Format.md` gives).  Definitions no symbol uses
+        // any more are dropped from the cache.
         //
         // What may surprise:
         //
@@ -472,13 +484,17 @@ namespace qicad {
         //    order, as after annotate().
         //  * Unlike annotate(), the ends of net chains naming a symbol by a
         //    reference it no longer has are left as they are.
+        //  * A replaced symbol's wires are not moved: what meets its new pins
+        //    is what they connect to.
 
         /// Applies `transform` to the placed symbols in `scope` that pass
         /// `predicate` on a use of their sheet, as above.  Fails with
         /// ErrorCode::InvalidArgument when one of the scope's files is not a
         /// sheet of the project, as the predicate or an expression does on a
-        /// use (see compile() and assignments()), and when a field shared by
-        /// every use would take different values on two; as annotate() does
+        /// use (see compile() and assignments()), when a field or attribute
+        /// shared by every use would take different values on two, and as
+        /// transformed() does (a replacement that cannot be found, with no
+        /// libraries too, or a unit a definition has not); as annotate() does
         /// when a sheet cannot be read; and as deriving the connectivity does,
         /// when it is needed.  When it fails nothing has changed.
         [[nodiscard]] Result<schematic::SymbolModificationReport> modifySymbols(const Environment& environment, const schematic::SymbolPredicate& predicate,

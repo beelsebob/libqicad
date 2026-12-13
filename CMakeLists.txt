@@ -651,10 +651,15 @@ if(QICAD_BUILD_TESTS)
                  ${symbols_fixture}/demo.kicad_sch)
         set_tests_properties(qicad_tool_modify_symbols_scopes PROPERTIES PASS_REGULAR_EXPRESSION
                              "qicad modifySymbols: give only one of --recursive and --project\nusage: qicad")
+        # Attributes, read and set: the symbol moved, and left out of the BoM.
+        add_test(NAME qicad_tool_modify_symbols_attributes COMMAND qicad_tool modifySymbols --dry-run "$(Reference) == 'R5' && !@excludeFromBoM"
+                 "[@excludeFromBoM = true, @positionX = @positionX + 10]" ${symbols_fixture}/demo.kicad_sch)
+        set_tests_properties(qicad_tool_modify_symbols_attributes PROPERTIES DEPENDS qicad_tool_modify_symbols_si PASS_REGULAR_EXPRESSION
+                             "R5 on /: @positionX: '25.4' -> '35.4'\n.*R5 on /: @excludeFromBoM: 'false' -> 'true'\n.*1 symbol\\(s\\) matched, 1 changed. dry run, nothing written")
         set_tests_properties(qicad_tool_modify_symbols_dry_run qicad_tool_modify_symbols qicad_tool_modify_symbols_again qicad_tool_modify_symbols_note
                              qicad_tool_modify_symbols_per_use qicad_tool_modify_symbols_per_use_written qicad_tool_modify_symbols_shared
                              qicad_tool_modify_symbols_project qicad_tool_modify_symbols_not_a_number qicad_tool_modify_symbols_si
-                             qicad_tool_modify_symbols_usage
+                             qicad_tool_modify_symbols_usage qicad_tool_modify_symbols_attributes
                              qicad_tool_modify_symbols_types qicad_tool_modify_symbols_bare qicad_tool_modify_symbols_scopes
                              PROPERTIES FIXTURES_REQUIRED symbols RESOURCE_LOCK symbols)
         # A schematic changed in place keeps its KiCad major version: KiCad 10's is

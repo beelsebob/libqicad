@@ -38,8 +38,10 @@
 //   renumberPages [--lenient] [--dry-run]
 //                 PROJECT.kicad_pro | SCHEMATIC.kicad_sch [--project PROJECT.kicad_pro]
 //   modifySymbols [--lenient] [--dry-run] [--recursive | --project]
+//                 [--sym-lib-table FILE] [--var NAME=VALUE]...
 //                 PREDICATE TRANSFORM SCHEMATIC.kicad_sch...
-//   modifySymbols [--lenient] [--dry-run] --project PREDICATE TRANSFORM PROJECT.kicad_pro...
+//   modifySymbols [--lenient] [--dry-run] --project [--sym-lib-table FILE] [--var NAME=VALUE]...
+//                 PREDICATE TRANSFORM PROJECT.kicad_pro...
 //   exportGerbers [--lenient] [--refill-zones] [--project FILE.kicad_pro]
 //                 [--layers LIST] [--common-layers LIST] [--precision 5|6] [--no-protel-ext]
 //                 [--no-x2] [--no-netlist] [--no-job-file] [--subtract-soldermask]
@@ -372,16 +374,17 @@
 // It writes to standard output a line for each number changed and a summary,
 // and its exit status is 0, or 2 when it could not be done.
 //
-// `modifySymbols` changes the fields of the placed symbols PREDICATE chooses as
-// TRANSFORM says, with Schematic::modifySymbols(), and writes the files that
+// `modifySymbols` changes the fields and attributes of the placed symbols
+// PREDICATE chooses, or replaces them, as TRANSFORM says, with Schematic::modifySymbols(), and writes the files that
 // change in place, each in the format `annotate` would write it in.  PREDICATE
 // and TRANSFORM are in the text forms `QiCad/Schematic/SymbolModification.hpp`
 // describes:
 //
 //   qicad modifySymbols '$(Value) == "100nF" && $(Reference) ~~ "C.*" && $(Reference) != "C12"'
 //       '[Value = "1µF", Modification Count = 1 if $(Modification Count) == "" else number($(Modification Count)) + 1]' power.kicad_sch
+//   qicad modifySymbols '@symbol == "Device:C"' '[@symbol = "Device:C_Small", Footprint = null]' power.kicad_sch
 //
-// (one command line).  A shell expands `$(...)` and `$$` between double quotes,
+// (each one command line).  A shell expands `$(...)` and `$$` between double quotes,
 // so PREDICATE and TRANSFORM are best put between single ones, and their
 // strings between double.  The symbols looked at are those on each SCHEMATIC; with
 // `--recursive`, and those on the sheets below it; with `--project`, all those
@@ -392,9 +395,12 @@
 // top-level sheet's, it is (as for `annotate`); else, for a sheet below
 // those, the project in the nearest directory, from its own up, that has any
 // whose hierarchy has it; else by itself, with a warning.  Every file is read
-// and changed before any is written, and none is if any cannot be.
+// and changed before any is written, and none is if any cannot be.  A
+// replacing symbol is found in the symbol libraries, as for `erc`: those of
+// the project's table and the global one (`--sym-lib-table FILE` for
+// another), their URIs expanded with `--var` as there.
 // `--dry-run` writes nothing.  It writes to standard output a line for each
-// field changed and a summary, and its exit status is 0, or 2 when it could
+// field and attribute changed and a summary, and its exit status is 0, or 2 when it could
 // not be done.
 //
 // `installLibrary` fetches the library, or collection of libraries (symbol,
@@ -587,8 +593,10 @@ namespace {
         "  renumberPages [--lenient] [--dry-run]\n"
         "                PROJECT.kicad_pro | SCHEMATIC.kicad_sch [--project PROJECT.kicad_pro]\n"
         "  modifySymbols [--lenient] [--dry-run] [--recursive | --project]\n"
+        "                [--sym-lib-table FILE] [--var NAME=VALUE]...\n"
         "                PREDICATE TRANSFORM SCHEMATIC.kicad_sch...\n"
-        "  modifySymbols [--lenient] [--dry-run] --project PREDICATE TRANSFORM PROJECT.kicad_pro...\n"
+        "  modifySymbols [--lenient] [--dry-run] --project [--sym-lib-table FILE] [--var NAME=VALUE]...\n"
+        "                PREDICATE TRANSFORM PROJECT.kicad_pro...\n"
         "  exportGerbers [--lenient] [--refill-zones] [--project FILE.kicad_pro]\n"
         "                [--layers LIST] [--common-layers LIST] [--precision 5|6] [--no-protel-ext]\n"
         "                [--no-x2] [--no-netlist] [--no-job-file] [--subtract-soldermask]\n"
@@ -2451,10 +2459,23 @@ namespace {
         return root;
     }
 
+    /// Whether `transform` replaces symbols, so needs their libraries.
+    bool replacesSymbols(const qicad::schematic::SymbolTransform& transform) {
+        if (const auto* attribute = std::get_if<qicad::schematic::AttributeTransform>(&transform)) {
+            return attribute->attribute == "symbol" || attribute->attribute == "library" || attribute->attribute == "name";
+        }
+        if (const auto* all = qicad::getIf<qicad::schematic::MultiTransform>(&transform)) {
+            return std::ranges::any_of(all->transforms, [](const auto& each) { return replacesSymbols(each); });
+        }
+        return false;
+    }
+
     /// What `modifySymbols` is to do.
     struct SymbolsRequest {
         qicad::schematic::SymbolScope::Extent extent = qicad::schematic::SymbolScope::Extent::Files;
         bool dryRun = false;
+        /// The libraries replaced symbols are found in, as for `erc`.
+        CheckOptions libraries;
     };
 
     /// Changes the placed symbols that `predicate` chooses, from `files` as
@@ -2501,8 +2522,14 @@ namespace {
         std::size_t matched = 0;
         std::size_t changed = 0;
         for (Project& project : projects) {
+            qicad::Environment environment = project.root.environment();
+            if (replacesSymbols(transform)) {
+                environment.symbolLibraries = openLibraries<qicad::SymbolLibraries>(
+                    qicad::libraryTable::Kind::Symbol, project.root.files.projectPath, environment.project, request.libraries,
+                    request.libraries.symbolLibraryTable);
+            }
             auto done = timed("modify symbols of " + project.root.path.string(),
-                              [&] { return project.root.schematic.modifySymbols(project.root.environment(), predicate, transform, project.scope); });
+                              [&] { return project.root.schematic.modifySymbols(environment, predicate, transform, project.scope); });
             if (!done) {
                 logError(symbolsLogger, project.root.path, done.error());
                 ready = false;
@@ -2517,8 +2544,9 @@ namespace {
                 const std::string symbol = !change.reference.empty() ? change.reference
                                            : change.uuid             ? change.uuid->str()
                                                                      : std::string("(a symbol without a reference or UUID)");
-                lines += std::format("{}: {} on {}: {}: {} -> '{}'\n", file.string(), symbol, change.sheetName, change.field,
-                                     change.before ? "'" + *change.before + "'" : std::string("(none)"), change.after);
+                lines += std::format("{}: {} on {}: {}: {} -> {}\n", file.string(), symbol, change.sheetName, change.field,
+                                     change.before ? "'" + *change.before + "'" : std::string("(none)"),
+                                     change.after ? "'" + *change.after + "'" : std::string("(none)"));
             }
             matched += done->matched;
             changed += done->changed;
@@ -4459,6 +4487,15 @@ int main(int argc, char* argv[]) {
                 wholeProject = true;
             } else if (args[i] == "--lenient") {
                 options.validation = qicad::Validation::Lenient;
+            } else if (args[i] == "--sym-lib-table" && i + 1 < args.size()) {
+                request.libraries.symbolLibraryTable = fs::path(args[++i]);
+            } else if (args[i] == "--var" && i + 1 < args.size()) {
+                const std::string_view assignment = args[++i];
+                const std::size_t equals = assignment.find('=');
+                if (equals == std::string_view::npos || equals == 0) {
+                    return wrongArguments(command, std::format("--var takes NAME=VALUE, not {}", assignment));
+                }
+                request.libraries.variables[std::string(assignment.substr(0, equals))] = std::string(assignment.substr(equals + 1));
             } else if (args[i].starts_with("--")) {
                 return wrongArguments(command, unknownOption(args[i], false));
             } else {

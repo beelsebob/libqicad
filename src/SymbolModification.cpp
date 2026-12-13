@@ -38,8 +38,11 @@
 #include "Detail/SchematicJobs.hpp"
 #include "Detail/SchematicText.hpp"
 #include "QiCad/Environment.hpp"
+#include "QiCad/Geometry/Transform.hpp"
 #include "QiCad/Schematic.hpp"
 #include "QiCad/Schematic/Items.hpp"
+#include "QiCad/Symbol.hpp"
+#include "QiCad/SymbolLibraries.hpp"
 
 namespace qicad {
 
@@ -125,6 +128,146 @@ namespace qicad {
                     return std::string(reference);
                 }
                 return symbol.uuid() ? "the symbol " + symbol.uuid()->str() : std::string("a symbol without a reference or UUID");
+            }
+
+            // --- attributes --------------------------------------------------------
+
+            struct AttributeEntry {
+                std::string_view name;
+                SymbolAttribute attribute;
+            };
+
+            constexpr AttributeEntry attributeTable[] = {
+                {"symbol", {SymbolValueType::Text, true}},
+                {"library", {SymbolValueType::Text, true}},
+                {"name", {SymbolValueType::Text, true}},
+                {"sheetPath", {SymbolValueType::Text, false}},
+                {"unit", {SymbolValueType::Number, true}},
+                {"bodyStyle", {SymbolValueType::Number, true}},
+                {"showsPinNumbers", {SymbolValueType::Boolean, true}},
+                {"showsPinNames", {SymbolValueType::Boolean, true}},
+                {"pinNamePositionOffset", {SymbolValueType::Number, true}},
+                {"positionX", {SymbolValueType::Number, true}},
+                {"positionY", {SymbolValueType::Number, true}},
+                {"orientation", {SymbolValueType::Number, true}},
+                {"mirrorX", {SymbolValueType::Boolean, true}},
+                {"mirrorY", {SymbolValueType::Boolean, true}},
+                {"excludeFromSimulation", {SymbolValueType::Boolean, true}},
+                {"excludeFromBoM", {SymbolValueType::Boolean, true}},
+                {"excludeFromBoard", {SymbolValueType::Boolean, true}},
+                {"excludeFromPositionFiles", {SymbolValueType::Boolean, true}},
+                {"doNotPopulate", {SymbolValueType::Boolean, true}},
+            };
+
+            /// Whether setting `attribute` replaces the symbol.
+            bool replaces(std::string_view attribute) {
+                return attribute == "symbol" || attribute == "library" || attribute == "name";
+            }
+
+            /// Whether `attribute` may be set to null: those the definition
+            /// gives.
+            bool nullable(std::string_view attribute) {
+                return attribute.starts_with("exclude") || attribute == "showsPinNumbers" || attribute == "showsPinNames" ||
+                       attribute == "pinNamePositionOffset";
+            }
+
+            /// Whether `attribute` is of the symbol's definition.
+            bool ofDefinition(std::string_view attribute) {
+                return attribute == "showsPinNumbers" || attribute == "showsPinNames" || attribute == "pinNamePositionOffset";
+            }
+
+            /// The pin-name offset of a definition that gives none, in
+            /// millimetres (our convention).
+            constexpr double defaultPinNameOffset = 0.508;
+
+            /// The unit `symbol` shows on the use whose instance path is
+            /// `sheetPath`: the one recorded for it, else its own, else 1.
+            std::int64_t unitOn(const SymbolInstanceItem& symbol, std::string_view sheetPath) {
+                for (const auto& project : symbol.instances) {
+                    for (const auto& instance : project.paths) {
+                        if (instance.path == sheetPath && instance.unit) {
+                            return *instance.unit;
+                        }
+                    }
+                }
+                return symbol.unit.value_or(1);
+            }
+
+            /// `degrees` turned into [0, 360).
+            double normalisedDegrees(double degrees) {
+                double out = std::fmod(degrees, 360.0);
+                if (out < 0.0) {
+                    out += 360.0;
+                }
+                return out == 360.0 ? 0.0 : out;
+            }
+
+            /// The value of attribute `attribute`, which exists, on `use`.
+            Result<SymbolValue> attributeValue(const SymbolUse& use, std::string_view attribute) {
+                const SymbolInstanceItem& symbol = *use.symbol;
+                const auto split = [&symbol] { return symbolLibraries::splitLibraryId(symbol.libraryId); };
+                if (attribute == "symbol") {
+                    return symbol.libraryId;
+                }
+                if (attribute == "library") {
+                    return split().nickname;
+                }
+                if (attribute == "name") {
+                    return split().item;
+                }
+                if (attribute == "sheetPath") {
+                    return use.sheetPath;
+                }
+                if (attribute == "unit") {
+                    return Number{static_cast<double>(unitOn(symbol, use.sheetPath)), 0};
+                }
+                if (attribute == "bodyStyle") {
+                    return Number{static_cast<double>(symbol.bodyStyle.value_or(1)), 0};
+                }
+                if (attribute == "positionX") {
+                    return Number::of(symbol.position().position.x());
+                }
+                if (attribute == "positionY") {
+                    return Number::of(symbol.position().position.y());
+                }
+                if (attribute == "orientation") {
+                    return Number::of(normalisedDegrees(symbol.position().angle.degrees()));
+                }
+                const Mirror mirror = symbol.mirror.value_or(Mirror{});
+                if (attribute == "mirrorX") {
+                    return mirror.x;
+                }
+                if (attribute == "mirrorY") {
+                    return mirror.y;
+                }
+                if (attribute == "excludeFromSimulation") {
+                    return symbol.excludeFromSimulation;
+                }
+                if (attribute == "excludeFromBoM") {
+                    return !symbol.inBom;
+                }
+                if (attribute == "excludeFromBoard") {
+                    return !symbol.onBoard;
+                }
+                if (attribute == "excludeFromPositionFiles") {
+                    return !symbol.inPositionFiles;
+                }
+                if (attribute == "doNotPopulate") {
+                    return symbol.doNotPopulate;
+                }
+                if (use.definition == nullptr) {
+                    return std::unexpected(
+                        Error{ErrorCode::InvalidArgument, std::format("@{} is of the symbol's definition, and it has none", attribute)});
+                }
+                const Symbol& definition = *use.definition;
+                if (attribute == "showsPinNumbers") {
+                    return !(definition.pinNumbers() && definition.pinNumbers()->hide.value_or(false));
+                }
+                if (attribute == "showsPinNames") {
+                    return !(definition.pinNames() && definition.pinNames()->hide.value_or(false));
+                }
+                const auto offset = definition.pinNames() ? definition.pinNames()->offset : std::nullopt;
+                return Number::of(offset.value_or(defaultPinNameOffset));
             }
 
             // --- numbers -----------------------------------------------------------
@@ -794,6 +937,8 @@ namespace qicad {
                         return "an array";
                     case SymbolValueType::Function:
                         return "a function";
+                    case SymbolValueType::Null:
+                        return "null";
                     case SymbolValueType::Dynamic:
                         return "of a type decided as it is worked out";
                 }
@@ -1079,7 +1224,7 @@ namespace qicad {
                     return types[1] == types[2] ? types[1] : Dynamic;
                 }
                 if (function == "string") {
-                    if (types[0] == Array || types[0] == Function) {
+                    if (types[0] == Array || types[0] == Function || types[0] == Null) {
                         culprit = 0;
                         return std::unexpected(Error{
                             ErrorCode::InvalidArgument,
@@ -1131,6 +1276,12 @@ namespace qicad {
                             return Typed{typeOfValue(e.value)};
                         } else if constexpr (std::is_same_v<E, FieldValueExpression>) {
                             return Typed{Text};
+                        } else if constexpr (std::is_same_v<E, AttributeValueExpression>) {
+                            const auto found = symbolAttribute(e.attribute);
+                            if (!found) {
+                                return std::unexpected(Error{ErrorCode::InvalidArgument, std::format("there is no attribute @{}", e.attribute)});
+                            }
+                            return Typed{found->type};
                         } else if constexpr (std::is_same_v<E, ParameterExpression>) {
                             if (std::ranges::find(names, std::string_view(e.name)) == names.end()) {
                                 return std::unexpected(Error{ErrorCode::InvalidArgument, std::format("there is no parameter {} here", e.name)});
@@ -1204,6 +1355,9 @@ namespace qicad {
                 if (const auto* truth = std::get_if<bool>(&value)) {
                     return *truth ? "true" : "false";
                 }
+                if (std::holds_alternative<SymbolNull>(value)) {
+                    return "null";
+                }
                 return shownValue(value);
             }
 
@@ -1215,6 +1369,7 @@ namespace qicad {
                                : std::is_same_v<V, schematic::Number>        ? Number
                                : std::is_same_v<V, Indirect<SymbolArray>>    ? Array
                                : std::is_same_v<V, Indirect<SymbolFunction>> ? Function
+                               : std::is_same_v<V, SymbolNull>               ? Null
                                                                              : Text;
                     },
                     value);
@@ -1280,6 +1435,10 @@ namespace qicad {
                     return std::unexpected(Error{
                         ErrorCode::InvalidArgument,
                         std::format("{} compares no functions, and {} is one", function, shownValue(types[0] == Function ? a : b))});
+                }
+                if (types[0] == Null || types[1] == Null) {
+                    return std::unexpected(Error{ErrorCode::InvalidArgument,
+                                                 std::format("{} compares no null: null only resets a field or attribute a transform sets", function)});
                 }
                 if ((types[0] == Array) != (types[1] == Array) || (types[0] == Boolean && types[1] == Number) || (types[0] == Number && types[1] == Boolean)) {
                     return std::unexpected(Error{
@@ -1393,7 +1552,8 @@ namespace qicad {
                     return values.empty() ? principalUnit(use, stored) : inferredUnit(use, textOf(values[0]), stored);
                 }
                 if (function == "string") {
-                    if (const SymbolValueType type = typeOfValue(values[0]); type == SymbolValueType::Array || type == SymbolValueType::Function) {
+                    if (const SymbolValueType type = typeOfValue(values[0]); type == SymbolValueType::Array || type == SymbolValueType::Function ||
+                                                                         type == SymbolValueType::Null) {
                         return std::unexpected(Error{
                             ErrorCode::InvalidArgument,
                             std::format("string writes text, true or false, or a number, but {} is {}", shownValue(values[0]), typeName(type))});
@@ -1675,6 +1835,10 @@ namespace qicad {
                             return Evaluator([field = e.field, literal = e.literal](const SymbolUse& use, bool stored, const Scope*) -> Result<SymbolValue> {
                                 return use.field(field, literal || stored);
                             });
+                        } else if constexpr (std::is_same_v<E, AttributeValueExpression>) {
+                            return Evaluator([attribute = e.attribute](const SymbolUse& use, bool, const Scope*) -> Result<SymbolValue> {
+                                return attributeValue(use, attribute);
+                            });
                         } else if constexpr (std::is_same_v<E, ParameterExpression>) {
                             return Evaluator([name = e.name](const SymbolUse&, bool, const Scope* scope) -> Result<SymbolValue> {
                                 for (const Scope* at = scope; at != nullptr; at = at->outer) {
@@ -1884,12 +2048,22 @@ namespace qicad {
 
             // --- transforms --------------------------------------------------------
 
-            /// The field transforms of `transform`, in order.
-            void flatten(const SymbolTransform& transform, std::vector<const FieldTransform*>& out) {
+            /// One `FIELD = VALUE` or `@ATTRIBUTE = VALUE` of a transform.
+            struct Statement {
+                const std::string* name = nullptr;
+                bool attribute = false;
+                const SymbolExpression* value = nullptr;
+            };
+
+            /// The statements of `transform`, in order.
+            void flatten(const SymbolTransform& transform, std::vector<Statement>& out) {
                 qicad::visit(
                     [&out](const auto& t) {
-                        if constexpr (std::is_same_v<std::decay_t<decltype(t)>, FieldTransform>) {
-                            out.push_back(&t);
+                        using T = std::decay_t<decltype(t)>;
+                        if constexpr (std::is_same_v<T, FieldTransform>) {
+                            out.push_back({&t.field, false, &t.value});
+                        } else if constexpr (std::is_same_v<T, AttributeTransform>) {
+                            out.push_back({&t.attribute, true, &t.value});
                         } else {
                             for (const auto& each : t.transforms) {
                                 flatten(each, out);
@@ -1924,7 +2098,8 @@ namespace qicad {
                         };
                         if constexpr (std::is_same_v<E, ConstantExpression>) {
                             return valueApplies(e.value, function);
-                        } else if constexpr (std::is_same_v<E, FieldValueExpression> || std::is_same_v<E, ParameterExpression>) {
+                        } else if constexpr (std::is_same_v<E, FieldValueExpression> || std::is_same_v<E, ParameterExpression> ||
+                                             std::is_same_v<E, AttributeValueExpression>) {
                             return false;
                         } else if constexpr (std::is_same_v<E, ArrayExpression>) {
                             return std::ranges::any_of(e.elements, inside);
@@ -1940,10 +2115,405 @@ namespace qicad {
             /// Whether `predicate` or `transform` reads the nets, by
             /// `connectedNets`.
             bool readsNets(const SymbolPredicate& predicate, const SymbolTransform& transform) {
-                std::vector<const FieldTransform*> all;
+                std::vector<Statement> all;
                 flatten(transform, all);
                 return applies(predicate, "connectedNets") ||
-                       std::ranges::any_of(all, [](const FieldTransform* each) { return applies(each->value, "connectedNets"); });
+                       std::ranges::any_of(all, [](const Statement& each) { return applies(*each.value, "connectedNets"); });
+            }
+
+            // --- applying assignments ------------------------------------------------
+
+            /// `symbol`'s mirror, in page axes about its anchor.
+            Matrix3x3d mirrorAbout(const SymbolInstanceItem& symbol) {
+                const Mirror mirror = symbol.mirror.value_or(Mirror{});
+                return geo::aboutPoint(geo::scaleMatrix(Vector2d(mirror.y ? -1.0 : 1.0, mirror.x ? -1.0 : 1.0)), symbol.position().position);
+            }
+
+            /// Page coordinates relative to `symbol` unplaced to where it puts
+            /// them: its rotation, then its mirror, as the format orders them.
+            Matrix3x3d pagePlacement(const SymbolInstanceItem& symbol) {
+                return mirrorAbout(symbol) * symbol.position().matrix();
+            }
+
+            /// The inverse of pagePlacement() (a mirror is its own).
+            Matrix3x3d pagePlacementInverse(const SymbolInstanceItem& symbol) {
+                return symbol.position().inverseMatrix() * mirrorAbout(symbol);
+            }
+
+            /// Library coordinates (y up) to page coordinates, as `symbol` is
+            /// placed: the rotation, then the mirror in page axes about the
+            /// anchor, then the move to its position.
+            Matrix3x3d libraryToPage(const SymbolInstanceItem& symbol) {
+                return pagePlacement(symbol) * geo::scaleMatrix(Vector2d(1.0, -1.0));
+            }
+
+            /// The definition's field `name`, placed as `symbol` is; none when
+            /// it has none.
+            std::optional<Property> placedField(const Symbol& definition, const SymbolInstanceItem& symbol, std::string_view name) {
+                for (const auto& item : definition.items()) {
+                    const auto* property = qicad::getIf<Property>(&item);
+                    if (property != nullptr && property->name == name) {
+                        Property out = *property;
+                        out.position.position = transformPoint(libraryToPage(symbol), out.position.position);
+                        return out;
+                    }
+                }
+                return std::nullopt;
+            }
+
+            /// Whether `stored`, a body's unit or style, is selected by `wanted`.
+            bool selects(std::int64_t stored, std::int64_t wanted) {
+                return stored == 0 || wanted == 0 || stored == wanted;
+            }
+
+            /// Whether `definition` has artwork of unit `unit` (or common
+            /// artwork alone, for unit 1), and of body style `style`.
+            bool hasUnit(const Symbol& definition, std::int64_t unit) {
+                if (unit == 0) {
+                    return true;
+                }
+                bool numbered = false;
+                for (const auto& item : definition.items()) {
+                    const auto* body = qicad::getIf<SymbolBody>(&item);
+                    const auto unitAndStyle = body != nullptr ? bodyUnitAndStyle(definition, *body) : std::nullopt;
+                    if (unitAndStyle && unitAndStyle->first == unit) {
+                        return true;
+                    }
+                    numbered = numbered || (unitAndStyle && unitAndStyle->first > 0);
+                }
+                return unit == 1 && !numbered;
+            }
+
+            bool hasBodyStyle(const Symbol& definition, std::int64_t style) {
+                if (style == 0 || style == 1) {
+                    return true;
+                }
+                for (const auto& item : definition.items()) {
+                    const auto* body = qicad::getIf<SymbolBody>(&item);
+                    const auto unitAndStyle = body != nullptr ? bodyUnitAndStyle(definition, *body) : std::nullopt;
+                    if (unitAndStyle && unitAndStyle->second == style) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+
+            /// Fails unless `definition` has unit `unit`.
+            Result<void> checkUnit(const Symbol& definition, std::int64_t unit) {
+                if (!hasUnit(definition, unit)) {
+                    return std::unexpected(
+                        Error{ErrorCode::InvalidArgument, std::format("{} has no unit {}", definition.libraryId(), unit)});
+                }
+                return {};
+            }
+
+            /// The placed pins of `definition`'s body style `style`, every unit,
+            /// keeping the identities of `old` as transformed() says.
+            std::vector<SymbolInstancePin> remadePins(const Symbol& definition, std::int64_t style, const std::vector<SymbolInstancePin>& old) {
+                std::vector<const LibraryPin*> pins;
+                for (const auto& item : definition.items()) {
+                    const auto* body = qicad::getIf<SymbolBody>(&item);
+                    const auto unitAndStyle = body != nullptr ? bodyUnitAndStyle(definition, *body) : std::nullopt;
+                    if (!unitAndStyle || !selects(unitAndStyle->second, style)) {
+                        continue;
+                    }
+                    for (const auto& bodyItem : body->items) {
+                        const auto* pin = qicad::getIf<LibraryPin>(&bodyItem);
+                        if (pin != nullptr && pin->number && !pin->number->text.text.empty()) {
+                            pins.push_back(pin);
+                        }
+                    }
+                }
+                std::vector<SymbolInstancePin> out(pins.size());
+                std::vector<bool> taken(old.size(), false);
+                std::vector<bool> matched(pins.size(), false);
+                for (std::size_t n = 0; n < pins.size(); ++n) {
+                    const std::string& number = pins[n]->number->text.text;
+                    out[n].number = number;
+                    for (std::size_t o = 0; o < old.size(); ++o) {
+                        if (!taken[o] && old[o].number == number) {
+                            taken[o] = true;
+                            matched[n] = true;
+                            out[n].uuid = old[o].uuid;
+                            if (old[o].alternate && std::ranges::any_of(pins[n]->alternates, [&](const auto& each) { return each.name == *old[o].alternate; })) {
+                                out[n].alternate = old[o].alternate;
+                            }
+                            break;
+                        }
+                    }
+                }
+                std::size_t next = 0;
+                for (std::size_t n = 0; n < pins.size(); ++n) {
+                    if (matched[n]) {
+                        continue;
+                    }
+                    while (next < old.size() && (taken[next] || !old[next].uuid)) {
+                        ++next;
+                    }
+                    if (next < old.size()) {
+                        taken[next] = true;
+                        out[n].uuid = old[next++].uuid;
+                    } else {
+                        out[n].uuid = newUuid();
+                    }
+                }
+                return out;
+            }
+
+            /// `value`, an assignment's number, as a whole number, for `@what`.
+            Result<std::int64_t> wholeNumber(const SymbolValue& value, std::string_view what) {
+                const double number = std::get<Number>(value).value;
+                const double whole = std::round(number);
+                if (std::abs(number - whole) > 1e-9 || std::abs(whole) > 1e15) {
+                    return std::unexpected(Error{ErrorCode::InvalidArgument, std::format("@{} must be a whole number, but it is {}", what, textOf(value))});
+                }
+                return static_cast<std::int64_t>(whole);
+            }
+
+            /// Sets the unit shown on `use` of `symbol`, as setReference() sets its
+            /// reference: the record of the use, and the symbol's own unit when
+            /// it records no other.
+            Result<void> setUnit(SymbolInstanceItem& symbol, const SymbolUse& use, std::int64_t unit) {
+                std::size_t others = 0;
+                bool recorded = false;
+                for (auto& project : symbol.instances) {
+                    for (auto& instance : project.paths) {
+                        if (use.sheetPath.empty() || instance.path == use.sheetPath) {
+                            instance.unit = unit;
+                            recorded = true;
+                        }
+                        others += use.sheetPath.empty() || instance.path != use.sheetPath ? 1 : 0;
+                    }
+                }
+                if (use.sheetPath.empty()) {
+                    if (others > 1) {
+                        return std::unexpected(Error{
+                            ErrorCode::InvalidArgument,
+                            std::format("the symbol records {} uses of its sheet, which may each show their own unit, so give the use", others)});
+                    }
+                    symbol.unit = unit;
+                    return {};
+                }
+                if (others == 0) {
+                    symbol.unit = unit;
+                } else if (!recorded) {
+                    auto own = std::ranges::find(symbol.instances, use.project, &InstanceProject<SymbolSheetInstance>::name);
+                    if (own == symbol.instances.end()) {
+                        own = symbol.instances.insert(symbol.instances.end(), InstanceProject<SymbolSheetInstance>{.name = use.project});
+                    }
+                    own->paths.push_back(
+                        SymbolSheetInstance{.path = use.sheetPath, .reference = std::string(fieldText(symbol, "Reference")), .unit = unit});
+                }
+                return {};
+            }
+
+            /// The library ID that `attribute` (`symbol`, `library` or `name`)
+            /// set to `value` gives `symbol`.
+            std::string replacementId(const SymbolInstanceItem& symbol, std::string_view attribute, const std::string& value) {
+                if (attribute == "symbol") {
+                    return value;
+                }
+                const auto id = symbolLibraries::splitLibraryId(symbol.libraryId);
+                if (attribute == "library") {
+                    return value + ":" + id.item;
+                }
+                return id.nickname.empty() ? value : id.nickname + ":" + value;
+            }
+
+            /// What applying assignments to a symbol needs, besides them.
+            struct Applying {
+                /// The definition the symbol used; null for none.
+                const Symbol* definition = nullptr;
+                SymbolDefinitions definitions;
+            };
+
+            /// Makes `made`'s attribute and field assignments but `@unit` and
+            /// `Reference` on `symbol`, as transformed() says.  Returns the
+            /// definition the symbol is to use when it is not `applying`'s.
+            Result<std::shared_ptr<const Symbol>> applyShared(SymbolInstanceItem& symbol, const SymbolAssignments& made, const Applying& applying) {
+                std::shared_ptr<const Symbol> replacement;
+                const Symbol* definition = applying.definition;
+                const auto failing = [](std::string_view what, const Error& error) {
+                    return std::unexpected(Error{error.code, std::format("setting {}: {}", what, error.message)});
+                };
+
+                // The symbol replaced first, so that what follows reads its new
+                // definition.
+                bool remakePins = false;
+                for (const auto& [attribute, value] : made.attributes) {
+                    if (!replaces(attribute)) {
+                        continue;
+                    }
+                    const std::string id = replacementId(symbol, attribute, std::get<std::string>(value));
+                    if (!applying.definitions) {
+                        return failing("@" + attribute, Error{ErrorCode::InvalidArgument, "replacing a symbol needs its symbol libraries, and there are none"});
+                    }
+                    auto found = applying.definitions(id);
+                    if (!found) {
+                        return failing("@" + attribute, found.error());
+                    }
+                    replacement = std::move(*found);
+                    definition = replacement.get();
+                    symbol.libraryId = id;
+                    symbol.libraryName.reset();
+                    remakePins = true;
+                }
+
+                // Where it is, its fields moving with it.
+                geo::RigidTransform position = symbol.position();
+                Mirror mirror = symbol.mirror.value_or(Mirror{});
+                bool moved = false;
+                for (const auto& [attribute, value] : made.attributes) {
+                    if (attribute == "positionX" || attribute == "positionY") {
+                        const double at = std::get<Number>(value).value;
+                        position.position = attribute == "positionX" ? Point2d(at, position.position.y()) : Point2d(position.position.x(), at);
+                    } else if (attribute == "orientation") {
+                        position.angle = Angled(std::get<Number>(value).value, AngleUnit::Degrees);
+                    } else if (attribute == "mirrorX") {
+                        mirror.x = std::get<bool>(value);
+                    } else if (attribute == "mirrorY") {
+                        mirror.y = std::get<bool>(value);
+                    } else {
+                        continue;
+                    }
+                    moved = true;
+                }
+                if (moved) {
+                    const Matrix3x3d back = pagePlacementInverse(symbol);
+                    symbol.setPosition(position);
+                    symbol.mirror = mirror.x || mirror.y ? std::optional(mirror) : std::nullopt;
+                    const Matrix3x3d move = pagePlacement(symbol) * back;
+                    for (auto& field : symbol.properties) {
+                        field.position.position = transformPoint(move, field.position.position);
+                    }
+                }
+
+                // Its flags and body style.
+                for (const auto& [attribute, value] : made.attributes) {
+                    const bool reset = std::holds_alternative<SymbolNull>(value);
+                    if (reset && definition == nullptr && attribute.starts_with("exclude")) {
+                        return failing("@" + attribute, Error{ErrorCode::InvalidArgument, "the symbol has no definition to reset it from"});
+                    }
+                    if (attribute == "excludeFromSimulation") {
+                        symbol.excludeFromSimulation = reset ? definition->excludeFromSimulation().value_or(false) : std::get<bool>(value);
+                    } else if (attribute == "excludeFromBoM") {
+                        symbol.inBom = reset ? definition->inBom().value_or(true) : !std::get<bool>(value);
+                    } else if (attribute == "excludeFromBoard") {
+                        symbol.onBoard = reset ? definition->onBoard().value_or(true) : !std::get<bool>(value);
+                    } else if (attribute == "excludeFromPositionFiles") {
+                        symbol.inPositionFiles = reset ? definition->inPositionFiles().value_or(true) : !std::get<bool>(value);
+                    } else if (attribute == "doNotPopulate") {
+                        symbol.doNotPopulate = std::get<bool>(value);
+                    } else if (attribute == "bodyStyle") {
+                        auto whole = wholeNumber(value, attribute);
+                        if (!whole) {
+                            return failing("@bodyStyle", whole.error());
+                        }
+                        const std::int64_t style = *whole;
+                        if (definition != nullptr && !hasBodyStyle(*definition, style)) {
+                            return failing("@bodyStyle", Error{ErrorCode::InvalidArgument, std::format("{} has no body style {}", definition->libraryId(), style)});
+                        }
+                        symbol.bodyStyle = style;
+                        remakePins = true;
+                    }
+                }
+
+                if (replacement) {
+                    // Its unit and body style kept, which must be the new
+                    // definition's.
+                    if (!hasBodyStyle(*replacement, symbol.bodyStyle.value_or(1))) {
+                        return failing("@symbol", Error{ErrorCode::InvalidArgument, std::format("{} has no body style {}", replacement->libraryId(),
+                                                                                                symbol.bodyStyle.value_or(1))});
+                    }
+                    std::vector<std::int64_t> units{symbol.unit.value_or(1)};
+                    for (const auto& project : symbol.instances) {
+                        for (const auto& instance : project.paths) {
+                            if (instance.unit) {
+                                units.push_back(*instance.unit);
+                            }
+                        }
+                    }
+                    const bool unitSet = std::ranges::any_of(made.attributes, [](const AttributeAssignment& each) { return each.attribute == "unit"; });
+                    for (const std::int64_t unit : units) {
+                        if (auto checked = checkUnit(*replacement, unit); !checked && !unitSet) {
+                            return failing("@symbol", checked.error());
+                        }
+                    }
+                }
+                if (remakePins && definition != nullptr) {
+                    symbol.pins = remadePins(*definition, symbol.bodyStyle.value_or(1), symbol.pins);
+                }
+
+                // Its fields, set or reset where it now is.
+                for (const auto& [field, value] : made.fields) {
+                    if (field == "Reference") {
+                        continue;
+                    }
+                    if (value) {
+                        setProperty(symbol, field, *value);
+                        continue;
+                    }
+                    if (definition == nullptr) {
+                        return failing(field, Error{ErrorCode::InvalidArgument, "the symbol has no definition to reset it from"});
+                    }
+                    auto from = placedField(*definition, symbol, field);
+                    const auto found = std::ranges::find(symbol.properties, field, &Property::name);
+                    if (!from) {
+                        if (found != symbol.properties.end()) {
+                            symbol.properties.erase(found);
+                        }
+                    } else if (found != symbol.properties.end()) {
+                        *found = std::move(*from);
+                    } else {
+                        symbol.properties.push_back(std::move(*from));
+                    }
+                }
+                if (replacement) {
+                    for (const auto& item : replacement->items()) {
+                        const auto* property = qicad::getIf<Property>(&item);
+                        if (property != nullptr && std::ranges::find(symbol.properties, property->name, &Property::name) == symbol.properties.end()) {
+                            symbol.properties.push_back(*placedField(*replacement, symbol, property->name));
+                        }
+                    }
+                }
+
+                // Its definition's pin display.
+                std::shared_ptr<Symbol> own;
+                for (const auto& [attribute, value] : made.attributes) {
+                    if (!ofDefinition(attribute)) {
+                        continue;
+                    }
+                    if (definition == nullptr) {
+                        return failing("@" + attribute, Error{ErrorCode::InvalidArgument, "it is of the symbol's definition, and it has none"});
+                    }
+                    if (std::holds_alternative<SymbolNull>(value)) {
+                        // Already the definition's.
+                        continue;
+                    }
+                    if (!own) {
+                        own = std::make_shared<Symbol>(*definition);
+                    }
+                    if (attribute == "showsPinNumbers") {
+                        auto numbers = own->pinNumbers().value_or(PinNumbers{});
+                        numbers.hide = !std::get<bool>(value);
+                        own->setPinNumbers(std::move(numbers));
+                    } else {
+                        auto names = own->pinNames().value_or(PinNames{});
+                        if (attribute == "showsPinNames") {
+                            names.hide = !std::get<bool>(value);
+                        } else {
+                            names.offset = std::get<Number>(value).value;
+                        }
+                        own->setPinNames(std::move(names));
+                    }
+                }
+                if (own) {
+                    if (*own == *definition) {
+                        return replacement;
+                    }
+                    return std::shared_ptr<const Symbol>(std::move(own));
+                }
+                return replacement;
             }
 
             // --- text forms --------------------------------------------------------
@@ -2006,7 +2576,8 @@ namespace qicad {
                     if (_at < _text.size() && _text[_at] == '[') {
                         ++_at;
                         MultiTransform all;
-                        std::set<std::string, std::less<>> named;
+                        std::set<std::pair<bool, std::string>> named;
+                        std::optional<std::string> replacing;
                         do {
                             skipSpaces();
                             const std::size_t at = _at;
@@ -2014,11 +2585,22 @@ namespace qicad {
                             if (!each) {
                                 return std::unexpected(std::move(each.error()));
                             }
-                            if (!named.insert(each->field).second) {
+                            const auto* attribute = std::get_if<AttributeTransform>(&*each);
+                            const std::string shown = attribute != nullptr ? "@" + attribute->attribute : std::get<FieldTransform>(*each).field;
+                            if (!named.emplace(attribute != nullptr, attribute != nullptr ? attribute->attribute : shown).second) {
                                 return std::unexpected(Error{
                                     ErrorCode::InvalidArgument, std::format("at column {}: {} is set twice: every change reads the "
-                                                                            "symbol as it was, so set each field once",
-                                                                            column(at), each->field)});
+                                                                            "symbol as it was, so set each once",
+                                                                            column(at), shown)});
+                            }
+                            if (attribute != nullptr && replaces(attribute->attribute)) {
+                                if (replacing) {
+                                    return std::unexpected(Error{
+                                        ErrorCode::InvalidArgument, std::format("at column {}: {} and {} both replace the symbol: set one of "
+                                                                                "@symbol, @library and @name",
+                                                                                column(at), *replacing, shown)});
+                                }
+                                replacing = shown;
                             }
                             all.transforms.emplace_back(std::move(*each));
                         } while (isSymbol(","));
@@ -2034,7 +2616,7 @@ namespace qicad {
                         if (!one) {
                             return std::unexpected(std::move(one.error()));
                         }
-                        out = SymbolTransform(std::move(*one));
+                        out = std::move(*one);
                     }
                     if (_token.kind != TokenKind::End) {
                         return std::unexpected(expected(_token.kind == TokenKind::Symbol && _token.text == "," ? "the end (a list of changes is bracketed)"
@@ -2044,10 +2626,69 @@ namespace qicad {
                 }
 
             private:
-                /// `FIELD = EXPRESSION`, from `_at`.
-                Result<FieldTransform> statement() {
+                /// An attribute's name after `@`, from `_at` (when `settable`, one
+                /// that can be set), which must exist.  Leaves `_at` after it.
+                Result<std::string> attributeName(bool settable) {
+                    const std::size_t begin = _at - 1;
+                    std::size_t end = _at;
+                    while (end < _text.size() && (std::isalnum(static_cast<unsigned char>(_text[end])) != 0 || _text[end] == '_')) {
+                        ++end;
+                    }
+                    std::string name(_text.substr(_at, end - _at));
+                    if (name.empty()) {
+                        return std::unexpected(
+                            Error{ErrorCode::InvalidSyntax, std::format("at column {}: expected an attribute's name right after @", column(_at))});
+                    }
+                    const auto found = symbolAttribute(name);
+                    if (!found) {
+                        return std::unexpected(Error{ErrorCode::InvalidArgument,
+                                                     std::format("at column {}: there is no attribute @{} (a field's value is written $(...))", column(begin), name)});
+                    }
+                    if (settable && !found->settable) {
+                        return std::unexpected(Error{ErrorCode::InvalidArgument, std::format("at column {}: @{} cannot be set", column(begin), name)});
+                    }
+                    _at = end;
+                    return name;
+                }
+
+                /// `@ATTRIBUTE = EXPRESSION`, from its `@` at `_at`.
+                Result<SymbolTransform> attributeStatement() {
+                    ++_at;
+                    auto name = attributeName(true);
+                    if (!name) {
+                        return std::unexpected(std::move(name.error()));
+                    }
+                    skipSpaces();
+                    if (_at == _text.size() || _text[_at] != '=' || (_at + 1 < _text.size() && _text[_at + 1] == '=')) {
+                        return std::unexpected(Error{
+                            ErrorCode::InvalidSyntax, std::format("at column {}: expected = after the attribute's name, found {}", column(_at), foundAt(_at))});
+                    }
+                    ++_at;
+                    if (auto read = next(); !read) {
+                        return std::unexpected(read.error());
+                    }
+                    auto value = expression();
+                    if (!value) {
+                        return std::unexpected(std::move(value.error()));
+                    }
+                    const SymbolValueType type = symbolAttribute(*name)->type;
+                    const bool resets = nullable(*name);
+                    if (!converts(value->type, type) && !(resets && value->type == SymbolValueType::Null)) {
+                        return std::unexpected(Error{
+                            ErrorCode::InvalidArgument,
+                            std::format("at column {}: @{} is set to {}{}, but {} is {}{}", column(value->begin), *name, typeName(type),
+                                        resets ? " or null" : "", source(*value), typeName(value->type), hint(value->type, type))});
+                    }
+                    return SymbolTransform(AttributeTransform{std::move(*name), std::move(value->expression)});
+                }
+
+                /// `FIELD = EXPRESSION` or `@ATTRIBUTE = EXPRESSION`, from `_at`.
+                Result<SymbolTransform> statement() {
                     skipSpaces();
                     const std::size_t at = _at;
+                    if (at < _text.size() && _text[at] == '@') {
+                        return attributeStatement();
+                    }
                     const bool quoted = at < _text.size() && (_text[at] == '\'' || _text[at] == '"');
                     auto name = rawName("=,[]", "the name of a field to set");
                     if (!name) {
@@ -2079,12 +2720,17 @@ namespace qicad {
                     if (!value) {
                         return std::unexpected(std::move(value.error()));
                     }
-                    if (!converts(value->type, SymbolValueType::Text)) {
+                    if (!converts(value->type, SymbolValueType::Text) && value->type != SymbolValueType::Null) {
                         return std::unexpected(Error{
-                            ErrorCode::InvalidArgument, std::format("at column {}: a field is set to text or a number, but {} is {}{}", column(value->begin),
-                                                                    source(*value), typeName(value->type), hint(value->type, SymbolValueType::Text))});
+                            ErrorCode::InvalidArgument,
+                            std::format("at column {}: a field is set to text, a number or null, but {} is {}{}", column(value->begin), source(*value),
+                                        typeName(value->type), hint(value->type, SymbolValueType::Text))});
                     }
-                    return FieldTransform{std::move(*name), std::move(value->expression)};
+                    if (value->type == SymbolValueType::Null && (*name == "Reference" || *name == "Value")) {
+                        return std::unexpected(Error{ErrorCode::InvalidArgument, std::format("at column {}: {} cannot be reset: every symbol has one",
+                                                                                             column(value->begin), *name)});
+                    }
+                    return SymbolTransform(FieldTransform{std::move(*name), std::move(value->expression)});
                 }
 
                 /// A field's name from `_at`: quoted, or as it is up to one of
@@ -2286,8 +2932,25 @@ namespace qicad {
                         }
                         return Parsed{ConstantExpression{at.text == "true"}, SymbolValueType::Boolean, at.offset, _end};
                     }
+                    if (isWord("null")) {
+                        if (auto read = next(); !read) {
+                            return std::unexpected(read.error());
+                        }
+                        return Parsed{ConstantExpression{SymbolNull{}}, SymbolValueType::Null, at.offset, _end};
+                    }
                     if (isSymbol("$") || isSymbol("$$")) {
                         return fieldValue();
+                    }
+                    if (isSymbol("@")) {
+                        auto name = attributeName(false);
+                        if (!name) {
+                            return std::unexpected(std::move(name.error()));
+                        }
+                        const auto found = symbolAttribute(*name);
+                        if (auto read = next(); !read) {
+                            return std::unexpected(read.error());
+                        }
+                        return Parsed{AttributeValueExpression{std::move(*name)}, found->type, at.offset, _end};
                     }
                     if (isSymbol("[")) {
                         return arrayValue();
@@ -2342,8 +3005,8 @@ namespace qicad {
                                                                                       : std::format("; the parameters here are {}", parameters))});
                     }
                     return std::unexpected(
-                        expected("a value: a quoted string, a number, true, false, $(FIELD), $$(FIELD), an array [...], a function {x -> ...}, an "
-                                 "application of one NAME(...), or ("));
+                        expected("a value: a quoted string, a number, true, false, null, $(FIELD), $$(FIELD), @ATTRIBUTE, an array [...], a function "
+                                 "{x -> ...}, an application of one NAME(...), or ("));
                 }
 
                 /// `[VALUE, ...]`, the current token its `[`.
@@ -2385,7 +3048,7 @@ namespace qicad {
                     }
                     std::vector<std::string> parameters;
                     while (true) {
-                        if (_token.kind != TokenKind::Name || isWord("true") || isWord("false") || isWord("if") || isWord("else")) {
+                        if (_token.kind != TokenKind::Name || isWord("true") || isWord("false") || isWord("null") || isWord("if") || isWord("else")) {
                             return std::unexpected(expected("the name of the function's parameter, as in {element -> isNumeric(element)}"));
                         }
                         if (std::ranges::find(parameters, _token.text) != parameters.end()) {
@@ -2643,7 +3306,7 @@ namespace qicad {
                             return {};
                         }
                     }
-                    if (std::string_view("!()[]{},=+-*/$<>").find(c) != std::string_view::npos) {
+                    if (std::string_view("!()[]{},=+-*/$<>@").find(c) != std::string_view::npos) {
                         ++_at;
                         _token.kind = TokenKind::Symbol;
                         _token.text = std::string(1, c);
@@ -2856,41 +3519,133 @@ namespace qicad {
             return (*made)(use, false, nullptr);
         }
 
-        Result<std::vector<FieldAssignment>> assignments(const SymbolTransform& transform, const SymbolUse& use) {
-            std::vector<const FieldTransform*> all;
+        std::optional<SymbolAttribute> symbolAttribute(std::string_view attribute) {
+            const auto* found = std::ranges::find(attributeTable, attribute, &AttributeEntry::name);
+            return found == std::ranges::end(attributeTable) ? std::nullopt : std::optional(found->attribute);
+        }
+
+        Result<SymbolAssignments> assignments(const SymbolTransform& transform, const SymbolUse& use) {
+            std::vector<Statement> all;
             flatten(transform, all);
-            std::vector<FieldAssignment> out;
-            out.reserve(all.size());
-            std::set<std::string_view> named;
-            for (const FieldTransform* each : all) {
-                if (each->field.empty()) {
-                    return std::unexpected(Error{ErrorCode::InvalidArgument, "a field must have a name"});
+            SymbolAssignments out;
+            std::set<std::pair<bool, std::string_view>> named;
+            std::optional<std::string> replacing;
+            for (const Statement& each : all) {
+                const std::string& name = *each.name;
+                const std::string shown = each.attribute ? "@" + name : name;
+                if (name.empty()) {
+                    return std::unexpected(Error{ErrorCode::InvalidArgument, each.attribute ? "an attribute must have a name" : "a field must have a name"});
                 }
-                if (!named.insert(each->field).second) {
+                SymbolValueType wanted = SymbolValueType::Text;
+                bool resettable = name != "Reference" && name != "Value";
+                if (each.attribute) {
+                    const auto found = symbolAttribute(name);
+                    if (!found) {
+                        return std::unexpected(Error{ErrorCode::InvalidArgument, std::format("there is no attribute {}", shown)});
+                    }
+                    if (!found->settable) {
+                        return std::unexpected(Error{ErrorCode::InvalidArgument, std::format("{} cannot be set", shown)});
+                    }
+                    wanted = found->type;
+                    resettable = nullable(name);
+                    if (replaces(name)) {
+                        if (replacing) {
+                            return std::unexpected(Error{ErrorCode::InvalidArgument, std::format("{} and {} both replace the symbol: set one of @symbol, "
+                                                                                                 "@library and @name",
+                                                                                                 *replacing, shown)});
+                        }
+                        replacing = shown;
+                    }
+                }
+                if (!named.emplace(each.attribute, name).second) {
                     return std::unexpected(Error{
-                        ErrorCode::InvalidArgument,
-                        std::format("{} is set twice: every change reads the symbol as it was, so set each field once", each->field)});
+                        ErrorCode::InvalidArgument, std::format("{} is set twice: every change reads the symbol as it was, so set each once", shown)});
                 }
-                auto evaluator = compiledAs(each->value, SymbolValueType::Text, "its value");
+                const auto refused = [&](const Error& error) {
+                    return std::unexpected(Error{error.code, std::format("setting {}: {}", shown, error.message)});
+                };
+                const auto type = typeOf(*each.value);
+                if (!type) {
+                    return refused(type.error());
+                }
+                const auto wrongType = [&](SymbolValueType found) {
+                    return Error{ErrorCode::InvalidArgument,
+                                 std::format("its value must be {}{}, but it is {}{}", typeName(wanted), resettable ? " or null" : "", typeName(found),
+                                             hint(found, wanted))};
+                };
+                if (*type != SymbolValueType::Null && !converts(*type, wanted)) {
+                    return refused(wrongType(*type));
+                }
+                auto evaluator = compiled(*each.value);
                 auto value = evaluator ? (*evaluator)(use, false, nullptr) : Result<SymbolValue>(std::unexpected(evaluator.error()));
                 if (!value) {
-                    return std::unexpected(Error{value.error().code, std::format("setting {}: {}", each->field, value.error().message)});
+                    return refused(value.error());
                 }
-                out.push_back({each->field, textOf(*value)});
+                const SymbolValueType found = typeOfValue(*value);
+                if (found == SymbolValueType::Null) {
+                    if (!resettable) {
+                        return refused(Error{ErrorCode::InvalidArgument, each.attribute ? std::format("{} cannot be reset", shown)
+                                                                                        : std::format("{} cannot be reset: every symbol has one", shown)});
+                    }
+                } else if (!converts(found, wanted)) {
+                    return refused(wrongType(found));
+                }
+                if (!each.attribute) {
+                    out.fields.push_back({name, found == SymbolValueType::Null ? std::nullopt : std::optional(textOf(*value))});
+                    continue;
+                }
+                SymbolValue taken = std::move(*value);
+                if (found != SymbolValueType::Null) {
+                    if (wanted == SymbolValueType::Boolean) {
+                        auto truth = truthOf(taken, std::format("{} is set to", shown));
+                        if (!truth) {
+                            return refused(truth.error());
+                        }
+                        taken = *truth;
+                    } else if (wanted == SymbolValueType::Text) {
+                        taken = textOf(taken);
+                    }
+                }
+                out.attributes.push_back({name, std::move(taken)});
             }
             return out;
         }
 
-        Result<SymbolInstanceItem> transformed(const SymbolTransform& transform, const SymbolUse& use) {
+        Result<TransformedSymbol> transformed(const SymbolTransform& transform, const SymbolUse& use, const SymbolDefinitions& definitions) {
             auto made = assignments(transform, use);
             if (!made) {
                 return std::unexpected(std::move(made.error()));
             }
-            SymbolInstanceItem out = *use.symbol;
-            for (auto& [field, value] : *made) {
+            TransformedSymbol out{*use.symbol, nullptr};
+            auto definition = applyShared(out.symbol, *made, Applying{use.definition, definitions});
+            if (!definition) {
+                return std::unexpected(std::move(definition.error()));
+            }
+            out.definition = std::move(*definition);
+            const Symbol* current = out.definition ? out.definition.get() : use.definition;
+            for (const auto& [attribute, value] : made->attributes) {
+                if (attribute != "unit") {
+                    continue;
+                }
+                auto whole = wholeNumber(value, attribute);
+                if (!whole) {
+                    return std::unexpected(Error{whole.error().code, "setting @unit: " + whole.error().message});
+                }
+                const std::int64_t unit = *whole;
+                if (current != nullptr) {
+                    if (auto checked = checkUnit(*current, unit); !checked) {
+                        return std::unexpected(Error{checked.error().code, "setting @unit: " + checked.error().message});
+                    }
+                }
+                if (auto set = setUnit(out.symbol, use, unit); !set) {
+                    return std::unexpected(Error{set.error().code, "setting @unit: " + set.error().message});
+                }
+            }
+            for (const auto& [field, value] : made->fields) {
                 if (field != "Reference") {
-                    setProperty(out, field, std::move(value));
-                } else if (auto set = setReference(out, use, value); !set) {
+                    continue;
+                }
+                if (auto set = setReference(out.symbol, use, *value); !set) {
                     return std::unexpected(Error{set.error().code, "setting Reference: " + set.error().message});
                 }
             }
@@ -2978,7 +3733,7 @@ namespace qicad {
             /// Its reference there, as stored.
             std::string reference;
             /// What the transform sets there.
-            std::vector<FieldAssignment> assignments;
+            schematic::SymbolAssignments assignments;
         };
 
         /// A placed symbol that passed the predicate, and where.
@@ -2989,17 +3744,122 @@ namespace qicad {
             std::vector<ChosenUse> uses;
         };
 
-        /// Replaces the placed symbols of `document` at the indices of
-        /// `replacements` with theirs, by filterSymbols() and mapSymbols().
-        Result<std::size_t> replaceSymbols(Schematic& document, std::map<std::size_t, SymbolInstanceItem>& replacements) {
-            std::set<const SymbolInstanceItem*> targets;
-            for (const auto& entry : replacements) {
-                targets.insert(&qicad::get<SymbolInstanceItem>(document.items()[entry.first]));
+        /// The cache name a placed symbol looks its definition up by.
+        const std::string& cacheKey(const SymbolInstanceItem& symbol) {
+            return symbol.libraryName && !symbol.libraryName->empty() ? *symbol.libraryName : symbol.libraryId;
+        }
+
+        /// `definition` cached under `name`: its library ID `name`, its bodies
+        /// named after it.
+        Symbol cachedAs(const Symbol& definition, const std::string& name) {
+            Symbol out = definition;
+            const std::string item = symbolLibraries::splitLibraryId(name).item;
+            for (auto& child : out.items()) {
+                auto* body = qicad::getIf<schematic::SymbolBody>(&child);
+                if (body == nullptr) {
+                    continue;
+                }
+                if (const auto unitAndStyle = schematic::bodyUnitAndStyle(definition, *body)) {
+                    body->name = std::format("{}_{}_{}", item, unitAndStyle->first, unitAndStyle->second);
+                }
             }
-            // Both in document order.
-            auto next = replacements.begin();
-            return document.mapSymbols([&next](const SymbolInstanceItem& /*symbol*/) { return std::move((next++)->second); },
-                                       document.filterSymbols([&targets](const SymbolInstanceItem& symbol) { return targets.contains(&symbol); }));
+            out.setLibraryId(name);
+            return out;
+        }
+
+        /// The cache of `document` once the placed symbols at the indices of
+        /// `replacements` are replaced with theirs, those at the indices of
+        /// `definitions` using the definitions there (under their library
+        /// IDs), whose `lib_name`s it sets: a definition goes in under its
+        /// library ID when no other symbol uses another under that name, else
+        /// under the first free `NAME_1`, `NAME_2` and on (as
+        /// `docs/Schematic File Format.md` gives), and an equivalent cached one
+        /// is shared.  Definitions no symbol uses any more are dropped; those
+        /// none used before are kept.  None when nothing changes.
+        std::optional<std::vector<schematic::LibraryEntry>> cacheAfter(const Schematic& document, std::map<std::size_t, SymbolInstanceItem>& replacements,
+                                                                       const std::map<std::size_t, std::shared_ptr<const Symbol>>& definitions) {
+            if (definitions.empty()) {
+                return std::nullopt;
+            }
+            std::vector<schematic::LibraryEntry> cache = document.librarySymbols();
+            const auto& items = document.items();
+            // The key each symbol uses, none for those yet to be given one.
+            std::map<std::size_t, std::optional<std::string>> keys;
+            std::set<std::string> usedBefore;
+            for (std::size_t item = 0; item < items.size(); ++item) {
+                if (const auto* symbol = qicad::getIf<SymbolInstanceItem>(&items[item])) {
+                    usedBefore.insert(cacheKey(*symbol));
+                    const auto replaced = replacements.find(item);
+                    keys[item] = definitions.contains(item) ? std::nullopt : std::optional(cacheKey(replaced != replacements.end() ? replaced->second : *symbol));
+                }
+            }
+            const auto entryNamed = [&cache](std::string_view name) {
+                return std::ranges::find_if(cache, [name](const schematic::LibraryEntry& entry) {
+                    const auto* definition = qicad::getIf<Symbol>(&entry);
+                    return definition != nullptr && definition->libraryId() == name;
+                });
+            };
+            const auto used = [&keys](const std::string& name) {
+                return std::ranges::any_of(keys, [&name](const auto& each) { return each.second == name; });
+            };
+            for (const auto& [item, definition] : definitions) {
+                SymbolInstanceItem& symbol = replacements.at(item);
+                const std::string& id = symbol.libraryId;
+                const Symbol wanted = cachedAs(*definition, id);
+                std::optional<std::string> name;
+                for (const auto& entry : cache) {
+                    const auto* cached = qicad::getIf<Symbol>(&entry);
+                    if (cached != nullptr && cachedAs(*cached, id) == wanted) {
+                        name = cached->libraryId();
+                        break;
+                    }
+                }
+                if (!name) {
+                    if (!used(id)) {
+                        name = id;
+                    } else {
+                        const std::string stem = symbolLibraries::splitLibraryId(id).item;
+                        for (std::size_t n = 1;; ++n) {
+                            std::string candidate = std::format("{}_{}", stem, n);
+                            if (entryNamed(candidate) == cache.end() && !used(candidate)) {
+                                name = std::move(candidate);
+                                break;
+                            }
+                        }
+                    }
+                    if (const auto at = entryNamed(*name); at != cache.end()) {
+                        *at = cachedAs(*definition, *name);
+                    } else {
+                        cache.emplace_back(cachedAs(*definition, *name));
+                    }
+                }
+                symbol.libraryName = *name == id ? std::nullopt : std::optional(*name);
+                keys[item] = *name;
+            }
+            std::erase_if(cache, [&](const schematic::LibraryEntry& entry) {
+                const auto* definition = qicad::getIf<Symbol>(&entry);
+                return definition != nullptr && usedBefore.contains(definition->libraryId()) && !used(definition->libraryId());
+            });
+            return cache;
+        }
+
+        /// Replaces the placed symbols of `document` at the indices of
+        /// `replacements` with theirs, and its cache with `cache` if given, in
+        /// one transaction.
+        Result<void> replaceSymbols(Schematic& document, std::map<std::size_t, SymbolInstanceItem>& replacements,
+                                    std::optional<std::vector<schematic::LibraryEntry>> cache) {
+            const std::vector<ItemId> ids = document.itemIds();
+            return document.transaction("Modify symbols", [&](Mutable<Schematic>& m) -> Result<void> {
+                for (auto& [item, symbol] : replacements) {
+                    if (auto replaced = m.replaceItem(ids[item], schematic::Item(schematic::SymbolInstanceItemPtr(std::move(symbol)))); !replaced) {
+                        return replaced;
+                    }
+                }
+                if (cache) {
+                    m.setLibrarySymbols(std::move(*cache));
+                }
+                return {};
+            });
         }
 
     }  // namespace
@@ -3103,6 +3963,7 @@ namespace qicad {
                 SymbolUse use(*symbol, here.sheet.path, project.projectName, &symbolScope);
                 use.connectivity = nets ? &*nets : nullptr;
                 use.item = item;
+                use.definition = here.document->librarySymbol(*symbol);
                 const auto passes = (*test)(use);
                 if (!passes) {
                     return failure(passes.error().code, std::format("{} on {}: testing it: {}", schematic::named(*symbol, use.field("Reference", true)),
@@ -3127,53 +3988,160 @@ namespace qicad {
         }
         report.matched = chosen.size();
 
-        // What each is to be, by file and item.
+        // Replaced symbols' definitions come from the libraries.
+        schematic::SymbolDefinitions definitions;
+        if (environment.symbolLibraries) {
+            definitions = [libraries = environment.symbolLibraries](std::string_view id) -> Result<std::shared_ptr<const Symbol>> {
+                auto found = libraries->find(id);
+                if (!found) {
+                    return failure(ErrorCode::InvalidArgument, found.error().message);
+                }
+                return *found;
+            };
+        }
+
+        // What each is to be, by file and item, and the definitions they are
+        // to use when those change.
         const std::vector<std::size_t> order = detail::pageNumberOrder(project.pages);
         std::vector<std::size_t> place(order.size());
         for (std::size_t at = 0; at < order.size(); ++at) {
             place[order[at]] = at;
         }
         std::map<std::size_t, std::map<std::size_t, SymbolInstanceItem>> replacements;
+        std::map<std::size_t, std::map<std::size_t, std::shared_ptr<const Symbol>>> newDefinitions;
         for (const ChosenSymbol& each : chosen) {
             const Schematic& document = *project.files[each.file].document;
             const auto& original = qicad::get<SymbolInstanceItem>(document.items()[each.item]);
+            const Symbol* definition = document.librarySymbol(original);
             SymbolInstanceItem changed = original;
             const ChosenUse& first = each.uses.front();
-            const auto note = [&](const ChosenUse& use, const std::string& field, std::optional<std::string> before, const std::string& after) {
+            const std::string& firstPath = project.pages[first.page].sheet.path;
+            const auto note = [&](const ChosenUse& use, const std::string& field, std::optional<std::string> before, std::optional<std::string> after) {
                 const detail::SchematicPage& page = project.pages[use.page];
-                report.changes.push_back(
-                    {project.files[each.file].path, original.uuid(), page.sheet.path, page.sheetPath, use.reference, field, std::move(before), after});
+                report.changes.push_back({project.files[each.file].path, original.uuid(), page.sheet.path, page.sheetPath, use.reference, field,
+                                          std::move(before), std::move(after)});
             };
+            const auto shown = [](const std::optional<std::string>& value) { return value ? "'" + *value + "'" : std::string("null"); };
+            const auto disagree = [&](const std::string& what, const std::string& one, const ChosenUse& other, const std::string& another) {
+                return failure(ErrorCode::InvalidArgument,
+                               std::format("{}: {} would be {} on {} and {} on {}, but it is one {}, shared by every use of the sheet",
+                                           schematic::named(original, first.reference), what, one, project.pages[first.page].sheetPath, another,
+                                           project.pages[other.page].sheetPath, what.starts_with('@') ? "attribute" : "field"));
+            };
+
+            // What every use shares must agree.
             std::optional<std::size_t> reference;
-            for (std::size_t n = 0; n < first.assignments.size(); ++n) {
-                const auto& [field, value] = first.assignments[n];
+            for (std::size_t n = 0; n < first.assignments.fields.size(); ++n) {
+                const auto& [field, value] = first.assignments.fields[n];
                 if (field == "Reference") {
                     reference = n;
                     continue;
                 }
                 for (const ChosenUse& other : each.uses) {
-                    if (other.assignments[n].value != value) {
-                        return failure(ErrorCode::InvalidArgument,
-                                       std::format("{}: {} would be '{}' on {} and '{}' on {}, but it is one field, shared by every use of the sheet",
-                                                   schematic::named(original, first.reference), field, value, project.pages[first.page].sheetPath,
-                                                   other.assignments[n].value, project.pages[other.page].sheetPath));
+                    if (other.assignments.fields[n].value != value) {
+                        return disagree(field, shown(value), other, shown(other.assignments.fields[n].value));
                     }
                 }
-                auto before = schematic::propertyText(changed, field);
-                if (before != value) {
-                    schematic::setProperty(changed, field, value);
-                    note(first, field, std::move(before), value);
+            }
+            std::optional<std::size_t> unit;
+            for (std::size_t n = 0; n < first.assignments.attributes.size(); ++n) {
+                const auto& [attribute, value] = first.assignments.attributes[n];
+                if (attribute == "unit") {
+                    unit = n;
+                    continue;
+                }
+                for (const ChosenUse& other : each.uses) {
+                    if (!(other.assignments.attributes[n].value == value)) {
+                        return disagree("@" + attribute, schematic::textOf(value), other, schematic::textOf(other.assignments.attributes[n].value));
+                    }
+                }
+            }
+
+            auto own = schematic::applyShared(changed, first.assignments, schematic::Applying{definition, definitions});
+            if (!own) {
+                return failure(own.error().code, std::format("{} on {}: {}", schematic::named(original, first.reference), project.pages[first.page].sheetPath,
+                                                             own.error().message));
+            }
+            const Symbol* now = *own ? own->get() : definition;
+            if (*own) {
+                newDefinitions[each.file].emplace(each.item, *own);
+            }
+
+            // What changed, as the first use shows it: attributes in their
+            // order, then fields.
+            {
+                SymbolUse before(original, firstPath, project.projectName);
+                SymbolUse after(changed, firstPath, project.projectName);
+                before.definition = definition;
+                after.definition = now;
+                for (const auto& entry : schematic::attributeTable) {
+                    if (!entry.attribute.settable || entry.name == "unit" || entry.name == "name" || entry.name == "library") {
+                        continue;
+                    }
+                    if (schematic::ofDefinition(entry.name) && (definition == nullptr || now == nullptr)) {
+                        continue;
+                    }
+                    const auto was = schematic::attributeValue(before, entry.name);
+                    const auto is = schematic::attributeValue(after, entry.name);
+                    if (was && is && !(*was == *is)) {
+                        note(first, "@" + std::string(entry.name), schematic::textOf(*was), schematic::textOf(*is));
+                    }
+                }
+                std::vector<std::string> fields;
+                for (const SymbolInstanceItem* symbol : {&original, static_cast<const SymbolInstanceItem*>(&changed)}) {
+                    for (const auto& property : symbol->properties) {
+                        if (property.name != "Reference" && std::ranges::find(fields, property.name) == fields.end()) {
+                            fields.push_back(property.name);
+                        }
+                    }
+                }
+                for (const std::string& field : fields) {
+                    auto was = schematic::propertyText(original, field);
+                    auto is = schematic::propertyText(changed, field);
+                    if (was != is) {
+                        note(first, field, std::move(was), std::move(is));
+                    }
+                }
+            }
+
+            // The units and references of the uses.
+            if (unit) {
+                for (const ChosenUse& use : each.uses) {
+                    const std::string& path = project.pages[use.page].sheet.path;
+                    const SymbolUse at(original, path, project.projectName);
+                    const auto& value = use.assignments.attributes[*unit].value;
+                    auto whole = schematic::wholeNumber(value, "unit");
+                    if (!whole) {
+                        return failure(whole.error().code, std::format("{} on {}: setting @unit: {}", schematic::named(original, use.reference),
+                                                                       project.pages[use.page].sheetPath, whole.error().message));
+                    }
+                    const std::int64_t wanted = *whole;
+                    if (now != nullptr) {
+                        if (auto checked = schematic::checkUnit(*now, wanted); !checked) {
+                            return failure(checked.error().code, std::format("{} on {}: setting @unit: {}", schematic::named(original, use.reference),
+                                                                             project.pages[use.page].sheetPath, checked.error().message));
+                        }
+                    }
+                    const std::int64_t was = schematic::unitOn(original, path);
+                    if (wanted == was) {
+                        continue;
+                    }
+                    if (auto set = schematic::setUnit(changed, at, wanted); !set) {
+                        return failure(set.error().code, std::format("{} on {}: setting @unit: {}", schematic::named(original, use.reference),
+                                                                     project.pages[use.page].sheetPath, set.error().message));
+                    }
+                    note(use, "@unit", std::to_string(was), std::to_string(wanted));
                 }
             }
             const auto differs = [&reference](const ChosenUse& use) {
-                return use.assignments[*reference].value != use.reference;
+                return use.assignments.fields[*reference].value != use.reference;
             };
             if (reference && std::ranges::any_of(each.uses, differs)) {
                 // The symbol records every use of it then, as annotation leaves
                 // it, and its property is that of the first by page number.
                 for (const ChosenUse& use : each.uses) {
                     if (differs(use)) {
-                        note(use, "Reference", use.reference, use.assignments[*reference].value);
+                        note(use, "Reference", use.reference, use.assignments.fields[*reference].value);
                     }
                 }
                 std::set<std::string> paths;
@@ -3187,7 +4155,7 @@ namespace qicad {
                     std::string after = SymbolUse(original, path, project.projectName).field("Reference", true);
                     for (const ChosenUse& use : each.uses) {
                         if (project.pages[use.page].sheet.path == path) {
-                            after = use.assignments[*reference].value;
+                            after = *use.assignments.fields[*reference].value;
                         }
                     }
                     record(project, changed, path, after);
@@ -3198,7 +4166,7 @@ namespace qicad {
                 }
                 schematic::setProperty(changed, "Reference", std::move(firstReference));
             }
-            if (changed != original) {
+            if (changed != original || *own) {
                 replacements[each.file].emplace(each.item, std::move(changed));
                 ++report.changed;
             }
@@ -3217,13 +4185,15 @@ namespace qicad {
                 continue;
             }
             auto document = std::make_shared<Schematic>(*file.document);
-            if (auto done = replaceSymbols(*document, at->second); !done) {
+            auto cache = cacheAfter(*document, at->second, newDefinitions[at->first]);
+            if (auto done = replaceSymbols(*document, at->second, std::move(cache)); !done) {
                 return std::unexpected(std::move(done.error()));
             }
             report.sheets.push_back({*file.path, std::move(document)});
         }
         if (own != replacements.end()) {
-            if (auto done = replaceSymbols(*this, own->second); !done) {
+            auto cache = cacheAfter(*this, own->second, newDefinitions[own->first]);
+            if (auto done = replaceSymbols(*this, own->second, std::move(cache)); !done) {
                 return std::unexpected(std::move(done.error()));
             }
         }

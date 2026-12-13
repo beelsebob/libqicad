@@ -1,6 +1,7 @@
 // Choosing placed symbols and changing their fields: Schematic::filterSymbols(),
 // mapSymbols() and modifySymbols(), the expressions and transforms, their
 // types, and their text forms.
+#include <cmath>
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
@@ -18,6 +19,8 @@
 #include "QiCad/Schematic/Connectivity.hpp"
 #include "QiCad/Schematic/Items.hpp"
 #include "QiCad/Schematic/SymbolModification.hpp"
+#include "QiCad/Symbol.hpp"
+#include "QiCad/SymbolLibraries.hpp"
 #include "TestFramework.hpp"
 
 namespace {
@@ -136,6 +139,9 @@ namespace {
                 out += (out.size() == 1 ? "" : ", ") + parameter;
             }
             return out + " -> ...}";
+        }
+        if (std::holds_alternative<SymbolNull>(value)) {
+            return "null";
         }
         return std::get<bool>(value) ? "true" : "false";
     }
@@ -403,7 +409,7 @@ TEST_CASE("symbol expressions are text, true or false, or numbers, and say which
     CHECK_EQ(predicateError("$(A) < 2"), std::string("at column 1: < takes a number, but $(A) is text: number(...) reads text as one"));
     CHECK_EQ(transformError("A = $(B) + 1"), std::string("at column 5: + takes a number, but $(B) is text: number(...) reads text as one"));
     CHECK_EQ(transformError("A = $(B) == 'x'"),
-             std::string("at column 5: a field is set to text or a number, but $(B) == 'x' is true or false: string(...) writes it as text"));
+             std::string("at column 5: a field is set to text, a number or null, but $(B) == 'x' is true or false: string(...) writes it as text"));
     CHECK(transformError("A = string($(B) == 'x')").empty());
     CHECK(transformError("A = 1 if true else 'x'").empty());  // checked as it is worked out
     CHECK(transformError("A = 1 if true else false").empty());
@@ -443,7 +449,7 @@ TEST_CASE("symbol expressions are text, true or false, or numbers, and say which
     const qicad::Schematic schematic = parsed({{1, "C1", "v"}});
     const auto answer = assignments(FieldTransform{"A", C{true}}, SymbolUse(symbolAt(schematic, 0)));
     REQUIRE(!answer);
-    CHECK_EQ(answer.error().message, std::string("setting A: its value must be text, but it is true or false: string(...) writes it as text"));
+    CHECK_EQ(answer.error().message, std::string("setting A: its value must be text or null, but it is true or false: string(...) writes it as text"));
     const auto truth = evaluate(F{"!", {F{"~~", {V{"Value"}, C{"w.*"}}}}}, SymbolUse(symbolAt(schematic, 0)));
     REQUIRE_OK(truth);
     CHECK(*truth == SymbolValue(true));
@@ -466,8 +472,8 @@ TEST_CASE("symbol text forms say where they are wrong") {
     CHECK_EQ(predicateError("$(Value) == 'open"), std::string("at column 13: the string is not closed with '"));
     CHECK_EQ(predicateError("$('') == 'x'"), std::string("at column 3: a field name cannot be empty"));
     CHECK_EQ(predicateError("'a' if $(A)"), std::string("at column 12: expected else, found the end"));
-    CHECK_EQ(predicateError("if"), std::string("at column 1: expected a value: a quoted string, a number, true, false, $(FIELD), $$(FIELD), an array [...], a "
-                                               "function {x -> ...}, an application of one NAME(...), or (, found if"));
+    CHECK_EQ(predicateError("if"), std::string("at column 1: expected a value: a quoted string, a number, true, false, null, $(FIELD), $$(FIELD), @ATTRIBUTE, "
+                                               "an array [...], a function {x -> ...}, an application of one NAME(...), or (, found if"));
     // Columns count characters, not bytes.
     CHECK_EQ(predicateError("$(Value) == 'µ' $(Value)"), std::string("at column 17: expected an operator or the end, found $"));
 
@@ -482,13 +488,13 @@ TEST_CASE("symbol text forms say where they are wrong") {
     CHECK_EQ(transformError("Value = '1', B = '2'"), std::string("at column 12: expected the end (a list of changes is bracketed), found ,"));
     CHECK_EQ(transformError("[]"), std::string("at column 2: expected the name of a field to set, found ]"));
     CHECK_EQ(transformError("[A = 1"), std::string("at column 7: expected , or ], found the end"));
-    CHECK_EQ(transformError("A = 1 +"), std::string("at column 8: expected a value: a quoted string, a number, true, false, $(FIELD), $$(FIELD), an array "
-                                                    "[...], a function {x -> ...}, an application of one NAME(...), or (, found the end"));
+    CHECK_EQ(transformError("A = 1 +"), std::string("at column 8: expected a value: a quoted string, a number, true, false, null, $(FIELD), $$(FIELD), "
+                                                    "@ATTRIBUTE, an array [...], a function {x -> ...}, an application of one NAME(...), or (, found the end"));
     CHECK_EQ(transformError("A = $$A"), std::string("at column 7: expected ( after $$, found A"));
     const auto twice = parseSymbolTransform("[A = 1, B = $(A), A = 2]");
     REQUIRE(!twice);
     CHECK(twice.error().code == qicad::ErrorCode::InvalidArgument);
-    CHECK_EQ(twice.error().message, std::string("at column 19: A is set twice: every change reads the symbol as it was, so set each field once"));
+    CHECK_EQ(twice.error().message, std::string("at column 19: A is set twice: every change reads the symbol as it was, so set each once"));
 
     // A backslash stands for the quote or a backslash after it; others are kept.
     CHECK_EQ(evaluated("'it\\'s'"), std::string("it's"));
@@ -646,7 +652,7 @@ TEST_CASE("number, isNumeric and unit read SI and RKM notation") {
     CHECK(!truth("isNumeric(1 if false else 'x')"));
     CHECK_EQ(predicateError("isNumeric(true)"), std::string("at column 11: isNumeric takes text, but true is true or false: string(...) writes it as text"));
     CHECK_EQ(transformError("A = isNumeric('1k')"),
-             std::string("at column 5: a field is set to text or a number, but isNumeric('1k') is true or false: string(...) writes it as text"));
+             std::string("at column 5: a field is set to text, a number or null, but isNumeric('1k') is true or false: string(...) writes it as text"));
 }
 
 TEST_CASE("siString and rkm write numbers in SI and RKM notation") {
@@ -930,10 +936,10 @@ TEST_CASE("inferredUnit takes a field's own unit, or its kind's") {
     // Others' fields are not looked at.
     const auto clocked = transformed(transform("[Frequency = '16 MHz', Capacitance = '1nF', Value = '3V3']"), SymbolUse(symbolAt(schematic, 4)));
     REQUIRE_OK(clocked);
-    CHECK_EQ(inferredUnit(SymbolUse(*clocked)), std::string("V"));
+    CHECK_EQ(inferredUnit(SymbolUse(clocked->symbol)), std::string("V"));
     const auto capacitor = transformed(transform("[Capacitance = '1 mAh', Resistance = '1R']"), SymbolUse(symbolAt(schematic, 0)));
     REQUIRE_OK(capacitor);
-    CHECK_EQ(inferredUnit(SymbolUse(*capacitor)), std::string("Ah"));  // its own, past the prefix, though odd
+    CHECK_EQ(inferredUnit(SymbolUse(capacitor->symbol)), std::string("Ah"));  // its own, past the prefix, though odd
     const qicad::Schematic others = parsed({{1, "VR1", "5V"}, {2, "Y1", "16M"}, {3, "L1", "10u"}, {4, "F1", "500m"}, {5, "D1", "1N4148"}});
     CHECK_EQ(inferredUnit(SymbolUse(symbolAt(others, 0))), std::string("V"));  // Value, from VR
     CHECK_EQ(inferredUnit(SymbolUse(symbolAt(others, 1))), std::string("Hz"));
@@ -1069,7 +1075,7 @@ TEST_CASE("arrays hold values of any types, numbered from 0") {
     CHECK(truth("[1, '2'] == ['1', 2] && [1, 2] != [1, 2, 3] && [1, 2] != [2, 1] && [[1]] == [[1.0]] && [] == []"));
     CHECK_EQ(truthError("[1, true] == [1, 1]"), std::string("== compares like with like, but true is true or false, and 1 is a number"));
 
-    CHECK_EQ(transformError("A = [1, 2]"), std::string("at column 5: a field is set to text or a number, but [1, 2] is an array"));
+    CHECK_EQ(transformError("A = [1, 2]"), std::string("at column 5: a field is set to text, a number or null, but [1, 2] is an array"));
     CHECK_EQ(transformError("A = $(B)[0]"), std::string("at column 5: [] takes an array, but $(B) is text"));
     CHECK_EQ(transformError("A = [1, 2]['a']"), std::string("at column 12: [] takes a number, but 'a' is text: number(...) reads text as one"));
     CHECK_EQ(transformError("A = [1, 2] ++ 'x'"), std::string("at column 5: ++ takes text, but [1, 2] is an array"));
@@ -1085,7 +1091,7 @@ TEST_CASE("arrays hold values of any types, numbered from 0") {
     const qicad::Schematic schematic = parsed({{1, "C1", "v"}});
     const auto made = assignments(*both, SymbolUse(symbolAt(schematic, 0)));
     REQUIRE_OK(made);
-    CHECK((*made == std::vector<FieldAssignment>{{"A", "x"}, {"B", "2"}}));
+    CHECK((made->fields == std::vector<FieldAssignment>{{"A", "x"}, {"B", "2"}}));
 }
 
 TEST_CASE("functions are written {PARAMETER -> VALUE}, and called on each element") {
@@ -1138,7 +1144,7 @@ TEST_CASE("functions are written {PARAMETER -> VALUE}, and called on each elemen
              std::string("at column 15: expected the name of the function's parameter, as in {element -> isNumeric(element)}, found true"));
     CHECK_EQ(transformError("A = map([1], {a -> a -> 1})[0]"), std::string("at column 22: expected an operator or }, found ->"));
     CHECK_EQ(transformError("A = map([1], {a -> 1)[0]"), std::string("at column 21: expected an operator or }, found )"));
-    CHECK_EQ(transformError("A = {x -> x}"), std::string("at column 5: a field is set to text or a number, but {x -> x} is a function"));
+    CHECK_EQ(transformError("A = {x -> x}"), std::string("at column 5: a field is set to text, a number or null, but {x -> x} is a function"));
     CHECK_EQ(predicateError("{x -> x} == {x -> x}"), std::string("at column 1: == compares no functions, and {x -> x} is one"));
     CHECK_EQ(predicateError("contains([{x -> x}], {x -> x})"), std::string());  // never equal, but not refused
 }
@@ -1368,18 +1374,18 @@ TEST_CASE("every change a transform makes reads the symbol as it was") {
     const SymbolUse use(symbolAt(schematic, 0));
     const auto swapped = transformed(transform("[Value = $(Reference), Reference = $(Value), Count = number($(Value)) + 1]"), use);
     REQUIRE_OK(swapped);
-    CHECK_EQ(field(*swapped, "Value"), std::string("C1"));
-    CHECK_EQ(field(*swapped, "Reference"), std::string("1"));
-    CHECK_EQ(field(*swapped, "Count"), std::string("2"));
+    CHECK_EQ(field(swapped->symbol, "Value"), std::string("C1"));
+    CHECK_EQ(field(swapped->symbol, "Reference"), std::string("1"));
+    CHECK_EQ(field(swapped->symbol, "Count"), std::string("2"));
 
     const auto made = assignments(transform("[B = 1, A = $(B)]"), use);
     REQUIRE_OK(made);
-    CHECK((*made == std::vector<FieldAssignment>{{"B", "1"}, {"A", ""}}));
+    CHECK((made->fields == std::vector<FieldAssignment>{{"B", "1"}, {"A", ""}}));
 
     // Built by hand, a field set twice or with no name is refused as it is applied.
     const auto twice = assignments(MultiTransform{{FieldTransform{"A", C{"1"}}, FieldTransform{"A", C{"2"}}}}, use);
     REQUIRE(!twice);
-    CHECK_EQ(twice.error().message, std::string("A is set twice: every change reads the symbol as it was, so set each field once"));
+    CHECK_EQ(twice.error().message, std::string("A is set twice: every change reads the symbol as it was, so set each once"));
     const auto unnamed = transformed(FieldTransform{"", C{"1"}}, use);
     REQUIRE(!unnamed);
     CHECK(unnamed.error().code == qicad::ErrorCode::InvalidArgument);
@@ -1395,23 +1401,23 @@ TEST_CASE("setting a symbol's Reference on a use sets that use's") {
     // With one use, the record and the property.
     const auto one = transformed(rename, SymbolUse(symbolAt(schematic, 0)));
     REQUIRE_OK(one);
-    CHECK_EQ(field(*one, "Reference"), std::string("C11"));
-    CHECK_EQ(recorded(*one, rootPath), std::string("C11"));
+    CHECK_EQ(field(one->symbol, "Reference"), std::string("C11"));
+    CHECK_EQ(recorded(one->symbol, rootPath), std::string("C11"));
     const auto none = transformed(rename, SymbolUse(symbolAt(schematic, 2)));
     REQUIRE_OK(none);
-    CHECK_EQ(field(*none, "Reference"), std::string("C13"));
+    CHECK_EQ(field(none->symbol, "Reference"), std::string("C13"));
 
     // With several, the use given, and not the property, which may be another's.
     const auto onB = transformed(rename, SymbolUse(symbolAt(schematic, 1), rootPath + "/b", "demo"));
     REQUIRE_OK(onB);
-    CHECK_EQ(recorded(*onB, rootPath + "/b"), std::string("C12"));
-    CHECK_EQ(recorded(*onB, rootPath + "/a"), std::string("C2"));
-    CHECK_EQ(field(*onB, "Reference"), std::string("C2"));
+    CHECK_EQ(recorded(onB->symbol, rootPath + "/b"), std::string("C12"));
+    CHECK_EQ(recorded(onB->symbol, rootPath + "/a"), std::string("C2"));
+    CHECK_EQ(field(onB->symbol, "Reference"), std::string("C2"));
     // A use not recorded is recorded, beside the others.
     const auto onC = transformed(rename, SymbolUse(symbolAt(schematic, 1), rootPath + "/c", "demo"));
     REQUIRE_OK(onC);
-    CHECK_EQ(recorded(*onC, rootPath + "/c"), std::string("C12"));
-    CHECK_EQ(onC->instances.size(), std::size_t{1});
+    CHECK_EQ(recorded(onC->symbol, rootPath + "/c"), std::string("C12"));
+    CHECK_EQ(onC->symbol.instances.size(), std::size_t{1});
     // No use given, there is no telling which.
     const auto unknown = transformed(rename, SymbolUse(symbolAt(schematic, 1)));
     REQUIRE(!unknown);
@@ -1517,7 +1523,7 @@ TEST_CASE("modifySymbols changes the fields of the symbols chosen") {
     CHECK(report->changes[0] == expected);
     CHECK_EQ(report->changes[1].field, std::string("Modification Count"));
     CHECK(!report->changes[1].before);
-    CHECK_EQ(report->changes[1].after, std::string("1"));
+    CHECK(report->changes[1].after == std::optional<std::string>("1"));
     CHECK_EQ(field(symbolAt(schematic, 0), "Value"), std::string("1µF"));
     CHECK_EQ(field(symbolAt(schematic, 1), "Value"), std::string("100nF"));
     CHECK_EQ(field(symbolAt(schematic, 3), "Value"), std::string("100nF"));
@@ -1714,4 +1720,344 @@ TEST_CASE("modifySymbols takes the files, the hierarchy below them, or the proje
         CHECK(nowhere.error().code == qicad::ErrorCode::InvalidArgument);
         CHECK(nowhere.error().message.ends_with("other.kicad_sch is not a sheet of the project"));
     }
+}
+
+// --- attributes and replacing symbols --------------------------------------------------
+
+namespace {
+
+    using A = AttributeValueExpression;
+
+    std::string libraryPin(const std::string& number, const std::string& at) {
+        return "(pin passive line (at " + at + ") (length 1.27) (name \"~\" " + std::string(effects) + ") (number \"" + number + "\" " + effects + "))";
+    }
+
+    std::string libraryField(const std::string& name, const std::string& value, const std::string& at) {
+        return "(property \"" + name + "\" \"" + value + "\" (at " + at + ") " + effects + ")";
+    }
+
+    /// The cached definitions of the tests below: a capacitor, a resistor with
+    /// pins 1 and 3, left out of the BoM, and a part of two units.
+    std::string definitions() {
+        return "(symbol \"Device:C\" (pin_names (offset 0.254)) (exclude_from_sim no) (in_bom yes) (on_board yes) (in_pos_files yes) " +
+               libraryField("Reference", "C", "0 2.54 0") + libraryField("Value", "C", "0 -2.54 0") +
+               libraryField("Footprint", "Capacitor_SMD:C_0402", "1 2 0") + " (symbol \"C_1_1\" " + libraryPin("1", "0 3.81 270") +
+               libraryPin("2", "0 -3.81 90") + "))" + "(symbol \"Device:R\" (exclude_from_sim no) (in_bom no) (on_board yes) (in_pos_files yes) " +
+               libraryField("Reference", "R", "0 2.54 0") + libraryField("Value", "R", "0 -2.54 0") +
+               libraryField("Footprint", "Resistor_SMD:R_0603", "0 0 0") + libraryField("Tolerance", "1%", "2 0 0") + " (symbol \"R_1_1\" " +
+               libraryPin("1", "0 3.81 270") + libraryPin("3", "0 -3.81 90") + "))" +
+               "(symbol \"Device:Dual\" (exclude_from_sim no) (in_bom yes) (on_board yes) (in_pos_files yes) " +
+               libraryField("Reference", "U", "0 2.54 0") + libraryField("Value", "Dual", "0 -2.54 0") + " (symbol \"Dual_1_1\" " +
+               libraryPin("1", "0 3.81 270") + ") (symbol \"Dual_2_1\" " + libraryPin("2", "0 3.81 270") + "))";
+    }
+
+    /// A capacitor C`n` at (n * 10, 20), with pins 1 and 2 (UUIDs ...a1 and
+    /// ...a2), its Reference at (x, 18) and Value at (x, 22), and `more`.
+    std::string capacitor(int n, const std::string& libraryId = "Device:C", const std::string& more = "") {
+        const std::string x = std::to_string(n * 10);
+        return "(symbol (lib_id \"" + libraryId + "\") (at " + x +
+               " 20 0) (unit 1) (body_style 1) (exclude_from_sim no) (in_bom no) (on_board yes) (in_pos_files yes) (dnp no) "
+               "(uuid \"e0000000-0000-4000-8000-0000000000" +
+               std::to_string(10 + n) + "\") (property \"Reference\" \"C" + std::to_string(n) + "\" (at " + x + " 18 0) " + effects +
+               ") (property \"Value\" \"100n\" (at " + x + " 22 0) " + effects + ") (property \"Extra\" \"x\" (at " + x + " 24 0) " + effects +
+               ")" + more + " (pin \"1\" (uuid \"f0000000-0000-4000-8000-0000000000a" + std::to_string(n) +
+               "\")) (pin \"2\" (uuid \"f0000000-0000-4000-8000-0000000000b" + std::to_string(n) + "\")) (instances (project \"demo\" (path \"" +
+               rootPath + "\" (reference \"C" + std::to_string(n) + "\") (unit 1)))))";
+    }
+
+    qicad::Schematic withDefinitions(const std::string& items) {
+        auto result = qicad::Schematic::parse("(kicad_sch (version 20261015) (generator \"test\") (uuid \"" + rootUuid +
+                                              "\") (paper \"A4\") (lib_symbols " + definitions() + ")" + items +
+                                              " (sheet_instances (path \"/\" (page \"1\"))))");
+        REQUIRE_OK(result);
+        return std::move(*result);
+    }
+
+    /// The use of `schematic`'s symbol at `index` on the root, with its definition.
+    SymbolUse useOf(const qicad::Schematic& schematic, std::size_t index) {
+        SymbolUse use(symbolAt(schematic, index), rootPath, "demo");
+        use.definition = schematic.librarySymbol(symbolAt(schematic, index));
+        return use;
+    }
+
+    /// Whether `predicate` passes on `use`.
+    bool passes(const std::string& text, const SymbolUse& use) {
+        const auto passed = matches(predicate(text), use);
+        REQUIRE_OK(passed);
+        return *passed;
+    }
+
+    const Property* propertyOf(const SymbolInstanceItem& symbol, const std::string& name) {
+        const auto found = std::ranges::find(symbol.properties, name, &Property::name);
+        return found == symbol.properties.end() ? nullptr : &*found;
+    }
+
+    bool near(const qicad::Point2d& point, double x, double y) {
+        return std::abs(point.x() - x) < 1e-9 && std::abs(point.y() - y) < 1e-9;
+    }
+
+    /// The definitions of `withDefinitions()`, by library ID, as a library would give them.
+    SymbolDefinitions library() {
+        auto schematic = std::make_shared<qicad::Schematic>(withDefinitions(""));
+        return [schematic](std::string_view id) -> qicad::Result<std::shared_ptr<const qicad::Symbol>> {
+            const qicad::Symbol* found = schematic->librarySymbol(id);
+            if (found == nullptr) {
+                return std::unexpected(qicad::Error{qicad::ErrorCode::InvalidArgument, std::string("no symbol ") + std::string(id)});
+            }
+            return std::make_shared<const qicad::Symbol>(*found);
+        };
+    }
+
+}  // namespace
+
+TEST_CASE("@ attributes read the placed symbol and its definition") {
+    const qicad::Schematic schematic = withDefinitions(capacitor(1));
+    const SymbolUse use = useOf(schematic, 0);
+    CHECK(passes("@symbol == 'Device:C' && @library == 'Device' && @name == 'C' && @sheetPath == '" + rootPath + "'", use));
+    CHECK(passes("@positionX == 10 && @positionY == 20 && @orientation == 0 && !@mirrorX && !@mirrorY", use));
+    CHECK(passes("@unit == 1 && @bodyStyle == 1", use));
+    CHECK(passes("@excludeFromBoM && !@excludeFromSimulation && !@excludeFromBoard && !@excludeFromPositionFiles && !@doNotPopulate", use));
+    CHECK(passes("@showsPinNumbers && @showsPinNames && @pinNamePositionOffset == 0.254", use));
+    // A definition's attribute needs the definition.
+    const auto without = matches(predicate("@showsPinNames"), SymbolUse(symbolAt(schematic, 0)));
+    REQUIRE(!without);
+    CHECK_EQ(without.error().message, std::string("@showsPinNames is of the symbol's definition, and it has none"));
+
+    CHECK((typeOf(A{"orientation"}) == qicad::Result<SymbolValueType>(SymbolValueType::Number)));
+    CHECK_EQ(predicateError("@nope"), std::string("at column 1: there is no attribute @nope (a field's value is written $(...))"));
+    CHECK_EQ(predicateError("@ == 1"), std::string("at column 2: expected an attribute's name right after @"));
+}
+
+TEST_CASE("transforms set @ attributes, and null resets") {
+    const SymbolTransform expected = MultiTransform{{
+        AttributeTransform{"positionX", F{"+", {A{"positionX"}, C{5.0}}}},
+        FieldTransform{"Footprint", C{SymbolNull{}}},
+        AttributeTransform{"mirrorX", C{true}},
+    }};
+    CHECK((transform("[@positionX = @positionX + 5, Footprint = null, @mirrorX = true]") == expected));
+
+    CHECK_EQ(transformError("@nope = 1"), std::string("at column 1: there is no attribute @nope (a field's value is written $(...))"));
+    CHECK_EQ(transformError("@sheetPath = 'x'"), std::string("at column 1: @sheetPath cannot be set"));
+    CHECK_EQ(transformError("@symbol = null"), std::string("at column 11: @symbol is set to text, but null is null"));
+    CHECK_EQ(transformError("@unit = 'x'"), std::string("at column 9: @unit is set to a number, but 'x' is text: number(...) reads text as one"));
+    CHECK_EQ(transformError("[@symbol = 'a:b', @name = 'c']"),
+             std::string("at column 19: @symbol and @name both replace the symbol: set one of @symbol, @library and @name"));
+    CHECK_EQ(transformError("[@unit = 1, @unit = 2]"), std::string("at column 13: @unit is set twice: every change reads the symbol as it was, so set each once"));
+    CHECK_EQ(transformError("Value = null"), std::string("at column 9: Value cannot be reset: every symbol has one"));
+    // A field may be named so, quoted.
+    CHECK((transform("'@unit' = 1") == SymbolTransform(FieldTransform{"@unit", C{1.0}})));
+    CHECK_EQ(transformError("X = {null -> 1}"), std::string("at column 6: expected the name of the function's parameter, as in {element -> isNumeric(element)}, found null"));
+    // Nothing else takes null.
+    CHECK_EQ(evaluationError("null == null"), std::string("== compares no null: null only resets a field or attribute a transform sets"));
+    CHECK_EQ(evaluationError("string(1 if false else null)"), std::string("string writes text, true or false, or a number, but null is null"));
+
+    // Made as it is applied, a type it cannot take is refused.
+    const qicad::Schematic schematic = withDefinitions(capacitor(1));
+    const auto wrong = assignments(AttributeTransform{"unit", C{"x"}}, useOf(schematic, 0));
+    REQUIRE(!wrong);
+    CHECK_EQ(wrong.error().message, std::string("setting @unit: its value must be a number, but it is text: number(...) reads text as one"));
+    CHECK_EQ(transformError("@doNotPopulate = null"), std::string("at column 18: @doNotPopulate is set to true or false, but null is null"));
+    CHECK_EQ(transformError("@unit = null"), std::string("at column 9: @unit is set to a number, but null is null"));
+    const auto unreset = assignments(transform("@unit = 1 if false else null"), useOf(schematic, 0));
+    REQUIRE(!unreset);
+    CHECK_EQ(unreset.error().message, std::string("setting @unit: @unit cannot be reset"));
+    const auto made = assignments(transform("[@doNotPopulate = 'true', @unit = 1, Extra = null]"), useOf(schematic, 0));
+    REQUIRE_OK(made);
+    CHECK((made->attributes == std::vector<AttributeAssignment>{{"doNotPopulate", true}, {"unit", Number{1.0, 0}}}));
+    CHECK((made->fields == std::vector<FieldAssignment>{{"Extra", std::nullopt}}));
+}
+
+TEST_CASE("moving a symbol moves its fields with it") {
+    const qicad::Schematic schematic = withDefinitions(capacitor(1));
+    const auto moved = transformed(transform("[@positionX = 30, @orientation = 90]"), useOf(schematic, 0));
+    REQUIRE_OK(moved);
+    const SymbolInstanceItem& symbol = moved->symbol;
+    CHECK(near(symbol.position().position, 30, 20));
+    CHECK_EQ(symbol.position().angle.degrees(), 90.0);
+    // Reference was 2 above; turned anticlockwise, it is 2 to the left.
+    CHECK(near(propertyOf(symbol, "Reference")->position.position, 28, 20));
+    CHECK(near(propertyOf(symbol, "Value")->position.position, 32, 20));
+    CHECK(!moved->definition);
+
+    const auto flipped = transformed(transform("@mirrorX = true"), useOf(schematic, 0));
+    REQUIRE_OK(flipped);
+    CHECK((flipped->symbol.mirror == std::optional<Mirror>(Mirror{true, false})));
+    CHECK(near(propertyOf(flipped->symbol, "Value")->position.position, 10, 18));
+
+    // Any angle, as given.
+    const auto skewed = transformed(transform("@orientation = 45"), useOf(schematic, 0));
+    REQUIRE_OK(skewed);
+    CHECK_EQ(skewed->symbol.position().angle.degrees(), 45.0);
+    CHECK(near(propertyOf(skewed->symbol, "Reference")->position.position, 10 - std::sqrt(2.0), 20 - std::sqrt(2.0)));
+}
+
+TEST_CASE("flags, units and fields set and reset") {
+    const qicad::Schematic schematic = withDefinitions(capacitor(1) + capacitor(2, "Device:Dual"));
+    const auto flags = transformed(transform("[@excludeFromBoM = null, @doNotPopulate = true, @excludeFromBoard = 'true']"), useOf(schematic, 0));
+    REQUIRE_OK(flags);
+    CHECK(flags->symbol.inBom);  // as Device:C has it
+    CHECK(flags->symbol.doNotPopulate);
+    CHECK(!flags->symbol.onBoard);
+
+    // A field reset takes the definition's, placed as the symbol is; one the
+    // definition has not goes.
+    const auto reset = transformed(transform("[Footprint = null, Extra = null]"), useOf(schematic, 0));
+    REQUIRE_OK(reset);
+    const Property* footprint = propertyOf(reset->symbol, "Footprint");
+    REQUIRE(footprint != nullptr);
+    CHECK_EQ(footprint->text.text, std::string("Capacitor_SMD:C_0402"));
+    CHECK(near(footprint->position.position, 11, 18));
+    CHECK(propertyOf(reset->symbol, "Extra") == nullptr);
+    const auto orphan = transformed(transform("Extra = null"), SymbolUse(symbolAt(schematic, 0)));
+    REQUIRE(!orphan);
+    CHECK_EQ(orphan.error().message, std::string("setting Extra: the symbol has no definition to reset it from"));
+
+    // Units are the definition's, and set for the use (and the symbol, which
+    // records no other).
+    const auto second = transformed(transform("@unit = 2"), useOf(schematic, 1));
+    REQUIRE_OK(second);
+    CHECK((second->symbol.unit == std::optional<std::int64_t>(2)));
+    CHECK((second->symbol.instances[0].paths[0].unit == std::optional<std::int64_t>(2)));
+    CHECK(passes("@unit == 2", SymbolUse(second->symbol, rootPath, "demo")));
+    const auto third = transformed(transform("@unit = 3"), useOf(schematic, 1));
+    REQUIRE(!third);
+    CHECK_EQ(third.error().message, std::string("setting @unit: Device:Dual has no unit 3"));
+    const auto noStyle = transformed(transform("@bodyStyle = 2"), useOf(schematic, 0));
+    REQUIRE(!noStyle);
+    CHECK_EQ(noStyle.error().message, std::string("setting @bodyStyle: Device:C has no body style 2"));
+
+    // The pin display is the definition's, so changes a copy of it.
+    const auto hidden = transformed(transform("[@showsPinNumbers = false, @pinNamePositionOffset = 0]"), useOf(schematic, 0));
+    REQUIRE_OK(hidden);
+    REQUIRE(hidden->definition != nullptr);
+    CHECK((hidden->definition->pinNumbers()->hide == std::optional<bool>(true)));
+    CHECK((hidden->definition->pinNames()->offset == std::optional<double>(0.0)));
+    CHECK(passes("!@showsPinNumbers && @pinNamePositionOffset == 0", [&] {
+        SymbolUse after(hidden->symbol);
+        after.definition = hidden->definition.get();
+        return after;
+    }()));
+}
+
+TEST_CASE("replacing a symbol keeps its placement and fields, and remakes its pins") {
+    const qicad::Schematic schematic = withDefinitions(capacitor(1));
+    const auto replaced = transformed(transform("@symbol = 'Device:R'"), useOf(schematic, 0), library());
+    REQUIRE_OK(replaced);
+    const SymbolInstanceItem& symbol = replaced->symbol;
+    CHECK_EQ(symbol.libraryId, std::string("Device:R"));
+    CHECK(!symbol.libraryName);
+    REQUIRE(replaced->definition != nullptr);
+    CHECK_EQ(replaced->definition->libraryId(), std::string("Device:R"));
+    CHECK(near(symbol.position().position, 10, 20));
+    // Its fields kept, the new ones added where the definition puts them.
+    CHECK_EQ(field(symbol, "Value"), std::string("100n"));
+    CHECK_EQ(field(symbol, "Extra"), std::string("x"));
+    CHECK_EQ(field(symbol, "Tolerance"), std::string("1%"));
+    CHECK(near(propertyOf(symbol, "Tolerance")->position.position, 12, 20));
+    CHECK_EQ(field(symbol, "Footprint"), std::string("Resistor_SMD:R_0603"));
+    // Pin 1 keeps its identity; pin 3 takes pin 2's.
+    REQUIRE(symbol.pins.size() == 2);
+    CHECK_EQ(symbol.pins[0].number, std::string("1"));
+    CHECK_EQ(symbol.pins[0].uuid->str(), std::string("f0000000-0000-4000-8000-0000000000a1"));
+    CHECK_EQ(symbol.pins[1].number, std::string("3"));
+    CHECK_EQ(symbol.pins[1].uuid->str(), std::string("f0000000-0000-4000-8000-0000000000b1"));
+    // Its flags kept, unless reset from the new definition.
+    CHECK(!symbol.inBom);
+    const auto withFlags = transformed(transform("[@name = 'R', @excludeFromBoM = null, Footprint = null]"), useOf(schematic, 0), library());
+    REQUIRE_OK(withFlags);
+    CHECK(!withFlags->symbol.inBom);
+    CHECK_EQ(field(withFlags->symbol, "Footprint"), std::string("Resistor_SMD:R_0603"));
+
+    const auto missing = transformed(transform("@library = 'Other'"), useOf(schematic, 0), library());
+    REQUIRE(!missing);
+    CHECK_EQ(missing.error().message, std::string("setting @library: no symbol Other:C"));
+    const auto unfound = transformed(transform("@symbol = 'Device:R'"), useOf(schematic, 0));
+    REQUIRE(!unfound);
+    CHECK_EQ(unfound.error().message, std::string("setting @symbol: replacing a symbol needs its symbol libraries, and there are none"));
+    // Its unit must be the new definition's.
+    const qicad::Schematic dual = withDefinitions(capacitor(1, "Device:Dual", "").replace(capacitor(1, "Device:Dual", "").find("(unit 1)"), 8, "(unit 2)"));
+    const auto lost = transformed(transform("@symbol = 'Device:C'"), useOf(dual, 0), library());
+    REQUIRE(!lost);
+    CHECK_EQ(lost.error().message, std::string("setting @symbol: Device:C has no unit 2"));
+}
+
+TEST_CASE("modifySymbols caches the definitions symbols are given") {
+    const fs::path directory = fs::temp_directory_path() / "qicad_modify_symbols_test";
+    fs::remove_all(directory);
+    fs::create_directories(directory);
+    {
+        std::ofstream out(directory / "Device.kicad_sym", std::ios::binary);
+        out << "(kicad_symbol_lib (version 20261015) (generator \"test\") (symbol \"R\" (exclude_from_sim no) (in_bom yes) (on_board yes) "
+               "(in_pos_files yes) "
+            << libraryField("Reference", "R", "0 2.54 0") << libraryField("Value", "R", "0 -2.54 0") << " (symbol \"R_1_1\" "
+            << libraryPin("1", "0 3.81 270") << libraryPin("2", "0 -3.81 90") << ")))";
+    }
+    {
+        std::ofstream out(directory / "sym-lib-table", std::ios::binary);
+        out << "(sym_lib_table (version 7) (lib (name \"Device\")(type \"KiCad\")(uri \"" << (directory / "Device.kicad_sym").generic_string()
+            << "\")(options \"\")(descr \"\")))";
+    }
+    auto opened = qicad::SymbolLibraries::open(std::nullopt, directory / "sym-lib-table");
+    REQUIRE_OK(opened);
+    qicad::Environment environment;
+    environment.symbolLibraries = opened->value;
+
+    qicad::Schematic schematic = withDefinitions(capacitor(1) + capacitor(2) + capacitor(3));
+    const auto cacheNames = [&schematic] {
+        std::vector<std::string> out;
+        for (const auto& entry : schematic.librarySymbols()) {
+            out.push_back(qicad::get<qicad::Symbol>(entry).libraryId());
+        }
+        return out;
+    };
+
+    // Replaced, it caches the library's definition beside the one others use.
+    const auto replaced = schematic.modifySymbols(environment, predicate("$(Reference) == 'C1'"), transform("@symbol = 'Device:R'"));
+    REQUIRE_OK(replaced);
+    CHECK_EQ(replaced->changed, std::size_t{1});
+    REQUIRE(!replaced->changes.empty());
+    CHECK_EQ(replaced->changes[0].field, std::string("@symbol"));
+    CHECK((replaced->changes[0].before == std::optional<std::string>("Device:C")));
+    CHECK((replaced->changes[0].after == std::optional<std::string>("Device:R")));
+    CHECK_EQ(symbolAt(schematic, 0).libraryId, std::string("Device:R"));
+    CHECK(!symbolAt(schematic, 0).libraryName);
+    // The cached R is the library's, which differs from the one cached before,
+    // still used by none: it is replaced.
+    CHECK((cacheNames() == std::vector<std::string>{"Device:C", "Device:R", "Device:Dual"}));
+    CHECK((schematic.librarySymbol("Device:R")->inBom() == std::optional<bool>(true)));
+    REQUIRE(symbolAt(schematic, 0).pins.size() == 2);
+
+    // A definition's attribute set on one of two sharing it gives that one its
+    // own; set on the other, they share it again.
+    const auto one = schematic.modifySymbols(environment, predicate("$(Reference) == 'C2'"), transform("@showsPinNumbers = false"));
+    REQUIRE_OK(one);
+    CHECK_EQ(symbolAt(schematic, 1).libraryId, std::string("Device:C"));
+    CHECK((symbolAt(schematic, 1).libraryName == std::optional<std::string>("C_1")));
+    CHECK((cacheNames() == std::vector<std::string>{"Device:C", "Device:R", "Device:Dual", "C_1"}));
+    const qicad::Symbol* own = schematic.librarySymbol("C_1");
+    REQUIRE(own != nullptr);
+    CHECK((own->pinNumbers()->hide == std::optional<bool>(true)));
+    bool renamed = false;
+    for (const auto& item : own->items()) {
+        if (const auto* body = qicad::getIf<SymbolBody>(&item)) {
+            renamed = body->name == "C_1_1_1";
+        }
+    }
+    CHECK(renamed);
+    CHECK(!passes("@showsPinNumbers", useOf(schematic, 1)));
+    CHECK(passes("@showsPinNumbers", useOf(schematic, 2)));
+
+    const auto other = schematic.modifySymbols(environment, predicate("$(Reference) == 'C3'"), transform("@showsPinNumbers = false"));
+    REQUIRE_OK(other);
+    CHECK((symbolAt(schematic, 2).libraryName == std::optional<std::string>("C_1")));
+    CHECK((cacheNames() == std::vector<std::string>{"Device:R", "Device:Dual", "C_1"}));
+
+    // Written and read back, it is the same.
+    const auto written = schematic.serialize();
+    REQUIRE_OK(written);
+    auto reread = qicad::Schematic::parse(*written);
+    REQUIRE_OK(reread);
+    CHECK((reread->librarySymbols() == schematic.librarySymbols()));
+    CHECK((symbolAt(*reread, 2).libraryName == std::optional<std::string>("C_1")));
+    fs::remove_all(directory);
 }
