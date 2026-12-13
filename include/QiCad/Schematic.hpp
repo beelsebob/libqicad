@@ -452,7 +452,10 @@ namespace qicad {
         // schematic is changed and the other sheets' documents are copied, as for
         // annotate(), and nothing is written.  The predicate and every expression
         // read the symbols as they were before any changed, on each use, with
-        // the text variables that use shows (detail::inSymbolScope()).
+        // the text variables that use shows (detail::inSymbolScope()).  When an
+        // expression calls `connectedNets`, the hierarchy's connectivity is
+        // derived first, from the sheets as they were read
+        // (detail::schematicConnectivity()).
         //
         // A symbol passes when the predicate passes on any of its uses in
         // scope, and is changed on those uses: its fields take the value the
@@ -475,9 +478,9 @@ namespace qicad {
         /// ErrorCode::InvalidArgument when one of the scope's files is not a
         /// sheet of the project, as the predicate or an expression does on a
         /// use (see compile() and assignments()), and when a field shared by
-        /// every use would take different values on two; and as annotate()
-        /// does when a sheet cannot be read.  When it fails nothing has
-        /// changed.
+        /// every use would take different values on two; as annotate() does
+        /// when a sheet cannot be read; and as deriving the connectivity does,
+        /// when it is needed.  When it fails nothing has changed.
         [[nodiscard]] Result<schematic::SymbolModificationReport> modifySymbols(const Environment& environment, const schematic::SymbolPredicate& predicate,
                                                                                 const schematic::SymbolTransform& transform,
                                                                                 const schematic::SymbolScope& scope = {});

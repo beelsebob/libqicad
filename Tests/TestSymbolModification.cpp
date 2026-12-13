@@ -15,6 +15,7 @@
 #include "QiCad/Indirect.hpp"
 #include "QiCad/Project.hpp"
 #include "QiCad/Schematic.hpp"
+#include "QiCad/Schematic/Connectivity.hpp"
 #include "QiCad/Schematic/Items.hpp"
 #include "QiCad/Schematic/SymbolModification.hpp"
 #include "TestFramework.hpp"
@@ -130,7 +131,11 @@ namespace {
             return out + "]";
         }
         if (const auto* function = qicad::getIf<SymbolFunction>(&value)) {
-            return "{" + function->parameter + " -> ...}";
+            std::string out = "{";
+            for (const auto& parameter : function->parameters) {
+                out += (out.size() == 1 ? "" : ", ") + parameter;
+            }
+            return out + " -> ...}";
         }
         return std::get<bool>(value) ? "true" : "false";
     }
@@ -211,19 +216,58 @@ namespace {
         return std::move(*out);
     }
 
+    constexpr const char* childUuid = "b0000000-0000-4000-8000-000000000001";
+
+    /// The document of `parts`, as document() makes it, each a two-pin
+    /// resistor `L:R`, its pin 1 2.54 left of where it is placed and pin 2
+    /// 2.54 right (so at (n * 10 - 2.54, 20) and (n * 10 + 2.54, 20)), with
+    /// `more` besides.
+    std::string wired(const std::vector<Part>& parts, const std::string& more, const std::string& uuid = rootUuid) {
+        const std::string font = effects;
+        const std::string library =
+            "(lib_symbols (symbol \"L:R\" (exclude_from_sim no) (in_bom yes) (on_board yes) (in_pos_files yes) (symbol \"R_1_1\""
+            " (pin passive line (at -2.54 0 0) (length 1) (name \"\" " +
+            font + ") (number \"1\" " + font + ")) (pin passive line (at 2.54 0 180) (length 1) (name \"\" " + font + ") (number \"2\" " + font + ")))))";
+        std::string out = document(parts, more, uuid);
+        out.replace(out.find("(lib_symbols)"), std::string_view("(lib_symbols)").size(), library);
+        for (std::size_t at = out.find("Device:C"); at != std::string::npos; at = out.find("Device:C", at)) {
+            out.replace(at, std::string_view("Device:C").size(), "L:R");
+        }
+        return out;
+    }
+
+    /// A UUID for a wire or label, each different.
+    std::string nextUuid() {
+        static long long count = 0;
+        return "(uuid \"f0000000-0000-4000-8000-" + std::to_string(100000000000LL + ++count) + "\")";
+    }
+
+    /// A wire from (x0, y) to (x1, y).
+    std::string wire(const std::string& x0, const std::string& x1, const std::string& y = "20") {
+        return "(wire (pts (xy " + x0 + " " + y + ") (xy " + x1 + " " + y + ")) (stroke (width 0) (type default)) " + nextUuid() + ")";
+    }
+
+    /// A label of `kind` (label or global_label) reading `text`, at (x, y).
+    std::string label(const std::string& kind, const std::string& text, const std::string& x, const std::string& y = "20") {
+        return "(" + kind + " \"" + text + "\"" + (kind == "global_label" ? " (shape input)" : "") + " (at " + x + " " + y + " 0) " + effects + " " +
+               nextUuid() + ")";
+    }
+
     /// A root with symbol 1 (R1), placing child.kicad_sch twice: as A (page 2,
     /// Gain 1) and B (page 3, Gain 2).  The child's symbol 11 has Value
     /// `${Gain}` and is X1 on A, X2 on B; its 12 is Y1 on both, recorded on A
-    /// only.
+    /// only.  Or the child is `child`, if that is given.
     class Hierarchy {
     public:
-        Hierarchy() {
+        explicit Hierarchy(const std::string& child = {}) {
             static int count = 0;
             _directory = fs::temp_directory_path() / ("qicad_symbols_test_" + std::to_string(count++));
             fs::remove_all(_directory);
             fs::create_directories(_directory);
-            std::ofstream(childPath()) << document({{11, "X1", "${Gain}", {{pathA, "X1"}, {pathB, "X2"}}}, {12, "Y1", "fixed", {{pathA, "Y1"}}}}, {},
-                                                   "b0000000-0000-4000-8000-000000000001");
+            std::ofstream(childPath()) << (child.empty()
+                                               ? document({{11, "X1", "${Gain}", {{pathA, "X1"}, {pathB, "X2"}}}, {12, "Y1", "fixed", {{pathA, "Y1"}}}}, {},
+                                                          childUuid)
+                                               : child);
             std::ofstream(path()) << document({{1, "R1", "10k"}},
                                               sheet(sheetA, "A", "child.kicad_sch", "2", "1") + sheet(sheetB, "B", "child.kicad_sch", "3", "2"));
             environment.projectPath = _directory / "demo.kicad_pro";
@@ -369,11 +413,10 @@ TEST_CASE("symbol expressions are text, true or false, or numbers, and say which
     CHECK_EQ(transformError("A = rkm(1)"), std::string("at column 5: rkm takes two or three arguments, not 1"));
     CHECK_EQ(transformError("A = siString(1, 'F', true, 2)"), std::string("at column 5: siString takes one to three arguments, not 4"));
     CHECK_EQ(transformError("A = inferredUnit('a', 'b')"), std::string("at column 5: inferredUnit takes one argument or none, not 2"));
-    CHECK_EQ(transformError("A = concat('a')"), std::string("at column 5: there is no function concat: ++ joins texts"));
     CHECK_EQ(transformError("A = frob(1)"),
-             std::string("at column 5: there is no function frob: there are number, isNumeric, unit, inferredUnit, string, siString, "
-                         "rkm, round, floor, ceil, e3 to e192, e3Exp to e192Exp, floorE3 to floorE192, ceilE3 to ceilE192, filter, map, containsMatching, "
-                         "contains, any, all and none, besides the operators"));
+             std::string("at column 5: there is no function frob: there are number, isNumeric, unit, inferredUnit, string, siString, rkm, round, floor, "
+                         "ceil, e3 to e192, e3Exp to e192Exp, floorE3 to floorE192, ceilE3 to ceilE192, length, concat, filter, map, foldl, foldr, "
+                         "containsMatching, contains, any, all, none and connectedNets, besides the operators"));
     CHECK_EQ(transformError("A = e5(1)").substr(0, 41), std::string("at column 5: there is no function e5: the"));
     CHECK_EQ(transformError("A = round()"), std::string("at column 5: round takes one or two arguments, not 0"));
     CHECK_EQ(transformError("A = ceilE12('1k')"), std::string("at column 13: ceilE12 takes a number, but '1k' is text: number(...) reads text as one"));
@@ -1065,8 +1108,8 @@ TEST_CASE("functions are written {PARAMETER -> VALUE}, and called on each elemen
     CHECK_EQ(evaluated("map([3, 4], [{x -> x * 2}][0])"), std::string("[6, 8]"));
     CHECK_EQ(evaluated("filter([1, 2], {x -> x > 1} if true else 0)"), std::string("[2]"));
     CHECK_EQ(evaluated("map([1, 2], {a -> map([10], [{b -> a * b}][0])[0]})"), std::string("[10, 20]"));
-    CHECK((valueOf("{x -> x}") == SymbolValue(SymbolFunction{"x", P{"x"}, {}})));
-    CHECK((valueOf("map([1], {a -> {b -> a}})[0]") == SymbolValue(SymbolFunction{"b", P{"a"}, {{"a", Number{1.0, 0}}}})));
+    CHECK((valueOf("{x -> x}") == SymbolValue(SymbolFunction{{"x"}, P{"x"}, {}})));
+    CHECK((valueOf("map([1], {a -> {b -> a}})[0]") == SymbolValue(SymbolFunction{{"b"}, P{"a"}, {{"a", Number{1.0, 0}}}})));
 
     // containsMatching calls it on no element after the first it gives true for.
     CHECK(truth("containsMatching([1, 'x', 3], {e -> e == 'x'})"));
@@ -1093,8 +1136,7 @@ TEST_CASE("functions are written {PARAMETER -> VALUE}, and called on each elemen
              std::string("at column 35: z is not a value: a field's value is written $(z), and text is quoted; the parameters here are x and y"));
     CHECK_EQ(transformError("A = map([1], {true -> 1})[0]"),
              std::string("at column 15: expected the name of the function's parameter, as in {element -> isNumeric(element)}, found true"));
-    CHECK_EQ(transformError("A = map([1], {a, b -> 1})[0]"),
-             std::string("at column 16: expected -> after the parameter's name (a function takes one), found ,"));
+    CHECK_EQ(transformError("A = map([1], {a -> a -> 1})[0]"), std::string("at column 22: expected an operator or }, found ->"));
     CHECK_EQ(transformError("A = map([1], {a -> 1)[0]"), std::string("at column 21: expected an operator or }, found )"));
     CHECK_EQ(transformError("A = {x -> x}"), std::string("at column 5: a field is set to text or a number, but {x -> x} is a function"));
     CHECK_EQ(predicateError("{x -> x} == {x -> x}"), std::string("at column 1: == compares no functions, and {x -> x} is one"));
@@ -1128,27 +1170,151 @@ TEST_CASE("arrays and functions built by hand are checked and evaluated") {
     const SymbolExpression array = A{{C{1.0}, V{"Value"}}};
     CHECK(typeOf(array).value_or(SymbolValueType::Text) == SymbolValueType::Array);
     CHECK(typeOf(F{"[]", {array, C{1.0}}}).value_or(SymbolValueType::Text) == SymbolValueType::Dynamic);
-    CHECK(typeOf(Fn{"n", P{"n"}}).value_or(SymbolValueType::Text) == SymbolValueType::Function);
+    CHECK(typeOf(Fn{{"n"}, P{"n"}}).value_or(SymbolValueType::Text) == SymbolValueType::Function);
     CHECK((evaluate(F{"[]", {array, C{1.0}}}, use).value_or(SymbolValue()) == SymbolValue(std::string("v"))));
-    const auto marked = evaluate(F{"map", {array, Fn{"n", F{"++", {P{"n"}, C{"!"}}}}}}, use);
+    const auto marked = evaluate(F{"map", {array, Fn{{"n"}, F{"++", {P{"n"}, C{"!"}}}}}}, use);
     REQUIRE_OK(marked);
     CHECK((*marked == SymbolValue(SymbolArray{{std::string("1!"), std::string("v!")}})));
 
-    const auto unbound = typeOf(F{"map", {array, Fn{"n", P{"m"}}}});
+    const auto unbound = typeOf(F{"map", {array, Fn{{"n"}, P{"m"}}}});
     REQUIRE(!unbound);
     CHECK_EQ(unbound.error().message, std::string("there is no parameter m here"));
-    const auto unnamed = evaluate(Fn{"", C{1.0}}, use);
+    const auto unnamed = evaluate(Fn{{"a", ""}, C{1.0}}, use);
     REQUIRE(!unnamed);
-    CHECK_EQ(unnamed.error().message, std::string("a function's parameter must have a name"));
-    const auto gives = typeOf(F{"filter", {array, Fn{"n", C{1.0}}}});
+    CHECK_EQ(unnamed.error().message, std::string("a function's parameters must have names"));
+    const auto none = evaluate(Fn{{}, C{1.0}}, use);
+    REQUIRE(!none);
+    CHECK_EQ(none.error().message, std::string("a function must have a parameter"));
+    const auto twice = typeOf(Fn{{"a", "b", "a"}, C{1.0}});
+    REQUIRE(!twice);
+    CHECK_EQ(twice.error().message, std::string("a names two of a function's parameters"));
+    const auto folded = evaluate(F{"foldl", {array, Fn{{"s", "x"}, F{"++", {P{"x"}, P{"s"}}}}}}, use);
+    REQUIRE_OK(folded);
+    CHECK((*folded == SymbolValue(std::string("v1"))));
+    const auto counted = typeOf(F{"foldr", {array, Fn{{"x"}, P{"x"}}}});
+    REQUIRE(!counted);
+    CHECK_EQ(counted.error().message,
+             std::string("foldr calls its function with two values, an element and the value so far, but argument 2 has one parameter"));
+    const auto gives = typeOf(F{"filter", {array, Fn{{"n"}, C{1.0}}}});
     REQUIRE(!gives);
     CHECK_EQ(gives.error().message, std::string("filter's function must give true or false, but argument 2 gives a number"));
 
     // As the text form reads them.
     const auto read = parseSymbolTransform("A = map([1, 'a'], {x -> x ++ $(B)})[0]");
     REQUIRE_OK(read);
-    const SymbolExpression expected = F{"[]", {F{"map", {A{{C{Number{1.0, 0}}, C{"a"}}}, Fn{"x", F{"++", {P{"x"}, V{"B"}}}}}}, C{Number{0.0, 0}}}};
+    const SymbolExpression expected = F{"[]", {F{"map", {A{{C{Number{1.0, 0}}, C{"a"}}}, Fn{{"x"}, F{"++", {P{"x"}, V{"B"}}}}}}, C{Number{0.0, 0}}}};
     CHECK((std::get<FieldTransform>(*read).value == expected));
+    const auto two = parseSymbolTransform("A = foldl([1], {a, x -> a})");
+    REQUIRE_OK(two);
+    CHECK((std::get<FieldTransform>(*two).value == SymbolExpression(F{"foldl", {A{{C{Number{1.0, 0}}}}, Fn{{"a", "x"}, P{"a"}}}})));
+}
+
+TEST_CASE("a function takes several parameters, each named once") {
+    CHECK_EQ(evaluated("{a, b -> a}"), std::string("{a, b -> ...}"));
+    CHECK((valueOf("{a, b -> b}") == SymbolValue(SymbolFunction{{"a", "b"}, P{"b"}, {}})));
+    CHECK_EQ(transformError("A = map([1], {a, a -> 1})[0]"), std::string("at column 18: a names two of the function's parameters"));
+    CHECK_EQ(transformError("A = map([1], {a, -> 1})[0]"),
+             std::string("at column 18: expected the name of the function's parameter, as in {element -> isNumeric(element)}, found ->"));
+    CHECK_EQ(transformError("A = map([1], {a b -> 1})[0]"), std::string("at column 17: expected , or -> after the parameters' names, found b"));
+    CHECK_EQ(transformError("A = map([1], {a, if -> 1})[0]"),
+             std::string("at column 18: expected the name of the function's parameter, as in {element -> isNumeric(element)}, found if"));
+    // An inner function's parameter hides an outer's, and is named once.
+    CHECK_EQ(transformError("A = foldl([1], {a, x -> map([2], {a -> y})})"),
+             std::string("at column 40: y is not a value: a field's value is written $(y), and text is quoted; the parameters here are a and x"));
+
+    // Each takes as many values as its function is called with.
+    CHECK_EQ(transformError("A = map([1], {a, b -> 1})[0]"),
+             std::string("at column 14: map calls its function with one value, an element, but {a, b -> 1} has two parameters"));
+    CHECK_EQ(transformError("A = string(filter([1], {a, b -> true}))"),
+             std::string("at column 24: filter calls its function with one value, an element, but {a, b -> true} has two parameters"));
+    CHECK_EQ(transformError("A = foldl([1], {a -> a})"),
+             std::string("at column 16: foldl calls its function with two values, the value so far and an element, but {a -> a} has one parameter"));
+    CHECK_EQ(evaluationError("map([1], [{a, b -> a}][0])"),
+             std::string("map calls its function with one value, an element, but {a, b -> ...} has two parameters"));
+    CHECK_EQ(evaluationError("foldr([1, 2], [{a -> a}][0])"),
+             std::string("foldr calls its function with two values, an element and the value so far, but {a -> ...} has one parameter"));
+}
+
+TEST_CASE("foldl and foldr fold an array with a function of two parameters") {
+    CHECK_EQ(evaluated("foldl([1, 2, 3, 4], {a, x -> a - x})"), std::string("-8"));  // ((1 - 2) - 3) - 4
+    CHECK_EQ(evaluated("foldr([1, 2, 3, 4], {x, a -> x - a})"), std::string("-2"));  // 1 - (2 - (3 - 4))
+    CHECK_EQ(evaluated("foldl(['a', 'b', 'c'], {s, x -> '(' ++ s ++ x ++ ')'})"), std::string("((ab)c)"));
+    CHECK_EQ(evaluated("foldr(['a', 'b', 'c'], {x, s -> '(' ++ x ++ s ++ ')'})"), std::string("(a(bc))"));
+    CHECK_EQ(evaluated("foldl(['4k7', '1k', '10k'], {m, x -> x if number(x) > number(m) else m})"), std::string("10k"));
+
+    // One element is the value, the function not called.
+    CHECK_EQ(evaluated("foldl([[7]], {a, x -> 0})"), std::string("[7]"));
+    CHECK_EQ(evaluated("foldr([7], {x, a -> [x]})"), std::string("7"));
+    CHECK_EQ(evaluationError("foldl([], {a, x -> a})"), std::string("foldl folds an array from its first element, and [] has none"));
+    CHECK_EQ(evaluationError("foldr(filter([1], {x -> false}), {x, a -> a})"), std::string("foldr folds an array from its last element, and [] has none"));
+
+    // What it gives is known only when it is worked out.
+    CHECK_EQ(evaluated("foldl([1, 2], {a, x -> a + x}) * 10"), std::string("30"));
+    CHECK_EQ(evaluationError("foldl(['a', 'b'], {a, x -> a ++ x}) * 10"), std::string("* takes a number, but 'ab' is text: number(...) reads text as one"));
+    CHECK(typeOf(expressionOf("foldl([1], {a, x -> a})")).value_or(SymbolValueType::Text) == SymbolValueType::Dynamic);
+
+    // As other functions are, a function worked out, and one written in another.
+    CHECK_EQ(evaluated("foldl([2, 3, 4], [{a, x -> a * x}][0])"), std::string("24"));
+    CHECK_EQ(evaluated("foldl([1, 2, 3], map([10], {k -> {a, x -> a + x + k}})[0])"), std::string("26"));
+    CHECK_EQ(evaluated("map([1, 2], {k -> foldl([10, 20], {a, x -> a + x * k})})"), std::string("[30, 50]"));
+    CHECK_EQ(evaluated("foldl([[1, 2], [3]], {a, x -> string(length(a)) ++ string(length(x))})"), std::string("21"));
+
+    CHECK_EQ(transformError("A = foldl('ab', {a, x -> a})"), std::string("at column 11: foldl takes an array, but 'ab' is text"));
+    CHECK_EQ(transformError("A = foldr([1], 1)"), std::string("at column 16: foldr takes a function, but 1 is a number"));
+    CHECK_EQ(transformError("A = foldr([1])"), std::string("at column 5: foldr takes two arguments, not 1"));
+}
+
+TEST_CASE("concat joins text and numbers, and length counts elements") {
+    CHECK_EQ(evaluated("concat([1, 'b', 2.50, '4k7'], ', ')"), std::string("1, b, 2.5, 4k7"));
+    CHECK_EQ(evaluated("concat(map([1, 2], {n -> n * 1000}), '/')"), std::string("1000/2000"));
+    CHECK_EQ(evaluated("concat(['a', 'b'], '')"), std::string("ab"));
+    CHECK_EQ(evaluated("concat(['a', 'b'], 1)"), std::string("a1b"));  // the separator as ++ takes text
+    CHECK_EQ(evaluated("concat(['a'], '-')"), std::string("a"));
+    CHECK_EQ(evaluated("concat([], '-')"), std::string(""));
+    CHECK_EQ(evaluationError("concat(['a', true], ', ')"),
+             std::string("concat joins text, and numbers as text, but true is true or false: string(...) writes it as text"));
+    CHECK_EQ(evaluationError("concat([[1]], ', ')"), std::string("concat joins text, and numbers as text, but [1] is an array"));
+    CHECK_EQ(evaluationError("concat([{x -> x}], ', ')"), std::string("concat joins text, and numbers as text, but {x -> ...} is a function"));
+    CHECK_EQ(transformError("A = concat('a')"), std::string("at column 5: concat takes two arguments, not 1"));
+    CHECK_EQ(transformError("A = concat('ab', ',')"), std::string("at column 12: concat takes an array, but 'ab' is text"));
+    CHECK_EQ(transformError("A = concat(['a'], [','])"), std::string("at column 19: concat takes text, but [','] is an array"));
+
+    CHECK_EQ(evaluated("length([1, [2, 3], {x -> x}])"), std::string("3"));
+    CHECK_EQ(evaluated("length([])"), std::string("0"));
+    CHECK_EQ(evaluated("length(filter([1, 2, 3], {n -> n > 1})) + 1"), std::string("3"));
+    CHECK((valueOf("length([1, 2])") == SymbolValue(Number{2.0, 0})));
+    CHECK_EQ(transformError("A = length('abc')"), std::string("at column 12: length takes an array, but 'abc' is text"));
+    CHECK_EQ(transformError("A = length()"), std::string("at column 5: length takes one argument, not 0"));
+}
+
+TEST_CASE("connectedNets reads the connectivity a use is given") {
+    CHECK_EQ(evaluationError("connectedNets()"),
+             std::string("connectedNets has no nets to read: the symbol's use was given no connectivity (SymbolUse::connectivity)"));
+    CHECK(typeOf(F{"connectedNets", {}}).value_or(SymbolValueType::Text) == SymbolValueType::Array);
+    CHECK_EQ(transformError("A = connectedNets(1)"), std::string("at column 5: connectedNets takes no arguments, not 1"));
+    CHECK_EQ(transformError("A = connectedNets"),
+             std::string("at column 5: connectedNets is not a value: a field's value is written $(connectedNets), and text is quoted"));
+
+    // R1 pin 2 and R2 pin 1 are on MID.
+    auto read = qicad::Schematic::parse(wired({{1, "R1", "1k"}, {3, "R2", "1k"}}, wire("12.54", "27.46") + label("label", "MID", "20")));
+    REQUIRE_OK(read);
+    qicad::Schematic schematic = std::move(*read);
+    schematic.setStandardInputs(qicad::Environment{});
+    schematic.ensureJob(JobKind::Connectivity);
+    schematic.waitForJobs();
+    const auto nets = schematic.connectivity();
+    REQUIRE(nets != nullptr);
+    REQUIRE(nets->sheets.size() == 1);
+    SymbolUse use(symbolAt(schematic, 1), nets->sheets[0].path);
+    use.connectivity = nets.get();
+    use.item = 1;
+    const auto found = evaluate(expressionOf("connectedNets()"), use);
+    REQUIRE_OK(found);
+    CHECK((*found == SymbolValue(SymbolArray{{std::string("/MID"), std::string("unconnected-(R2-Pad2)")}})));
+    use.sheetPath = "/elsewhere";
+    const auto elsewhere = evaluate(expressionOf("connectedNets()"), use);
+    REQUIRE(!elsewhere);
+    CHECK_EQ(elsewhere.error().message, std::string("connectedNets has no nets to read: the connectivity given has no sheet '/elsewhere'"));
 }
 
 TEST_CASE("a symbol's fields are read expanded on a use, or as stored") {
@@ -1460,6 +1626,57 @@ TEST_CASE("modifySymbols refuses to give a shared field two values") {
     CHECK_EQ(stored->changes.size(), std::size_t{1});
     CHECK_EQ(stored->changes[0].sheetName, std::string("/A/"));
     CHECK_EQ(field(symbolAt(*project.child(), 0), "Note"), std::string("${Gain}"));
+}
+
+TEST_CASE("modifySymbols gives connectedNets the nets of each use") {
+    // R1 pin 2 and R2 pin 1 on MID, R2 pin 2 on the global VOUT, both of R3's
+    // pins on LOOP; R1 pin 1 alone.
+    auto read = qicad::Schematic::parse(wired({{1, "R1", "1k"}, {3, "R2", "1k"}, {6, "R3", "1k"}},
+                                              wire("12.54", "27.46") + label("label", "MID", "20") + wire("32.54", "40") + label("global_label", "VOUT", "40") +
+                                                  wire("57.46", "62.54") + label("label", "LOOP", "60")));
+    REQUIRE_OK(read);
+    qicad::Schematic schematic = std::move(*read);
+    const auto report =
+        schematic.modifySymbols({}, predicate("$(Reference) ~~ 'R.*'"), transform("[Nets = concat(connectedNets(), ' '), Count = length(connectedNets())]"));
+    REQUIRE_OK(report);
+    CHECK_EQ(report->matched, std::size_t{3});
+    CHECK_EQ(field(symbolAt(schematic, 0), "Nets"), std::string("unconnected-(R1-Pad1) /MID"));
+    CHECK_EQ(field(symbolAt(schematic, 0), "Count"), std::string("2"));
+    CHECK_EQ(field(symbolAt(schematic, 1), "Nets"), std::string("/MID VOUT"));
+    CHECK_EQ(field(symbolAt(schematic, 2), "Nets"), std::string("/LOOP"));
+    CHECK_EQ(field(symbolAt(schematic, 2), "Count"), std::string("1"));
+
+    // The predicate reads them too, and a function in an array does.
+    const auto out = schematic.modifySymbols({}, predicate("contains(connectedNets(), 'VOUT')"), transform("Mark = 'out'"));
+    REQUIRE_OK(out);
+    CHECK_EQ(out->matched, std::size_t{1});
+    CHECK_EQ(field(symbolAt(schematic, 1), "Mark"), std::string("out"));
+    const auto inside = schematic.modifySymbols({}, predicate("any(map([1], [{x -> contains(connectedNets(), '/LOOP')}][0]))"), transform("Mark = 'loop'"));
+    REQUIRE_OK(inside);
+    CHECK_EQ(inside->matched, std::size_t{1});
+    CHECK_EQ(field(symbolAt(schematic, 2), "Mark"), std::string("loop"));
+    const auto alone = schematic.modifySymbols({}, predicate("containsMatching(connectedNets(), {n -> n ~~ 'unconnected-.*'})"), transform("Mark = 'alone'"));
+    REQUIRE_OK(alone);
+    CHECK_EQ(alone->matched, std::size_t{1});
+    CHECK_EQ(field(symbolAt(schematic, 0), "Mark"), std::string("alone"));
+}
+
+TEST_CASE("modifySymbols reads connectedNets on each use of a sheet") {
+    // The child's X1 (X2 on B) has pin 2 on the local label OUT, pin 1 alone.
+    Hierarchy project(wired({{1, "X1", "1k", {{pathA, "X1"}, {pathB, "X2"}}}}, wire("12.54", "20") + label("label", "OUT", "20"), childUuid));
+    const auto clash = project.schematic.modifySymbols(project.environment, predicate("$(Value) == '1k'"), transform("Nets = concat(connectedNets(), ' ')"),
+                                                       project.files({project.childPath()}));
+    REQUIRE(!clash);
+    CHECK_EQ(clash.error().message, std::string("X1: Nets would be 'unconnected-(X1-Pad1) /A/OUT' on /A/ and 'unconnected-(X2-Pad1) /B/OUT' on /B/, "
+                                                "but it is one field, shared by every use of the sheet"));
+
+    const auto renamed = project.schematic.modifySymbols(project.environment, predicate("contains(connectedNets(), '/B/OUT')"),
+                                                         transform("Reference = 'Q' ++ string(length(connectedNets()))"), project.files({project.childPath()}));
+    REQUIRE_OK(renamed);
+    CHECK_EQ(renamed->matched, std::size_t{1});
+    const SymbolInstanceItem& x = symbolAt(*project.child(), 0);
+    CHECK_EQ(recorded(x, pathA), std::string("X1"));
+    CHECK_EQ(recorded(x, pathB), std::string("Q2"));
 }
 
 TEST_CASE("modifySymbols takes the files, the hierarchy below them, or the project") {

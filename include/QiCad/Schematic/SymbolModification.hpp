@@ -38,10 +38,12 @@
 //  * An array is written `[VALUE, ...]`, its values of any types, and
 //    `ARRAY[N]` is its element numbered N, counting from 0: `[4, 'a'][1]` is
 //    `'a'`.  `filter` and `map` make arrays from others.
-//  * A function is written `{PARAMETER -> VALUE}`, as `{element ->
-//    isNumeric(element)}`: within VALUE, PARAMETER is the value the function
-//    is called with.  `filter`, `map` and `containsMatching` take functions,
-//    and call them on each element of an array.
+//  * A function is written `{PARAMETER, ... -> VALUE}`, as `{element ->
+//    isNumeric(element)}` or `{sum, element -> sum + element}`: within VALUE,
+//    each PARAMETER is the value the function is called with in its place.
+//    `filter`, `map` and `containsMatching` take functions of one parameter,
+//    and call them on each element of an array; `foldl` and `foldr` take
+//    functions of two, and fold an array with them.
 //  * An element of an array, and a parameter, is of the type of the value it
 //    holds, which is checked where it is used as it is worked out, as for `if`.
 //  * Functions of the language, written `NAME(ARGUMENT, ...)`, read and write
@@ -83,7 +85,7 @@
 // kept, as regular expressions have them (`'C\d+'`).  Functions' and
 // parameters' names and `true`, `false`, `if` and `else` are words: letters,
 // digits and `_`, not starting with a digit.  A parameter may not be named
-// `true`, `false`, `if` or `else`.
+// `true`, `false`, `if` or `else`, nor two of one function's alike.
 #pragma once
 
 #include <cstddef>
@@ -109,6 +111,7 @@ namespace qicad {
 namespace qicad::schematic {
 
     struct SymbolInstanceItem;
+    struct Connectivity;
 
     // --- what is read ----------------------------------------------------------------
 
@@ -132,6 +135,13 @@ namespace qicad::schematic {
         /// one in the symbol's scope on the use, as Schematic::modifySymbols()
         /// makes.  Null for none, when values read as stored.
         const Environment* environment = nullptr;
+        /// The nets of the hierarchy the use is in (Schematic::connectivity()),
+        /// which the function `connectedNets` reads, and the symbol's index
+        /// among its document's items, by which they know its pins.
+        /// Schematic::modifySymbols() gives them when an expression calls
+        /// `connectedNets`.  Null for none, when `connectedNets` fails.
+        const Connectivity* connectivity = nullptr;
+        std::size_t item = 0;
 
         /// The value of field `name` on this use, as stored when `literal`, else
         /// expanded; empty when the symbol has no such field.
@@ -349,6 +359,24 @@ namespace qicad::schematic {
     ///    an element equals the value, as `==` finds it.  An element `==` would
     ///    not compare with the value, as true or false with a number, is not
     ///    equal to it.
+    ///  * `foldl` and `foldr` take an array and a function of two parameters,
+    ///    and fold the array with it: `foldl` from its first element, calling
+    ///    the function with the value so far and the next element, so that
+    ///    foldl([a, b, c], f) is f(f(a, b), c); `foldr` from its last, calling
+    ///    it with the element before and the value so far, so that foldr([a, b,
+    ///    c], f) is f(a, f(b, c)).  An array of one element gives that element,
+    ///    and an empty one fails.
+    ///  * `length` takes an array, and gives how many elements it has.
+    ///  * `concat` takes an array and a separator, and joins the elements, text
+    ///    or numbers (written as `string` writes them), as one text, the
+    ///    separator between each two: concat(['a', 1], ', ') is `a, 1`.  An
+    ///    element that is true or false, an array or a function fails.
+    ///  * `connectedNets` takes nothing, and gives the names of the nets the
+    ///    symbol's pins are on, on its use (SymbolUse::connectivity): those of
+    ///    its own unit's pins as it is placed, each once, in the order of its
+    ///    pins.  A pin alone on its net is on one too, named so
+    ///    (`unconnected-(R1-Pad1)`), as the netlist has it.  It fails for a
+    ///    use given no connectivity, or one with no sheet of its path.
     ///
     /// Others fail with ErrorCode::InvalidArgument, as do wrong numbers or
     /// types of arguments (typeOf()), text that is wanted as true or false or a
@@ -368,24 +396,24 @@ namespace qicad::schematic {
         friend bool operator==(const ArrayExpression&, const ArrayExpression&) = default;
     };
 
-    /// A function of one parameter, `parameter`, giving the value of `body`:
-    /// `{PARAMETER -> BODY}`.  The body reads the parameter, and those of the
-    /// functions this one is written in, by ParameterExpression, the innermost
-    /// of a name hiding the others; and the use's fields as any expression does.
-    /// Its value is a SymbolFunction, which `filter`, `map` and
-    /// `containsMatching` call.
+    /// A function of `parameters`, one or more, each named differently, giving
+    /// the value of `body`: `{PARAMETER, ... -> BODY}`.  The body reads the
+    /// parameters, and those of the functions this one is written in, by
+    /// ParameterExpression, the innermost of a name hiding the others; and the
+    /// use's fields as any expression does.  Its value is a SymbolFunction,
+    /// which `filter`, `map`, `containsMatching`, `foldl` and `foldr` call.
     struct FunctionExpression {
-        std::string parameter;
+        std::vector<std::string> parameters;
         SymbolExpression body;
 
         friend bool operator==(const FunctionExpression&, const FunctionExpression&) = default;
     };
 
-    /// A function, as a value: a FunctionExpression's parameter and body, and
+    /// A function, as a value: a FunctionExpression's parameters and body, and
     /// the values the parameters of the functions it is written in had where it
     /// was worked out, outermost first.
     struct SymbolFunction {
-        std::string parameter;
+        std::vector<std::string> parameters;
         SymbolExpression body;
         std::vector<std::pair<std::string, SymbolValue>> bound;
 
@@ -537,7 +565,8 @@ namespace qicad::schematic {
     /// worked out.  Fails with ErrorCode::InvalidArgument, saying
     /// what is wrong, for a function that does not exist, or is given the wrong
     /// number or types of arguments, and for a parameter that no function it is
-    /// written in has, or a function whose parameter has no name.
+    /// written in has, or a function with no parameters, one without a name, or
+    /// two alike.  It does not look at the connectivity `connectedNets` needs.
     [[nodiscard]] Result<SymbolValueType> typeOf(const SymbolExpression& expression);
 
     /// A predicate made ready to test uses with.
