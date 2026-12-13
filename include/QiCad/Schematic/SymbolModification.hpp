@@ -18,7 +18,7 @@
 //     $(Value) == '100nF' && $(Reference) ~~ 'C.*' && $(Reference) != 'C12'
 //     [Value = '1µF', Modification Count = 1 if $(Modification Count) == '' else number($(Modification Count)) + 1]
 //
-// A value is text, true or false, or a number:
+// A value is text, true or false, a number, an array or a function:
 //
 //  * Text is a quoted string, a field's value `$(FIELD)` or as stored
 //    `$$(FIELD)`, or texts joined by `++`.
@@ -35,8 +35,18 @@
 //    differ in type, it has the type of the one chosen, which is checked where
 //    it is used as it is worked out: `1 if C else 'x'` may be added to only
 //    when C is true.
-//  * Functions, written `NAME(ARGUMENT, ...)`, read and write numbers in SI
-//    and RKM notation: see FunctionApplicationExpression.
+//  * An array is written `[VALUE, ...]`, its values of any types, and
+//    `ARRAY[N]` is its element numbered N, counting from 0: `[4, 'a'][1]` is
+//    `'a'`.  `filter` and `map` make arrays from others.
+//  * A function is written `{PARAMETER -> VALUE}`, as `{element ->
+//    isNumeric(element)}`: within VALUE, PARAMETER is the value the function
+//    is called with.  `filter`, `map` and `containsMatching` take functions,
+//    and call them on each element of an array.
+//  * An element of an array, and a parameter, is of the type of the value it
+//    holds, which is checked where it is used as it is worked out, as for `if`.
+//  * Functions of the language, written `NAME(ARGUMENT, ...)`, read and write
+//    numbers in SI and RKM notation, and look through arrays: see
+//    FunctionApplicationExpression.
 //
 // Where true or false is wanted, text is taken as one: true when, trimmed and
 // in lower case, it is `true` or `1`, false when `false` or `0`; other text
@@ -45,6 +55,7 @@
 // reads text as a number, and `string(...)` writes true or false as text.  But
 // `==` finds text equal to a number when it reads as that number with its SI
 // prefix or without it: `'100µF' == 100` and `'100µF' == 0.0001` are both true.
+// Arrays and functions are taken as nothing else, nor written as text.
 //
 // A number's value is a double, which holds most decimals only nearly, so its
 // digits past its place are taken for that error: a number is written rounded
@@ -55,8 +66,9 @@
 // FunctionApplicationExpression.
 //
 // Loosest first: `if` and `else` (whose last part may be another), `||`, `&&`,
-// the comparisons, `++`, `+` and `-`, `*` and `/`, then `!` and negation;
-// parentheses group.  So `!$(A) == 'x'` is `(!$(A)) == 'x'`.
+// the comparisons, `++`, `+` and `-`, `*` and `/`, `!` and negation, then
+// `[N]`; parentheses group.  So `!$(A) == 'x'` is `(!$(A)) == 'x'`, and
+// `-A[0]` is `-(A[0])`.
 //
 // A predicate is an expression that is true or false, or text taken as one.
 // A transform is a statement `FIELD = EXPRESSION`, whose expression is text or
@@ -68,9 +80,10 @@
 // to the `=` (or `,` or `]`) or `)`, trimmed; or quoted, as it must be to hold
 // those.  Strings are quoted with `'` or `"`; within one, a backslash before
 // its quote or another backslash stands for that (`'it\'s'`), and any other is
-// kept, as regular expressions have them (`'C\d+'`).  Functions' names and
-// `true`, `false`, `if` and `else` are words: letters, digits and `_`, not
-// starting with a digit.
+// kept, as regular expressions have them (`'C\d+'`).  Functions' and
+// parameters' names and `true`, `false`, `if` and `else` are words: letters,
+// digits and `_`, not starting with a digit.  A parameter may not be named
+// `true`, `false`, `if` or `else`.
 #pragma once
 
 #include <cstddef>
@@ -132,7 +145,10 @@ namespace qicad::schematic {
         Text,
         Boolean,  ///< True or false.
         Number,
-        /// Decided as it is worked out: an `if` whose values differ in type.
+        Array,     ///< SymbolArray.
+        Function,  ///< SymbolFunction.
+        /// Decided as it is worked out: an `if` whose values differ in type, an
+        /// element of an array, or a function's parameter.
         Dynamic,
     };
 
@@ -159,8 +175,18 @@ namespace qicad::schematic {
         friend bool operator==(const Number&, const Number&) = default;
     };
 
+    struct SymbolArray;
+    struct SymbolFunction;
+
     /// The value of an expression.
-    using SymbolValue = std::variant<std::string, bool, Number>;
+    using SymbolValue = std::variant<std::string, bool, Number, Indirect<SymbolArray>, Indirect<SymbolFunction>>;
+
+    /// An array: values in order, of any types, arrays and functions too.
+    struct SymbolArray {
+        std::vector<SymbolValue> elements;
+
+        friend bool operator==(const SymbolArray&, const SymbolArray&) = default;
+    };
 
     /// A value as written.
     struct ConstantExpression {
@@ -191,10 +217,21 @@ namespace qicad::schematic {
         friend bool operator==(const FieldValueExpression&, const FieldValueExpression&) = default;
     };
 
+    /// The value of parameter `name` of the function (FunctionExpression) it is
+    /// written in, or of one that function is written in: the name as it is.
+    struct ParameterExpression {
+        std::string name;
+
+        friend bool operator==(const ParameterExpression&, const ParameterExpression&) = default;
+    };
+
     struct FunctionApplicationExpression;
+    struct ArrayExpression;
+    struct FunctionExpression;
 
     /// A value computed from a placed symbol's fields.
-    using SymbolExpression = std::variant<ConstantExpression, FieldValueExpression, Indirect<FunctionApplicationExpression>>;
+    using SymbolExpression = std::variant<ConstantExpression, FieldValueExpression, ParameterExpression, Indirect<FunctionApplicationExpression>,
+                                          Indirect<ArrayExpression>, Indirect<FunctionExpression>>;
 
     /// An expression that is true or false, or text taken as one: a test of a
     /// placed symbol on one use of its sheet.
@@ -219,7 +256,10 @@ namespace qicad::schematic {
     ///    `number` reads it), or would were its prefix part of its unit (so
     ///    `'4k7'` is 4700 and 4.7, and text that is not a number equals none).
     ///    True or false is compared with true or false (text taken as one), but
-    ///    never with a number.  Others are compared as text.  `~~` and
+    ///    never with a number.  Two arrays are equal when they have as many
+    ///    elements, each equal to the other's at its place; an array is
+    ///    compared with nothing else, and functions with nothing.  Others are
+    ///    compared as text.  `~~` and
     ///    `!~` match the whole of one text against the ECMAScript regular
     ///    expression another is.  `===`, `!==`, `~~~` and `!~~` do as those do,
     ///    with every field in either argument read as stored.  `<`, `<=`, `>`
@@ -257,7 +297,7 @@ namespace qicad::schematic {
     ///    last digit but those before the decimal point: in decimal (`4700`,
     ///    `0.5`), or in scientific notation (`1e6`, `1.5e-7`) when decimal would
     ///    need more than five zeros besides its digits.  So `0.1 + 0.2` is
-    ///    written `0.3`, and `1.00` `1`.
+    ///    written `0.3`, and `1.00` `1`.  It writes no array or function.
     ///  * `siString` takes a number, rounded to its place, and optionally a unit ('' unless given)
     ///    and whether micro is written as plain `u` (false unless given, for
     ///    `µ`), and writes the number in SI notation: with the prefix, `f` to
@@ -286,6 +326,25 @@ namespace qicad::schematic {
     ///    turns from one to the other is their geometric mean, not their
     ///    arithmetic one as for `e12` and the rest.  nearestExp(5140, 12) is
     ///    5600, as 5140 is above √(4700 × 5600), about 5130.
+    ///  * `[]`, which `ARRAY[N]` names, takes an array and a number, and gives
+    ///    the array's element of that number, counting from 0: `[4, 5][1]` is
+    ///    5.  A number that is not an element's, as one past the last, or a
+    ///    fraction, fails.
+    ///  * `filter`, `map` and `containsMatching` take an array and a function
+    ///    of one parameter, and call the function on each element in turn:
+    ///    `filter` gives an array of the elements it gives true for, in order;
+    ///    `map` an array of what it gives for each; `containsMatching` whether
+    ///    it gives true for any, calling it on none after the first it does.
+    ///    But for `map`'s, the function must give true or false (text taken as
+    ///    one).
+    ///  * `any`, `all` and `none` take an array of trues and falses (text taken
+    ///    as one), and give whether any is true, all are (so when there are
+    ///    none), or none is.  Any element that is not true or false fails,
+    ///    wherever it is.
+    ///  * `contains` takes an array and a value of any type, and gives whether
+    ///    an element equals the value, as `==` finds it.  An element `==` would
+    ///    not compare with the value, as true or false with a number, is not
+    ///    equal to it.
     ///
     /// Others fail with ErrorCode::InvalidArgument, as do wrong numbers or
     /// types of arguments (typeOf()), text that is wanted as true or false or a
@@ -296,6 +355,37 @@ namespace qicad::schematic {
         std::vector<SymbolExpression> arguments;
 
         friend bool operator==(const FunctionApplicationExpression&, const FunctionApplicationExpression&) = default;
+    };
+
+    /// An array of the values of `elements`, in order: `[ELEMENT, ...]`.
+    struct ArrayExpression {
+        std::vector<SymbolExpression> elements;
+
+        friend bool operator==(const ArrayExpression&, const ArrayExpression&) = default;
+    };
+
+    /// A function of one parameter, `parameter`, giving the value of `body`:
+    /// `{PARAMETER -> BODY}`.  The body reads the parameter, and those of the
+    /// functions this one is written in, by ParameterExpression, the innermost
+    /// of a name hiding the others; and the use's fields as any expression does.
+    /// Its value is a SymbolFunction, which `filter`, `map` and
+    /// `containsMatching` call.
+    struct FunctionExpression {
+        std::string parameter;
+        SymbolExpression body;
+
+        friend bool operator==(const FunctionExpression&, const FunctionExpression&) = default;
+    };
+
+    /// A function, as a value: a FunctionExpression's parameter and body, and
+    /// the values the parameters of the functions it is written in had where it
+    /// was worked out, outermost first.
+    struct SymbolFunction {
+        std::string parameter;
+        SymbolExpression body;
+        std::vector<std::pair<std::string, SymbolValue>> bound;
+
+        friend bool operator==(const SymbolFunction&, const SymbolFunction&) = default;
     };
 
     // --- transforms ------------------------------------------------------------------
@@ -442,7 +532,8 @@ namespace qicad::schematic {
     /// What `expression` gives, Dynamic when that is decided only as it is
     /// worked out.  Fails with ErrorCode::InvalidArgument, saying
     /// what is wrong, for a function that does not exist, or is given the wrong
-    /// number or types of arguments.
+    /// number or types of arguments, and for a parameter that no function it is
+    /// written in has, or a function whose parameter has no name.
     [[nodiscard]] Result<SymbolValueType> typeOf(const SymbolExpression& expression);
 
     /// A predicate made ready to test uses with.

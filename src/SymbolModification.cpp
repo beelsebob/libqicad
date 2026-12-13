@@ -775,16 +775,21 @@ namespace qicad {
                         return "true or false";
                     case SymbolValueType::Number:
                         return "a number";
+                    case SymbolValueType::Array:
+                        return "an array";
+                    case SymbolValueType::Function:
+                        return "a function";
                     case SymbolValueType::Dynamic:
                         return "of a type decided as it is worked out";
                 }
                 return {};
             }
 
-            /// Whether a value of type `from` is taken where `to` is wanted.
+            /// Whether a value of type `from` is taken where `to` is wanted; where
+            /// Dynamic is, any is.
             bool converts(SymbolValueType from, SymbolValueType to) {
                 using enum SymbolValueType;
-                return from == to || from == Dynamic || (from == Number && to == Text) || (from == Text && to == Boolean);
+                return from == to || from == Dynamic || to == Dynamic || (from == Number && to == Text) || (from == Text && to == Boolean);
             }
 
             /// What to say after a value of type `from` is refused where `to` is
@@ -870,11 +875,34 @@ namespace qicad {
                 return out;
             }
 
+            /// Whether `function` takes a function, which it calls on each element
+            /// of an array.
+            bool takesFunction(std::string_view function) {
+                return function == "filter" || function == "map" || function == "containsMatching";
+            }
+
+            /// Whether `function` is `any`, `all` or `none`.
+            bool isQuantifier(std::string_view function) {
+                return function == "any" || function == "all" || function == "none";
+            }
+
             /// Those of the functions FunctionApplicationExpression lists; for
             /// `==`, `!=`, `===`, `!==`, `if` and `string`, which take more than
-            /// one type, only how many.
+            /// one type, only how many.  Where Dynamic is taken, any type is.
             std::optional<Signature> signatureOf(std::string_view function) {
                 using enum SymbolValueType;
+                if (function == "[]") {
+                    return Signature{{Array, Number}, 2, 2, Dynamic};
+                }
+                if (takesFunction(function)) {
+                    return Signature{{Array, Function}, 2, 2, function == "containsMatching" ? Boolean : Array};
+                }
+                if (isQuantifier(function)) {
+                    return Signature{{Array}, 1, 1, Boolean};
+                }
+                if (function == "contains") {
+                    return Signature{{Array, Dynamic}, 2, 2, Boolean};
+                }
                 if (isArithmetic(function)) {
                     return Signature{{Number}, function == "-" ? 1U : 2U, 2, Number};
                 }
@@ -933,9 +961,12 @@ namespace qicad {
 
             /// What `function` gives applied to arguments of `types`, or what is
             /// wrong, setting `culprit` to the argument at fault, if one is.
-            /// `shown(i)` names argument i in messages.
+            /// `gives[i]`, if there is one, is what argument i gives, when it is a
+            /// function written there (else Dynamic).  `shown(i)` names argument i
+            /// in messages.
             Result<SymbolValueType> applicationType(std::string_view function, const std::vector<SymbolValueType>& types,
-                                                    const std::function<std::string(std::size_t)>& shown, std::size_t& culprit) {
+                                                    const std::vector<SymbolValueType>& gives, const std::function<std::string(std::size_t)>& shown,
+                                                    std::size_t& culprit) {
                 using enum SymbolValueType;
                 culprit = any;
                 const auto signature = signatureOf(function);
@@ -944,8 +975,8 @@ namespace qicad {
                         ErrorCode::InvalidArgument,
                         function == "concat" ? std::string("there is no function concat: ++ joins texts")
                                              : std::format("there is no function {}: there are number, isNumeric, unit, inferredUnit, string, siString, "
-                                                           "rkm, round, floor, ceil, e3 to e192, floorE3 to floorE192, ceilE3 to ceilE192 and nearestExp, "
-                                                           "besides the operators",
+                                                           "rkm, round, floor, ceil, e3 to e192, floorE3 to floorE192, ceilE3 to ceilE192, nearestExp, "
+                                                           "filter, map, containsMatching, contains, any, all and none, besides the operators",
                                                            function)});
                 }
                 if (types.size() < signature->least || types.size() > signature->most) {
@@ -969,7 +1000,13 @@ namespace qicad {
                         std::format("{} takes {}, but {} is {}{}", function, typeName(wanted), shown(i), typeName(types[i]), hint(types[i], wanted))});
                 };
                 if (const auto comparison = comparisonOf(function); comparison && !comparison->pattern) {
-                    if ((types[0] == Boolean && types[1] == Number) || (types[0] == Number && types[1] == Boolean)) {
+                    if (types[0] == Function || types[1] == Function) {
+                        culprit = types[0] == Function ? 0 : 1;
+                        return std::unexpected(
+                            Error{ErrorCode::InvalidArgument, std::format("{} compares no functions, and {} is one", function, shown(culprit))});
+                    }
+                    const bool unlike = types[0] != Dynamic && types[1] != Dynamic && (types[0] == Array) != (types[1] == Array);
+                    if (unlike || (types[0] == Boolean && types[1] == Number) || (types[0] == Number && types[1] == Boolean)) {
                         culprit = 1;
                         return std::unexpected(Error{
                             ErrorCode::InvalidArgument, std::format("{} compares like with like, but {} is {}, and {} is {}", function, shown(0),
@@ -985,6 +1022,12 @@ namespace qicad {
                     return types[1] == types[2] ? types[1] : Dynamic;
                 }
                 if (function == "string") {
+                    if (types[0] == Array || types[0] == Function) {
+                        culprit = 0;
+                        return std::unexpected(Error{
+                            ErrorCode::InvalidArgument,
+                            std::format("string writes text, true or false, or a number, but {} is {}", shown(0), typeName(types[0]))});
+                    }
                     return Text;
                 }
                 for (std::size_t i = 0; i < types.size(); ++i) {
@@ -993,12 +1036,88 @@ namespace qicad {
                         return refused(i, wanted);
                     }
                 }
+                if (takesFunction(function) && function != "map" && gives.size() > 1 && !converts(gives[1], Boolean)) {
+                    culprit = 1;
+                    return std::unexpected(Error{
+                        ErrorCode::InvalidArgument, std::format("{}'s function must give true or false, but {} gives {}{}", function, shown(1),
+                                                                typeName(gives[1]), hint(gives[1], Boolean))});
+                }
                 return signature->gives;
+            }
+
+            SymbolValueType typeOfValue(const SymbolValue& value);
+
+            /// What an expression gives, and when it is a function written there,
+            /// what that gives.
+            struct Typed {
+                SymbolValueType type = SymbolValueType::Text;
+                SymbolValueType gives = SymbolValueType::Dynamic;
+            };
+
+            /// What `expression`, written in functions with the parameters
+            /// `names`, gives, as typeOf() says.
+            Result<Typed> typed(const SymbolExpression& expression, std::vector<std::string_view>& names) {
+                return qicad::visit(
+                    [&names](const auto& e) -> Result<Typed> {
+                        using E = std::decay_t<decltype(e)>;
+                        using enum SymbolValueType;
+                        if constexpr (std::is_same_v<E, ConstantExpression>) {
+                            return Typed{typeOfValue(e.value)};
+                        } else if constexpr (std::is_same_v<E, FieldValueExpression>) {
+                            return Typed{Text};
+                        } else if constexpr (std::is_same_v<E, ParameterExpression>) {
+                            if (std::ranges::find(names, std::string_view(e.name)) == names.end()) {
+                                return std::unexpected(Error{ErrorCode::InvalidArgument, std::format("there is no parameter {} here", e.name)});
+                            }
+                            return Typed{Dynamic};
+                        } else if constexpr (std::is_same_v<E, ArrayExpression>) {
+                            for (const auto& element : e.elements) {
+                                if (auto each = typed(element, names); !each) {
+                                    return each;
+                                }
+                            }
+                            return Typed{Array};
+                        } else if constexpr (std::is_same_v<E, FunctionExpression>) {
+                            if (e.parameter.empty()) {
+                                return std::unexpected(Error{ErrorCode::InvalidArgument, "a function's parameter must have a name"});
+                            }
+                            names.push_back(e.parameter);
+                            auto body = typed(e.body, names);
+                            names.pop_back();
+                            if (!body) {
+                                return body;
+                            }
+                            return Typed{Function, body->type};
+                        } else {
+                            std::vector<SymbolValueType> types;
+                            std::vector<SymbolValueType> gives;
+                            types.reserve(e.arguments.size());
+                            gives.reserve(e.arguments.size());
+                            for (const auto& argument : e.arguments) {
+                                auto each = typed(argument, names);
+                                if (!each) {
+                                    return each;
+                                }
+                                types.push_back(each->type);
+                                gives.push_back(each->gives);
+                            }
+                            std::size_t culprit = any;
+                            auto type = applicationType(e.function, types, gives, [](std::size_t i) { return std::format("argument {}", i + 1); }, culprit);
+                            if (!type) {
+                                return std::unexpected(std::move(type.error()));
+                            }
+                            return Typed{*type};
+                        }
+                    },
+                    expression);
             }
 
             // --- evaluation --------------------------------------------------------
 
-            /// `value` where text is wanted.
+            std::string shownValue(const SymbolValue& value);
+
+            /// `value` where text is wanted (which no array or function is: those
+            /// are as messages show them).
             std::string textOf(const SymbolValue& value) {
                 if (const auto* text = std::get_if<std::string>(&value)) {
                     return *text;
@@ -1006,19 +1125,42 @@ namespace qicad {
                 if (const auto* number = std::get_if<Number>(&value)) {
                     return writtenNumber(*number);
                 }
-                return std::get<bool>(value) ? "true" : "false";
+                if (const auto* truth = std::get_if<bool>(&value)) {
+                    return *truth ? "true" : "false";
+                }
+                return shownValue(value);
             }
 
             SymbolValueType typeOfValue(const SymbolValue& value) {
-                return std::holds_alternative<bool>(value)     ? SymbolValueType::Boolean
-                       : std::holds_alternative<Number>(value) ? SymbolValueType::Number
-                                                               : SymbolValueType::Text;
+                using enum SymbolValueType;
+                return std::visit(
+                    []<class V>(const V&) {
+                        return std::is_same_v<V, bool>                       ? Boolean
+                               : std::is_same_v<V, schematic::Number>        ? Number
+                               : std::is_same_v<V, Indirect<SymbolArray>>    ? Array
+                               : std::is_same_v<V, Indirect<SymbolFunction>> ? Function
+                                                                             : Text;
+                    },
+                    value);
             }
 
-            /// `value` as messages show it, text quoted.
+            /// `value` as messages show it: text quoted, an array as written, a
+            /// function by its parameter.
             std::string shownValue(const SymbolValue& value) {
-                const auto* text = std::get_if<std::string>(&value);
-                return text != nullptr ? std::format("'{}'", *text) : textOf(value);
+                if (const auto* text = std::get_if<std::string>(&value)) {
+                    return std::format("'{}'", *text);
+                }
+                if (const auto* array = qicad::getIf<SymbolArray>(&value)) {
+                    std::string out = "[";
+                    for (const auto& element : array->elements) {
+                        out += (out.size() == 1 ? "" : ", ") + shownValue(element);
+                    }
+                    return out + "]";
+                }
+                if (const auto* function = qicad::getIf<SymbolFunction>(&value)) {
+                    return std::format("{{{} -> ...}}", function->parameter);
+                }
+                return textOf(value);
             }
 
             /// Fails as `function` refusing it unless `value` is taken where
@@ -1039,9 +1181,9 @@ namespace qicad {
                 if (const auto* truth = std::get_if<bool>(&value)) {
                     return *truth;
                 }
-                if (const auto* number = std::get_if<Number>(&value)) {
-                    return std::unexpected(
-                        Error{ErrorCode::InvalidArgument, std::format("{} true or false, but {} is a number", wanting, writtenNumber(*number))});
+                if (!std::holds_alternative<std::string>(value)) {
+                    return std::unexpected(Error{
+                        ErrorCode::InvalidArgument, std::format("{} true or false, but {} is {}", wanting, shownValue(value), typeName(typeOfValue(value)))});
                 }
                 const std::string& text = std::get<std::string>(value);
                 if (const auto truth = textTruth(text)) {
@@ -1051,6 +1193,54 @@ namespace qicad {
                     ErrorCode::InvalidArgument, std::format("{} true or false, and '{}' is neither (true and 1 are true, false "
                                                             "and 0 false)",
                                                             wanting, text)});
+            }
+
+            /// Whether `a` and `b` are equal, as `function`, `==` or one like it,
+            /// finds them; fails where it compares no such values.
+            Result<bool> equalValues(const SymbolValue& a, const SymbolValue& b, std::string_view function) {
+                using enum SymbolValueType;
+                const SymbolValueType types[] = {typeOfValue(a), typeOfValue(b)};
+                if (types[0] == Function || types[1] == Function) {
+                    return std::unexpected(Error{
+                        ErrorCode::InvalidArgument,
+                        std::format("{} compares no functions, and {} is one", function, shownValue(types[0] == Function ? a : b))});
+                }
+                if ((types[0] == Array) != (types[1] == Array) || (types[0] == Boolean && types[1] == Number) || (types[0] == Number && types[1] == Boolean)) {
+                    return std::unexpected(Error{
+                        ErrorCode::InvalidArgument, std::format("{} compares like with like, but {} is {}, and {} is {}", function, shownValue(a),
+                                                                typeName(types[0]), shownValue(b), typeName(types[1]))});
+                }
+                if (types[0] == Array) {
+                    const auto& left = qicad::get<SymbolArray>(a).elements;
+                    const auto& right = qicad::get<SymbolArray>(b).elements;
+                    if (left.size() != right.size()) {
+                        return false;
+                    }
+                    for (std::size_t i = 0; i < left.size(); ++i) {
+                        auto equal = equalValues(left[i], right[i], function);
+                        if (!equal || !*equal) {
+                            return equal;
+                        }
+                    }
+                    return true;
+                }
+                if (types[0] == Number && types[1] == Number) {
+                    return agree(std::get<schematic::Number>(a), std::get<schematic::Number>(b));
+                }
+                if (types[0] == Number || types[1] == Number) {
+                    const bool first = types[0] == Number;
+                    return readsAs(std::get<std::string>(first ? b : a), std::get<schematic::Number>(first ? a : b));
+                }
+                if (types[0] == Boolean || types[1] == Boolean) {
+                    const std::string wanting = std::string(function) + " takes";
+                    const auto left = truthOf(a, wanting);
+                    const auto right = left ? truthOf(b, wanting) : left;
+                    if (!right) {
+                        return std::unexpected(right.error());
+                    }
+                    return *left == *right;
+                }
+                return std::get<std::string>(a) == std::get<std::string>(b);
             }
 
             /// `value`, which typeOf() makes a number.
@@ -1127,7 +1317,48 @@ namespace qicad {
                     return values.empty() ? principalUnit(use, stored) : inferredUnit(use, textOf(values[0]), stored);
                 }
                 if (function == "string") {
+                    if (const SymbolValueType type = typeOfValue(values[0]); type == SymbolValueType::Array || type == SymbolValueType::Function) {
+                        return std::unexpected(Error{
+                            ErrorCode::InvalidArgument,
+                            std::format("string writes text, true or false, or a number, but {} is {}", shownValue(values[0]), typeName(type))});
+                    }
                     return textOf(values[0]);
+                }
+                if (function == "[]") {
+                    const auto& elements = qicad::get<SymbolArray>(values[0]).elements;
+                    const Number index = numberIn(values[1]);
+                    const Decimal decimal = decimalAt(index);
+                    if (decimal.negative || decimal.exponent - static_cast<int>(decimal.digits.size()) + 1 < 0) {
+                        return std::unexpected(Error{
+                            ErrorCode::InvalidArgument,
+                            std::format("an array's elements are numbered 0, 1, 2 and on, and {} is not one of those numbers", writtenNumber(index))});
+                    }
+                    const double at = valueOf(decimal);
+                    if (at >= static_cast<double>(elements.size())) {
+                        return std::unexpected(Error{
+                            ErrorCode::InvalidArgument, elements.empty() ? std::format("[] has no element {}: it is empty", writtenNumber(index))
+                                                                         : std::format("{} has no element {}: its elements are numbered 0 to {}",
+                                                                                       shownValue(values[0]), writtenNumber(index), elements.size() - 1)});
+                    }
+                    return elements[static_cast<std::size_t>(at)];
+                }
+                if (isQuantifier(function)) {
+                    // Every element looked at, so that one not true or false fails
+                    // wherever it is.
+                    std::size_t trues = 0;
+                    const auto& elements = qicad::get<SymbolArray>(values[0]).elements;
+                    for (const auto& element : elements) {
+                        const auto truth = truthOf(element, std::format("{}'s elements must be", function));
+                        if (!truth) {
+                            return std::unexpected(truth.error());
+                        }
+                        trues += *truth ? 1 : 0;
+                    }
+                    return function == "any" ? trues > 0 : function == "all" ? trues == elements.size() : trues == 0;
+                }
+                if (function == "contains") {
+                    return std::ranges::any_of(qicad::get<SymbolArray>(values[0]).elements,
+                                               [&](const SymbolValue& element) { return equalValues(element, values[1], "==").value_or(false); });
                 }
                 if (const auto how = roundingOf(function)) {
                     int places = 0;
@@ -1189,9 +1420,17 @@ namespace qicad {
                 return std::move(*written);
             }
 
+            /// The parameters of the functions an expression is written in, as it
+            /// is worked out: each one's name and value, innermost first.
+            struct Scope {
+                std::string_view name;
+                const SymbolValue* value = nullptr;
+                const Scope* outer = nullptr;
+            };
+
             /// An expression made ready to evaluate: `stored` when its fields are
-            /// to be read as stored.
-            using Evaluator = std::function<Result<SymbolValue>(const SymbolUse& use, bool stored)>;
+            /// to be read as stored, in `scope` (null outside any function).
+            using Evaluator = std::function<Result<SymbolValue>(const SymbolUse& use, bool stored, const Scope* scope)>;
 
             Result<std::regex> patternOf(const std::string& text) {
                 try {
@@ -1201,6 +1440,94 @@ namespace qicad {
                 }
             }
 
+            Result<Evaluator> compiled(const SymbolExpression& expression);
+
+            /// `filter`, `map` or `containsMatching` (`function`), applied to the
+            /// array `array` gives and the function `given` gives.  `literal` is
+            /// that function when it is written there, its body compiled here once,
+            /// else null, for one worked out, compiled as it is called.
+            Result<Evaluator> callingEach(std::string function, Evaluator array, Evaluator given, const FunctionExpression* literal) {
+                std::shared_ptr<const Evaluator> body;
+                std::string parameter;
+                if (literal != nullptr) {
+                    auto made = compiled(literal->body);
+                    if (!made) {
+                        return made;
+                    }
+                    body = std::make_shared<const Evaluator>(std::move(*made));
+                    parameter = literal->parameter;
+                }
+                return Evaluator([function = std::move(function), array = std::move(array), given = std::move(given), body = std::move(body),
+                                  parameter = std::move(parameter)](const SymbolUse& use, bool stored, const Scope* scope) -> Result<SymbolValue> {
+                    auto list = array(use, stored, scope);
+                    if (!list) {
+                        return list;
+                    }
+                    if (auto taken = checked(*list, SymbolValueType::Array, function); !taken) {
+                        return std::unexpected(std::move(taken.error()));
+                    }
+                    // The body to call, its parameter's name, and the scope it is
+                    // called in: here, or the one a function worked out was made in.
+                    const Evaluator* run = body.get();
+                    std::string_view name = parameter;
+                    const Scope* outer = scope;
+                    SymbolValue held;
+                    Evaluator madeHere;
+                    std::vector<Scope> bound;
+                    if (run == nullptr) {
+                        auto value = given(use, stored, scope);
+                        if (!value) {
+                            return value;
+                        }
+                        if (auto taken = checked(*value, SymbolValueType::Function, function); !taken) {
+                            return std::unexpected(std::move(taken.error()));
+                        }
+                        held = std::move(*value);
+                        const auto& made = qicad::get<SymbolFunction>(held);
+                        auto compiledBody = compiled(made.body);
+                        if (!compiledBody) {
+                            return std::unexpected(std::move(compiledBody.error()));
+                        }
+                        madeHere = std::move(*compiledBody);
+                        run = &madeHere;
+                        name = made.parameter;
+                        outer = nullptr;
+                        bound.reserve(made.bound.size());  // so that each outer stays put
+                        for (const auto& [boundName, boundValue] : made.bound) {
+                            bound.push_back(Scope{boundName, &boundValue, outer});
+                            outer = &bound.back();
+                        }
+                    }
+                    const std::string wanting = std::format("{}'s function must give", function);
+                    std::vector<SymbolValue> out;
+                    for (const auto& element : qicad::get<SymbolArray>(*list).elements) {
+                        const Scope inner{name, &element, outer};
+                        auto result = (*run)(use, stored, &inner);
+                        if (!result) {
+                            return result;
+                        }
+                        if (function == "map") {
+                            out.push_back(std::move(*result));
+                            continue;
+                        }
+                        const auto truth = truthOf(*result, wanting);
+                        if (!truth) {
+                            return std::unexpected(truth.error());
+                        }
+                        if (*truth && function == "containsMatching") {
+                            return true;
+                        }
+                        if (*truth) {
+                            out.push_back(element);
+                        }
+                    }
+                    if (function == "containsMatching") {
+                        return false;
+                    }
+                    return SymbolArray{std::move(out)};
+                });
+            }
+
             /// `expression`, which typeOf() has passed, made ready to evaluate:
             /// its constant patterns compiled.
             Result<Evaluator> compiled(const SymbolExpression& expression) {
@@ -1208,10 +1535,51 @@ namespace qicad {
                     [](const auto& e) -> Result<Evaluator> {
                         using E = std::decay_t<decltype(e)>;
                         if constexpr (std::is_same_v<E, ConstantExpression>) {
-                            return Evaluator([value = e.value](const SymbolUse&, bool) -> Result<SymbolValue> { return value; });
+                            return Evaluator([value = e.value](const SymbolUse&, bool, const Scope*) -> Result<SymbolValue> { return value; });
                         } else if constexpr (std::is_same_v<E, FieldValueExpression>) {
-                            return Evaluator([field = e.field, literal = e.literal](const SymbolUse& use, bool stored) -> Result<SymbolValue> {
+                            return Evaluator([field = e.field, literal = e.literal](const SymbolUse& use, bool stored, const Scope*) -> Result<SymbolValue> {
                                 return use.field(field, literal || stored);
+                            });
+                        } else if constexpr (std::is_same_v<E, ParameterExpression>) {
+                            return Evaluator([name = e.name](const SymbolUse&, bool, const Scope* scope) -> Result<SymbolValue> {
+                                for (const Scope* at = scope; at != nullptr; at = at->outer) {
+                                    if (at->name == name) {
+                                        return *at->value;
+                                    }
+                                }
+                                return std::unexpected(Error{ErrorCode::InvalidArgument, std::format("there is no parameter {} here", name)});
+                            });
+                        } else if constexpr (std::is_same_v<E, ArrayExpression>) {
+                            std::vector<Evaluator> elements;
+                            elements.reserve(e.elements.size());
+                            for (const auto& element : e.elements) {
+                                auto each = compiled(element);
+                                if (!each) {
+                                    return each;
+                                }
+                                elements.push_back(std::move(*each));
+                            }
+                            return Evaluator([elements = std::move(elements)](const SymbolUse& use, bool stored, const Scope* scope) -> Result<SymbolValue> {
+                                SymbolArray out;
+                                out.elements.reserve(elements.size());
+                                for (const auto& element : elements) {
+                                    auto value = element(use, stored, scope);
+                                    if (!value) {
+                                        return value;
+                                    }
+                                    out.elements.push_back(std::move(*value));
+                                }
+                                return out;
+                            });
+                        } else if constexpr (std::is_same_v<E, FunctionExpression>) {
+                            // A value: the function, and the parameters around it.
+                            return Evaluator([function = e](const SymbolUse&, bool, const Scope* scope) -> Result<SymbolValue> {
+                                SymbolFunction out{function.parameter, function.body, {}};
+                                for (const Scope* at = scope; at != nullptr; at = at->outer) {
+                                    out.bound.emplace_back(std::string(at->name), *at->value);
+                                }
+                                std::ranges::reverse(out.bound);
+                                return out;
                             });
                         } else {
                             std::vector<Evaluator> arguments;
@@ -1223,12 +1591,16 @@ namespace qicad {
                                 }
                                 arguments.push_back(std::move(*each));
                             }
+                            if (takesFunction(e.function)) {
+                                return callingEach(e.function, std::move(arguments[0]), std::move(arguments[1]),
+                                                   qicad::getIf<FunctionExpression>(&e.arguments[1]));
+                            }
                             if (e.function == "&&" || e.function == "||") {
                                 const bool all = e.function == "&&";
-                                return Evaluator([arguments = std::move(arguments), all, wanting = e.function + " takes"](const SymbolUse& use,
-                                                                                                                          bool stored) -> Result<SymbolValue> {
+                                return Evaluator([arguments = std::move(arguments), all, wanting = e.function + " takes"](
+                                                     const SymbolUse& use, bool stored, const Scope* scope) -> Result<SymbolValue> {
                                     for (const auto& argument : arguments) {
-                                        auto value = argument(use, stored);
+                                        auto value = argument(use, stored, scope);
                                         if (!value) {
                                             return value;
                                         }
@@ -1244,30 +1616,32 @@ namespace qicad {
                                 });
                             }
                             if (e.function == "!") {
-                                return Evaluator([operand = std::move(arguments.front())](const SymbolUse& use, bool stored) -> Result<SymbolValue> {
-                                    auto value = operand(use, stored);
-                                    if (!value) {
-                                        return value;
-                                    }
-                                    const auto truth = truthOf(*value, "! takes");
-                                    if (!truth) {
-                                        return std::unexpected(truth.error());
-                                    }
-                                    return !*truth;
-                                });
+                                return Evaluator(
+                                    [operand = std::move(arguments.front())](const SymbolUse& use, bool stored, const Scope* scope) -> Result<SymbolValue> {
+                                        auto value = operand(use, stored, scope);
+                                        if (!value) {
+                                            return value;
+                                        }
+                                        const auto truth = truthOf(*value, "! takes");
+                                        if (!truth) {
+                                            return std::unexpected(truth.error());
+                                        }
+                                        return !*truth;
+                                    });
                             }
                             if (e.function == "if") {
-                                return Evaluator([arguments = std::move(arguments)](const SymbolUse& use, bool stored) -> Result<SymbolValue> {
-                                    auto condition = arguments[0](use, stored);
-                                    if (!condition) {
-                                        return condition;
-                                    }
-                                    const auto truth = truthOf(*condition, "if takes");
-                                    if (!truth) {
-                                        return std::unexpected(truth.error());
-                                    }
-                                    return arguments[*truth ? 1 : 2](use, stored);
-                                });
+                                return Evaluator(
+                                    [arguments = std::move(arguments)](const SymbolUse& use, bool stored, const Scope* scope) -> Result<SymbolValue> {
+                                        auto condition = arguments[0](use, stored, scope);
+                                        if (!condition) {
+                                            return condition;
+                                        }
+                                        const auto truth = truthOf(*condition, "if takes");
+                                        if (!truth) {
+                                            return std::unexpected(truth.error());
+                                        }
+                                        return arguments[*truth ? 1 : 2](use, stored, scope);
+                                    });
                             }
                             if (const auto comparison = comparisonOf(e.function)) {
                                 std::optional<std::regex> constant;
@@ -1278,11 +1652,11 @@ namespace qicad {
                                     }
                                     constant = std::move(*made);
                                 }
-                                return Evaluator([arguments = std::move(arguments), how = *comparison, constant = std::move(constant), function = e.function,
-                                                  wanting = e.function + " takes"](const SymbolUse& use, bool stored) -> Result<SymbolValue> {
+                                return Evaluator([arguments = std::move(arguments), how = *comparison, constant = std::move(constant), function = e.function](
+                                                     const SymbolUse& use, bool stored, const Scope* scope) -> Result<SymbolValue> {
                                     SymbolValue sides[2];
                                     for (std::size_t i = 0; i < 2; ++i) {
-                                        auto value = arguments[i](use, stored || how.stored);
+                                        auto value = arguments[i](use, stored || how.stored, scope);
                                         if (!value) {
                                             return value;
                                         }
@@ -1304,31 +1678,11 @@ namespace qicad {
                                         }
                                         return std::regex_match(text, *pattern) == how.positive;
                                     }
-                                    using enum SymbolValueType;
-                                    const SymbolValueType types[] = {typeOfValue(sides[0]), typeOfValue(sides[1])};
-                                    if ((types[0] == Boolean && types[1] == Number) || (types[0] == Number && types[1] == Boolean)) {
-                                        return std::unexpected(Error{
-                                            ErrorCode::InvalidArgument,
-                                            std::format("{} compares like with like, but {} is {}, and {} is {}", function, shownValue(sides[0]),
-                                                        typeName(types[0]), shownValue(sides[1]), typeName(types[1]))});
+                                    auto equal = equalValues(sides[0], sides[1], function);
+                                    if (!equal) {
+                                        return std::unexpected(std::move(equal.error()));
                                     }
-                                    if (types[0] == Number && types[1] == Number) {
-                                        return agree(std::get<schematic::Number>(sides[0]), std::get<schematic::Number>(sides[1])) == how.positive;
-                                    }
-                                    if (types[0] == Number || types[1] == Number) {
-                                        const bool first = types[0] == Number;
-                                        return readsAs(std::get<std::string>(sides[first ? 1 : 0]), std::get<schematic::Number>(sides[first ? 0 : 1])) ==
-                                               how.positive;
-                                    }
-                                    if (types[0] == Boolean || types[1] == Boolean) {
-                                        const auto a = truthOf(sides[0], wanting);
-                                        const auto b = a ? truthOf(sides[1], wanting) : a;
-                                        if (!b) {
-                                            return std::unexpected(b.error());
-                                        }
-                                        return (*a == *b) == how.positive;
-                                    }
-                                    return (textOf(sides[0]) == textOf(sides[1])) == how.positive;
+                                    return *equal == how.positive;
                                 });
                             }
                             // What each argument is to be, but true or false, which
@@ -1338,11 +1692,11 @@ namespace qicad {
                                 takes = signature->takes;
                             }
                             return Evaluator([function = e.function, arguments = std::move(arguments), takes = std::move(takes)](
-                                                 const SymbolUse& use, bool stored) -> Result<SymbolValue> {
+                                                 const SymbolUse& use, bool stored, const Scope* scope) -> Result<SymbolValue> {
                                 std::vector<SymbolValue> values;
                                 values.reserve(arguments.size());
                                 for (std::size_t i = 0; i < arguments.size(); ++i) {
-                                    auto value = arguments[i](use, stored);
+                                    auto value = arguments[i](use, stored, scope);
                                     if (!value) {
                                         return value;
                                     }
@@ -1380,8 +1734,9 @@ namespace qicad {
                 if (!made || *found != SymbolValueType::Dynamic || type == SymbolValueType::Boolean) {
                     return made;
                 }
-                return Evaluator([evaluator = std::move(*made), type, what = std::string(what)](const SymbolUse& use, bool stored) -> Result<SymbolValue> {
-                    auto value = evaluator(use, stored);
+                return Evaluator([evaluator = std::move(*made), type, what = std::string(what)](const SymbolUse& use, bool stored,
+                                                                                                const Scope* scope) -> Result<SymbolValue> {
+                    auto value = evaluator(use, stored, scope);
                     if (value && !converts(typeOfValue(*value), type)) {
                         const SymbolValueType found = typeOfValue(*value);
                         return std::unexpected(Error{
@@ -1433,6 +1788,8 @@ namespace qicad {
                 /// Its text's start and end, in bytes from the start of the text.
                 std::size_t begin = 0;
                 std::size_t end = 0;
+                /// What it gives when it is a function written there, else Dynamic.
+                SymbolValueType gives = SymbolValueType::Dynamic;
             };
 
             /// Reads the text forms of predicates and transforms (see
@@ -1675,10 +2032,10 @@ namespace qicad {
                     return left;
                 }
 
-                /// `!` and `-`, binding tightest.
+                /// `!` and `-`, binding tighter than all but `[N]`.
                 Result<Parsed> unary() {
                     if (!isSymbol("!") && !isSymbol("-")) {
-                        return primary();
+                        return postfix();
                     }
                     std::string op = _token.text;
                     const std::size_t begin = _token.offset;
@@ -1692,6 +2049,32 @@ namespace qicad {
                     std::vector<Parsed> one;
                     one.push_back(std::move(*operand));
                     return applied(std::move(op), std::move(one), begin);
+                }
+
+                /// A value, then any `[INDEX]`s, binding tightest.
+                Result<Parsed> postfix() {
+                    auto value = primary();
+                    while (value && isSymbol("[")) {
+                        if (auto read = next(); !read) {
+                            return std::unexpected(read.error());
+                        }
+                        auto index = expression();
+                        if (!index) {
+                            return index;
+                        }
+                        if (!isSymbol("]")) {
+                            return std::unexpected(expected("an operator or ]"));
+                        }
+                        if (auto read = next(); !read) {
+                            return std::unexpected(read.error());
+                        }
+                        const std::size_t begin = value->begin;
+                        std::vector<Parsed> both;
+                        both.push_back(std::move(*value));
+                        both.push_back(std::move(*index));
+                        value = applied("[]", std::move(both), begin);
+                    }
+                    return value;
                 }
 
                 Result<Parsed> primary() {
@@ -1724,6 +2107,12 @@ namespace qicad {
                     if (isSymbol("$") || isSymbol("$$")) {
                         return fieldValue();
                     }
+                    if (isSymbol("[")) {
+                        return arrayValue();
+                    }
+                    if (isSymbol("{")) {
+                        return functionValue();
+                    }
                     if (isSymbol("(")) {
                         if (auto read = next(); !read) {
                             return std::unexpected(read.error());
@@ -1746,14 +2135,93 @@ namespace qicad {
                         if (auto read = next(); !read) {
                             return std::unexpected(read.error());
                         }
-                        if (!isSymbol("(")) {
-                            return std::unexpected(Error{
-                                ErrorCode::InvalidSyntax, std::format("at column {}: {} is not a value: a field's value is written $({}), and text is quoted",
-                                                                      column(at.offset), at.text, at.text)});
+                        if (isSymbol("(")) {
+                            return application(at);
                         }
-                        return application(at);
+                        if (std::ranges::find(_parameters, at.text) != _parameters.end()) {
+                            return Parsed{ParameterExpression{at.text}, SymbolValueType::Dynamic, at.offset, _end};
+                        }
+                        std::string parameters;
+                        for (std::size_t i = 0; i < _parameters.size(); ++i) {
+                            parameters += (i == 0 ? "" : i + 1 == _parameters.size() ? " and " : ", ") + _parameters[i];
+                        }
+                        return std::unexpected(Error{
+                            ErrorCode::InvalidSyntax, std::format("at column {}: {} is not a value: a field's value is written $({}), and text is quoted{}",
+                                                                  column(at.offset), at.text, at.text,
+                                                                  _parameters.empty()       ? std::string()
+                                                                  : _parameters.size() == 1 ? std::format("; the parameter here is {}", parameters)
+                                                                                            : std::format("; the parameters here are {}", parameters))});
                     }
-                    return std::unexpected(expected("a value: a quoted string, a number, true, false, $(FIELD), $$(FIELD), a function or ("));
+                    return std::unexpected(
+                        expected("a value: a quoted string, a number, true, false, $(FIELD), $$(FIELD), an array [...], a function {x -> ...}, an "
+                                 "application of one NAME(...), or ("));
+                }
+
+                /// `[VALUE, ...]`, the current token its `[`.
+                Result<Parsed> arrayValue() {
+                    const std::size_t begin = _token.offset;
+                    if (auto read = next(); !read) {
+                        return std::unexpected(read.error());
+                    }
+                    ArrayExpression out;
+                    if (!isSymbol("]")) {
+                        while (true) {
+                            auto element = expression();
+                            if (!element) {
+                                return element;
+                            }
+                            out.elements.push_back(std::move(element->expression));
+                            if (!isSymbol(",")) {
+                                break;
+                            }
+                            if (auto read = next(); !read) {
+                                return std::unexpected(read.error());
+                            }
+                        }
+                        if (!isSymbol("]")) {
+                            return std::unexpected(expected(", or ]"));
+                        }
+                    }
+                    if (auto read = next(); !read) {
+                        return std::unexpected(read.error());
+                    }
+                    return Parsed{SymbolExpression(std::move(out)), SymbolValueType::Array, begin, _end};
+                }
+
+                /// `{PARAMETER -> VALUE}`, the current token its `{`.
+                Result<Parsed> functionValue() {
+                    const std::size_t begin = _token.offset;
+                    if (auto read = next(); !read) {
+                        return std::unexpected(read.error());
+                    }
+                    if (_token.kind != TokenKind::Name || isWord("true") || isWord("false") || isWord("if") || isWord("else")) {
+                        return std::unexpected(expected("the name of the function's parameter, as in {element -> isNumeric(element)}"));
+                    }
+                    std::string parameter = _token.text;
+                    if (auto read = next(); !read) {
+                        return std::unexpected(read.error());
+                    }
+                    if (!isSymbol("->")) {
+                        return std::unexpected(expected("-> after the parameter's name (a function takes one)"));
+                    }
+                    if (auto read = next(); !read) {
+                        return std::unexpected(read.error());
+                    }
+                    _parameters.push_back(parameter);
+                    auto body = expression();
+                    _parameters.pop_back();
+                    if (!body) {
+                        return body;
+                    }
+                    if (!isSymbol("}")) {
+                        return std::unexpected(expected("an operator or }"));
+                    }
+                    if (auto read = next(); !read) {
+                        return std::unexpected(read.error());
+                    }
+                    Parsed out{SymbolExpression(FunctionExpression{std::move(parameter), std::move(body->expression)}), SymbolValueType::Function, begin, _end};
+                    out.gives = body->type;
+                    return out;
                 }
 
                 /// `$(FIELD)` or `$$(FIELD)`, the current token its `$` or `$$`.
@@ -1815,12 +2283,16 @@ namespace qicad {
                 /// and ending at the last token read, if their types allow.
                 Result<Parsed> applied(std::string function, std::vector<Parsed> operands, std::size_t begin) {
                     std::vector<SymbolValueType> types;
+                    std::vector<SymbolValueType> gives;
                     types.reserve(operands.size());
+                    gives.reserve(operands.size());
                     for (const auto& each : operands) {
                         types.push_back(each.type);
+                        gives.push_back(each.gives);
                     }
                     std::size_t culprit = any;
-                    const auto type = applicationType(function, types, [this, &operands](std::size_t i) { return std::string(source(operands[i])); }, culprit);
+                    const auto type =
+                        applicationType(function, types, gives, [this, &operands](std::size_t i) { return std::string(source(operands[i])); }, culprit);
                     if (!type) {
                         const std::size_t at = culprit < operands.size() ? operands[culprit].begin : begin;
                         return std::unexpected(Error{type.error().code, std::format("at column {}: {}", column(at), type.error().message)});
@@ -1958,7 +2430,7 @@ namespace qicad {
                         return {};
                     }
                     // The longest first.
-                    for (const std::string_view symbol : {"===", "!==", "~~~", "!~~", "==", "!=", "~~", "!~", "&&", "||", "$$", "++", "<=", ">="}) {
+                    for (const std::string_view symbol : {"===", "!==", "~~~", "!~~", "==", "!=", "~~", "!~", "&&", "||", "$$", "++", "<=", ">=", "->"}) {
                         if (_text.substr(_at).starts_with(symbol)) {
                             _at += symbol.size();
                             _token.kind = TokenKind::Symbol;
@@ -1966,7 +2438,7 @@ namespace qicad {
                             return {};
                         }
                     }
-                    if (std::string_view("!()[],=+-*/$<>").find(c) != std::string_view::npos) {
+                    if (std::string_view("!()[]{},=+-*/$<>").find(c) != std::string_view::npos) {
                         ++_at;
                         _token.kind = TokenKind::Symbol;
                         _token.text = std::string(1, c);
@@ -1989,6 +2461,8 @@ namespace qicad {
                 /// Where the token before the current one ends.
                 std::size_t _end = 0;
                 Token _token;
+                /// The parameters of the functions being read, outermost first.
+                std::vector<std::string> _parameters;
             };
 
         }  // namespace
@@ -2136,28 +2610,12 @@ namespace qicad {
         }
 
         Result<SymbolValueType> typeOf(const SymbolExpression& expression) {
-            return qicad::visit(
-                [](const auto& e) -> Result<SymbolValueType> {
-                    using E = std::decay_t<decltype(e)>;
-                    if constexpr (std::is_same_v<E, ConstantExpression>) {
-                        return typeOfValue(e.value);
-                    } else if constexpr (std::is_same_v<E, FieldValueExpression>) {
-                        return SymbolValueType::Text;
-                    } else {
-                        std::vector<SymbolValueType> types;
-                        types.reserve(e.arguments.size());
-                        for (const auto& argument : e.arguments) {
-                            auto type = typeOf(argument);
-                            if (!type) {
-                                return type;
-                            }
-                            types.push_back(*type);
-                        }
-                        std::size_t culprit = any;
-                        return applicationType(e.function, types, [](std::size_t i) { return std::format("argument {}", i + 1); }, culprit);
-                    }
-                },
-                expression);
+            std::vector<std::string_view> names;
+            auto out = typed(expression, names);
+            if (!out) {
+                return std::unexpected(std::move(out.error()));
+            }
+            return out->type;
         }
 
         Result<SymbolTest> compile(const SymbolPredicate& predicate) {
@@ -2166,7 +2624,7 @@ namespace qicad {
                 return std::unexpected(std::move(made.error()));
             }
             return SymbolTest([evaluator = std::move(*made)](const SymbolUse& use) -> Result<bool> {
-                auto value = evaluator(use, false);
+                auto value = evaluator(use, false, nullptr);
                 if (!value) {
                     return std::unexpected(std::move(value.error()));
                 }
@@ -2190,7 +2648,7 @@ namespace qicad {
             if (!made) {
                 return std::unexpected(std::move(made.error()));
             }
-            return (*made)(use, false);
+            return (*made)(use, false, nullptr);
         }
 
         Result<std::vector<FieldAssignment>> assignments(const SymbolTransform& transform, const SymbolUse& use) {
@@ -2209,7 +2667,7 @@ namespace qicad {
                         std::format("{} is set twice: every change reads the symbol as it was, so set each field once", each->field)});
                 }
                 auto evaluator = compiledAs(each->value, SymbolValueType::Text, "its value");
-                auto value = evaluator ? (*evaluator)(use, false) : Result<SymbolValue>(std::unexpected(evaluator.error()));
+                auto value = evaluator ? (*evaluator)(use, false, nullptr) : Result<SymbolValue>(std::unexpected(evaluator.error()));
                 if (!value) {
                     return std::unexpected(Error{value.error().code, std::format("setting {}: {}", each->field, value.error().message)});
                 }

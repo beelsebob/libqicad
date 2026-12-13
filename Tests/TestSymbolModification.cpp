@@ -26,6 +26,7 @@ namespace {
     using C = ConstantExpression;
     using V = FieldValueExpression;
     using F = FunctionApplicationExpression;
+    using P = ParameterExpression;
 
     constexpr const char* effects = "(effects (font (size 1.27 1.27)))";
     const std::string rootUuid = "a0000000-0000-4000-8000-000000000001";
@@ -121,6 +122,16 @@ namespace {
         if (const auto* number = std::get_if<Number>(&value)) {
             return numberString(*number);
         }
+        if (const auto* array = qicad::getIf<SymbolArray>(&value)) {
+            std::string out = "[";
+            for (const auto& element : array->elements) {
+                out += (out.size() == 1 ? "" : ", ") + shown(element);
+            }
+            return out + "]";
+        }
+        if (const auto* function = qicad::getIf<SymbolFunction>(&value)) {
+            return "{" + function->parameter + " -> ...}";
+        }
         return std::get<bool>(value) ? "true" : "false";
     }
 
@@ -131,10 +142,17 @@ namespace {
         return std::get<FieldTransform>(*transform).value;
     }
 
-    /// The value of `expression`, text or a number, for a symbol C1 with Value "v".
+    /// The expression `text`, of any type, as a transform reads it.
+    SymbolExpression expressionOf(const std::string& text) {
+        // Behind `if`, which a field may be set to whatever its values' types.
+        const SymbolExpression chosen = transformValue("1 if true else (" + text + ")");
+        return qicad::get<FunctionApplicationExpression>(chosen).arguments[2];
+    }
+
+    /// The value of `expression` for a symbol C1 with Value "v".
     SymbolValue valueOf(const std::string& expression) {
         const qicad::Schematic schematic = parsed({{1, "C1", "v"}});
-        auto value = evaluate(transformValue(expression), SymbolUse(symbolAt(schematic, 0)));
+        auto value = evaluate(expressionOf(expression), SymbolUse(symbolAt(schematic, 0)));
         REQUIRE_OK(value);
         return std::move(*value);
     }
@@ -147,7 +165,7 @@ namespace {
     /// The error evaluating `expression` gives, or "" if it gives none.
     std::string evaluationError(const std::string& expression) {
         const qicad::Schematic schematic = parsed({{1, "C1", "v"}});
-        const auto value = evaluate(transformValue(expression), SymbolUse(symbolAt(schematic, 0)));
+        const auto value = evaluate(expressionOf(expression), SymbolUse(symbolAt(schematic, 0)));
         return value ? std::string() : value.error().message;
     }
 
@@ -354,7 +372,8 @@ TEST_CASE("symbol expressions are text, true or false, or numbers, and say which
     CHECK_EQ(transformError("A = concat('a')"), std::string("at column 5: there is no function concat: ++ joins texts"));
     CHECK_EQ(transformError("A = frob(1)"),
              std::string("at column 5: there is no function frob: there are number, isNumeric, unit, inferredUnit, string, siString, "
-                         "rkm, round, floor, ceil, e3 to e192, floorE3 to floorE192, ceilE3 to ceilE192 and nearestExp, besides the operators"));
+                         "rkm, round, floor, ceil, e3 to e192, floorE3 to floorE192, ceilE3 to ceilE192, nearestExp, filter, map, containsMatching, "
+                         "contains, any, all and none, besides the operators"));
     CHECK_EQ(transformError("A = e5(1)").substr(0, 41), std::string("at column 5: there is no function e5: the"));
     CHECK_EQ(transformError("A = round()"), std::string("at column 5: round takes one or two arguments, not 0"));
     CHECK_EQ(transformError("A = ceilE12('1k')"), std::string("at column 13: ceilE12 takes a number, but '1k' is text: number(...) reads text as one"));
@@ -404,8 +423,8 @@ TEST_CASE("symbol text forms say where they are wrong") {
     CHECK_EQ(predicateError("$(Value) == 'open"), std::string("at column 13: the string is not closed with '"));
     CHECK_EQ(predicateError("$('') == 'x'"), std::string("at column 3: a field name cannot be empty"));
     CHECK_EQ(predicateError("'a' if $(A)"), std::string("at column 12: expected else, found the end"));
-    CHECK_EQ(predicateError("if"),
-             std::string("at column 1: expected a value: a quoted string, a number, true, false, $(FIELD), $$(FIELD), a function or (, found if"));
+    CHECK_EQ(predicateError("if"), std::string("at column 1: expected a value: a quoted string, a number, true, false, $(FIELD), $$(FIELD), an array [...], a "
+                                               "function {x -> ...}, an application of one NAME(...), or (, found if"));
     // Columns count characters, not bytes.
     CHECK_EQ(predicateError("$(Value) == 'µ' $(Value)"), std::string("at column 17: expected an operator or the end, found $"));
 
@@ -420,8 +439,8 @@ TEST_CASE("symbol text forms say where they are wrong") {
     CHECK_EQ(transformError("Value = '1', B = '2'"), std::string("at column 12: expected the end (a list of changes is bracketed), found ,"));
     CHECK_EQ(transformError("[]"), std::string("at column 2: expected the name of a field to set, found ]"));
     CHECK_EQ(transformError("[A = 1"), std::string("at column 7: expected , or ], found the end"));
-    CHECK_EQ(transformError("A = 1 +"),
-             std::string("at column 8: expected a value: a quoted string, a number, true, false, $(FIELD), $$(FIELD), a function or (, found the end"));
+    CHECK_EQ(transformError("A = 1 +"), std::string("at column 8: expected a value: a quoted string, a number, true, false, $(FIELD), $$(FIELD), an array "
+                                                    "[...], a function {x -> ...}, an application of one NAME(...), or (, found the end"));
     CHECK_EQ(transformError("A = $$A"), std::string("at column 7: expected ( after $$, found A"));
     const auto twice = parseSymbolTransform("[A = 1, B = $(A), A = 2]");
     REQUIRE(!twice);
@@ -558,9 +577,9 @@ TEST_CASE("number, isNumeric and unit read SI and RKM notation") {
     // isNumeric tells whether number() reads a value without reading it: the same
     // texts as above, and a number, which number() writes and reads back.  It is
     // true or false, so a predicate, and not a field to set.
-    for (const std::string text : {"100", "100.0", "1,000.0", "12,345,678", "1e9", "100mF", "1e6pΩ", "3V3", "56nPoop", "4k7", "4K7Ω", "2R2", "R47",
-                                   "100R", "1kR", "10 Rpm", "4µ7", "4u7F", "100 nF", " -1.5k ", "10 %", "", "  ", "4,7", "1,0000", "abc", "1N4148",
-                                   "2N2222", ".", "-", "10k 1%", "inf", "1e999", "V5"}) {
+    for (const std::string text : {"100",    "100.0", "1,000.0", "12,345,678", "1e9", "100mF", "1e6pΩ",  "3V3",     "56nPoop", "4k7", "4K7Ω", "2R2",
+                                   "R47",    "100R",  "1kR",     "10 Rpm",     "4µ7", "4u7F",  "100 nF", " -1.5k ", "10 %",    "",    "  ",   "4,7",
+                                   "1,0000", "abc",   "1N4148",  "2N2222",     ".",   "-",     "10k 1%", "inf",     "1e999",   "V5"}) {
         CHECK_EQ(truth("isNumeric('" + text + "')"), parseQuantity(text).has_value());
     }
     CHECK(truth("isNumeric(1.5)"));
@@ -569,8 +588,7 @@ TEST_CASE("number, isNumeric and unit read SI and RKM notation") {
     // An `if` whose values differ in type is looked at as it is worked out.
     CHECK(truth("isNumeric(1 if true else 'x')"));
     CHECK(!truth("isNumeric(1 if false else 'x')"));
-    CHECK_EQ(predicateError("isNumeric(true)"),
-             std::string("at column 11: isNumeric takes text, but true is true or false: string(...) writes it as text"));
+    CHECK_EQ(predicateError("isNumeric(true)"), std::string("at column 11: isNumeric takes text, but true is true or false: string(...) writes it as text"));
     CHECK_EQ(transformError("A = isNumeric('1k')"),
              std::string("at column 5: a field is set to text or a number, but isNumeric('1k') is true or false: string(...) writes it as text"));
 }
@@ -947,6 +965,155 @@ TEST_CASE("symbol predicates compare text") {
 
     CHECK(matches(F{"&&", {}}, SymbolUse(symbolAt(schematic, 0))).value_or(false));
     CHECK(!matches(F{"||", {}}, SymbolUse(symbolAt(schematic, 0))).value_or(true));
+}
+
+TEST_CASE("arrays hold values of any types, numbered from 0") {
+    CHECK_EQ(evaluated("[4, 'a', true]"), std::string("[4, a, true]"));
+    CHECK_EQ(evaluated("[]"), std::string("[]"));
+    CHECK_EQ(evaluated("[4, 'a', true][1]"), std::string("a"));
+    CHECK_EQ(evaluated("[4, 'a', true][0] + 1"), std::string("5"));  // of its value's type
+    CHECK_EQ(evaluated("[[1, 2], [3]][0][1]"), std::string("2"));
+    CHECK_EQ(evaluated("-[4, 5][1]"), std::string("-5"));  // [N] binds tightest
+    CHECK_EQ(evaluated("[4, 5][2 / 2]"), std::string("5"));
+    CHECK_EQ(evaluated("[4, 5][number('1')]"), std::string("5"));
+    CHECK_EQ(evaluated("[$(Value), $(Reference)][1]"), std::string("C1"));
+    CHECK((valueOf("[1, 'a']") == SymbolValue(SymbolArray{{Number{1.0, 0}, std::string("a")}})));
+    CHECK((valueOf("[[1.0]]") == SymbolValue(SymbolArray{{SymbolArray{{Number{1.0, -1}}}}})));
+
+    CHECK_EQ(evaluationError("[1, 2][2]"), std::string("[1, 2] has no element 2: its elements are numbered 0 to 1"));
+    CHECK_EQ(evaluationError("[][0]"), std::string("[] has no element 0: it is empty"));
+    CHECK_EQ(evaluationError("[1, 2][-1]"), std::string("an array's elements are numbered 0, 1, 2 and on, and -1 is not one of those numbers"));
+    CHECK_EQ(evaluationError("[1, 2][0.5]"), std::string("an array's elements are numbered 0, 1, 2 and on, and 0.5 is not one of those numbers"));
+    CHECK_EQ(evaluationError("[1, 'a'][1] + 1"), std::string("+ takes a number, but 'a' is text: number(...) reads text as one"));
+    CHECK_EQ(evaluationError("string([1, [2, 'x']][1])"), std::string("string writes text, true or false, or a number, but [2, 'x'] is an array"));
+
+    // Compared element by element.
+    CHECK(truth("[1, '2'] == ['1', 2] && [1, 2] != [1, 2, 3] && [1, 2] != [2, 1] && [[1]] == [[1.0]] && [] == []"));
+    CHECK_EQ(truthError("[1, true] == [1, 1]"), std::string("== compares like with like, but true is true or false, and 1 is a number"));
+
+    CHECK_EQ(transformError("A = [1, 2]"), std::string("at column 5: a field is set to text or a number, but [1, 2] is an array"));
+    CHECK_EQ(transformError("A = $(B)[0]"), std::string("at column 5: [] takes an array, but $(B) is text"));
+    CHECK_EQ(transformError("A = [1, 2]['a']"), std::string("at column 12: [] takes a number, but 'a' is text: number(...) reads text as one"));
+    CHECK_EQ(transformError("A = [1, 2] ++ 'x'"), std::string("at column 5: ++ takes text, but [1, 2] is an array"));
+    CHECK_EQ(transformError("A = string([1])"), std::string("at column 12: string writes text, true or false, or a number, but [1] is an array"));
+    CHECK_EQ(transformError("A = [1, 2"), std::string("at column 10: expected , or ], found the end"));
+    CHECK_EQ(transformError("A = [1][0"), std::string("at column 10: expected an operator or ], found the end"));
+    CHECK_EQ(predicateError("[1] == 1"), std::string("at column 8: == compares like with like, but [1] is an array, and 1 is a number"));
+    CHECK_EQ(predicateError("[true]"), std::string("at column 1: a predicate must be true or false, but [true] is an array"));
+
+    // In a list of changes too.
+    const auto both = parseSymbolTransform("[A = [1, 'x'][1], B = [2][0]]");
+    REQUIRE_OK(both);
+    const qicad::Schematic schematic = parsed({{1, "C1", "v"}});
+    const auto made = assignments(*both, SymbolUse(symbolAt(schematic, 0)));
+    REQUIRE_OK(made);
+    CHECK((*made == std::vector<FieldAssignment>{{"A", "x"}, {"B", "2"}}));
+}
+
+TEST_CASE("functions are written {PARAMETER -> VALUE}, and called on each element") {
+    CHECK_EQ(evaluated("filter([1, 'x', '4k7', 2], {element -> isNumeric(element)})"), std::string("[1, 4k7, 2]"));
+    CHECK_EQ(evaluated("map([1, 2, 3], {n -> n * 2})"), std::string("[2, 4, 6]"));
+    CHECK_EQ(evaluated("map(['1k', '4k7'], {v -> rkm(number(v) * 2, 'R')})"), std::string("[2k, 9k4]"));
+    CHECK_EQ(evaluated("map([], {n -> n})"), std::string("[]"));
+    CHECK_EQ(evaluated("filter(['a', 'b'], {x -> 'true' if x == 'a' else '0'})"), std::string("[a]"));  // text taken as true or false
+    CHECK_EQ(evaluated("{x -> x}"), std::string("{x -> ...}"));
+
+    // A function reads the parameters of those it is written in, the innermost
+    // of a name first, and the use's fields.
+    CHECK_EQ(evaluated("map([1, 2], {a -> map([10, 20], {b -> a + b})})"), std::string("[[11, 21], [12, 22]]"));
+    CHECK_EQ(evaluated("map([1, 2], {a -> map([10, 20], {a -> a + 1})})"), std::string("[[11, 21], [11, 21]]"));
+    CHECK_EQ(evaluated("map(['x'], {f -> f ++ $(Value)})"), std::string("[xv]"));
+    CHECK_EQ(evaluated("map(['2'], {number -> number(number) + 1})"), std::string("[3]"));  // a function's name is no parameter's
+
+    // A function worked out is called as one written there is, with the
+    // parameters it was made among.
+    CHECK_EQ(evaluated("map([3, 4], [{x -> x * 2}][0])"), std::string("[6, 8]"));
+    CHECK_EQ(evaluated("filter([1, 2], {x -> x > 1} if true else 0)"), std::string("[2]"));
+    CHECK_EQ(evaluated("map([1, 2], {a -> map([10], [{b -> a * b}][0])[0]})"), std::string("[10, 20]"));
+    CHECK((valueOf("{x -> x}") == SymbolValue(SymbolFunction{"x", P{"x"}, {}})));
+    CHECK((valueOf("map([1], {a -> {b -> a}})[0]") == SymbolValue(SymbolFunction{"b", P{"a"}, {{"a", Number{1.0, 0}}}})));
+
+    // containsMatching calls it on no element after the first it gives true for.
+    CHECK(truth("containsMatching([1, 'x', 3], {e -> e == 'x'})"));
+    CHECK(truth("containsMatching([1, 'x'], {e -> e > 0})"));
+    CHECK(!truth("containsMatching([], {e -> e})"));
+    CHECK(!truth("containsMatching([1, 2], {e -> e > 2})"));
+    CHECK_EQ(truthError("containsMatching(['x', 1], {e -> e > 0})"), std::string("> takes a number, but 'x' is text: number(...) reads text as one"));
+    CHECK(truth("containsMatching(['R1', 'C1'], {r -> $(Reference) == r})"));
+
+    CHECK_EQ(evaluationError("filter([1, 2], [{x -> x}][0])"), std::string("filter's function must give true or false, but 1 is a number"));
+    CHECK_EQ(evaluationError("filter([1, 2], {x -> [x] if x > 1 else true})"), std::string("filter's function must give true or false, but [2] is an array"));
+    CHECK_EQ(evaluationError("map([1], [1][0])"), std::string("map takes a function, but 1 is a number"));
+    CHECK_EQ(evaluationError("map([1][0], {x -> x})"), std::string("map takes an array, but 1 is a number"));
+
+    CHECK_EQ(transformError("A = filter([1], {x -> 1})[0]"),
+             std::string("at column 17: filter's function must give true or false, but {x -> 1} gives a number"));
+    CHECK_EQ(transformError("A = string(containsMatching([1], {x -> [x]}))"),
+             std::string("at column 34: containsMatching's function must give true or false, but {x -> [x]} gives an array"));
+    CHECK_EQ(transformError("A = map([1], 1)[0]"), std::string("at column 14: map takes a function, but 1 is a number"));
+    CHECK_EQ(transformError("A = map(1, {x -> x})[0]"), std::string("at column 9: map takes an array, but 1 is a number"));
+    CHECK_EQ(transformError("A = map([1], {x -> y})[0]"),
+             std::string("at column 20: y is not a value: a field's value is written $(y), and text is quoted; the parameter here is x"));
+    CHECK_EQ(transformError("A = map([1], {x -> map([2], {y -> z})})[0]"),
+             std::string("at column 35: z is not a value: a field's value is written $(z), and text is quoted; the parameters here are x and y"));
+    CHECK_EQ(transformError("A = map([1], {true -> 1})[0]"),
+             std::string("at column 15: expected the name of the function's parameter, as in {element -> isNumeric(element)}, found true"));
+    CHECK_EQ(transformError("A = map([1], {a, b -> 1})[0]"),
+             std::string("at column 16: expected -> after the parameter's name (a function takes one), found ,"));
+    CHECK_EQ(transformError("A = map([1], {a -> 1)[0]"), std::string("at column 21: expected an operator or }, found )"));
+    CHECK_EQ(transformError("A = {x -> x}"), std::string("at column 5: a field is set to text or a number, but {x -> x} is a function"));
+    CHECK_EQ(predicateError("{x -> x} == {x -> x}"), std::string("at column 1: == compares no functions, and {x -> x} is one"));
+    CHECK_EQ(predicateError("contains([{x -> x}], {x -> x})"), std::string());  // never equal, but not refused
+}
+
+TEST_CASE("any, all, none and contains look through arrays") {
+    CHECK(truth("any([false, true]) && !any([false]) && !any([])"));
+    CHECK(truth("all([true, '1']) && !all([true, false]) && all([])"));
+    CHECK(truth("none([false, '0']) && !none([false, true]) && none([])"));
+    CHECK(truth("any(map(['C1', 'R5'], {r -> r ~~ 'R.*'}))"));
+    // Every element is looked at.
+    CHECK_EQ(truthError("any([true, 1])"), std::string("any's elements must be true or false, but 1 is a number"));
+    CHECK_EQ(truthError("all([false, 'x'])"), std::string("all's elements must be true or false, and 'x' is neither (true and 1 are true, false and 0 false)"));
+    CHECK_EQ(truthError("none([[true]])"), std::string("none's elements must be true or false, but [true] is an array"));
+
+    // As == finds them, where it compares them.
+    CHECK(truth("contains([1, 'a', true, [2]], '1') && contains([1, 'a', true, [2]], [2]) && contains(['4k7'], 4700)"));
+    CHECK(truth("contains(['R1', 'C1'], $(Reference)) && contains([1, 'x'], 'x')"));
+    CHECK(!truth("contains([true], 1) || contains([], 1) || contains([{x -> x}], 1) || contains(['1k'], 1020)"));
+
+    CHECK_EQ(predicateError("any([1], [2])"), std::string("at column 1: any takes one argument, not 2"));
+    CHECK_EQ(predicateError("contains('a', 'a')"), std::string("at column 10: contains takes an array, but 'a' is text"));
+}
+
+TEST_CASE("arrays and functions built by hand are checked and evaluated") {
+    using A = ArrayExpression;
+    using Fn = FunctionExpression;
+    const qicad::Schematic schematic = parsed({{1, "C1", "v"}});
+    const SymbolUse use(symbolAt(schematic, 0));
+    const SymbolExpression array = A{{C{1.0}, V{"Value"}}};
+    CHECK(typeOf(array).value_or(SymbolValueType::Text) == SymbolValueType::Array);
+    CHECK(typeOf(F{"[]", {array, C{1.0}}}).value_or(SymbolValueType::Text) == SymbolValueType::Dynamic);
+    CHECK(typeOf(Fn{"n", P{"n"}}).value_or(SymbolValueType::Text) == SymbolValueType::Function);
+    CHECK((evaluate(F{"[]", {array, C{1.0}}}, use).value_or(SymbolValue()) == SymbolValue(std::string("v"))));
+    const auto marked = evaluate(F{"map", {array, Fn{"n", F{"++", {P{"n"}, C{"!"}}}}}}, use);
+    REQUIRE_OK(marked);
+    CHECK((*marked == SymbolValue(SymbolArray{{std::string("1!"), std::string("v!")}})));
+
+    const auto unbound = typeOf(F{"map", {array, Fn{"n", P{"m"}}}});
+    REQUIRE(!unbound);
+    CHECK_EQ(unbound.error().message, std::string("there is no parameter m here"));
+    const auto unnamed = evaluate(Fn{"", C{1.0}}, use);
+    REQUIRE(!unnamed);
+    CHECK_EQ(unnamed.error().message, std::string("a function's parameter must have a name"));
+    const auto gives = typeOf(F{"filter", {array, Fn{"n", C{1.0}}}});
+    REQUIRE(!gives);
+    CHECK_EQ(gives.error().message, std::string("filter's function must give true or false, but argument 2 gives a number"));
+
+    // As the text form reads them.
+    const auto read = parseSymbolTransform("A = map([1, 'a'], {x -> x ++ $(B)})[0]");
+    REQUIRE_OK(read);
+    const SymbolExpression expected = F{"[]", {F{"map", {A{{C{Number{1.0, 0}}, C{"a"}}}, Fn{"x", F{"++", {P{"x"}, V{"B"}}}}}}, C{Number{0.0, 0}}}};
+    CHECK((std::get<FieldTransform>(*read).value == expected));
 }
 
 TEST_CASE("a symbol's fields are read expanded on a use, or as stored") {
