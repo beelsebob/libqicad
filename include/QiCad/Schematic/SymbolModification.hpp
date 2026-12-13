@@ -1,7 +1,7 @@
 // Choosing placed symbols by their fields, and changing those fields: the
-// structured predicates and transforms Schematic::modifySymbols() takes, what
-// they read (SymbolUse), and the text forms `qicad modifySymbols` reads.  The
-// conventions of Schematic.hpp apply.
+// expressions Schematic::modifySymbols() takes, as predicates and in
+// transforms, what they read (SymbolUse), and the text forms `qicad
+// modifySymbols` reads.  The conventions of Schematic.hpp apply.
 //
 // A placed symbol is looked at on each use of its sheet, as the same symbol
 // can read differently on each: a field's value is its property's text (the
@@ -9,35 +9,37 @@
 // shows them (Environment::shownText() in its scope), and a field the symbol
 // does not have reads as the empty string.  Each use's `Reference` is the
 // reference recorded for it, which the `Reference` property only caches for
-// the first.  The literal comparisons and `$$(...)` read the text as stored
+// the first.  `$$(...)` and the literal comparisons read the text as stored
 // instead, variables unexpanded (and `Reference` still the use's own).
 // Design variants' field values are neither read nor changed.
 //
-// The text forms:
+// The text forms are of one expression language:
 //
-//     Value == '100nF' && Reference ~~ 'C.*' && Reference != 'C12'
-//     [Value = '1µF', 'Modification Count' = 1 + $('Modification Count')]
+//     $(Value) == '100nF' && $(Reference) ~~ 'C.*' && $(Reference) != 'C12'
+//     [$(Value) = '1µF', $('Modification Count') = 1 + $('Modification Count')]
 //
-// A predicate compares fields with `==`, `!=`, `~~` (matches a regular
-// expression) and `!~` (does not), or as stored with `===`, `!==`, `~~~` and
-// `!~~`, combined with `&&`, `||`, `!` and parentheses; `!` binds tighter
-// than `&&`, which binds tighter than `||`.  The left of a comparison names a
-// field, bare (`Value`), quoted (`'Modification Count'`) or as `$(...)`, and
-// its right is a quoted string or a number, compared as written.
+// An expression is text or true or false.  Text is a quoted string, a
+// number (as written: `4.50` is not `4.5`), a field's value `$(FIELD)` or as
+// stored `$$(FIELD)` (FIELD a name, or quoted), text joined by `concat(...)`,
+// or arithmetic on text with `+`, `-`, `*` and `/` (and `-` negating).  True
+// or false is a comparison of two texts, by `==`, `!=`, `~~` (matches a
+// regular expression) and `!~` (does not), or with every field in either
+// read as stored, by `===`, `!==`, `~~~` and `!~~`; or true and false
+// combined by `&&`, `||` and `!`.  Loosest first: `||`, `&&`, `!`, the
+// comparisons, `+` and `-`, `*` and `/`, then negation; parentheses group.
+// Each operator and function takes only the type it says, and text is never
+// true or false, nor the other way, so a comparison cannot be text.
 //
-// A transform is a bracketed, comma-separated list of `FIELD = EXPRESSION`; a
-// single one may leave its brackets off.  Every expression is evaluated
-// against the symbol as it was, before any field is set, so `[A = $(B), B =
-// $(A)]` swaps them, and no field may be set twice.  An expression is a
-// quoted string, a number, a field's value `$(FIELD)`, or as stored
-// `$$(FIELD)` (FIELD bare or quoted), `+`, `-`, `*` and `/` (binding as
-// usual, and `-` also negating), parentheses, or a function applied as
-// `NAME(ARGUMENT, ...)`.
+// A predicate is an expression that is true or false.  A transform is a
+// statement `$(FIELD) = EXPRESSION`, whose expression is text, or a
+// bracketed, comma-separated list of them.  Every expression is evaluated
+// against the symbol as it was, before any field is set, so `[$(A) = $(B),
+// $(B) = $(A)]` swaps them, and no field may be set twice.
 //
 // Strings are quoted with `'` or `"`; within one, a backslash before its quote
 // or another backslash stands for that (`'it\'s'`), and any other is kept, as
-// regular expressions have them (`'C\d+'`).  Bare names are letters, digits
-// and `_`, not starting with a digit.
+// regular expressions have them (`'C\d+'`).  Names are letters, digits and
+// `_`, not starting with a digit.
 #pragma once
 
 #include <cstddef>
@@ -92,68 +94,26 @@ namespace qicad::schematic {
         [[nodiscard]] std::string field(std::string_view name, bool literal = false) const;
     };
 
-    // --- predicates ------------------------------------------------------------------
-
-    /// How a FieldPredicate compares a field's value with its own.
-    enum class FieldComparison {
-        Equal,       ///< `==`: the same text.
-        NotEqual,    ///< `!=`: different text.
-        Matches,     ///< `~~`: the whole value matches the ECMAScript regular expression.
-        NotMatches,  ///< `!~`: it does not.
-    };
-
-    /// Whether field `field` compares with `value` as `comparison` says.
-    struct FieldPredicate {
-        FieldComparison comparison = FieldComparison::Equal;
-        std::string field;
-        /// The text compared with, or for Matches and NotMatches the pattern.
-        std::string value;
-        /// Whether the field's text is compared as stored (`===`, `!==`, `~~~`,
-        /// `!~~`) rather than expanded.
-        bool literal = false;
-
-        friend bool operator==(const FieldPredicate&, const FieldPredicate&) = default;
-    };
-
-    struct AndPredicate;
-    struct OrPredicate;
-    struct NotPredicate;
-
-    /// A test of a placed symbol on one use of its sheet.
-    using SymbolPredicate = std::variant<FieldPredicate, Indirect<AndPredicate>, Indirect<OrPredicate>, Indirect<NotPredicate>>;
-
-    /// True when every operand is (so when there are none).
-    struct AndPredicate {
-        std::vector<SymbolPredicate> operands;
-
-        friend bool operator==(const AndPredicate&, const AndPredicate&) = default;
-    };
-
-    /// True when any operand is (so never when there are none).
-    struct OrPredicate {
-        std::vector<SymbolPredicate> operands;
-
-        friend bool operator==(const OrPredicate&, const OrPredicate&) = default;
-    };
-
-    /// True when its operand is not.
-    struct NotPredicate {
-        SymbolPredicate operand;
-
-        friend bool operator==(const NotPredicate&, const NotPredicate&) = default;
-    };
-
     // --- expressions -----------------------------------------------------------------
 
-    /// A value as written.
+    /// What an expression gives.
+    enum class SymbolValueType {
+        Text,
+        Boolean,  ///< True or false.
+    };
+
+    /// The value of an expression.
+    using SymbolValue = std::variant<std::string, bool>;
+
+    /// A value as written: text.
     struct ConstantExpression {
         std::string value;
 
         friend bool operator==(const ConstantExpression&, const ConstantExpression&) = default;
     };
 
-    /// The value of field `field` (SymbolUse::field()): `$(...)`, or as stored
-    /// `$$(...)`.
+    /// The value of field `field` (SymbolUse::field()), text: `$(...)`, or as
+    /// stored `$$(...)`.
     struct FieldValueExpression {
         std::string field;
         bool literal = false;
@@ -163,22 +123,37 @@ namespace qicad::schematic {
 
     struct FunctionApplicationExpression;
 
-    /// A value computed from a placed symbol's fields.  Every value is text;
-    /// arithmetic reads its operands as numbers.
+    /// A value computed from a placed symbol's fields.
     using SymbolExpression = std::variant<ConstantExpression, FieldValueExpression, Indirect<FunctionApplicationExpression>>;
 
-    /// `function` applied to the values of `arguments`.  The functions:
+    /// An expression that is true or false: a test of a placed symbol on one use
+    /// of its sheet.
+    using SymbolPredicate = SymbolExpression;
+
+    /// `function` applied to the values of `arguments`.  The functions, which
+    /// the operators of the text form name:
     ///
     ///  * `+`, `-`, `*` and `/` take two numbers, and `-` also one, which it
-    ///    negates.  A number is decimal, as `12`, `-0.5` or `1e3`, and the
-    ///    empty string counts as 0, so that a field not yet set can be counted
-    ///    from; other text fails.  Integers are added, subtracted, multiplied
-    ///    and divided exactly when the answer is an integer; other answers are
-    ///    written as briefly as gives back the same double.
-    ///  * `concat` joins the text of any number of values.
+    ///    negates, giving text.  A number is decimal, as `12`, `-0.5` or `1e3`,
+    ///    and the empty string counts as 0, so that a field not yet set can be
+    ///    counted from; other text fails.  Integers are added, subtracted,
+    ///    multiplied and divided exactly when the answer is an integer; other
+    ///    answers are written as briefly as gives back the same double.
+    ///  * `concat` joins any number of texts.
+    ///  * `==`, `!=`, `~~` and `!~` compare two texts, giving true or false:
+    ///    equal, not equal, the whole of the first matches the ECMAScript
+    ///    regular expression the second is, or it does not.  `===`, `!==`,
+    ///    `~~~` and `!~~` compare them as those do, with every field in either
+    ///    read as stored.
+    ///  * `&&` and `||` take any number of trues and falses: true when all are
+    ///    (so when there are none), or when any is (so never when there are
+    ///    none), looking at no more than they need.  `!` takes one, and gives
+    ///    the other.
     ///
-    /// Others fail with ErrorCode::InvalidArgument, as do wrong numbers of
-    /// arguments, text that is not a number, and division by zero.
+    /// Others fail with ErrorCode::InvalidArgument, as do wrong numbers or
+    /// types of arguments (typeOf()), text that is not a number, and division
+    /// by zero; a pattern that is not a regular expression fails with
+    /// ErrorCode::InvalidValue.
     struct FunctionApplicationExpression {
         std::string function;
         std::vector<SymbolExpression> arguments;
@@ -188,10 +163,10 @@ namespace qicad::schematic {
 
     // --- transforms ------------------------------------------------------------------
 
-    /// Sets field `field` to the value of `value`, adding the field when the
-    /// symbol has none by that name.  A new field is hidden, at the symbol's
-    /// position, unrotated, in the default font (1.27 mm), and follows the
-    /// others.
+    /// Sets field `field` to the value of `value`, which is to be text, adding
+    /// the field when the symbol has none by that name.  A new field is hidden,
+    /// at the symbol's position, unrotated, in the default font (1.27 mm), and
+    /// follows the others.
     ///
     /// Every field but `Reference` is one for every use of the symbol's sheet.
     /// `Reference` sets the reference recorded for the use (see transformed()).
@@ -225,43 +200,54 @@ namespace qicad::schematic {
 
     // --- using them ------------------------------------------------------------------
 
-    /// `predicate` made ready to test uses with, its regular expressions
-    /// compiled.  Fails with ErrorCode::InvalidValue for a pattern that is not
-    /// a regular expression.
-    [[nodiscard]] Result<std::function<bool(const SymbolUse&)>> compile(const SymbolPredicate& predicate);
+    /// What `expression` gives.  Fails with ErrorCode::InvalidArgument, saying
+    /// what is wrong, for a function that does not exist, or is given the wrong
+    /// number or types of arguments.
+    [[nodiscard]] Result<SymbolValueType> typeOf(const SymbolExpression& expression);
 
-    /// Whether `use` passes `predicate`; fails as compile().  To test many,
-    /// compile() once.
+    /// A predicate made ready to test uses with.
+    using SymbolTest = std::function<Result<bool>(const SymbolUse&)>;
+
+    /// `predicate` made ready to test uses with, the regular expressions written
+    /// in it compiled.  Fails as typeOf() does, and with
+    /// ErrorCode::InvalidArgument when it is not true or false; and with
+    /// ErrorCode::InvalidValue for a pattern written in it that is not a
+    /// regular expression.  The test fails as evaluate() does.
+    [[nodiscard]] Result<SymbolTest> compile(const SymbolPredicate& predicate);
+
+    /// Whether `use` passes `predicate`; fails as compile() and the test do.
+    /// To test many, compile() once.
     [[nodiscard]] Result<bool> matches(const SymbolPredicate& predicate, const SymbolUse& use);
 
-    /// The value of `expression` on `use`.
-    [[nodiscard]] Result<std::string> evaluate(const SymbolExpression& expression, const SymbolUse& use);
+    /// The value of `expression` on `use`.  Fails as typeOf() does, and as
+    /// FunctionApplicationExpression says.
+    [[nodiscard]] Result<SymbolValue> evaluate(const SymbolExpression& expression, const SymbolUse& use);
 
     /// The fields `transform` sets on `use`, and their values, in order, all
     /// evaluated against `use`.  Fails, with the field and reason, when an
-    /// expression cannot be evaluated; and with ErrorCode::InvalidArgument
-    /// when a field has no name or is set twice.
+    /// expression cannot be evaluated or is not text; and with
+    /// ErrorCode::InvalidArgument when a field has no name or is set twice.
     [[nodiscard]] Result<std::vector<FieldAssignment>> assignments(const SymbolTransform& transform, const SymbolUse& use);
 
     /// The symbol of `use` with `transform`'s assignments() made.  (Not
-    /// `apply`, which would meet std::apply by argument-dependent lookup.)  `Reference`
-    /// sets the reference recorded for `use.sheetPath` (each record of it, in
-    /// any project, or a new one under `use.project` when the symbol records
-    /// only other uses), and the property too when the symbol records no other
-    /// use, as it may be another's (Schematic::modifySymbols() keeps it that
-    /// of the first).  With no sheet path it sets the property, and the record
-    /// of the one use the symbol records, failing with
+    /// `apply`, which would meet std::apply by argument-dependent lookup.)
+    /// `Reference` sets the reference recorded for `use.sheetPath` (each record
+    /// of it, in any project, or a new one under `use.project` when the symbol
+    /// records only other uses), and the property too when the symbol records
+    /// no other use, as it may be another's (Schematic::modifySymbols() keeps
+    /// it that of the first).  With no sheet path it sets the property, and the
+    /// record of the one use the symbol records, failing with
     /// ErrorCode::InvalidArgument when it records more than one.
     [[nodiscard]] Result<SymbolInstanceItem> transformed(const SymbolTransform& transform, const SymbolUse& use);
 
     /// Reads a predicate's text form.  Fails with ErrorCode::InvalidSyntax,
-    /// saying where and what was expected.
+    /// saying where and what was expected, and with ErrorCode::InvalidArgument
+    /// where it is of the wrong type, or for a function that does not exist or
+    /// takes other arguments.
     [[nodiscard]] Result<SymbolPredicate> parseSymbolPredicate(std::string_view text);
 
-    /// Reads a transform's text form.  Fails with ErrorCode::InvalidSyntax,
-    /// saying where and what was expected, and with ErrorCode::InvalidArgument
-    /// for a function that does not exist or takes other arguments, or a field
-    /// set twice.
+    /// Reads a transform's text form.  Fails as parseSymbolPredicate() does, and
+    /// with ErrorCode::InvalidArgument for a field set twice.
     [[nodiscard]] Result<SymbolTransform> parseSymbolTransform(std::string_view text);
 
     // --- across a project ------------------------------------------------------------

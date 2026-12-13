@@ -1,5 +1,5 @@
 // Choosing placed symbols by their fields, and changing those fields: the
-// predicates, expressions and transforms of Schematic/SymbolModification.hpp,
+// expressions and transforms of Schematic/SymbolModification.hpp,
 // their text forms, and the Schematic members that use them.
 //
 // None of this is in the format documents: it is the library's own, and so
@@ -197,27 +197,90 @@ namespace qicad {
                 return a / b;
             }
 
-            /// Whether `function` is one of the arithmetic functions.
+            // --- functions ---------------------------------------------------------
+
+            constexpr std::size_t any = std::numeric_limits<std::size_t>::max();
+
+            /// What a function takes and gives.
+            struct Signature {
+                SymbolValueType takes = SymbolValueType::Text;
+                SymbolValueType gives = SymbolValueType::Text;
+                std::size_t least = 0;
+                std::size_t most = any;
+            };
+
+            /// How a comparison compares.
+            struct Comparison {
+                bool pattern = false;  ///< By regular expression, else as text.
+                bool positive = true;  ///< True when they match, else when not.
+                bool stored = false;   ///< With fields read as stored.
+            };
+
+            std::optional<Comparison> comparisonOf(std::string_view function) {
+                static constexpr std::pair<std::string_view, Comparison> all[] = {
+                    {"==", {false, true, false}}, {"!=", {false, false, false}}, {"~~", {true, true, false}}, {"!~", {true, false, false}},
+                    {"===", {false, true, true}}, {"!==", {false, false, true}}, {"~~~", {true, true, true}}, {"!~~", {true, false, true}},
+                };
+                const auto* const found = std::ranges::find(all, function, &std::pair<std::string_view, Comparison>::first);
+                return found == std::ranges::end(all) ? std::nullopt : std::optional(found->second);
+            }
+
             bool isArithmetic(std::string_view function) {
                 return function == "+" || function == "-" || function == "*" || function == "/";
             }
 
-            /// What is wrong with applying `function` to `count` arguments, if anything.
-            std::optional<Error> checkCall(std::string_view function, std::size_t count) {
+            std::optional<Signature> signatureOf(std::string_view function) {
+                using enum SymbolValueType;
                 if (function == "concat") {
-                    return std::nullopt;
+                    return Signature{Text, Text, 0, any};
                 }
-                if (!isArithmetic(function)) {
-                    return Error{ErrorCode::InvalidArgument, std::format("there is no function {}: there are +, -, *, / and concat", function)};
+                if (isArithmetic(function)) {
+                    return Signature{Text, Text, function == "-" ? 1U : 2U, 2};
                 }
-                if (count == 2 || (count == 1 && function == "-")) {
-                    return std::nullopt;
+                if (comparisonOf(function)) {
+                    return Signature{Text, Boolean, 2, 2};
                 }
-                return Error{
-                    ErrorCode::InvalidArgument, std::format("{} takes two arguments{}, not {}", function, function == "-" ? ", or one to negate" : "", count)};
+                if (function == "&&" || function == "||") {
+                    return Signature{Boolean, Boolean, 0, any};
+                }
+                if (function == "!") {
+                    return Signature{Boolean, Boolean, 1, 1};
+                }
+                return std::nullopt;
             }
 
-            /// `function` applied to `values`, which checkCall() has passed.
+            std::string_view typeName(SymbolValueType type) {
+                return type == SymbolValueType::Text ? "text" : "true or false";
+            }
+
+            /// What `function` gives applied to arguments of `types`, or what is
+            /// wrong, setting `culprit` to the argument at fault, if one is.
+            /// `shown(i)` names argument i in messages.
+            Result<SymbolValueType> applicationType(std::string_view function, const std::vector<SymbolValueType>& types,
+                                                    const std::function<std::string(std::size_t)>& shown, std::size_t& culprit) {
+                culprit = any;
+                const auto signature = signatureOf(function);
+                if (!signature) {
+                    return std::unexpected(
+                        Error{ErrorCode::InvalidArgument, std::format("there is no function {}: there is concat, besides the operators", function)});
+                }
+                if (types.size() < signature->least || types.size() > signature->most) {
+                    const std::string takes = function == "-" ? "two arguments, or one to negate" : function == "!" ? "one argument" : "two arguments";
+                    return std::unexpected(Error{ErrorCode::InvalidArgument, std::format("{} takes {}, not {}", function, takes, types.size())});
+                }
+                for (std::size_t i = 0; i < types.size(); ++i) {
+                    if (types[i] != signature->takes) {
+                        culprit = i;
+                        return std::unexpected(Error{
+                            ErrorCode::InvalidArgument,
+                            std::format("{} takes {}, but {} is {}", function, typeName(signature->takes), shown(i), typeName(types[i]))});
+                    }
+                }
+                return signature->gives;
+            }
+
+            /// Text function `function` applied to `values`, which applicationType()
+            /// has passed.
             Result<std::string> call(std::string_view function, const std::vector<std::string>& values) {
                 if (function == "concat") {
                     std::string out;
@@ -259,83 +322,128 @@ namespace qicad {
                 return written(answer);
             }
 
-            // --- predicates --------------------------------------------------------
+            // --- evaluation --------------------------------------------------------
 
-            using Test = std::function<bool(const SymbolUse&)>;
+            /// An expression made ready to evaluate: `stored` when its fields are
+            /// to be read as stored.
+            using Evaluator = std::function<Result<SymbolValue>(const SymbolUse& use, bool stored)>;
 
-            Result<Test> compiled(const SymbolPredicate& predicate);
-
-            Result<Test> compiledField(const FieldPredicate& predicate) {
-                std::string field = predicate.field;
-                const bool literal = predicate.literal;
-                switch (predicate.comparison) {
-                    case FieldComparison::Equal:
-                    case FieldComparison::NotEqual: {
-                        const bool equal = predicate.comparison == FieldComparison::Equal;
-                        return Test([field = std::move(field), value = predicate.value, equal, literal](const SymbolUse& use) {
-                            return (use.field(field, literal) == value) == equal;
-                        });
-                    }
-                    case FieldComparison::Matches:
-                    case FieldComparison::NotMatches: {
-                        const bool match = predicate.comparison == FieldComparison::Matches;
-                        std::regex pattern;
-                        try {
-                            pattern = std::regex(predicate.value, std::regex::ECMAScript);
-                        } catch (const std::regex_error& error) {
-                            return std::unexpected(
-                                Error{ErrorCode::InvalidValue, std::format("'{}' is not a regular expression: {}", predicate.value, error.what())});
-                        }
-                        return Test([field = std::move(field), pattern = std::move(pattern), match, literal](const SymbolUse& use) {
-                            const std::string text = use.field(field, literal);
-                            return std::regex_match(text, pattern) == match;
-                        });
-                    }
+            Result<std::regex> patternOf(const std::string& text) {
+                try {
+                    return std::regex(text, std::regex::ECMAScript);
+                } catch (const std::regex_error& error) {
+                    return std::unexpected(Error{ErrorCode::InvalidValue, std::format("'{}' is not a regular expression: {}", text, error.what())});
                 }
-                return std::unexpected(Error{ErrorCode::InvalidArgument, "unknown field comparison"});
             }
 
-            /// The operands of an AndPredicate or OrPredicate, compiled.
-            Result<std::vector<Test>> compiledAll(const std::vector<SymbolPredicate>& operands) {
-                std::vector<Test> out;
-                out.reserve(operands.size());
-                for (const auto& operand : operands) {
-                    auto test = compiled(operand);
-                    if (!test) {
-                        return std::unexpected(std::move(test.error()));
-                    }
-                    out.push_back(std::move(*test));
-                }
-                return out;
-            }
-
-            Result<Test> compiled(const SymbolPredicate& predicate) {
+            /// `expression`, which typeOf() has passed, made ready to evaluate:
+            /// its constant patterns compiled.
+            Result<Evaluator> compiled(const SymbolExpression& expression) {
                 return qicad::visit(
-                    [](const auto& p) -> Result<Test> {
-                        using P = std::decay_t<decltype(p)>;
-                        if constexpr (std::is_same_v<P, FieldPredicate>) {
-                            return compiledField(p);
-                        } else if constexpr (std::is_same_v<P, NotPredicate>) {
-                            auto operand = compiled(p.operand);
-                            if (!operand) {
-                                return std::unexpected(std::move(operand.error()));
-                            }
-                            return Test([operand = std::move(*operand)](const SymbolUse& use) { return !operand(use); });
-                        } else {
-                            auto operands = compiledAll(p.operands);
-                            if (!operands) {
-                                return std::unexpected(std::move(operands.error()));
-                            }
-                            constexpr bool all = std::is_same_v<P, AndPredicate>;
-                            return Test([operands = std::move(*operands)](const SymbolUse& use) {
-                                const auto passes = [&use](const Test& test) {
-                                    return test(use);
-                                };
-                                return all ? std::ranges::all_of(operands, passes) : std::ranges::any_of(operands, passes);
+                    [](const auto& e) -> Result<Evaluator> {
+                        using E = std::decay_t<decltype(e)>;
+                        if constexpr (std::is_same_v<E, ConstantExpression>) {
+                            return Evaluator([value = e.value](const SymbolUse&, bool) -> Result<SymbolValue> { return value; });
+                        } else if constexpr (std::is_same_v<E, FieldValueExpression>) {
+                            return Evaluator([field = e.field, literal = e.literal](const SymbolUse& use, bool stored) -> Result<SymbolValue> {
+                                return use.field(field, literal || stored);
                             });
+                        } else {
+                            std::vector<Evaluator> arguments;
+                            arguments.reserve(e.arguments.size());
+                            for (const auto& argument : e.arguments) {
+                                auto each = compiled(argument);
+                                if (!each) {
+                                    return each;
+                                }
+                                arguments.push_back(std::move(*each));
+                            }
+                            if (e.function == "&&" || e.function == "||") {
+                                const bool all = e.function == "&&";
+                                return Evaluator([arguments = std::move(arguments), all](const SymbolUse& use, bool stored) -> Result<SymbolValue> {
+                                    for (const auto& argument : arguments) {
+                                        auto value = argument(use, stored);
+                                        if (!value) {
+                                            return value;
+                                        }
+                                        if (std::get<bool>(*value) != all) {
+                                            return !all;
+                                        }
+                                    }
+                                    return all;
+                                });
+                            }
+                            if (e.function == "!") {
+                                return Evaluator([operand = std::move(arguments.front())](const SymbolUse& use, bool stored) -> Result<SymbolValue> {
+                                    auto value = operand(use, stored);
+                                    if (!value) {
+                                        return value;
+                                    }
+                                    return !std::get<bool>(*value);
+                                });
+                            }
+                            if (const auto comparison = comparisonOf(e.function)) {
+                                std::optional<std::regex> constant;
+                                if (const auto* pattern = std::get_if<ConstantExpression>(&e.arguments[1]); pattern && comparison->pattern) {
+                                    auto made = patternOf(pattern->value);
+                                    if (!made) {
+                                        return std::unexpected(std::move(made.error()));
+                                    }
+                                    constant = std::move(*made);
+                                }
+                                return Evaluator([arguments = std::move(arguments), how = *comparison, constant = std::move(constant)](
+                                                     const SymbolUse& use, bool stored) -> Result<SymbolValue> {
+                                    std::string sides[2];
+                                    for (std::size_t i = 0; i < 2; ++i) {
+                                        auto value = arguments[i](use, stored || how.stored);
+                                        if (!value) {
+                                            return value;
+                                        }
+                                        sides[i] = std::get<std::string>(std::move(*value));
+                                    }
+                                    if (!how.pattern) {
+                                        return (sides[0] == sides[1]) == how.positive;
+                                    }
+                                    if (constant) {
+                                        return std::regex_match(sides[0], *constant) == how.positive;
+                                    }
+                                    auto pattern = patternOf(sides[1]);
+                                    if (!pattern) {
+                                        return std::unexpected(std::move(pattern.error()));
+                                    }
+                                    return std::regex_match(sides[0], *pattern) == how.positive;
+                                });
+                            }
+                            return Evaluator(
+                                [function = e.function, arguments = std::move(arguments)](const SymbolUse& use, bool stored) -> Result<SymbolValue> {
+                                    std::vector<std::string> values;
+                                    values.reserve(arguments.size());
+                                    for (const auto& argument : arguments) {
+                                        auto value = argument(use, stored);
+                                        if (!value) {
+                                            return value;
+                                        }
+                                        values.push_back(std::get<std::string>(std::move(*value)));
+                                    }
+                                    return call(function, values);
+                                });
                         }
                     },
-                    predicate);
+                    expression);
+            }
+
+            /// `expression` made ready to evaluate, if it is of type `type`;
+            /// `what` names it in messages.
+            Result<Evaluator> compiledAs(const SymbolExpression& expression, SymbolValueType type, std::string_view what) {
+                const auto found = typeOf(expression);
+                if (!found) {
+                    return std::unexpected(found.error());
+                }
+                if (*found != type) {
+                    return std::unexpected(
+                        Error{ErrorCode::InvalidArgument, std::format("{} must be {}, but it is {}", what, typeName(type), typeName(*found))});
+                }
+                return compiled(expression);
             }
 
             // --- transforms --------------------------------------------------------
@@ -372,8 +480,17 @@ namespace qicad {
                 std::size_t offset = 0;
             };
 
+            /// An expression read, and where its text is.
+            struct Parsed {
+                SymbolExpression expression;
+                SymbolValueType type = SymbolValueType::Text;
+                /// Its text's start and end, in bytes from the start of the text.
+                std::size_t begin = 0;
+                std::size_t end = 0;
+            };
+
             /// Reads the text forms of predicates and transforms (see
-            /// Schematic/SymbolModification.hpp).
+            /// Schematic/SymbolModification.hpp), checking their types as it goes.
             class Parser {
             public:
                 explicit Parser(std::string_view text) : _text(text) {}
@@ -382,14 +499,21 @@ namespace qicad {
                     if (auto read = next(); !read) {
                         return std::unexpected(read.error());
                     }
-                    auto out = disjunction();
+                    auto out = expression();
                     if (!out) {
-                        return out;
+                        return std::unexpected(std::move(out.error()));
                     }
                     if (_token.kind != TokenKind::End) {
-                        return std::unexpected(expected("&&, || or the end"));
+                        return std::unexpected(
+                            expected(isSymbol("=") ? "an operator or the end (== compares; = sets a field, in a transform)" : "an operator or the end"));
                     }
-                    return out;
+                    if (out->type != SymbolValueType::Boolean) {
+                        return std::unexpected(Error{
+                            ErrorCode::InvalidArgument, std::format("at column {}: a predicate must be true or false, but {} is text: compare it, with ==, "
+                                                                    "!=, ~~ or !~, or as stored ===, !==, ~~~ or !~~",
+                                                                    column(out->begin), source(*out))});
+                    }
+                    return std::move(out->expression);
                 }
 
                 Result<SymbolTransform> transform() {
@@ -405,7 +529,7 @@ namespace qicad {
                                 return std::unexpected(read.error());
                             }
                             const std::size_t at = _token.offset;
-                            auto each = assignment();
+                            auto each = statement();
                             if (each && !named.insert(each->field).second) {
                                 return std::unexpected(Error{
                                     ErrorCode::InvalidArgument, std::format("at column {}: {} is set twice: every change reads the "
@@ -425,7 +549,7 @@ namespace qicad {
                         }
                         out = SymbolTransform(std::move(all));
                     } else {
-                        auto one = assignment();
+                        auto one = statement();
                         if (!one) {
                             return std::unexpected(std::move(one.error()));
                         }
@@ -439,117 +563,26 @@ namespace qicad {
                 }
 
             private:
-                // --- predicates
-
-                Result<SymbolPredicate> disjunction() {
-                    return chain<OrPredicate>("||", [this] { return conjunction(); });
-                }
-
-                Result<SymbolPredicate> conjunction() {
-                    return chain<AndPredicate>("&&", [this] { return negation(); });
-                }
-
-                /// `operand (OPERATOR operand)...`, as a P of the operands when there
-                /// are several.
-                template <class P, class Operand>
-                Result<SymbolPredicate> chain(std::string_view op, Operand operand) {
-                    auto first = operand();
-                    if (!first || !isSymbol(op)) {
-                        return first;
+                /// `$(FIELD) = EXPRESSION`.
+                Result<FieldTransform> statement() {
+                    const Token at = _token;
+                    if (at.kind == TokenKind::Name || at.kind == TokenKind::String) {
+                        const std::string written = at.kind == TokenKind::Name ? at.text : std::format("'{}'", at.text);
+                        return std::unexpected(Error{
+                            ErrorCode::InvalidSyntax,
+                            std::format("at column {}: a field to set is written $({}), not {}", column(at.offset), written, written)});
                     }
-                    P all;
-                    all.operands.push_back(std::move(*first));
-                    while (isSymbol(op)) {
-                        if (auto read = next(); !read) {
-                            return std::unexpected(read.error());
-                        }
-                        auto each = operand();
-                        if (!each) {
-                            return each;
-                        }
-                        all.operands.push_back(std::move(*each));
-                    }
-                    return SymbolPredicate(std::move(all));
-                }
-
-                Result<SymbolPredicate> negation() {
-                    if (isSymbol("!")) {
-                        if (auto read = next(); !read) {
-                            return std::unexpected(read.error());
-                        }
-                        auto operand = negation();
-                        if (!operand) {
-                            return operand;
-                        }
-                        return SymbolPredicate(NotPredicate{std::move(*operand)});
-                    }
-                    if (isSymbol("(")) {
-                        if (auto read = next(); !read) {
-                            return std::unexpected(read.error());
-                        }
-                        auto inner = disjunction();
-                        if (!inner) {
-                            return inner;
-                        }
-                        if (!isSymbol(")")) {
-                            return std::unexpected(expected("&&, || or )"));
-                        }
-                        if (auto read = next(); !read) {
-                            return std::unexpected(read.error());
-                        }
-                        return inner;
-                    }
-                    return comparison();
-                }
-
-                Result<SymbolPredicate> comparison() {
                     if (isSymbol("$$")) {
-                        return std::unexpected(expected("a field name, bare, quoted or as $(...) (to compare as stored, use ===, !==, ~~~ or !~~)"));
+                        return std::unexpected(Error{
+                            ErrorCode::InvalidSyntax, std::format("at column {}: a field to set is written $(...): $$(...) only "
+                                                                  "reads one as stored, and every field is set as stored",
+                                                                  column(at.offset))});
                     }
-                    auto name = field(nullptr);
-                    if (!name) {
-                        return std::unexpected(std::move(name.error()));
+                    if (!isSymbol("$")) {
+                        return std::unexpected(expected("$(FIELD), the field to set"));
                     }
-                    FieldPredicate out{.field = std::move(*name)};
-                    static constexpr std::pair<std::string_view, FieldComparison> comparisons[] = {
-                        {"==", FieldComparison::Equal},      {"!=", FieldComparison::NotEqual},   {"~~", FieldComparison::Matches},
-                        {"!~", FieldComparison::NotMatches}, {"===", FieldComparison::Equal},     {"!==", FieldComparison::NotEqual},
-                        {"~~~", FieldComparison::Matches},   {"!~~", FieldComparison::NotMatches}};
-                    const auto* const found = std::ranges::find_if(comparisons, [this](const auto& each) { return isSymbol(each.first); });
-                    if (found == std::ranges::end(comparisons)) {
-                        return std::unexpected(expected(isSymbol("=") ? "a comparison: ==, or === to compare as stored (= sets a field)"
-                                                                      : "a comparison: ==, !=, ~~ or !~, or as stored ===, !==, ~~~ or !~~"));
-                    }
-                    out.comparison = found->second;
-                    out.literal = found->first.size() == 3;
-                    if (auto read = next(); !read) {
-                        return std::unexpected(read.error());
-                    }
-                    std::string sign;
-                    if (isSymbol("-")) {
-                        sign = "-";
-                        if (auto read = next(); !read) {
-                            return std::unexpected(read.error());
-                        }
-                        if (_token.kind != TokenKind::Number) {
-                            return std::unexpected(expected("a number"));
-                        }
-                    }
-                    if (_token.kind != TokenKind::String && _token.kind != TokenKind::Number) {
-                        return std::unexpected(
-                            expected(_token.kind == TokenKind::Name ? "a quoted string (fields are compared with values)" : "a quoted string or a number"));
-                    }
-                    out.value = sign + _token.text;
-                    if (auto read = next(); !read) {
-                        return std::unexpected(read.error());
-                    }
-                    return SymbolPredicate(std::move(out));
-                }
-
-                // --- transforms
-
-                Result<FieldTransform> assignment() {
-                    auto name = field(nullptr);
+                    bool literal = false;
+                    auto name = field(literal);
                     if (!name) {
                         return std::unexpected(std::move(name.error()));
                     }
@@ -559,24 +592,84 @@ namespace qicad {
                     if (auto read = next(); !read) {
                         return std::unexpected(read.error());
                     }
-                    auto value = sum();
+                    auto value = expression();
                     if (!value) {
                         return std::unexpected(std::move(value.error()));
                     }
-                    return FieldTransform{std::move(*name), std::move(*value)};
+                    if (value->type != SymbolValueType::Text) {
+                        return std::unexpected(Error{
+                            ErrorCode::InvalidArgument,
+                            std::format("at column {}: a field is set to text, but {} is true or false", column(value->begin), source(*value))});
+                    }
+                    return FieldTransform{std::move(*name), std::move(value->expression)};
                 }
 
-                /// `term (+|- term)...`, left to right.
-                Result<SymbolExpression> sum() {
+                // --- expressions, loosest first
+
+                Result<Parsed> expression() {
+                    return chain("||", [this] { return conjunction(); });
+                }
+
+                Result<Parsed> conjunction() {
+                    return chain("&&", [this] { return negation(); });
+                }
+
+                /// `operand (OPERATOR operand)...`, as one application of OPERATOR
+                /// to all the operands when there are several.
+                template <class Operand>
+                Result<Parsed> chain(std::string_view op, Operand operand) {
+                    auto first = operand();
+                    if (!first || !isSymbol(op)) {
+                        return first;
+                    }
+                    const std::size_t begin = first->begin;
+                    std::vector<Parsed> all;
+                    all.push_back(std::move(*first));
+                    while (isSymbol(op)) {
+                        if (auto read = next(); !read) {
+                            return std::unexpected(read.error());
+                        }
+                        auto each = operand();
+                        if (!each) {
+                            return each;
+                        }
+                        all.push_back(std::move(*each));
+                    }
+                    return applied(std::string(op), std::move(all), begin);
+                }
+
+                Result<Parsed> negation() {
+                    if (!isSymbol("!")) {
+                        return comparison();
+                    }
+                    const std::size_t begin = _token.offset;
+                    if (auto read = next(); !read) {
+                        return std::unexpected(read.error());
+                    }
+                    auto operand = negation();
+                    if (!operand) {
+                        return operand;
+                    }
+                    std::vector<Parsed> one;
+                    one.push_back(std::move(*operand));
+                    return applied("!", std::move(one), begin);
+                }
+
+                Result<Parsed> comparison() {
+                    return binary({"==", "!=", "~~", "!~", "===", "!==", "~~~", "!~~"}, [this] { return sum(); });
+                }
+
+                Result<Parsed> sum() {
                     return binary({"+", "-"}, [this] { return product(); });
                 }
 
-                Result<SymbolExpression> product() {
-                    return binary({"*", "/"}, [this] { return unary(); });
+                Result<Parsed> product() {
+                    return binary({"*", "/"}, [this] { return negative(); });
                 }
 
+                /// `operand (OPERATOR operand)...`, left to right.
                 template <class Operand>
-                Result<SymbolExpression> binary(std::initializer_list<std::string_view> ops, Operand operand) {
+                Result<Parsed> binary(std::initializer_list<std::string_view> ops, Operand operand) {
                     auto left = operand();
                     while (left && _token.kind == TokenKind::Symbol && std::ranges::find(ops, std::string_view(_token.text)) != ops.end()) {
                         std::string op = _token.text;
@@ -587,46 +680,61 @@ namespace qicad {
                         if (!right) {
                             return right;
                         }
-                        left = SymbolExpression(FunctionApplicationExpression{std::move(op), {std::move(*left), std::move(*right)}});
+                        const std::size_t begin = left->begin;
+                        std::vector<Parsed> both;
+                        both.push_back(std::move(*left));
+                        both.push_back(std::move(*right));
+                        left = applied(std::move(op), std::move(both), begin);
                     }
                     return left;
                 }
 
-                Result<SymbolExpression> unary() {
+                Result<Parsed> negative() {
                     if (!isSymbol("-")) {
                         return primary();
                     }
+                    const std::size_t begin = _token.offset;
                     if (auto read = next(); !read) {
                         return std::unexpected(read.error());
                     }
-                    auto operand = unary();
+                    if (_token.kind == TokenKind::Number) {
+                        // A negative number, as written.
+                        std::string written = "-" + _token.text;
+                        if (auto read = next(); !read) {
+                            return std::unexpected(read.error());
+                        }
+                        return Parsed{ConstantExpression{std::move(written)}, SymbolValueType::Text, begin, _end};
+                    }
+                    auto operand = negative();
                     if (!operand) {
                         return operand;
                     }
-                    return SymbolExpression(FunctionApplicationExpression{"-", {std::move(*operand)}});
+                    std::vector<Parsed> one;
+                    one.push_back(std::move(*operand));
+                    return applied("-", std::move(one), begin);
                 }
 
-                Result<SymbolExpression> primary() {
+                Result<Parsed> primary() {
                     const Token at = _token;
                     if (at.kind == TokenKind::String || at.kind == TokenKind::Number) {
                         if (auto read = next(); !read) {
                             return std::unexpected(read.error());
                         }
-                        return SymbolExpression(ConstantExpression{at.text});
+                        return Parsed{ConstantExpression{at.text}, SymbolValueType::Text, at.offset, _end};
                     }
                     if (isSymbol("$") || isSymbol("$$")) {
                         bool literal = false;
-                        auto name = field(&literal);
+                        auto name = field(literal);
                         if (!name) {
                             return std::unexpected(std::move(name.error()));
                         }
-                        return SymbolExpression(FieldValueExpression{std::move(*name), literal});
+                        return Parsed{FieldValueExpression{std::move(*name), literal}, SymbolValueType::Text, at.offset, _end};
                     }
                     if (isSymbol("(")) {
                         if (auto read = next(); !read) {
                             return std::unexpected(read.error());
                         }
-                        auto inner = sum();
+                        auto inner = expression();
                         if (!inner) {
                             return inner;
                         }
@@ -636,6 +744,8 @@ namespace qicad {
                         if (auto read = next(); !read) {
                             return std::unexpected(read.error());
                         }
+                        inner->begin = at.offset;
+                        inner->end = _end;
                         return inner;
                     }
                     if (at.kind == TokenKind::Name) {
@@ -649,22 +759,22 @@ namespace qicad {
                         }
                         return application(at);
                     }
-                    return std::unexpected(expected("a value: a quoted string, a number, $(FIELD), $$(FIELD) or a function"));
+                    return std::unexpected(expected("a value: a quoted string, a number, $(FIELD), $$(FIELD), a function or ("));
                 }
 
-                /// The arguments of the function named by `name`, from its `(`.
-                Result<SymbolExpression> application(const Token& name) {
-                    FunctionApplicationExpression out{name.text, {}};
+                /// The function named by `name` applied to its arguments, from its `(`.
+                Result<Parsed> application(const Token& name) {
                     if (auto read = next(); !read) {
                         return std::unexpected(read.error());
                     }
+                    std::vector<Parsed> arguments;
                     if (!isSymbol(")")) {
                         while (true) {
-                            auto argument = sum();
+                            auto argument = expression();
                             if (!argument) {
                                 return argument;
                             }
-                            out.arguments.push_back(std::move(*argument));
+                            arguments.push_back(std::move(*argument));
                             if (!isSymbol(",")) {
                                 break;
                             }
@@ -679,39 +789,46 @@ namespace qicad {
                     if (auto read = next(); !read) {
                         return std::unexpected(read.error());
                     }
-                    if (const auto problem = checkCall(out.function, out.arguments.size())) {
-                        return std::unexpected(Error{problem->code, std::format("at column {}: {}", column(name.offset), problem->message)});
-                    }
-                    return SymbolExpression(std::move(out));
+                    return applied(name.text, std::move(arguments), name.offset);
                 }
 
-                // --- both
+                /// `function` applied to `operands`, the whole starting at `begin`
+                /// and ending at the last token read, if their types allow.
+                Result<Parsed> applied(std::string function, std::vector<Parsed> operands, std::size_t begin) {
+                    std::vector<SymbolValueType> types;
+                    types.reserve(operands.size());
+                    for (const auto& each : operands) {
+                        types.push_back(each.type);
+                    }
+                    std::size_t culprit = any;
+                    const auto type = applicationType(function, types, [this, &operands](std::size_t i) { return std::string(source(operands[i])); }, culprit);
+                    if (!type) {
+                        const std::size_t at = culprit < operands.size() ? operands[culprit].begin : begin;
+                        return std::unexpected(Error{type.error().code, std::format("at column {}: {}", column(at), type.error().message)});
+                    }
+                    FunctionApplicationExpression out{std::move(function), {}};
+                    out.arguments.reserve(operands.size());
+                    for (auto& each : operands) {
+                        out.arguments.push_back(std::move(each.expression));
+                    }
+                    return Parsed{SymbolExpression(std::move(out)), *type, begin, _end};
+                }
 
-                /// A field's name: bare, quoted, or in `$(...)`, which the current
-                /// token starts; or, where `literal` is given, in `$$(...)`, which
-                /// sets it.
-                Result<std::string> field(bool* literal) {
-                    const bool stored = isSymbol("$$");
-                    if (stored && literal == nullptr) {
-                        return std::unexpected(expected("a field name, bare, quoted or as $(...)"));
+                /// The name in `$(...)`, or in `$$(...)`, which sets `literal`; the
+                /// current token is the `$` or `$$`.
+                Result<std::string> field(bool& literal) {
+                    literal = isSymbol("$$");
+                    if (auto read = next(); !read) {
+                        return std::unexpected(read.error());
                     }
-                    if (literal != nullptr) {
-                        *literal = stored;
+                    if (!isSymbol("(")) {
+                        return std::unexpected(expected(literal ? "( after $$" : "( after $"));
                     }
-                    const bool wrapped = stored || isSymbol("$");
-                    if (wrapped) {
-                        if (auto read = next(); !read) {
-                            return std::unexpected(read.error());
-                        }
-                        if (!isSymbol("(")) {
-                            return std::unexpected(expected(stored ? "( after $$" : "( after $"));
-                        }
-                        if (auto read = next(); !read) {
-                            return std::unexpected(read.error());
-                        }
+                    if (auto read = next(); !read) {
+                        return std::unexpected(read.error());
                     }
                     if (_token.kind != TokenKind::Name && _token.kind != TokenKind::String) {
-                        return std::unexpected(expected("a field name"));
+                        return std::unexpected(expected("a field's name, or quoted"));
                     }
                     if (_token.text.empty()) {
                         return std::unexpected(
@@ -721,16 +838,17 @@ namespace qicad {
                     if (auto read = next(); !read) {
                         return std::unexpected(read.error());
                     }
-                    if (wrapped) {
-                        if (!isSymbol(")")) {
-                            return std::unexpected(expected(")"));
-                        }
-                        if (auto read = next(); !read) {
-                            return std::unexpected(read.error());
-                        }
+                    if (!isSymbol(")")) {
+                        return std::unexpected(expected(")"));
+                    }
+                    if (auto read = next(); !read) {
+                        return std::unexpected(read.error());
                     }
                     return name;
                 }
+
+                /// The text `parsed` was read from.
+                [[nodiscard]] std::string_view source(const Parsed& parsed) const { return _text.substr(parsed.begin, parsed.end - parsed.begin); }
 
                 [[nodiscard]] bool isSymbol(std::string_view text) const { return _token.kind == TokenKind::Symbol && _token.text == text; }
 
@@ -760,6 +878,7 @@ namespace qicad {
 
                 /// Reads the next token.
                 Result<void> next() {
+                    _end = _at;
                     while (_at < _text.size() && std::isspace(static_cast<unsigned char>(_text[_at])) != 0) {
                         ++_at;
                     }
@@ -862,6 +981,8 @@ namespace qicad {
 
                 std::string_view _text;
                 std::size_t _at = 0;
+                /// Where the token before the current one ends.
+                std::size_t _end = 0;
                 Token _token;
             };
 
@@ -884,43 +1005,60 @@ namespace qicad {
             return literal || environment == nullptr ? text : environment->shownText(text);
         }
 
-        Result<std::function<bool(const SymbolUse&)>> compile(const SymbolPredicate& predicate) {
-            return compiled(predicate);
+        Result<SymbolValueType> typeOf(const SymbolExpression& expression) {
+            return qicad::visit(
+                [](const auto& e) -> Result<SymbolValueType> {
+                    using E = std::decay_t<decltype(e)>;
+                    if constexpr (std::is_same_v<E, FunctionApplicationExpression>) {
+                        std::vector<SymbolValueType> types;
+                        types.reserve(e.arguments.size());
+                        for (const auto& argument : e.arguments) {
+                            auto type = typeOf(argument);
+                            if (!type) {
+                                return type;
+                            }
+                            types.push_back(*type);
+                        }
+                        std::size_t culprit = any;
+                        return applicationType(e.function, types, [](std::size_t i) { return std::format("argument {}", i + 1); }, culprit);
+                    } else {
+                        return SymbolValueType::Text;
+                    }
+                },
+                expression);
+        }
+
+        Result<SymbolTest> compile(const SymbolPredicate& predicate) {
+            auto made = compiledAs(predicate, SymbolValueType::Boolean, "a predicate");
+            if (!made) {
+                return std::unexpected(std::move(made.error()));
+            }
+            return SymbolTest([evaluator = std::move(*made)](const SymbolUse& use) -> Result<bool> {
+                auto value = evaluator(use, false);
+                if (!value) {
+                    return std::unexpected(std::move(value.error()));
+                }
+                return std::get<bool>(*value);
+            });
         }
 
         Result<bool> matches(const SymbolPredicate& predicate, const SymbolUse& use) {
-            auto test = compiled(predicate);
+            auto test = compile(predicate);
             if (!test) {
                 return std::unexpected(std::move(test.error()));
             }
             return (*test)(use);
         }
 
-        Result<std::string> evaluate(const SymbolExpression& expression, const SymbolUse& use) {
-            return qicad::visit(
-                [&use](const auto& e) -> Result<std::string> {
-                    using E = std::decay_t<decltype(e)>;
-                    if constexpr (std::is_same_v<E, ConstantExpression>) {
-                        return e.value;
-                    } else if constexpr (std::is_same_v<E, FieldValueExpression>) {
-                        return use.field(e.field, e.literal);
-                    } else {
-                        if (const auto problem = checkCall(e.function, e.arguments.size())) {
-                            return std::unexpected(*problem);
-                        }
-                        std::vector<std::string> values;
-                        values.reserve(e.arguments.size());
-                        for (const auto& argument : e.arguments) {
-                            auto value = evaluate(argument, use);
-                            if (!value) {
-                                return value;
-                            }
-                            values.push_back(std::move(*value));
-                        }
-                        return call(e.function, values);
-                    }
-                },
-                expression);
+        Result<SymbolValue> evaluate(const SymbolExpression& expression, const SymbolUse& use) {
+            if (const auto type = typeOf(expression); !type) {
+                return std::unexpected(type.error());
+            }
+            auto made = compiled(expression);
+            if (!made) {
+                return std::unexpected(std::move(made.error()));
+            }
+            return (*made)(use, false);
         }
 
         Result<std::vector<FieldAssignment>> assignments(const SymbolTransform& transform, const SymbolUse& use) {
@@ -938,11 +1076,12 @@ namespace qicad {
                         ErrorCode::InvalidArgument,
                         std::format("{} is set twice: every change reads the symbol as it was, so set each field once", each->field)});
                 }
-                auto value = evaluate(each->value, use);
+                auto evaluator = compiledAs(each->value, SymbolValueType::Text, "its value");
+                auto value = evaluator ? (*evaluator)(use, false) : Result<SymbolValue>(std::unexpected(evaluator.error()));
                 if (!value) {
                     return std::unexpected(Error{value.error().code, std::format("setting {}: {}", each->field, value.error().message)});
                 }
-                out.push_back({each->field, std::move(*value)});
+                out.push_back({each->field, std::get<std::string>(std::move(*value))});
             }
             return out;
         }
@@ -1157,7 +1296,12 @@ namespace qicad {
                 }
                 const Environment symbolScope = detail::inSymbolScope(sheetScope, *here.document, *symbol, here.sheet.path, status);
                 const SymbolUse use(*symbol, here.sheet.path, project.projectName, &symbolScope);
-                if (!(*test)(use)) {
+                const auto passes = (*test)(use);
+                if (!passes) {
+                    return failure(passes.error().code, std::format("{} on {}: testing it: {}", schematic::named(*symbol, use.field("Reference", true)),
+                                                                    here.sheetPath, passes.error().message));
+                }
+                if (!*passes) {
                     continue;
                 }
                 ChosenUse passed{page, use.field("Reference", true), {}};

@@ -396,12 +396,12 @@ namespace qicad {
         //     schematic.mapSymbols([](const schematic::SymbolInstanceItem& symbol) { auto out = symbol; ...; return out; }, chosen);
         //
         // These see the symbols as stored.  modifySymbols() takes instead the
-        // structured predicates and transforms of Schematic/SymbolModification.hpp,
-        // which read each use of a sheet with its text variables expanded, and
-        // works on the sheets of the project as annotate() does:
+        // expressions of Schematic/SymbolModification.hpp, as a predicate and in
+        // a transform, which read each use of a sheet with its text variables
+        // expanded, and works on the sheets of the project as annotate() does:
         //
         //     Result<schematic::SymbolModificationReport> report = schematic.modifySymbols(environment,
-        //         *schematic::parseSymbolPredicate("Value == '100nF'"), *schematic::parseSymbolTransform("Value = '1µF'"));
+        //         *schematic::parseSymbolPredicate("$(Value) == '100nF'"), *schematic::parseSymbolTransform("$(Value) = '1µF'"));
         //     for (const schematic::ChangedSheet& sheet : report->sheets) {
         //         sheet.schematic->write(sheet.path);
         //     }
@@ -473,10 +473,11 @@ namespace qicad {
         /// Applies `transform` to the placed symbols in `scope` that pass
         /// `predicate` on a use of their sheet, as above.  Fails with
         /// ErrorCode::InvalidArgument when one of the scope's files is not a
-        /// sheet of the project, as an expression does (see assignments()),
-        /// and when a field shared by every use would take different values on
-        /// two; and as annotate() does when a sheet cannot be read.  When it
-        /// fails nothing has changed.
+        /// sheet of the project, as the predicate or an expression does on a
+        /// use (see compile() and assignments()), and when a field shared by
+        /// every use would take different values on two; and as annotate()
+        /// does when a sheet cannot be read.  When it fails nothing has
+        /// changed.
         [[nodiscard]] Result<schematic::SymbolModificationReport> modifySymbols(const Environment& environment, const schematic::SymbolPredicate& predicate,
                                                                                 const schematic::SymbolTransform& transform,
                                                                                 const schematic::SymbolScope& scope = {});

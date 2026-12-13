@@ -378,12 +378,12 @@
 // and TRANSFORM are in the text forms `QiCad/Schematic/SymbolModification.hpp`
 // describes:
 //
-//   qicad modifySymbols "Value == '100nF' && Reference ~~ 'C.*' && Reference != 'C12'"
-//       '[Value = "1µF", "Modification Count" = 1 + $("Modification Count")]' power.kicad_sch
+//   qicad modifySymbols '$(Value) == "100nF" && $(Reference) ~~ "C.*" && $(Reference) != "C12"'
+//       '[$(Value) = "1µF", $("Modification Count") = 1 + $("Modification Count")]' power.kicad_sch
 //
 // (one command line).  A shell expands `$(...)` and `$$` between double quotes,
-// so a TRANSFORM reading a field is best put between single ones, its strings
-// between double.  The symbols looked at are those on each SCHEMATIC; with
+// so PREDICATE and TRANSFORM are best put between single ones, and their
+// strings between double.  The symbols looked at are those on each SCHEMATIC; with
 // `--recursive`, and those on the sheets below it; with `--project`, all those
 // of its project, which can then be named by its PROJECT.kicad_pro instead.
 // (Unlike other commands' `--project`, this one takes no file.)  A symbol is
