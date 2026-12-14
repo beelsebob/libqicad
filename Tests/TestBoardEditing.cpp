@@ -397,10 +397,11 @@ TEST_CASE("board editing: flipItems turns a footprint over, mirroring its childr
     const auto& flipped = qicad::get<qicad::board::FootprintInstanceItem>(items[0]);
     CHECK(flipped.layer() == "B.Cu");
     CHECK((flipped.transform().position == Point2d{-5, 5}));
-    CHECK(std::abs(flipped.transform().angle.degrees() - 270) < 1e-9);
+    // Its angle is as seen from the front: across a vertical line, 180° less it.
+    CHECK(std::abs(flipped.transform().angle.degrees() - 90) < 1e-9);
     const auto& flippedPad = qicad::get<qicad::board::PadItem>(flipped.footprint.items[0]);
-    CHECK((flippedPad.position().position == Point2d{-1, 2}));
-    CHECK(std::abs(flippedPad.position().angle.degrees() - 180) < 1e-9);
+    CHECK((flippedPad.position().position == Point2d{1, -2}));
+    CHECK(std::abs(flippedPad.position().angle.degrees()) < 1e-9);
     CHECK((flippedPad.layers == qicad::StringList{"B.Cu", "B.Mask"}));
     CHECK(flippedPad.chamfer->bottomLeft);
     CHECK(*board.find(id) == items[0]);

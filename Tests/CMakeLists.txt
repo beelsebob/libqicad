@@ -43,6 +43,8 @@ add_executable(qicad_tests
     TestSchematicAnnotation.cpp
     TestSchematicPageNumbers.cpp
     TestSymbolModification.cpp
+    TestModification.cpp
+    TestFootprintModification.cpp
     TestDowngrade.cpp
     TestSchematicUpgrade.cpp
     TestSettingsConversion.cpp

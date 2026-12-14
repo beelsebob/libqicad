@@ -212,6 +212,8 @@ add_library(qicad
     src/Jobset.cpp
     src/LocalStateReader.cpp
     src/LocalStateWriter.cpp
+    src/Modification.cpp
+    src/FootprintModification.cpp
     src/ProjectReader.cpp
     src/ProjectWriter.cpp
     src/QrCode.cpp

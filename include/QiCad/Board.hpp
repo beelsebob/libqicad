@@ -50,6 +50,7 @@
 #include "QiCad/Board/BoardMetadata.hpp"
 #include "QiCad/Board/Fabrication.hpp"
 #include "QiCad/Board/Footprint.hpp"
+#include "QiCad/Board/FootprintModification.hpp"
 #include "QiCad/Board/Item.hpp"
 #include "QiCad/Board/Jobs.hpp"
 #include "QiCad/Board/Layers.hpp"
@@ -571,6 +572,61 @@ namespace qicad {
         /// them.  Fails with ErrorCode::InvalidArgument when `layer` is no
         /// copper layer of the board.
         [[nodiscard]] Result<geo::BRep2d> holeShape(const board::Item& item, const std::string& layer) const;
+
+        // --- changing footprints --------------------------------------------------
+        //
+        // modifyFootprints() takes the expressions of
+        // Board/FootprintModification.hpp, as a predicate and in a transform,
+        // which read each placed footprint with the text variables it shows:
+        //
+        //     Result<board::FootprintModificationReport> report = board.modifyFootprints(environment,
+        //         *board::parseFootprintPredicate("@footprint ~~ 'Resistor_SMD:R_0603.*'"),
+        //         *board::parseFootprintTransform("[@footprint = 'Resistor_SMD:R_0402_1005Metric', @locked = true]"));
+        //     board.write("board.kicad_pcb");
+        //
+        // A footprint replaced (by `@footprint`, `@library` or `@name`, even to
+        // the library ID it has) takes its new content from
+        // `environment.footprintLibraries`, and keeps what belongs to it on the
+        // board, as `docs/Footprint File Format.md` allows (our convention
+        // where it leaves the choice to the tool):
+        //
+        //  * Its UUID, placement, side, scale, lock, `placed`, schematic link
+        //    (`path`, `sheetname`, `sheetfile`), component classes, variants,
+        //    and its `attr` flags `board_only`, `exclude_from_pos_files`,
+        //    `exclude_from_bom`, `exclude_from_sim` and `dnp`.
+        //  * Every field, with its text and UUID.  One the new footprint has
+        //    too takes its position, layer, effects and visibility from there,
+        //    on the footprint's side; one it has not keeps its own.  The new
+        //    footprint's other fields are added.
+        //  * Its pads' nets, pin functions and pin types, and their UUIDs:
+        //    each new pad with a number takes those of the old pad of its
+        //    number, pads of one number matched in document order; a pad with
+        //    no copper takes no net.  Other new pads have none, and old pads
+        //    with no counterpart are gone (a warning for each that had a net).
+        //
+        // Everything else comes from the library: graphics, pads, zones, the
+        // other `attr` flags, description, keywords, height, overrides, net
+        // ties, models, embedded files and the rest.  The library's own
+        // board-instance members are ignored, and copper children other than
+        // pads are on no net.  Every new child is given a new UUID, which its
+        // groups and constraints are remapped to; a design rule exclusion of
+        // `environment.project` naming an old child that is gone is warned of.
+        //
+        // The board is changed in one transaction named "Modify footprints".
+
+        /// Changes, or replaces, every placed footprint `predicate` passes, as
+        /// `transform` says, each expression read against the footprint as it
+        /// was: see Board/FootprintModification.hpp.  `environment` supplies
+        /// the footprint libraries and the project (for `netClass`, the text
+        /// variables and the exclusions); its `board` is this board.  Fails
+        /// with ErrorCode::InvalidArgument, naming the footprint, as
+        /// modification::compile() and modification::assignments() do, for a
+        /// value an attribute cannot take (a side not `F.Cu` or `B.Cu`, a scale
+        /// of 0, an unknown zone connection, an embedded model with no file),
+        /// and for a replacement with no libraries or that cannot be found.
+        /// When it fails nothing has changed.
+        [[nodiscard]] Result<board::FootprintModificationReport> modifyFootprints(const Environment& environment, const modification::Predicate& predicate,
+                                                                                  const modification::Transform& transform);
 
         // --- drawing ----------------------------------------------------------------
         //
@@ -2242,9 +2298,11 @@ namespace qicad {
         /// Text is mirrored, by toggling its justification's `mirror`.
         /// Conventions chosen by this library, where the format specification
         /// gives none:
-        ///  * A footprint's placement keeps a unit scale: its children are
-        ///    mirrored across its own y axis (as turning it over about that axis
-        ///    does), and it is turned to match.  3D models are not changed.
+        ///  * A footprint's angle stays the one seen from the front, as
+        ///    `docs/Footprint File Format.md` gives it: across a vertical line it
+        ///    becomes 180° less it, across a horizontal one its negative.  Its
+        ///    children are mirrored across its own x axis to match, and its
+        ///    scale, private layers, stackup and 3D models are not changed.
         ///  * A pad keeps its shape and is mirrored across its own x axis: its
         ///    offsets and rectangle delta are reflected as vectors, its chamfered
         ///    corners swap top for bottom, and custom primitives are mirrored.

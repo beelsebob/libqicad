@@ -167,10 +167,12 @@ namespace qicad {
             }
 
             /// Text is mirrored, so its frame turns as one with x reversed.
+            /// Justification that is the default again is left out, so
+            /// flipping twice gives back what was read.
             void text(Text& t) const {
                 Justification justification = t.justification.value_or(Justification{});
                 justification.mirror = !justification.mirror;
-                t.justification = justification;
+                t.justification = justification == Justification{} ? std::nullopt : std::optional(justification);
             }
         };
 
@@ -468,14 +470,20 @@ namespace qicad {
             }
         }
 
+        /// Its frame is reflected with its own y axis reversed, so that its
+        /// angle stays the one seen from the front (`docs/Footprint File
+        /// Format.md`: 180° less it across a vertical line, its negative across
+        /// a horizontal one), and its children are mirrored across its own x
+        /// axis.
         void flipItem(board::FootprintInstanceItem& f, const Flip& flip) {
-            f.setPosition(flip.position(f.position()));
+            f.setPosition(flip.reflected(f.position()));
             if (f.unresolvedFrame) {
-                f.unresolvedFrame = flip.position(*f.unresolvedFrame);
+                f.unresolvedFrame->position = flip.point(f.unresolvedFrame->position);
+                f.unresolvedFrame->angle = flip.angle(f.unresolvedFrame->angle);
             }
             f.layer() = flip.layer(f.layer());
             flip.layers(f.footprint.privateLayers);
-            const Flip local = flip.across(Axis::Y);
+            const Flip local = flip.across(Axis::X);
             for (auto& child : f.footprint.items) {
                 qicad::visit(
                     [&](auto& c) {

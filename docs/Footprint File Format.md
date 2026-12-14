@@ -137,6 +137,17 @@ whose version is later than the writer's target is a downgrade, not an ordinary
 save: require explicit downgrade authority even when every conversion is
 lossless.
 
+A placed footprint angle uses the board's front view on either side.
+A side flip about the anchor across a horizontal line changes angle
+`a` to `-a`. A flip across a vertical line changes it to `180° - a`.
+Angles are equivalent modulo 360°. Reflect the children's geometry and
+orientations and swap the paired layers of layer-bearing children, including
+pad layer sets and applicable layer-specific pad data. Apply each child's
+coordinate convention for the file version. Footprint points have no layer
+swap. Retain the footprint's scale, `private_layers` and `stackup` lists,
+and the model-space offsets, scales and rotations. The model placement
+uses the footprint's side and transform.
+
 ## Footprint metadata and attributes
 
 The following direct members are accepted.  Board-instance members should be
@@ -162,6 +173,16 @@ preserved by a library manager even when it does not use them.
 | Embedded resources | `(embedded_files ...)`; retain opaque data if unsupported. |
 | User data | `(custom_property NAME VALUE)` |
 
+An absent `solder_mask_margin`, `solder_paste_margin`,
+`solder_paste_margin_ratio` or `clearance` leaves that override inherited.
+An explicit zero is representable at both footprint and pad scope in
+versions after `20240201`. At or before `20240201`, a stored zero for any
+of these four members means inherit. A writer targeting that older format
+must report an unrepresentable zero override if dropping it would change the
+effective setting. An absent `zone_connect` or an explicit `-1` means
+inherit. Writers omit the inherited value. `(zone_connect 0)` explicitly
+requests no zone connection.
+
 Local clearance is a pad override inherited by pads in this footprint. A pad's
 own `clearance` takes precedence when present. It is not a clearance setting
 for footprint graphic copper, text, or other non-pad children. In a board, its
@@ -184,14 +205,27 @@ members use the same text layout as `fp_text`: normally `at`, `layer`,
 `effects`, and `uuid`, with optional `hide` and `unlocked`.  Current files
 use properties for reference, value, and user fields.  Readers must also read
 the older dedicated `fp_text reference` and `fp_text value` records.
+`Reference`, `Value`, `Datasheet` and `Description` are the four built-in
+fields. A reader supplies the built-in fields if omitted. To clear one,
+retain the field with empty text. Other fields can be removed. The
+`Description` field is independent of the footprint's library metadata
+`(descr ...)`.
+
+A user field has a single valid layer name. The grammar does not require
+a Fab layer or tie the field's layer to the footprint's side. A hidden field
+at the origin on that side's Fab layer is one valid convention.
 
 `attr` is a flat list:
 
 `(attr smd through_hole board_only exclude_from_pos_files exclude_from_bom exclude_from_sim allow_missing_courtyard dnp allow_soldermask_bridges)`
 
-Each atom is independently optional.  `smd`, `through_hole`, and `board_only`
-describe the footprint type; the others modify manufacture, reporting, or DRC
-behaviour.  The old atom `virtual` means both `exclude_from_pos_files` and
+Each atom is independently optional. KiCad reads and can write both `smd`
+and `through_hole` together. Both flags are then set, with no precedence
+assigned by the file. A tool that sets a single declared type can clear the
+other flag. With neither set, the declared type is unspecified. `board_only`
+is an independent flag for a footprint outside schematic association. It may
+coexist with either type. The old atom `virtual` means both
+`exclude_from_pos_files` and
 `exclude_from_bom`. Readers accept `virtual` at every declared version for
 compatibility; writers must emit its two current replacements. The
 `exclude_from_sim` atom begins at `20260828`; a `20260206` writer must omit it
@@ -201,6 +235,22 @@ or refuse the requested target rather than emit it beneath that earlier version.
 selects the footprint's inner-layer treatment.  `units` carries gate-swap
 metadata in the form `(units (unit (name STRING) (pins PAD-NUMBER...))...)`.
 Unknown extensions must be retained rather than reinterpreted.
+
+`component_classes` stores static assignments, interpreted as a set. A
+writer may sort and deduplicate them and omit the empty list. Effective
+membership can also include [project assignments](Project%20File%20Format.md#component-classes-and-tuning-profiles)
+evaluated for the footprint. A file save does not materialize those
+dynamic classes in this member. Editing static assignments can still affect a
+dynamic rule that tests the footprint's fields or other properties.
+
+`placed` is placement-status metadata used by automatic placement. It is
+independent of position, angle and side. An ordinary coordinate or side
+edit does not imply any particular value.
+
+`Reference` is text. Duplicate references, an empty reference and `REF**`
+are all readable on a board. They do not provide reliable schematic
+association or a unique selection key. Schematic-parity DRC can report
+duplicate references. An editing tool may also warn about them.
 
 ## Text, fields, and effects
 
@@ -530,7 +580,14 @@ coordinates are otherwise decimal model-space values. Typed extrusion bodies are
 newer and may include layer, material, color, dimensions, placement vectors,
 visibility, and UUID.  A reader without a 3D implementation must preserve
 them losslessly. See [STEP Export](STEP%20Export.md) for how the mechanical
-export resolves and places footprint models.
+export resolves and places footprint models. All `model` records are
+independent entries in the ordered model list. There is no format-level
+precedence based on list position. Keep order for a lossless edit. Typed
+bodies are separate records. A model path edit can switch between a
+regular path and `kicad-embed://NAME` while retaining the model's other
+members. An embedded path requires its matching resource, which may be
+shared with other records. Changing a path does not itself delete an
+embedded resource.
 
 `variant` has `(name STRING)` followed by optional boolean overrides `dnp`,
 `exclude_from_bom`, `exclude_from_sim`, and `exclude_from_pos_files`, plus zero
@@ -539,7 +596,57 @@ form of the simulation override is `(exclude_from_sim yes)` or
 `(exclude_from_sim no)`; omitted means inherit the footprint's base attribute.
 Readers also accept the historical value-less presence form as `yes`.
 There is no variant member for selecting or hiding a 3D model. Preserve
-the override as semantic variant data, not extension material.
+the override as semantic variant data, not extension material. A field
+override is valid even when the footprint has no base field of that name.
+A variant-aware value lookup can return it. The override does not create
+a drawable field with a position or a layer. Retain it on replacement
+even if the base field disappears. A tool may warn about the missing base
+field. Attribute overrides remain independent of the base fields.
+
+## Replacing a placed footprint
+
+The file stores the resulting footprint. A library update or change does
+not carry a separate directive for merging old and new data. For an edit
+that replaces the library content while retaining the board instance,
+keep the footprint UUID, placement and side, lock and placement status,
+schematic path and sheet metadata, static component classes and variants.
+Retain the board instance’s schematic footprint filters, stored as the
+special `(property "ki_fp_filters" STRING)` member when present.
+The footprint identifier names the selected library item. Copy the
+replacement's geometry and definition metadata, including any embedded
+resources required by that content. Source-library instance data does not
+supply the board's schematic link, placement status, pad nets or
+schematic pin metadata. A copied copper child, such as a graphic or zone,
+also needs a net valid in the destination board.
+
+Field values, field presentation, fabrication and assembly flags, local
+overrides and models can each be kept or reset by the editing operation.
+The file does not prescribe the choice. In particular, replacing an
+`attr` list or a local override can change instance behavior. A retained
+field keeps its identity. If its presentation is taken from a library
+field, place it in the retained footprint's coordinate frame and side.
+
+Each pad stores its own net and schematic pin metadata. A tool can use
+an exact, nonempty pad-number match within the footprint to transfer
+these values to a replacement pad. The format supplies no correspondence
+or tie-break for repeated numbers. Choosing document order for duplicates
+and treating empty numbers as unmatched are editing conventions. In a
+schematic-driven assignment, eligible pads sharing a number receive the
+same schematic pin's net. In the board file, the net is per pad and is
+never inferred or copied merely because another pad has the same number.
+Give an unmatched replacement pad no inherited net. A replacement pad
+without copper receives no carried-over copper net.
+
+Allocate a UUID unique across the board for every new identified child.
+A child that the edit identifies as the same object may keep its old UUID.
+A reusable library item's UUIDs are not allocations for a new instance.
+Preserve or remap references to retained children. For example, rewrite
+a copied footprint group's member UUIDs and the endpoints of any copied
+footprint-scoped geometric constraint to their new UUIDs. Such constraints
+cannot cross the footprint boundary. DRC exclusion records can name
+individual children from outside the footprint. If the child is deleted
+or receives an unrelated UUID, the old exclusion does not apply to the
+new child.
 
 ## Reader and writer requirements
 

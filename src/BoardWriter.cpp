@@ -739,7 +739,7 @@ namespace qicad::detail::pcb {
                 };
                 const auto absolute = [&](geo::RigidTransform& position) {
                     if (rotated) {
-                        position.angle = position.angle + t.angle;
+                        position.angle = (position.angle + t.angle).normalised();
                     }
                 };
                 for (auto& item : f.items) {

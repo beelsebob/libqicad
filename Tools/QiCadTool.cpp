@@ -42,6 +42,9 @@
 //                 PREDICATE TRANSFORM SCHEMATIC.kicad_sch...
 //   modifySymbols [--lenient] [--dry-run] --project [--sym-lib-table FILE] [--var NAME=VALUE]...
 //                 PREDICATE TRANSFORM PROJECT.kicad_pro...
+//   modifyFootprints [--lenient] [--dry-run] [--project FILE.kicad_pro]
+//                    [--fp-lib-table FILE] [--var NAME=VALUE]...
+//                    PREDICATE TRANSFORM BOARD.kicad_pcb...
 //   exportGerbers [--lenient] [--refill-zones] [--project FILE.kicad_pro]
 //                 [--layers LIST] [--common-layers LIST] [--precision 5|6] [--no-protel-ext]
 //                 [--no-x2] [--no-netlist] [--no-job-file] [--subtract-soldermask]
@@ -403,6 +406,28 @@
 // field and attribute changed and a summary, and its exit status is 0, or 2 when it could
 // not be done.
 //
+// `modifyFootprints` changes the fields and attributes of the placed
+// footprints PREDICATE chooses on each BOARD, or replaces them from their
+// libraries, as TRANSFORM says, with Board::modifyFootprints(), and writes
+// the boards that change in place, each in the format of the KiCad version it
+// is in, as `modifySymbols` writes schematics.  PREDICATE and TRANSFORM are in
+// the text forms `QiCad/Board/FootprintModification.hpp` describes, quoted as
+// for `modifySymbols`:
+//
+//   qicad modifyFootprints '@footprint ~~ "Resistor_SMD:R_0603.*" && $(Reference) ~~ "R.*"'
+//       '[@footprint = "Resistor_SMD:R_0402_1005Metric", @locked = true]' board.kicad_pcb
+//   qicad modifyFootprints '@clearance != null' '@clearance = null' board.kicad_pcb
+//
+// Each board is read with its project (`--project FILE`, else its namesake
+// beside it, if there is one), whose text variables and net classes its
+// footprints read.  A replacing footprint is found in the footprint libraries,
+// as for `exportStep`: those of the project's table and the global one
+// (`--fp-lib-table FILE` for another), their URIs expanded with `--var`.
+// Every board is read and changed before any is written, and none is if any
+// cannot be; `--dry-run` writes nothing.  It writes to standard output a line
+// for each field and attribute changed and a summary, and its exit status is
+// 0, or 2 when it could not be done.
+//
 // `installLibrary` fetches the library, or collection of libraries (symbol,
 // footprint and 3D model `.3dshapes` libraries), at URL and
 // installs it with LibraryManager::install: an archive over http, https or ftp
@@ -597,6 +622,9 @@ namespace {
         "                PREDICATE TRANSFORM SCHEMATIC.kicad_sch...\n"
         "  modifySymbols [--lenient] [--dry-run] --project [--sym-lib-table FILE] [--var NAME=VALUE]...\n"
         "                PREDICATE TRANSFORM PROJECT.kicad_pro...\n"
+        "  modifyFootprints [--lenient] [--dry-run] [--project FILE.kicad_pro]\n"
+        "                   [--fp-lib-table FILE] [--var NAME=VALUE]...\n"
+        "                   PREDICATE TRANSFORM BOARD.kicad_pcb...\n"
         "  exportGerbers [--lenient] [--refill-zones] [--project FILE.kicad_pro]\n"
         "                [--layers LIST] [--common-layers LIST] [--precision 5|6] [--no-protel-ext]\n"
         "                [--no-x2] [--no-netlist] [--no-job-file] [--subtract-soldermask]\n"
@@ -2571,6 +2599,149 @@ namespace {
         return boardClean;
     }
 
+    const Logger footprintsLogger("footprints");
+
+    /// Whether `transform` replaces footprints, setting `@footprint`,
+    /// `@library` or `@name`.
+    bool replacesFootprints(const qicad::modification::Transform& transform) {
+        if (const auto* attribute = std::get_if<qicad::modification::AttributeTransform>(&transform)) {
+            return attribute->attribute == "footprint" || attribute->attribute == "library" || attribute->attribute == "name";
+        }
+        if (const auto* all = qicad::getIf<qicad::modification::MultiTransform>(&transform)) {
+            return std::ranges::any_of(all->transforms, [](const auto& each) { return replacesFootprints(each); });
+        }
+        return false;
+    }
+
+    /// What `modifyFootprints` is to do.
+    struct FootprintsRequest {
+        bool dryRun = false;
+        std::optional<fs::path> project;  ///< Else each board's namesake.
+        /// The libraries replaced footprints are found in, as for `exportStep`.
+        CheckOptions libraries;
+    };
+
+    /// How a command that edits the board `board` in place writes it, as
+    /// inPlaceOptions() writes a schematic.  None, having logged why, if it
+    /// is older than every format written here, or is not writable in its
+    /// own.
+    std::optional<qicad::WriteOptions> inPlaceBoardOptions(const fs::path& path, const qicad::Board& board, qicad::Validation validation, bool dryRun) {
+        constexpr std::int64_t current = qicad::board::versions::current;
+        const std::int64_t version = board.version();
+        const std::int64_t oldest = qicad::formatVersions(inPlaceReleases.front()).board;
+        if (version < oldest) {
+            writeLogger.error("{}: format version {} is older than KiCad {}'s, {}, the oldest written here: `qicad upgrade` it first", path.string(),
+                              version, static_cast<int>(inPlaceReleases.front()), oldest);
+            return std::nullopt;
+        }
+        qicad::WriteOptions options{.validation = validation};
+        const auto release = std::ranges::find_if(inPlaceReleases, [&](qicad::KiCadRelease r) { return version <= qicad::formatVersions(r).board; });
+        if (release != inPlaceReleases.end() && qicad::formatVersions(*release).board < current) {
+            options.release = *release;
+            const std::int64_t newest = qicad::formatVersions(*release).board;
+            if (const auto refused = qicad::refusal(board.compatibility(*release), *release, validation)) {
+                logError(writeLogger, path, *refused);
+                return std::nullopt;
+            }
+            writeLogger.warning("{}: {} in KiCad {}'s format, version {}, which is out of date (the latest is {}): `qicad upgrade` is recommended",
+                                path.string(), dryRun ? "would be written" : "written", static_cast<int>(*release), newest, current);
+        } else if (version < current) {
+            writeLogger.warning("{}: {} from format version {} to {}, which older programs may not read", path.string(),
+                                dryRun ? "would be converted" : "converted", version, current);
+        }
+        return options;
+    }
+
+    /// Changes the placed footprints that `predicate` chooses on each of
+    /// `files`, as `transform` says, writes the boards that changes unless it
+    /// is a dry run, and says what changed.
+    /// Returns `modifyFootprints`'s exit status.
+    int modifyFootprints(const std::vector<std::string_view>& files, const qicad::ReadOptions& options, const qicad::modification::Predicate& predicate,
+                         const qicad::modification::Transform& transform, const FootprintsRequest& request) {
+        struct Changed {
+            fs::path path;
+            qicad::Board board;
+            qicad::WriteOptions options;
+        };
+        const bool replaces = replacesFootprints(transform);
+        std::vector<Changed> changed;
+        std::string lines;
+        std::size_t matched = 0;
+        std::size_t modified = 0;
+        bool ready = true;
+        for (const std::string_view file : files) {
+            const fs::path input(file);
+            auto result = timed("read " + input.string(), [&] { return qicad::Board::read(input, options); });
+            if (!result) {
+                logError(readLogger, input, result.error());
+                ready = false;
+                continue;
+            }
+            logDiagnostics(input, *result);
+            qicad::Board board = std::move(result->value);
+            auto boardFiles = readBoardFiles(input, options, request.project, std::nullopt, false);
+            if (!boardFiles) {
+                ready = false;
+                continue;
+            }
+            qicad::Environment environment;
+            environment.board = &board;
+            environment.boardPath = input;
+            environment.projectPath = boardFiles->projectPath;
+            if (boardFiles->project) {
+                environment.project = &*boardFiles->project;
+            }
+            if (replaces) {
+                environment.footprintLibraries = openLibraries<qicad::FootprintLibraries>(
+                    qicad::libraryTable::Kind::Footprint, boardFiles->projectPath, environment.project, request.libraries,
+                    request.libraries.footprintLibraryTable);
+            }
+            auto done = timed("modify footprints of " + input.string(), [&] { return board.modifyFootprints(environment, predicate, transform); });
+            if (!done) {
+                logError(footprintsLogger, input, done.error());
+                ready = false;
+                continue;
+            }
+            for (const auto& warning : done->warnings) {
+                footprintsLogger.warning("{}: {}", input.string(), warning.message);
+            }
+            for (const auto& change : done->changes) {
+                const std::string footprint = !change.reference.empty() ? change.reference
+                                              : change.uuid             ? change.uuid->str()
+                                                                        : std::string("(a footprint without a reference or UUID)");
+                lines += std::format("{}: {}: {}: {} -> {}\n", input.string(), footprint, change.field,
+                                     change.before ? "'" + *change.before + "'" : std::string("(none)"),
+                                     change.after ? "'" + *change.after + "'" : std::string("(none)"));
+            }
+            matched += done->matched;
+            modified += done->changed;
+            if (!board.canUndo()) {
+                continue;
+            }
+            auto writeOptions = inPlaceBoardOptions(input, board, options.validation, request.dryRun);
+            if (!writeOptions) {
+                ready = false;
+                continue;
+            }
+            changed.push_back(Changed{input, std::move(board), *writeOptions});
+        }
+        if (!ready) {
+            footprintsLogger.error("nothing written, as not every board could be read and changed");
+            return couldNotCheck;
+        }
+        std::cout << lines;
+        std::size_t written = 0;
+        if (!request.dryRun) {
+            for (const Changed& each : changed) {
+                if (!wroteFile(each.path, timed("write " + each.path.string(), [&] { return each.board.write(each.path, each.options); }), written)) {
+                    return couldNotCheck;
+                }
+            }
+        }
+        std::cout << std::format("{} footprint(s) matched, {} changed; {}\n", matched, modified, writtenSummary(request.dryRun, written));
+        return boardClean;
+    }
+
     // --- upgrading and downgrading files ------------------------------------------------
 
     const Logger upgradeLogger("upgrade");
@@ -4534,6 +4705,53 @@ int main(int argc, char* argv[]) {
             }
         }
         return modifySymbols(files, options, *predicate, *transform, request);
+    }
+    if (command == "modifyFootprints") {
+        FootprintsRequest request;
+        std::vector<std::string_view> operands;
+        for (std::size_t i = 0; i < args.size(); ++i) {
+            if (args[i] == "--dry-run") {
+                request.dryRun = true;
+            } else if (args[i] == "--lenient") {
+                options.validation = qicad::Validation::Lenient;
+            } else if (args[i] == "--project" && i + 1 < args.size()) {
+                request.project = fs::path(args[++i]);
+            } else if (args[i] == "--fp-lib-table" && i + 1 < args.size()) {
+                request.libraries.footprintLibraryTable = fs::path(args[++i]);
+            } else if (args[i] == "--var" && i + 1 < args.size()) {
+                const std::string_view assignment = args[++i];
+                const std::size_t equals = assignment.find('=');
+                if (equals == std::string_view::npos || equals == 0) {
+                    return wrongArguments(command, std::format("--var takes NAME=VALUE, not {}", assignment));
+                }
+                request.libraries.variables[std::string(assignment.substr(0, equals))] = std::string(assignment.substr(equals + 1));
+            } else if (args[i].starts_with("--")) {
+                return wrongArguments(command, unknownOption(args[i], false));
+            } else {
+                operands.push_back(args[i]);
+            }
+        }
+        if (std::ranges::any_of(operands | std::views::take(2), [](std::string_view operand) { return operand.ends_with(".kicad_pcb"); })) {
+            return wrongArguments(command, "give the predicate and the transform first, then the boards");
+        }
+        if (operands.size() < 3) {
+            return wrongArguments(command, "give the predicate choosing footprints, the transform changing them, and the boards");
+        }
+        const auto predicate = qicad::board::parseFootprintPredicate(operands[0]);
+        if (!predicate) {
+            return wrongArguments(command, std::format("the predicate {}", predicate.error().message));
+        }
+        const auto transform = qicad::board::parseFootprintTransform(operands[1]);
+        if (!transform) {
+            return wrongArguments(command, std::format("the transform {}", transform.error().message));
+        }
+        const std::vector<std::string_view> files(operands.begin() + 2, operands.end());
+        for (const std::string_view file : files) {
+            if (fs::path(file).extension() != ".kicad_pcb") {
+                return wrongArguments(command, std::format("{} is not a .kicad_pcb file", file));
+            }
+        }
+        return modifyFootprints(files, options, *predicate, *transform, request);
     }
     if (command == "installLibrary") {
         std::optional<fs::path> to;

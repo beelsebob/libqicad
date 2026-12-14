@@ -1847,8 +1847,10 @@ TEST_CASE("transforms set @ attributes, and null resets") {
     // A field may be named so, quoted.
     CHECK((transform("'@unit' = 1") == SymbolTransform(FieldTransform{"@unit", C{1.0}})));
     CHECK_EQ(transformError("X = {null -> 1}"), std::string("at column 6: expected the name of the function's parameter, as in {element -> isNumeric(element)}, found null"));
-    // Nothing else takes null.
-    CHECK_EQ(evaluationError("null == null"), std::string("== compares no null: null only resets a field or attribute a transform sets"));
+    // Null equals null alone; nothing else takes it.
+    CHECK((valueOf("null == null") == SymbolValue(true)));
+    CHECK((valueOf("(1 if false else null) != 'x'") == SymbolValue(true)));
+    CHECK((valueOf("(1 if false else null) == ''") == SymbolValue(false)));
     CHECK_EQ(evaluationError("string(1 if false else null)"), std::string("string writes text, true or false, or a number, but null is null"));
 
     // Made as it is applied, a type it cannot take is refused.
