@@ -45,6 +45,9 @@ add_executable(qicad_tests
     TestSymbolModification.cpp
     TestModification.cpp
     TestFootprintModification.cpp
+    TestSettings.cpp
+    TestSettingsMenu.cpp
+    ${PROJECT_SOURCE_DIR}/Tools/SettingsMenu.cpp
     TestDowngrade.cpp
     TestSchematicUpgrade.cpp
     TestSettingsConversion.cpp
@@ -99,7 +102,7 @@ add_executable(qicad_tests
 find_package(Threads REQUIRED)
 target_link_libraries(qicad_tests PRIVATE qicad::qicad PkgConfig::libgit2 LibArchive::LibArchive Threads::Threads)
 # The S-expression layer is internal; its unit tests reach it directly.
-target_include_directories(qicad_tests PRIVATE ${PROJECT_SOURCE_DIR}/src)
+target_include_directories(qicad_tests PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/Tools)
 target_compile_definitions(qicad_tests PRIVATE
     QICAD_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Data"
     QICAD_ASSEMBLY_PROFILES_SOURCE_DIR="${PROJECT_SOURCE_DIR}/Data/AssemblyProfiles"

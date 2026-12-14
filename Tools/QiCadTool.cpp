@@ -73,6 +73,12 @@
 //   exportGltf [the options of exportStep] [--max-error MM] [--estimate-materials]
 //              [--no-melt-solder] [--solder-max-error MM] [--image-cache DIRECTORY]
 //              BOARD.kicad_pcb OUTPUT.glb|OUTPUT.gltf
+//   boardSetting [--lenient] [--project FILE.kicad_pro] ls [--long] [--set] [--recursive] BOARD.kicad_pcb [NAME]
+//   boardSetting [--lenient] [--project FILE.kicad_pro] get BOARD.kicad_pcb NAME
+//   boardSetting [--lenient] [--project FILE.kicad_pro] [--dry-run] set BOARD.kicad_pcb NAME VALUE
+//   boardSetting [--lenient] [--project FILE.kicad_pro] [--dry-run] unset BOARD.kicad_pcb NAME
+//   boardSetting [--lenient] [--project FILE.kicad_pro] interact BOARD.kicad_pcb
+//   schematicSetting [the same, with SCHEMATIC.kicad_sch for BOARD.kicad_pcb]
 //   installLibrary [--to DIRECTORY] URL
 //
 // Progress, warnings and errors are logged on standard error, a line each
@@ -439,6 +445,70 @@
 // for each field and attribute changed and a summary, and its exit status is
 // 0, or 2 when it could not be done.
 //
+// `boardSetting` and `schematicSetting` list, read and change the settings of
+// a board or schematic, with Board::settings() and Schematic::settings(): those
+// its own file holds (`setup.pad_to_mask_clearance`, `paper`,
+// `title_block.rev`) and those of its project it reads
+// (`board.design_settings.rules.min_clearance`, `schematic.connection_grid_size`,
+// `erc.rule_severities.pin_not_connected`, `text_variables.VERSION`), each
+// named by its path in the file holding it, as `QiCad/Settings.hpp` describes.
+// A layer, stackup layer, property, net class or other entry of a list is
+// named by its own name, dots and spaces and all (`layers.F.Cu.type`,
+// `setup.stackup.layers.dielectric 1.epsilon_r`, `property.REV`,
+// `net_settings.classes.Power.clearance`); a further section of a dielectric by
+// its number from 1 (`setup.stackup.layers.dielectric 1.sections.1.thickness`);
+// and a member of `pcbplotparams`, which is kept rather than interpreted, by its
+// keyword (`setup.pcbplotparams.outputdirectory`).
+//
+//   qicad boardSetting ls board.kicad_pcb
+//   qicad boardSetting ls board.kicad_pcb board.design_settings.rules
+//   qicad boardSetting get board.kicad_pcb setup.pad_to_mask_clearance
+//   qicad boardSetting set board.kicad_pcb board.design_settings.rules.min_clearance 0.15
+//   qicad boardSetting set board.kicad_pcb layers.In1.Cu.type power
+//   qicad boardSetting set board.kicad_pcb "setup.stackup.layers.dielectric 1.material" FR408
+//   qicad schematicSetting set power.kicad_sch title_block.rev B
+//   qicad schematicSetting unset power.kicad_sch schematic.connection_grid_size
+//
+// A board's project is `--project FILE`, else its namesake beside it; a
+// schematic's is found as for `modifySymbols`, so a sheet below the top-level
+// ones has its project's settings.  Without one, the project's settings
+// have their defaults and cannot be changed.
+// `ls` lists the settings at one level, every one known and every one stored:
+// the top, or with NAME (`/` for the top) the group so named, or the setting.
+// It gives one a line, by its name at that level: a setting's value and its
+// unit, or its default followed by `(default)`, or `(unset)`; and for a group
+// below, how many settings it holds.  `--recursive` lists, by their whole
+// names, every setting at or below the level instead; `--set` only those
+// stored; `--long` adds for each setting a line saying which file holds it,
+// its type and what it does.  `get` writes the value, else the default, alone
+// (a string as it is, anything else as JSON), and its exit status is 1 when
+// there is neither.  `set` gives a setting VALUE: `true` or `false` (or `yes`
+// or `no`), a number (in the setting's unit), text, `X,Y` for a point, or JSON
+// for a list or group; `unset` removes it, so its default is in effect.  Each
+// changes the file holding the setting, and writes it in place unless
+// `--dry-run`: the project keeping its schemas' versions, and the board or
+// schematic in the format of its KiCad version as `modifyFootprints` writes
+// it.  Only the forms holding settings are read from a board or schematic
+// (Board::readSettings()), and only the one changed is written into it, the
+// rest of the file left as it is (Board::writeSettings()); unless that would be
+// in another format version than the rest, when it is all read and written.  It says
+// what changed, as `FILE: NAME: BEFORE -> AFTER`.  A `--` ends the options,
+// for a VALUE beginning `--`.  The exit status is 0, or 2 when it could not be
+// done.
+//
+// `interact` takes over the terminal for a menu of the settings (see
+// SettingsMenu.hpp), level by level as `ls` lists them, in columns of name,
+// type and value, with what each is below.  Return opens a group, or changes a
+// setting in its place: a yes/no is turned over, one of a few values (a layer's
+// type, a rule's severity) chosen from a list below it, a colour picked on a
+// screen of RGB or HSL and opacity sliders, and any other typed where its value is, `e`
+// typing one for any.  Esc goes back up a level; Right and Left unfold and
+// fold a group in place.  A list or map has an Add row at its top, and each
+// entry a Delete row in its own menu (or `d`).  `/` finds settings by words of
+// their names, `u` unsets one, `z` and `y` undo and redo, `s` saves as `set`
+// writes, and `q` quits, asking whether to save any changes.  `*` marks what
+// changed since saved.  Its exit status is 0, or 2 when there is no terminal.
+//
 // `installLibrary` fetches the library, or collection of libraries (symbol,
 // footprint and 3D model `.3dshapes` libraries), at URL and
 // installs it with LibraryManager::install: an archive over http, https or ftp
@@ -526,6 +596,7 @@
 #include "Detail/Copper.hpp"
 #include "Detail/LibraryManager.hpp"
 #include "Detail/Logger.hpp"
+#include "SettingsMenu.hpp"
 
 namespace {
 
@@ -664,6 +735,16 @@ namespace {
         "  exportGltf [the options of exportStep] [--max-error MM] [--estimate-materials]\n"
         "             [--no-melt-solder] [--solder-max-error MM] [--image-cache DIRECTORY]\n"
         "             BOARD.kicad_pcb OUTPUT.glb|OUTPUT.gltf\n"
+        "  boardSetting [--lenient] [--project FILE.kicad_pro] ls [--long] [--set] [--recursive] BOARD.kicad_pcb [NAME]\n"
+        "  boardSetting [--lenient] [--project FILE.kicad_pro] get BOARD.kicad_pcb NAME\n"
+        "  boardSetting [--lenient] [--project FILE.kicad_pro] [--dry-run] set BOARD.kicad_pcb NAME VALUE\n"
+        "  boardSetting [--lenient] [--project FILE.kicad_pro] [--dry-run] unset BOARD.kicad_pcb NAME\n"
+        "  boardSetting [--lenient] [--project FILE.kicad_pro] interact BOARD.kicad_pcb\n"
+        "  schematicSetting [--lenient] [--project FILE.kicad_pro] ls [--long] [--set] [--recursive] SCHEMATIC.kicad_sch [NAME]\n"
+        "  schematicSetting [--lenient] [--project FILE.kicad_pro] get SCHEMATIC.kicad_sch NAME\n"
+        "  schematicSetting [--lenient] [--project FILE.kicad_pro] [--dry-run] set SCHEMATIC.kicad_sch NAME VALUE\n"
+        "  schematicSetting [--lenient] [--project FILE.kicad_pro] [--dry-run] unset SCHEMATIC.kicad_sch NAME\n"
+        "  schematicSetting [--lenient] [--project FILE.kicad_pro] interact SCHEMATIC.kicad_sch\n"
         "  installLibrary [--to DIRECTORY] URL\n";
 
     /// Says how to use `command`, or without one, or one there is not, them all.
@@ -2529,8 +2610,11 @@ namespace {
     /// The schematic of the project that has the schematic at `input` as a
     /// sheet, read as `modifySymbols` finds it; none, having logged why, if it
     /// cannot be.
-    std::optional<ProjectSchematic> projectHolding(const fs::path& input, const qicad::ReadOptions& options) {
-        const auto found = projectFiles(input, std::nullopt, options, symbolsLogger);
+    /// `logger` says what is found and wrong, and when `warnAlone`, that no
+    /// project is.
+    std::optional<ProjectSchematic> projectHolding(const fs::path& input, const qicad::ReadOptions& options, const Logger& logger = symbolsLogger,
+                                                   bool warnAlone = true) {
+        const auto found = projectFiles(input, std::nullopt, options, logger);
         if (!found) {
             return std::nullopt;
         }
@@ -2548,18 +2632,18 @@ namespace {
                     std::ranges::sort(projects);
                     std::vector<ProjectSchematic> holding;
                     for (const fs::path& project : projects) {
-                        auto root = readProjectSchematic(project, std::nullopt, options, symbolsLogger);
+                        auto root = readProjectSchematic(project, std::nullopt, options, logger);
                         if (root && holdsSheet(*root, input, options)) {
                             holding.push_back(std::move(*root));
                         }
                     }
                     if (holding.size() > 1) {
-                        symbolsLogger.error("{}: {} projects in {} have it as a sheet, so there is no telling which it is changed in", input.string(),
+                        logger.error("{}: {} projects in {} have it as a sheet, so there is no telling which it is changed in", input.string(),
                                             holding.size(), directory.string());
                         return std::nullopt;
                     }
                     if (holding.size() == 1) {
-                        symbolsLogger.info("{}: a sheet of {}", input.string(), holding.front().files.projectPath.string());
+                        logger.info("{}: a sheet of {}", input.string(), holding.front().files.projectPath.string());
                         return std::move(holding.front());
                     }
                     break;
@@ -2569,9 +2653,9 @@ namespace {
                 }
             }
         }
-        auto root = readProjectSchematic(input, std::nullopt, options, symbolsLogger);
-        if (root) {
-            warnWithoutProject(*root, symbolsLogger);
+        auto root = readProjectSchematic(input, std::nullopt, options, logger);
+        if (root && warnAlone) {
+            warnWithoutProject(*root, logger);
         }
         return root;
     }
@@ -2829,6 +2913,399 @@ namespace {
         }
         std::cout << std::format("{} footprint(s) matched, {} changed; {}\n", matched, modified, writtenSummary(request.dryRun, written));
         return boardClean;
+    }
+
+    // --- settings ----------------------------------------------------------------------
+
+    const Logger settingsLogger("settings");
+
+    /// What `boardSetting` or `schematicSetting` is to do.
+    struct SettingRequest {
+        enum class Verb { List, Get, Set, Unset, Interact };
+        Verb verb = Verb::List;
+        fs::path file;
+        /// The setting; for `ls`, the start of those listed.
+        std::string name;
+        std::string value;
+        std::optional<fs::path> project;
+        bool dryRun = false;
+        bool described = false;  ///< `ls --long`
+        bool storedOnly = false;  ///< `ls --set`
+        bool recursive = false;  ///< `ls --recursive`
+    };
+
+    /// `setting`'s value as `ls` shows it, with its unit.
+    std::string shownSetting(const qicad::Setting& setting) {
+        const auto value = setting.effectiveValue();
+        if (!value) {
+            return "(unset)";
+        }
+        std::string text = qicad::settingText(*value);
+        if (value->is_string()) {
+            text = value->dump();  // quoted, so that an empty string or one with spaces shows
+        } else if (const auto name = qicad::choiceName(setting.description, *value)) {
+            text = std::format("{} ({})", *name, text);  // a number standing for a name
+        }
+        if (!setting.description.unit.empty()) {
+            text += " " + setting.description.unit;
+        }
+        return setting.value ? text : text + " (default)";
+    }
+
+    /// How many members of `setting`'s path `level` (`a.b`, or empty for the
+    /// top) is; none when the setting is not at or below it.
+    std::optional<std::size_t> depthBelow(const qicad::Setting& setting, std::string_view level) {
+        if (level.empty()) {
+            return 0;
+        }
+        std::string joined;
+        const auto& path = setting.description.path;
+        for (std::size_t i = 0; i < path.size(); ++i) {
+            joined += (i == 0 ? "" : ".") + path[i];
+            if (joined == level) {
+                return i + 1;
+            }
+            if (joined.size() >= level.size() || !level.starts_with(joined + ".")) {
+                return std::nullopt;
+            }
+        }
+        return std::nullopt;
+    }
+
+    /// Lists `settings` as `request` says: those at the level it names (the
+    /// top, without one), by their names there, each group below as one line
+    /// saying how many it holds; or with `--recursive`, every one at or below it
+    /// by its whole name.
+    int listSettings(const std::vector<qicad::Setting>& settings, const SettingRequest& request) {
+        const std::string_view level = request.name == "/" || request.name == "." ? std::string_view() : std::string_view(request.name);
+        struct Row {
+            std::string name;
+            const qicad::Setting* setting = nullptr;  ///< None for a group.
+            std::size_t held = 0;                     ///< A group's settings.
+        };
+        std::vector<Row> rows;
+        bool any = false;
+        for (const auto& setting : settings) {
+            const auto depth = depthBelow(setting, level);
+            if (!depth) {
+                continue;
+            }
+            any = true;
+            if (request.storedOnly && !setting.value) {
+                continue;
+            }
+            const auto& path = setting.description.path;
+            if (*depth == path.size() || request.recursive) {
+                rows.push_back(Row{setting.description.name, &setting});
+                continue;
+            }
+            const std::string& name = path[*depth];
+            auto group = std::ranges::find_if(rows, [&](const Row& row) { return !row.setting && row.name == name; });
+            if (*depth + 1 == path.size()) {
+                rows.push_back(Row{name, &setting});
+            } else if (group == rows.end()) {
+                rows.push_back(Row{name, nullptr, 1});
+            } else {
+                ++group->held;
+            }
+        }
+        if (!any) {
+            settingsLogger.error("{}: there is no setting or group of settings named {}", request.file.string(), request.name);
+            return couldNotCheck;
+        }
+        std::size_t width = 0;
+        for (const Row& row : rows) {
+            width = std::max(width, row.name.size());
+        }
+        for (const Row& row : rows) {
+            if (!row.setting) {
+                std::cout << std::format("{:<{}}  ({} setting{})\n", row.name, width, row.held, row.held == 1 ? "" : "s");
+                continue;
+            }
+            const qicad::Setting& setting = *row.setting;
+            std::cout << std::format("{:<{}}  {}\n", row.name, width, shownSetting(setting));
+            if (request.described) {
+                std::cout << std::format("{:<{}}  in the {}, {}{}{}\n", "", width, to_string(setting.description.file), setting.description.typeName(),
+                                         setting.description.description.empty() ? "" : ": ", setting.description.description);
+            }
+        }
+        return boardClean;
+    }
+
+    /// Does what `request` asks with the settings of `document`, read from
+    /// `request.file` with readSettings(), and of `project`, read from
+    /// `projectPath`.  When a setting changes, writes the file that changed:
+    /// the document as `save` does, which says whether it could be (and for a
+    /// dry run only checks that it could), and unless it is a dry run the
+    /// project, keeping its schemas' versions.  Returns the command's exit status.
+    template <class D, class Save>
+    int runSetting(D& document, std::optional<qicad::Project>& project, const fs::path& projectPath, const SettingRequest& request,
+                   qicad::Validation validation, Save save) {
+        qicad::Project* projectHere = project ? &*project : nullptr;
+        const fs::path& input = request.file;
+        if (request.verb == SettingRequest::Verb::List) {
+            if (!project) {
+                settingsLogger.info("{}: no project ({} is not there): its settings have their defaults", input.string(), projectPath.string());
+            }
+            return listSettings(document.settings(projectHere), request);
+        }
+        const auto before = document.setting(request.name, projectHere);
+        if (!before) {
+            logError(settingsLogger, input, before.error());
+            return couldNotCheck;
+        }
+        if (request.verb == SettingRequest::Verb::Get) {
+            const auto value = before->effectiveValue();
+            if (!value) {
+                settingsLogger.info("{}: {} is not set, and has no default", input.string(), request.name);
+                return boardHasErrors;
+            }
+            std::cout << qicad::settingText(*value) << "\n";
+            return boardClean;
+        }
+        std::optional<qicad::Json> value;
+        if (request.verb == SettingRequest::Verb::Set) {
+            auto parsed = qicad::parseSettingValue(before->description, request.value);
+            if (!parsed) {
+                settingsLogger.error("{}: {}: {}", input.string(), request.name, parsed.error().message);
+                return couldNotCheck;
+            }
+            value = std::move(*parsed);
+        }
+        const bool inProject = before->description.file == qicad::SettingFile::Project;
+        if (auto done = document.setSetting(request.name, value, projectHere); !done) {
+            logError(settingsLogger, inProject ? projectPath : input, done.error());
+            if (inProject && !project) {
+                settingsLogger.info("name the project with --project");
+            }
+            return couldNotCheck;
+        }
+        const auto after = document.setting(request.name, projectHere);
+        const auto text = [&](const std::optional<qicad::Json>& v) {
+            const auto name = v && !v->is_string() ? qicad::choiceName(before->description, *v) : std::nullopt;
+            return name ? std::format("{} ({})", *name, v->dump()) : v ? v->dump() : std::string("(none)");
+        };
+        const fs::path& changedFile = inProject ? projectPath : input;
+        const bool changed = inProject ? project->canUndo() : document.canUndo();
+        std::cout << std::format("{}: {}: {} -> {}\n", changedFile.string(), request.name, text(before->value), text(after ? after->value : std::nullopt));
+        std::size_t written = 0;
+        if (changed && !request.dryRun) {
+            if (inProject) {
+                const qicad::WriteOptions options{.validation = validation};
+                if (!wroteFile(projectPath, timed("write " + projectPath.string(), [&] { return project->write(projectPath, options); }), written)) {
+                    return couldNotCheck;
+                }
+            } else if (!save(document, value, written)) {
+                return couldNotCheck;
+            }
+        } else if (changed && !inProject && !save(document, value, written)) {
+            return couldNotCheck;
+        }
+        std::cout << (changed ? writtenSummary(request.dryRun, written) : std::string("unchanged, nothing written")) << "\n";
+        return boardClean;
+    }
+
+    /// Saves the setting `request` changed in `changed`, read with
+    /// readSettings(), into its file as writeSettings() does, in the format
+    /// `writeOptions` gives (none: it cannot be, as has been logged); else,
+    /// when that would be another format version than the file's, reads the
+    /// whole document, changes the setting there and writes it all.  (Only a
+    /// schematic between KiCad 10's format and the newest is.)  For a dry
+    /// run only says whether it could be.  Returns whether it was.
+    template <class D, class WriteOptionsFor>
+    bool saveSettings(const SettingRequest& request, const D& changed, const std::optional<qicad::Json>& value, const qicad::ReadOptions& options,
+                      std::size_t& written, WriteOptionsFor writeOptionsFor) {
+        const fs::path& path = request.file;
+        const auto writeOptions = writeOptionsFor(changed);
+        if (!writeOptions) {
+            return false;
+        }
+        if (request.dryRun) {
+            return true;
+        }
+        auto saved = timed("write settings of " + path.string(), [&] { return changed.writeSettings(path, *writeOptions); });
+        if (saved || saved.error().code != qicad::ErrorCode::ConversionRefused) {
+            return wroteFile(path, saved, written);
+        }
+        settingsLogger.info("{}, so it is all read and written", saved.error().message);
+        auto read = timed("read " + path.string(), [&] { return D::read(path, options); });
+        if (!read) {
+            logError(readLogger, path, read.error());
+            return false;
+        }
+        D whole = std::move(read->value);
+        if (auto done = whole.setSetting(request.name, value); !done) {
+            logError(settingsLogger, path, done.error());
+            return false;
+        }
+        // Of the same format version, so written as its settings would have been.
+        return wroteFile(path, timed("write " + path.string(), [&] { return whole.write(path, *writeOptions); }), written);
+    }
+
+    /// `interact`: the menu of SettingsMenu.hpp on the settings of `document`,
+    /// read from `request.file` with readSettings(), and of `project`, read
+    /// from `projectPath`.  Saving writes the document as writeSettings() does,
+    /// in the format `writeOptionsFor` gives (else, when that would be another
+    /// format version than the file's, reading it whole, changing the settings
+    /// changed there and writing it all), and the project, keeping its
+    /// schemas' versions.  Returns the command's exit status.
+    template <class D, class WriteOptionsFor>
+    int interactSettings(D& document, std::optional<qicad::Project>& project, const fs::path& projectPath, const SettingRequest& request,
+                         const qicad::ReadOptions& options, WriteOptionsFor writeOptionsFor) {
+        const fs::path& path = request.file;
+        // Found, and what they warn of said, before the terminal is taken.
+        const auto writeOptions = writeOptionsFor(document);
+        if (!writeOptions) {
+            return couldNotCheck;
+        }
+        if (!project) {
+            settingsLogger.info("{}: no project ({} is not there): its settings have their defaults", path.string(), projectPath.string());
+        }
+        qicad::Project* projectHere = project ? &*project : nullptr;
+        auto savedDocument = document.content();
+        auto savedProject = project ? std::optional(project->content()) : std::nullopt;
+        std::vector<std::string> changedHere;  // the document's settings changed, by name
+        std::size_t written = 0;
+
+        qicad::tool::SettingsSource source;
+        source.title = std::format("{}  ·  {}", path.filename().string(), project ? "project " + projectPath.filename().string() : "no project");
+        source.descriptions = D::settingDescriptions();
+        source.settings = [&] { return document.settings(projectHere); };
+        source.set = [&](const std::string& name, const std::optional<qicad::Json>& value) -> qicad::Result<void> {
+            const auto before = document.setting(name, projectHere);
+            const bool inProject = before && before->description.file == qicad::SettingFile::Project;
+            auto done = document.setSetting(name, value, projectHere);
+            if (!done && inProject && !project) {
+                done.error().message += std::format(": there is no {}; name one with --project", projectPath.filename().string());
+            }
+            if (done && before && !inProject && !std::ranges::contains(changedHere, name)) {
+                changedHere.push_back(name);
+            }
+            return done;
+        };
+        source.undo = [&](qicad::SettingFile file) { return file == qicad::SettingFile::Project ? project && project->undo() : document.undo(); };
+        source.redo = [&](qicad::SettingFile file) { return file == qicad::SettingFile::Project ? project && project->redo() : document.redo(); };
+        source.modified = [&] { return document.content() != savedDocument || (project && project->content() != *savedProject); };
+        source.complete = [&](qicad::SettingDescription& description) { qicad::addProjectChoices(description, project ? &*project : nullptr); };
+        source.save = [&]() -> qicad::Result<std::string> {
+            std::vector<std::string> wrote;
+            if (document.content() != savedDocument) {
+                if (writeOptions->release) {
+                    if (auto refused = qicad::refusal(document.compatibility(*writeOptions->release), *writeOptions->release, options.validation)) {
+                        return std::unexpected(*refused);
+                    }
+                }
+                auto saved = document.writeSettings(path, *writeOptions);
+                if (!saved && saved.error().code == qicad::ErrorCode::ConversionRefused) {
+                    auto read = D::read(path, options);
+                    if (!read) {
+                        return std::unexpected(read.error());
+                    }
+                    D whole = std::move(read->value);
+                    for (const auto& name : changedHere) {
+                        const auto setting = document.setting(name);
+                        if (auto done = setting ? whole.setSetting(name, setting->value) : qicad::Result<void>(); !done) {
+                            return std::unexpected(done.error());
+                        }
+                    }
+                    saved = whole.write(path, *writeOptions);
+                }
+                if (!saved) {
+                    return std::unexpected(saved.error());
+                }
+                savedDocument = document.content();
+                wrote.push_back(path.filename().string());
+            }
+            if (project && project->content() != *savedProject) {
+                if (auto saved = project->write(projectPath, qicad::WriteOptions{.validation = options.validation}); !saved) {
+                    return std::unexpected(saved.error());
+                }
+                savedProject = project->content();
+                wrote.push_back(projectPath.filename().string());
+            }
+            written += wrote.size();
+            return wrote.empty() ? std::string("Nothing has changed to save")
+                                 : std::format("Wrote {}{}", wrote.front(), wrote.size() > 1 ? " and " + wrote.back() : std::string());
+        };
+
+        bool unsaved = false;
+        {
+            auto terminal = qicad::tool::MenuTerminal::open();
+            if (!terminal) {
+                settingsLogger.error("{}: {}", path.string(), terminal.error().message);
+                return couldNotCheck;
+            }
+            unsaved = qicad::tool::runSettingsMenu(source, **terminal, **terminal);
+        }
+        if (unsaved) {
+            settingsLogger.warning("{}: left with changes not saved", path.string());
+        }
+        std::cout << writtenSummary(false, written) << "\n";
+        return boardClean;
+    }
+
+    /// `boardSetting`.
+    int boardSetting(const SettingRequest& request, const qicad::ReadOptions& options) {
+        auto read = timed("read settings of " + request.file.string(), [&] { return qicad::Board::readSettings(request.file, options); });
+        if (!read) {
+            logError(readLogger, request.file, read.error());
+            return couldNotCheck;
+        }
+        logDiagnostics(request.file, *read);
+        qicad::Board board = std::move(read->value);
+        auto files = readBoardFiles(request.file, options, request.project, std::nullopt, false);
+        if (!files) {
+            return couldNotCheck;
+        }
+        const auto writeOptionsFor = [&](const qicad::Board& b) { return inPlaceBoardOptions(request.file, b, options.validation, request.dryRun); };
+        if (request.verb == SettingRequest::Verb::Interact) {
+            return interactSettings(board, files->project, files->projectPath, request, options, writeOptionsFor);
+        }
+        const auto save = [&](const qicad::Board& changed, const std::optional<qicad::Json>& value, std::size_t& written) {
+            return saveSettings<qicad::Board>(request, changed, value, options, written, writeOptionsFor);
+        };
+        return runSetting(board, files->project, files->projectPath, request, options.validation, save);
+    }
+
+    /// `schematicSetting`: the schematic's project is the one named, else that
+    /// whose file, or a top-level sheet's, it is, else for a sheet below those
+    /// the project in the nearest directory whose hierarchy has it, as for
+    /// `modifySymbols`.
+    int schematicSetting(const SettingRequest& request, const qicad::ReadOptions& options) {
+        qicad::ReadOptions sheetOptions = options;
+        std::optional<qicad::Project> project;
+        fs::path projectPath;
+        if (request.project) {
+            auto files = readBoardFiles(request.file, options, request.project, std::nullopt, true);
+            if (!files) {
+                return couldNotCheck;
+            }
+            project = std::move(files->project);
+            projectPath = files->projectPath;
+        } else {
+            auto root = projectHolding(request.file, options, settingsLogger, false);
+            if (!root) {
+                return couldNotCheck;
+            }
+            project = std::move(root->files.project);
+            projectPath = root->files.projectPath;
+        }
+        sheetOptions.projectName = projectPath.stem().string();
+        auto read = timed("read settings of " + request.file.string(), [&] { return qicad::Schematic::readSettings(request.file, sheetOptions); });
+        if (!read) {
+            logError(readLogger, request.file, read.error());
+            return couldNotCheck;
+        }
+        logDiagnostics(request.file, *read);
+        qicad::Schematic schematic = std::move(read->value);
+        const auto writeOptionsFor = [&](const qicad::Schematic& s) { return inPlaceOptions(request.file, s, options.validation, request.dryRun); };
+        if (request.verb == SettingRequest::Verb::Interact) {
+            return interactSettings(schematic, project, projectPath, request, sheetOptions, writeOptionsFor);
+        }
+        const auto save = [&](const qicad::Schematic& changed, const std::optional<qicad::Json>& value, std::size_t& written) {
+            return saveSettings<qicad::Schematic>(request, changed, value, sheetOptions, written, writeOptionsFor);
+        };
+        return runSetting(schematic, project, projectPath, request, options.validation, save);
     }
 
     // --- upgrading and downgrading files ------------------------------------------------
@@ -4867,6 +5344,71 @@ int main(int argc, char* argv[]) {
             }
         }
         return modifyFootprints(files, options, *predicate, *transform, request);
+    }
+    if (command == "boardSetting" || command == "schematicSetting") {
+        const bool onBoard = command == "boardSetting";
+        SettingRequest request;
+        std::vector<std::string_view> operands;
+        bool optionsOver = false;
+        for (std::size_t i = 0; i < args.size(); ++i) {
+            if (optionsOver || !args[i].starts_with("--")) {
+                operands.push_back(args[i]);
+            } else if (args[i] == "--") {
+                optionsOver = true;
+            } else if (args[i] == "--lenient") {
+                options.validation = qicad::Validation::Lenient;
+            } else if (args[i] == "--dry-run") {
+                request.dryRun = true;
+            } else if (args[i] == "--long") {
+                request.described = true;
+            } else if (args[i] == "--set") {
+                request.storedOnly = true;
+            } else if (args[i] == "--recursive") {
+                request.recursive = true;
+            } else if (args[i] == "--project" && i + 1 < args.size()) {
+                request.project = fs::path(args[++i]);
+            } else {
+                return wrongArguments(command, unknownOption(args[i], args[i] == "--project"));
+            }
+        }
+        if (operands.empty()) {
+            return wrongArguments(command, "give ls, get, set, unset or interact");
+        }
+        const std::string_view verb = operands.front();
+        const std::size_t wanted = verb == "ls" || verb == "interact" ? 2 : verb == "get" || verb == "unset" ? 3 : verb == "set" ? 4 : 0;
+        if (wanted == 0) {
+            return wrongArguments(command, std::format("{} is not ls, get, set, unset or interact", verb));
+        }
+        if (operands.size() != wanted && !(verb == "ls" && operands.size() == 3)) {
+            return wrongArguments(command, std::format("{} takes {}", verb,
+                                                       verb == "ls"         ? "a file, and the start of the names to list if not all"
+                                                       : verb == "interact" ? "a file"
+                                                       : verb == "set"      ? "a file, the setting and its value"
+                                                                            : "a file and the setting"));
+        }
+        request.verb = verb == "ls"         ? SettingRequest::Verb::List
+                       : verb == "get"      ? SettingRequest::Verb::Get
+                       : verb == "set"      ? SettingRequest::Verb::Set
+                       : verb == "interact" ? SettingRequest::Verb::Interact
+                                            : SettingRequest::Verb::Unset;
+        if ((request.described || request.storedOnly || request.recursive) && request.verb != SettingRequest::Verb::List) {
+            return wrongArguments(command, "--long, --set and --recursive are options of ls");
+        }
+        if (request.dryRun && request.verb != SettingRequest::Verb::Set && request.verb != SettingRequest::Verb::Unset) {
+            return wrongArguments(command, "--dry-run is an option of set and unset");
+        }
+        request.file = fs::path(operands[1]);
+        const std::string_view extension = onBoard ? ".kicad_pcb" : ".kicad_sch";
+        if (request.file.extension() != extension) {
+            return wrongArguments(command, std::format("{} is not a {} file", operands[1], extension));
+        }
+        if (operands.size() > 2) {
+            request.name = std::string(operands[2]);
+        }
+        if (operands.size() > 3) {
+            request.value = std::string(operands[3]);
+        }
+        return onBoard ? boardSetting(request, options) : schematicSetting(request, options);
     }
     if (command == "installLibrary") {
         std::optional<fs::path> to;

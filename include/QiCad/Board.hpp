@@ -70,6 +70,7 @@
 #include "QiCad/Geometry/RigidTransform.hpp"
 #include "QiCad/ItemIterator.hpp"
 #include "QiCad/Nets.hpp"
+#include "QiCad/Settings.hpp"
 #include "QiCad/Unrecognized.hpp"
 #include "QiCad/ZoneIterator.hpp"
 
@@ -2187,6 +2188,60 @@ namespace qicad {
         [[nodiscard]] std::optional<std::size_t> indexOfTrailingComment(ItemId id) const { return indexIn(&board::Content::trailingComments, id); }
 
         [[nodiscard]] const Comment* findTrailingComment(ItemId id) const { return findIn(&board::Content::trailingComments, id); }
+
+        // --- settings -----------------------------------------------------------------
+        //
+        // The board's settings by name, as QiCad/Settings.hpp describes them: those
+        // its own file holds (`general.thickness`, `paper`, `title_block.*` and `setup.*`) and those of its project it
+        // reads (`board.*`, `net_settings.*`, `text_variables.*`, `pcbnew.*`,
+        // `component_class_settings.*` and `tuning_profiles.*`).  A project setting is read from the project
+        // given, and without one has no value, so its default is in effect:
+        //
+        //     Result<Setting> clearance = board.setting("board.design_settings.rules.min_clearance", &project);
+        //     board.setSetting("setup.pad_to_mask_clearance", Json(0.05));
+        //
+        // Setting a value the board's file holds changes the board by one
+        // transaction; setting one of the project's changes the project, by one
+        // of its own.  Neither is written.
+
+        /// Reads from a board file only the forms that hold its settings,
+        /// `version`, `generator`, `general`, `paper`, `title_block`,
+        /// `layers` and `setup`, passing over the rest unread: quick, however large the
+        /// board, for its settings and its project's.  The board read has nothing else.
+        [[nodiscard]] static Result<ReadResult<Board>> readSettings(const std::filesystem::path& path, const ReadOptions& options = {});
+
+        /// Writes the board's settings into the board file at `path`: of
+        /// `general`, `paper`, `title_block` and `setup`, each that differs from the file's is put in place of
+        /// it, added or removed, written as `options` says, and every other byte
+        /// of the file is left as it is (nothing is written when none differs).
+        /// So a board readSettings() read is saved.  Fails with
+        /// ErrorCode::ConversionRefused, writing nothing, when they would be
+        /// written in another format version than the file's: write() the whole
+        /// board then.
+        [[nodiscard]] Result<void> writeSettings(const std::filesystem::path& path, const WriteOptions& options = {}) const;
+
+        /// The settings a board has: every one its file holds and every one of its
+        /// project's groups known, maps (`text_variables.*`) included.
+        [[nodiscard]] static std::vector<SettingDescription> settingDescriptions();
+
+        /// The board's settings: those its file holds, then those of `project`
+        /// known (whether set or not), each entry of their maps, and anything
+        /// else they hold.
+        [[nodiscard]] std::vector<Setting> settings(const Project* project = nullptr) const;
+
+        /// The setting `name`.  Besides those settings() lists, a member of a
+        /// value the project holds can be named, `board.ipc2581.mpn` say.
+        /// Fails with ErrorCode::InvalidArgument when there is no such setting.
+        [[nodiscard]] Result<Setting> setting(std::string_view name, const Project* project = nullptr) const;
+
+        /// Sets the setting `name` to `value`, or without one removes it, so that
+        /// its default is in effect; making the groups it is in, in the
+        /// project, as needed.  Nothing changes when it already has that value.
+        /// Fails, with nothing changed, as setting() does, with
+        /// ErrorCode::TypeMismatch for a value that is not of its type, with
+        /// ErrorCode::InvalidArgument for a project setting without a project,
+        /// and as reading the board or project strictly would with it.
+        Result<void> setSetting(std::string_view name, const std::optional<Json>& value = std::nullopt, Project* project = nullptr);
 
         // --- reading and writing --------------------------------------------------
         //

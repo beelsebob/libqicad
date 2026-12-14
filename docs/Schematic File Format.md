@@ -61,6 +61,10 @@ Current booleans are `(NAME yes)` or `(NAME no)`. Do not treat omission as a thi
 
 ## Root members and metadata
 
+These records belong to the schematic sheet. For project-wide drawing
+settings, ERC, and per-user state, see [Where board and schematic settings
+are stored](Project%20File%20Format.md#where-board-and-schematic-settings-are-stored).
+
 | Record | Purpose |
 | --- | --- |
 | `uuid` | Root sheet UUID. |
@@ -96,7 +100,7 @@ Sheet pins use `input`, `output`, `bidirectional`, `tri_state`, or `passive`. Gl
 
 ## Cached library symbols
 
-`lib_symbols` contains library-definition symbols: `(lib_symbols (symbol LIBRARY-ID LIBRARY-MEMBER...) ...)`. Library IDs must be unique in this container. Important library members are:
+`lib_symbols` contains library-definition symbols: `(lib_symbols (symbol CACHE-NAME LIBRARY-MEMBER...) ...)`. Cache names must be unique within the schematic file. The placed symbol looks up its nonempty `lib_name` when present, or its full `lib_id` otherwise. `lib_id` continues to identify the external library symbol. Important library members are:
 
 | Member | Layout and meaning |
 | --- | --- |
@@ -113,10 +117,11 @@ Sheet pins use `input`, `output`, `bidirectional`, `tri_state`, or `passive`. Gl
 
 Each nested body is another `symbol`: `(symbol BODY-NAME GRAPHIC-OR-PIN...)`.
 Its current name is `ITEM-NAME_UNIT_STYLE`, where `ITEM-NAME` is the item
-component of the outer cached `LIBRARY-ID`, with its library nickname and the
+component of the outer `CACHE-NAME`, with its library nickname and the
 first separating `:` removed.  Thus the body of cached
 `74xGxx:74AHCT1G125` is `74AHCT1G125_1_1`, not
-`74xGxx:74AHCT1G125_1_1`.  `lib_name` on a placed symbol is not involved.
+`74xGxx:74AHCT1G125_1_1`. A local cache name such as
+`74AHCT1G125_1` gives the body name `74AHCT1G125_1_1_1`.
 `UNIT` and `STYLE` are decimal integers. Unit `0` is common artwork shared by
 all units; positive units are the numbered logical units. Style `1` is the
 normal body style, with other integers selecting the style indexed by
@@ -132,8 +137,11 @@ not give it precedence over a valid body or silently treat the two spellings
 as the same unit/style. Current writers always emit the item-name form.
 Native schematic caches contain flattened definitions. The native cache
 loader does not link derived symbols. A cached `extends` is unsupported
-inheritance metadata. In a standalone symbol library the parent name
-identifies a symbol in that library.
+inheritance metadata. A cached copy contains the full effective definition,
+including inherited fields, symbol attributes, artwork and pins for all units
+and body styles, and any embedded resources belonging to the definition.
+Placed fields and pin UUIDs stay on the placement. In a standalone symbol
+library the parent name identifies a symbol in that library.
 
 ### Library pins
 
@@ -145,7 +153,20 @@ A library pin has two positional bare atoms immediately after `pin`:
 
 The pin name and number are not positional: each is a child list with its string first and an optional effects child. `alternate` consists of its alternate name followed by its electrical type and graphical style, all positional. A library-pin `hide` is a visibility boolean.
 
-Library graphics use the shape forms below. A placed symbol refers to the definition via `lib_id`; if no matching cached definition is present, retain the placed symbol and its raw members as unresolved data rather than inventing geometry.
+Library graphics use the shape forms below. If the selected cache name has
+no definition, retain the placed symbol and its raw members as unresolved
+data.
+
+When replacing a placed symbol, store the replacement’s flattened definition
+in the cache of the schematic file that contains the placement. Use its
+`lib_id` as the cache name when available, or share an equivalent cached
+definition. If another placement still uses a different definition under
+that name, retain that definition and give the replacement its own cache
+name. KiCad 10.0.0 reuses an equivalent local copy when it finds one.
+Otherwise it uses the first free `ITEM-NAME_1`, `ITEM-NAME_2`, and so on,
+without the library nickname. Write that name in the replacement’s
+`lib_name` and keep its external identifier in `lib_id`. The suffix is a
+writer convention. A reader uses the stored cache name directly.
 
 ## Placed symbols and symbol instances
 
@@ -154,9 +175,34 @@ assigns and clears instance references.
 
 A placed symbol is `(symbol [(lib_name STRING)] (lib_id LIBRARY-ID) (at X Y ANGLE) (unit INTEGER) (body_style INTEGER) [(mirror x [y])] (exclude_from_sim yes|no) (in_bom yes|no) (on_board yes|no) (in_pos_files yes|no) (dnp yes|no) [(fields_autoplaced yes)] (uuid U) (property ...) (pin ...) [(instances ...)] [(custom_property NAME VALUE)]...)`.
 
-`at`, `unit`, `body_style`, and all five assembly/simulation flags are required in current writer output. Symbol angle is cardinal. `unit` is the logical unit selected for this instance; `0` selects common/no-unit artwork. The integer `body_style` selects the cached body style: `1` is normal, `2` is the De Morgan alternative when present, and higher values select named styles. `mirror` contains one or both bare axes, so `(mirror x y)` is valid. A strict current writer must reject a non-cardinal placed-symbol or label angle; a lenient lossless writer may retain it unchanged, but must not round it.
+`at`, `unit`, `body_style`, and all five assembly/simulation flags are required in current writer output. Symbol angle is cardinal. `unit` is the logical unit selected for this instance. An explicit `0` leaves the unit unfiltered in native plotting. The integer `body_style` selects the cached body style: `1` is normal, `2` is the De Morgan alternative when present, and higher values select named styles. `mirror` contains one or both bare axes, so `(mirror x y)` is valid. A strict current writer must reject a non-cardinal placed-symbol or label angle; a lenient lossless writer may retain it unchanged, but must not round it.
+
+For a valid ordinary placement, select a unit and a body style supported by
+the cached definition. KiCad 10.0.0 reads both selectors as integers and
+does not clamp an unsupported positive value on load. Preserve the value
+on a lossless read. For a sheet instance, use its effective unit selection.
+If a positive selection has no matching body or pins, only the parts
+common on that axis can appear, subject to the other selector. The
+annotation check can report `extra_units` for a unit above the
+definition’s count.
 
 A placed pin is exactly `(pin PIN-NUMBER (uuid U) [(alternate ALTERNATE-NAME)])`. Its UUID is the placed pin's own persistent identity; it is not, and does not bind to, a library-pin UUID. The pin number selects the corresponding pin in the referenced library symbol. It supplies neither geometry nor electrical type. A `uuid` unexpectedly present on a library pin is unknown data and must be preserved as such, not used for this association.
+
+After replacement, write a placed-pin record for each pin in the replacement
+definition applicable to the placed body style, including common pins. In
+KiCad 10.0.0 this includes pins in other units because the same placed
+symbol record can serve sheet instances with different unit selections.
+The pin number is a string. More than one pin can carry the same number,
+so keep distinct records and UUIDs in that case. The format requires no
+pin-number sort. Preserve the existing order on a lossless round trip.
+
+KiCad 10.0.0 retains placed-pin UUIDs by matching the full pin number
+first. It can then reuse UUIDs from unmatched old pins for unmatched
+replacement pins, writing the replacement numbers. This reuse does not
+establish electrical correspondence. Unmatched replacement pins with no
+old record to reuse get new UUIDs. Surplus old records are omitted. The
+format does not require the writer to reuse an unmatched UUID or encode a
+tie-break among repeated numbers.
 
 Symbol instance data, when present on the symbol, is `(instances (project PROJECT-NAME (path UUID-PATH (reference REFERENCE) (unit INTEGER) [(variant ...)]... )...)...)`. Within a symbol variant, current members are `(name STRING)`, flags using the same explicit booleans, `(field (name STRING) (value STRING))`, `(symbol_override LIBRARY-ID)`, and [pin-map overrides](#pin-map-overrides). A reader that does not implement variants must preserve every variant list unchanged.
 
@@ -429,6 +475,14 @@ their effective text orientation and justification from the parent symbol's
 rotation and mirror while drawing, so that a field stays attached and legible.
 The stored field `at`, effects, and justification remain the authoritative
 file data; do not rewrite them merely to record a drawing-time adjustment.
+
+When Change Symbol or Update Symbol from Library resets field positions,
+KiCad 10.0.0 takes the library field’s offset from the library symbol
+origin, applies the placed symbol’s rotation and mirrors, and adds the
+placed symbol’s anchor. Convert the library’s Y-up coordinates to Y-down
+when forming the offset. Write the result as the field’s absolute page
+`at` position. Field autoplacement can subsequently move the field.
+Resetting position does not itself reset text style or visibility.
 
 For symbol fields, a quarter-turn of the owner interchanges horizontal and
 vertical text. The displayed text remains readable and unmirrored. Reflect
@@ -1235,7 +1289,7 @@ terminal.
 
 ## UUIDs, ordering, and validation
 
-Current files require a root UUID and UUIDs on persistent sheet objects, placed pins, and group-referenced items. Library pins have no UUID member; the placed-pin UUID is its own persistent identity and is used to associate the placed pin with its corresponding library pin. UUID text uses the canonical `8-4-4-4-12` hexadecimal form in writer output. A clean-room reader should not reject a file solely for non-canonical UUID spelling; preserve it unless an application needs strong identity validation. IDs used as references must be unique in their relevant namespace. Duplicate cached library IDs are an error. A missing cached definition makes a placed symbol unresolved, not discardable.
+Current files require a root UUID and UUIDs on persistent sheet objects, placed pins, and group-referenced items. Library pins have no UUID member; the placed-pin UUID is its own persistent identity and the pin number associates that record with its corresponding library pin. UUID text uses the canonical `8-4-4-4-12` hexadecimal form in writer output. A clean-room reader should not reject a file solely for non-canonical UUID spelling; preserve it unless an application needs strong identity validation. IDs used as references must be unique in their relevant namespace. Duplicate cache names are an error. A missing cached definition makes a placed symbol unresolved, not discardable.
 
 `at` angle is mandatory for properties, placed symbols, labels, text boxes, table cells, and library pins. It is omitted for sheets and images. It is optional only in generic contexts that explicitly permit `(at X Y)`.
 

@@ -296,6 +296,69 @@ for (const auto& change : report->changes) {
 As for annotating, the schematic is changed by one transaction, `report->sheets` has the
 other documents that change, and nothing is written.
 
+### Settings
+
+A board or schematic is configured partly in its own file and partly in its project's.
+`Board::settings()` and `Schematic::settings()` gather both, each setting named by its path
+in the file that holds it: `setup.pad_to_mask_clearance` and `title_block.rev` in the
+board, `board.design_settings.rules.min_clearance` and `text_variables.VERSION` in the
+project. Each `Setting` says which file holds it, its type and unit, what it does, its
+value if stored and its default where the documentation gives one. An entry of a list
+is named by its own name, though it holds dots or spaces: `layers.In1.Cu.type`,
+`setup.stackup.layers.dielectric 1.thickness` (a dielectric's further sections by number,
+`...dielectric 1.sections.1.thickness`), `property.REV`, `net_settings.classes.Power.clearance`.
+An entry with no name is numbered from 1: `board.design_settings.track_widths.2`,
+`board.design_settings.via_dimensions.2.drill`, `net_settings.netclass_patterns.1.pattern`.
+Setting the number after the last adds an entry, and unsetting one removes it. Setting a
+whole entry (`net_settings.classes.Signal` to `{"clearance": 0.2}`) adds or replaces it.
+A member of an entry that isn't there is refused, so a misspelt name never makes a new one.
+Colours (`colour`) are written as the value already there is, `rgba(R, G, B, A)` in the
+project and `#RRGGBBAA` in a board's stackup when there is none. Neither convention comes
+from the documentation, which says only that a colour's text is to be kept.
+A setting that the documentation limits to a few values lists them in `choices` and has a
+`kind` of its own: `severity` (the DRC and ERC rule severities), `layer type`,
+`dielectric model`, `teardrop target` and `edge connector`. `typeName()`, which `ls --long`
+and the menu show, gives that kind in place of `string`.
+
+Some of these are stored as numbers, each with a documented name, listed in
+`choiceValues`:
+- `line style` (a net class's `line_style`);
+- the zone defaults `zone fill`, `zone border`, `pad connection`, `corner smoothing` and
+  `island removal`;
+- `annotation order` and `annotation method`;
+- `simulator mode`;
+- `pin conflict` (the ERC pin map).
+
+Such a setting is set by name or by number (`set ... line_style dash`). It is stored as the
+number, and `choiceName()` gives the name back.
+
+A net class named by a netclass pattern or assignment, and a class's `tuning_profile`, list
+the names the project has as their choices (`openChoices`). Any other name is accepted too.
+`addProjectChoices()` fills them in for a setting not yet there.
+
+`settingLabel()` gives a friendly name for a setting or group, for menus to show
+(`Pad to mask clearance` for `setup.pad_to_mask_clearance`). It looks the name up by
+pattern (`layers.*.type` is `Type`); a key itself, such as a layer's or a net class's, has
+none.
+The members of `setup.pcbplotparams`, which the library keeps without interpreting, are
+settings too, typed by what they hold:
+
+```cpp
+auto clearance = board->setting("board.design_settings.rules.min_hole_clearance", &project);
+std::println("{}", qicad::settingText(*clearance->effectiveValue()));  // 0.25 when unset
+board->setSetting("setup.pad_to_mask_clearance", qicad::Json(0.05));
+board->setSetting("board.design_settings.rules.min_clearance", qicad::Json(0.15), &project);
+board->setSetting("board.design_settings.rules.min_clearance", std::nullopt, &project);  // back to its default
+```
+
+A setting changes the file that holds it, the board, schematic or project, by one
+transaction, and nothing is written. `Board::readSettings()` reads only the forms of a board file that
+hold its settings, and `Board::writeSettings()` writes back only those that changed, leaving
+the rest of the file byte for byte; `Schematic` has the same. A board reads the project's `board`,
+`net_settings`, `text_variables`, `pcbnew`, `component_class_settings` and
+`tuning_profiles`; a schematic its `schematic`, `erc`, `net_settings` and
+`text_variables`. The per-user `.kicad_prl` is not among them.
+
 ### Exporting netlists
 
 A schematic hierarchy exports its netlist in the formats `docs/Netlist Export.md`
@@ -641,6 +704,44 @@ schematic in its own KiCad major version's format as `annotate` does, and takes
 
 ```bash
 ./build/qicad renumberPages --dry-run path/to/root.kicad_sch
+```
+
+`qicad boardSetting` and `qicad schematicSetting` list, read and change the settings of a
+board or schematic, its own and its project's, by the names above. `ls` lists those at one
+level, the top or the group it is given, each group below as one line (`--recursive`
+for all of them, `--set` for those stored, `--long` for what each is),
+`get` writes one's value, `set` gives it one and `unset` removes it, writing the file that
+holds it in place (`--dry-run` writes nothing). Only the forms holding settings are read
+from a board or schematic, and only the one changed is written back into it, so even a large
+board takes a moment and the rest of its file is left as it was. A board's project is the one beside it
+(or `--project`); a schematic's is found as `modifySymbols` finds it, so a sheet below the
+top-level ones has its project's settings:
+
+```bash
+./build/qicad boardSetting ls path/to/board.kicad_pcb board.design_settings.rules
+./build/qicad boardSetting set path/to/board.kicad_pcb board.design_settings.rules.min_clearance 0.15
+./build/qicad schematicSetting get path/to/sheet.kicad_sch schematic.connection_grid_size
+```
+
+`interact` opens a full-screen menu of the settings on the terminal instead. It shows a
+level at a time, with the unit, default and meaning of the one selected below. Each row
+gives a setting's friendly name, its type and its value, in columns that stay in the same
+place at every level. Every other row is shaded slightly.
+- Return opens a group or changes a setting in its place: it turns a yes/no over, offers a
+  list of the few values allowed, opens a colour picker (sliders by RGB or HSL and for opacity, with the new
+  and old colours side by side), or edits the value where it is shown.
+- Esc goes back up, and Right and Left unfold and fold a group in place.
+- A list or map (via sizes, net class patterns, net colours, text variables) has `+ Add` at
+  its top. Each entry has `− Delete`, on red, at the bottom of its own menu, or `d`
+  deletes it.
+- `true` is shown on green and `false` on red. A severity is shown on its own colour: red
+  for error, yellow for warning, black for ignore.
+- `/` finds settings by name, `u` unsets, `z`/`y` undo and redo, and `s` saves only what
+  changed.
+- `q` quits, asking whether to save.
+
+```bash
+./build/qicad boardSetting interact path/to/board.kicad_pcb
 ```
 
 `qicad installLibrary` installs a library, or collection of them, from a URL as

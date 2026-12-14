@@ -147,6 +147,7 @@ add_library(qicad
     src/BoardReader.cpp
     src/BoardSilkscreenRules.cpp
     src/BoardSpatialIndex.cpp
+    src/BoardSettings.cpp
     src/BoardStandaloneRules.cpp
     src/BoardSvg.cpp
     src/BoardText.cpp
@@ -231,10 +232,13 @@ add_library(qicad
     src/SpiceNetlist.cpp
     src/SchematicQueries.cpp
     src/SchematicReader.cpp
+    src/SchematicSettings.cpp
     src/SchematicText.cpp
     src/SchematicConversion.cpp
     src/SchematicUpgrade.cpp
     src/SchematicWriter.cpp
+    src/SettingLabels.cpp
+    src/Settings.cpp
     src/SettingsConversion.cpp
     src/SExpression.cpp
     src/Unrecognized.cpp
@@ -340,7 +344,7 @@ install(FILES
 
 if(QICAD_BUILD_TOOLS)
     # The command-line tool, qicad (its target named apart from the library's).
-    add_executable(qicad_tool Tools/QiCadTool.cpp)
+    add_executable(qicad_tool Tools/QiCadTool.cpp Tools/SettingsMenu.cpp)
     set_target_properties(qicad_tool PROPERTIES OUTPUT_NAME qicad)
     target_link_libraries(qicad_tool PRIVATE qicad::qicad)
     qicad_set_warnings(qicad_tool)
@@ -688,6 +692,58 @@ if(QICAD_BUILD_TESTS)
                              qicad_tool_modify_symbols_usage qicad_tool_modify_symbols_attributes
                              qicad_tool_modify_symbols_types qicad_tool_modify_symbols_bare qicad_tool_modify_symbols_scopes
                              PROPERTIES FIXTURES_REQUIRED symbols RESOURCE_LOCK symbols)
+        # `boardSetting` and `schematicSetting` on copies of their own: the board's
+        # settings and its project's, and a sheet below the top-level one, whose
+        # project is found from the hierarchy.
+        set(settings_fixture ${CMAKE_CURRENT_BINARY_DIR}/settings_fixture)
+        add_test(NAME qicad_tool_settings_copy COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/Annotation ${settings_fixture})
+        add_test(NAME qicad_tool_settings_copy_board COMMAND ${CMAKE_COMMAND} -E copy ${board_fixture}
+                 ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/full.kicad_pro ${settings_fixture})
+        set_tests_properties(qicad_tool_settings_copy_board PROPERTIES DEPENDS qicad_tool_settings_copy)
+        set_tests_properties(qicad_tool_settings_copy qicad_tool_settings_copy_board PROPERTIES FIXTURES_SETUP settings)
+        add_test(NAME qicad_tool_board_setting_ls COMMAND qicad_tool boardSetting ls ${settings_fixture}/full.kicad_pcb board.design_settings.rules)
+        set_tests_properties(qicad_tool_board_setting_ls PROPERTIES PASS_REGULAR_EXPRESSION
+                             "^min_clearance +0.0 mm\n(.*\n)?min_hole_clearance +0.25 mm \\(default\\)\n")
+        add_test(NAME qicad_tool_board_setting_ls_top COMMAND qicad_tool boardSetting ls ${settings_fixture}/full.kicad_pcb)
+        set_tests_properties(qicad_tool_board_setting_ls_top PROPERTIES PASS_REGULAR_EXPRESSION
+                             "^general +\\(1 setting\\)\npaper +\"A4\"\ntitle_block +\\(13 settings\\)\nsetup +\\([0-9]+ settings\\)\nlayers +\\([0-9]+ settings\\)\nproperty +\\(1 setting\\)\ntext_variables +\\(2 settings\\)\n")
+        add_test(NAME qicad_tool_board_setting_layer COMMAND qicad_tool boardSetting ls ${settings_fixture}/full.kicad_pcb layers.F.Cu)
+        set_tests_properties(qicad_tool_board_setting_layer PROPERTIES PASS_REGULAR_EXPRESSION "^type +\"signal\"\nname +\\(unset\\)\nhidden +false \\(default\\)\n$")
+        add_test(NAME qicad_tool_board_setting_layer_type COMMAND qicad_tool boardSetting --dry-run set ${settings_fixture}/full.kicad_pcb layers.B.Cu.type power)
+        set_tests_properties(qicad_tool_board_setting_layer_type PROPERTIES PASS_REGULAR_EXPRESSION "layers.B.Cu.type: \"signal\" -> \"power\"")
+        add_test(NAME qicad_tool_board_setting_interact_usage COMMAND qicad_tool boardSetting interact ${settings_fixture}/full.kicad_pcb extra)
+        set_tests_properties(qicad_tool_board_setting_interact_usage PROPERTIES PASS_REGULAR_EXPRESSION "interact takes a file")
+        add_test(NAME qicad_tool_board_setting_get COMMAND qicad_tool boardSetting get ${settings_fixture}/full.kicad_pcb setup.stackup.copper_finish)
+        set_tests_properties(qicad_tool_board_setting_get PROPERTIES PASS_REGULAR_EXPRESSION "^ENIG\n$")
+        add_test(NAME qicad_tool_board_setting_set_board COMMAND qicad_tool boardSetting set ${settings_fixture}/full.kicad_pcb setup.pad_to_mask_clearance 0.05)
+        set_tests_properties(qicad_tool_board_setting_set_board PROPERTIES PASS_REGULAR_EXPRESSION
+                             "full.kicad_pcb: setup.pad_to_mask_clearance: 0.0 -> 0.05\n1 file\\(s\\) written")
+        add_test(NAME qicad_tool_board_setting_set_project COMMAND qicad_tool boardSetting set ${settings_fixture}/full.kicad_pcb
+                 board.design_settings.rules.min_clearance 0.15)
+        set_tests_properties(qicad_tool_board_setting_set_project PROPERTIES PASS_REGULAR_EXPRESSION
+                             "full.kicad_pro: board.design_settings.rules.min_clearance: 0.0 -> 0.15\n1 file\\(s\\) written")
+        add_test(NAME qicad_tool_board_setting_read_back COMMAND qicad_tool boardSetting ls --set ${settings_fixture}/full.kicad_pcb setup.pad_to_mask_clearance)
+        set_tests_properties(qicad_tool_board_setting_read_back PROPERTIES DEPENDS "qicad_tool_board_setting_set_board;qicad_tool_board_setting_set_project"
+                             PASS_REGULAR_EXPRESSION "^setup.pad_to_mask_clearance  0.05 mm\n$")
+        add_test(NAME qicad_tool_board_setting_wrong_type COMMAND qicad_tool boardSetting set ${settings_fixture}/full.kicad_pcb setup.capping maybe)
+        set_tests_properties(qicad_tool_board_setting_wrong_type PROPERTIES PASS_REGULAR_EXPRESSION "setup.capping: 'maybe' is not true or false")
+        add_test(NAME qicad_tool_board_setting_unknown COMMAND qicad_tool boardSetting get ${settings_fixture}/full.kicad_pcb schematic.connection_grid_size)
+        set_tests_properties(qicad_tool_board_setting_unknown PROPERTIES PASS_REGULAR_EXPRESSION "there is no setting named 'schematic.connection_grid_size'")
+        add_test(NAME qicad_tool_schematic_setting_sheet COMMAND qicad_tool schematicSetting --dry-run set ${settings_fixture}/channel.kicad_sch
+                 schematic.connection_grid_size 25)
+        set_tests_properties(qicad_tool_schematic_setting_sheet PROPERTIES PASS_REGULAR_EXPRESSION
+                             "demo.kicad_pro: schematic.connection_grid_size: \\(none\\) -> 25.0\ndry run, nothing written")
+        add_test(NAME qicad_tool_schematic_setting_title COMMAND qicad_tool schematicSetting set ${settings_fixture}/demo.kicad_sch title_block.rev B)
+        set_tests_properties(qicad_tool_schematic_setting_title PROPERTIES PASS_REGULAR_EXPRESSION "demo.kicad_sch: title_block.rev: .* -> \"B\"\n1 file\\(s\\) written")
+        add_test(NAME qicad_tool_schematic_setting_usage COMMAND qicad_tool schematicSetting list ${settings_fixture}/demo.kicad_sch)
+        set_tests_properties(qicad_tool_schematic_setting_usage PROPERTIES PASS_REGULAR_EXPRESSION
+                             "qicad schematicSetting: list is not ls, get, set, unset or interact\nusage: qicad")
+        set_tests_properties(qicad_tool_board_setting_ls qicad_tool_board_setting_ls_top qicad_tool_board_setting_layer qicad_tool_board_setting_layer_type qicad_tool_board_setting_interact_usage qicad_tool_board_setting_get qicad_tool_board_setting_set_board qicad_tool_board_setting_set_project
+                             qicad_tool_board_setting_read_back qicad_tool_board_setting_wrong_type qicad_tool_board_setting_unknown
+                             qicad_tool_schematic_setting_sheet qicad_tool_schematic_setting_title qicad_tool_schematic_setting_usage
+                             PROPERTIES FIXTURES_REQUIRED settings RESOURCE_LOCK settings)
+        set_tests_properties(qicad_tool_board_setting_ls PROPERTIES DEPENDS qicad_tool_settings_copy_board)
+        set_tests_properties(qicad_tool_board_setting_set_project PROPERTIES DEPENDS qicad_tool_board_setting_ls)
         # A schematic changed in place keeps its KiCad major version: KiCad 10's is
         # written in KiCad 10's format with a warning, one older than KiCad 10's is
         # not written, and a newer one is written in the current format.

@@ -2098,6 +2098,10 @@ or mask layers respectively.
 
 ## Setup and stackup
 
+The board stores its own fabrication settings in `setup`. For the separate
+project rules, item defaults and per-user visibility settings, see
+[Where board and schematic settings are stored](Project%20File%20Format.md#where-board-and-schematic-settings-are-stored).
+
 `setup` groups board fabrication preferences.  Important direct members are
 `pad_to_mask_clearance`, `solder_mask_min_width`,
 `solder_mask_to_copper_clearance`, `allow_soldermask_bridges_in_footprints`,

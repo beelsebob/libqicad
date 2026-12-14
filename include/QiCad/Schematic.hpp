@@ -44,6 +44,7 @@
 #include "QiCad/Schematic/Property.hpp"
 #include "QiCad/Schematic/SymbolModification.hpp"
 #include "QiCad/Schematic/Versions.hpp"
+#include "QiCad/Settings.hpp"
 #include "QiCad/Symbol.hpp"
 #include "QiCad/Unrecognized.hpp"
 
@@ -89,6 +90,8 @@ namespace qicad {
     }  // namespace schematic
 
     struct Environment;
+
+    class Project;
 
     class Schematic;
 
@@ -500,6 +503,59 @@ namespace qicad {
         [[nodiscard]] Result<schematic::SymbolModificationReport> modifySymbols(const Environment& environment, const schematic::SymbolPredicate& predicate,
                                                                                 const schematic::SymbolTransform& transform,
                                                                                 const schematic::SymbolScope& scope = {});
+
+        // --- settings -----------------------------------------------------------------
+        //
+        // The schematic's settings by name, as QiCad/Settings.hpp describes them: those
+        // its own file holds (`paper` and `title_block.*`) and those of its project it
+        // reads (`schematic.*`, `erc.*`, `net_settings.*` and
+        // `text_variables.*`).  A project setting is read from the project
+        // given, and without one has no value, so its default is in effect:
+        //
+        //     Result<Setting> clearance = schematic.setting("schematic.connection_grid_size", &project);
+        //     schematic.setSetting("title_block.rev", Json("B"));
+        //
+        // Setting a value the schematic's file holds changes the schematic by one
+        // transaction; setting one of the project's changes the project, by one
+        // of its own.  Neither is written.
+
+        /// Reads from a schematic file only the forms that hold its settings,
+        /// `version`, `generator`, `uuid`, `paper` and `title_block`, passing over the rest unread: quick, however large the
+        /// schematic, for its settings and its project's.  The schematic read has nothing else.
+        [[nodiscard]] static Result<ReadResult<Schematic>> readSettings(const std::filesystem::path& path, const ReadOptions& options = {});
+
+        /// Writes the schematic's settings into the schematic file at `path`: of
+        /// `paper` and `title_block`, each that differs from the file's is put in place of
+        /// it, added or removed, written as `options` says, and every other byte
+        /// of the file is left as it is (nothing is written when none differs).
+        /// So a schematic readSettings() read is saved.  Fails with
+        /// ErrorCode::ConversionRefused, writing nothing, when they would be
+        /// written in another format version than the file's: write() the whole
+        /// schematic then.
+        [[nodiscard]] Result<void> writeSettings(const std::filesystem::path& path, const WriteOptions& options = {}) const;
+
+        /// The settings a schematic has: every one its file holds and every one of its
+        /// project's groups known, maps (`text_variables.*`) included.
+        [[nodiscard]] static std::vector<SettingDescription> settingDescriptions();
+
+        /// The schematic's settings: those its file holds, then those of `project`
+        /// known (whether set or not), each entry of their maps, and anything
+        /// else they hold.
+        [[nodiscard]] std::vector<Setting> settings(const Project* project = nullptr) const;
+
+        /// The setting `name`.  Besides those settings() lists, a member of a
+        /// value the project holds can be named, `board.ipc2581.mpn` say.
+        /// Fails with ErrorCode::InvalidArgument when there is no such setting.
+        [[nodiscard]] Result<Setting> setting(std::string_view name, const Project* project = nullptr) const;
+
+        /// Sets the setting `name` to `value`, or without one removes it, so that
+        /// its default is in effect; making the groups it is in, in the
+        /// project, as needed.  Nothing changes when it already has that value.
+        /// Fails, with nothing changed, as setting() does, with
+        /// ErrorCode::TypeMismatch for a value that is not of its type, with
+        /// ErrorCode::InvalidArgument for a project setting without a project,
+        /// and as reading the schematic or project strictly would with it.
+        Result<void> setSetting(std::string_view name, const std::optional<Json>& value = std::nullopt, Project* project = nullptr);
 
         // --- reading and writing --------------------------------------------------
         //

@@ -1,9 +1,12 @@
 // Text and file entry points, plus small out-of-line helpers of the model.
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <span>
+#include <string_view>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -18,6 +21,7 @@
 #include "Detail/Reader.hpp"
 #include "Detail/SExpressionIO.hpp"
 #include "Detail/Schematic.hpp"
+#include "Detail/Settings.hpp"
 #include "Detail/SymbolLibraryMember.hpp"
 #include "Detail/Unrecognized.hpp"
 #include "Detail/Writer.hpp"
@@ -584,6 +588,152 @@ namespace qicad {
             markSaved();
         }
         return saved;
+    }
+
+    namespace {
+
+        /// The forms of a board that hold its settings, in the order they are
+        /// written.
+        constexpr std::array<std::string_view, 10> boardSettingForms = {"version", "generator", "generator_version", "general", "page", "paper", "title_block", "layers", "setup", "property"};
+
+        constexpr std::array<std::string_view, 7> schematicSettingForms = {"version", "generator", "generator_version", "uuid", "page", "paper",
+                                                                             "title_block"};
+
+        /// Reads the document `D` in `text` from only its forms `heads`.
+        template <class D>
+        Result<ReadResult<D>> parseOnly(const fs::path& path, std::string_view text, std::string_view root, std::span<const std::string_view> heads,
+                                        const ReadOptions& options) {
+            auto header = detail::settings::withOnly(text, root, heads);
+            if (!header) {
+                return std::unexpected(Error{header.error().code, quoted(path) + ": " + header.error().message});
+            }
+            auto result = D::parse(*header, options);
+            if (!result) {
+                return std::unexpected(Error{result.error().code, quoted(path) + ": " + result.error().message});
+            }
+            return result;
+        }
+
+        /// Writes `written`'s forms `changed` into the file at `path`, as
+        /// detail::settings::splice() does.
+        Result<void> spliceInto(const fs::path& path, std::string_view original, const Result<std::string>& written, std::string_view root,
+                                std::span<const std::string_view> order, std::span<const std::string_view> changed) {
+            if (!written) {
+                return std::unexpected(written.error());
+            }
+            if (changed.empty()) {
+                return {};
+            }
+            auto spliced = detail::settings::splice(original, *written, root, order, changed);
+            if (!spliced) {
+                return std::unexpected(Error{spliced.error().code, quoted(path) + ": " + spliced.error().message});
+            }
+            return writeTextFileAtomically(path, *spliced);
+        }
+
+    }  // namespace
+
+    Result<ReadResult<Board>> Board::readSettings(const std::filesystem::path& path, const ReadOptions& options) {
+        if (auto error = checkExtension(path, ".kicad_pcb")) {
+            return std::unexpected(*error);
+        }
+        auto text = readTextFile(path);
+        if (!text) {
+            return std::unexpected(text.error());
+        }
+        auto result = parseOnly<Board>(path, *text, "kicad_pcb", boardSettingForms, options);
+        if (result) {
+            result->value.markSaved();
+        }
+        return result;
+    }
+
+    Result<void> Board::writeSettings(const std::filesystem::path& path, const WriteOptions& options) const {
+        if (auto error = checkExtension(path, ".kicad_pcb")) {
+            return std::unexpected(*error);
+        }
+        auto text = readTextFile(path);
+        if (!text) {
+            return std::unexpected(text.error());
+        }
+        auto before = parseOnly<Board>(path, *text, "kicad_pcb", boardSettingForms, ReadOptions{.validation = Validation::Lenient});
+        if (!before) {
+            return std::unexpected(before.error());
+        }
+        const Board& file = before->value;
+        std::vector<std::string_view> changed;
+        if (file.generalSettings() != generalSettings()) {
+            changed.push_back("general");
+        }
+        if (file.pageSetup() != pageSetup()) {
+            changed.push_back("paper");
+        }
+        if (file.titleBlock() != titleBlock()) {
+            changed.push_back("title_block");
+        }
+        if (file.setup() != setup()) {
+            changed.push_back("setup");
+        }
+        if (file.layers() != layers()) {
+            changed.push_back("layers");
+        }
+        if (file.properties() != properties()) {
+            changed.push_back("property");
+        }
+        board::Content settings;
+        settings.version = version();
+        settings.generator = content().generator;
+        settings.generalSettings = generalSettings();
+        settings.pageSetup = pageSetup();
+        settings.titleBlock = titleBlock();
+        settings.layers = content().layers;
+        settings.setup = setup();
+        settings.properties = properties();
+        return spliceInto(path, *text, Board(std::move(settings)).serialize(options), "kicad_pcb", boardSettingForms, changed);
+    }
+
+    Result<ReadResult<Schematic>> Schematic::readSettings(const std::filesystem::path& path, const ReadOptions& options) {
+        if (auto error = checkExtension(path, ".kicad_sch")) {
+            return std::unexpected(*error);
+        }
+        auto text = readTextFile(path);
+        if (!text) {
+            return std::unexpected(text.error());
+        }
+        auto result = parseOnly<Schematic>(path, *text, "kicad_sch", schematicSettingForms, options);
+        if (result) {
+            result->value.markSaved();
+        }
+        return result;
+    }
+
+    Result<void> Schematic::writeSettings(const std::filesystem::path& path, const WriteOptions& options) const {
+        if (auto error = checkExtension(path, ".kicad_sch")) {
+            return std::unexpected(*error);
+        }
+        auto text = readTextFile(path);
+        if (!text) {
+            return std::unexpected(text.error());
+        }
+        auto before = parseOnly<Schematic>(path, *text, "kicad_sch", schematicSettingForms, ReadOptions{.validation = Validation::Lenient});
+        if (!before) {
+            return std::unexpected(before.error());
+        }
+        const Schematic& file = before->value;
+        std::vector<std::string_view> changed;
+        if (file.pageSetup() != pageSetup()) {
+            changed.push_back("paper");
+        }
+        if (file.titleBlock() != titleBlock()) {
+            changed.push_back("title_block");
+        }
+        schematic::Content settings;
+        settings.version = content().version;
+        settings.generator = content().generator;
+        settings.rootSheetId = content().rootSheetId;
+        settings.pageSetup = pageSetup();
+        settings.titleBlock = titleBlock();
+        return spliceInto(path, *text, Schematic(std::move(settings)).serialize(options), "kicad_sch", schematicSettingForms, changed);
     }
 
     Compatibility Board::compatibility(KiCadRelease release) const {

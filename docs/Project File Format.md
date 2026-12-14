@@ -12,6 +12,70 @@ their respective sibling files.
 Shared terminology for strict reading, lossless preservation, JSON encoding,
 versions, and extension data is defined in [KiCad File-Format Conventions](KiCad%20File-Format%20Conventions.md).
 
+## Where board and schematic settings are stored
+
+A KiCad design combines document settings, shared project settings, and
+per-user state. These files have separate schemas. A key such as `board`
+or `schematic` has meaning within its own file.
+
+| File | Scope | Examples |
+| --- | --- | --- |
+| `.kicad_pro` | Shared settings for the project, in JSON. | `board.design_settings` for PCB rules, DRC severities and exclusions, and defaults for creating items. `schematic` for drawing defaults, annotation, the connection grid and simulator preferences. `erc` for electrical-rule policy and exclusions. `net_settings` and `text_variables` are shared by the editors. |
+| `.kicad_pcb` | Settings for this board, in S-expressions. | The enabled layers in `layers`, physical stackup in `setup.stackup`, fabrication settings, and saved PCB plot parameters in `setup.pcbplotparams`. Item-level values such as a pad's clearance override or a zone's fill settings live on the corresponding item. See [PCB setup and stackup](PCB%20File%20Format.md#setup-and-stackup). |
+| `.kicad_sch` | Settings and content for one schematic sheet, in S-expressions. | `paper`, `title_block`, sheet page and symbol instance records, embedded resources, and item-level values such as text effects and wire strokes. See [Schematic root members](Schematic%20File%20Format.md#root-members-and-metadata). |
+| `.kicad_dru` | Conditional PCB design rules, in the custom rule language. | Rule conditions, constraints, optional layer selectors and severities. See [Design Rules File Format](Design%20Rules%20File%20Format.md). |
+| `.kicad_prl` | Optional per-user state for this project, in JSON. | Active and visible PCB layers, hidden nets, board and schematic selection filters, collapsed schematic hierarchy entries and project windows. See [Local project state](#local-project-state-kicad_prl). |
+| `.kicad_jobset` | Saved settings for individual jobs, in JSON. | A schematic PDF job's page and drawing-sheet options, or a board fabrication job's export options. See [Jobset File Format](Jobset%20File%20Format.md). |
+| `pcbnew.json`, `eeschema.json`, `kicad_common.json` | Per-user application preferences across projects, in KiCad's user configuration directory. | PCB editing preferences such as flip direction, schematic editor preferences, and common preferences such as configured path variables. These are separate from the project schemas documented below. |
+
+When opening a standalone board or schematic, KiCad normally looks for the
+project file alongside it with the same stem. When a document belongs to an
+already selected project, use that project's settings. In particular, a child
+sheet uses the owning project's `schematic`, `erc` and `net_settings` groups
+even when its filename differs from the project name. The local-state file
+uses the project stem. Without a project file, document-owned settings are
+still available and missing project settings take their effective defaults.
+An absent setting need not be written to disk to obtain its default.
+
+### Related settings in different files
+
+- **Layers.** The board's `layers` list declares which layers exist.
+  `.kicad_prl` `board.visible_layers` controls which are shown for the user.
+  `.kicad_pro` `board.layer_presets` stores reusable view presets.
+- **Grids.** The schematic's electrical connection grid is
+  `.kicad_pro` `schematic.connection_grid_size`, in mils. The editor's
+  interactive drawing grid is a user preference. A change to one does not
+  write the other.
+- **Board fabrication.** The current board `setup` owns the global mask
+  expansion, minimum mask web, paste margin and paste ratio. Older projects
+  stored these settings under `board.design_settings.rules`. Apply the
+  [documented migration](KiCad%20File-Format%20Conventions.md#project-and-local-state-migration)
+  when changing formats. A matching name or similar unit alone does not make
+  two settings aliases.
+- **Page layout.** Each schematic file stores its own paper and title block.
+  The project drawing-sheet paths are `schematic.page_layout_descr_file` and
+  `pcbnew.page_layout_descr_file`. A path selects a worksheet definition.
+  Its paper and title-block inputs come from the applicable design document.
+- **New items and existing items.** PCB style defaults in
+  `board.design_settings.defaults` supply settings for new items. Editing a
+  default does not rewrite existing widths, text sizes or zone settings
+  stored on individual board items. Rules and inherited settings still
+  affect existing items where their documented resolution calls for them.
+
+Edit the file that owns the setting and preserve unrecognized members in its
+existing format. Keep project-level design settings and custom rules with the
+design when sharing it. Per-user files are optional for sharing. A saved job
+configures that job's execution without moving its options into shared project
+settings.
+
+KiCad 10.0's user configuration directory is normally
+`~/.config/kicad/10.0` on Linux (with `XDG_CONFIG_HOME` taking the place
+of `~/.config` when set), `~/Library/Preferences/kicad/10.0` on macOS,
+and `%APPDATA%/kicad/10.0` on Windows. `KICAD_CONFIG_HOME` replaces
+the configuration base when set. KiCad still appends the `10.0` directory.
+See [KiCad files and folders](https://docs.kicad.org/10.0/en/kicad/kicad.html#kicad-files-and-folders)
+and [advanced environment variables](https://docs.kicad.org/10.0/en/kicad/kicad.html#advanced-environment-variables).
+
 ## Conventions
 
 The files are UTF-8 JSON documents.  JSON comments are accepted by KiCad's
