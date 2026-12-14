@@ -26,11 +26,12 @@ namespace {
 #endif
 
     // The shortest of several runs of `work`, in seconds: run until the runs
-    // add up to a tenth of a second, and at most five times.
+    // add up to a tenth of a second, at least three times (so that one burst
+    // of other work cannot decide it) and at most five.
     double seconds(const std::function<void()>& work) {
         double best = 0;
         double total = 0;
-        for (int run = 0; run < 5 && total < 0.1; ++run) {
+        for (int run = 0; run < 5 && (run < 3 || total < 0.1); ++run) {
             const auto start = std::chrono::steady_clock::now();
             work();
             const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();

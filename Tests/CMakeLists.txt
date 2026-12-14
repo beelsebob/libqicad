@@ -132,7 +132,8 @@ qicad_set_warnings(qicad_performance)
 qicad_set_test_options(qicad_performance)
 
 add_test(NAME qicad_performance COMMAND qicad_performance)
-set_tests_properties(qicad_performance PROPERTIES LABELS performance)
+# Run alone even under `ctest -j`: other tests beside it skew its timings.
+set_tests_properties(qicad_performance PROPERTIES LABELS performance RUN_SERIAL TRUE)
 
 # Meshes every STEP file of an installed KiCad 3D model library as the glTF
 # export does, reporting how many close up and how long it takes; skipped
