@@ -1,0 +1,47 @@
+{
+  "formatVersion": 1,
+  "vendor": "Eurocircuits",
+  "notes": [
+    "The CPL takes the columns of Eurocircuits' sample CPL, an Altium pick-and-place export.",
+    "Eurocircuits measures rotation from the IEC 61188-7 zero (pin 1 lower left), anticlockwise: a footprint drawn to another zero needs a 'Eurocircuits Rotation Offset'.",
+    "How bottom-side rotations should be given is not stated; they are written as seen from the front.",
+    "The BoM takes the fields Eurocircuits lists as required (MPN, references, description, value, quantity, package) with Manufacturer as an optional one; the headers follow its sample BoM where it has them."
+  ],
+  "sources": [
+    "https://www.eurocircuits.com/technical-guidelines/pcb-assembly-guidelines/bom-cpl-data/",
+    "https://www.eurocircuits.com/ec-smart-tools-user-guides/upload-cpl-data/",
+    "https://www.eurocircuits.com/ec-smart-tools-user-guides/upload-bom-data/",
+    "https://www.eurocircuits.com/technical-guidelines/pcb-assembly-guidelines/defining-pin-1-zero-point-rotation/"
+  ],
+  "placement": {
+    "file": { "name": "${BASENAME}-cpl.csv" },
+    "units": { "unit": "mm", "decimals": 3 },
+    "origin": "drill",
+    "include": { "smd": true, "tht": false },
+    "side": { "top": "TopLayer", "bottom": "BottomLayer" },
+    "rotation": { "min": 0, "bottom": "asTop", "offsetFields": ["Eurocircuits Rotation Offset"] },
+    "columns": [
+      { "header": "Designator", "field": "designator" },
+      { "header": "Comment", "text": "${VALUE}" },
+      { "header": "Layer", "field": "side" },
+      { "header": "Footprint", "text": "${FOOTPRINT_NAME}" },
+      { "header": "Center-X(mm)", "field": "x" },
+      { "header": "Center-Y(mm)", "field": "y" },
+      { "header": "Rotation", "field": "rotation" },
+      { "header": "Description", "text": ["${Description}"] }
+    ]
+  },
+  "bom": {
+    "file": { "name": "${BASENAME}-bom.csv" },
+    "designators": { "separator": ", " },
+    "columns": [
+      { "header": "Qty", "field": "quantity" },
+      { "header": "Value", "text": "${VALUE}" },
+      { "header": "Parts", "field": "designators" },
+      { "header": "Package", "text": "${FOOTPRINT_NAME}" },
+      { "header": "Description", "text": ["${Description}"] },
+      { "header": "Manufacturer", "text": ["${Manufacturer}", "${MFR}", "${Mfr}"] },
+      { "header": "MPN", "text": ["${MPN}", "${Mpn}", "${mpn}", "${Manufacturer Part Number}", "${MFR PN}"] }
+    ]
+  }
+}

@@ -57,6 +57,10 @@
 //               [--minimal-header] [--separate-th] [--oval-format alternate|route]
 //               [--gerber-precision 5|6] [--report] [--report-path FILE]
 //               BOARD.kicad_pcb DIRECTORY
+//   exportBom [--lenient] [--project FILE.kicad_pro] [--variant NAME]
+//             --profile NAME|FILE.json BOARD.kicad_pcb DIRECTORY
+//   exportPlacement [--lenient] [--project FILE.kicad_pro] [--variant NAME]
+//                   --profile NAME|FILE.json BOARD.kicad_pcb DIRECTORY
 //   exportStep [--lenient] [--refill-zones] [--project FILE.kicad_pro] [--stylesheet FILE.json]
 //              [--no-board-body] [--no-tracks] [--no-pads] [--no-zones]
 //              [--no-inner-copper] [--no-silkscreen] [--no-soldermask]
@@ -187,6 +191,13 @@
 // board::DrillOptions) but in millimetres unless `--units in`; `--report`
 // adds the drill report, at `--report-path` when given.  Vias without a drill
 // take their net class's from the project.
+// `exportBom` and `exportPlacement` write the bill of materials and the
+// placement (pick-and-place) file into DIRECTORY with Board::exportBom and
+// Board::exportPlacement, laid out as the vendor's assembly profile says
+// (docs/Assembly Profile Format.md): `--profile` takes a profile's name, looked
+// up as board::AssemblyProfile::named() does, or a path to one (any name
+// ending `.json` or holding a directory).  The files are named after the board
+// file, its footprints' text under `--variant`.
 // `exportStep` writes the board as a STEP model with Board::exportStep, its
 // settings a fresh 3D export job's (see board::StepOptions) as `kicad-cli pcb
 // export step` names them, gzipped when OUTPUT ends in .stpz.  Its parts take
@@ -637,6 +648,10 @@ namespace {
         "              [--minimal-header] [--separate-th] [--oval-format alternate|route]\n"
         "              [--gerber-precision 5|6] [--report] [--report-path FILE]\n"
         "              BOARD.kicad_pcb DIRECTORY\n"
+        "  exportBom [--lenient] [--project FILE.kicad_pro] [--variant NAME]\n"
+        "            --profile NAME|FILE.json BOARD.kicad_pcb DIRECTORY\n"
+        "  exportPlacement [--lenient] [--project FILE.kicad_pro] [--variant NAME]\n"
+        "                  --profile NAME|FILE.json BOARD.kicad_pcb DIRECTORY\n"
         "  exportStep [--lenient] [--refill-zones] [--project FILE.kicad_pro] [--stylesheet FILE.json]\n"
         "             [--no-board-body] [--no-tracks] [--no-pads] [--no-zones]\n"
         "             [--no-inner-copper] [--no-silkscreen] [--no-soldermask]\n"
@@ -1263,6 +1278,80 @@ namespace {
             writeLogger.info("{} -> {}", input.string(), path.string());
         }
         writeLogger.info("{} -> {} ({} file(s))", input.string(), directory.string(), written->size());
+        return true;
+    }
+
+    /// The options of a BoM or placement export, the command's own.
+    struct AssemblyRequest {
+        std::optional<fs::path> project;
+        std::optional<std::string> variant;
+        std::string profile;
+        bool bom = false;
+    };
+
+    /// The assembly profile `name` names: a file when it ends in `.json` or
+    /// holds a directory, else an installed profile.
+    qicad::Result<qicad::board::AssemblyProfile> assemblyProfile(const std::string& name) {
+        if (name.ends_with(".json") || name.find_first_of("/\\") != std::string::npos) {
+            return qicad::board::AssemblyProfile::read(fs::path(name));
+        }
+        auto profile = qicad::board::AssemblyProfile::named(name);
+        if (!profile && profile.error().code == qicad::ErrorCode::IoError) {
+            std::string known;
+            for (const std::string& each : qicad::board::AssemblyProfile::names()) {
+                known += (known.empty() ? "" : ", ") + each;
+            }
+            profile.error().message += known.empty() ? " (none is installed)" : " (there are " + known + ")";
+        }
+        return profile;
+    }
+
+    /// Reads the board at `input`, with its project, and writes its BoM or
+    /// placement file into `directory` as `request.profile` lays them out.
+    /// Returns success.
+    bool exportAssembly(const fs::path& input, const fs::path& directory, const qicad::ReadOptions& options, const AssemblyRequest& request) {
+        auto profile = assemblyProfile(request.profile);
+        if (!profile) {
+            logError(readLogger, fs::path(request.profile), profile.error());
+            return false;
+        }
+        auto result = timed("read " + input.string(), [&] { return qicad::Board::read(input, options); });
+        if (!result) {
+            logError(readLogger, input, result.error());
+            return false;
+        }
+        logDiagnostics(input, *result);
+        const qicad::Board board = std::move(result->value);
+        auto files = readBoardFiles(input, options, request.project, std::nullopt, false);
+        if (!files) {
+            return false;
+        }
+        qicad::Environment environment;
+        environment.board = &board;
+        environment.boardPath = input;
+        environment.variant = request.variant;
+        if (files->project) {
+            environment.project = &*files->project;
+            environment.projectPath = files->projectPath;
+        }
+        const std::string baseName = input.stem().string();
+        auto written = timed("write " + directory.string(), [&]() -> qicad::Result<std::vector<fs::path>> {
+            if (request.bom) {
+                auto path = board.exportBom(directory, environment, *profile, baseName);
+                if (!path) {
+                    return std::unexpected(path.error());
+                }
+                return std::vector<fs::path>{*path};
+            }
+            return board.exportPlacement(directory, environment, *profile, baseName);
+        });
+        if (!written) {
+            logError(writeLogger, directory, written.error());
+            return false;
+        }
+        for (const auto& path : *written) {
+            writeLogger.info("{} -> {} ({})", input.string(), path.string(), profile->vendor);
+        }
         return true;
     }
 
@@ -4317,6 +4406,32 @@ int main(int argc, char* argv[]) {
         }
         if (files.size() == 2) {
             return exportFabrication(fs::path(files[0]), fs::path(files[1]), options, std::move(request)) ? EXIT_SUCCESS : EXIT_FAILURE;
+        }
+        return usage(command);
+    }
+    if (command == "exportBom" || command == "exportPlacement") {
+        AssemblyRequest request;
+        request.bom = command == "exportBom";
+        std::vector<std::string_view> files;
+        for (std::size_t i = 0; i < args.size(); ++i) {
+            const bool more = i + 1 < args.size();
+            if (args[i] == "--project" && more) {
+                request.project = fs::path(args[++i]);
+            } else if (args[i] == "--variant" && more) {
+                request.variant = std::string(args[++i]);
+            } else if (args[i] == "--profile" && more) {
+                request.profile = std::string(args[++i]);
+            } else if (args[i].starts_with("--")) {
+                return wrongArguments(command, unknownOption(args[i], !more));
+            } else {
+                files.push_back(args[i]);
+            }
+        }
+        if (request.profile.empty()) {
+            return wrongArguments(command, "--profile is required");
+        }
+        if (files.size() == 2) {
+            return exportAssembly(fs::path(files[0]), fs::path(files[1]), options, request) ? EXIT_SUCCESS : EXIT_FAILURE;
         }
         return usage(command);
     }

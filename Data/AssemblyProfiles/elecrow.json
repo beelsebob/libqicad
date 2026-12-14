@@ -1,0 +1,41 @@
+{
+  "formatVersion": 1,
+  "vendor": "Elecrow",
+  "notes": [
+    "BoM headers are those of Elecrow's BOM template; '*' marks the columns it requires.",
+    "'Original' is Y or N in Elecrow's template; it is taken from an 'Original' field, and is Y (no substitute) when the footprint has none.",
+    "Elecrow's coordinate-file guide only describes EAGLE's export: reference, X, Y, rotation and Top/Bottom side. The headers here are this library's choice."
+  ],
+  "sources": [
+    "https://www.elecrow.com/pcb-assembly.html",
+    "https://www.elecrow.com/media/product/BOM_Template.xlsx",
+    "https://www.elecrow.com/download/Assembly/PCB-Assembly-Coordinate-file.pdf"
+  ],
+  "placement": {
+    "file": { "name": "${BASENAME}-coordinates.csv" },
+    "units": { "unit": "mm", "decimals": 4 },
+    "origin": "drill",
+    "include": { "smd": true, "tht": false },
+    "side": { "top": "Top", "bottom": "Bottom" },
+    "rotation": { "min": 0, "bottom": "asTop", "offsetFields": ["Elecrow Rotation Offset"] },
+    "columns": [
+      { "header": "Designator", "field": "designator" },
+      { "header": "Mid X", "field": "x" },
+      { "header": "Mid Y", "field": "y" },
+      { "header": "Layer", "field": "side" },
+      { "header": "Rotation", "field": "rotation" }
+    ]
+  },
+  "bom": {
+    "file": { "name": "${BASENAME}-bom.csv" },
+    "designators": { "separator": ", " },
+    "columns": [
+      { "header": "*Reference", "field": "designators" },
+      { "header": "*Manufacturer Part number", "text": ["${MPN}", "${Mpn}", "${mpn}", "${Manufacturer Part Number}", "${MFR PN}"] },
+      { "header": "*QTY", "field": "quantity" },
+      { "header": "*Original", "text": ["${Original}"], "default": "Y" },
+      { "header": "Description", "text": ["${Description}", "${VALUE}"] },
+      { "header": "Purchase Link", "text": ["${Purchase Link}", "${Link}"] }
+    ]
+  }
+}

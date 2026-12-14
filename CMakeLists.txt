@@ -176,6 +176,7 @@ add_library(qicad
     src/FootprintLibraries.cpp
     src/FootprintLibrary.cpp
     src/FootprintTextVariables.cpp
+    src/BoardAssembly.cpp
     src/FootprintPadIterator.cpp
     src/LibraryTable.cpp
     src/LibraryInstall.cpp
@@ -313,13 +314,21 @@ install(TARGETS qicad EXPORT qicadTargets
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(DIRECTORY include/QiCad DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(FILES LICENSE ACKNOWLEDGEMENTS DESTINATION ${CMAKE_INSTALL_DOCDIR})
+
+# The vendors' assembly profiles (docs/Assembly Profile Format.md), in the
+# architecture-independent data directory beside the libraries' prefix; the
+# library looks them up there by name.
+set(QICAD_ASSEMBLY_PROFILES_DIR ${CMAKE_INSTALL_DATADIR}/qicad/AssemblyProfiles)
+install(DIRECTORY Data/AssemblyProfiles/ DESTINATION ${QICAD_ASSEMBLY_PROFILES_DIR} FILES_MATCHING PATTERN "*.json")
+target_compile_definitions(qicad PRIVATE QICAD_ASSEMBLY_PROFILES_DIR="${CMAKE_INSTALL_FULL_DATADIR}/qicad/AssemblyProfiles")
 install(EXPORT qicadTargets
     NAMESPACE qicad::
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/qicad)
 
 configure_package_config_file(cmake/qicadConfig.cmake.in
     ${CMAKE_CURRENT_BINARY_DIR}/qicadConfig.cmake
-    INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/qicad)
+    INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/qicad
+    PATH_VARS QICAD_ASSEMBLY_PROFILES_DIR)
 write_basic_package_version_file(${CMAKE_CURRENT_BINARY_DIR}/qicadConfigVersion.cmake
     COMPATIBILITY SameMajorVersion)
 install(FILES
@@ -372,6 +381,21 @@ if(QICAD_BUILD_TESTS)
         add_test(NAME qicad_tool_export_drill_bad_units COMMAND qicad_tool exportDrill --units furlongs ${board_fixture}
                  ${CMAKE_CURRENT_BINARY_DIR}/drill)
         set_tests_properties(qicad_tool_export_drill_bad_units PROPERTIES WILL_FAIL TRUE)
+        # Assembly files: a profile by path, and by name from QICAD_ASSEMBLY_PROFILES.
+        set(assembly_profiles ${CMAKE_CURRENT_SOURCE_DIR}/Data/AssemblyProfiles)
+        add_test(NAME qicad_tool_export_bom COMMAND qicad_tool exportBom --profile ${assembly_profiles}/pcbway.json ${board_fixture}
+                 ${CMAKE_CURRENT_BINARY_DIR}/assembly)
+        set_tests_properties(qicad_tool_export_bom PROPERTIES PASS_REGULAR_EXPRESSION "full-bom\\.csv \\(PCBWay\\)")
+        add_test(NAME qicad_tool_export_placement COMMAND qicad_tool exportPlacement --profile jlcpcb ${board_fixture}
+                 ${CMAKE_CURRENT_BINARY_DIR}/assembly)
+        set_tests_properties(qicad_tool_export_placement PROPERTIES PASS_REGULAR_EXPRESSION "full-cpl\\.csv \\(JLCPCB\\)"
+                             ENVIRONMENT "QICAD_ASSEMBLY_PROFILES=${assembly_profiles}")
+        add_test(NAME qicad_tool_export_placement_unknown COMMAND qicad_tool exportPlacement --profile nobody ${board_fixture}
+                 ${CMAKE_CURRENT_BINARY_DIR}/assembly)
+        set_tests_properties(qicad_tool_export_placement_unknown PROPERTIES PASS_REGULAR_EXPRESSION "no assembly profile named \"nobody\" \\(there are bittele, [^\n]*seeedFusion\\)"
+                             ENVIRONMENT "QICAD_ASSEMBLY_PROFILES=${assembly_profiles}")
+        add_test(NAME qicad_tool_export_bom_no_profile COMMAND qicad_tool exportBom ${board_fixture} ${CMAKE_CURRENT_BINARY_DIR}/assembly)
+        set_tests_properties(qicad_tool_export_bom_no_profile PROPERTIES PASS_REGULAR_EXPRESSION "--profile is required")
         add_test(NAME qicad_tool_export_step COMMAND qicad_tool exportStep --no-zones --no-inner-copper --no-finish --no-solder
                  --no-cut-vias-in-body --no-fill-all-vias --fuse-shapes --user-origin 10x5mm ${board_fixture}
                  ${CMAKE_CURRENT_BINARY_DIR}/board.stpz)

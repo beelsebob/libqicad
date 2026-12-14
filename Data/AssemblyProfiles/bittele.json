@@ -1,0 +1,27 @@
+{
+  "formatVersion": 1,
+  "vendor": "Bittele Electronics (7pcb)",
+  "notes": [
+    "Bittele's centroid is RefDes, Layer, X, Y and rotation, in inches to 0.0001, from the board's lower-left corner seen from the front.",
+    "Rotation runs 0 to 360 and is seen from the front for both sides.",
+    "Bittele publishes no BoM column layout, so this profile has no BoM."
+  ],
+  "sources": [
+    "https://www.7pcb.com/blog/procedure-creating-centroid-file"
+  ],
+  "placement": {
+    "file": { "name": "${BASENAME}-centroid.csv" },
+    "units": { "unit": "in", "decimals": 4 },
+    "origin": "boardLowerLeft",
+    "include": { "smd": true, "tht": false },
+    "side": { "top": "Top", "bottom": "Bottom" },
+    "rotation": { "min": 0, "bottom": "asTop", "offsetFields": ["Bittele Rotation Offset"] },
+    "columns": [
+      { "header": "RefDes", "field": "designator" },
+      { "header": "Layer", "field": "side" },
+      { "header": "LocationX", "field": "x" },
+      { "header": "LocationY", "field": "y" },
+      { "header": "Rotation", "field": "rotation" }
+    ]
+  }
+}

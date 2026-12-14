@@ -47,6 +47,7 @@
 #include <utility>
 #include <vector>
 
+#include "QiCad/Board/Assembly.hpp"
 #include "QiCad/Board/BoardMetadata.hpp"
 #include "QiCad/Board/Fabrication.hpp"
 #include "QiCad/Board/Footprint.hpp"
@@ -893,6 +894,34 @@ namespace qicad {
         // Returns the files written.
         [[nodiscard]] Result<std::vector<std::filesystem::path>> exportDrill(const std::filesystem::path& directory, const Environment& environment,
                                                                              const board::DrillOptions& options) const;
+
+        // Assembly files, the bill of materials and the placement
+        // (pick-and-place) file, laid out as a vendor's assembly profile
+        // says (docs/Assembly Profile Format.md), for the footprints it
+        // includes, their text and attributes under `environment.variant`.
+        //
+        // All fail with ErrorCode::InvalidArgument when the profile has no
+        // such section (or `baseName` is empty, exporting), with
+        // ErrorCode::InvalidValue when a footprint's rotation correction is
+        // not a number, and, writing, ErrorCode::IoError.
+
+        /// The BoM's text.
+        [[nodiscard]] Result<std::string> bomData(const Environment& environment, const board::AssemblyProfile& profile) const;
+        /// The placement file's text: every included footprint's, or with
+        /// `bottom` set only those of that side (true the bottom).
+        [[nodiscard]] Result<std::string> placementData(const Environment& environment, const board::AssemblyProfile& profile,
+                                                        std::optional<bool> bottom = std::nullopt) const;
+        /// Writes the BoM into `directory` (made if missing), named as the
+        /// profile says with `baseName` for `${BASENAME}`.  Returns the file
+        /// written.
+        [[nodiscard]] Result<std::filesystem::path> exportBom(const std::filesystem::path& directory, const Environment& environment,
+                                                              const board::AssemblyProfile& profile, const std::string& baseName) const;
+        /// Writes the placement file, or the top's and the bottom's when the
+        /// profile parts them, into `directory` (made if missing).  Returns
+        /// the files written.
+        [[nodiscard]] Result<std::vector<std::filesystem::path>> exportPlacement(const std::filesystem::path& directory, const Environment& environment,
+                                                                                 const board::AssemblyProfile& profile,
+                                                                                 const std::string& baseName) const;
 
         // A mechanical model of the board, as docs/STEP Export.md describes
         // it, as an ISO 10303-21 file of the AP242 schema (ISO 10303-242), in

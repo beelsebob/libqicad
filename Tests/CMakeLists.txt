@@ -62,6 +62,7 @@ add_executable(qicad_tests
     TestBoardPostScript.cpp
     TestBoardSvg.cpp
     TestFabrication.cpp
+    TestAssembly.cpp
     TestStep.cpp
     TestGltf.cpp
     TestSolderReflow.cpp
@@ -101,6 +102,7 @@ target_link_libraries(qicad_tests PRIVATE qicad::qicad PkgConfig::libgit2 LibArc
 target_include_directories(qicad_tests PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_compile_definitions(qicad_tests PRIVATE
     QICAD_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Data"
+    QICAD_ASSEMBLY_PROFILES_SOURCE_DIR="${PROJECT_SOURCE_DIR}/Data/AssemblyProfiles"
     $<$<BOOL:${QICAD_WITH_JPEG}>:QICAD_TEST_JPEG=1>
     $<$<BOOL:${QICAD_WITH_FONTS}>:QICAD_TEST_FONTS=1>)
 qicad_set_warnings(qicad_tests)

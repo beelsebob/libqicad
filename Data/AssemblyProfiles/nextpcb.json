@@ -1,0 +1,39 @@
+{
+  "formatVersion": 1,
+  "vendor": "NextPCB",
+  "notes": [
+    "BoM headers are read from NextPCB's BOM template; their order there could not be confirmed.",
+    "NextPCB lets parts that are not fitted be left out of the BoM, as here, or marked 'DNP' in Customer Supply.",
+    "NextPCB states no header names, units or rotation convention for the centroid; these are this library's choice."
+  ],
+  "sources": [
+    "https://www.nextpcb.com/helpcenter/files-explanation",
+    "https://www.nextpcb.com/helpcenter/how-to-export-centroid-files-for-pcb-assembly"
+  ],
+  "placement": {
+    "file": { "name": "${BASENAME}-centroid.csv" },
+    "units": { "unit": "mm", "decimals": 4 },
+    "origin": "drill",
+    "include": { "smd": true, "tht": false },
+    "side": { "top": "Top", "bottom": "Bottom" },
+    "rotation": { "min": 0, "bottom": "asTop", "offsetFields": ["NextPCB Rotation Offset"] },
+    "columns": [
+      { "header": "Designator", "field": "designator" },
+      { "header": "Mid X", "field": "x" },
+      { "header": "Mid Y", "field": "y" },
+      { "header": "Layer", "field": "side" },
+      { "header": "Rotation", "field": "rotation" }
+    ]
+  },
+  "bom": {
+    "file": { "name": "${BASENAME}-bom.csv" },
+    "designators": { "separator": "," },
+    "columns": [
+      { "header": "Manufacturer Part Number", "text": ["${MPN}", "${Mpn}", "${mpn}", "${Manufacturer Part Number}", "${MFR PN}"] },
+      { "header": "Qty", "field": "quantity" },
+      { "header": "Designator", "field": "designators" },
+      { "header": "Customer Supply", "text": ["${Customer Supply}"] },
+      { "header": "Customer Remark", "text": ["${Customer Remark}"] }
+    ]
+  }
+}

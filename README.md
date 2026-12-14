@@ -447,6 +447,24 @@ as single contours with cut-ins. Standard pad and via shapes are flashed. These 
 written yet: the worksheet, pad numbers on fab layers, drill maps and the via-protection
 (IPC-4761) files.
 
+### Exporting the BoM and placement file for assembly
+
+The bill of materials and placement (pick-and-place) file an assembler wants with the
+Gerbers are laid out by a vendor's assembly profile, a small JSON file
+(`docs/Assembly Profile Format.md`). Profiles for JLCPCB, PCBWay, Eurocircuits, Seeed
+Fusion, NextPCB, Elecrow and Bittele are installed to `share/qicad/AssemblyProfiles`
+(`qicad_ASSEMBLY_PROFILES_DIR` in the CMake package). Corrections for individual parts,
+such as rotation offsets, belong in footprint fields, which a profile names.
+
+```cpp
+auto jlc = board::AssemblyProfile::named("jlcpcb");     // or ::read("my-vendor.json")
+auto bom = board->exportBom("fab", environment, *jlc, "keyboard");             // keyboard-bom.csv
+auto placement = board->exportPlacement("fab", environment, *jlc, "keyboard"); // keyboard-cpl.csv
+```
+
+From the command line: `qicad exportBom --profile jlcpcb keyboard.kicad_pcb fab` and
+`qicad exportPlacement --profile jlcpcb keyboard.kicad_pcb fab`.
+
 ### Finding and installing libraries
 
 `LibraryManager` finds the symbol libraries (`.kicad_sym`, `.kicad_symdir`) and

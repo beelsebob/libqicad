@@ -1,0 +1,48 @@
+{
+  "formatVersion": 1,
+  "vendor": "PCBWay",
+  "notes": [
+    "BoM headers are those of PCBWay's sample BOM; '*' marks the columns it requires.",
+    "Parts that are not fitted are listed with Type 'DNS', as in PCBWay's sample.",
+    "The centroid takes the column names of PCBWay's sample centroid file; only surface-mount parts belong in it. PCBWay asks for mm although its sample is in mil.",
+    "The rotation convention and origin are not stated by PCBWay."
+  ],
+  "sources": [
+    "https://www.pcbway.com/assembly-file-requirements.html",
+    "https://www.pcbway.com/img/images/pcbway/Sample_BOM_PCBWay.xlsx?v=1.1",
+    "https://www.pcbway.com/img/images/pcbway/a-sample-of-PCBWay-Centroid-File.txt"
+  ],
+  "placement": {
+    "file": { "name": "${BASENAME}-centroid.csv" },
+    "units": { "unit": "mm", "decimals": 4, "suffix": true },
+    "origin": "drill",
+    "include": { "smd": true, "tht": false },
+    "side": { "top": "T", "bottom": "B" },
+    "rotation": { "min": 0, "bottom": "asTop", "offsetFields": ["PCBWay Rotation Offset"] },
+    "columns": [
+      { "header": "Designator", "field": "designator" },
+      { "header": "Footprint", "text": "${FOOTPRINT_NAME}" },
+      { "header": "Mid X", "field": "x" },
+      { "header": "Mid Y", "field": "y" },
+      { "header": "TB", "field": "side" },
+      { "header": "Rotation", "field": "rotation" },
+      { "header": "Comment", "text": "${VALUE}" }
+    ]
+  },
+  "bom": {
+    "file": { "name": "${BASENAME}-bom.csv" },
+    "include": { "smd": true, "tht": true, "dnp": true },
+    "designators": { "separator": "," },
+    "columns": [
+      { "header": "Item #", "field": "lineNumber" },
+      { "header": "*Designator", "field": "designators" },
+      { "header": "*Qty", "field": "quantity" },
+      { "header": "Manufacturer", "text": ["${Manufacturer}", "${MFR}", "${Mfr}"] },
+      { "header": "*Mfg Part #", "text": ["${MPN}", "${Mpn}", "${mpn}", "${Manufacturer Part Number}", "${MFR PN}"] },
+      { "header": "Description / Value", "text": ["${Description}", "${VALUE}"] },
+      { "header": "*Package/Footprint", "text": "${FOOTPRINT_NAME}" },
+      { "header": "Type", "field": "mountType", "map": { "smd": "SMD", "tht": "THT", "dnp": "DNS" } },
+      { "header": "Your Instructions / Notes", "text": ["${Assembly Notes}"] }
+    ]
+  }
+}

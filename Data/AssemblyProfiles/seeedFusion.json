@@ -1,0 +1,39 @@
+{
+  "formatVersion": 1,
+  "vendor": "Seeed Studio Fusion",
+  "notes": [
+    "BoM headers are those of Seeed's BOM template. References are separated by commas alone: Seeed misreads ';' and ranges.",
+    "Only parts Seeed is to buy and fit belong in the BoM, so parts that are not fitted are left out.",
+    "Seeed states no header names, units or rotation convention for the XY file; these are this library's choice."
+  ],
+  "sources": [
+    "https://support.seeed.cc/portal/en/kb/articles/how-do-i-prepare-the-bill-of-materials-bom-file-for-seeed-fusion-pcba-orders",
+    "https://support.seeed.cc/portal/en/kb/articles/how-do-i-export-pcb-pick-and-place-xy-files-for-seeed-fusion-pcba-orders",
+    "https://statics3.seeedstudio.com/files/20184/2018.xlsx"
+  ],
+  "placement": {
+    "file": { "name": "${BASENAME}-xy.csv" },
+    "units": { "unit": "mm", "decimals": 4 },
+    "origin": "drill",
+    "include": { "smd": true, "tht": false },
+    "side": { "top": "Top", "bottom": "Bottom" },
+    "rotation": { "min": 0, "bottom": "asTop", "offsetFields": ["Seeed Rotation Offset"] },
+    "columns": [
+      { "header": "Designator", "field": "designator" },
+      { "header": "Mid X", "field": "x" },
+      { "header": "Mid Y", "field": "y" },
+      { "header": "Layer", "field": "side" },
+      { "header": "Rotation", "field": "rotation" }
+    ]
+  },
+  "bom": {
+    "file": { "name": "${BASENAME}-bom.csv" },
+    "designators": { "separator": "," },
+    "columns": [
+      { "header": "Designator", "field": "designators" },
+      { "header": "MPN/Seeed SKU", "text": ["${Seeed SKU}", "${MPN}", "${Mpn}", "${mpn}", "${Manufacturer Part Number}"] },
+      { "header": "Qty", "field": "quantity" },
+      { "header": "Link", "text": ["${Purchase Link}", "${Link}"] }
+    ]
+  }
+}

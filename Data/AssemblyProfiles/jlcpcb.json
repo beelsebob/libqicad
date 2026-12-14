@@ -1,0 +1,39 @@
+{
+  "formatVersion": 1,
+  "vendor": "JLCPCB",
+  "notes": [
+    "Headers are those of JLCPCB's own sample BOM and CPL sheets.",
+    "JLCPCB's library has its own zero rotation for each part: put a correction in the footprint's 'JLCPCB Rotation Offset' field.",
+    "JLCPCB has no DNP column: parts that are not fitted are left out, and their CPL rows confirmed as unplaced when matching."
+  ],
+  "sources": [
+    "https://jlcpcb.com/help/article/pick-place-file-for-pcb-assembly",
+    "https://jlcpcb.com/help/article/bill-of-materials-for-pcb-assembly",
+    "https://jlcpcb.com/help/article/advice-for-bom-and-cpl-files-preparation"
+  ],
+  "placement": {
+    "file": { "name": "${BASENAME}-cpl.csv" },
+    "units": { "unit": "mm", "decimals": 4 },
+    "origin": "drill",
+    "include": { "smd": true, "tht": false },
+    "side": { "top": "Top", "bottom": "Bottom" },
+    "rotation": { "min": 0, "bottom": "asTop", "offsetFields": ["JLCPCB Rotation Offset", "JLC Rotation Offset"] },
+    "columns": [
+      { "header": "Designator", "field": "designator" },
+      { "header": "Mid X", "field": "x" },
+      { "header": "Mid Y", "field": "y" },
+      { "header": "Layer", "field": "side" },
+      { "header": "Rotation", "field": "rotation" }
+    ]
+  },
+  "bom": {
+    "file": { "name": "${BASENAME}-bom.csv" },
+    "designators": { "separator": ",", "maxPerRow": 200 },
+    "columns": [
+      { "header": "Comment", "text": "${VALUE}" },
+      { "header": "Designator", "field": "designators" },
+      { "header": "Footprint", "text": "${FOOTPRINT_NAME}" },
+      { "header": "JLCPCB Part #", "text": ["${LCSC Part #}", "${LCSC PN}", "${LCSC}", "${JLCPCB Part #}"] }
+    ]
+  }
+}

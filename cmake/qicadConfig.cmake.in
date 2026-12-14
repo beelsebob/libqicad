@@ -29,5 +29,8 @@ if(@QICAD_WITH_FONTS@)
     endif()
 endif()
 
+# The installed vendor assembly profiles (docs/Assembly Profile Format.md).
+set_and_check(qicad_ASSEMBLY_PROFILES_DIR "@PACKAGE_QICAD_ASSEMBLY_PROFILES_DIR@")
+
 include("${CMAKE_CURRENT_LIST_DIR}/qicadTargets.cmake")
 check_required_components(qicad)
