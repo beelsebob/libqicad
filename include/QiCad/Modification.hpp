@@ -498,6 +498,12 @@ namespace qicad::modification {
     /// F, Current; BT, Capacity; Y, Frequency.
     [[nodiscard]] std::string inferredUnit(const Subject& subject);
 
+    /// The field holding the quantity an item of the kind its reference
+    /// `reference` tells (by its letters, as inferredUnit() reads them) is
+    /// chosen by, from the table of inferredUnit(subject): `Capacitance` for
+    /// `C12`, `Resistance` for `R3`; empty for kinds with none.
+    [[nodiscard]] std::string_view quantityField(std::string_view reference);
+
     // --- what is read ----------------------------------------------------------------
 
     /// The item an expression reads: its fields and attributes, as one use of

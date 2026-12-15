@@ -47,7 +47,10 @@ add_executable(qicad_tests
     TestFootprintModification.cpp
     TestSettings.cpp
     TestSettingsMenu.cpp
+    TestFootprintAssigner.cpp
     ${PROJECT_SOURCE_DIR}/Tools/SettingsMenu.cpp
+    ${PROJECT_SOURCE_DIR}/Tools/Terminal.cpp
+    ${PROJECT_SOURCE_DIR}/Tools/FootprintAssigner.cpp
     TestDowngrade.cpp
     TestSchematicUpgrade.cpp
     TestSettingsConversion.cpp

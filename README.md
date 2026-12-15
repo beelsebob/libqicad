@@ -744,6 +744,113 @@ place at every level. Every other row is shaded slightly.
 ./build/qicad boardSetting interact path/to/board.kicad_pcb
 ```
 
+`qicad assignFootprints` opens a full-screen list of the components of a project that go on
+the board, in rows of those alike: of one symbol and footprint, with the same fields. Each
+row says what tells it from the others of its symbol, leaving out a value most of them share
+(a `Value` of `C` on most capacitors). A row's footprint is shown at the right of its
+references, and the row is drawn on green; rows with footprints come after those without
+(a row grouped from several footprints says so, and is not green). Only the line describing
+the row chosen is highlighted. Its fields come in the order rows are sorted by: the symbol,
+then the quantity its kind of component is chosen by (Capacitance for a `C`, Resistance
+for an `R`), then Value, then the others. Numbers sort by size, SI prefixes and RKM
+notation (`4k7`) read, before text, and a missing value last. For sorting only, a Value
+of quantities separated by commas is read as the fields their units give: `100nF, 100V`
+sorts as Capacitance 100nF and Voltage 100V, and `4k7` on a resistor as its Resistance.
+The row still shows the Value as written:
+
+```
+  symbol = Device:C_Small  |  Capacitance = 100nF  |  Voltage = 100V
+  C1, C9, C10, C11, C18
+
+  symbol = Device:C_Small  |  Value = 100nF
+  C2, C3
+```
+
+- The rows are in sections by the letters of their references (IEEE 315-1975's class
+  designation letters and others in common use: Capacitors for `C`, Capacitor networks
+  for `CN`, Resistors for `R`, and so on), in order of those names, each header saying how many components
+  it has and how many have footprints, on green when all do. Every section starts folded:
+  Right unfolds one (and again goes into it), Left goes up to its header (and again folds
+  it), and Return on a header shows that section alone, until Esc. Every other section's
+  header, and every other row of a section, is shaded a little off the background (or off
+  the green), to tell them apart.
+- Return on a row opens the footprint picker: the footprint libraries (as `erc` finds them, with
+  `--fp-lib-table` and `--var` as for it) in a column on the left, `All` first and the
+  rest by name, beside the footprints of the one chosen. Up, Down, PageUp, PageDown, Home
+  and End choose in the column in use; Right (or Tab, or Return) goes to the footprints
+  and Left back. Typing finds a name in the column in use, ignoring case, or the nearest
+  to it when none starts with what was typed: of those agreeing with it longest, the one
+  whose next character is nearest the one typed there (`C_122` finds `C_1210` after
+  `C_1206`). In `All` a footprint is found by its name with or without its library
+  (`R_0603` finds `Resistor_SMD:R_0603`), and what is found is shown in the middle of its
+  column, as near as there are names before and after it; so is the footprint chosen on
+  opening the picker or choosing another library. After a second without typing, what is typed
+  starts afresh. Backspace takes a character back, and Esc stops finding. It opens in the libraries' column. Return on a footprint gives it to the
+  row's components, and Esc leaves without. A row with a footprint opens at it. A
+  capacitor, resistor or inductor without one opens at the footprint it is likely to
+  have: the smallest chip size in which parts of its value and rating are plentiful, by
+  our own estimates (a 1µF 100V capacitor can be had in 0603, but few; in 0805,
+  hundreds), from its fields or its Value read as quantities:
+
+  | Components | Value | Rating (the least if none is given) | Surface mounted | Through hole |
+  | --- | --- | --- | --- | --- |
+  | `C`, ceramic | Capacitance | Voltage, Rated Voltage | chips, 0201 to 2220 | discs, 3 to 10mm |
+  | `C`, electrolytic | Capacitance | Voltage, Rated Voltage | cans, 4×5.4 to 16×17.5 | radial cans, 5 to 18mm |
+  | `C`, tantalum | Capacitance | Voltage, Rated Voltage | chips, EIA 2012 (R) to 7343-43 (X) | dipped beads, 4.5 to 10.5mm |
+  | `R` | Resistance | Power, Rated Power | thick-film chips, 0201 to 2512 | axial film, DIN 0207 to 0516, flat |
+  | `L` | Inductance | Current, Rated Current, Saturation Current | chips, 0201 to 1210 | none |
+  | `FB`, ferrite beads | Impedance, else Value before any `@` (`600R@100MHz`) | Current, Rated Current, else a Value part in A | chips, 0201 to 1206 | none |
+
+  A capacitor is tantalum when its symbol's name or any of its fields says `tantal`
+  (`Dielectric = Tantalum`), else electrolytic when its symbol's name starts `CP` or says
+  it is polarised (`Device:C_Polarized`), else ceramic. The board is taken as through hole when more of the footprints
+  given so far are in libraries named `THT` than `SMD`, and then the likely libraries
+  below are tried through hole first.
+
+  So `100nF, 3.3V` opens at `Capacitor_SMD:C_0201_0603Metric`, `1µF, 3.3V` at
+  `C_0402_1005Metric` and `1µF, 100V` at `C_0805_2012Metric`. Choosing another library
+  looks again, in it: from `Capacitor_THT` to `Capacitor_SMD` a capacitor goes from its
+  disc to its chip size, and in a library its own dielectric has none in (a ceramic in
+  `Capacitor_Tantalum_SMD`), to another's. A row's own footprint is chosen in its library. Others open on the first
+  library there is (whatever its case) of those its references' letters are likely in, by our own
+  table of KiCad's standard library names (`C`: `Capacitor_SMD`, `Capacitor_THT`,
+  `Capacitor_Tantalum_SMD`; `R`: `Resistor_SMD`, `Resistor_THT`; `U`: `Package_SO`,
+  `Package_QFP`, …), else on `All`. KiCad's library format says nothing of what a
+  library's footprints are for, so the table stands in until libraries can say.
+- Space on a row starts marking rows: the row is marked `*`, Space marks and unmarks
+  others (in any section), and Return opens the footprint picker for all of them at once,
+  as for one row: at the footprint they all have or are all likely to have, else on a
+  library. Picking gives it to every component of every row marked; Esc in the picker goes
+  back to the marks, and Esc while marking leaves them all unmarked.
+- While marking, `g` joins the rows marked into one row, where the first of them was.
+  To take a row apart again, split it with `s`.
+- `s` splits a row: Left and Right choose a reference, Space marks some, `c` makes a new row
+  of them, and `m` moves them to another row, chosen with Up, Down and Return.
+- `w` saves the footprints given since last saved: each component's Footprint field is
+  set on every unit, as `modifySymbols` sets fields, and the files that changes are
+  written as it writes them. A row given a footprint not yet saved has `*` after it. A
+  sheet used more than once has one Footprint per symbol, so its uses cannot be given
+  different ones, and unannotated components (`R?`) cannot be saved until annotated.
+- `:` writes a command in a bar at the bottom, as in vi: Return runs it, and Esc (or
+  Backspace with nothing written) leaves it unrun. The commands:
+  - `:w` saves, as `w` does.
+  - `:q` quits, unless footprints given are not saved: then it says so and stays.
+  - `:q!` quits without saving.
+  - `:wq` saves and quits; if the save fails it says why and stays.
+  - `:set smallestPackage 0402` (or `=0402`, or a metric size, `1005Metric`) gives no
+    default footprint smaller than an 0402: a 100nF capacitor that would open at an 0201
+    opens at an 0402, and those already larger stay as they are. It holds for chip sizes
+    named so in their footprints (`_1005Metric`, the tantalum cases' `EIA-3216`), not
+    cans, discs or leaded parts. `none` takes it away; without a size it says what it is.
+    It lasts until the assigner is left.
+- `q` quits, asking first whether to save any footprints not saved. What is logged while
+  the list is on the terminal is printed when it is left.
+
+```bash
+./build/qicad assignFootprints path/to/project.kicad_pro
+./build/qicad assignFootprints --fp-lib-table path/to/fp-lib-table path/to/project.kicad_pro
+```
+
 `qicad installLibrary` installs a library, or collection of them, from a URL as
 `LibraryManager::install()` does, in libqicad's directory for the user (or the one
 `--to` names), asking on the terminal for any credentials a clone needs, and whether to

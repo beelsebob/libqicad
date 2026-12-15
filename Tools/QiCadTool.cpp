@@ -79,11 +79,13 @@
 //   boardSetting [--lenient] [--project FILE.kicad_pro] [--dry-run] unset BOARD.kicad_pcb NAME
 //   boardSetting [--lenient] [--project FILE.kicad_pro] interact BOARD.kicad_pcb
 //   schematicSetting [the same, with SCHEMATIC.kicad_sch for BOARD.kicad_pcb]
+//   assignFootprints [--lenient] [--fp-lib-table FILE] [--var NAME=VALUE]...
+//                    PROJECT.kicad_pro | SCHEMATIC.kicad_sch
 //   installLibrary [--to DIRECTORY] URL
 //
 // Progress, warnings and errors are logged on standard error, a line each
 // giving the time, the level, the component (read, write, zones, export, drc,
-// annotate, pages, symbols, upgrade or timing) and the message.
+// annotate, pages, symbols, assign, upgrade or timing) and the message.
 //
 // `--timing`, an option of the tool that comes before the command, logs the
 // wall-clock time each stage took as it ends (reading each file, filling zones,
@@ -509,6 +511,28 @@
 // writes, and `q` quits, asking whether to save any changes.  `*` marks what
 // changed since saved.  Its exit status is 0, or 2 when there is no terminal.
 //
+// `assignFootprints` takes over the terminal for a list of the components of
+// the project (see FootprintAssigner.hpp), those that go on the board, in
+// rows of those alike: of one symbol, with the same fields, each row saying
+// what tells it from the others of its symbol.  The rows are in sections by
+// their references' letters (IEEE 315-1975's class letters, and
+// others in common use: Capacitors, Capacitor networks, Resistors), folded at first:
+// Right unfolds one and Left folds it, and Return shows it alone.  `g` groups rows, Space
+// marking them and Return joining them (`g` on a grouped row takes it apart
+// again), and `s` splits a row's components off, `c` into a new row and `m`
+// into another.  `w` saves the footprints given since last saved, setting each
+// component's Footprint field on every unit as `modifySymbols` would (so a
+// sheet used more than once cannot have its uses given different ones), and
+// writing the files that changes as it writes them; `q` asks first whether to
+// save any not saved.  What is logged meanwhile is logged on quitting.
+// Return on a row opens the footprint picker: the footprint
+// libraries, as `erc` finds them (`--fp-lib-table` and `--var` as for it), in
+// a column, `All` first then by name, beside the footprints of the one
+// chosen.  The arrows, PageUp, PageDown, Home and End choose, and Return
+// gives the footprint to the row's components.  `q` quits.  A schematic is taken with its project as
+// `modifySymbols` finds it.  Its exit status is 0, or
+// 2 when the schematic cannot be read or there is no terminal.
+//
 // `installLibrary` fetches the library, or collection of libraries (symbol,
 // footprint and 3D model `.3dshapes` libraries), at URL and
 // installs it with LibraryManager::install: an archive over http, https or ftp
@@ -596,6 +620,8 @@
 #include "Detail/Copper.hpp"
 #include "Detail/LibraryManager.hpp"
 #include "Detail/Logger.hpp"
+#include "FootprintAssigner.hpp"
+#include "QiCad/Schematic/Netlist.hpp"
 #include "SettingsMenu.hpp"
 
 namespace {
@@ -745,6 +771,8 @@ namespace {
         "  schematicSetting [--lenient] [--project FILE.kicad_pro] [--dry-run] set SCHEMATIC.kicad_sch NAME VALUE\n"
         "  schematicSetting [--lenient] [--project FILE.kicad_pro] [--dry-run] unset SCHEMATIC.kicad_sch NAME\n"
         "  schematicSetting [--lenient] [--project FILE.kicad_pro] interact SCHEMATIC.kicad_sch\n"
+        "  assignFootprints [--lenient] [--fp-lib-table FILE] [--var NAME=VALUE]...\n"
+        "                   PROJECT.kicad_pro | SCHEMATIC.kicad_sch\n"
         "  installLibrary [--to DIRECTORY] URL\n";
 
     /// Says how to use `command`, or without one, or one there is not, them all.
@@ -2912,6 +2940,187 @@ namespace {
             }
         }
         std::cout << std::format("{} footprint(s) matched, {} changed; {}\n", matched, modified, writtenSummary(request.dryRun, written));
+        return boardClean;
+    }
+
+    // --- assigning footprints ---------------------------------------------------------
+
+    const Logger assignLogger("assign");
+
+    /// The components of the project of `root` that go on the board, as its
+    /// netlist has them (a component once, however many units it has); none,
+    /// having logged why, if it cannot be made.
+    std::optional<qicad::tool::FootprintSource> assignableComponents(const ProjectSchematic* root, const CheckOptions& libraries) {
+        const qicad::Environment environment = root->environment();
+        auto netlist = timed("list components of " + root->path.string(), [&] { return root->schematic.netlist(environment); });
+        if (!netlist) {
+            logError(assignLogger, root->path, netlist.error());
+            return std::nullopt;
+        }
+        qicad::tool::FootprintSource out;
+        out.title = (root->files.project ? root->files.projectPath : root->path).filename().string();
+        for (const auto& component : netlist->components) {
+            const bool offBoard = std::ranges::any_of(component.properties, [](const auto& property) { return property.name == "exclude_from_board"; });
+            if (offBoard) {
+                continue;
+            }
+            qicad::tool::AssignableComponent assignable;
+            assignable.reference = component.reference;
+            assignable.symbol = component.library + ":" + component.part;
+            if (component.value != "~") {
+                assignable.fields.emplace_back("Value", component.value);
+            }
+            for (const auto& field : component.fields) {
+                if (field.name != "Footprint" && field.name != "Datasheet" && field.name != "Description") {
+                    assignable.fields.emplace_back(field.name, field.text);
+                }
+            }
+            assignable.footprint = component.footprint;
+            out.components.push_back(std::move(assignable));
+        }
+        // The footprint libraries, as `erc` finds them; each listed when first shown.
+        auto found = openLibraries<qicad::FootprintLibraries>(qicad::libraryTable::Kind::Footprint, root->files.projectPath,
+                                                               environment.project, libraries, libraries.footprintLibraryTable);
+        if (found) {
+            for (const auto& library : found->libraries().libraries) {
+                if (!library.hidden && library.availability == qicad::libraryTable::Availability::Available) {
+                    out.catalogue.libraries.push_back(library.nickname());
+                }
+            }
+            out.catalogue.footprints = [found](const std::string& nickname) {
+                std::vector<std::string> names;
+                const auto* library = found->libraries().find(nickname);
+                auto members = library ? qicad::FootprintLibrary::list(fs::path(library->uri.text)) : std::unexpected(qicad::Error{});
+                if (!members) {
+                    assignLogger.warning("{}: {}", nickname, members.error().message);
+                    return names;
+                }
+                for (const auto& member : *members) {
+                    names.push_back(member.name);
+                }
+                return names;
+            };
+        }
+        return out;
+    }
+
+    /// `count` of `what`, plural but for one: `2 files`.
+    std::string countOf(std::size_t count, std::string_view what) {
+        return std::format("{} {}{}", count, what, count == 1 ? "" : "s");
+    }
+
+    /// `text` quoted as a string of the language of placed symbols.
+    std::string quotedString(std::string_view text) {
+        std::string out = "'";
+        for (const char c : text) {
+            if (c == '\\' || c == '\'') {
+                out += '\\';
+            }
+            out += c;
+        }
+        return out + "'";
+    }
+
+    /// Sets the Footprint field of each of `changes`' components, on every
+    /// unit, in the project of `root`, as `modifySymbols` would, and writes the
+    /// files that changes.  Says what was written, or why nothing was.
+    qicad::Result<std::string> saveFootprints(ProjectSchematic& root, const std::vector<qicad::tool::FootprintChange>& changes, qicad::Validation validation) {
+        // An unannotated reference names every component not yet numbered.
+        for (const auto& change : changes) {
+            if (change.reference.find('?') != std::string::npos) {
+                return std::unexpected(qicad::Error{qicad::ErrorCode::InvalidArgument,
+                                                    std::format("{} is not annotated: `qicad annotate` the schematic first", change.reference)});
+            }
+        }
+        // `contains([REFERENCES], $(Reference))`, and the footprint for each in turn.
+        std::map<std::string, std::vector<std::string>> byFootprint;
+        std::vector<std::string> every;
+        for (const auto& change : changes) {
+            byFootprint[change.footprint].push_back(quotedString(change.reference));
+            every.push_back(quotedString(change.reference));
+        }
+        const auto among = [](const std::vector<std::string>& references) {
+            std::string list;
+            for (const auto& reference : references) {
+                list += (list.empty() ? "" : ", ") + reference;
+            }
+            return "contains([" + list + "], $(Reference))";
+        };
+        std::string value = "''";
+        for (auto each = byFootprint.rbegin(); each != byFootprint.rend(); ++each) {
+            value = std::format("{} if {} else {}", quotedString(each->first), among(each->second), value);
+        }
+        const auto predicate = qicad::schematic::parseSymbolPredicate(among(every));
+        if (!predicate) {
+            return std::unexpected(predicate.error());
+        }
+        const auto transform = qicad::schematic::parseSymbolTransform("Footprint = " + value);
+        if (!transform) {
+            return std::unexpected(transform.error());
+        }
+        const qicad::Environment environment = root.environment();
+        auto done = timed("set footprints in " + root.path.string(), [&] {
+            return root.schematic.modifySymbols(environment, *predicate, *transform, qicad::schematic::SymbolScope{qicad::schematic::SymbolScope::Extent::Project, {}});
+        });
+        if (!done) {
+            return std::unexpected(done.error());
+        }
+        for (const auto& warning : done->warnings) {
+            assignLogger.warning("{}: {}", root.path.string(), warning.message);
+        }
+        const auto writes = changedSchematics(root, done->sheets, validation, false);
+        std::size_t written = 0;
+        if (!writes || !writeSchematics(*writes, written)) {
+            return std::unexpected(qicad::Error{qicad::ErrorCode::InvalidArgument,
+                                                std::format("{} written; the log, shown on quitting, says why the rest could not be", countOf(written, "file"))});
+        }
+        return std::format("Saved {} for {}: {} written", countOf(byFootprint.size(), "footprint"), countOf(changes.size(), "component"),
+                           countOf(written, "file"));
+    }
+
+    /// `assignFootprints`: the footprint assigner of FootprintAssigner.hpp on
+    /// the components of the project with the schematic at `input`, saving
+    /// with saveFootprints().  What is logged while it is on the terminal is
+    /// held, and logged when it is left.  Returns the command's exit status.
+    int assignFootprints(const fs::path& input, const qicad::ReadOptions& options, const CheckOptions& libraries) {
+        auto root = projectHolding(input, options, assignLogger);
+        if (!root) {
+            return couldNotCheck;
+        }
+        auto source = assignableComponents(&*root, libraries);
+        if (!source) {
+            return couldNotCheck;
+        }
+        source->save = [&](const std::vector<qicad::tool::FootprintChange>& changes) { return saveFootprints(*root, changes, options.validation); };
+        if (source->components.empty()) {
+            assignLogger.error("{}: there are no components to give footprints to", input.string());
+            return couldNotCheck;
+        }
+        struct Held {
+            qicad::detail::logging::Level level;
+            std::string component;
+            std::string message;
+        };
+        std::vector<Held> held;
+        bool unsaved = false;
+        {
+            auto terminal = qicad::tool::MenuTerminal::open();
+            if (!terminal) {
+                assignLogger.error("{}: {}", input.string(), terminal.error().message);
+                return couldNotCheck;
+            }
+            qicad::detail::logging::setSink([&](const qicad::detail::logging::Record& record) {
+                held.push_back(Held{record.level, std::string(record.component), std::string(record.message)});
+            });
+            unsaved = qicad::tool::runFootprintAssigner(*source, **terminal, **terminal);
+            qicad::detail::logging::setSink({});
+        }
+        for (const auto& each : held) {
+            qicad::detail::logging::write(each.level, each.component, each.message);
+        }
+        if (unsaved) {
+            assignLogger.warning("{}: left with footprints given that are not saved", input.string());
+        }
         return boardClean;
     }
 
@@ -5234,6 +5443,36 @@ int main(int argc, char* argv[]) {
             return wrongArguments(command, input.error());
         }
         return renumberPages(*input, options, project, dryRun);
+    }
+    if (command == "assignFootprints") {
+        std::vector<std::string_view> operands;
+        CheckOptions libraries;
+        for (std::size_t i = 0; i < args.size(); ++i) {
+            if (args[i] == "--lenient") {
+                options.validation = qicad::Validation::Lenient;
+            } else if (args[i] == "--fp-lib-table" && i + 1 < args.size()) {
+                libraries.footprintLibraryTable = fs::path(args[++i]);
+            } else if (args[i] == "--var" && i + 1 < args.size()) {
+                const std::string_view assignment = args[++i];
+                const std::size_t equals = assignment.find('=');
+                if (equals == std::string_view::npos || equals == 0) {
+                    return wrongArguments(command, std::format("--var takes NAME=VALUE, not {}", assignment));
+                }
+                libraries.variables[std::string(assignment.substr(0, equals))] = std::string(assignment.substr(equals + 1));
+            } else if (args[i].starts_with("--")) {
+                return wrongArguments(command, unknownOption(args[i], i + 1 == args.size()));
+            } else {
+                operands.push_back(args[i]);
+            }
+        }
+        if (operands.size() != 1) {
+            return wrongArguments(command, "give one project or schematic");
+        }
+        const fs::path input(operands.front());
+        if (input.extension() != ".kicad_sch" && input.extension() != ".kicad_pro") {
+            return wrongArguments(command, std::format("{} is not a .kicad_sch or .kicad_pro file", operands.front()));
+        }
+        return assignFootprints(input, options, libraries);
     }
     if (command == "modifySymbols") {
         using Extent = qicad::schematic::SymbolScope::Extent;

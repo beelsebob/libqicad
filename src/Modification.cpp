@@ -2872,6 +2872,17 @@ namespace qicad {
             return principalUnit(use, false);
         }
 
+        std::string_view quantityField(std::string_view reference) {
+            std::string letters;
+            for (const char c : reference) {
+                if (std::isalpha(static_cast<unsigned char>(c)) == 0) {
+                    break;
+                }
+                letters += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+            }
+            return principalField(letters);
+        }
+
         std::optional<Attribute> Language::attribute(std::string_view name) const {
             const auto found = std::ranges::find(attributes, name, &NamedAttribute::name);
             return found == attributes.end() ? std::nullopt : std::optional(found->attribute);
