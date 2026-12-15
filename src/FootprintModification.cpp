@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "Detail/BoardItemModification.hpp"
 #include "Detail/FootprintVariables.hpp"
 #include "QiCad/Board.hpp"
 #include "QiCad/Board/FootprintInstanceItem.hpp"
@@ -142,6 +143,7 @@ namespace qicad {
             /// The attributes of a placed footprint, in the order
             /// footprintAttribute() lists them.
             constexpr AttributeEntry attributeTable[] = {
+                {"type", fixedText},
                 {"footprint", textAttribute},
                 {"library", textAttribute},
                 {"name", textAttribute},
@@ -192,7 +194,7 @@ namespace qicad {
             };
 
             /// The `attr` atoms a replaced footprint keeps from the board (see
-            /// Board::modifyFootprints()).
+            /// Board::modifyItems()).
             constexpr std::string_view boardAtoms[] = {"board_only", "exclude_from_pos_files", "exclude_from_bom", "exclude_from_sim", "dnp"};
 
             std::optional<std::string_view> atomOf(std::string_view attribute) {
@@ -256,6 +258,9 @@ namespace qicad {
                 const auto number = [](double value) {
                     return Value(Number::of(value));
                 };
+                if (attribute == "type") {
+                    return Value(std::string("FootprintInstance"));
+                }
                 if (attribute == "footprint") {
                     return Value(content.libraryId);
                 }
@@ -491,7 +496,7 @@ namespace qicad {
             }
 
             /// `old`, on the front, with the content of `definition`, library ID
-            /// `id`, as Board::modifyFootprints() replaces it.
+            /// `id`, as Board::modifyItems() replaces it.
             FootprintInstanceItem replacedFootprint(const FootprintInstanceItem& old, const Footprint& definition, const std::string& id,
                                                     const Changing& changing) {
                 FootprintInstanceItem out = old;
@@ -783,7 +788,7 @@ namespace qicad {
                 return {};
             }
 
-            /// `old` with `made` made, as Board::modifyFootprints() makes it.
+            /// `old` with `made` made, as Board::modifyItems() makes it.
             Result<FootprintInstanceItem> transformedFootprint(const FootprintInstanceItem& old, const modification::Assignments& made,
                                                                const Changing& changing) {
                 const auto valueOf = [&](std::string_view name) -> const Value* {
@@ -857,8 +862,8 @@ namespace qicad {
             }
 
             /// What changed between `before` and `after`, as
-            /// FootprintModificationReport::changes lists it.
-            void recordChanges(const FootprintInstanceItem& before, const FootprintInstanceItem& after, std::vector<FootprintChange>& changes) {
+            /// ItemModificationReport::changes lists it.
+            void recordChanges(const FootprintInstanceItem& before, const FootprintInstanceItem& after, std::vector<ItemChange>& changes) {
                 const FootprintUse was(before);
                 const FootprintUse is(after);
                 const std::string reference = was.field("Reference", true);
@@ -872,7 +877,7 @@ namespace qicad {
                     auto old = shown(was.attribute(entry.name));
                     auto made = shown(is.attribute(entry.name));
                     if (old != made) {
-                        changes.push_back({before.uuid(), reference, "@" + std::string(entry.name), std::move(old), std::move(made)});
+                        changes.push_back({"FootprintInstance", before.uuid(), reference, "@" + std::string(entry.name), std::move(old), std::move(made)});
                     }
                 }
                 std::vector<std::string> names = fieldNames(before.footprint);
@@ -887,7 +892,7 @@ namespace qicad {
                     auto oldText = old != nullptr ? std::optional(old->attributes.text.text) : std::nullopt;
                     auto madeText = made != nullptr ? std::optional(made->attributes.text.text) : std::nullopt;
                     if (oldText != madeText) {
-                        changes.push_back({before.uuid(), reference, name, std::move(oldText), std::move(madeText)});
+                        changes.push_back({"FootprintInstance", before.uuid(), reference, name, std::move(oldText), std::move(madeText)});
                     }
                 }
             }
@@ -904,7 +909,14 @@ namespace qicad {
         }
 
         Result<Value> FootprintUse::attribute(std::string_view attribute) const {
+            if (std::ranges::find(attributeTable, attribute, &AttributeEntry::name) == std::ranges::end(attributeTable)) {
+                return Value(NullValue{});
+            }
             return attributeValue(*footprint, attribute);
+        }
+
+        const modification::Language* FootprintUse::language() const {
+            return &footprintLanguage();
         }
 
         const modification::Language& footprintLanguage() {
@@ -961,9 +973,9 @@ namespace qicad {
 
     }  // namespace board
 
-    Result<board::FootprintModificationReport> Board::modifyFootprints(const Environment& environment, const modification::Predicate& predicate,
-                                                                       const modification::Transform& transform) {
-        const auto& language = board::footprintLanguage();
+    Result<board::ItemModificationReport> Board::modifyItems(const Environment& environment, const modification::Predicate& predicate,
+                                                            const modification::Transform& transform) {
+        const auto& language = board::itemLanguage();
         auto test = modification::compile(predicate, language);
         if (!test) {
             return std::unexpected(std::move(test.error()));
@@ -971,60 +983,156 @@ namespace qicad {
         Environment shown = environment;
         shown.board = this;
 
-        // The footprints chosen, by index among the items, and each as it was.
+        // What a message calls the item at `at`.
+        const auto describe = [&](const board::Item& item) {
+            if (const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&item)) {
+                return board::named(*footprint);
+            }
+            const std::string type(board::itemTypeName(static_cast<board::ItemType>(item.index())));
+            const std::string name = detail::boardItemName(item);
+            if (!name.empty()) {
+                return std::format("the {} {}", type, name);
+            }
+            const Uuid* uuid = detail::uuidOf(item);
+            return uuid != nullptr ? std::format("the {} {}", type, uuid->str()) : std::format("a {} without a UUID", type);
+        };
+
+        // The items chosen, by index among the items.
         struct Chosen {
             std::size_t at;
-            board::FootprintInstanceItem footprint;
             modification::Assignments made;
         };
 
         std::vector<Chosen> chosen;
         for (std::size_t at = 0; at < items().size(); ++at) {
-            const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&items()[at]);
-            if (footprint == nullptr) {
-                continue;
-            }
-            const auto scope = detail::footprintScope(*footprint, shown);
-            const board::FootprintUse use(*footprint, scope ? &*scope : nullptr, environment.project);
+            const board::Item& item = items()[at];
             const auto named = [&](const Error& error) {
-                return std::unexpected(Error{error.code, std::format("{}: {}", board::named(*footprint), error.message)});
+                return std::unexpected(Error{error.code, std::format("{}: {}", describe(item), error.message)});
             };
-            auto passes = (*test)(use);
+            std::optional<Environment> scope;
+            std::unique_ptr<modification::Subject> use;
+            if (const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&item)) {
+                scope = detail::footprintScope(*footprint, shown);
+                use = std::make_unique<board::FootprintUse>(*footprint, scope ? &*scope : nullptr, environment.project);
+            } else {
+                auto each = std::make_unique<board::ItemUse>(item, &shown, environment.project);
+                each->board = this;
+                use = std::move(each);
+            }
+            auto passes = (*test)(*use);
             if (!passes) {
                 return named(passes.error());
             }
             if (!*passes) {
                 continue;
             }
-            auto made = modification::assignments(transform, use, language);
+            auto made = modification::assignments(transform, *use, language);
             if (!made) {
                 return named(made.error());
             }
-            chosen.push_back({at, *footprint, std::move(*made)});
+            chosen.push_back({at, std::move(*made)});
         }
 
-        board::FootprintModificationReport report;
+        board::ItemModificationReport report;
         report.matched = chosen.size();
         std::vector<std::size_t> renamed;
-        auto done = transaction("Modify footprints", [&](Mutable<Board>& m) -> Result<void> {
+        const std::vector<ItemId> ids = itemIds();
+        auto done = transaction("Modify items", [&](Mutable<Board>& m) -> Result<void> {
+            std::map<std::size_t, board::Item> results;
+            std::vector<detail::GroupMove> moves;
             for (const Chosen& each : chosen) {
-                const std::string named = board::named(each.footprint);
-                const board::Changing changing{m, environment, named, report.warnings};
-                auto made = board::transformedFootprint(each.footprint, each.made, changing);
+                const board::Item& item = items()[each.at];
+                const std::string named = describe(item);
+                const std::size_t noted = report.changes.size();
+                if (const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&item)) {
+                    const board::Changing changing{m, environment, named, report.warnings};
+                    auto made = board::transformedFootprint(*footprint, each.made, changing);
+                    if (!made) {
+                        return std::unexpected(Error{made.error().code, std::format("{}: {}", named, made.error().message)});
+                    }
+                    if (*made == *footprint) {
+                        continue;
+                    }
+                    board::recordChanges(*footprint, *made, report.changes);
+                    if (std::ranges::any_of(report.changes.begin() + static_cast<std::ptrdiff_t>(noted), report.changes.end(),
+                                            [](const board::ItemChange& change) { return change.field == "Reference"; })) {
+                        renamed.push_back(each.at);
+                    }
+                    ++report.changed;
+                    results.insert_or_assign(each.at, board::Item(board::FootprintInstanceItemPtr(std::move(*made))));
+                    continue;
+                }
+                board::ItemUse use(item, &shown, environment.project);
+                use.board = this;
+                auto made = detail::changedBoardItem(use, each.made);
                 if (!made) {
                     return std::unexpected(Error{made.error().code, std::format("{}: {}", named, made.error().message)});
                 }
-                if (*made == each.footprint) {
-                    continue;
+                const Uuid* uuid = detail::uuidOf(item);
+                const std::string type(board::itemTypeName(static_cast<board::ItemType>(item.index())));
+                const auto note = [&](const std::string& field, std::optional<std::string> before, std::optional<std::string> after) {
+                    report.changes.push_back({type, uuid != nullptr ? std::optional(*uuid) : std::nullopt, detail::boardItemName(item), field, std::move(before),
+                                              std::move(after)});
+                };
+                board::ItemUse after(made->item, &shown, environment.project);
+                after.board = this;
+                detail::boardItemChanges(use, after, note);
+                if (!made->moves.empty()) {
+                    // A group's box changes as its members move, which they do
+                    // later: what it is set to is noted.
+                    for (const auto& [attribute, value] : each.made.attributes) {
+                        const bool moving = attribute == "startX" || attribute == "startY" || attribute == "centreX" || attribute == "centreY";
+                        const auto was = use.attribute(attribute);
+                        if (moving && was && !(*was == value)) {
+                            note("@" + attribute, modification::textOf(*was), modification::textOf(value));
+                        }
+                    }
+                    moves.insert(moves.end(), made->moves.begin(), made->moves.end());
                 }
-                ++report.changed;
-                const std::size_t before = report.changes.size();
-                board::recordChanges(each.footprint, *made, report.changes);
-                if (std::ranges::any_of(report.changes.begin() + static_cast<std::ptrdiff_t>(before), report.changes.end(),
-                                        [](const board::FootprintChange& change) { return change.field == "Reference"; })) {
-                    renamed.push_back(each.at);
+                if (report.changes.size() > noted) {
+                    ++report.changed;
                 }
-                if (auto replaced = m.replaceItem(each.footprint.id, board::Item(board::FootprintInstanceItemPtr(std::move(*made)))); !replaced) {
+                if (made->item != item) {
+                    results.insert_or_assign(each.at, std::move(made->item));
+                }
+            }
+
+            // Groups' members move, as they are once changed.
+            for (const detail::GroupMove& move : moves) {
+                std::set<Uuid> visited;
+                std::vector<Uuid> pending(move.members.begin(), move.members.end());
+                while (!pending.empty()) {
+                    const Uuid member = pending.back();
+                    pending.pop_back();
+                    if (!visited.insert(member).second) {
+                        continue;
+                    }
+                    for (std::size_t at = 0; at < items().size(); ++at) {
+                        const Uuid* uuid = detail::uuidOf(items()[at]);
+                        if (uuid == nullptr || *uuid != member) {
+                            continue;
+                        }
+                        if (const auto* group = qicad::getIf<GroupItem>(&items()[at])) {
+                            pending.insert(pending.end(), group->members.begin(), group->members.end());
+                            continue;
+                        }
+                        if (const auto* generated = qicad::getIf<board::GeneratedItem>(&items()[at])) {
+                            pending.insert(pending.end(), generated->members.begin(), generated->members.end());
+                            continue;
+                        }
+                        const auto found = results.find(at);
+                        const board::Item& was = found != results.end() ? found->second : items()[at];
+                        auto moved = detail::movedBoardItem(was, move.delta);
+                        if (!moved) {
+                            return std::unexpected(Error{moved.error().code, std::format("{}: {}", describe(items()[at]), moved.error().message)});
+                        }
+                        results.insert_or_assign(at, std::move(*moved));
+                    }
+                }
+            }
+
+            for (auto& [at, item] : results) {
+                if (auto replaced = m.replaceItem(ids[at], std::move(item)); !replaced) {
                     return replaced;
                 }
             }

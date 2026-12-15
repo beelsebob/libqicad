@@ -715,7 +715,7 @@ for all of them, `--set` for those stored, `--long` for what each is),
 holds it in place (`--dry-run` writes nothing). Only the forms holding settings are read
 from a board or schematic, and only the one changed is written back into it, so even a large
 board takes a moment and the rest of its file is left as it was. A board's project is the one beside it
-(or `--project`); a schematic's is found as `modifySymbols` finds it, so a sheet below the
+(or `--project`); a schematic's is found as `modifyItems` finds it, so a sheet below the
 top-level ones has its project's settings:
 
 ```bash
@@ -828,7 +828,7 @@ The row still shows the Value as written:
 - `s` splits a row: Left and Right choose a reference, Space marks some, `c` makes a new row
   of them, and `m` moves them to another row, chosen with Up, Down and Return.
 - `w` saves the footprints given since last saved: each component's Footprint field is
-  set on every unit, as `modifySymbols` sets fields, and the files that changes are
+  set on every unit, as `modifyItems` sets fields, and the files that changes are
   written as it writes them. A row given a footprint not yet saved has `*` after it. A
   sheet used more than once has one Footprint per symbol, so its uses cannot be given
   different ones, and unannotated components (`R?`) cannot be saved until annotated.

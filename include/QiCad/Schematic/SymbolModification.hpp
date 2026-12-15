@@ -1,8 +1,8 @@
 // Choosing placed symbols by their fields and attributes, and changing those,
 // or replacing the symbols: the language of placed symbols (symbolLanguage()),
 // of the expression language of QiCad/Modification.hpp, which
-// Schematic::modifySymbols() takes, as a predicate and in a transform, what it
-// reads (SymbolUse), and the text forms `qicad modifySymbols` reads.  The
+// Schematic::modifyItems() reads them in (as Schematic/ItemModification.hpp
+// says), what it reads (SymbolUse), and the text forms of that language.  The
 // conventions of Schematic.hpp apply.
 //
 // A placed symbol is looked at on each use of its sheet, as the same symbol
@@ -46,7 +46,6 @@
 #pragma once
 
 #include <cstddef>
-#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -57,7 +56,6 @@
 
 #include "QiCad/Common.hpp"
 #include "QiCad/Modification.hpp"
-#include "QiCad/Schematic/ChangedSheet.hpp"
 #include "QiCad/Schematic/SymbolInstanceItem.hpp"
 
 namespace qicad {
@@ -109,9 +107,10 @@ namespace qicad::schematic {
     using modification::standardValue;
     using modification::standardValueByRatio;
 
-    /// The language of placed symbols: the attributes SymbolAttribute lists,
-    /// `connectedNets`, `Reference` and `Value` required, and `@symbol`,
-    /// `@library` and `@name` set one at a time, as each replaces the symbol.
+    /// The language of placed symbols: `@type` (`SymbolInstance`, which
+    /// cannot be set), the attributes SymbolAttribute lists, `connectedNets`,
+    /// `Reference` and `Value` required, and `@symbol`, `@library` and
+    /// `@name` set one at a time, as each replaces the symbol.
     [[nodiscard]] const modification::Language& symbolLanguage();
 
     // --- what is read ----------------------------------------------------------------
@@ -133,20 +132,20 @@ namespace qicad::schematic {
         /// recorded, in any project.
         std::string project;
         /// What expands its fields' text variables (Environment::shownText()):
-        /// one in the symbol's scope on the use, as Schematic::modifySymbols()
+        /// one in the symbol's scope on the use, as Schematic::modifyItems()
         /// makes.  Null for none, when values read as stored.
         const Environment* environment = nullptr;
         /// The nets of the hierarchy the use is in (Schematic::connectivity()),
         /// which the function `connectedNets` reads, and the symbol's index
         /// among its document's items, by which they know its pins.
-        /// Schematic::modifySymbols() gives them when an expression calls
+        /// Schematic::modifyItems() gives them when an expression calls
         /// `connectedNets`.  Null for none, when `connectedNets` fails.
         const Connectivity* connectivity = nullptr;
         std::size_t item = 0;
         /// The definition the symbol uses (Schematic::librarySymbol()), which
         /// the attributes `@showsPinNumbers`, `@showsPinNames` and
         /// `@pinNamePositionOffset` read, and `null` resets fields and flags
-        /// from.  Schematic::modifySymbols() gives it.  Null for none, when
+        /// from.  Schematic::modifyItems() gives it.  Null for none, when
         /// those fail.
         const Symbol* definition = nullptr;
 
@@ -156,6 +155,9 @@ namespace qicad::schematic {
 
         /// The value of attribute `attribute` (see SymbolAttribute) on this use.
         [[nodiscard]] Result<modification::Value> attribute(std::string_view attribute) const override;
+
+        /// The language of placed symbols (symbolLanguage()).
+        [[nodiscard]] const modification::Language* language() const override;
     };
 
     // --- using them ------------------------------------------------------------------
@@ -194,7 +196,7 @@ namespace qicad::schematic {
     ///    `@pinNamePositionOffset` (a number, millimetres; 0.508 when the
     ///    definition gives none, our convention), of its definition.  Setting
     ///    one gives the symbol a definition of its own when others share it
-    ///    (see Schematic::modifySymbols()).
+    ///    (see Schematic::modifyItems()).
     ///
     /// Only those the definition gives may be set to `null`, which resets
     /// them to what it (the new one, when the transform replaces the symbol)
@@ -245,7 +247,7 @@ namespace qicad::schematic {
     /// is not the one it used (SymbolUse::definition): one from its library,
     /// when it was replaced, or its own changed, with its pin display set.
     /// The definition's library ID is the symbol's; where it is cached, and
-    /// under what name (`lib_name`), Schematic::modifySymbols() decides.
+    /// under what name (`lib_name`), Schematic::modifyItems() decides.
     struct TransformedSymbol {
         SymbolInstanceItem symbol;
         std::shared_ptr<const Symbol> definition;
@@ -272,7 +274,7 @@ namespace qicad::schematic {
     /// `Reference` sets the reference recorded for `use.sheetPath` (each record
     /// of it, in any project, or a new one under `use.project` when the symbol
     /// records only other uses), and the property too when the symbol records
-    /// no other use, as it may be another's (Schematic::modifySymbols() keeps
+    /// no other use, as it may be another's (Schematic::modifyItems() keeps
     /// it that of the first).  With no sheet path it sets the property, and the
     /// record of the one use the symbol records, failing with
     /// ErrorCode::InvalidArgument when it records more than one.
@@ -288,70 +290,5 @@ namespace qicad::schematic {
     /// Reads a transform's text form.  Fails as parseSymbolPredicate() does, and
     /// with ErrorCode::InvalidArgument for a field set twice.
     [[nodiscard]] Result<SymbolTransform> parseSymbolTransform(std::string_view text);
-
-    // --- across a project ------------------------------------------------------------
-
-    /// The placed symbols Schematic::modifySymbols() looks at: those on the
-    /// pages chosen, each on every use of its sheet among them.
-    struct SymbolScope {
-        enum class Extent {
-            /// The documents of `files`, on every use of each.
-            Files,
-            /// Those, and the documents of the sheets below each use of them.
-            Hierarchy,
-            /// Every sheet of the project, below all its top-level sheets.
-            Project,
-        };
-
-        Extent extent = Extent::Files;
-        /// For Files and Hierarchy: schematic files of the project, as read
-        /// (SchematicSheet::filePath), or `Environment::schematicPath` for the
-        /// schematic itself.  None for the schematic itself alone.
-        std::vector<std::filesystem::path> files;
-
-        friend bool operator==(const SymbolScope&, const SymbolScope&) = default;
-    };
-
-    /// A field or attribute that Schematic::modifySymbols() changed.
-    struct FieldChange {
-        /// The file of the document holding the symbol; none for the schematic
-        /// itself.
-        std::optional<std::filesystem::path> file;
-        /// The symbol's UUID, if it has one.
-        std::optional<Uuid> uuid;
-        /// The use it is told by: for `Reference`, the use whose reference
-        /// changed; for another field, shared by every use, the first (in page
-        /// order) that passed the predicate.  Its instance path, its path as
-        /// people read it, and the symbol's reference there before the change.
-        std::string sheetPath;
-        std::string sheetName;
-        std::string reference;
-        /// A field's name, or an attribute's with its `@` (`@symbol`).
-        std::string field;
-        /// As text (true or false as `true` or `false`, numbers as `string`
-        /// writes them); none for a field the symbol had not, or has no more.
-        std::optional<std::string> before;
-        std::optional<std::string> after;
-
-        friend bool operator==(const FieldChange&, const FieldChange&) = default;
-    };
-
-    /// What Schematic::modifySymbols() did.
-    struct SymbolModificationReport {
-        /// How many placed symbols passed the predicate on some use in scope.
-        std::size_t matched = 0;
-        /// How many of those changed.
-        std::size_t changed = 0;
-        /// Each field and attribute changed: symbol by symbol, in the order of
-        /// the first use each passed on (page order, then document order);
-        /// each symbol's shared attributes in the order SymbolAttribute lists
-        /// them, its fields in its order (those added after), then its units
-        /// and references, use by use.
-        std::vector<FieldChange> changes;
-        /// The documents changed, other than that of the schematic itself.
-        std::vector<ChangedSheet> sheets;
-        /// Such as oddities in the project's list of top-level sheets.
-        std::vector<Error> warnings;
-    };
 
 }  // namespace qicad::schematic

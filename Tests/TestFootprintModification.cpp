@@ -1,4 +1,4 @@
-// Board::modifyFootprints() and the language of placed footprints.
+// Board::modifyItems() and the language of placed footprints.
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -135,13 +135,13 @@ namespace {
         return Value(qicad::Indirect<ArrayValue>(std::move(out)));
     }
 
-    qicad::Result<qicad::board::FootprintModificationReport> modified(qicad::Board& board, const std::string& predicate, const std::string& transform,
+    qicad::Result<qicad::board::ItemModificationReport> modified(qicad::Board& board, const std::string& predicate, const std::string& transform,
                                                                       const qicad::Environment& environment = {}) {
-        auto test = qicad::board::parseFootprintPredicate(predicate);
+        auto test = qicad::board::parseItemPredicate(predicate);
         REQUIRE_OK(test);
-        auto change = qicad::board::parseFootprintTransform(transform);
+        auto change = qicad::board::parseItemTransform(transform);
         REQUIRE_OK(change);
-        return board.modifyFootprints(environment, *test, *change);
+        return board.modifyItems(environment, *test, *change);
     }
 
     /// Library Lib (R_0402: fields Reference, Value and Extra, pads 1, 2 and 3
@@ -249,7 +249,7 @@ TEST_CASE("footprint modification: fields, flags, overrides and placement are se
     REQUIRE_OK(report);
     CHECK(report->matched == 1);
     CHECK(report->changed == 1);
-    CHECK(b.undoName() == std::optional<std::string>("Modify footprints"));
+    CHECK(b.undoName() == std::optional<std::string>("Modify items"));
     const auto& r1 = footprintOf(b, 0);
     CHECK(propertyOf(r1, "Value")->attributes.text.text == "2k");
     CHECK(propertyOf(r1, "MPN") == nullptr);
@@ -285,7 +285,7 @@ TEST_CASE("footprint modification: fields, flags, overrides and placement are se
     CHECK(propertyOf(footprintOf(b, 1), "Value")->attributes.text.text == "100n");
 
     const auto& changes = report->changes;
-    const auto change = [&](const std::string& name) -> const qicad::board::FootprintChange* {
+    const auto change = [&](const std::string& name) -> const qicad::board::ItemChange* {
         for (const auto& each : changes) {
             if (each.field == name) {
                 return &each;
@@ -300,7 +300,7 @@ TEST_CASE("footprint modification: fields, flags, overrides and placement are se
     CHECK(change("Note")->after == std::optional<std::string>("new"));
     CHECK(!change("Note")->before.has_value());
     CHECK(!change("MPN")->after.has_value());
-    CHECK(change("Value")->reference == "R1");
+    CHECK(change("Value")->name == "R1");
     CHECK(change("@locked") != nullptr);
     CHECK(change("@footprint") == nullptr);
     // Attributes come before fields.

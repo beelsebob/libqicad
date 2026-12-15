@@ -38,6 +38,7 @@
 
 #include "Detail/ProjectSheets.hpp"
 #include "Detail/SchematicJobs.hpp"
+#include "Detail/SchematicItemModification.hpp"
 #include "Detail/SchematicText.hpp"
 #include "QiCad/Environment.hpp"
 #include "QiCad/Geometry/Transform.hpp"
@@ -232,6 +233,9 @@ namespace qicad {
             Result<SymbolValue> attributeValue(const SymbolUse& use, std::string_view attribute) {
                 const SymbolInstanceItem& symbol = *use.symbol;
                 const auto split = [&symbol] { return symbolLibraries::splitLibraryId(symbol.libraryId); };
+                if (attribute == "type") {
+                    return std::string("SymbolInstance");
+                }
                 if (attribute == "symbol") {
                     return symbol.libraryId;
                 }
@@ -712,13 +716,21 @@ namespace qicad {
         }
 
         Result<SymbolValue> SymbolUse::attribute(std::string_view attribute) const {
+            if (!symbolLanguage().attribute(attribute)) {
+                return SymbolValue(SymbolNull{});
+            }
             return attributeValue(*this, attribute);
+        }
+
+        const modification::Language* SymbolUse::language() const {
+            return &symbolLanguage();
         }
 
         const modification::Language& symbolLanguage() {
             static const modification::Language language = [] {
                 modification::Language out;
                 out.subject = "symbol";
+                out.attributes.push_back({"type", SymbolAttribute{SymbolValueType::Text, false}});
                 for (const AttributeEntry& entry : attributeTable) {
                     SymbolAttribute attribute = entry.attribute;
                     attribute.nullable = nullable(entry.name);
@@ -831,8 +843,8 @@ namespace qicad {
         }
 
         /// Which of `project`'s pages `scope` takes.
-        Result<std::vector<bool>> pagesInScope(const detail::ProjectSheets& project, const schematic::SymbolScope& scope) {
-            using Extent = schematic::SymbolScope::Extent;
+        Result<std::vector<bool>> pagesInScope(const detail::ProjectSheets& project, const schematic::ItemScope& scope) {
+            using Extent = schematic::ItemScope::Extent;
             std::vector<bool> out(project.pages.size(), scope.extent == Extent::Project);
             if (scope.extent == Extent::Project) {
 
@@ -885,16 +897,16 @@ namespace qicad {
             }
         }
 
-        /// A use of a placed symbol's sheet on which it passed the predicate.
+        /// A use of an item's sheet on which it passed the predicate.
         struct ChosenUse {
             std::size_t page = 0;
-            /// Its reference there, as stored.
+            /// A symbol's reference there, as stored; another's name.
             std::string reference;
             /// What the transform sets there.
             schematic::SymbolAssignments assignments;
         };
 
-        /// A placed symbol that passed the predicate, and where.
+        /// An item that passed the predicate, and where.
         struct ChosenSymbol {
             std::size_t file = 0;
             std::size_t item = 0;
@@ -1001,15 +1013,32 @@ namespace qicad {
             return cache;
         }
 
+        /// What a message calls `item`, other than a placed symbol: its type,
+        /// and its name if `name` is one, else its UUID.
+        std::string itemLabel(const schematic::Item& item, const std::string& name) {
+            const std::string_view type = schematic::itemTypeName(static_cast<schematic::ItemType>(item.index()));
+            if (!name.empty()) {
+                return std::format("{} '{}'", type, name);
+            }
+            const Uuid* uuid = detail::uuidOf(item);
+            return uuid != nullptr ? std::format("{} {}", type, uuid->str()) : std::format("a {} without a UUID", type);
+        }
+
         /// Replaces the placed symbols of `document` at the indices of
-        /// `replacements` with theirs, and its cache with `cache` if given, in
-        /// one transaction.
-        Result<void> replaceSymbols(Schematic& document, std::map<std::size_t, SymbolInstanceItem>& replacements,
-                                    std::optional<std::vector<schematic::LibraryEntry>> cache) {
+        /// `replacements` with theirs, its other items at the indices of
+        /// `others` with theirs, and its cache with `cache` if given, in one
+        /// transaction.
+        Result<void> replaceItems(Schematic& document, std::map<std::size_t, SymbolInstanceItem>& replacements, std::map<std::size_t, schematic::Item>& others,
+                                  std::optional<std::vector<schematic::LibraryEntry>> cache) {
             const std::vector<ItemId> ids = document.itemIds();
-            return document.transaction("Modify symbols", [&](Mutable<Schematic>& m) -> Result<void> {
+            return document.transaction("Modify items", [&](Mutable<Schematic>& m) -> Result<void> {
                 for (auto& [item, symbol] : replacements) {
                     if (auto replaced = m.replaceItem(ids[item], schematic::Item(schematic::SymbolInstanceItemPtr(std::move(symbol)))); !replaced) {
+                        return replaced;
+                    }
+                }
+                for (auto& [item, other] : others) {
+                    if (auto replaced = m.replaceItem(ids[item], std::move(other)); !replaced) {
                         return replaced;
                     }
                 }
@@ -1070,9 +1099,10 @@ namespace qicad {
         return changed;
     }
 
-    Result<schematic::SymbolModificationReport> Schematic::modifySymbols(const Environment& environment, const schematic::SymbolPredicate& predicate,
-                                                                         const schematic::SymbolTransform& transform, const schematic::SymbolScope& scope) {
-        auto test = schematic::compile(predicate);
+    Result<schematic::ItemModificationReport> Schematic::modifyItems(const Environment& environment, const modification::Predicate& predicate,
+                                                                     const modification::Transform& transform, const schematic::ItemScope& scope) {
+        const modification::Language& language = schematic::itemLanguage();
+        auto test = modification::compile(predicate, language);
         if (!test) {
             return std::unexpected(std::move(test.error()));
         }
@@ -1083,7 +1113,8 @@ namespace qicad {
         const detail::ProjectSheets& project = *read;
         // The nets, derived only when an expression reads them.
         std::optional<schematic::Connectivity> nets;
-        if (modification::calls(predicate, "connectedNets") || modification::calls(transform, "connectedNets")) {
+        if (modification::calls(predicate, "connectedNets") || modification::calls(transform, "connectedNets") ||
+            detail::readsAttribute(predicate, transform, "net") || detail::readsAttribute(predicate, transform, "netClass")) {
             auto made = detail::schematicConnectivity(project.pages, project.environment);
             if (!made) {
                 return std::unexpected(std::move(made.error()));
@@ -1094,7 +1125,7 @@ namespace qicad {
         if (!inScope) {
             return std::unexpected(inScope.error());
         }
-        schematic::SymbolModificationReport report;
+        schematic::ItemModificationReport report;
         report.warnings = project.warnings;
 
         // Every use in scope is tested, and the transform evaluated on those
@@ -1115,6 +1146,33 @@ namespace qicad {
             for (std::size_t item = 0; item < list.size(); ++item) {
                 const auto* symbol = qicad::getIf<SymbolInstanceItem>(&list[item]);
                 if (symbol == nullptr) {
+                    // Another item: shared by every use of the sheet.
+                    const auto* label = qicad::getIf<schematic::TextItem>(&list[item]);
+                    const Environment itemScope =
+                        label != nullptr && !label->properties.empty() ? detail::inFieldScope(sheetScope, label->properties) : sheetScope;
+                    schematic::ItemUse use(list[item], item, here.sheet.path, &itemScope);
+                    use.connectivity = nets ? &*nets : nullptr;
+                    use.document = here.document;
+                    const auto named = [&](const Error& error) {
+                        return failure(error.code, std::format("{} on {}: {}", itemLabel(list[item], detail::schematicItemName(list[item])), here.sheetPath, error.message));
+                    };
+                    const auto passes = (*test)(use);
+                    if (!passes) {
+                        return named(Error{passes.error().code, "testing it: " + passes.error().message});
+                    }
+                    if (!*passes) {
+                        continue;
+                    }
+                    auto made = modification::assignments(transform, use, language);
+                    if (!made) {
+                        return named(made.error());
+                    }
+                    ChosenUse passed{page, detail::schematicItemName(list[item]), std::move(*made)};
+                    const auto [at, added] = chosenAt.try_emplace({file, item}, chosen.size());
+                    if (added) {
+                        chosen.push_back({file, item, {}});
+                    }
+                    chosen[at->second].uses.push_back(std::move(passed));
                     continue;
                 }
                 const Environment symbolScope = detail::inSymbolScope(sheetScope, *here.document, *symbol, here.sheet.path, status);
@@ -1131,7 +1189,7 @@ namespace qicad {
                     continue;
                 }
                 ChosenUse passed{page, use.field("Reference", true), {}};
-                auto made = schematic::assignments(transform, use);
+                auto made = modification::assignments(transform, use, language);
                 if (!made) {
                     return failure(made.error().code,
                                    std::format("{} on {}: {}", schematic::named(*symbol, passed.reference), here.sheetPath, made.error().message));
@@ -1166,20 +1224,89 @@ namespace qicad {
             place[order[at]] = at;
         }
         std::map<std::size_t, std::map<std::size_t, SymbolInstanceItem>> replacements;
+        std::map<std::size_t, std::map<std::size_t, schematic::Item>> others;
         std::map<std::size_t, std::map<std::size_t, std::shared_ptr<const Symbol>>> newDefinitions;
+        // The groups' members to move, by file.
+        std::map<std::size_t, std::vector<detail::GroupMove>> moves;
+        const auto shown = [](const std::optional<std::string>& value) { return value ? "'" + *value + "'" : std::string("null"); };
         for (const ChosenSymbol& each : chosen) {
             const Schematic& document = *project.files[each.file].document;
-            const auto& original = qicad::get<SymbolInstanceItem>(document.items()[each.item]);
+            const schematic::Item& item = document.items()[each.item];
+            if (qicad::getIf<SymbolInstanceItem>(&item) == nullptr) {
+                const ChosenUse& first = each.uses.front();
+                const std::string type(schematic::itemTypeName(static_cast<schematic::ItemType>(item.index())));
+                const std::string named = itemLabel(item, first.reference);
+                const std::string& sheetName = project.pages[first.page].sheetPath;
+                // What every use sets must agree.
+                for (const ChosenUse& other : each.uses) {
+                    for (std::size_t n = 0; n < first.assignments.fields.size(); ++n) {
+                        if (other.assignments.fields[n].value != first.assignments.fields[n].value) {
+                            return failure(ErrorCode::InvalidArgument,
+                                           std::format("{}: {} would be {} on {} and {} on {}, but it is one field, shared by every use of the sheet", named,
+                                                       first.assignments.fields[n].field, shown(first.assignments.fields[n].value), sheetName,
+                                                       shown(other.assignments.fields[n].value), project.pages[other.page].sheetPath));
+                        }
+                    }
+                    for (std::size_t n = 0; n < first.assignments.attributes.size(); ++n) {
+                        if (!(other.assignments.attributes[n].value == first.assignments.attributes[n].value)) {
+                            return failure(ErrorCode::InvalidArgument,
+                                           std::format("{}: @{} would be {} on {} and {} on {}, but it is one attribute, shared by every use of the sheet", named,
+                                                       first.assignments.attributes[n].attribute, modification::textOf(first.assignments.attributes[n].value),
+                                                       sheetName, modification::textOf(other.assignments.attributes[n].value),
+                                                       project.pages[other.page].sheetPath));
+                        }
+                    }
+                }
+                const detail::SchematicPage& page = project.pages[first.page];
+                const Environment sheetScope = detail::inSheetScope(project.environment, project.pages, first.page);
+                schematic::ItemUse use(item, each.item, page.sheet.path, &sheetScope);
+                use.connectivity = nets ? &*nets : nullptr;
+                use.document = &document;
+                auto made = detail::changedSchematicItem(use, first.assignments);
+                if (!made) {
+                    return failure(made.error().code, std::format("{} on {}: {}", named, sheetName, made.error().message));
+                }
+                const Uuid* uuid = detail::uuidOf(item);
+                const auto note = [&](const std::string& field, std::optional<std::string> before, std::optional<std::string> after) {
+                    report.changes.push_back({project.files[each.file].path, type, uuid != nullptr ? std::optional(*uuid) : std::nullopt, page.sheet.path,
+                                              page.sheetPath, first.reference, field, std::move(before), std::move(after)});
+                };
+                schematic::ItemUse after(made->item, each.item, page.sheet.path, &sheetScope);
+                after.connectivity = use.connectivity;
+                after.document = &document;
+                const std::size_t noted = report.changes.size();
+                detail::schematicItemChanges(use, after, note);
+                if (!made->moves.empty()) {
+                    // A group's box changes as its members move, which they do
+                    // later: what it is set to is noted.
+                    for (const auto& [attribute, value] : first.assignments.attributes) {
+                        const bool moving = attribute == "startX" || attribute == "startY" || attribute == "centreX" || attribute == "centreY";
+                        const auto was = use.attribute(attribute);
+                        if (moving && was && !(*was == value)) {
+                            note("@" + attribute, modification::textOf(*was), modification::textOf(value));
+                        }
+                    }
+                    auto& here = moves[each.file];
+                    here.insert(here.end(), made->moves.begin(), made->moves.end());
+                }
+                if (made->item != item) {
+                    others[each.file].emplace(each.item, std::move(made->item));
+                }
+                if (report.changes.size() > noted) {
+                    ++report.changed;
+                }
+                continue;
+            }
+            const auto& original = qicad::get<SymbolInstanceItem>(item);
             const Symbol* definition = document.librarySymbol(original);
             SymbolInstanceItem changed = original;
             const ChosenUse& first = each.uses.front();
             const std::string& firstPath = project.pages[first.page].sheet.path;
             const auto note = [&](const ChosenUse& use, const std::string& field, std::optional<std::string> before, std::optional<std::string> after) {
                 const detail::SchematicPage& page = project.pages[use.page];
-                report.changes.push_back({project.files[each.file].path, original.uuid(), page.sheet.path, page.sheetPath, use.reference, field,
-                                          std::move(before), std::move(after)});
+                report.changes.push_back({project.files[each.file].path, "SymbolInstance", original.uuid(), page.sheet.path, page.sheetPath, use.reference,
+                                          field, std::move(before), std::move(after)});
             };
-            const auto shown = [](const std::optional<std::string>& value) { return value ? "'" + *value + "'" : std::string("null"); };
             const auto disagree = [&](const std::string& what, const std::string& one, const ChosenUse& other, const std::string& another) {
                 return failure(ErrorCode::InvalidArgument,
                                std::format("{}: {} would be {} on {} and {} on {}, but it is one {}, shared by every use of the sheet",
@@ -1330,11 +1457,58 @@ namespace qicad {
             }
         }
 
+        // Groups' members move, as they are once changed.
+        for (const auto& [file, list] : moves) {
+            const Schematic& document = *project.files[file].document;
+            const auto& items = document.items();
+            for (const detail::GroupMove& move : list) {
+                std::set<Uuid> visited;
+                std::vector<Uuid> pending(move.members.begin(), move.members.end());
+                while (!pending.empty()) {
+                    const Uuid member = pending.back();
+                    pending.pop_back();
+                    if (!visited.insert(member).second) {
+                        continue;
+                    }
+                    for (std::size_t at = 0; at < items.size(); ++at) {
+                        const Uuid* uuid = detail::uuidOf(items[at]);
+                        if (uuid == nullptr || *uuid != member) {
+                            continue;
+                        }
+                        if (const auto* group = qicad::getIf<GroupItem>(&items[at])) {
+                            pending.insert(pending.end(), group->members.begin(), group->members.end());
+                            continue;
+                        }
+                        if (auto symbol = replacements[file].find(at); symbol != replacements[file].end()) {
+                            symbol->second = qicad::get<SymbolInstanceItem>(detail::movedSchematicItem(
+                                schematic::Item(schematic::SymbolInstanceItemPtr(symbol->second)), move.delta));
+                            continue;
+                        }
+                        auto other = others[file].find(at);
+                        const schematic::Item& was = other != others[file].end() ? other->second : items[at];
+                        schematic::Item moved = detail::movedSchematicItem(was, move.delta);
+                        if (const auto* symbol = qicad::getIf<SymbolInstanceItem>(&moved)) {
+                            replacements[file].emplace(at, *symbol);
+                        } else {
+                            others[file].insert_or_assign(at, std::move(moved));
+                        }
+                    }
+                }
+            }
+        }
+
         // The other sheets' documents are copied and changed before this one,
         // and only then put in the cache, so that a failure changes nothing.
-        decltype(replacements)::iterator own = replacements.end();
-        for (auto at = replacements.begin(); at != replacements.end(); ++at) {
-            const detail::ProjectSheets::File& file = project.files[at->first];
+        std::set<std::size_t> changedFiles;
+        for (const auto& [file, list] : replacements) {
+            changedFiles.insert(file);
+        }
+        for (const auto& [file, list] : others) {
+            changedFiles.insert(file);
+        }
+        std::optional<std::size_t> own;
+        for (const std::size_t at : changedFiles) {
+            const detail::ProjectSheets::File& file = project.files[at];
             if (file.document == this) {
                 own = at;
                 continue;
@@ -1343,15 +1517,15 @@ namespace qicad {
                 continue;
             }
             auto document = std::make_shared<Schematic>(*file.document);
-            auto cache = cacheAfter(*document, at->second, newDefinitions[at->first]);
-            if (auto done = replaceSymbols(*document, at->second, std::move(cache)); !done) {
+            auto cache = cacheAfter(*document, replacements[at], newDefinitions[at]);
+            if (auto done = replaceItems(*document, replacements[at], others[at], std::move(cache)); !done) {
                 return std::unexpected(std::move(done.error()));
             }
             report.sheets.push_back({*file.path, std::move(document)});
         }
-        if (own != replacements.end()) {
-            auto cache = cacheAfter(*this, own->second, newDefinitions[own->first]);
-            if (auto done = replaceSymbols(*this, own->second, std::move(cache)); !done) {
+        if (own) {
+            auto cache = cacheAfter(*this, replacements[*own], newDefinitions[*own]);
+            if (auto done = replaceItems(*this, replacements[*own], others[*own], std::move(cache)); !done) {
                 return std::unexpected(std::move(done.error()));
             }
         }

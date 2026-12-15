@@ -45,6 +45,7 @@ add_executable(qicad_tests
     TestSymbolModification.cpp
     TestModification.cpp
     TestFootprintModification.cpp
+    TestItemModification.cpp
     TestSettings.cpp
     TestSettingsMenu.cpp
     TestFootprintAssigner.cpp

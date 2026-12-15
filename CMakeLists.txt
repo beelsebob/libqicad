@@ -265,6 +265,7 @@ add_library(qicad
     src/LocalStateWriter.cpp
     src/Modification.cpp
     src/FootprintModification.cpp
+    src/BoardItemModification.cpp
     src/ProjectReader.cpp
     src/ProjectWriter.cpp
     src/QrCode.cpp
@@ -273,6 +274,7 @@ add_library(qicad
     src/SchematicPageNumbers.cpp
     src/SchematicEditing.cpp
     src/SymbolModification.cpp
+    src/SchematicItemModification.cpp
     src/SchematicHierarchy.cpp
     src/SchematicJobs.cpp
     src/SchematicNetlist.cpp
@@ -660,87 +662,102 @@ if(QICAD_BUILD_TESTS)
                              "qicad renumberPages: --sheet is not an option of this command\nusage: qicad")
         set_tests_properties(qicad_tool_renumber_pages_dry_run qicad_tool_renumber_pages qicad_tool_renumber_pages_again
                              qicad_tool_renumber_pages_usage PROPERTIES FIXTURES_REQUIRED pages RESOURCE_LOCK pages)
-        # `modifySymbols` has a copy of its own: of demo's two 10k resistors, R? is chosen.
+        # `modifyItems` has a copy of its own: of demo's two 10k resistors, R? is chosen.
         set(symbols_fixture ${CMAKE_CURRENT_BINARY_DIR}/symbols_fixture)
-        add_test(NAME qicad_tool_modify_symbols_copy COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/Annotation
+        add_test(NAME qicad_tool_modify_items_copy COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/Annotation
                  ${symbols_fixture})
-        set_tests_properties(qicad_tool_modify_symbols_copy PROPERTIES FIXTURES_SETUP symbols)
+        set_tests_properties(qicad_tool_modify_items_copy PROPERTIES FIXTURES_SETUP symbols)
         set(modify_predicate "$(Value) == '10k' && $(Reference) ~~ 'R.*' && $(Reference) != 'R5'")
         set(modify_transform "[Value = '4k7', Modification Count = 1 if $(Modification Count) == '' else number($(Modification Count)) + 1]")
-        set(modified_first "demo.kicad_sch: R\\? on /: Value: '10k' -> '4k7'\n.*demo.kicad_sch: R\\? on /: Modification Count: \\(none\\) -> '1'\n.*1 symbol\\(s\\) matched, 1 changed")
-        add_test(NAME qicad_tool_modify_symbols_dry_run COMMAND qicad_tool modifySymbols --dry-run "${modify_predicate}" "${modify_transform}"
+        set(modified_first "demo.kicad_sch: R\\? on /: Value: '10k' -> '4k7'\n.*demo.kicad_sch: R\\? on /: Modification Count: \\(none\\) -> '1'\n.*1 item\\(s\\) matched, 1 changed")
+        add_test(NAME qicad_tool_modify_items_dry_run COMMAND qicad_tool modifyItems --dry-run "${modify_predicate}" "${modify_transform}"
                  ${symbols_fixture}/demo.kicad_sch)
-        set_tests_properties(qicad_tool_modify_symbols_dry_run PROPERTIES PASS_REGULAR_EXPRESSION "${modified_first}. dry run, nothing written")
-        add_test(NAME qicad_tool_modify_symbols COMMAND qicad_tool modifySymbols "${modify_predicate}" "${modify_transform}" ${symbols_fixture}/demo.kicad_sch)
-        set_tests_properties(qicad_tool_modify_symbols PROPERTIES DEPENDS qicad_tool_modify_symbols_dry_run PASS_REGULAR_EXPRESSION
+        set_tests_properties(qicad_tool_modify_items_dry_run PROPERTIES PASS_REGULAR_EXPRESSION "${modified_first}. dry run, nothing written")
+        add_test(NAME qicad_tool_modify_items COMMAND qicad_tool modifyItems "${modify_predicate}" "${modify_transform}" ${symbols_fixture}/demo.kicad_sch)
+        set_tests_properties(qicad_tool_modify_items PROPERTIES DEPENDS qicad_tool_modify_items_dry_run PASS_REGULAR_EXPRESSION
                              "${modified_first}. 1 file\\(s\\) written")
         # Its value is no longer 10k, so it is chosen by its reference, and counted
         # on; with --recursive, so is the R? on the sheet it places twice, changed for
         # the first time and told by its first use.
-        add_test(NAME qicad_tool_modify_symbols_again COMMAND qicad_tool modifySymbols --recursive "$(Reference) == 'R?'" "${modify_transform}"
+        add_test(NAME qicad_tool_modify_items_again COMMAND qicad_tool modifyItems --recursive "$(Reference) == 'R?'" "${modify_transform}"
                  ${symbols_fixture}/demo.kicad_sch)
-        set_tests_properties(qicad_tool_modify_symbols_again PROPERTIES DEPENDS qicad_tool_modify_symbols PASS_REGULAR_EXPRESSION
-                             "demo.kicad_sch: R\\? on /: Modification Count: '1' -> '2'\n.*channel.kicad_sch: R\\? on /Left/: Value: '1k' -> '4k7'\n.*channel.kicad_sch: R\\? on /Left/: Modification Count: \\(none\\) -> '1'\n.*2 symbol\\(s\\) matched, 2 changed. 2 file\\(s\\) written")
+        set_tests_properties(qicad_tool_modify_items_again PROPERTIES DEPENDS qicad_tool_modify_items PASS_REGULAR_EXPRESSION
+                             "demo.kicad_sch: R\\? on /: Modification Count: '1' -> '2'\n.*channel.kicad_sch: R\\? on /Left/: Value: '1k' -> '4k7'\n.*channel.kicad_sch: R\\? on /Left/: Modification Count: \\(none\\) -> '1'\n.*2 item\\(s\\) matched, 2 changed. 2 file\\(s\\) written")
         # A sheet named alone is found in the project beside it, and its symbols
         # read on each use: the sheet name a field holds is each use's own.
-        add_test(NAME qicad_tool_modify_symbols_note COMMAND qicad_tool modifySymbols "$(Reference) == 'R?'" "Note = '\${SHEETNAME}'"
+        add_test(NAME qicad_tool_modify_items_note COMMAND qicad_tool modifyItems "$(Reference) == 'R?'" "Note = '\${SHEETNAME}'"
                  ${symbols_fixture}/channel.kicad_sch)
-        set_tests_properties(qicad_tool_modify_symbols_note PROPERTIES DEPENDS qicad_tool_modify_symbols_again PASS_REGULAR_EXPRESSION
-                             "channel.kicad_sch: a sheet of .*demo.kicad_pro\n.*channel.kicad_sch: R\\? on /Left/: Note: \\(none\\) -> '\\$.SHEETNAME.'\n.*1 symbol\\(s\\) matched, 1 changed. 1 file\\(s\\) written")
-        add_test(NAME qicad_tool_modify_symbols_per_use COMMAND qicad_tool modifySymbols "$(Note) === '\${SHEETNAME}'"
+        set_tests_properties(qicad_tool_modify_items_note PROPERTIES DEPENDS qicad_tool_modify_items_again PASS_REGULAR_EXPRESSION
+                             "channel.kicad_sch: a sheet of .*demo.kicad_pro\n.*channel.kicad_sch: R\\? on /Left/: Note: \\(none\\) -> '\\$.SHEETNAME.'\n.*1 item\\(s\\) matched, 1 changed. 1 file\\(s\\) written")
+        add_test(NAME qicad_tool_modify_items_per_use COMMAND qicad_tool modifyItems "$(Note) === '\${SHEETNAME}'"
                  "Reference = 'R' ++ $(Note) ++ 1" ${symbols_fixture}/channel.kicad_sch)
-        set_tests_properties(qicad_tool_modify_symbols_per_use PROPERTIES DEPENDS qicad_tool_modify_symbols_note PASS_REGULAR_EXPRESSION
-                             "channel.kicad_sch: R\\? on /Left/: Reference: 'R\\?' -> 'RLeft1'\n.*channel.kicad_sch: R\\? on /Right/: Reference: 'R\\?' -> 'RRight1'\n.*1 symbol\\(s\\) matched, 1 changed. 1 file\\(s\\) written")
-        add_test(NAME qicad_tool_modify_symbols_per_use_written COMMAND ${CMAKE_COMMAND} -E cat ${symbols_fixture}/channel.kicad_sch)
-        set_tests_properties(qicad_tool_modify_symbols_per_use_written PROPERTIES DEPENDS qicad_tool_modify_symbols_per_use PASS_REGULAR_EXPRESSION
+        set_tests_properties(qicad_tool_modify_items_per_use PROPERTIES DEPENDS qicad_tool_modify_items_note PASS_REGULAR_EXPRESSION
+                             "channel.kicad_sch: R\\? on /Left/: Reference: 'R\\?' -> 'RLeft1'\n.*channel.kicad_sch: R\\? on /Right/: Reference: 'R\\?' -> 'RRight1'\n.*1 item\\(s\\) matched, 1 changed. 1 file\\(s\\) written")
+        add_test(NAME qicad_tool_modify_items_per_use_written COMMAND ${CMAKE_COMMAND} -E cat ${symbols_fixture}/channel.kicad_sch)
+        set_tests_properties(qicad_tool_modify_items_per_use_written PROPERTIES DEPENDS qicad_tool_modify_items_per_use PASS_REGULAR_EXPRESSION
                              "\\(property \"Reference\" \"RLeft1\".*\\(reference \"RLeft1\"\\).*\\(reference \"RRight1\"\\)")
         # A field is one for every use, so cannot be given each use's sheet name.
-        add_test(NAME qicad_tool_modify_symbols_shared COMMAND qicad_tool modifySymbols --dry-run "$(Note) ~~ '.+'" "Value = $(Note)"
+        add_test(NAME qicad_tool_modify_items_shared COMMAND qicad_tool modifyItems --dry-run "$(Note) ~~ '.+'" "Value = $(Note)"
                  ${symbols_fixture}/channel.kicad_sch)
-        set_tests_properties(qicad_tool_modify_symbols_shared PROPERTIES DEPENDS qicad_tool_modify_symbols_per_use PASS_REGULAR_EXPRESSION
+        set_tests_properties(qicad_tool_modify_items_shared PROPERTIES DEPENDS qicad_tool_modify_items_per_use PASS_REGULAR_EXPRESSION
                              "RLeft1: Value would be 'Left' on /Left/ and 'Right' on /Right/, but it is one field, shared by every use of the sheet\n.*nothing written, as not every file could be changed")
-        add_test(NAME qicad_tool_modify_symbols_project COMMAND qicad_tool modifySymbols --project --dry-run "$(Value) ~~ '\\d+k\\d*'" "Value = 'x'"
+        add_test(NAME qicad_tool_modify_items_project COMMAND qicad_tool modifyItems --whole-project --dry-run "$(Value) ~~ '\\d+k\\d*'" "Value = 'x'"
                  ${symbols_fixture}/demo.kicad_pro)
-        set_tests_properties(qicad_tool_modify_symbols_project PROPERTIES DEPENDS qicad_tool_modify_symbols_shared PASS_REGULAR_EXPRESSION
-                             "3 symbol\\(s\\) matched, 3 changed. dry run, nothing written")
+        set_tests_properties(qicad_tool_modify_items_project PROPERTIES DEPENDS qicad_tool_modify_items_shared PASS_REGULAR_EXPRESSION
+                             "3 item\\(s\\) matched, 3 changed. dry run, nothing written")
         # A value that cannot be worked out on one symbol, so nothing is written.
-        add_test(NAME qicad_tool_modify_symbols_not_a_number COMMAND qicad_tool modifySymbols "$(Value) == '10k'" "Value = 1 / (number($(Value)) - 10000)"
+        add_test(NAME qicad_tool_modify_items_not_a_number COMMAND qicad_tool modifyItems "$(Value) == '10k'" "Value = 1 / (number($(Value)) - 10000)"
                  ${symbols_fixture}/demo.kicad_sch)
-        set_tests_properties(qicad_tool_modify_symbols_not_a_number PROPERTIES DEPENDS qicad_tool_modify_symbols_project PASS_REGULAR_EXPRESSION
+        set_tests_properties(qicad_tool_modify_items_not_a_number PROPERTIES DEPENDS qicad_tool_modify_items_project PASS_REGULAR_EXPRESSION
                              "R5 on /: setting Value: 1 / 0 divides by zero\n.*nothing written, as not every file could be changed")
         # Values read in SI notation, worked on, and written in RKM and SI notation
         # with the unit a resistor's value has.
-        add_test(NAME qicad_tool_modify_symbols_si COMMAND qicad_tool modifySymbols --project --dry-run "$(Reference) ~~ 'R.*'"
+        add_test(NAME qicad_tool_modify_items_si COMMAND qicad_tool modifyItems --whole-project --dry-run "$(Reference) ~~ 'R.*'"
                  "[Value = rkm(number($(Value)) * 2, inferredUnit('Value')), Note = siString(number($(Value)), inferredUnit()) if $(Value) == 10000 else 'small']"
                  ${symbols_fixture}/demo.kicad_pro)
-        set_tests_properties(qicad_tool_modify_symbols_si PROPERTIES DEPENDS qicad_tool_modify_symbols_not_a_number PASS_REGULAR_EXPRESSION
-                             "R\\? on /: Value: '4k7' -> '9k4'\n.*R\\? on /: Note: \\(none\\) -> 'small'\n.*R5 on /: Value: '10k' -> '20k'\n.*R5 on /: Note: \\(none\\) -> '10kΩ'\n.*channel.kicad_sch: RLeft1 on /Left/: Value: '4k7' -> '9k4'\n.*3 symbol\\(s\\) matched, 3 changed. dry run, nothing written")
-        add_test(NAME qicad_tool_modify_symbols_usage COMMAND qicad_tool modifySymbols "$(Value) = '10k'" "${modify_transform}" ${symbols_fixture}/demo.kicad_sch)
-        set_tests_properties(qicad_tool_modify_symbols_usage PROPERTIES PASS_REGULAR_EXPRESSION
-                             "qicad modifySymbols: the predicate at column 10: expected an operator or the end \\(== compares. = sets a field, in a transform\\), found =\nusage: qicad")
+        set_tests_properties(qicad_tool_modify_items_si PROPERTIES DEPENDS qicad_tool_modify_items_not_a_number PASS_REGULAR_EXPRESSION
+                             "R\\? on /: Value: '4k7' -> '9k4'\n.*R\\? on /: Note: \\(none\\) -> 'small'\n.*R5 on /: Value: '10k' -> '20k'\n.*R5 on /: Note: \\(none\\) -> '10kΩ'\n.*channel.kicad_sch: RLeft1 on /Left/: Value: '4k7' -> '9k4'\n.*3 item\\(s\\) matched, 3 changed. dry run, nothing written")
+        add_test(NAME qicad_tool_modify_items_usage COMMAND qicad_tool modifyItems "$(Value) = '10k'" "${modify_transform}" ${symbols_fixture}/demo.kicad_sch)
+        set_tests_properties(qicad_tool_modify_items_usage PROPERTIES PASS_REGULAR_EXPRESSION
+                             "qicad modifyItems: the predicate at column 10: expected an operator or the end \\(== compares. = sets a field, in a transform\\), found =\nusage: qicad")
         # A field's value is written $(...), and the predicate is true or false.
-        add_test(NAME qicad_tool_modify_symbols_types COMMAND qicad_tool modifySymbols "number($(Value))" "${modify_transform}"
+        add_test(NAME qicad_tool_modify_items_types COMMAND qicad_tool modifyItems "number($(Value))" "${modify_transform}"
                  ${symbols_fixture}/demo.kicad_sch)
-        set_tests_properties(qicad_tool_modify_symbols_types PROPERTIES PASS_REGULAR_EXPRESSION
+        set_tests_properties(qicad_tool_modify_items_types PROPERTIES PASS_REGULAR_EXPRESSION
                              "the predicate at column 1: a predicate must be true or false, but number.\\$.Value.. is a number")
-        add_test(NAME qicad_tool_modify_symbols_bare COMMAND qicad_tool modifySymbols "Value == '10k'" "${modify_transform}" ${symbols_fixture}/demo.kicad_sch)
-        set_tests_properties(qicad_tool_modify_symbols_bare PROPERTIES PASS_REGULAR_EXPRESSION
+        add_test(NAME qicad_tool_modify_items_bare COMMAND qicad_tool modifyItems "Value == '10k'" "${modify_transform}" ${symbols_fixture}/demo.kicad_sch)
+        set_tests_properties(qicad_tool_modify_items_bare PROPERTIES PASS_REGULAR_EXPRESSION
                              "the predicate at column 1: Value is not a value: a field's value is written .\\(Value\\), and text is quoted")
-        add_test(NAME qicad_tool_modify_symbols_scopes COMMAND qicad_tool modifySymbols --recursive --project "$(Value) == '10k'" "${modify_transform}"
+        add_test(NAME qicad_tool_modify_items_scopes COMMAND qicad_tool modifyItems --recursive --whole-project "$(Value) == '10k'" "${modify_transform}"
                  ${symbols_fixture}/demo.kicad_sch)
-        set_tests_properties(qicad_tool_modify_symbols_scopes PROPERTIES PASS_REGULAR_EXPRESSION
-                             "qicad modifySymbols: give only one of --recursive and --project\nusage: qicad")
+        set_tests_properties(qicad_tool_modify_items_scopes PROPERTIES PASS_REGULAR_EXPRESSION
+                             "qicad modifyItems: give only one of --recursive and --whole-project\nusage: qicad")
         # Attributes, read and set: the symbol moved, and left out of the BoM.
-        add_test(NAME qicad_tool_modify_symbols_attributes COMMAND qicad_tool modifySymbols --dry-run "$(Reference) == 'R5' && !@excludeFromBoM"
+        add_test(NAME qicad_tool_modify_items_attributes COMMAND qicad_tool modifyItems --dry-run "$(Reference) == 'R5' && !@excludeFromBoM"
                  "[@excludeFromBoM = true, @positionX = @positionX + 10]" ${symbols_fixture}/demo.kicad_sch)
-        set_tests_properties(qicad_tool_modify_symbols_attributes PROPERTIES DEPENDS qicad_tool_modify_symbols_si PASS_REGULAR_EXPRESSION
-                             "R5 on /: @positionX: '25.4' -> '35.4'\n.*R5 on /: @excludeFromBoM: 'false' -> 'true'\n.*1 symbol\\(s\\) matched, 1 changed. dry run, nothing written")
-        set_tests_properties(qicad_tool_modify_symbols_dry_run qicad_tool_modify_symbols qicad_tool_modify_symbols_again qicad_tool_modify_symbols_note
-                             qicad_tool_modify_symbols_per_use qicad_tool_modify_symbols_per_use_written qicad_tool_modify_symbols_shared
-                             qicad_tool_modify_symbols_project qicad_tool_modify_symbols_not_a_number qicad_tool_modify_symbols_si
-                             qicad_tool_modify_symbols_usage qicad_tool_modify_symbols_attributes
-                             qicad_tool_modify_symbols_types qicad_tool_modify_symbols_bare qicad_tool_modify_symbols_scopes
+        set_tests_properties(qicad_tool_modify_items_attributes PROPERTIES DEPENDS qicad_tool_modify_items_si PASS_REGULAR_EXPRESSION
+                             "R5 on /: @positionX: '25.4' -> '35.4'\n.*R5 on /: @excludeFromBoM: 'false' -> 'true'\n.*1 item\\(s\\) matched, 1 changed. dry run, nothing written")
+        set_tests_properties(qicad_tool_modify_items_dry_run qicad_tool_modify_items qicad_tool_modify_items_again qicad_tool_modify_items_note
+                             qicad_tool_modify_items_per_use qicad_tool_modify_items_per_use_written qicad_tool_modify_items_shared
+                             qicad_tool_modify_items_project qicad_tool_modify_items_not_a_number qicad_tool_modify_items_si
+                             qicad_tool_modify_items_usage qicad_tool_modify_items_attributes
+                             qicad_tool_modify_items_types qicad_tool_modify_items_bare qicad_tool_modify_items_scopes
                              PROPERTIES FIXTURES_REQUIRED symbols RESOURCE_LOCK symbols)
+        # Items other than symbols and footprints, by @type; a predicate reading
+        # an attribute chooses only items that have it (the arc graphic, the circle
+        # and the track arc have a radius); and the files given all of one kind.
+        add_test(NAME qicad_tool_modify_items_board COMMAND qicad_tool modifyItems --dry-run "@type == 'Segment'" "@lineWidth = 0.4321" ${board_fixture})
+        set_tests_properties(qicad_tool_modify_items_board PROPERTIES PASS_REGULAR_EXPRESSION
+                             "full.kicad_pcb: Segment [^\n]*: @lineWidth: '[0-9.]+' -> '0.4321'\n.*1 item\\(s\\) matched, 1 changed. dry run, nothing written")
+        add_test(NAME qicad_tool_modify_items_lacked COMMAND qicad_tool modifyItems --dry-run "@radius > 0" "@locked = true" ${board_fixture})
+        set_tests_properties(qicad_tool_modify_items_lacked PROPERTIES PASS_REGULAR_EXPRESSION "3 item\\(s\\) matched")
+        add_test(NAME qicad_tool_modify_items_mixed COMMAND qicad_tool modifyItems "@locked" "@locked = false" ${board_fixture}
+                 ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/Annotation/demo.kicad_sch)
+        set_tests_properties(qicad_tool_modify_items_mixed PROPERTIES PASS_REGULAR_EXPRESSION
+                             "qicad modifyItems: give only schematics \\(or projects\\), or only boards\nusage: qicad")
+        add_test(NAME qicad_tool_modify_items_board_scope COMMAND qicad_tool modifyItems --recursive "@locked" "@locked = false" ${board_fixture})
+        set_tests_properties(qicad_tool_modify_items_board_scope PROPERTIES PASS_REGULAR_EXPRESSION
+                             "qicad modifyItems: --recursive is for schematics\nusage: qicad")
         # `boardSetting` and `schematicSetting` on copies of their own: the board's
         # settings and its project's, and a sheet below the top-level one, whose
         # project is found from the hierarchy.

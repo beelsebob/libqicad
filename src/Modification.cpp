@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <cctype>
 #include <charconv>
 #include <cmath>
@@ -1902,6 +1903,72 @@ namespace qicad {
                 return false;
             }
 
+            /// What an expression reads of its subject: the attributes and
+            /// functions it names, and whether it reads a field.
+            struct Reads {
+                std::set<std::string> attributes;
+                std::set<std::string> functions;
+                bool fields = false;
+            };
+
+            void collectReads(const Expression& expression, Reads& reads);
+
+            void collectValueReads(const Value& value, Reads& reads) {
+                if (const auto* array = qicad::getIf<ArrayValue>(&value)) {
+                    for (const Value& each : array->elements) {
+                        collectValueReads(each, reads);
+                    }
+                } else if (const auto* made = qicad::getIf<FunctionValue>(&value)) {
+                    collectReads(made->body, reads);
+                    for (const auto& each : made->bound) {
+                        collectValueReads(each.second, reads);
+                    }
+                }
+            }
+
+            void collectReads(const Expression& expression, Reads& reads) {
+                qicad::visit(
+                    [&reads](const auto& e) {
+                        using E = std::decay_t<decltype(e)>;
+                        if constexpr (std::is_same_v<E, ConstantExpression>) {
+                            collectValueReads(e.value, reads);
+                        } else if constexpr (std::is_same_v<E, FieldValueExpression>) {
+                            reads.fields = true;
+                        } else if constexpr (std::is_same_v<E, AttributeValueExpression>) {
+                            reads.attributes.insert(e.attribute);
+                        } else if constexpr (std::is_same_v<E, ParameterExpression>) {
+                        } else if constexpr (std::is_same_v<E, ArrayExpression>) {
+                            for (const auto& each : e.elements) {
+                                collectReads(each, reads);
+                            }
+                        } else if constexpr (std::is_same_v<E, FunctionExpression>) {
+                            collectReads(e.body, reads);
+                        } else {
+                            reads.functions.insert(e.function);
+                            for (const auto& each : e.arguments) {
+                                collectReads(each, reads);
+                            }
+                        }
+                    },
+                    expression);
+            }
+
+            /// Whether an item of `own` lacks something `reads` names (see
+            /// Subject::language()).
+            bool lacks(const Reads& reads, const Language& own) {
+                if (reads.fields && !own.fields) {
+                    return true;
+                }
+                if (std::ranges::any_of(reads.attributes, [&own](const std::string& name) { return !own.attribute(name); })) {
+                    return true;
+                }
+                // Only the language's own functions can be lacked: those of the
+                // expression language every item has.
+                return std::ranges::any_of(reads.functions, [&own](const std::string& name) {
+                    return signatureOf(name, Language{}) == std::nullopt && own.function(name) == nullptr;
+                });
+            }
+
             /// Whether `expression` applies the function `function` anywhere in it.
             bool applies(const Expression& expression, std::string_view function) {
                 return qicad::visit(
@@ -2888,6 +2955,46 @@ namespace qicad {
             return found == attributes.end() ? std::nullopt : std::optional(found->attribute);
         }
 
+        Language merged(std::string subject, const std::vector<const Language*>& languages) {
+            Language out;
+            out.subject = std::move(subject);
+            out.fields = false;
+            for (const Language* each : languages) {
+                for (const NamedAttribute& named : each->attributes) {
+                    const auto found = std::ranges::find(out.attributes, named.name, &NamedAttribute::name);
+                    if (found == out.attributes.end()) {
+                        NamedAttribute added = named;
+                        added.attribute.optional = true;
+                        out.attributes.push_back(std::move(added));
+                        continue;
+                    }
+                    Attribute& attribute = found->attribute;
+                    assert(attribute.type == named.attribute.type && "an attribute named alike in two languages must be of one type");
+                    assert((attribute.type != ValueType::Array || attribute.elements == named.attribute.elements) &&
+                           "an array attribute named alike in two languages must hold one type");
+                    attribute.settable = attribute.settable || named.attribute.settable;
+                    attribute.nullable = attribute.nullable || named.attribute.nullable;
+                }
+                for (const LanguageFunction& function : each->functions) {
+                    if (out.function(function.name) == nullptr) {
+                        out.functions.push_back(function);
+                    }
+                }
+                for (const std::string& field : each->requiredFields) {
+                    if (std::ranges::find(out.requiredFields, field) == out.requiredFields.end()) {
+                        out.requiredFields.push_back(field);
+                    }
+                }
+                for (const ExclusiveAttributes& group : each->exclusive) {
+                    if (std::ranges::find(out.exclusive, group.attributes, &ExclusiveAttributes::attributes) == out.exclusive.end()) {
+                        out.exclusive.push_back(group);
+                    }
+                }
+                out.fields = out.fields || each->fields;
+            }
+            return out;
+        }
+
         const LanguageFunction* Language::function(std::string_view name) const {
             const auto found = std::ranges::find(functions, name, &LanguageFunction::name);
             return found == functions.end() ? nullptr : &*found;
@@ -2907,12 +3014,18 @@ namespace qicad {
             if (!made) {
                 return std::unexpected(std::move(made.error()));
             }
-            return Test([evaluator = std::move(*made)](const Subject& subject) -> Result<bool> {
+            Reads reads;
+            collectReads(predicate, reads);
+            return Test([evaluator = std::move(*made), reads = std::move(reads)](const Subject& subject) -> Result<bool> {
                 auto value = evaluator(subject, false, nullptr);
-                if (!value) {
-                    return std::unexpected(std::move(value.error()));
+                auto truth = value ? truthOf(*value, "a predicate must be") : Result<bool>(std::unexpected(std::move(value.error())));
+                if (!truth) {
+                    // A predicate that reads what the item lacks is false for it.
+                    if (const Language* own = subject.language(); own != nullptr && lacks(reads, *own)) {
+                        return false;
+                    }
                 }
-                return truthOf(*value, "a predicate must be");
+                return truth;
             });
         }
 
@@ -2949,10 +3062,19 @@ namespace qicad {
                 }
                 ValueType wanted = ValueType::Text;
                 bool resettable = !isRequired(language, name);
+                const Language* own = subject.language();
+                if (!each.attribute && own != nullptr && !own->fields) {
+                    // `NAME = ...` meant for the attribute is the likely slip.
+                    const std::string hint = own->attribute(name) ? std::format(" (its attribute is written @{}, and read @{} rather than $({}))", name, name, name) : "";
+                    return std::unexpected(Error{ErrorCode::InvalidArgument, std::format("setting {}: a {} has no fields{}", shown, own->subject, hint)});
+                }
                 if (each.attribute) {
-                    const auto found = language.attribute(name);
-                    if (!found) {
+                    if (!language.attribute(name)) {
                         return std::unexpected(Error{ErrorCode::InvalidArgument, std::format("there is no attribute {}", shown)});
+                    }
+                    const auto found = (own != nullptr ? *own : language).attribute(name);
+                    if (!found) {
+                        return std::unexpected(Error{ErrorCode::InvalidArgument, std::format("setting {}: a {} has no {}", shown, own->subject, shown)});
                     }
                     if (!found->settable) {
                         return std::unexpected(Error{ErrorCode::InvalidArgument, std::format("{} cannot be set", shown)});
@@ -3018,7 +3140,7 @@ namespace qicad {
                     } else if (wanted == ValueType::Text) {
                         taken = asText(taken);
                     } else if (wanted == ValueType::Array) {
-                        const ValueType elements = language.attribute(name)->elements;
+                        const ValueType elements = (own != nullptr ? *own : language).attribute(name)->elements;
                         for (Value& element : qicad::get<ArrayValue>(taken).elements) {
                             const ValueType held = typeOfValue(element);
                             if (!converts(held, elements)) {
@@ -3055,6 +3177,18 @@ namespace qicad {
             std::vector<Statement> all;
             flatten(transform, all);
             return std::ranges::any_of(all, [function](const Statement& each) { return applies(*each.value, function); });
+        }
+
+        bool reads(const Expression& expression, std::string_view attribute) {
+            Reads found;
+            collectReads(expression, found);
+            return found.attributes.contains(std::string(attribute));
+        }
+
+        bool reads(const Transform& transform, std::string_view attribute) {
+            std::vector<Statement> all;
+            flatten(transform, all);
+            return std::ranges::any_of(all, [attribute](const Statement& each) { return reads(*each.value, attribute); });
         }
 
         Result<Predicate> parsePredicate(std::string_view text, const Language& language) {

@@ -1,5 +1,5 @@
 // Choosing placed symbols and changing their fields: Schematic::filterSymbols(),
-// mapSymbols() and modifySymbols(), the expressions and transforms, their
+// mapSymbols() and modifyItems(), the expressions and transforms, their
 // types, and their text forms.
 #include <cmath>
 #include <cstddef>
@@ -302,7 +302,7 @@ namespace {
             return *read;
         }
 
-        SymbolScope files(std::vector<fs::path> paths, SymbolScope::Extent extent = SymbolScope::Extent::Files) const { return {extent, std::move(paths)}; }
+        ItemScope files(std::vector<fs::path> paths, ItemScope::Extent extent = ItemScope::Extent::Files) const { return {extent, std::move(paths)}; }
 
         qicad::Schematic schematic;
         qicad::Environment environment;
@@ -1510,16 +1510,16 @@ TEST_CASE("mapSymbols changes nothing when given what is not its own placed symb
 
 // --- across a project ----------------------------------------------------------------
 
-TEST_CASE("modifySymbols changes the fields of the symbols chosen") {
+TEST_CASE("modifyItems changes the fields of the symbols chosen") {
     qicad::Schematic schematic = example();
     const SymbolTransform count = transform("[Value = '1µF', Modification Count = 1 if $(Modification Count) == '' else number($(Modification Count)) + 1]");
-    const auto report = schematic.modifySymbols({}, predicate("$(Value) == '100nF' && $(Reference) ~~ 'C.*' && $(Reference) != 'C12'"), count);
+    const auto report = schematic.modifyItems({}, predicate("$(Value) == '100nF' && $(Reference) ~~ 'C.*' && $(Reference) != 'C12'"), count);
     REQUIRE_OK(report);
     CHECK_EQ(report->matched, std::size_t{1});
     CHECK_EQ(report->changed, std::size_t{1});
     CHECK(report->sheets.empty());
     REQUIRE(report->changes.size() == 2);
-    const FieldChange expected{std::nullopt, symbolAt(schematic, 0).uuid(), rootPath, "/", "C1", "Value", "100nF", "1µF"};
+    const ItemChange expected{std::nullopt, "SymbolInstance", symbolAt(schematic, 0).uuid(), rootPath, "/", "C1", "Value", "100nF", "1µF"};
     CHECK(report->changes[0] == expected);
     CHECK_EQ(report->changes[1].field, std::string("Modification Count"));
     CHECK(!report->changes[1].before);
@@ -1527,7 +1527,7 @@ TEST_CASE("modifySymbols changes the fields of the symbols chosen") {
     CHECK_EQ(field(symbolAt(schematic, 0), "Value"), std::string("1µF"));
     CHECK_EQ(field(symbolAt(schematic, 1), "Value"), std::string("100nF"));
     CHECK_EQ(field(symbolAt(schematic, 3), "Value"), std::string("100nF"));
-    CHECK_EQ(schematic.undoName().value_or(""), std::string("Modify symbols"));
+    CHECK_EQ(schematic.undoName().value_or(""), std::string("Modify items"));
 
     // The new field is hidden, at the symbol, in the default font.
     const Property& added = symbolAt(schematic, 0).properties.back();
@@ -1537,7 +1537,7 @@ TEST_CASE("modifySymbols changes the fields of the symbols chosen") {
     CHECK(added.text.font.height == std::optional<double>(1.27));
 
     // It counts on, and is written and read back.
-    REQUIRE_OK(schematic.modifySymbols({}, predicate("$(Reference) == 'C1'"), count));
+    REQUIRE_OK(schematic.modifyItems({}, predicate("$(Reference) == 'C1'"), count));
     CHECK_EQ(field(symbolAt(schematic, 0), "Modification Count"), std::string("2"));
     const auto written = schematic.serialize();
     REQUIRE_OK(written);
@@ -1547,27 +1547,27 @@ TEST_CASE("modifySymbols changes the fields of the symbols chosen") {
     CHECK(reread->items() == schematic.items());
 
     // Nothing chosen, nothing changed.
-    const auto none = schematic.modifySymbols({}, predicate("$(Value) == 'nothing'"), count);
+    const auto none = schematic.modifyItems({}, predicate("$(Value) == 'nothing'"), count);
     REQUIRE_OK(none);
     CHECK_EQ(none->matched, std::size_t{0});
     REQUIRE(schematic.undo());
     CHECK_EQ(field(symbolAt(schematic, 0), "Modification Count"), std::string("1"));
 }
 
-TEST_CASE("modifySymbols reads text variables expanded") {
+TEST_CASE("modifyItems reads text variables expanded") {
     qicad::Schematic schematic = parsed({{1, "C1", "${CAP}"}, {2, "C2", "100nF"}, {3, "C3", "${OTHER}"}});
     const auto project = qicad::Project::parse(R"({"text_variables": {"CAP": "100nF", "OTHER": "1nF"}})");
     REQUIRE_OK(project);
     qicad::Environment environment;
     environment.project = &*project;
-    const auto expanded = schematic.modifySymbols(environment, predicate("$(Value) == '100nF'"), transform("Note = $(Value) ++ '/' ++ $$(Value)"));
+    const auto expanded = schematic.modifyItems(environment, predicate("$(Value) == '100nF'"), transform("Note = $(Value) ++ '/' ++ $$(Value)"));
     REQUIRE_OK(expanded);
     CHECK_EQ(expanded->matched, std::size_t{2});
     CHECK_EQ(field(symbolAt(schematic, 0), "Note"), std::string("100nF/${CAP}"));
     CHECK_EQ(field(symbolAt(schematic, 1), "Note"), std::string("100nF/100nF"));
     CHECK_EQ(field(symbolAt(schematic, 2), "Note"), std::string());
 
-    const auto literal = schematic.modifySymbols(environment, predicate("$(Value) ~~~ '\\$\\{.*\\}'"), transform("Value = '10nF'"));
+    const auto literal = schematic.modifyItems(environment, predicate("$(Value) ~~~ '\\$\\{.*\\}'"), transform("Value = '10nF'"));
     REQUIRE_OK(literal);
     CHECK_EQ(literal->changed, std::size_t{2});
     CHECK_EQ(field(symbolAt(schematic, 0), "Value"), std::string("10nF"));
@@ -1575,28 +1575,28 @@ TEST_CASE("modifySymbols reads text variables expanded") {
     CHECK_EQ(field(symbolAt(schematic, 2), "Value"), std::string("10nF"));
 }
 
-TEST_CASE("modifySymbols changes nothing when a symbol cannot be changed") {
+TEST_CASE("modifyItems changes nothing when a symbol cannot be changed") {
     qicad::Schematic schematic = parsed({{1, "C1", "1"}, {2, "C2", "two"}, {3, "C3", "3"}});
-    const auto changed = schematic.modifySymbols({}, F{"&&", {}}, transform("Value = number($(Value)) * 2"));
+    const auto changed = schematic.modifyItems({}, F{"&&", {}}, transform("Value = number($(Value)) * 2"));
     REQUIRE(!changed);
     CHECK_EQ(changed.error().message, std::string("C2 on /: setting Value: number reads SI or RKM notation, and 'two' is not a number"));
     CHECK(!schematic.canUndo());
     CHECK_EQ(field(symbolAt(schematic, 0), "Value"), std::string("1"));
 
-    const auto badPattern = schematic.modifySymbols({}, F{"~~", {V{"Value"}, C{"["}}}, transform("Value = 1"));
+    const auto badPattern = schematic.modifyItems({}, F{"~~", {V{"Value"}, C{"["}}}, transform("Value = 1"));
     REQUIRE(!badPattern);
     CHECK(badPattern.error().code == qicad::ErrorCode::InvalidValue);
 }
 
-TEST_CASE("modifySymbols looks at each use of a sheet") {
+TEST_CASE("modifyItems looks at each use of a sheet") {
     Hierarchy project;
-    const auto passed = project.schematic.modifySymbols(project.environment, predicate("$(Value) == '2'"), transform("Reference = 'G' ++ $(Value)"),
+    const auto passed = project.schematic.modifyItems(project.environment, predicate("$(Value) == '2'"), transform("Reference = 'G' ++ $(Value)"),
                                                         project.files({project.childPath()}));
     REQUIRE_OK(passed);
     CHECK_EQ(passed->matched, std::size_t{1});
     REQUIRE(passed->changes.size() == 1);
     CHECK_EQ(passed->changes[0].sheetName, std::string("/B/"));
-    CHECK_EQ(passed->changes[0].reference, std::string("X2"));
+    CHECK_EQ(passed->changes[0].name, std::string("X2"));
     CHECK(passed->changes[0].file && fs::equivalent(*passed->changes[0].file, project.childPath()));
     REQUIRE(passed->sheets.size() == 1);
     CHECK(!project.schematic.canUndo());  // the root has nothing in scope
@@ -1606,7 +1606,7 @@ TEST_CASE("modifySymbols looks at each use of a sheet") {
     CHECK_EQ(field(x, "Reference"), std::string("X1"));  // A's, first by page number
 
     // Y1 is recorded on A only: once a reference changes, every use is.
-    const auto renamed = project.schematic.modifySymbols(project.environment, predicate("$(Reference) == 'Y1'"), transform("Reference = 'Z9'"),
+    const auto renamed = project.schematic.modifyItems(project.environment, predicate("$(Reference) == 'Y1'"), transform("Reference = 'Z9'"),
                                                          project.files({project.childPath()}));
     REQUIRE_OK(renamed);
     CHECK_EQ(renamed->changes.size(), std::size_t{2});
@@ -1616,9 +1616,9 @@ TEST_CASE("modifySymbols looks at each use of a sheet") {
     CHECK_EQ(field(y, "Reference"), std::string("Z9"));
 }
 
-TEST_CASE("modifySymbols refuses to give a shared field two values") {
+TEST_CASE("modifyItems refuses to give a shared field two values") {
     Hierarchy project;
-    const auto clash = project.schematic.modifySymbols(project.environment, predicate("$(Reference) ~~ 'X.*'"), transform("Note = $(Value)"),
+    const auto clash = project.schematic.modifyItems(project.environment, predicate("$(Reference) ~~ 'X.*'"), transform("Note = $(Value)"),
                                                        project.files({project.childPath()}));
     REQUIRE(!clash);
     CHECK(clash.error().code == qicad::ErrorCode::InvalidArgument);
@@ -1626,7 +1626,7 @@ TEST_CASE("modifySymbols refuses to give a shared field two values") {
     CHECK_EQ(field(symbolAt(*project.child(), 0), "Note"), std::string());
 
     // As stored, they agree.
-    const auto stored = project.schematic.modifySymbols(project.environment, predicate("$(Reference) ~~ 'X.*'"), transform("Note = $$(Value)"),
+    const auto stored = project.schematic.modifyItems(project.environment, predicate("$(Reference) ~~ 'X.*'"), transform("Note = $$(Value)"),
                                                         project.files({project.childPath()}));
     REQUIRE_OK(stored);
     CHECK_EQ(stored->changes.size(), std::size_t{1});
@@ -1634,7 +1634,7 @@ TEST_CASE("modifySymbols refuses to give a shared field two values") {
     CHECK_EQ(field(symbolAt(*project.child(), 0), "Note"), std::string("${Gain}"));
 }
 
-TEST_CASE("modifySymbols gives connectedNets the nets of each use") {
+TEST_CASE("modifyItems gives connectedNets the nets of each use") {
     // R1 pin 2 and R2 pin 1 on MID, R2 pin 2 on the global VOUT, both of R3's
     // pins on LOOP; R1 pin 1 alone.
     auto read = qicad::Schematic::parse(wired({{1, "R1", "1k"}, {3, "R2", "1k"}, {6, "R3", "1k"}},
@@ -1643,7 +1643,7 @@ TEST_CASE("modifySymbols gives connectedNets the nets of each use") {
     REQUIRE_OK(read);
     qicad::Schematic schematic = std::move(*read);
     const auto report =
-        schematic.modifySymbols({}, predicate("$(Reference) ~~ 'R.*'"), transform("[Nets = concat(connectedNets(), ' '), Count = length(connectedNets())]"));
+        schematic.modifyItems({}, predicate("$(Reference) ~~ 'R.*'"), transform("[Nets = concat(connectedNets(), ' '), Count = length(connectedNets())]"));
     REQUIRE_OK(report);
     CHECK_EQ(report->matched, std::size_t{3});
     CHECK_EQ(field(symbolAt(schematic, 0), "Nets"), std::string("unconnected-(R1-Pad1) /MID"));
@@ -1653,30 +1653,30 @@ TEST_CASE("modifySymbols gives connectedNets the nets of each use") {
     CHECK_EQ(field(symbolAt(schematic, 2), "Count"), std::string("1"));
 
     // The predicate reads them too, and a function in an array does.
-    const auto out = schematic.modifySymbols({}, predicate("contains(connectedNets(), 'VOUT')"), transform("Mark = 'out'"));
+    const auto out = schematic.modifyItems({}, predicate("contains(connectedNets(), 'VOUT')"), transform("Mark = 'out'"));
     REQUIRE_OK(out);
     CHECK_EQ(out->matched, std::size_t{1});
     CHECK_EQ(field(symbolAt(schematic, 1), "Mark"), std::string("out"));
-    const auto inside = schematic.modifySymbols({}, predicate("any(map([1], [{x -> contains(connectedNets(), '/LOOP')}][0]))"), transform("Mark = 'loop'"));
+    const auto inside = schematic.modifyItems({}, predicate("any(map([1], [{x -> contains(connectedNets(), '/LOOP')}][0]))"), transform("Mark = 'loop'"));
     REQUIRE_OK(inside);
     CHECK_EQ(inside->matched, std::size_t{1});
     CHECK_EQ(field(symbolAt(schematic, 2), "Mark"), std::string("loop"));
-    const auto alone = schematic.modifySymbols({}, predicate("containsMatching(connectedNets(), {n -> n ~~ 'unconnected-.*'})"), transform("Mark = 'alone'"));
+    const auto alone = schematic.modifyItems({}, predicate("containsMatching(connectedNets(), {n -> n ~~ 'unconnected-.*'})"), transform("Mark = 'alone'"));
     REQUIRE_OK(alone);
     CHECK_EQ(alone->matched, std::size_t{1});
     CHECK_EQ(field(symbolAt(schematic, 0), "Mark"), std::string("alone"));
 }
 
-TEST_CASE("modifySymbols reads connectedNets on each use of a sheet") {
+TEST_CASE("modifyItems reads connectedNets on each use of a sheet") {
     // The child's X1 (X2 on B) has pin 2 on the local label OUT, pin 1 alone.
     Hierarchy project(wired({{1, "X1", "1k", {{pathA, "X1"}, {pathB, "X2"}}}}, wire("12.54", "20") + label("label", "OUT", "20"), childUuid));
-    const auto clash = project.schematic.modifySymbols(project.environment, predicate("$(Value) == '1k'"), transform("Nets = concat(connectedNets(), ' ')"),
+    const auto clash = project.schematic.modifyItems(project.environment, predicate("$(Value) == '1k'"), transform("Nets = concat(connectedNets(), ' ')"),
                                                        project.files({project.childPath()}));
     REQUIRE(!clash);
     CHECK_EQ(clash.error().message, std::string("X1: Nets would be 'unconnected-(X1-Pad1) /A/OUT' on /A/ and 'unconnected-(X2-Pad1) /B/OUT' on /B/, "
                                                 "but it is one field, shared by every use of the sheet"));
 
-    const auto renamed = project.schematic.modifySymbols(project.environment, predicate("contains(connectedNets(), '/B/OUT')"),
+    const auto renamed = project.schematic.modifyItems(project.environment, predicate("contains(connectedNets(), '/B/OUT')"),
                                                          transform("Reference = 'Q' ++ string(length(connectedNets()))"), project.files({project.childPath()}));
     REQUIRE_OK(renamed);
     CHECK_EQ(renamed->matched, std::size_t{1});
@@ -1685,12 +1685,13 @@ TEST_CASE("modifySymbols reads connectedNets on each use of a sheet") {
     CHECK_EQ(recorded(x, pathB), std::string("Q2"));
 }
 
-TEST_CASE("modifySymbols takes the files, the hierarchy below them, or the project") {
-    const SymbolPredicate all = F{"&&", {}};
+TEST_CASE("modifyItems takes the files, the hierarchy below them, or the project") {
+    // Every placed symbol: sheets, which have fields too, are left alone.
+    const SymbolPredicate all = predicate("@type == 'SymbolInstance'");
     const SymbolTransform mark = transform("Mark = 'yes'");
     {
         Hierarchy project;
-        const auto root = project.schematic.modifySymbols(project.environment, all, mark);
+        const auto root = project.schematic.modifyItems(project.environment, all, mark);
         REQUIRE_OK(root);
         CHECK_EQ(root->changed, std::size_t{1});
         CHECK(root->sheets.empty());
@@ -1698,7 +1699,7 @@ TEST_CASE("modifySymbols takes the files, the hierarchy below them, or the proje
     }
     {
         Hierarchy project;
-        const auto below = project.schematic.modifySymbols(project.environment, all, mark, project.files({project.path()}, SymbolScope::Extent::Hierarchy));
+        const auto below = project.schematic.modifyItems(project.environment, all, mark, project.files({project.path()}, ItemScope::Extent::Hierarchy));
         REQUIRE_OK(below);
         CHECK_EQ(below->changed, std::size_t{3});
         CHECK_EQ(below->sheets.size(), std::size_t{1});
@@ -1707,7 +1708,7 @@ TEST_CASE("modifySymbols takes the files, the hierarchy below them, or the proje
     }
     {
         Hierarchy project;
-        const auto everything = project.schematic.modifySymbols(project.environment, all, mark, {SymbolScope::Extent::Project, {}});
+        const auto everything = project.schematic.modifyItems(project.environment, all, mark, {ItemScope::Extent::Project, {}});
         REQUIRE_OK(everything);
         CHECK_EQ(everything->changed, std::size_t{3});
         // The child's symbols, used twice, are each counted once.
@@ -1715,7 +1716,7 @@ TEST_CASE("modifySymbols takes the files, the hierarchy below them, or the proje
     }
     {
         Hierarchy project;
-        const auto nowhere = project.schematic.modifySymbols(project.environment, all, mark, project.files({project.path().parent_path() / "other.kicad_sch"}));
+        const auto nowhere = project.schematic.modifyItems(project.environment, all, mark, project.files({project.path().parent_path() / "other.kicad_sch"}));
         REQUIRE(!nowhere);
         CHECK(nowhere.error().code == qicad::ErrorCode::InvalidArgument);
         CHECK(nowhere.error().message.ends_with("other.kicad_sch is not a sheet of the project"));
@@ -1983,7 +1984,7 @@ TEST_CASE("replacing a symbol keeps its placement and fields, and remakes its pi
     CHECK_EQ(lost.error().message, std::string("setting @symbol: Device:C has no unit 2"));
 }
 
-TEST_CASE("modifySymbols caches the definitions symbols are given") {
+TEST_CASE("modifyItems caches the definitions symbols are given") {
     const fs::path directory = fs::temp_directory_path() / "qicad_modify_symbols_test";
     fs::remove_all(directory);
     fs::create_directories(directory);
@@ -2014,7 +2015,7 @@ TEST_CASE("modifySymbols caches the definitions symbols are given") {
     };
 
     // Replaced, it caches the library's definition beside the one others use.
-    const auto replaced = schematic.modifySymbols(environment, predicate("$(Reference) == 'C1'"), transform("@symbol = 'Device:R'"));
+    const auto replaced = schematic.modifyItems(environment, predicate("$(Reference) == 'C1'"), transform("@symbol = 'Device:R'"));
     REQUIRE_OK(replaced);
     CHECK_EQ(replaced->changed, std::size_t{1});
     REQUIRE(!replaced->changes.empty());
@@ -2031,7 +2032,7 @@ TEST_CASE("modifySymbols caches the definitions symbols are given") {
 
     // A definition's attribute set on one of two sharing it gives that one its
     // own; set on the other, they share it again.
-    const auto one = schematic.modifySymbols(environment, predicate("$(Reference) == 'C2'"), transform("@showsPinNumbers = false"));
+    const auto one = schematic.modifyItems(environment, predicate("$(Reference) == 'C2'"), transform("@showsPinNumbers = false"));
     REQUIRE_OK(one);
     CHECK_EQ(symbolAt(schematic, 1).libraryId, std::string("Device:C"));
     CHECK((symbolAt(schematic, 1).libraryName == std::optional<std::string>("C_1")));
@@ -2049,7 +2050,7 @@ TEST_CASE("modifySymbols caches the definitions symbols are given") {
     CHECK(!passes("@showsPinNumbers", useOf(schematic, 1)));
     CHECK(passes("@showsPinNumbers", useOf(schematic, 2)));
 
-    const auto other = schematic.modifySymbols(environment, predicate("$(Reference) == 'C3'"), transform("@showsPinNumbers = false"));
+    const auto other = schematic.modifyItems(environment, predicate("$(Reference) == 'C3'"), transform("@showsPinNumbers = false"));
     REQUIRE_OK(other);
     CHECK((symbolAt(schematic, 2).libraryName == std::optional<std::string>("C_1")));
     CHECK((cacheNames() == std::vector<std::string>{"Device:R", "Device:Dual", "C_1"}));

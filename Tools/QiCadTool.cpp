@@ -37,14 +37,14 @@
 //            PROJECT.kicad_pro | SCHEMATIC.kicad_sch [--project PROJECT.kicad_pro]
 //   renumberPages [--lenient] [--dry-run]
 //                 PROJECT.kicad_pro | SCHEMATIC.kicad_sch [--project PROJECT.kicad_pro]
-//   modifySymbols [--lenient] [--dry-run] [--recursive | --project]
-//                 [--sym-lib-table FILE] [--var NAME=VALUE]...
-//                 PREDICATE TRANSFORM SCHEMATIC.kicad_sch...
-//   modifySymbols [--lenient] [--dry-run] --project [--sym-lib-table FILE] [--var NAME=VALUE]...
-//                 PREDICATE TRANSFORM PROJECT.kicad_pro...
-//   modifyFootprints [--lenient] [--dry-run] [--project FILE.kicad_pro]
-//                    [--fp-lib-table FILE] [--var NAME=VALUE]...
-//                    PREDICATE TRANSFORM BOARD.kicad_pcb...
+//   modifyItems [--lenient] [--dry-run] [--recursive | --whole-project]
+//               [--sym-lib-table FILE] [--var NAME=VALUE]...
+//               PREDICATE TRANSFORM SCHEMATIC.kicad_sch...
+//   modifyItems [--lenient] [--dry-run] --whole-project [--sym-lib-table FILE] [--var NAME=VALUE]...
+//               PREDICATE TRANSFORM PROJECT.kicad_pro...
+//   modifyItems [--lenient] [--dry-run] [--project FILE.kicad_pro]
+//               [--fp-lib-table FILE] [--var NAME=VALUE]...
+//               PREDICATE TRANSFORM BOARD.kicad_pcb...
 //   exportGerbers [--lenient] [--refill-zones] [--project FILE.kicad_pro]
 //                 [--layers LIST] [--common-layers LIST] [--precision 5|6] [--no-protel-ext]
 //                 [--no-x2] [--no-netlist] [--no-job-file] [--subtract-soldermask]
@@ -396,53 +396,48 @@
 // It writes to standard output a line for each number changed and a summary,
 // and its exit status is 0, or 2 when it could not be done.
 //
-// `modifySymbols` changes the fields and attributes of the placed symbols
-// PREDICATE chooses, or replaces them, as TRANSFORM says, with Schematic::modifySymbols(), and writes the files that
-// change in place, each in the format `annotate` would write it in.  PREDICATE
-// and TRANSFORM are in the text forms `QiCad/Schematic/SymbolModification.hpp`
-// describes:
+// `modifyItems` changes the fields and attributes of the items PREDICATE
+// chooses, or replaces placed symbols and footprints, as TRANSFORM says, with
+// Schematic::modifyItems() or Board::modifyItems(), and writes the files that
+// change in place, each in the format `annotate` would write it in (a board in
+// that of the KiCad version it is in).  Every top-level item is looked at:
+// `@type` tells them apart, and an item whose type lacks an attribute the
+// predicate reads is not chosen.  PREDICATE and TRANSFORM are in the text forms
+// `QiCad/Schematic/ItemModification.hpp` and `QiCad/Board/ItemModification.hpp`
+// describe:
 //
-//   qicad modifySymbols '$(Value) == "100nF" && $(Reference) ~~ "C.*" && $(Reference) != "C12"'
+//   qicad modifyItems '$(Value) == "100nF" && $(Reference) ~~ "C.*" && $(Reference) != "C12"'
 //       '[Value = "1µF", Modification Count = 1 if $(Modification Count) == "" else number($(Modification Count)) + 1]' power.kicad_sch
-//   qicad modifySymbols '@symbol == "Device:C"' '[@symbol = "Device:C_Small", Footprint = null]' power.kicad_sch
+//   qicad modifyItems '@symbol == "Device:C"' '[@symbol = "Device:C_Small", Footprint = null]' power.kicad_sch
+//   qicad modifyItems '@type == "Wire" && @net == "GND"' '@lineWidth = 0.3' power.kicad_sch
+//   qicad modifyItems '@footprint ~~ "Resistor_SMD:R_0603.*" && $(Reference) ~~ "R.*"'
+//       '[@footprint = "Resistor_SMD:R_0402_1005Metric", @locked = true]' board.kicad_pcb
+//   qicad modifyItems '@type == "Segment" && @netClass == "Power"' '@lineWidth = 0.5' board.kicad_pcb
 //
 // (each one command line).  A shell expands `$(...)` and `$$` between double quotes,
 // so PREDICATE and TRANSFORM are best put between single ones, and their
-// strings between double.  The symbols looked at are those on each SCHEMATIC; with
-// `--recursive`, and those on the sheets below it; with `--project`, all those
-// of its project, which can then be named by its PROJECT.kicad_pro instead.
-// (Unlike other commands' `--project`, this one takes no file.)  A symbol is
-// looked at on every use of its sheet, with the text variables that use shows,
-// so each SCHEMATIC is read as a sheet of its project: that whose file, or a
-// top-level sheet's, it is (as for `annotate`); else, for a sheet below
-// those, the project in the nearest directory, from its own up, that has any
-// whose hierarchy has it; else by itself, with a warning.  Every file is read
-// and changed before any is written, and none is if any cannot be.  A
-// replacing symbol is found in the symbol libraries, as for `erc`: those of
-// the project's table and the global one (`--sym-lib-table FILE` for
+// strings between double.  The files are all schematics (or projects) or all
+// boards.
+//
+// The items of a schematic looked at are those on each SCHEMATIC; with
+// `--recursive`, and those on the sheets below it; with `--whole-project`, all
+// those of its project, which can then be named by its PROJECT.kicad_pro
+// instead.  An item is looked at on every use of its sheet, with the text
+// variables that use shows, so each SCHEMATIC is read as a sheet of its
+// project: that whose file, or a top-level sheet's, it is (as for `annotate`);
+// else, for a sheet below those, the project in the nearest directory, from
+// its own up, that has any whose hierarchy has it; else by itself, with a
+// warning.  A replacing symbol is found in the symbol libraries, as for `erc`:
+// those of the project's table and the global one (`--sym-lib-table FILE` for
 // another), their URIs expanded with `--var` as there.
-// `--dry-run` writes nothing.  It writes to standard output a line for each
-// field and attribute changed and a summary, and its exit status is 0, or 2 when it could
-// not be done.
-//
-// `modifyFootprints` changes the fields and attributes of the placed
-// footprints PREDICATE chooses on each BOARD, or replaces them from their
-// libraries, as TRANSFORM says, with Board::modifyFootprints(), and writes
-// the boards that change in place, each in the format of the KiCad version it
-// is in, as `modifySymbols` writes schematics.  PREDICATE and TRANSFORM are in
-// the text forms `QiCad/Board/FootprintModification.hpp` describes, quoted as
-// for `modifySymbols`:
-//
-//   qicad modifyFootprints '@footprint ~~ "Resistor_SMD:R_0603.*" && $(Reference) ~~ "R.*"'
-//       '[@footprint = "Resistor_SMD:R_0402_1005Metric", @locked = true]' board.kicad_pcb
-//   qicad modifyFootprints '@clearance != null' '@clearance = null' board.kicad_pcb
 //
 // Each board is read with its project (`--project FILE`, else its namesake
-// beside it, if there is one), whose text variables and net classes its
-// footprints read.  A replacing footprint is found in the footprint libraries,
-// as for `exportStep`: those of the project's table and the global one
+// beside it, if there is one), whose text variables and net classes its items
+// read.  A replacing footprint is found in the footprint libraries, as for
+// `exportStep`: those of the project's table and the global one
 // (`--fp-lib-table FILE` for another), their URIs expanded with `--var`.
-// Every board is read and changed before any is written, and none is if any
+//
+// Every file is read and changed before any is written, and none is if any
 // cannot be; `--dry-run` writes nothing.  It writes to standard output a line
 // for each field and attribute changed and a summary, and its exit status is
 // 0, or 2 when it could not be done.
@@ -472,7 +467,7 @@
 //   qicad schematicSetting unset power.kicad_sch schematic.connection_grid_size
 //
 // A board's project is `--project FILE`, else its namesake beside it; a
-// schematic's is found as for `modifySymbols`, so a sheet below the top-level
+// schematic's is found as for `modifyItems`, so a sheet below the top-level
 // ones has its project's settings.  Without one, the project's settings
 // have their defaults and cannot be changed.
 // `ls` lists the settings at one level, every one known and every one stored:
@@ -489,7 +484,7 @@
 // for a list or group; `unset` removes it, so its default is in effect.  Each
 // changes the file holding the setting, and writes it in place unless
 // `--dry-run`: the project keeping its schemas' versions, and the board or
-// schematic in the format of its KiCad version as `modifyFootprints` writes
+// schematic in the format of its KiCad version as `modifyItems` writes
 // it.  Only the forms holding settings are read from a board or schematic
 // (Board::readSettings()), and only the one changed is written into it, the
 // rest of the file left as it is (Board::writeSettings()); unless that would be
@@ -521,7 +516,7 @@
 // marking them and Return joining them (`g` on a grouped row takes it apart
 // again), and `s` splits a row's components off, `c` into a new row and `m`
 // into another.  `w` saves the footprints given since last saved, setting each
-// component's Footprint field on every unit as `modifySymbols` would (so a
+// component's Footprint field on every unit as `modifyItems` would (so a
 // sheet used more than once cannot have its uses given different ones), and
 // writing the files that changes as it writes them; `q` asks first whether to
 // save any not saved.  What is logged meanwhile is logged on quitting.
@@ -530,7 +525,7 @@
 // a column, `All` first then by name, beside the footprints of the one
 // chosen.  The arrows, PageUp, PageDown, Home and End choose, and Return
 // gives the footprint to the row's components.  `q` quits.  A schematic is taken with its project as
-// `modifySymbols` finds it.  Its exit status is 0, or
+// `modifyItems` finds it.  Its exit status is 0, or
 // 2 when the schematic cannot be read or there is no terminal.
 //
 // `installLibrary` fetches the library, or collection of libraries (symbol,
@@ -725,14 +720,14 @@ namespace {
         "           PROJECT.kicad_pro | SCHEMATIC.kicad_sch [--project PROJECT.kicad_pro]\n"
         "  renumberPages [--lenient] [--dry-run]\n"
         "                PROJECT.kicad_pro | SCHEMATIC.kicad_sch [--project PROJECT.kicad_pro]\n"
-        "  modifySymbols [--lenient] [--dry-run] [--recursive | --project]\n"
-        "                [--sym-lib-table FILE] [--var NAME=VALUE]...\n"
-        "                PREDICATE TRANSFORM SCHEMATIC.kicad_sch...\n"
-        "  modifySymbols [--lenient] [--dry-run] --project [--sym-lib-table FILE] [--var NAME=VALUE]...\n"
-        "                PREDICATE TRANSFORM PROJECT.kicad_pro...\n"
-        "  modifyFootprints [--lenient] [--dry-run] [--project FILE.kicad_pro]\n"
-        "                   [--fp-lib-table FILE] [--var NAME=VALUE]...\n"
-        "                   PREDICATE TRANSFORM BOARD.kicad_pcb...\n"
+        "  modifyItems [--lenient] [--dry-run] [--recursive | --whole-project]\n"
+        "              [--sym-lib-table FILE] [--var NAME=VALUE]...\n"
+        "              PREDICATE TRANSFORM SCHEMATIC.kicad_sch...\n"
+        "  modifyItems [--lenient] [--dry-run] --whole-project [--sym-lib-table FILE] [--var NAME=VALUE]...\n"
+        "              PREDICATE TRANSFORM PROJECT.kicad_pro...\n"
+        "  modifyItems [--lenient] [--dry-run] [--project FILE.kicad_pro]\n"
+        "              [--fp-lib-table FILE] [--var NAME=VALUE]...\n"
+        "              PREDICATE TRANSFORM BOARD.kicad_pcb...\n"
         "  exportGerbers [--lenient] [--refill-zones] [--project FILE.kicad_pro]\n"
         "                [--layers LIST] [--common-layers LIST] [--precision 5|6] [--no-protel-ext]\n"
         "                [--no-x2] [--no-netlist] [--no-job-file] [--subtract-soldermask]\n"
@@ -2596,6 +2591,7 @@ namespace {
     // --- changing placed symbols' fields ------------------------------------------------
 
     const Logger symbolsLogger("symbols");
+    const Logger itemsLogger("items");
 
     /// Whether `a` and `b` are one file that exists.
     bool isFile(const fs::path& a, const fs::path& b) {
@@ -2636,7 +2632,7 @@ namespace {
     }
 
     /// The schematic of the project that has the schematic at `input` as a
-    /// sheet, read as `modifySymbols` finds it; none, having logged why, if it
+    /// sheet, read as `modifyItems` finds it; none, having logged why, if it
     /// cannot be.
     /// `logger` says what is found and wrong, and when `warnAlone`, that no
     /// project is.
@@ -2699,31 +2695,45 @@ namespace {
         return false;
     }
 
-    /// What `modifySymbols` is to do.
+    /// What `modifyItems` is to do with schematics.
     struct SymbolsRequest {
-        qicad::schematic::SymbolScope::Extent extent = qicad::schematic::SymbolScope::Extent::Files;
+        qicad::schematic::ItemScope::Extent extent = qicad::schematic::ItemScope::Extent::Files;
         bool dryRun = false;
         /// The libraries replaced symbols are found in, as for `erc`.
         CheckOptions libraries;
     };
 
-    /// Changes the placed symbols that `predicate` chooses, from `files` as
-    /// `request` says, as `transform` says, writes the files that changes unless
-    /// it is a dry run, and says what changed.
-    /// Returns `modifySymbols`'s exit status.
-    int modifySymbols(const std::vector<std::string_view>& files, const qicad::ReadOptions& options, const qicad::schematic::SymbolPredicate& predicate,
-                      const qicad::schematic::SymbolTransform& transform, const SymbolsRequest& request) {
+    /// What a line of `modifyItems` calls the item `change` is of: a symbol or
+    /// footprint by its reference, anything else by its type and name.
+    template <class Change>
+    std::string changedItemName(const Change& change) {
+        const bool referenced = change.type == "SymbolInstance" || change.type == "FootprintInstance";
+        if (!change.name.empty()) {
+            return referenced ? change.name : std::format("{} '{}'", change.type, change.name);
+        }
+        if (change.uuid) {
+            return referenced ? change.uuid->str() : std::format("{} {}", change.type, change.uuid->str());
+        }
+        return std::format("(a {} without a {}UUID)", change.type, referenced ? "reference or " : "");
+    }
+
+    /// Changes the items of schematics that `predicate` chooses, from `files`
+    /// as `request` says, as `transform` says, writes the files that changes
+    /// unless it is a dry run, and says what changed.
+    /// Returns `modifyItems`'s exit status.
+    int modifySchematicItems(const std::vector<std::string_view>& files, const qicad::ReadOptions& options, const qicad::modification::Predicate& predicate,
+                             const qicad::modification::Transform& transform, const SymbolsRequest& request) {
         // The files of one project are changed together, from its schematic.
         struct Project {
             ProjectSchematic root;
-            qicad::schematic::SymbolScope scope;
+            qicad::schematic::ItemScope scope;
         };
 
         std::vector<Project> projects;
         bool ready = true;
         for (const std::string_view file : files) {
             const fs::path input(file);
-            auto root = projectHolding(input, options);
+            auto root = projectHolding(input, options, itemsLogger);
             if (!root) {
                 ready = false;
                 continue;
@@ -2739,13 +2749,13 @@ namespace {
         }
 
         if (!ready) {
-            symbolsLogger.error("nothing written, as not every file could be read");
+            itemsLogger.error("nothing written, as not every file could be read");
             return couldNotCheck;
         }
 
         // Every project is changed, and its files made ready, before any is
         // written.  The reports hold the sheets changed.
-        std::vector<qicad::schematic::SymbolModificationReport> reports;
+        std::vector<qicad::schematic::ItemModificationReport> reports;
         std::vector<InPlaceWrite> writes;
         std::string lines;
         std::size_t matched = 0;
@@ -2757,23 +2767,20 @@ namespace {
                     qicad::libraryTable::Kind::Symbol, project.root.files.projectPath, environment.project, request.libraries,
                     request.libraries.symbolLibraryTable);
             }
-            auto done = timed("modify symbols of " + project.root.path.string(),
-                              [&] { return project.root.schematic.modifySymbols(environment, predicate, transform, project.scope); });
+            auto done = timed("modify items of " + project.root.path.string(),
+                              [&] { return project.root.schematic.modifyItems(environment, predicate, transform, project.scope); });
             if (!done) {
-                logError(symbolsLogger, project.root.path, done.error());
+                logError(itemsLogger, project.root.path, done.error());
                 ready = false;
                 continue;
             }
             for (const auto& warning : done->warnings) {
-                symbolsLogger.warning("{}: {}", project.root.path.string(), warning.message);
+                itemsLogger.warning("{}: {}", project.root.path.string(), warning.message);
             }
             for (const auto& change : done->changes) {
                 std::error_code error;
                 const fs::path file = fs::proximate(change.file ? *change.file : project.root.path, error);
-                const std::string symbol = !change.reference.empty() ? change.reference
-                                           : change.uuid             ? change.uuid->str()
-                                                                     : std::string("(a symbol without a reference or UUID)");
-                lines += std::format("{}: {} on {}: {}: {} -> {}\n", file.string(), symbol, change.sheetName, change.field,
+                lines += std::format("{}: {} on {}: {}: {} -> {}\n", file.string(), changedItemName(change), change.sheetName, change.field,
                                      change.before ? "'" + *change.before + "'" : std::string("(none)"),
                                      change.after ? "'" + *change.after + "'" : std::string("(none)"));
             }
@@ -2788,7 +2795,7 @@ namespace {
             writes.insert(writes.end(), schematics->begin(), schematics->end());
         }
         if (!ready) {
-            symbolsLogger.error("nothing written, as not every file could be changed");
+            itemsLogger.error("nothing written, as not every file could be changed");
             return couldNotCheck;
         }
         std::cout << lines;
@@ -2796,11 +2803,10 @@ namespace {
         if (!request.dryRun && !writeSchematics(writes, written)) {
             return couldNotCheck;
         }
-        std::cout << std::format("{} symbol(s) matched, {} changed; {}\n", matched, changed, writtenSummary(request.dryRun, written));
+        std::cout << std::format("{} item(s) matched, {} changed; {}\n", matched, changed, writtenSummary(request.dryRun, written));
         return boardClean;
     }
 
-    const Logger footprintsLogger("footprints");
 
     /// Whether `transform` replaces footprints, setting `@footprint`,
     /// `@library` or `@name`.
@@ -2814,7 +2820,7 @@ namespace {
         return false;
     }
 
-    /// What `modifyFootprints` is to do.
+    /// What `modifyItems` is to do with boards.
     struct FootprintsRequest {
         bool dryRun = false;
         std::optional<fs::path> project;  ///< Else each board's namesake.
@@ -2853,11 +2859,11 @@ namespace {
         return options;
     }
 
-    /// Changes the placed footprints that `predicate` chooses on each of
-    /// `files`, as `transform` says, writes the boards that changes unless it
-    /// is a dry run, and says what changed.
-    /// Returns `modifyFootprints`'s exit status.
-    int modifyFootprints(const std::vector<std::string_view>& files, const qicad::ReadOptions& options, const qicad::modification::Predicate& predicate,
+    /// Changes the items that `predicate` chooses on each of `files`, as
+    /// `transform` says, writes the boards that changes unless it is a dry
+    /// run, and says what changed.
+    /// Returns `modifyItems`'s exit status.
+    int modifyBoardItems(const std::vector<std::string_view>& files, const qicad::ReadOptions& options, const qicad::modification::Predicate& predicate,
                          const qicad::modification::Transform& transform, const FootprintsRequest& request) {
         struct Changed {
             fs::path path;
@@ -2897,20 +2903,17 @@ namespace {
                     qicad::libraryTable::Kind::Footprint, boardFiles->projectPath, environment.project, request.libraries,
                     request.libraries.footprintLibraryTable);
             }
-            auto done = timed("modify footprints of " + input.string(), [&] { return board.modifyFootprints(environment, predicate, transform); });
+            auto done = timed("modify items of " + input.string(), [&] { return board.modifyItems(environment, predicate, transform); });
             if (!done) {
-                logError(footprintsLogger, input, done.error());
+                logError(itemsLogger, input, done.error());
                 ready = false;
                 continue;
             }
             for (const auto& warning : done->warnings) {
-                footprintsLogger.warning("{}: {}", input.string(), warning.message);
+                itemsLogger.warning("{}: {}", input.string(), warning.message);
             }
             for (const auto& change : done->changes) {
-                const std::string footprint = !change.reference.empty() ? change.reference
-                                              : change.uuid             ? change.uuid->str()
-                                                                        : std::string("(a footprint without a reference or UUID)");
-                lines += std::format("{}: {}: {}: {} -> {}\n", input.string(), footprint, change.field,
+                lines += std::format("{}: {}: {}: {} -> {}\n", input.string(), changedItemName(change), change.field,
                                      change.before ? "'" + *change.before + "'" : std::string("(none)"),
                                      change.after ? "'" + *change.after + "'" : std::string("(none)"));
             }
@@ -2927,7 +2930,7 @@ namespace {
             changed.push_back(Changed{input, std::move(board), *writeOptions});
         }
         if (!ready) {
-            footprintsLogger.error("nothing written, as not every board could be read and changed");
+            itemsLogger.error("nothing written, as not every board could be read and changed");
             return couldNotCheck;
         }
         std::cout << lines;
@@ -2939,7 +2942,7 @@ namespace {
                 }
             }
         }
-        std::cout << std::format("{} footprint(s) matched, {} changed; {}\n", matched, modified, writtenSummary(request.dryRun, written));
+        std::cout << std::format("{} item(s) matched, {} changed; {}\n", matched, modified, writtenSummary(request.dryRun, written));
         return boardClean;
     }
 
@@ -3022,7 +3025,7 @@ namespace {
     }
 
     /// Sets the Footprint field of each of `changes`' components, on every
-    /// unit, in the project of `root`, as `modifySymbols` would, and writes the
+    /// unit, in the project of `root`, as `modifyItems` would, and writes the
     /// files that changes.  Says what was written, or why nothing was.
     qicad::Result<std::string> saveFootprints(ProjectSchematic& root, const std::vector<qicad::tool::FootprintChange>& changes, qicad::Validation validation) {
         // An unannotated reference names every component not yet numbered.
@@ -3050,17 +3053,17 @@ namespace {
         for (auto each = byFootprint.rbegin(); each != byFootprint.rend(); ++each) {
             value = std::format("{} if {} else {}", quotedString(each->first), among(each->second), value);
         }
-        const auto predicate = qicad::schematic::parseSymbolPredicate(among(every));
+        const auto predicate = qicad::schematic::parseItemPredicate("@type == \"SymbolInstance\" && " + among(every));
         if (!predicate) {
             return std::unexpected(predicate.error());
         }
-        const auto transform = qicad::schematic::parseSymbolTransform("Footprint = " + value);
+        const auto transform = qicad::schematic::parseItemTransform("Footprint = " + value);
         if (!transform) {
             return std::unexpected(transform.error());
         }
         const qicad::Environment environment = root.environment();
         auto done = timed("set footprints in " + root.path.string(), [&] {
-            return root.schematic.modifySymbols(environment, *predicate, *transform, qicad::schematic::SymbolScope{qicad::schematic::SymbolScope::Extent::Project, {}});
+            return root.schematic.modifyItems(environment, *predicate, *transform, qicad::schematic::ItemScope{qicad::schematic::ItemScope::Extent::Project, {}});
         });
         if (!done) {
             return std::unexpected(done.error());
@@ -3479,7 +3482,7 @@ namespace {
     /// `schematicSetting`: the schematic's project is the one named, else that
     /// whose file, or a top-level sheet's, it is, else for a sheet below those
     /// the project in the nearest directory whose hierarchy has it, as for
-    /// `modifySymbols`.
+    /// `modifyItems`.
     int schematicSetting(const SettingRequest& request, const qicad::ReadOptions& options) {
         qicad::ReadOptions sheetOptions = options;
         std::optional<qicad::Project> project;
@@ -5474,30 +5477,38 @@ int main(int argc, char* argv[]) {
         }
         return assignFootprints(input, options, libraries);
     }
-    if (command == "modifySymbols") {
-        using Extent = qicad::schematic::SymbolScope::Extent;
-        SymbolsRequest request;
+    if (command == "modifyItems") {
+        using Extent = qicad::schematic::ItemScope::Extent;
+        SymbolsRequest schematics;
+        FootprintsRequest boards;
         bool recursive = false;
         bool wholeProject = false;
         std::vector<std::string_view> operands;
         for (std::size_t i = 0; i < args.size(); ++i) {
             if (args[i] == "--dry-run") {
-                request.dryRun = true;
+                schematics.dryRun = true;
+                boards.dryRun = true;
             } else if (args[i] == "--recursive") {
                 recursive = true;
-            } else if (args[i] == "--project") {
+            } else if (args[i] == "--whole-project") {
                 wholeProject = true;
+            } else if (args[i] == "--project" && i + 1 < args.size()) {
+                boards.project = fs::path(args[++i]);
             } else if (args[i] == "--lenient") {
                 options.validation = qicad::Validation::Lenient;
             } else if (args[i] == "--sym-lib-table" && i + 1 < args.size()) {
-                request.libraries.symbolLibraryTable = fs::path(args[++i]);
+                schematics.libraries.symbolLibraryTable = fs::path(args[++i]);
+            } else if (args[i] == "--fp-lib-table" && i + 1 < args.size()) {
+                boards.libraries.footprintLibraryTable = fs::path(args[++i]);
             } else if (args[i] == "--var" && i + 1 < args.size()) {
                 const std::string_view assignment = args[++i];
                 const std::size_t equals = assignment.find('=');
                 if (equals == std::string_view::npos || equals == 0) {
                     return wrongArguments(command, std::format("--var takes NAME=VALUE, not {}", assignment));
                 }
-                request.libraries.variables[std::string(assignment.substr(0, equals))] = std::string(assignment.substr(equals + 1));
+                const std::string name(assignment.substr(0, equals));
+                schematics.libraries.variables[name] = std::string(assignment.substr(equals + 1));
+                boards.libraries.variables[name] = std::string(assignment.substr(equals + 1));
             } else if (args[i].starts_with("--")) {
                 return wrongArguments(command, unknownOption(args[i], false));
             } else {
@@ -5505,84 +5516,52 @@ int main(int argc, char* argv[]) {
             }
         }
         if (recursive && wholeProject) {
-            return wrongArguments(command, "give only one of --recursive and --project");
+            return wrongArguments(command, "give only one of --recursive and --whole-project");
         }
-        request.extent = wholeProject ? Extent::Project : recursive ? Extent::Hierarchy : Extent::Files;
+        schematics.extent = wholeProject ? Extent::Project : recursive ? Extent::Hierarchy : Extent::Files;
         const auto isFileName = [](std::string_view operand) {
-            return operand.ends_with(".kicad_sch") || operand.ends_with(".kicad_pro");
+            return operand.ends_with(".kicad_sch") || operand.ends_with(".kicad_pro") || operand.ends_with(".kicad_pcb");
         };
         if (std::ranges::any_of(operands | std::views::take(2), isFileName)) {
-            return wrongArguments(command, "give the predicate and the transform first, then the files (--project here takes no file)");
+            return wrongArguments(command, "give the predicate and the transform first, then the files");
         }
         if (operands.size() < 3) {
-            return wrongArguments(command, "give the predicate choosing symbols, the transform changing them, and the schematics");
-        }
-        const auto predicate = qicad::schematic::parseSymbolPredicate(operands[0]);
-        if (!predicate) {
-            return wrongArguments(command, std::format("the predicate {}", predicate.error().message));
-        }
-        const auto transform = qicad::schematic::parseSymbolTransform(operands[1]);
-        if (!transform) {
-            return wrongArguments(command, std::format("the transform {}", transform.error().message));
+            return wrongArguments(command, "give the predicate choosing items, the transform changing them, and the schematics or boards");
         }
         const std::vector<std::string_view> files(operands.begin() + 2, operands.end());
+        std::size_t boardFiles = 0;
         for (const std::string_view file : files) {
             const fs::path path(file);
+            if (path.extension() == ".kicad_pcb") {
+                ++boardFiles;
+                continue;
+            }
             if (path.extension() == ".kicad_pro" && !wholeProject) {
-                return wrongArguments(command, std::format("{} is a project: give --project to change all of it, or name its schematics", file));
+                return wrongArguments(command, std::format("{} is a project: give --whole-project to change all of it, or name its schematics", file));
             }
             if (path.extension() != ".kicad_sch" && path.extension() != ".kicad_pro") {
-                return wrongArguments(command, std::format("{} is not a .kicad_sch or .kicad_pro file", file));
+                return wrongArguments(command, std::format("{} is not a .kicad_sch, .kicad_pro or .kicad_pcb file", file));
             }
         }
-        return modifySymbols(files, options, *predicate, *transform, request);
-    }
-    if (command == "modifyFootprints") {
-        FootprintsRequest request;
-        std::vector<std::string_view> operands;
-        for (std::size_t i = 0; i < args.size(); ++i) {
-            if (args[i] == "--dry-run") {
-                request.dryRun = true;
-            } else if (args[i] == "--lenient") {
-                options.validation = qicad::Validation::Lenient;
-            } else if (args[i] == "--project" && i + 1 < args.size()) {
-                request.project = fs::path(args[++i]);
-            } else if (args[i] == "--fp-lib-table" && i + 1 < args.size()) {
-                request.libraries.footprintLibraryTable = fs::path(args[++i]);
-            } else if (args[i] == "--var" && i + 1 < args.size()) {
-                const std::string_view assignment = args[++i];
-                const std::size_t equals = assignment.find('=');
-                if (equals == std::string_view::npos || equals == 0) {
-                    return wrongArguments(command, std::format("--var takes NAME=VALUE, not {}", assignment));
-                }
-                request.libraries.variables[std::string(assignment.substr(0, equals))] = std::string(assignment.substr(equals + 1));
-            } else if (args[i].starts_with("--")) {
-                return wrongArguments(command, unknownOption(args[i], false));
-            } else {
-                operands.push_back(args[i]);
-            }
+        if (boardFiles != 0 && boardFiles != files.size()) {
+            return wrongArguments(command, "give only schematics (or projects), or only boards");
         }
-        if (std::ranges::any_of(operands | std::views::take(2), [](std::string_view operand) { return operand.ends_with(".kicad_pcb"); })) {
-            return wrongArguments(command, "give the predicate and the transform first, then the boards");
+        const bool onBoards = boardFiles != 0;
+        if (onBoards && (recursive || wholeProject)) {
+            return wrongArguments(command, std::format("{} is for schematics", recursive ? "--recursive" : "--whole-project"));
         }
-        if (operands.size() < 3) {
-            return wrongArguments(command, "give the predicate choosing footprints, the transform changing them, and the boards");
+        if (!onBoards && boards.project) {
+            return wrongArguments(command, "--project FILE is for boards: a schematic's project is found by itself (--whole-project changes all of it)");
         }
-        const auto predicate = qicad::board::parseFootprintPredicate(operands[0]);
+        const auto predicate = onBoards ? qicad::board::parseItemPredicate(operands[0]) : qicad::schematic::parseItemPredicate(operands[0]);
         if (!predicate) {
             return wrongArguments(command, std::format("the predicate {}", predicate.error().message));
         }
-        const auto transform = qicad::board::parseFootprintTransform(operands[1]);
+        const auto transform = onBoards ? qicad::board::parseItemTransform(operands[1]) : qicad::schematic::parseItemTransform(operands[1]);
         if (!transform) {
             return wrongArguments(command, std::format("the transform {}", transform.error().message));
         }
-        const std::vector<std::string_view> files(operands.begin() + 2, operands.end());
-        for (const std::string_view file : files) {
-            if (fs::path(file).extension() != ".kicad_pcb") {
-                return wrongArguments(command, std::format("{} is not a .kicad_pcb file", file));
-            }
-        }
-        return modifyFootprints(files, options, *predicate, *transform, request);
+        return onBoards ? modifyBoardItems(files, options, *predicate, *transform, boards) : modifySchematicItems(files, options, *predicate, *transform, schematics);
     }
     if (command == "boardSetting" || command == "schematicSetting") {
         const bool onBoard = command == "boardSetting";

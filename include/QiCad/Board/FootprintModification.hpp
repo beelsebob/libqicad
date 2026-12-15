@@ -1,9 +1,9 @@
 // Choosing placed footprints by their fields and attributes, and changing
 // those, or replacing the footprints from their libraries: the language of
 // placed footprints (footprintLanguage()), of the expression language of
-// QiCad/Modification.hpp, which Board::modifyFootprints() takes, as a
-// predicate and in a transform, what it reads (FootprintUse), and the text
-// forms `qicad modifyFootprints` reads.  The conventions of Board.hpp apply.
+// QiCad/Modification.hpp, which Board::modifyItems() reads them in (as
+// Board/ItemModification.hpp says), what it reads (FootprintUse), and the
+// text forms of that language.  The conventions of Board.hpp apply.
 //
 // A field's value is the text of the footprint's first property of that
 // name, with its text variables expanded as the footprint shows them (in its
@@ -60,8 +60,9 @@ namespace qicad::board {
 
     struct FootprintInstanceItem;
 
-    /// The language of placed footprints: the attributes footprintAttribute()
-    /// lists, the pad functions, `Reference` and `Value` required, and
+    /// The language of placed footprints: `@type` (`FootprintInstance`, which
+    /// cannot be set), the attributes footprintAttribute() lists, the pad
+    /// functions, `Reference` and `Value` required, and
     /// `@footprint`, `@library` and `@name` set one at a time, as each
     /// replaces the footprint.
     [[nodiscard]] const modification::Language& footprintLanguage();
@@ -78,7 +79,7 @@ namespace qicad::board {
         const FootprintInstanceItem* footprint = nullptr;
         /// What expands its fields' text variables (Environment::shownText()):
         /// one in the footprint's scope on its board, as
-        /// Board::modifyFootprints() makes.  Null for none, when values read
+        /// Board::modifyItems() makes.  Null for none, when values read
         /// as stored.
         const Environment* environment = nullptr;
         /// The project whose net settings `netClass` reads; null for none,
@@ -91,6 +92,9 @@ namespace qicad::board {
 
         /// The value of attribute `attribute` (see footprintAttribute()).
         [[nodiscard]] Result<modification::Value> attribute(std::string_view attribute) const override;
+
+        /// The language of placed footprints (footprintLanguage()).
+        [[nodiscard]] const modification::Language* language() const override;
     };
 
     // --- using them ------------------------------------------------------------------
@@ -107,7 +111,7 @@ namespace qicad::board {
     ///    `LIBRARY:NAME`; `@library` and `@name` (text), its two parts.
     ///    Setting any replaces the footprint from its library, even with the
     ///    library ID it has (so `@footprint = @footprint` updates it from
-    ///    there): see Board::modifyFootprints().  At most one may be set.
+    ///    there): see Board::modifyItems().  At most one may be set.
     ///  * `@layer` (text), its side, `F.Cu` or `B.Cu`.  Setting the other
     ///    flips it to that side, about its origin, as Mutable<Board>::
     ///    flipItems() does across the vertical line through it.
@@ -163,41 +167,5 @@ namespace qicad::board {
 
     /// Reads a transform's text form, as modification::parseTransform() does.
     [[nodiscard]] Result<modification::Transform> parseFootprintTransform(std::string_view text);
-
-    // --- across a board --------------------------------------------------------------
-
-    /// A field or attribute that Board::modifyFootprints() changed.
-    struct FootprintChange {
-        /// The footprint's UUID, if it has one, and its reference before the
-        /// change.
-        std::optional<Uuid> uuid;
-        std::string reference;
-        /// A field's name, or an attribute's with its `@` (`@footprint`).
-        std::string field;
-        /// As text (true or false as `true` or `false`, numbers as `string`
-        /// writes them, arrays as written); none for a field the footprint
-        /// had not, or has no more, and for null.
-        std::optional<std::string> before;
-        std::optional<std::string> after;
-
-        friend bool operator==(const FootprintChange&, const FootprintChange&) = default;
-    };
-
-    /// What Board::modifyFootprints() did.
-    struct FootprintModificationReport {
-        /// How many placed footprints passed the predicate.
-        std::size_t matched = 0;
-        /// How many of those changed.
-        std::size_t changed = 0;
-        /// Each field and attribute changed: footprint by footprint, in board
-        /// order; each footprint's attributes in the order
-        /// footprintAttribute() lists them, then its fields in its order
-        /// (those removed, then those added, after).
-        std::vector<FootprintChange> changes;
-        /// Such as pads with nets a replacement has no counterpart for, design
-        /// rule exclusions naming children a replacement does not keep, and
-        /// references made the same as another footprint's.
-        std::vector<Error> warnings;
-    };
 
 }  // namespace qicad::board

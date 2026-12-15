@@ -52,6 +52,7 @@
 #include "QiCad/Board/Fabrication.hpp"
 #include "QiCad/Board/Footprint.hpp"
 #include "QiCad/Board/FootprintModification.hpp"
+#include "QiCad/Board/ItemModification.hpp"
 #include "QiCad/Board/Item.hpp"
 #include "QiCad/Board/Jobs.hpp"
 #include "QiCad/Board/Layers.hpp"
@@ -575,16 +576,20 @@ namespace qicad {
         /// copper layer of the board.
         [[nodiscard]] Result<geo::BRep2d> holeShape(const board::Item& item, const std::string& layer) const;
 
-        // --- changing footprints --------------------------------------------------
+        // --- changing items ---------------------------------------------------------
         //
-        // modifyFootprints() takes the expressions of
-        // Board/FootprintModification.hpp, as a predicate and in a transform,
-        // which read each placed footprint with the text variables it shows:
+        // modifyItems() takes the expressions of Board/ItemModification.hpp, as
+        // a predicate and in a transform, which read each item of any type,
+        // placed footprints with the text variables they show:
         //
-        //     Result<board::FootprintModificationReport> report = board.modifyFootprints(environment,
-        //         *board::parseFootprintPredicate("@footprint ~~ 'Resistor_SMD:R_0603.*'"),
-        //         *board::parseFootprintTransform("[@footprint = 'Resistor_SMD:R_0402_1005Metric', @locked = true]"));
+        //     Result<board::ItemModificationReport> report = board.modifyItems(environment,
+        //         *board::parseItemPredicate("@footprint ~~ 'Resistor_SMD:R_0603.*'"),
+        //         *board::parseItemTransform("[@footprint = 'Resistor_SMD:R_0402_1005Metric', @locked = true]"));
         //     board.write("board.kicad_pcb");
+        //
+        // Moving a group or generated item (setting `@startX`, `@startY`,
+        // `@centreX` or `@centreY`) moves its members, after every item has
+        // been changed.
         //
         // A footprint replaced (by `@footprint`, `@library` or `@name`, even to
         // the library ID it has) takes its new content from
@@ -614,21 +619,22 @@ namespace qicad {
         // groups and constraints are remapped to; a design rule exclusion of
         // `environment.project` naming an old child that is gone is warned of.
         //
-        // The board is changed in one transaction named "Modify footprints".
+        // The board is changed in one transaction named "Modify items".
 
-        /// Changes, or replaces, every placed footprint `predicate` passes, as
-        /// `transform` says, each expression read against the footprint as it
-        /// was: see Board/FootprintModification.hpp.  `environment` supplies
-        /// the footprint libraries and the project (for `netClass`, the text
-        /// variables and the exclusions); its `board` is this board.  Fails
-        /// with ErrorCode::InvalidArgument, naming the footprint, as
-        /// modification::compile() and modification::assignments() do, for a
-        /// value an attribute cannot take (a side not `F.Cu` or `B.Cu`, a scale
-        /// of 0, an unknown zone connection, an embedded model with no file),
-        /// and for a replacement with no libraries or that cannot be found.
-        /// When it fails nothing has changed.
-        [[nodiscard]] Result<board::FootprintModificationReport> modifyFootprints(const Environment& environment, const modification::Predicate& predicate,
-                                                                                  const modification::Transform& transform);
+        /// Changes every item `predicate` passes, or replaces a footprint, as
+        /// `transform` says, each expression read against the item as it was:
+        /// see Board/ItemModification.hpp.  `environment` supplies the fonts,
+        /// the footprint libraries and the project (for `netClass` and
+        /// `@netClass`, the text variables and the exclusions); its `board` is
+        /// this board.  Fails with ErrorCode::InvalidArgument, naming the
+        /// item, as modification::compile() and modification::assignments()
+        /// do, for a value an attribute cannot take (as the attribute's
+        /// description says: a footprint's side not `F.Cu` or `B.Cu`, a scale
+        /// of 0, an unknown zone connection, an embedded model with no file,
+        /// ...), and for a replacement with no libraries or that cannot be
+        /// found.  When it fails nothing has changed.
+        [[nodiscard]] Result<board::ItemModificationReport> modifyItems(const Environment& environment, const modification::Predicate& predicate,
+                                                                        const modification::Transform& transform);
 
         // --- drawing ----------------------------------------------------------------
         //

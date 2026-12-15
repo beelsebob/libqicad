@@ -1,9 +1,9 @@
 // The expression language that chooses items by their fields and attributes
-// and changes them: Schematic::modifySymbols() and the like each read it with a
-// Language of their own, which names the attributes `@NAME` reads and sets and
+// and changes them: Schematic::modifyItems() and Board::modifyItems() read it
+// with a Language of their own, which names the attributes `@NAME` reads and sets and
 // the functions besides those of the language itself, and evaluate it against a
-// Subject, the item as one use of it shows it.  Schematic/SymbolModification.hpp
-// gives the language of placed symbols.
+// Subject, the item as one use of it shows it.  Schematic/ItemModification.hpp
+// and Board/ItemModification.hpp give the languages of their items.
 //
 // A field's value is text, as the subject shows it with its text variables
 // expanded, or as stored for `$$(...)` and the literal comparisons; a field the
@@ -109,6 +109,7 @@
 namespace qicad::modification {
 
     class Subject;
+    struct Language;
 
     // --- expressions -----------------------------------------------------------------
 
@@ -517,8 +518,22 @@ namespace qicad::modification {
         [[nodiscard]] virtual std::string field(std::string_view name, bool literal = false) const = 0;
 
         /// The value of attribute `attribute` (named without its `@`), one its
-        /// language has, of the type the language gives it.
+        /// language has, of the type the language gives it: null for one the
+        /// item's own language (language()) does not have.
         [[nodiscard]] virtual Result<Value> attribute(std::string_view attribute) const = 0;
+
+        /// The language of the item's own kind, when the expressions read it
+        /// in a wider one (merged()), as Schematic::modifyItems() reads every
+        /// kind of item in one: the attributes, functions and fields it has.
+        /// Null when it has all the expressions' language names.
+        ///
+        /// An item lacks what its own language does not name.  It reads an
+        /// attribute it lacks as null, and its fields, when it has none, as
+        /// the empty string; a predicate that fails on it and reads something
+        /// it lacks (an attribute, a function, or a field when it has none) is
+        /// false for it (compile()); and a transform cannot set what it lacks
+        /// (assignments()).
+        [[nodiscard]] virtual const Language* language() const { return nullptr; }
 
     protected:
         Subject() = default;
@@ -651,6 +666,9 @@ namespace qicad::modification {
         /// Fields every item has, which may not be set to null.
         std::vector<std::string> requiredFields;
         std::vector<ExclusiveAttributes> exclusive;
+        /// Whether its items have fields, which `$(FIELD)` reads and
+        /// `FIELD = VALUE` sets.
+        bool fields = true;
 
         /// Attribute `name` (without its `@`); none when there is none.
         [[nodiscard]] std::optional<Attribute> attribute(std::string_view name) const;
@@ -658,6 +676,16 @@ namespace qicad::modification {
         /// Function `name` of this language; null when there is none.
         [[nodiscard]] const LanguageFunction* function(std::string_view name) const;
     };
+
+    /// One language for items of every one of `languages`' kinds, as
+    /// `subject` (`item`): every attribute of any, each reading as null on
+    /// items that lack it (Attribute::optional), settable and nullable when
+    /// it is in any; every function of any (the first of a name); the
+    /// required fields and exclusive attributes of all; and fields when any
+    /// has them.  An attribute named alike in two must be of one type, and
+    /// of one element type, which a failed assertion says.  What each item
+    /// has is its own language's (Subject::language()).
+    [[nodiscard]] Language merged(std::string subject, const std::vector<const Language*>& languages);
 
     // --- using them ------------------------------------------------------------------
     //
@@ -679,7 +707,9 @@ namespace qicad::modification {
     /// written in it compiled.  Fails as typeOf() does, and with
     /// ErrorCode::InvalidArgument when it is a number; and with
     /// ErrorCode::InvalidValue for a pattern written in it that is not a
-    /// regular expression.  The test fails as evaluate() does.
+    /// regular expression.  The test fails as evaluate() does, but gives
+    /// false instead on a subject that lacks something the predicate reads
+    /// (Subject::language()): so `@length > 10` passes over a junction.
     [[nodiscard]] Result<Test> compile(const Predicate& predicate, const Language& language);
 
     /// Whether `subject` passes `predicate`; fails as compile() and the test
@@ -696,7 +726,10 @@ namespace qicad::modification {
     /// is of the wrong type (a field's true or false), or is null where that is
     /// not allowed; and with ErrorCode::InvalidArgument when a field has no
     /// name, an attribute does not exist or cannot be set, either is set twice,
-    /// or more than one of some exclusive attributes is set.
+    /// or more than one of some exclusive attributes is set.  Whether an
+    /// attribute exists, can be set and to null, and what type it takes, is
+    /// as the subject's own language says, when it has one
+    /// (Subject::language()); so is whether it has fields.
     [[nodiscard]] Result<Assignments> assignments(const Transform& transform, const Subject& subject, const Language& language);
 
     /// `value` where text is wanted: text as it is, a number as the function
@@ -710,6 +743,13 @@ namespace qicad::modification {
 
     /// Whether any expression of `transform` calls function `function`.
     [[nodiscard]] bool calls(const Transform& transform, std::string_view function);
+
+    /// Whether `expression` reads attribute `attribute` (named without its
+    /// `@`) anywhere in it.
+    [[nodiscard]] bool reads(const Expression& expression, std::string_view attribute);
+
+    /// Whether any expression of `transform` reads attribute `attribute`.
+    [[nodiscard]] bool reads(const Transform& transform, std::string_view attribute);
 
     /// Reads a predicate's text form.  Fails with ErrorCode::InvalidSyntax,
     /// saying where and what was expected, and with ErrorCode::InvalidArgument

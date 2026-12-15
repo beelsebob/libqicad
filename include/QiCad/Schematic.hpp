@@ -42,6 +42,7 @@
 #include "QiCad/Schematic/Netlist.hpp"
 #include "QiCad/Schematic/PageNumbers.hpp"
 #include "QiCad/Schematic/Property.hpp"
+#include "QiCad/Schematic/ItemModification.hpp"
 #include "QiCad/Schematic/SymbolModification.hpp"
 #include "QiCad/Schematic/Versions.hpp"
 #include "QiCad/Settings.hpp"
@@ -398,13 +399,14 @@ namespace qicad {
         //     Schematic::SymbolRange chosen = schematic.filterSymbols([](const schematic::SymbolInstanceItem& symbol) { ... });
         //     schematic.mapSymbols([](const schematic::SymbolInstanceItem& symbol) { auto out = symbol; ...; return out; }, chosen);
         //
-        // These see the symbols as stored.  modifySymbols() takes instead the
-        // expressions of Schematic/SymbolModification.hpp, as a predicate and in
-        // a transform, which read each use of a sheet with its text variables
-        // expanded, and works on the sheets of the project as annotate() does:
+        // These see the symbols as stored.  modifyItems() takes instead the
+        // expressions of Schematic/ItemModification.hpp, as a predicate and in
+        // a transform, which read each item of any type, on each use of its
+        // sheet with its text variables expanded, and works on the sheets of
+        // the project as annotate() does:
         //
-        //     Result<schematic::SymbolModificationReport> report = schematic.modifySymbols(environment,
-        //         *schematic::parseSymbolPredicate("$(Value) == '100nF'"), *schematic::parseSymbolTransform("Value = '1µF'"));
+        //     Result<schematic::ItemModificationReport> report = schematic.modifyItems(environment,
+        //         *schematic::parseItemPredicate("$(Value) == '100nF'"), *schematic::parseItemTransform("Value = '1µF'"));
         //     for (const schematic::ChangedSheet& sheet : report->sheets) {
         //         sheet.schematic->write(sheet.path);
         //     }
@@ -448,24 +450,26 @@ namespace qicad {
             return _mapSymbols(transform, chosen);
         }
 
-        // Choosing and changing placed symbols across a project, by
-        // modifySymbols():
+        // Choosing and changing items across a project, by modifyItems():
         //
         // The project's top-level sheets and those below them are all read, this
         // schematic is changed and the other sheets' documents are copied, as for
         // annotate(), and nothing is written.  The predicate and every expression
-        // read the symbols as they were before any changed, on each use, with
-        // the text variables that use shows (detail::inSymbolScope()).  When an
-        // expression calls `connectedNets`, the hierarchy's connectivity is
-        // derived first, from the sheets as they were read
-        // (detail::schematicConnectivity()).
+        // read the items as they were before any changed, on each use, with
+        // the text variables that use shows (detail::inSymbolScope() for a
+        // symbol, detail::inSheetScope() for another).  When an expression
+        // calls `connectedNets` or reads `@net` or `@netClass`, the
+        // hierarchy's connectivity is derived first, from the sheets as they
+        // were read (detail::schematicConnectivity()).
         //
-        // A symbol passes when the predicate passes on any of its uses in
+        // An item passes when the predicate passes on any of its uses in
         // scope, and is changed on those uses: its fields and attributes take
-        // the value the transform gives on each (which must agree), and the
-        // reference and unit recorded for each take what `Reference` and
-        // `@unit` are set to there.  Expressions read the definition each
+        // the value the transform gives on each (which must agree), and a
+        // symbol's reference and unit recorded for each take what `Reference`
+        // and `@unit` are set to there.  Expressions read the definition each
         // symbol uses from its document's cache (SymbolUse::definition).
+        // Moving a group (setting `@startX`, `@startY`, `@centreX` or
+        // `@centreY`) moves its members, after every item has been changed.
         //
         // A symbol replaced (by `@symbol`, `@library` or `@name`) takes its
         // new definition from `environment.symbolLibraries`.  A symbol given a
@@ -479,8 +483,9 @@ namespace qicad {
         //
         // What may surprise:
         //
-        //  * A field is shared by every use of the sheet, those outside the
-        //    scope too, and changes there as well.
+        //  * Anything but a symbol's reference and unit is shared by every use
+        //    of the sheet, those outside the scope too, and changes there as
+        //    well.
         //  * When a reference changes, the symbol then records all its uses
         //    (those with no record were read from its Reference property), and
         //    its Reference property is that of its first use in page-number
@@ -488,21 +493,22 @@ namespace qicad {
         //  * Unlike annotate(), the ends of net chains naming a symbol by a
         //    reference it no longer has are left as they are.
         //  * A replaced symbol's wires are not moved: what meets its new pins
-        //    is what they connect to.
+        //    is what they connect to; nor are a moved item's.
 
-        /// Applies `transform` to the placed symbols in `scope` that pass
-        /// `predicate` on a use of their sheet, as above.  Fails with
+        /// Applies `transform` to the items in `scope` that pass `predicate`
+        /// on a use of their sheet, as above.  Fails with
         /// ErrorCode::InvalidArgument when one of the scope's files is not a
         /// sheet of the project, as the predicate or an expression does on a
-        /// use (see compile() and assignments()), when a field or attribute
-        /// shared by every use would take different values on two, and as
-        /// transformed() does (a replacement that cannot be found, with no
-        /// libraries too, or a unit a definition has not); as annotate() does
-        /// when a sheet cannot be read; and as deriving the connectivity does,
-        /// when it is needed.  When it fails nothing has changed.
-        [[nodiscard]] Result<schematic::SymbolModificationReport> modifySymbols(const Environment& environment, const schematic::SymbolPredicate& predicate,
-                                                                                const schematic::SymbolTransform& transform,
-                                                                                const schematic::SymbolScope& scope = {});
+        /// use (see modification::compile() and modification::assignments()),
+        /// when a field or attribute shared by every use would take different
+        /// values on two, for a value an attribute cannot take (as the
+        /// attribute's description says), and as transformed() does (a
+        /// replacement that cannot be found, with no libraries too, or a unit
+        /// a definition has not); as annotate() does when a sheet cannot be
+        /// read; and as deriving the connectivity does, when it is needed.
+        /// When it fails nothing has changed.
+        [[nodiscard]] Result<schematic::ItemModificationReport> modifyItems(const Environment& environment, const modification::Predicate& predicate,
+                                                                            const modification::Transform& transform, const schematic::ItemScope& scope = {});
 
         // --- settings -----------------------------------------------------------------
         //
