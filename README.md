@@ -63,8 +63,9 @@ submodules `ThirdParty/pdfium`, `ThirdParty/dragonbox` and `ThirdParty/fast_floa
 with abseil, Highway, HarfBuzz's subsetter, ICU, FreeType, libjpeg and zlib, and Clang or
 GCC. Without them those checks are left out; the library does not use PDFium.
 
-Options: `QICAD_BUILD_TESTS`, `QICAD_BUILD_TOOLS`, `QICAD_WARNINGS_AS_ERRORS`,
-`QICAD_FETCH_JSON`, `QICAD_WITH_JPEG` (default on; when off, JPEG images in
+Options: `QICAD_BUILD_TESTS`, `QICAD_BUILD_TOOLS`, `QICAD_WARNINGS_AS_ERRORS`
+(default on), `QICAD_USE_CONDA` (default off: conda environments on PATH are
+not searched for dependencies), `QICAD_FETCH_JSON`, `QICAD_WITH_JPEG` (default on; when off, JPEG images in
 old schematics keep their stored scale), `QICAD_WITH_FONTS` (default on; when
 off, `Font::measureText` fails with `RenderingFailed`). The library installs a CMake package:
 `find_package(qicad)` → `qicad::qicad`.

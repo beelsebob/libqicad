@@ -1023,7 +1023,7 @@ namespace qicad::detail::step {
                         top = above[top];
                     }
                     const std::size_t edge = shell.edges.size();
-                    shell.edges.push_back({vertex(_risers[r].at, _risers[r].slab), vertex(_risers[top].at, _risers[top].slab + 1), std::nullopt});
+                    shell.edges.push_back({vertex(_risers[r].at, _risers[r].slab), vertex(_risers[top].at, _risers[top].slab + 1), std::nullopt, std::nullopt});
                     for (std::size_t at = r;; at = above[at]) {
                         riserEdge[at] = edge;
                         if (at == top) {
@@ -1034,11 +1034,11 @@ namespace qicad::detail::step {
                 std::vector<std::size_t> flatEdge(_flats.size());
                 for (std::size_t f = 0; f < _flats.size(); ++f) {
                     flatEdge[f] = shell.edges.size();
-                    shell.edges.push_back({vertex(_flats[f].run.from, _flats[f].level), vertex(_flats[f].run.to, _flats[f].level), exact(_flats[f].run)});
+                    shell.edges.push_back({vertex(_flats[f].run.from, _flats[f].level), vertex(_flats[f].run.to, _flats[f].level), exact(_flats[f].run), std::nullopt});
                 }
                 std::vector<std::pair<int, int>> uses(shell.edges.size(), {0, 0});
                 for (const Face& given : _faces) {
-                    Shell::Face face{given.side, given.bottom, given.top, given.up, {}};
+                    Shell::Face face{given.side, given.bottom, given.top, given.up, {}, std::nullopt};
                     for (const auto& loop : given.loops) {
                         std::vector<Shell::Use> edges;
                         for (const Use& use : loop) {

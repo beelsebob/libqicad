@@ -4094,8 +4094,8 @@ namespace qicad::detail::pcb {
             } else if (auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&item)) {
                 std::size_t inner = 0;
                 for (auto& child : footprint->footprint.items) {
-                    if (auto* zone = qicad::getIf<board::ZoneItem>(&child)) {
-                        checkThievingLayers(c, *zone, board.layers,
+                    if (auto* childZone = qicad::getIf<board::ZoneItem>(&child)) {
+                        checkThievingLayers(c, *childZone, board.layers,
                                             "kicad_pcb/footprint[" + std::to_string(footprints) + "]/zone[" + std::to_string(inner++) + "]");
                     }
                 }

@@ -35,7 +35,7 @@ TEST_CASE("board png: a PNG whose size follows the resolution") {
     const auto high = board.pngData({}, 0, 100);
     REQUIRE(high.has_value());
     // IHDR width and height, at twice the resolution, to within rounding.
-    for (const std::size_t at : {16, 20}) {
+    for (const std::size_t at : {std::size_t{16}, std::size_t{20}}) {
         const auto twice = static_cast<std::int64_t>(bigEndian(*high, at));
         const auto once = static_cast<std::int64_t>(bigEndian(*low, at));
         CHECK(std::abs(twice - 2 * once) <= 2);

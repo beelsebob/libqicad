@@ -512,8 +512,8 @@ namespace qicad::detail {
                     filledAsObstacle(*graphic);
                 } else if (auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&copy)) {
                     for (auto& child : footprint->footprint.items) {
-                        if (auto* graphic = qicad::getIf<board::ShapeItem>(&child)) {
-                            filledAsObstacle(*graphic);
+                        if (auto* childShape = qicad::getIf<board::ShapeItem>(&child)) {
+                            filledAsObstacle(*childShape);
                         }
                     }
                 }
@@ -670,7 +670,7 @@ namespace qicad::detail {
         return out;
     }
 
-    bool EdgeChecks::compareOn(std::size_t layer, const LayerCopper& copper, drc::Report& report, const Advanced& advanced) const {
+    bool EdgeChecks::compareOn(std::size_t layer, const LayerCopper& copper, drc::Report&, const Advanced& advanced) const {
         Data& data = *_data;
         const auto& items = data.onLayer[layer];
         std::vector<Whereabouts> whereabouts(items.size(), Whereabouts::Unknown);

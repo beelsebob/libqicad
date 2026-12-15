@@ -326,7 +326,7 @@ namespace qicad {
                         if (c == '~') {
                             if (!inner.bar) {
                                 inner.bar = bars.size();
-                                bars.push_back({style.scale, style.rise});
+                                bars.push_back({style.scale, style.rise, 0.0, std::nullopt});
                             }
                         } else {
                             inner.scale = style.scale * 0.7;

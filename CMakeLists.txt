@@ -1,5 +1,54 @@
 cmake_minimum_required(VERSION 3.25)
 
+# --- conda --------------------------------------------------------------------
+
+# CMake searches the prefix above every bin directory on PATH, so an active
+# conda environment lends its own harfbuzz, nlohmann_json and install_name_tool.
+# Its include directory then also carries its own ICU headers, which shadow
+# the ICU the library links against, and the link fails with missing
+# versioned symbols (u_strToUpper_78 and so on).  Leave conda prefixes out of
+# the search unless asked for.  Set before project() so that the toolchain
+# programs it looks up are not taken from conda either.
+option(QICAD_USE_CONDA "Let dependencies be found in conda environments on PATH" OFF)
+if(NOT QICAD_USE_CONDA)
+    set(qicad_conda_prefixes)
+    foreach(var CONDA_PREFIX CONDA_PREFIX_1)
+        if(DEFINED ENV{${var}})
+            list(APPEND qicad_conda_prefixes "$ENV{${var}}")
+        endif()
+    endforeach()
+    if(DEFINED ENV{CONDA_EXE})
+        set(qicad_conda_exe "$ENV{CONDA_EXE}")
+        cmake_path(GET qicad_conda_exe PARENT_PATH qicad_conda_bin)
+        cmake_path(GET qicad_conda_bin PARENT_PATH qicad_conda_root)
+        list(APPEND qicad_conda_prefixes "${qicad_conda_root}")
+    endif()
+    # Any other environment on PATH: a bin directory beside conda-meta.
+    set(qicad_path "$ENV{PATH}")
+    if(NOT WIN32)
+        string(REPLACE ":" ";" qicad_path "${qicad_path}")
+    endif()
+    foreach(dir IN LISTS qicad_path)
+        cmake_path(GET dir PARENT_PATH qicad_parent)
+        if(qicad_parent AND IS_DIRECTORY "${qicad_parent}/conda-meta")
+            list(APPEND qicad_conda_prefixes "${qicad_parent}")
+        endif()
+    endforeach()
+    list(REMOVE_DUPLICATES qicad_conda_prefixes)
+    if(qicad_conda_prefixes)
+        # Prefixes for packages and libraries; their program directories,
+        # which find_program takes straight from PATH, for programs.
+        list(APPEND CMAKE_IGNORE_PREFIX_PATH ${qicad_conda_prefixes})
+        foreach(prefix IN LISTS qicad_conda_prefixes)
+            list(APPEND CMAKE_IGNORE_PATH
+                "${prefix}/bin" "${prefix}/Library/bin" "${prefix}/Scripts")
+        endforeach()
+        list(JOIN qicad_conda_prefixes ", " qicad_conda_list)
+        message(STATUS "qicad: not searching conda prefixes ${qicad_conda_list} "
+            "(set QICAD_USE_CONDA=ON to use them)")
+    endif()
+endif()
+
 project(qicad
     VERSION 0.1.0
     DESCRIPTION "Clean-room C++23 library for reading and writing KiCad project files"
@@ -32,7 +81,7 @@ endif()
 
 option(QICAD_BUILD_TESTS "Build the qicad unit tests" ${PROJECT_IS_TOP_LEVEL})
 option(QICAD_BUILD_TOOLS "Build the qicad command-line tool" ${PROJECT_IS_TOP_LEVEL})
-option(QICAD_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
+option(QICAD_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" ON)
 option(QICAD_FETCH_JSON "Download nlohmann_json if it is not installed" ON)
 option(QICAD_WITH_JPEG "Read JPEG image resolution with libjpeg (schematic image-scale upgrades)" ON)
 option(QICAD_WITH_FONTS "Measure outline-font text with FreeType, HarfBuzz and Fontconfig" ON)

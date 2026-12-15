@@ -617,8 +617,8 @@ namespace qicad {
             }
             const double minArea = settings.hatchMinHoleArea * side * side;
             std::vector<BRep2d> holes;
-            for (auto i = static_cast<std::int64_t>(std::floor(low[0] / pitch)); i * pitch <= high[0]; ++i) {
-                for (auto j = static_cast<std::int64_t>(std::floor(low[1] / pitch)); j * pitch <= high[1]; ++j) {
+            for (auto i = static_cast<std::int64_t>(std::floor(low[0] / pitch)); static_cast<double>(i) * pitch <= high[0]; ++i) {
+                for (auto j = static_cast<std::int64_t>(std::floor(low[1] / pitch)); static_cast<double>(j) * pitch <= high[1]; ++j) {
                     const Matrix3x3d at = toBoard * geo::translationMatrix(Vector2d{static_cast<double>(i) * pitch, static_cast<double>(j) * pitch});
                     BRep2d placed = upright(detail::placedShape(hole, at));
                     if (!meet(placed.boundingBox(), box)) {
@@ -1734,19 +1734,19 @@ namespace qicad {
                         }
                         const Point2d from = startIn ? points[2 * k] : points[2 * k + 1];
                         const Vector2d along = startIn ? points[2 * k + 1] - points[2 * k] : points[2 * k] - points[2 * k + 1];
-                        const double reach = along.magnitude();
-                        if (!(reach > 0.0)) {
+                        const double span = along.magnitude();
+                        if (!(span > 0.0)) {
                             continue;
                         }
                         const Vector2d direction = along.normalised();
-                        const std::optional<double> centre = exit(envelope, from, direction, reach);
+                        const std::optional<double> centre = exit(envelope, from, direction, span);
                         if (!centre) {
                             continue;
                         }
                         const Vector2d side = Vector2d{-direction.y(), direction.x()} * (thermal.width / 2.0);
                         const Point2d back = from - direction * (thermal.width / 2.0);
-                        const std::optional<double> right = exit(envelope, back - side, direction, reach + thermal.width);
-                        const std::optional<double> left = exit(envelope, back + side, direction, reach + thermal.width);
+                        const std::optional<double> right = exit(envelope, back - side, direction, span + thermal.width);
+                        const std::optional<double> left = exit(envelope, back + side, direction, span + thermal.width);
                         if (!right || !left) {
                             continue;
                         }

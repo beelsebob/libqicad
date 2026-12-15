@@ -1049,10 +1049,10 @@ namespace qicad::detail::reflow {
             std::optional<Wall> wall;
             BRep2d barrel = hole.bore;
             if (!pin.hull.empty()) {
-                Wall standing;
-                standing.closed = true;
-                standing.bottom = 0.0;
-                standing.top = pin.top;
+                Wall standingWall;
+                standingWall.closed = true;
+                standingWall.bottom = 0.0;
+                standingWall.top = pin.top;
                 std::vector<Point2d> foot;
                 BRep2d section;
                 if (pin.radius) {
@@ -1064,13 +1064,13 @@ namespace qicad::detail::reflow {
                         const double a = 2.0 * std::numbers::pi * k / sides;
                         foot.push_back(pin.centre + Point2d{std::cos(a), std::sin(a)} * radius);
                     }
-                    standing.radius = radius;
-                    standing.centre = pin.centre;
+                    standingWall.radius = radius;
+                    standingWall.centre = pin.centre;
                     pinPerimeter = 2.0 * std::numbers::pi * radius;
                     section = geo::Circle2d{upright.out(pin.centre), radius}.brep();
                 } else {
                     foot = pin.hull;
-                    standing.profile = pin.hull;
+                    standingWall.profile = pin.hull;
                     pinPerimeter = perimeterOf(foot);
                     std::vector<Point2d> placed;
                     for (const Point2d& p : foot) {
@@ -1086,7 +1086,7 @@ namespace qicad::detail::reflow {
                 }
                 std::ranges::reverse(foot);
                 region.push_back(std::move(foot));
-                wall = standing;
+                wall = standingWall;
                 barrel = hole.bore.subtracted(anticlockwise(section));
             }
             plan.volume = deposit.volume + filletVolume(areaOf(region), padPerimeter, pinPerimeter);

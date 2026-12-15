@@ -1319,7 +1319,7 @@ namespace qicad {
                 return std::unexpected(lines.error());
             }
             for (auto& line : *lines) {
-                layer.lines->push_back({std::move(line.text), layer.frame * placement * line.matrix});
+                layer.lines->push_back({std::move(line.text), layer.frame * placement * line.matrix, {}});
             }
             return {};
         }

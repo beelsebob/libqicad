@@ -676,7 +676,7 @@ namespace qicad::detail {
 
         /// Measures the rings of a footprint's plated pads, the holes at `group`, each
         /// record once, on the first layer it gives a land to.
-        void checkPadLands(const std::pair<std::size_t, std::size_t>& group, std::vector<Error>& warnings, std::mutex& warningsHeld, std::vector<drc::Violation>& found) const {
+        void checkPadLands(const std::pair<std::size_t, std::size_t>& group, std::vector<Error>& reportWarnings, std::mutex& warningsHeld, std::vector<drc::Violation>& found) const {
             const auto [begin, end] = group;
             std::vector<std::set<std::string>> measured(end - begin);
             const std::size_t item = holes[begin].reference.item;
@@ -684,7 +684,7 @@ namespace qicad::detail {
                 auto lands = BoardAccess::wholeLands(inputs.board, inputs.board.items()[item], stack[l], inputs.environment);
                 if (!lands) {
                     const std::scoped_lock lock(warningsHeld);
-                    warnings.push_back({lands.error().code, "item " + std::to_string(item) + "'s lands on " + drc::layerName(stack[l], inputs.board) + " could not be found, so were not measured: " + lands.error().message});
+                    reportWarnings.push_back({lands.error().code, "item " + std::to_string(item) + "'s lands on " + drc::layerName(stack[l], inputs.board) + " could not be found, so were not measured: " + lands.error().message});
                     continue;
                 }
                 for (const auto& land : *lands) {
