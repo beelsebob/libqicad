@@ -10,7 +10,7 @@ endfunction()
 # These check that infinities and NaNs are refused, or found where they
 # could be, which fast math would assume never happen.
 if(NOT MSVC)
-    set_source_files_properties(TestBoard.cpp TestGeometry.cpp TestSpatialIndex.cpp TestValidation.cpp PROPERTIES COMPILE_OPTIONS -fno-finite-math-only)
+    set_source_files_properties(TestBoard.cpp TestGeometry.cpp TestGltf.cpp TestSpatialIndex.cpp TestValidation.cpp PROPERTIES COMPILE_OPTIONS -fno-finite-math-only)
 endif()
 
 add_executable(qicad_tests

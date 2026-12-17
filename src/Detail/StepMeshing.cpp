@@ -261,8 +261,9 @@ namespace qicad::detail::step {
             // A cap: the chain, a cut to the pole, along the pole, and back.
             const auto cap = [&](const Chain& chain, const UPole& pole) {
                 Polygon polygon = chain.corners;
-                const Corner& last = polygon.back();
-                const Corner& first = polygon.front();
+                // Copies: appending to `polygon` below may move its corners.
+                const Corner last = polygon.back();
+                const Corner first = polygon.front();
                 polygon.back().freeNext = true;
                 const Polygon up = cut(last.uv, Point2d(last.uv.x(), pole.v));
                 append(polygon, up, 0.0);
@@ -349,6 +350,13 @@ namespace qicad::detail::step {
         std::vector<double> out;
         if (lines.empty()) {
             return out;
+        }
+        // Far more turns than any face makes: a span this long (or not
+        // finite) can only come from parameters gone wrong, and counting its
+        // lines round a period would not end (nor, past 2^53, would `k`).
+        constexpr double mostPeriods = 1e4;
+        if (period && (!std::isfinite(a) || !std::isfinite(b) || !(std::abs(b - a) / *period <= mostPeriods))) {
+            throw Runaway(std::format("a span of {} to {} round a period of {}", a, b, *period));
         }
         const double low = std::min(a, b) + tolerance;
         const double high = std::max(a, b) - tolerance;
@@ -1411,7 +1419,18 @@ namespace qicad::detail::step {
         }
         for (const Geometry::Shell& shell : _geometry.bodies[index].shells) {
             for (const std::size_t f : shell.faces) {
-                face(f, shell.reversed, out);
+                const std::size_t positions = out.positions.size();
+                const std::size_t triangles = out.triangles.size();
+                try {
+                    face(f, shell.reversed, out);
+                } catch (const Lattice::Runaway& runaway) {
+                    // Whatever of the face was emitted taken back out.
+                    out.positions.resize(positions);
+                    out.normals.resize(positions);
+                    out.triangles.resize(triangles);
+                    out.faces.resize(triangles);
+                    problem(std::format("has a face with {}, which this library cannot mesh, so it is left out", runaway.what()));
+                }
             }
         }
         return out;

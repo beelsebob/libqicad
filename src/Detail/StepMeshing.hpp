@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -42,8 +43,15 @@ namespace qicad::detail::step {
         /// Parameters this close (by rounding) are the same.
         double tolerance = 0.0;
 
+        /// Thrown by between() for a span no face can have: not finite, or
+        /// round the period more times than any real face goes (parameters
+        /// gone wrong upstream), rather than counting lines without end.
+        struct Runaway : std::runtime_error {
+            using std::runtime_error::runtime_error;
+        };
+
         /// The lines strictly between `a` and `b` (not within the tolerance of
-        /// either), in order from `a` to `b`.
+        /// either), in order from `a` to `b`.  Throws Runaway (see there).
         [[nodiscard]] std::vector<double> between(double a, double b) const;
         /// The line within the tolerance of `at`, if any.
         [[nodiscard]] std::optional<double> near(double at) const;

@@ -1235,6 +1235,9 @@ TEST_CASE("step meshing: closed solids of known volume, each triangle within the
         // Radius 2, cut flat at z = -1.2 and z = 1.6.
         {"ball.step", pi * ((4.0 * 1.6 - 1.6 * 1.6 * 1.6 / 3.0) - (4.0 * -1.2 + 1.2 * 1.2 * 1.2 / 3.0)), 2.0 * pi * 2.0 * 2.8 + pi * (1.6 * 1.6 + 1.2 * 1.2),
          true},
+        // cone.step with no seam: the side's loop only its base, winding round
+        // the surface, the face a cap cut open up to the apex.
+        {"seamless_cone.step", pi * 9.0 * 4.0 / 3.0, pi * 3.0 * 5.0 + pi * 9.0, true},
         {"torus.step", 2.0 * pi * pi * 5.0 * 1.0, 4.0 * pi * pi * 5.0 * 1.0, true},
         // A degree-2 Bézier patch over 10 × 10 mm: its mean height is its
         // control points' (5, 6, 5 / 6, 9, 6 / 5, 6, 5).
@@ -1250,6 +1253,7 @@ TEST_CASE("step meshing: closed solids of known volume, each triangle within the
             const Meshed meshed = meshedBody(geometry, 0, maxError, &problems);
             CHECK(problems.empty());
             CHECK(meshed.closed);
+            CHECK(std::ranges::all_of(meshed.triangles.positions, [](const Vector3d& p) { return std::isfinite(p.x()) && std::isfinite(p.y()) && std::isfinite(p.z()); }));
             CHECK(meshed.volume > 0.0);
             CHECK(std::abs(meshed.volume - fixture.volume) <= maxError * fixture.area);
             if (!fixture.curved) {
@@ -1277,7 +1281,7 @@ TEST_CASE("step meshing: closed solids of known volume, each triangle within the
             } else if (fixture.name == "cylinder.step") {
                 // The side's points; the ends are flat.
                 check([](const Vector3d& p) { return p.z() > 1e-9 && p.z() < 5.0 - 1e-9 ? std::hypot(p.x(), p.y()) - 2.0 : 0.0; });
-            } else if (fixture.name == "cone.step") {
+            } else if (fixture.name == "cone.step" || fixture.name == "seamless_cone.step") {
                 // How far inside the cone's side (in its half plane) a point off the base is.
                 check([](const Vector3d& p) { return p.z() > 1e-9 ? (std::hypot(p.x(), p.y()) * 4.0 + p.z() * 3.0 - 12.0) / 5.0 : 0.0; });
             }
@@ -1388,6 +1392,30 @@ namespace {
     }
 
 }  // namespace
+
+TEST_CASE("step meshing: a lattice's lines across a span gone wrong throw, rather than run on") {
+    step::Lattice lattice;
+    lattice.lines = {0.0, 1.0, 2.0};
+    lattice.period = 3.0;
+    lattice.tolerance = 1e-9;
+    CHECK((lattice.between(0.5, 7.5) == std::vector<double>{1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0}));
+    CHECK((lattice.between(7.5, 0.5) == std::vector<double>{7.0, 6.0, 5.0, 4.0, 3.0, 2.0, 1.0}));
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const double inf = std::numeric_limits<double>::infinity();
+    for (const auto& [a, b] : std::vector<std::pair<double, double>>{{0.0, 1e103}, {-1e20, 0.0}, {0.0, inf}, {-inf, 0.0}, {nan, 1.0}, {1.0, nan}}) {
+        bool threw = false;
+        try {
+            (void)lattice.between(a, b);
+        } catch (const step::Lattice::Runaway&) {
+            threw = true;
+        }
+        CHECK(threw);
+    }
+    // Without a period, a span of any length has only the lines there are.
+    lattice.period.reset();
+    CHECK((lattice.between(-1e103, 1e103) == std::vector<double>{0.0, 1.0, 2.0}));
+    CHECK((lattice.between(-inf, inf) == std::vector<double>{0.0, 1.0, 2.0}));
+}
 
 TEST_CASE("step meshing: faces bending one way swept between lines across them") {
     const double pi = std::numbers::pi;
