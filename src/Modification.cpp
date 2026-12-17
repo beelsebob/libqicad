@@ -21,6 +21,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <regex>
 #include <set>
@@ -1069,6 +1070,33 @@ namespace qicad {
 
             ValueType typeOfValue(const Value& value);
 
+            /// The language of the item the object attributes `through` lead
+            /// to from an item of `language`.
+            Result<const Language*> objectLanguage(const Language& language, const std::vector<std::string>& through) {
+                const Language* at = &language;
+                for (const std::string& name : through) {
+                    const ObjectAttribute* object = at->object(name);
+                    if (object == nullptr) {
+                        return std::unexpected(Error{ErrorCode::InvalidArgument, std::format("@{} gives no item to read through", name)});
+                    }
+                    at = &object->language();
+                }
+                return at;
+            }
+
+            /// The item the object attributes `through` lead to from `use`;
+            /// null when one gives none.
+            const Subject* objectOf(const Subject& use, const std::vector<std::string>& through) {
+                const Subject* at = &use;
+                for (const std::string& name : through) {
+                    at = at->object(name);
+                    if (at == nullptr) {
+                        return nullptr;
+                    }
+                }
+                return at;
+            }
+
             /// What an expression gives, and when it is a function written there,
             /// what that gives.
             struct Typed {
@@ -1086,9 +1114,16 @@ namespace qicad {
                         if constexpr (std::is_same_v<E, ConstantExpression>) {
                             return Typed{typeOfValue(e.value)};
                         } else if constexpr (std::is_same_v<E, FieldValueExpression>) {
+                            if (auto through = objectLanguage(language, e.through); !through) {
+                                return std::unexpected(std::move(through.error()));
+                            }
                             return Typed{Text};
                         } else if constexpr (std::is_same_v<E, AttributeValueExpression>) {
-                            const auto found = language.attribute(e.attribute);
+                            auto through = objectLanguage(language, e.through);
+                            if (!through) {
+                                return std::unexpected(std::move(through.error()));
+                            }
+                            const auto found = (*through)->attribute(e.attribute);
                             if (!found) {
                                 return std::unexpected(Error{ErrorCode::InvalidArgument, std::format("there is no attribute @{}", e.attribute)});
                             }
@@ -1623,12 +1658,16 @@ namespace qicad {
                         if constexpr (std::is_same_v<E, ConstantExpression>) {
                             return Evaluator([value = e.value](const Subject&, bool, const Scope*) -> Result<Value> { return value; });
                         } else if constexpr (std::is_same_v<E, FieldValueExpression>) {
-                            return Evaluator([field = e.field, literal = e.literal](const Subject& use, bool stored, const Scope*) -> Result<Value> {
-                                return use.field(field, literal || stored);
-                            });
-                        } else if constexpr (std::is_same_v<E, AttributeValueExpression>) {
                             return Evaluator(
-                                [attribute = e.attribute](const Subject& use, bool, const Scope*) -> Result<Value> { return use.attribute(attribute); });
+                                [field = e.field, literal = e.literal, through = e.through](const Subject& use, bool stored, const Scope*) -> Result<Value> {
+                                    const Subject* object = objectOf(use, through);
+                                    return object != nullptr ? object->field(field, literal || stored) : std::string();
+                                });
+                        } else if constexpr (std::is_same_v<E, AttributeValueExpression>) {
+                            return Evaluator([attribute = e.attribute, through = e.through](const Subject& use, bool, const Scope*) -> Result<Value> {
+                                const Subject* object = objectOf(use, through);
+                                return object != nullptr ? object->attribute(attribute) : Result<Value>(Value(NullValue{}));
+                            });
                         } else if constexpr (std::is_same_v<E, ParameterExpression>) {
                             return Evaluator([name = e.name](const Subject&, bool, const Scope* scope) -> Result<Value> {
                                 for (const Scope* at = scope; at != nullptr; at = at->outer) {
@@ -1906,7 +1945,10 @@ namespace qicad {
             /// What an expression reads of its subject: the attributes and
             /// functions it names, and whether it reads a field.
             struct Reads {
+                /// The item's own attributes, object attributes among them.
                 std::set<std::string> attributes;
+                /// Attributes read of objects.
+                std::set<std::string> members;
                 std::set<std::string> functions;
                 bool fields = false;
             };
@@ -1933,9 +1975,18 @@ namespace qicad {
                         if constexpr (std::is_same_v<E, ConstantExpression>) {
                             collectValueReads(e.value, reads);
                         } else if constexpr (std::is_same_v<E, FieldValueExpression>) {
-                            reads.fields = true;
+                            if (e.through.empty()) {
+                                reads.fields = true;
+                            } else {
+                                reads.attributes.insert(e.through.front());
+                            }
                         } else if constexpr (std::is_same_v<E, AttributeValueExpression>) {
-                            reads.attributes.insert(e.attribute);
+                            if (e.through.empty()) {
+                                reads.attributes.insert(e.attribute);
+                            } else {
+                                reads.attributes.insert(e.through.front());
+                                reads.members.insert(e.attribute);
+                            }
                         } else if constexpr (std::is_same_v<E, ParameterExpression>) {
                         } else if constexpr (std::is_same_v<E, ArrayExpression>) {
                             for (const auto& each : e.elements) {
@@ -1959,7 +2010,7 @@ namespace qicad {
                 if (reads.fields && !own.fields) {
                     return true;
                 }
-                if (std::ranges::any_of(reads.attributes, [&own](const std::string& name) { return !own.attribute(name); })) {
+                if (std::ranges::any_of(reads.attributes, [&own](const std::string& name) { return !own.attribute(name) && own.object(name) == nullptr; })) {
                     return true;
                 }
                 // Only the language's own functions can be lacked: those of the
@@ -2102,19 +2153,57 @@ namespace qicad {
                 }
 
             private:
+                static bool isWordCharacter(char c) {
+                    return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
+                }
+
+                /// The end of the word (letters, digits and `_`) at `from`.
+                [[nodiscard]] std::size_t wordEnd(std::size_t from) const {
+                    while (from < _text.size() && isWordCharacter(_text[from])) {
+                        ++from;
+                    }
+                    return from;
+                }
+
+                /// An attribute's name right after its `@`, at `_at`: `NAME`, or
+                /// `(NAME)` with spaces inside the parentheses allowed.  Gives
+                /// the name and where it ends, past any `)`; leaves `_at`.
+                Result<std::pair<std::string, std::size_t>> attributeWord() const {
+                    std::size_t from = _at;
+                    const bool parenthesised = from < _text.size() && _text[from] == '(';
+                    if (parenthesised) {
+                        ++from;
+                        while (from < _text.size() && std::isspace(static_cast<unsigned char>(_text[from])) != 0) {
+                            ++from;
+                        }
+                    }
+                    std::size_t end = wordEnd(from);
+                    std::string name(_text.substr(from, end - from));
+                    if (name.empty()) {
+                        return std::unexpected(Error{ErrorCode::InvalidSyntax,
+                                                     std::format("at column {}: expected an attribute's name right after @{}", column(from), parenthesised ? "(" : "")});
+                    }
+                    if (parenthesised) {
+                        while (end < _text.size() && std::isspace(static_cast<unsigned char>(_text[end])) != 0) {
+                            ++end;
+                        }
+                        if (end == _text.size() || _text[end] != ')') {
+                            return std::unexpected(Error{ErrorCode::InvalidSyntax, std::format("at column {}: expected ), found {}", column(end), foundAt(end))});
+                        }
+                        ++end;
+                    }
+                    return std::pair{std::move(name), end};
+                }
+
                 /// An attribute's name after `@`, from `_at` (when `settable`, one
                 /// that can be set), which must exist.  Leaves `_at` after it.
                 Result<std::string> attributeName(bool settable) {
                     const std::size_t begin = _at - 1;
-                    std::size_t end = _at;
-                    while (end < _text.size() && (std::isalnum(static_cast<unsigned char>(_text[end])) != 0 || _text[end] == '_')) {
-                        ++end;
+                    auto word = attributeWord();
+                    if (!word) {
+                        return std::unexpected(std::move(word.error()));
                     }
-                    std::string name(_text.substr(_at, end - _at));
-                    if (name.empty()) {
-                        return std::unexpected(
-                            Error{ErrorCode::InvalidSyntax, std::format("at column {}: expected an attribute's name right after @", column(_at))});
-                    }
+                    auto [name, end] = std::move(*word);
                     const auto found = _language.attribute(name);
                     if (!found) {
                         return std::unexpected(Error{
@@ -2421,15 +2510,7 @@ namespace qicad {
                         return fieldValue();
                     }
                     if (isSymbol("@")) {
-                        auto name = attributeName(false);
-                        if (!name) {
-                            return std::unexpected(std::move(name.error()));
-                        }
-                        const auto found = _language.attribute(*name);
-                        if (auto read = next(); !read) {
-                            return std::unexpected(read.error());
-                        }
-                        return Parsed{AttributeValueExpression{std::move(*name)}, readType(*found), at.offset, _end};
+                        return attributeValue(at);
                     }
                     if (isSymbol("[")) {
                         return arrayValue();
@@ -2570,10 +2651,86 @@ namespace qicad {
                     return out;
                 }
 
+                /// `@ATTRIBUTE`, or through object attributes `@OBJECT.$(FIELD)`,
+                /// `@OBJECT.$$(FIELD)` or `@OBJECT.@ATTRIBUTE`, the current
+                /// token `at` its first `@`.
+                Result<Parsed> attributeValue(const Token& at) {
+                    std::vector<std::string> through;
+                    const Language* language = &_language;
+                    while (true) {
+                        const std::size_t begin = _at - 1;
+                        auto word = attributeWord();
+                        if (!word) {
+                            return std::unexpected(std::move(word.error()));
+                        }
+                        auto [name, end] = std::move(*word);
+                        if (const ObjectAttribute* object = language->object(name); object != nullptr) {
+                            if (end == _text.size() || _text[end] != '.') {
+                                return std::unexpected(Error{ErrorCode::InvalidArgument,
+                                                             std::format("at column {}: @{} is an item: read its fields and attributes as @{}.$(FIELD) "
+                                                                         "and @{}.@ATTRIBUTE",
+                                                                         column(begin), name, name, name)});
+                            }
+                            through.push_back(std::move(name));
+                            language = &object->language();
+                            _at = end + 1;
+                            if (_text.substr(_at).starts_with("$$") || _text.substr(_at).starts_with("$")) {
+                                const bool literal = _text.substr(_at).starts_with("$$");
+                                _at += literal ? 2 : 1;
+                                return fieldBody(at.offset, literal, std::move(through));
+                            }
+                            if (_at < _text.size() && _text[_at] == '@') {
+                                ++_at;
+                                continue;
+                            }
+                            return std::unexpected(Error{ErrorCode::InvalidSyntax,
+                                                         std::format("at column {}: expected $(...), $$(...) or @ after ., found {}", column(_at), foundAt(_at))});
+                        }
+                        const auto found = language->attribute(name);
+                        if (!found) {
+                            return std::unexpected(Error{
+                                ErrorCode::InvalidArgument,
+                                through.empty() ? std::format("at column {}: there is no attribute @{} (a field's value is written $(...))", column(begin), name)
+                                                : std::format("at column {}: {} has no attribute @{}", column(begin), language->subject, name)});
+                        }
+                        if (end < _text.size() && _text[end] == '.' && end + 1 < _text.size() && (_text[end + 1] == '$' || _text[end + 1] == '@')) {
+                            std::string objects;
+                            for (const ObjectAttribute& object : language->objects) {
+                                objects += std::format("{}@{}", objects.empty() ? "" : " or ", object.name);
+                            }
+                            return std::unexpected(Error{
+                                ErrorCode::InvalidArgument,
+                                std::format("at column {}: @{} is a value, not an item, so nothing is read through it with .{}", column(begin), name,
+                                            objects.empty() ? std::string() : std::format(" (read through {})", objects))});
+                        }
+                        _at = end;
+                        if (auto read = next(); !read) {
+                            return std::unexpected(read.error());
+                        }
+                        return Parsed{AttributeValueExpression{std::move(name), std::move(through)}, readType(*found), at.offset, _end};
+                    }
+                }
+
                 /// `$(FIELD)` or `$$(FIELD)`, the current token its `$` or `$$`.
                 Result<Parsed> fieldValue() {
                     const std::size_t begin = _token.offset;
                     const bool literal = isSymbol("$$");
+                    return fieldBody(begin, literal, {});
+                }
+
+                /// The rest of `$(FIELD)` or `$$(FIELD)`, from after its `$`
+                /// or `$$`, read through the object attributes `through`.
+                Result<Parsed> fieldBody(std::size_t begin, bool literal, std::vector<std::string> through) {
+                    // `$NAME`: a name of one word, right after the `$`.
+                    if (_at < _text.size() && isWordCharacter(_text[_at])) {
+                        const std::size_t end = wordEnd(_at);
+                        std::string name(_text.substr(_at, end - _at));
+                        _at = end;
+                        if (auto read = next(); !read) {
+                            return std::unexpected(read.error());
+                        }
+                        return Parsed{FieldValueExpression{std::move(name), literal, std::move(through)}, ValueType::Text, begin, _end};
+                    }
                     skipSpaces();
                     if (_at == _text.size() || _text[_at] != '(') {
                         return std::unexpected(Error{
@@ -2592,7 +2749,7 @@ namespace qicad {
                     if (auto read = next(); !read) {
                         return std::unexpected(read.error());
                     }
-                    return Parsed{FieldValueExpression{std::move(*name), literal}, ValueType::Text, begin, _end};
+                    return Parsed{FieldValueExpression{std::move(*name), literal, std::move(through)}, ValueType::Text, begin, _end};
                 }
 
                 /// The function named by `name` applied to its arguments, from its `(`.
@@ -2950,6 +3107,11 @@ namespace qicad {
             return principalField(letters);
         }
 
+        const ObjectAttribute* Language::object(std::string_view name) const {
+            const auto found = std::ranges::find(objects, name, &ObjectAttribute::name);
+            return found == objects.end() ? nullptr : &*found;
+        }
+
         std::optional<Attribute> Language::attribute(std::string_view name) const {
             const auto found = std::ranges::find(attributes, name, &NamedAttribute::name);
             return found == attributes.end() ? std::nullopt : std::optional(found->attribute);
@@ -2990,7 +3152,37 @@ namespace qicad {
                         out.exclusive.push_back(group);
                     }
                 }
+                for (const ObjectAttribute& object : each->objects) {
+                    if (out.object(object.name) == nullptr) {
+                        out.objects.push_back(object);
+                    }
+                }
                 out.fields = out.fields || each->fields;
+            }
+            // An object attribute several have reads in their languages,
+            // merged as they are first read (the languages may not be made yet).
+            for (ObjectAttribute& object : out.objects) {
+                std::vector<std::function<const Language&()>> sources;
+                for (const Language* each : languages) {
+                    if (const ObjectAttribute* own = each->object(object.name)) {
+                        sources.push_back(own->language);
+                    }
+                }
+                if (sources.size() < 2) {
+                    continue;
+                }
+                auto made = std::make_shared<std::optional<Language>>();
+                auto once = std::make_shared<std::once_flag>();
+                object.language = [made, once, sources, name = object.name]() -> const Language& {
+                    std::call_once(*once, [&] {
+                        std::vector<const Language*> each;
+                        for (const auto& source : sources) {
+                            each.push_back(&source());
+                        }
+                        *made = merged(name, each);
+                    });
+                    return **made;
+                };
             }
             return out;
         }
@@ -3182,7 +3374,7 @@ namespace qicad {
         bool reads(const Expression& expression, std::string_view attribute) {
             Reads found;
             collectReads(expression, found);
-            return found.attributes.contains(std::string(attribute));
+            return found.attributes.contains(std::string(attribute)) || found.members.contains(std::string(attribute));
         }
 
         bool reads(const Transform& transform, std::string_view attribute) {

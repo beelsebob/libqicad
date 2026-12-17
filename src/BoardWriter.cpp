@@ -864,7 +864,14 @@ namespace qicad::detail::pcb {
                                 List p("property");
                                 p.string(v.name);
                                 p.string(v.attributes.text.text);
-                                textAttributes(p, v.position, v.attributes);
+                                // Footprint filters are metadata, with no placement or effects.
+                                // (Its angle is the footprint's here, as a field's is written.)
+                                board::TextAttributes bare = v.attributes;
+                                bare.text.text.clear();
+                                const bool metadata = v.name == "ki_fp_filters" && v.position.position == Point2d() && bare == board::TextAttributes();
+                                if (!metadata) {
+                                    textAttributes(p, v.position, v.attributes);
+                                }
                                 extra(p, v.extra);
                                 l.add(std::move(p));
                             } else if constexpr (std::is_same_v<T, board::FootprintText>) {

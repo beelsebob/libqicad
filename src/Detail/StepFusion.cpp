@@ -421,7 +421,7 @@ namespace qicad::detail::step {
             /// the middle of one that comes back to its start) gathered.
             std::vector<Curve> gathered(const BRep2d::Loop& loop) {
                 std::vector<Curve> curves;
-                for (const Curve& curve : offsetsJoined(loop).edges) {
+                for (const Curve& curve : offsetStopsBridged(offsetsJoined(loop)).edges) {
                     curves.push_back(circular(curve));
                 }
                 if (curves.size() == 1) {

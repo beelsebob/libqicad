@@ -1194,6 +1194,8 @@ namespace qicad::board {
             for (const Kind& kind : kinds()) {
                 all.push_back(&kind.language);
             }
+            all.push_back(&fieldLanguage());
+            all.push_back(&footprintTextLanguage());
             return modification::merged("item", all);
         }();
         return language;

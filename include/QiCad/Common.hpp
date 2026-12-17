@@ -246,6 +246,11 @@ namespace qicad {
     /// A new random (version 4) UUID in canonical 8-4-4-4-12 form.
     [[nodiscard]] Uuid newUuid();
 
+    /// The name-based (version 5, SHA-1) UUID of `name`, its bytes as they
+    /// are, in the namespace `space`, in canonical form (RFC 9562).  None
+    /// when `space` is not 32 hexadecimal digits, with or without hyphens.
+    [[nodiscard]] std::optional<Uuid> nameBasedUuid(const Uuid& space, std::string_view name);
+
     /// Rule severity used by ERC and DRC configuration.
     enum class Severity {
         Ignore,   ///< "ignore"

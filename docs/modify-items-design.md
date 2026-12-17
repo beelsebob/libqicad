@@ -104,6 +104,29 @@ Every board item that has them: `@uuid` (read-only), `@locked`, `@layer`.
 | DrillMap | `@positionX/@positionY`, `@size`, `@layer` |
 | Comment, Unrecognized | only `@type` |
 
+## Fields as items
+
+**(decided 2026-12-17)** The fields of placed footprints, symbols, labels and
+sheets, and footprints' other text, are items of their own, after their
+owner, so that they can be shown, hidden and moved: `@type` is
+`FootprintField`, `FootprintText`, `SymbolField`, `LabelField` or
+`SheetField`.  They have no fields; the object attribute `@owner` gives their
+owner, whose fields and attributes are read after a `.`:
+
+    @type == 'FootprintField' && @name == 'Value' && (@owner.$(Reference) ~~ 'R.*' || @owner.$(Reference) ~~ 'C.*')
+    [@hidden = true]
+
+`@owner` is not a value of its own (it cannot be compared or set); the
+language reads `@OBJECT.$(FIELD)`, `@OBJECT.$$(FIELD)` and
+`@OBJECT.@ATTRIBUTE`.  It is not `@footprint`, which a placed footprint
+already has (its library ID).  A predicate of `true` now reaches fields too.
+
+| Type | Attributes |
+| --- | --- |
+| FootprintField | `@name` and `@text` (read-only), `@uuid`, `@locked`, `@hidden`, `@layer`, `@positionX/@positionY/@orientation` (footprint frame), text attributes, `@mirrored`, `@knockout`, `@keepUpright` |
+| FootprintText | as FootprintField, without `@name`; `@text` settable |
+| SymbolField, LabelField, SheetField | `@name` and `@text` (read-only), `@hidden`, `@showName`, `@positionX/@positionY/@orientation` (sheet), text attributes, `@color` |
+
 ## Library API
 
 **(decided)** `Schematic::modifyItems()` and `Board::modifyItems()` replace

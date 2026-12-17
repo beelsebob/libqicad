@@ -1413,6 +1413,9 @@ namespace qicad {
         }
 
         Result<BRep2d> copperOf(const board::FootprintProperty& property, const CopperLayer& layer) {
+            if (!property.drawn()) {
+                return BRep2d{};
+            }
             return footprintTextCopper(property.attributes, property.position, layer);
         }
 

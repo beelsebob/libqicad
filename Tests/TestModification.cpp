@@ -109,3 +109,26 @@ TEST_CASE("modification: a language's rules for transforms hold") {
     REQUIRE(!twice);
     CHECK(twice.error().message.find("every change reads the widget as it was") != std::string::npos);
 }
+
+TEST_CASE("modification: $NAME is $(NAME) for a one-word name, and @(NAME) is @NAME") {
+    const auto bare = parsePredicate("$Colour == 'red' && $$Name == 'W1' && @(size) > 4 && @( kind ) == 'gear' && twice(@(size)) == 9", widgets());
+    REQUIRE_OK(bare);
+    const auto passed = matches(*bare, sample(), widgets());
+    REQUIRE_OK(passed);
+    CHECK(*passed);
+    // The same expressions as written in full.
+    const auto full = parsePredicate("$(Colour) == 'red' && $$(Name) == 'W1' && @size > 4 && @kind == 'gear' && twice(@size) == 9", widgets());
+    REQUIRE_OK(full);
+    CHECK(*bare == *full);
+    // A bare name ends at the first character not in a word.
+    const auto joined = parsePredicate("$Colour++'!' == 'red!'", widgets());
+    REQUIRE_OK(joined);
+    CHECK(*matches(*joined, sample(), widgets()));
+    // Set by @(NAME) too.
+    const auto set = parseTransform("@(size) = 2", widgets());
+    REQUIRE_OK(set);
+    CHECK(*set == *parseTransform("@size = 2", widgets()));
+    const auto unclosed = parsePredicate("@(size > 4", widgets());
+    REQUIRE(!unclosed);
+    CHECK(unclosed.error().message.find("expected )") != std::string::npos);
+}

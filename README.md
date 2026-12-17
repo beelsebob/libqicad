@@ -707,6 +707,32 @@ schematic in its own KiCad major version's format as `annotate` does, and takes
 ./build/qicad renumberPages --dry-run path/to/root.kicad_sch
 ```
 
+`qicad updateBoard` updates a board from its schematic, as KiCad's Update PCB from
+Schematic does: footprints are added from the footprint libraries (grouped round the
+ICs and connectors they are nearest in the schematic, each next to the pin it joins and
+turned to point away from the IC, a part joined at both ends placed by its end that is
+not ground, or near both, a part in the way stepping aside, the groups arranged as their
+ICs are on the schematic), replaced when their assignment changed, given their symbols' references,
+values, fields and flags, and their pads the schematic's nets, and tracks, vias and zones
+follow the pads to their new nets. The options are those of KiCad's dialog, starting as it
+does (`--relink`, `--keep-footprints`, `--delete-unused`, `--override-locks`, `--group`,
+`--keep-fields`, `--remove-extra-fields`). `qicad updateSchematic` goes the other way, as
+Update Schematic from PCB does: references, values, footprint assignments, attributes,
+other fields and net names come from the board (each but `--no-...`), net changes being
+explained by swapping units and, with `--allow-pin-swaps`, pins where they can. Each takes
+a project (every sheet of it), a schematic or a board, or a board and its project, and
+finds the other by the project's name. Both write the files that change in place, as
+`modifyItems` does, list warnings as `erc` and `drc` do, at the footprint each is about
+(`board.kicad_pcb: warning: (148.50, 105.00) R1: ...`), print a count of the changes (and
+list each with `--verbose`), take `--dry-run`, and exit with 0, or 2 if it could
+not be done:
+
+```bash
+./build/qicad updateBoard --dry-run path/to/project.kicad_pro
+./build/qicad updateBoard --fp-lib-table path/to/fp-lib-table --delete-unused path/to/board.kicad_pcb
+./build/qicad updateSchematic --no-net-names path/to/project.kicad_pro
+```
+
 `qicad boardSetting` and `qicad schematicSetting` list, read and change the settings of a
 board or schematic, its own and its project's, by the names above. `ls` lists those at one
 level, the top or the group it is given, each group below as one line (`--recursive`

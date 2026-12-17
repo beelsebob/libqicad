@@ -99,12 +99,13 @@ namespace qicad {
         /// italic one, and is measured as it is.
         ///
         /// KiCad's stroke fonts are set in outline faces instead.  No face (or
-        /// an empty one), `Default Font` and `Inductance` are the library's
-        /// default font, Inductance, compiled into it: a fixed-width face of
-        /// even strokes, not KiCad's own stroke font, so its glyphs and
-        /// advances differ from KiCad's.  `KiCad Font` is the face named
-        /// `KiCadFont`, looked for as above, and the default font when none is
-        /// found.  Where such a face's OpenType SVG table draws a glyph as
+        /// an empty one), `Default Font` and `FontR4` are the library's
+        /// default font, FontR4, compiled into it: a face of even strokes
+        /// whose characters have the advances of KiCad's stroke font, though
+        /// not its glyphs.  `Inductance` is the other face compiled in, a
+        /// fixed-width one whose advances differ from KiCad's.  `KiCad Font`
+        /// is the face named `KiCadFont`, looked for as above, and the default
+        /// font when none is found.  Where such a face's OpenType SVG table draws a glyph as
         /// centre lines (paths with no fill and a stroke), Text::polygons()
         /// and Text::brep() stroke them, with round ends and joins, at
         /// `thickness` (or the table's own width when it is absent); other
@@ -112,16 +113,22 @@ namespace qicad {
         /// Measurements are of the glyphs' advances and the face's metrics,
         /// so the stroke does not change them.
         ///
-        /// The face's em square is `height` tall and `width` wide (either stands
-        /// in for the other when absent).  Lines, separated by `\n`, are laid out
+        /// An outline face's em square is 1.4 times `height` tall and 1.4 times
+        /// `width` wide (either stands in for the other when absent).  A face
+        /// standing in for a stroke font (FontR4, Inductance or KiCadFont,
+        /// named as above) is scaled instead so that its cap height, as its
+        /// OS/2 table gives it, is `height` tall, and its em as wide in
+        /// proportion to `width`, as the stroke font draws its capitals; one
+        /// that gives no cap height has its em the size.  Lines, separated by `\n`, are laid out
         /// with HarfBuzz (so kerning applies) and are the face's line height
         /// times `lineSpacing` (by default 1) apart.  The width is the advance of
         /// the widest line, and the height runs from the face's ascender above
         /// the first line's baseline to its descender below the last line's.
         ///
-        /// Characters the face has no glyph for are taken from the default
-        /// font, else (when `useSystemFonts`) from the installed face
-        /// Fontconfig picks for them, scaled to the face's em; those none of
+        /// Characters the face has no glyph for are taken from the faces
+        /// compiled in, FontR4 then Inductance, else (when `useSystemFonts`) from the installed face
+        /// Fontconfig picks for them, scaled to the face's em (in a stroke
+        /// font's stand-in, to its cap height, where both give one); those none of
         /// these has are drawn as the face's missing-glyph glyph.
         ///
         /// Fails with ErrorCode::FontNotFound when no face of that name is

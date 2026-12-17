@@ -229,7 +229,7 @@ namespace qicad::detail {
         }
         for (const SchematicPage& page : out.pages) {
             if (out.fileOf.emplace(page.document, out.files.size()).second) {
-                out.files.push_back({page.document, page.sheet.filePath, {}, {}, {}});
+                out.files.push_back({page.document, page.sheet.filePath, {}, {}, {}, {}, {}});
             }
         }
 
@@ -268,8 +268,14 @@ namespace qicad::detail {
                 if (file.sheetInstances) {
                     m.setSheetInstances(std::move(*file.sheetInstances));
                 }
+                if (file.librarySymbols) {
+                    m.setLibrarySymbols(std::move(*file.librarySymbols));
+                }
                 if (file.legacy) {
                     m._setLegacy(std::move(*file.legacy));
+                }
+                for (auto& item : file.added) {
+                    m.addItem(std::move(item));
                 }
                 return {};
             });

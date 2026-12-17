@@ -916,6 +916,11 @@ namespace qicad {
                     entry.layers = data.single(*item.layer);
                 }
             } else if constexpr (std::is_same_v<T, board::FootprintText> || std::is_same_v<T, board::FootprintProperty>) {
+                if constexpr (std::is_same_v<T, board::FootprintProperty>) {
+                    if (!item.drawn()) {
+                        return;
+                    }
+                }
                 entry.kind = Kind::Text;
                 entry.layer = item.attributes.layer ? &*item.attributes.layer : &placement->layer();
                 entry.layers = data.single(*entry.layer);

@@ -39,6 +39,19 @@ namespace qicad::detail {
     void boardItemChanges(const board::ItemUse& before, const board::ItemUse& after,
                           const std::function<void(const std::string& field, std::optional<std::string> was, std::optional<std::string> is)>& note);
 
+    /// Sets the attributes `made` sets of `child`, a copy of the field or
+    /// text of `use`, as Board/ItemModification.hpp says.  Fails, naming the
+    /// attribute, for a value it cannot take, and for a field.
+    [[nodiscard]] Result<void> changeFootprintChild(const board::FootprintChildUse& use, board::FootprintItem& child, const modification::Assignments& made);
+
+    /// As boardItemChanges(), of a footprint's field or text.
+    void footprintChildChanges(const board::FootprintChildUse& before, const board::FootprintChildUse& after,
+                               const std::function<void(const std::string& field, std::optional<std::string> was, std::optional<std::string> is)>& note);
+
+    /// What ItemChange::name calls a footprint's field (its name) or text
+    /// (its text), after its footprint's reference.
+    [[nodiscard]] std::string footprintChildName(const board::FootprintItem& child);
+
     /// What a message and ItemChange::name call `item`.
     [[nodiscard]] std::string boardItemName(const board::Item& item);
 

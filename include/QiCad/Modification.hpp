@@ -21,7 +21,11 @@
 //    `$$(FIELD)`, or texts joined by `++`.
 //  * `@NAME` is one of the item's attributes, which its Language names,
 //    each text, true or false, a number or an array; some read as null
-//    when the item has no value for them (Attribute::optional).
+//    when the item has no value for them (Attribute::optional).  Some
+//    attributes give another item, an object (Language::objects), whose
+//    fields and attributes follow a `.`: `@owner.$(Reference)`,
+//    `@owner.$$(Value)` and `@owner.@positionX` read those of a field's
+//    owner, as null (or, a field, the empty string) when there is none.
 //  * True or false is `true` or `false`; a comparison of two values by `==`,
 //    `!=`, `~~` (the first matches the regular expression the second is) or
 //    `!~` (does not), or with every field in either read as stored by `===`,
@@ -85,8 +89,10 @@
 //
 // A field's name, before `=` and in `$(...)`, is as it is, spaces and all, up
 // to the `=` (or `,` or `]`) or `)`, trimmed; or quoted, as it must be to hold
-// those, or to start with `@` before `=`.  An attribute's name follows its `@`
-// directly, letters and digits.  Strings are quoted with `'` or `"`; within one, a backslash before
+// those, or to start with `@` before `=`.  A name of one word (letters, digits
+// and `_`) may be written without the parentheses, right after the `$` or
+// `$$`: `$Reference` is `$(Reference)`.  An attribute's name follows its `@`
+// directly, letters and digits, or in parentheses: `@(name)` is `@name`.  Strings are quoted with `'` or `"`; within one, a backslash before
 // its quote or another backslash stands for that (`'it\'s'`), and any other is
 // kept, as regular expressions have them (`'C\d+'`).  Functions' and
 // parameters' names and `true`, `false`, `if` and `else` are words: letters,
@@ -193,10 +199,13 @@ namespace qicad::modification {
     };
 
     /// The value of field `field` (Subject::field()), text: `$(...)`, or as
-    /// stored `$$(...)`.
+    /// stored `$$(...)`.  Read of the item, or when `through` names object
+    /// attributes, of the item the last gives of the one before it, as
+    /// `@owner.$(Reference)` (Subject::object()).
     struct FieldValueExpression {
         std::string field;
         bool literal = false;
+        std::vector<std::string> through = {};
 
         friend bool operator==(const FieldValueExpression&, const FieldValueExpression&) = default;
     };
@@ -205,6 +214,8 @@ namespace qicad::modification {
     /// (see Language::attributes): `@NAME`.
     struct AttributeValueExpression {
         std::string attribute;
+        /// As FieldValueExpression::through: `@owner.@positionX`.
+        std::vector<std::string> through = {};
 
         friend bool operator==(const AttributeValueExpression&, const AttributeValueExpression&) = default;
     };
@@ -535,6 +546,14 @@ namespace qicad::modification {
         /// (assignments()).
         [[nodiscard]] virtual const Language* language() const { return nullptr; }
 
+        /// The item object attribute `name` gives (Language::objects), as
+        /// `@owner` gives a field's owner; null when it gives none, when what
+        /// is read of it is null, or the empty string for a field.
+        [[nodiscard]] virtual const Subject* object(std::string_view name) const {
+            (void)name;
+            return nullptr;
+        }
+
     protected:
         Subject() = default;
         Subject(const Subject&) = default;
@@ -655,6 +674,17 @@ namespace qicad::modification {
         std::function<Result<Value>(const Subject& subject, const std::vector<Value>& values, bool stored)> call;
     };
 
+    struct Language;
+
+    /// An attribute that gives another item, an object, whose fields and
+    /// attributes are read after a `.`, as `@owner.$(Reference)` and
+    /// `@owner.@positionX`, in that item's language, which `language` gives.
+    /// It is not a value of its own, and cannot be set.
+    struct ObjectAttribute {
+        std::string name;
+        std::function<const Language&()> language;
+    };
+
     /// What one kind of item gives the language: its attributes, its own
     /// functions, the fields that may not be set to null, and the attributes
     /// set only one at a time.
@@ -669,6 +699,11 @@ namespace qicad::modification {
         /// Whether its items have fields, which `$(FIELD)` reads and
         /// `FIELD = VALUE` sets.
         bool fields = true;
+        /// Its attributes that give other items (Subject::object()).
+        std::vector<ObjectAttribute> objects;
+
+        /// Object attribute `name`; null when there is none.
+        [[nodiscard]] const ObjectAttribute* object(std::string_view name) const;
 
         /// Attribute `name` (without its `@`); none when there is none.
         [[nodiscard]] std::optional<Attribute> attribute(std::string_view name) const;
@@ -681,8 +716,9 @@ namespace qicad::modification {
     /// `subject` (`item`): every attribute of any, each reading as null on
     /// items that lack it (Attribute::optional), settable and nullable when
     /// it is in any; every function of any (the first of a name); the
-    /// required fields and exclusive attributes of all; and fields when any
-    /// has them.  An attribute named alike in two must be of one type, and
+    /// required fields and exclusive attributes of all; every object
+    /// attribute of any, read in the languages of all that have it, merged;
+    /// and fields when any has them.  An attribute named alike in two must be of one type, and
     /// of one element type, which a failed assertion says.  What each item
     /// has is its own language's (Subject::language()).
     [[nodiscard]] Language merged(std::string subject, const std::vector<const Language*>& languages);

@@ -92,8 +92,12 @@ namespace qicad::detail {
             std::optional<std::vector<schematic::SheetInstance>> sheetInstances;
             /// Its legacy members, if they are to be replaced.
             std::optional<schematic::Legacy> legacy;
+            /// Items to be added after the others.
+            std::vector<schematic::Item> added;
+            /// Its `lib_symbols`, if they are to be replaced.
+            std::optional<std::vector<schematic::LibraryEntry>> librarySymbols;
 
-            [[nodiscard]] bool changes() const { return !edited.empty() || sheetInstances || legacy; }
+            [[nodiscard]] bool changes() const { return !edited.empty() || sheetInstances || legacy || !added.empty() || librarySymbols; }
         };
 
         /// Reads them, through `from`, whose schematic is replaced by `schematic`.

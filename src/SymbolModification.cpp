@@ -1134,6 +1134,37 @@ namespace qicad {
         std::vector<ChosenSymbol> chosen;
         std::map<std::pair<std::size_t, std::size_t>, std::size_t> chosenAt;
         std::set<std::pair<const Schematic*, std::string>> seen;
+        // The fields chosen, by file, item and place among its properties:
+        // each use's page, its owner's name there, and what it sets.
+        struct ChosenField {
+            std::size_t page;
+            std::string owner;
+            modification::Assignments made;
+        };
+        std::map<std::tuple<std::size_t, std::size_t, std::size_t>, std::vector<ChosenField>> chosenFields;
+        // Tests the fields of an owner of type `type` on a use of its sheet.
+        const auto testFields = [&](const std::vector<schematic::Property>& properties, schematic::ItemType type, const modification::Subject& owner,
+                                    const std::string& ownerName, std::size_t file, std::size_t item, std::size_t page) -> Result<void> {
+            for (std::size_t n = 0; n < properties.size(); ++n) {
+                const schematic::FieldUse use(properties[n], type, &owner);
+                const auto named = [&](const Error& error) {
+                    return failure(error.code, std::format("{}, its field {}, on {}: {}", ownerName, properties[n].name, project.pages[page].sheetPath, error.message));
+                };
+                const auto passes = (*test)(use);
+                if (!passes) {
+                    return named(Error{passes.error().code, "testing it: " + passes.error().message});
+                }
+                if (!*passes) {
+                    continue;
+                }
+                auto made = modification::assignments(transform, use, language);
+                if (!made) {
+                    return named(made.error());
+                }
+                chosenFields[{file, item, n}].push_back({page, ownerName, std::move(*made)});
+            }
+            return {};
+        };
         for (std::size_t page = 0; page < project.pages.size(); ++page) {
             const detail::SchematicPage& here = project.pages[page];
             if (!(*inScope)[page] || !seen.emplace(here.document, here.sheet.path).second) {
@@ -1160,6 +1191,13 @@ namespace qicad {
                     if (!passes) {
                         return named(Error{passes.error().code, "testing it: " + passes.error().message});
                     }
+                    if ((label != nullptr && label->kind != schematic::TextKind::Text) || qicad::getIf<schematic::SheetItem>(&list[item]) != nullptr) {
+                        const auto type = label != nullptr ? schematic::ItemType::Text : schematic::ItemType::Sheet;
+                        const auto& properties = label != nullptr ? label->properties : qicad::get<schematic::SheetItem>(list[item]).properties;
+                        if (auto fields = testFields(properties, type, use, itemLabel(list[item], detail::schematicItemName(list[item])), file, item, page); !fields) {
+                            return std::unexpected(std::move(fields.error()));
+                        }
+                    }
                     if (!*passes) {
                         continue;
                     }
@@ -1185,6 +1223,9 @@ namespace qicad {
                     return failure(passes.error().code, std::format("{} on {}: testing it: {}", schematic::named(*symbol, use.field("Reference", true)),
                                                                     here.sheetPath, passes.error().message));
                 }
+                if (auto fields = testFields(symbol->properties, schematic::ItemType::SymbolInstance, use, use.field("Reference", true), file, item, page); !fields) {
+                    return std::unexpected(std::move(fields.error()));
+                }
                 if (!*passes) {
                     continue;
                 }
@@ -1202,7 +1243,7 @@ namespace qicad {
                 chosen[at->second].uses.push_back(std::move(passed));
             }
         }
-        report.matched = chosen.size();
+        report.matched = chosen.size() + chosenFields.size();
 
         // Replaced symbols' definitions come from the libraries.
         schematic::SymbolDefinitions definitions;
@@ -1453,6 +1494,88 @@ namespace qicad {
             }
             if (changed != original || *own) {
                 replacements[each.file].emplace(each.item, std::move(changed));
+                ++report.changed;
+            }
+        }
+
+        // The fields, in their owners as changed, each found by its name (the
+        // nth of that name).  What every use sets must agree.
+        for (const auto& [key, uses] : chosenFields) {
+            const auto& [file, item, n] = key;
+            const Schematic& document = *project.files[file].document;
+            const schematic::Item& original = document.items()[item];
+            const ChosenField& first = uses.front();
+            const auto& properties = [](const schematic::Item& owner) -> const std::vector<schematic::Property>& {
+                if (const auto* symbol = qicad::getIf<SymbolInstanceItem>(&owner)) {
+                    return symbol->properties;
+                }
+                if (const auto* label = qicad::getIf<schematic::TextItem>(&owner)) {
+                    return label->properties;
+                }
+                return qicad::get<schematic::SheetItem>(owner).properties;
+            };
+            const schematic::Property& was = properties(original)[n];
+            const std::string& sheetName = project.pages[first.page].sheetPath;
+            const std::string named = std::format("{}, its field {}", first.owner, was.name);
+            for (const ChosenField& other : uses) {
+                for (std::size_t a = 0; a < first.made.attributes.size(); ++a) {
+                    if (!(other.made.attributes[a].value == first.made.attributes[a].value)) {
+                        return failure(ErrorCode::InvalidArgument,
+                                       std::format("{}: @{} would be {} on {} and {} on {}, but it is one attribute, shared by every use of the sheet", named,
+                                                   first.made.attributes[a].attribute, modification::textOf(first.made.attributes[a].value), sheetName,
+                                                   modification::textOf(other.made.attributes[a].value), project.pages[other.page].sheetPath));
+                    }
+                }
+            }
+            const auto nth = std::ranges::count_if(properties(original).begin(), properties(original).begin() + static_cast<std::ptrdiff_t>(n),
+                                                   [&](const schematic::Property& other) { return other.name == was.name; });
+            const auto type = static_cast<schematic::ItemType>(original.index());
+            const auto apply = [&](std::vector<schematic::Property>& list) -> Result<bool> {
+                std::ptrdiff_t seen = 0;
+                for (auto& property : list) {
+                    if (property.name != was.name || seen++ != nth) {
+                        continue;
+                    }
+                    const schematic::FieldUse use(property, type);
+                    schematic::Property made = property;
+                    if (auto set = detail::changeField(use, made, first.made); !set) {
+                        return failure(set.error().code, std::format("{} on {}: {}", named, sheetName, set.error().message));
+                    }
+                    if (made == property) {
+                        return false;
+                    }
+                    detail::fieldChanges(use, schematic::FieldUse(made, type), [&](const std::string& field, std::optional<std::string> before, std::optional<std::string> after) {
+                        report.changes.push_back({project.files[file].path, std::string(*schematic::fieldTypeName(type)), std::nullopt,
+                                                  project.pages[first.page].sheet.path, sheetName, first.owner + " " + was.name, field, std::move(before),
+                                                  std::move(after)});
+                    });
+                    property = std::move(made);
+                    return true;
+                }
+                return failure(ErrorCode::InvalidArgument, std::format("{} on {}: it is gone from its owner as changed", named, sheetName));
+            };
+            Result<bool> changed = false;
+            if (type == schematic::ItemType::SymbolInstance) {
+                auto [at, added] = replacements[file].try_emplace(item, qicad::get<SymbolInstanceItem>(original));
+                changed = apply(at->second.properties);
+                if (added && changed && !*changed) {
+                    replacements[file].erase(at);
+                }
+            } else {
+                auto [at, added] = others[file].try_emplace(item, original);
+                if (auto* label = qicad::getIf<schematic::TextItem>(&at->second)) {
+                    changed = apply(label->properties);
+                } else {
+                    changed = apply(qicad::get<schematic::SheetItem>(at->second).properties);
+                }
+                if (added && changed && !*changed) {
+                    others[file].erase(at);
+                }
+            }
+            if (!changed) {
+                return std::unexpected(std::move(changed.error()));
+            }
+            if (*changed) {
                 ++report.changed;
             }
         }

@@ -33,6 +33,7 @@
 #include "QiCad/ItemIterator.hpp"
 #include "QiCad/Nets.hpp"
 #include "QiCad/Schematic/Annotation.hpp"
+#include "QiCad/Schematic/BoardUpdate.hpp"
 #include "QiCad/Schematic/Connectivity.hpp"
 #include "QiCad/Schematic/FootprintAssociation.hpp"
 #include "QiCad/Schematic/Instances.hpp"
@@ -91,6 +92,8 @@ namespace qicad {
     }  // namespace schematic
 
     struct Environment;
+
+    class Board;
 
     class Project;
 
@@ -509,6 +512,86 @@ namespace qicad {
         /// When it fails nothing has changed.
         [[nodiscard]] Result<schematic::ItemModificationReport> modifyItems(const Environment& environment, const modification::Predicate& predicate,
                                                                             const modification::Transform& transform, const schematic::ItemScope& scope = {});
+
+        // --- updating from the board -------------------------------------------------
+        //
+        // Back annotation, as `docs/Schematic and Board Synchronization.md`
+        // describes it.  The project's sheets are read and changed as for
+        // modifyItems(), and nothing is written:
+        //
+        //     Result<schematic::BoardUpdateReport> report = schematic.updateFromBoard(board, environment);
+        //
+        // A footprint (not `board_only`) matches the symbol of the use whose
+        // full path (the sheet path below the top-level sheet, then the
+        // symbol's UUID) is its `path`, or with
+        // BoardUpdateOptions::relinkByReference the component whose reference
+        // is its `Reference`; the change is made to every unit of that
+        // component, the placed symbols sharing its reference.  Of two
+        // footprints matching one component the first is used, and the other
+        // warned of.  Footprints are applied in order of their symbol's sheet
+        // depth, then sheet path, then symbol UUID, so of two uses of a sheet
+        // asking for different values the later wins.
+        //
+        // As the options say: each use takes its footprint's reference (as
+        // annotation records one), the symbol's Reference text and unit
+        // following its first use in the hierarchy; each unit its Value, its
+        // Footprint field (the library ID), its DNP, Exclude from BOM and
+        // Exclude from Position Files, and its other fields by name (all
+        // the footprint's but Reference, Value and its footprint filters), a
+        // field it lacks added hidden at its anchor in the project's default
+        // text size, and a field the footprint lacks removed (never
+        // Reference, Value, Footprint, Datasheet or Description).  A field
+        // whose text holds a text variable (`${`) is not set, but may be
+        // removed.
+        //
+        // Net names: for each pad of a footprint with a numbered pad on a
+        // named net, the pins mapped to it (as the netlist maps pins to pads)
+        // whose connection's local name differs from the net's short name
+        // (after its last `/`, escapes kept) are to take it.  With
+        // preferUnitSwaps, placed units of one component whose nets, pin by
+        // pin in their unit's order, are what the board gives another's, one
+        // to one, take each other's units (the uses' units; the pin records,
+        // and their UUIDs, are kept).  With preferPinSwaps and
+        // allowUnconstrainedPinSwaps, two pins of a symbol (found by the pads'
+        // numbers as they are), neither a power input of a power symbol nor
+        // a hidden one of another, that would each have the other's nonempty
+        // name, exchange places and lengths in its cached definition, if its
+        // stored instances name one sheet path and no other project (any,
+        // with no project name).  The definition is edited where it is if
+        // no other symbol of the file uses it, else cached as an
+        // equivalent `ITEM_N` copy already there, or the first free one, and
+        // named in `lib_name`.  The rest rename, request by request, the item
+        // naming each connection's piece of wire, its strongest driver: a
+        // local, global or hierarchical label, or a sheet pin (not the
+        // child's label).  One a power pin names is warned of.  Where an
+        // ordinary pin or nothing names it, the item naming the whole
+        // connection is renamed if it is a global or local label; if it is a
+        // power input (of a power symbol, or hidden on another), its symbol
+        // is given the name as its Value (unless the Value holds a text
+        // variable); otherwise the pin gets a local label,
+        // in the project's default text size, its text running away from
+        // the symbol.
+        //
+        // The schematic and the other sheets are changed by one transaction
+        // named "Update schematic from PCB" each, unless nothing differs or it
+        // is a dry run.
+
+        /// Updates this schematic's project from `board`, as above, under
+        /// `environment` (its footprint libraries map pins to pads).  Fails
+        /// with ErrorCode::InvalidArgument with relinkByReference, which needs
+        /// the board to change too (the overload below); as annotate() does
+        /// when a sheet cannot be read; and, with netNames, as netlist() does.
+        /// When it fails nothing has changed.
+        [[nodiscard]] Result<schematic::BoardUpdateReport> updateFromBoard(const Board& board, const Environment& environment,
+                                                                           const schematic::BoardUpdateOptions& options = {});
+
+        /// As above; with relinkByReference, `board` is then relinked to the
+        /// schematic as it now is, as Board::updateFromSchematic() does with
+        /// relinkByReference and neither replacing, deleting nor grouping
+        /// footprints, nor updating or removing their fields
+        /// (BoardUpdateReport::board).
+        [[nodiscard]] Result<schematic::BoardUpdateReport> updateFromBoard(Board& board, const Environment& environment,
+                                                                           const schematic::BoardUpdateOptions& options = {});
 
         // --- settings -----------------------------------------------------------------
         //

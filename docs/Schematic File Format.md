@@ -170,6 +170,9 @@ writer convention. A reader uses the stored cache name directly.
 
 ## Placed symbols and symbol instances
 
+See [Schematic and Board Synchronization](Schematic%20and%20Board%20Synchronization.md) for how
+placed symbols exchange design data with the board.
+
 See [Schematic Annotation](Schematic%20Annotation.md) for how the editor
 assigns and clears instance references.
 

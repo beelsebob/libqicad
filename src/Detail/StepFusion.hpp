@@ -84,6 +84,11 @@ namespace qicad::detail::step {
     /// a vertex off it.
     [[nodiscard]] geo::BRep2d::Loop offsetsJoined(const geo::BRep2d::Loop& loop);
 
+    /// `loop` with each offset that ends where its Bézier stops begun or
+    /// finished instead by a line 10 nm long (Step.cpp), as no reader can
+    /// take an offset's normal from a vanishing tangent.
+    [[nodiscard]] geo::BRep2d::Loop offsetStopsBridged(const geo::BRep2d::Loop& loop);
+
     /// `edge` run from `from` to `to` (Step.cpp): a line or Bézier moved to
     /// them, an offset retrimmed to where it passes them, an arc as it is.
     [[nodiscard]] geo::BRep2d::Edge throughVertices(const geo::BRep2d::Edge& edge, const geo::Point2d& from, const geo::Point2d& to);

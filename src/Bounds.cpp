@@ -8,6 +8,7 @@
 #include <initializer_list>
 #include <map>
 #include <numbers>
+#include <format>
 #include <optional>
 #include <ranges>
 #include <set>
@@ -1049,14 +1050,26 @@ namespace qicad {
             if (text.hidden.value_or(false)) {
                 return {};
             }
-            return local.add(PlacedText{text, drawnPlacement(attributes, position, transform().angle)}.drawnBox(environment.fontPaths, environment.useSystemFonts));
+            auto box = PlacedText{text, drawnPlacement(attributes, position, transform().angle)}.drawnBox(environment.fontPaths, environment.useSystemFonts);
+            if (!box) {
+                // Which text, as the footprint holds it.
+                const auto size = [](const std::optional<double>& value) { return value ? std::format("{}", *value) : std::string("none"); };
+                return std::unexpected(Error{box.error().code, std::format("the text \"{}\" on {} (size {} by {}): {}", attributes.text.text,
+                                                                           attributes.layer.value_or(layer()), size(attributes.text.font.height),
+                                                                           size(attributes.text.font.width), box.error().message)});
+            }
+            return local.add(std::move(box));
         };
         for (const auto& item : footprint.items) {
             Result<void> added;
             qicad::visit(
                 [&](const auto& child) {
                     using Child = std::decay_t<decltype(child)>;
-                    if constexpr (std::is_same_v<Child, FootprintText> || std::is_same_v<Child, FootprintProperty>) {
+                    if constexpr (std::is_same_v<Child, FootprintProperty>) {
+                        if (child.drawn()) {
+                            added = addText(child.attributes, child.position);
+                        }
+                    } else if constexpr (std::is_same_v<Child, FootprintText>) {
                         added = addText(child.attributes, child.position);
                     } else if constexpr (std::is_same_v<Child, ShapeItem> || std::is_same_v<Child, TextBoxItem> || std::is_same_v<Child, TableItem> ||
                                          std::is_same_v<Child, PadItem> || std::is_same_v<Child, ZoneItem> || std::is_same_v<Child, ReferencePointItem> ||
@@ -1360,7 +1373,9 @@ namespace qicad {
             return qicad::visit(
                 [&](const auto& child) {
                     using Child = std::decay_t<decltype(child)>;
-                    if constexpr (std::is_same_v<Child, FootprintText> || std::is_same_v<Child, FootprintProperty>) {
+                    if constexpr (std::is_same_v<Child, FootprintProperty>) {
+                        return child.drawn() && textHit(child.attributes, child.position);
+                    } else if constexpr (std::is_same_v<Child, FootprintText>) {
                         return textHit(child.attributes, child.position);
                     } else if constexpr (std::is_base_of_v<qicad::Item, Child>) {
                         return child.hitTest(environment, local);

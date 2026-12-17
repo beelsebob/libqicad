@@ -465,7 +465,8 @@ TEST_CASE("symbol text forms say where they are wrong") {
     CHECK_EQ(predicateError("Value == '10k'"), std::string("at column 1: Value is not a value: a field's value is written $(Value), and text is quoted"));
     CHECK_EQ(predicateError("$(Value) == Footprint"),
              std::string("at column 13: Footprint is not a value: a field's value is written $(Footprint), and text is quoted"));
-    CHECK_EQ(predicateError("$Value == 'x'"), std::string("at column 2: expected ( after $, found Value"));
+    // A name of one word may follow $ directly, but not after a space.
+    CHECK_EQ(predicateError("$ Value == 'x'"), std::string("at column 3: expected ( after $, found Value"));
     CHECK_EQ(predicateError("$() == 'x'"), std::string("at column 3: expected a field's name, found )"));
     CHECK_EQ(predicateError("$(Value == 'x'"), std::string("at column 15: expected ), found the end"));
     CHECK_EQ(predicateError("($(Value) == '1'"), std::string("at column 17: expected an operator or ), found the end"));
@@ -490,7 +491,7 @@ TEST_CASE("symbol text forms say where they are wrong") {
     CHECK_EQ(transformError("[A = 1"), std::string("at column 7: expected , or ], found the end"));
     CHECK_EQ(transformError("A = 1 +"), std::string("at column 8: expected a value: a quoted string, a number, true, false, null, $(FIELD), $$(FIELD), "
                                                     "@ATTRIBUTE, an array [...], a function {x -> ...}, an application of one NAME(...), or (, found the end"));
-    CHECK_EQ(transformError("A = $$A"), std::string("at column 7: expected ( after $$, found A"));
+    CHECK_EQ(transformError("A = $$ A"), std::string("at column 8: expected ( after $$, found A"));
     const auto twice = parseSymbolTransform("[A = 1, B = $(A), A = 2]");
     REQUIRE(!twice);
     CHECK(twice.error().code == qicad::ErrorCode::InvalidArgument);
@@ -1577,7 +1578,7 @@ TEST_CASE("modifyItems reads text variables expanded") {
 
 TEST_CASE("modifyItems changes nothing when a symbol cannot be changed") {
     qicad::Schematic schematic = parsed({{1, "C1", "1"}, {2, "C2", "two"}, {3, "C3", "3"}});
-    const auto changed = schematic.modifyItems({}, F{"&&", {}}, transform("Value = number($(Value)) * 2"));
+    const auto changed = schematic.modifyItems({}, predicate("@type == 'SymbolInstance'"), transform("Value = number($(Value)) * 2"));
     REQUIRE(!changed);
     CHECK_EQ(changed.error().message, std::string("C2 on /: setting Value: number reads SI or RKM notation, and 'two' is not a number"));
     CHECK(!schematic.canUndo());

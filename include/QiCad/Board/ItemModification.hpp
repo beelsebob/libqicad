@@ -10,15 +10,30 @@
 // `Table`, `Image`, `Dimension`, `Target`, `Generated`, `Segment`,
 // `TrackArc`, `Via`, `Zone`, `Group`, `ReferencePoint`, `Barcode`,
 // `Constraint`, `Grid`, `DrillChart`, `DrillMap`, `Comment` or
-// `Unrecognized`.  Each type has attributes of its own
-// (itemLanguage(ItemType)); an item reads one its type lacks as null, a
-// predicate that cannot be worked out on it for that is false for it, and a
-// transform cannot set it (see modification::Subject::language()).
+// `Unrecognized`; or for a footprint's field or text, an item of its own
+// (below), `FootprintField` or `FootprintText`.  Each type has attributes of
+// its own (itemLanguage(ItemType)); an item reads one its type lacks as null,
+// a predicate that cannot be worked out on it for that is false for it, and
+// a transform cannot set it (see modification::Subject::language()).
 //
 // Placed footprints have the fields and attributes of
 // Board/FootprintModification.hpp, and are read and changed as that says.
 // Other items have no fields: `$(FIELD)` reads the empty string, and
 // `FIELD = VALUE` fails.
+//
+// Each drawn field of a placed footprint (not `ki_fp_filters`), and each of
+// its text items, is also an item of its own, after the footprint, in its
+// order (FootprintChildUse), so that it can be shown, hidden and moved:
+//
+//     @type == 'FootprintField' && @name == 'Value' && @owner.$(Reference) ~~ 'R.*'
+//     [@hidden = true]
+//
+// Legacy `reference` and `value` text are fields named `Reference` and
+// `Value`.  It has no fields; `@owner` is its footprint, whose fields and
+// attributes are read after a `.` (`@owner.$(Reference)`,
+// `@owner.@positionX`; see QiCad/Modification.hpp).  It is changed in its
+// footprint as that is changed: a field found by its name, text by its UUID
+// or else its place.
 //
 // The attributes of each type (our own names; `docs/modify-items-design.md`
 // lists them).  Numbers are millimetres, y down, and degrees; enumerations are
@@ -89,6 +104,14 @@
 //    none); `@angle`; `@priority` (null for none).
 //  * DrillMap: `@positionX`, `@positionY` and `@size`.
 //  * Comment and Unrecognized: `@type` alone.
+//  * FootprintField and FootprintText: `@name` (a field's: text, which
+//    cannot be set); `@text` (a field's, its value, which cannot be set:
+//    set the footprint's field); `@uuid` and `@locked`; `@hidden` (true or
+//    false); `@layer`; `@positionX`, `@positionY` and `@orientation`, in
+//    the footprint's own frame, as stored; the text's `@fontFace` to
+//    `@verticalJustification`, as schematic text has them; `@mirrored`,
+//    `@knockout`; and `@keepUpright` (true or false, `(unlocked ...)`
+//    reversed).
 #pragma once
 
 #include <cstddef>
@@ -97,6 +120,7 @@
 #include <string_view>
 #include <vector>
 
+#include "QiCad/Board/Footprint.hpp"
 #include "QiCad/Board/Item.hpp"
 #include "QiCad/Common.hpp"
 #include "QiCad/Modification.hpp"
@@ -154,6 +178,55 @@ namespace qicad::board {
         /// The language of its type (itemLanguage(ItemType), narrowed to a
         /// graphic's shape).
         [[nodiscard]] const modification::Language* language() const override;
+    };
+
+    /// What `@type` calls `child`, a child of a placed footprint, when it is
+    /// an item of its own: `FootprintField` for a drawn property, or text
+    /// whose role is `reference` or `value`; `FootprintText` for other text.
+    /// None for any other child.
+    [[nodiscard]] std::optional<std::string_view> footprintChildTypeName(const FootprintItem& child);
+
+    /// The text members of `child`, a footprint's field or text
+    /// (footprintChildTypeName()).
+    [[nodiscard]] const TextAttributes& attributesOfChild(const FootprintItem& child);
+
+    /// The languages of a placed footprint's fields (`FootprintField`), and
+    /// of its other text (`FootprintText`): `@type`, the attributes the top
+    /// of this file lists, and the object `@owner`, the footprint.
+    [[nodiscard]] const modification::Language& fieldLanguage();
+    [[nodiscard]] const modification::Language& footprintTextLanguage();
+
+    /// A field or text of a placed footprint, an item of its own
+    /// (footprintChildTypeName()): what predicates and expressions read.
+    struct FootprintChildUse : modification::Subject {
+        FootprintChildUse() = default;
+
+        FootprintChildUse(const FootprintInstanceItem& footprint, std::size_t child, const modification::Subject* owner = nullptr, const Board* board = nullptr)
+            : footprint(&footprint), child(child), owner(owner), board(board) {}
+
+        const FootprintInstanceItem* footprint = nullptr;
+        /// Its index among the footprint's children.
+        std::size_t child = 0;
+        /// What `@owner` gives: a FootprintUse of the footprint, in its
+        /// scope.  Null for none, when what is read of it is null.
+        const modification::Subject* owner = nullptr;
+        /// The board the footprint is on, whose layers `@layer` is one of.
+        /// Null for none, when any name is taken.
+        const Board* board = nullptr;
+
+        /// The empty string: it has no fields (its footprint's are `@owner`'s).
+        [[nodiscard]] std::string field(std::string_view name, bool literal = false) const override;
+
+        /// The value of attribute `attribute`; null for one its type lacks.
+        [[nodiscard]] Result<modification::Value> attribute(std::string_view attribute) const override;
+
+        /// `owner` for `@owner`.
+        [[nodiscard]] const modification::Subject* object(std::string_view name) const override;
+
+        /// fieldLanguage() or footprintTextLanguage().
+        [[nodiscard]] const modification::Language* language() const override;
+
+        [[nodiscard]] const FootprintItem& item() const;
     };
 
     /// Reads a predicate's text form in the language of every board item, as

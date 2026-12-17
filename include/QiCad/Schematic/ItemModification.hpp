@@ -8,7 +8,9 @@
 // Every item has `@type` (text, which cannot be set), the name of its
 // alternative of ItemType: `SymbolInstance`, `Wire`, `Graphic`, `Junction`,
 // `NoConnect`, `BusEntry`, `Text`, `TextBox`, `Table`, `Image`, `RuleArea`,
-// `Sheet`, `Group`, `BusAlias`, `NetChain`, `Comment` or `Unrecognized`.  Each
+// `Sheet`, `Group`, `BusAlias`, `NetChain`, `Comment` or `Unrecognized`; or for
+// a field, an item of its own (below), `SymbolField`, `LabelField` or
+// `SheetField`.  Each
 // type has attributes of its own (itemLanguage(ItemType)); an item reads one
 // its type lacks as null, a predicate that cannot be worked out on it for
 // that is false for it, and a transform cannot set it (see
@@ -22,6 +24,20 @@
 // default font (1.27 mm), after the others; and set to null, removed (but a
 // sheet's `Sheetname` and `Sheetfile`, which may not be).  Other items have
 // none: `$(FIELD)` reads the empty string, and `FIELD = VALUE` fails.
+//
+// Each field of a placed symbol, a label or a sheet is also an item of its
+// own, after its owner, in its order, on each use of its sheet (FieldUse), so
+// that it can be shown, hidden and moved:
+//
+//     @type == 'SymbolField' && @name == 'Value' && @owner.$(Reference) ~~ 'R.*'
+//     [@hidden = true]
+//
+// It has no fields; `@owner` is its owner, whose fields and attributes are
+// read after a `.` (`@owner.$(Reference)`, `@owner.@positionX`; see
+// QiCad/Modification.hpp).  A field is shared by every use of its sheet:
+// what each use sets of it must agree.  It is changed in its owner as that
+// is changed, found by its name.
+
 //
 // The attributes of each type (our own names; `docs/modify-items-design.md`
 // lists them).  Numbers are millimetres, y down, and degrees; colours are
@@ -95,6 +111,15 @@
 //  * BusAlias: `@name`, and `@members` (an array of text).
 //  * NetChain: `@name`; `@netClass` (null for none) and `@color`.
 //  * Comment and Unrecognized: `@type` alone.
+//  * SymbolField, LabelField and SheetField: `@name` (text, which cannot be
+//    set); `@text`, its value, its owner's field as stored on the use (a
+//    symbol's reference is the use's), which cannot be set (set the
+//    owner's field); `@hidden` (true or false: by its own `hide` or the one
+//    in its effects, and always for a private field, which cannot be
+//    shown; set, its own, the other cleared when shown); `@showName`;
+//    `@positionX`, `@positionY` (on the sheet) and `@orientation`; and its
+//    text's `@fontFace` to `@verticalJustification` and `@color`, as text
+//    has them.
 #pragma once
 
 #include <cstddef>
@@ -106,6 +131,7 @@
 
 #include "QiCad/Common.hpp"
 #include "QiCad/Modification.hpp"
+#include "QiCad/Schematic/Property.hpp"
 #include "QiCad/Schematic/ChangedSheet.hpp"
 #include "QiCad/Schematic/Item.hpp"
 
@@ -174,6 +200,44 @@ namespace qicad::schematic {
 
         /// The language of its type (itemLanguage(ItemType), or
         /// textLanguage() for text that is not a label).
+        [[nodiscard]] const modification::Language* language() const override;
+    };
+
+    /// What `@type` calls a field of an item of `owner`'s type: `SymbolField`
+    /// for a placed symbol's, `LabelField` for a label's, `SheetField` for a
+    /// sheet's; none for another type's.
+    [[nodiscard]] std::optional<std::string_view> fieldTypeName(ItemType owner);
+
+    /// The language of fields of items of `owner`'s type (fieldTypeName()):
+    /// `@type`, the attributes the top of this file lists, and the object
+    /// `@owner`, in the owner's language.
+    [[nodiscard]] const modification::Language& fieldLanguage(ItemType owner);
+
+    /// A field of a placed symbol, a label or a sheet, an item of its own, on
+    /// one use of its sheet: what predicates and expressions read.
+    struct FieldUse : modification::Subject {
+        FieldUse() = default;
+
+        FieldUse(const Property& property, ItemType ownerType, const modification::Subject* owner = nullptr)
+            : property(&property), ownerType(ownerType), owner(owner) {}
+
+        const Property* property = nullptr;
+        ItemType ownerType = ItemType::SymbolInstance;
+        /// What `@owner` gives: a SymbolUse, or an ItemUse, of the owner on
+        /// the use.  Null for none, when what is read of it is null, and
+        /// `@text` the property's own.
+        const modification::Subject* owner = nullptr;
+
+        /// The empty string: it has no fields (its owner's are `@owner`'s).
+        [[nodiscard]] std::string field(std::string_view name, bool literal = false) const override;
+
+        /// The value of attribute `attribute`; null for one its type lacks.
+        [[nodiscard]] Result<modification::Value> attribute(std::string_view attribute) const override;
+
+        /// `owner` for `@owner`.
+        [[nodiscard]] const modification::Subject* object(std::string_view name) const override;
+
+        /// fieldLanguage(ownerType).
         [[nodiscard]] const modification::Language* language() const override;
     };
 

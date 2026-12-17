@@ -2,11 +2,12 @@
 // given paths, then through Fontconfig), laying text out in it with FreeType
 // and HarfBuzz, and tracing its glyphs' outlines, flattened into polygons or
 // kept as curves.  KiCad's stroke font names are set in the default font
-// compiled into the library (Inductance), or an installed KiCadFont, whose
-// glyphs are stroked along the centre lines in their SVG tables, when they
-// have them, at the text's thickness.  Characters a face lacks are taken from
-// the default font, else from the installed face Fontconfig picks for them,
-// else drawn as the face's missing-glyph glyph.
+// compiled into the library (FontR4), or an installed KiCadFont; FontR4 and
+// Inductance, the other font compiled in, can also be named.  Their glyphs
+// are stroked along the centre lines in their SVG tables, when they have
+// them, at the text's thickness.  Characters a face lacks are taken from the
+// fonts compiled in (FontR4, then Inductance), else from the installed face
+// Fontconfig picks for them, else drawn as the face's missing-glyph glyph.
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -53,9 +54,12 @@ namespace qicad {
 
 #if QICAD_WITH_FONTS
     namespace detail {
-        // The default font's file, generated from src/Fonts/Inductance.otf.
-        extern const unsigned char defaultFont[];
-        extern const std::size_t defaultFontSize;
+        // The fonts compiled into the library, generated from
+        // src/Fonts/FontR4.otf and src/Fonts/Inductance.otf.
+        extern const unsigned char fontR4[];
+        extern const std::size_t fontR4Size;
+        extern const unsigned char inductanceFont[];
+        extern const std::size_t inductanceFontSize;
     }  // namespace detail
 #endif
 
@@ -67,17 +71,26 @@ namespace qicad {
             return std::unexpected(Error{code, std::move(message)});
         }
 
-        /// The family name of the default font compiled into the library.
-        constexpr std::string_view defaultFontName = "Inductance";
+        /// The name of the default font compiled into the library.
+        constexpr std::string_view defaultFontName = "FontR4";
+
+        /// The names of the fonts compiled into the library, in the order
+        /// characters a face lacks are looked for in them.  They are known by
+        /// these names, not by the family names their files give.
+        constexpr std::array<std::string_view, 2> builtInFontNames{defaultFontName, "Inductance"};
+
+        bool isBuiltInFont(std::string_view name) {
+            return std::ranges::find(builtInFontNames, name) != builtInFontNames.end();
+        }
 
         /// The family an installed outline copy of KiCad's stroke font goes
         /// by, used for `KiCad Font` when it is found.
         constexpr std::string_view kicadFontName = "KiCadFont";
 
         /// How a font's face is found: the default font for no face (or an
-        /// empty one), `Default Font` and its own name; KiCadFont, if
-        /// installed, else the default font, for `KiCad Font`; any other face
-        /// by its name alone.
+        /// empty one) and `Default Font`; a font compiled in by its name;
+        /// KiCadFont, if installed, else the default font, for `KiCad Font`;
+        /// any other face by its name alone.
         struct FaceRequest {
             std::string name;
             bool fallBackToDefault = false;  ///< A stroke font: its glyphs' centre lines are stroked.
@@ -90,7 +103,7 @@ namespace qicad {
             if (*face == "KiCad Font") {
                 return {std::string(kicadFontName), true};
             }
-            return {*face, *face == defaultFontName};
+            return {*face, isBuiltInFont(*face)};
         }
 
         /// The tolerance curves are flattened within by Text::polygons, as a
@@ -160,6 +173,8 @@ namespace qicad {
             double descender = 0.0;
             double lineHeight = 0.0;
             double unitsPerEm = 0.0;
+            /// The face's cap height (its OS/2 table's), or 0 where it gives none.
+            double capHeight = 0.0;
             double strokeWidth = 0.0;  ///< The width the centre lines are drawn with in the face.
             std::vector<LaidOutLine> lines;
         };
@@ -213,6 +228,14 @@ namespace qicad {
             FT_Long index = 0;
             std::span<const unsigned char> memory;  ///< In place of `file`, when not empty.
         };
+
+        /// The font compiled in by `name`, one of builtInFontNames.
+        FaceLocation builtInFont(std::string_view name) {
+            if (name == "Inductance") {
+                return FaceLocation{{}, 0, {detail::inductanceFont, detail::inductanceFontSize}};
+            }
+            return FaceLocation{{}, 0, {detail::fontR4, detail::fontR4Size}};
+        }
 
         FacePtr openFace(FT_Library library, const FaceLocation& location) {
             FT_Face face = nullptr;
@@ -723,7 +746,7 @@ namespace qicad {
         }
 
         /// Where layOut looks for glyphs the face it lays text out in lacks:
-        /// the default font, unless that is the face, then (when system fonts
+        /// the fonts compiled in, but the face, in turn, then (when system fonts
         /// may be used) the installed face Fontconfig picks for the character.
         /// What none of them has is drawn as the face's missing-glyph glyph.
         struct Fallbacks {
@@ -732,17 +755,25 @@ namespace qicad {
             bool italic = false;
         };
 
-        /// How text markup sets a face's scripts and overbars, in its em: KiCad's stroke font, or an
-        /// outline face, whose em is 1.4 times the text's size.
+        /// How text markup sets a face's scripts and overbars: KiCad's stroke font, or an outline
+        /// face, whose em is 1.4 times the text's size.
         struct MarkupMetrics {
-            double scriptScale = 1.0;  ///< Of a script's glyphs and advances.
-            double superscriptRise = 0.0;
-            double subscriptDrop = 0.0;
-            double sizePerEm = 1.0;  ///< The text's size (its height and width) in ems.
+            double scriptScale = 1.0;      ///< Of a script's glyphs and advances.
+            double superscriptRise = 0.0;  ///< In the text's size.
+            double subscriptDrop = 0.0;    ///< In the text's size.
+            /// The text's size (its height and width) in ems; none for a stroke face's, which is its
+            /// cap height (see strokeSizePerEm()).
+            std::optional<double> sizePerEm;
         };
 
-        constexpr MarkupMetrics strokeMarkup{0.8, 0.28, 0.12, 1.0};
-        constexpr MarkupMetrics outlineMarkup{0.64, 0.288, 0.16, 1.0 / 1.4};
+        constexpr MarkupMetrics strokeMarkup{0.8, 0.28, 0.12, std::nullopt};
+        constexpr MarkupMetrics outlineMarkup{0.64, 0.4032, 0.224, 1.0 / 1.4};
+
+        /// A stroke face's text size in its ems: its cap height, so that capitals are as tall as the
+        /// size, as the stroke font draws them; a face that gives no cap height has its em the size.
+        double strokeSizePerEm(double capHeight, double unitsPerEm) {
+            return capHeight > 0.0 && unitsPerEm > 0.0 ? capHeight / unitsPerEm : 1.0;
+        }
 
         enum class Script : char {
             None,
@@ -902,6 +933,12 @@ namespace qicad {
             layout.descender = static_cast<double>(face->descender);
             layout.lineHeight = static_cast<double>(face->height);
             layout.unitsPerEm = static_cast<double>(face->units_per_EM);
+            if (const auto* os2 = static_cast<const TT_OS2*>(FT_Get_Sfnt_Table(face, FT_SFNT_OS2)); os2 != nullptr && os2->version >= 2) {
+                layout.capHeight = static_cast<double>(os2->sCapHeight);
+            }
+            // The text's size in the face's units, as markup places scripts and overbars by it.
+            const double markupSize =
+                markup == nullptr ? 0.0 : markup->sizePerEm.value_or(strokeSizePerEm(layout.capHeight, layout.unitsPerEm)) * layout.unitsPerEm;
 
             // Fallback faces, opened when first needed and kept by file and
             // index; a face that cannot be opened is kept as null.
@@ -917,10 +954,17 @@ namespace qicad {
                 if (shaping) {
                     kept = std::make_unique<ShapingFace>(std::move(*shaping));
                     kept->scale = layout.unitsPerEm / static_cast<double>(kept->face->units_per_EM);
+                    // A stroke face's glyphs are as tall as the size by their cap heights, so another
+                    // stroke face's are scaled to the same cap height where both give one.
+                    if (outlines.centreLines && layout.capHeight > 0.0) {
+                        if (const auto* os2 = static_cast<const TT_OS2*>(FT_Get_Sfnt_Table(kept->face.get(), FT_SFNT_OS2));
+                            os2 != nullptr && os2->version >= 2 && os2->sCapHeight > 0) {
+                            kept->scale = layout.capHeight / static_cast<double>(os2->sCapHeight);
+                        }
+                    }
                 }
                 return fallbackFaces.emplace_back(at, std::move(kept)).second.get();
             };
-            const bool primaryIsDefault = location.memory.data() == detail::defaultFont;
 
             std::size_t start = 0;
             while (true) {
@@ -945,8 +989,8 @@ namespace qicad {
                 }
                 runScale = run.script == Script::None || !markup ? 1.0 : markup->scriptScale;
                 runRise = !markup || run.script == Script::None ? 0.0
-                          : run.script == Script::Super        ? markup->superscriptRise * layout.unitsPerEm
-                                                               : -markup->subscriptDrop * layout.unitsPerEm;
+                          : run.script == Script::Super        ? markup->superscriptRise * markupSize
+                                                               : -markup->subscriptDrop * markupSize;
                 for (const std::size_t bar : run.overbars) {
                     bars[bar].first = std::min(bars[bar].first, advance / 64.0);
                 }
@@ -1023,8 +1067,10 @@ namespace qicad {
                     }
 
                     std::vector<FaceLocation> candidates;
-                    if (!primaryIsDefault) {
-                        candidates.push_back({{}, 0, {detail::defaultFont, detail::defaultFontSize}});
+                    for (const std::string_view builtIn : builtInFontNames) {
+                        if (FaceLocation candidate = builtInFont(builtIn); candidate.memory.data() != location.memory.data()) {
+                            candidates.push_back(std::move(candidate));
+                        }
                     }
                     if (fallbacks.useSystemFonts) {
                         if (auto covering = findCoveringOnSystem(codePointAt(line, first), fallbacks.bold, fallbacks.italic)) {
@@ -1070,7 +1116,7 @@ namespace qicad {
                 // Each overbar a stroke from a tenth of the size in from its run's start to as far short of
                 // its end, 1.23 times the size above the baseline: of the text's size, whatever its scripts.
                 if (markup) {
-                    const double size = markup->sizePerEm * layout.unitsPerEm;
+                    const double size = markupSize;
                     for (const auto& [from, to] : bars) {
                         if (to - from > 0.2 * size) {
                             geo::BRep2d::Loop bar;
@@ -1162,17 +1208,19 @@ namespace qicad {
             const bool wantBold = font.bold.value_or(false);
             const bool wantItalic = font.italic.value_or(false);
             std::optional<FaceLocation> location;
-            for (const auto& path : name == defaultFontName ? std::vector<fs::path>{} : fontPaths) {
+            for (const auto& path : isBuiltInFont(name) ? std::vector<fs::path>{} : fontPaths) {
                 if ((location = findInPath(library.get(), path, name, wantBold, wantItalic))) {
                     break;
                 }
             }
-            if (!location && useSystemFonts && name != defaultFontName) {
+            if (!location && useSystemFonts && !isBuiltInFont(name)) {
                 location = findOnSystem(name, wantBold, wantItalic);
             }
             if (!location && request.fallBackToDefault) {
-                name = std::string(defaultFontName);
-                location = FaceLocation{{}, 0, {detail::defaultFont, detail::defaultFontSize}};
+                if (!isBuiltInFont(name)) {
+                    name = std::string(defaultFontName);
+                }
+                location = builtInFont(name);
             }
             if (!location) {
                 return failure(ErrorCode::FontNotFound, "no font named " + detail::quotedName(name) + " was found" +
@@ -1180,17 +1228,18 @@ namespace qicad {
                                                             (useSystemFonts ? (fontPaths.empty() ? " on the system" : " or on the system") : ""));
             }
 
-            // An outline face's em is 1.4 times the text's size, on each axis apart: the size is no height
-            // the glyphs have, which are the face's own.  *The stroke font, which the default face (or an
-            // installed KiCadFont) stands in for, keeps its em the size.
-            const double emPerSize = request.fallBackToDefault ? 1.0 : 1.4;
-            const double emHeight = emPerSize * font.height.value_or(font.width.value_or(0.0));
-            const double emWidth = emPerSize * font.width.value_or(font.height.value_or(0.0));
             auto layout = layOut(library.get(), *location, name, text, outlines, {useSystemFonts, wantBold, wantItalic},
                                  markup ? (request.fallBackToDefault ? &strokeMarkup : &outlineMarkup) : nullptr);
             if (!layout) {
                 return std::unexpected(layout.error());
             }
+            // An outline face's em is 1.4 times the text's size, on each axis apart: the size is no height
+            // the glyphs have, which are the face's own.  The stroke font draws its capitals as tall as
+            // the size, so a face standing in for it (the default face, or an installed KiCadFont) has
+            // its cap height the size (see strokeSizePerEm()).
+            const double emPerSize = request.fallBackToDefault ? 1.0 / strokeSizePerEm(layout->capHeight, layout->unitsPerEm) : 1.4;
+            const double emHeight = emPerSize * font.height.value_or(font.width.value_or(0.0));
+            const double emWidth = emPerSize * font.width.value_or(font.height.value_or(0.0));
             ScaledLayout out{std::move(*layout), 0.0, 0.0, 0.0, std::nullopt};
             out.scaleX = emWidth / out.layout.unitsPerEm;
             out.scaleY = emHeight / out.layout.unitsPerEm;

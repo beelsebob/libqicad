@@ -1577,6 +1577,58 @@ TEST_CASE("board step: offset sides are written over the stretch of their curve 
     }
 }
 
+TEST_CASE("board step: an offset never runs from where its Bézier stops") {
+    using qicad::Vector2d;
+    // Corners drawn with a handle on one side only: a Bézier with its first
+    // control point on its start, and one with its second on its end.  Its
+    // tangent vanishes there, so an offset's normal there is undefined and
+    // FreeCAD dropped the solid; a 10 nm line stands in for the offset's
+    // end instead, and no offset's basis has a control point on its end.
+    auto parsed = qicad::Board::parse(
+        "(kicad_pcb (version 20260508)\n"
+        "  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (1 \"F.Mask\" user) (3 \"B.Mask\" user) (25 \"Edge.Cuts\" user))\n"
+        "  (gr_rect (start 0 0) (end 40 30) (stroke (width 0.05) (type solid)) (fill no) (layer \"Edge.Cuts\"))\n"
+        "  (gr_curve (pts (xy 5 5) (xy 5 5) (xy 8 12) (xy 14 10)) (stroke (width 0.3) (type solid)) (layer \"F.Cu\"))\n"
+        "  (gr_curve (pts (xy 20 20) (xy 26 22) (xy 29 15) (xy 29 15)) (stroke (width 0.3) (type solid)) (layer \"F.Cu\")))\n");
+    REQUIRE_OK(parsed);
+    qicad::Environment environment;
+    for (const bool fused : {false, true}) {
+        auto options = everything();
+        options.boardBody = false;
+        options.fuseShapes = fused;
+        const auto data = parsed->stepData(environment, options);
+        REQUIRE_OK(data);
+        const std::string file = text(*data);
+        CHECK(closedShells(file));
+        CHECK(shortestEdge(file) >= uncertainty);
+        std::map<std::size_t, std::string> instances;
+        const std::regex instance(R"(#(\d+)=([^;]*);)");
+        for (auto it = std::sregex_iterator(file.begin(), file.end(), instance); it != std::sregex_iterator(); ++it) {
+            instances[std::stoul((*it)[1].str())] = (*it)[2].str();
+        }
+        const auto planar = [&](const std::string& id) {
+            std::smatch m;
+            REQUIRE(std::regex_search(instances[std::stoul(id)], m, std::regex(R"(\('',\(([^,]+),([^,]+),([^)]+)\)\))")));
+            return Vector2d{std::stod(m[1].str()), std::stod(m[2].str())};
+        };
+        std::size_t offsets = 0;
+        for (const auto& [id, entity] : instances) {
+            std::smatch m;
+            if (!std::regex_search(entity, m, std::regex(R"(^OFFSET_CURVE_3D\('',#(\d+),)"))) {
+                continue;
+            }
+            const std::string& basis = instances[std::stoul(m[1].str())];
+            if (!std::regex_search(basis, m, std::regex(R"(^B_SPLINE_CURVE_WITH_KNOTS\('',3,\(#(\d+),#(\d+),#(\d+),#(\d+)\))"))) {
+                continue;
+            }
+            ++offsets;
+            CHECK(planar(m[1].str()) != planar(m[2].str()));
+            CHECK(planar(m[3].str()) != planar(m[4].str()));
+        }
+        CHECK(offsets > 0);
+    }
+}
+
 TEST_CASE("board step: the net filter and origins") {
     const qicad::Board board = stepBoard();
     qicad::Environment environment;

@@ -522,7 +522,10 @@ use `*_text_size_h`, `*_text_size_v`, `*_text_thickness`, `*_text_italic`, and
 `*_text_upright`.  The apply booleans are `apply_defaults_to_fp_fields`,
 `apply_defaults_to_fp_text`, `apply_defaults_to_fp_shapes`,
 `apply_defaults_to_fp_dimensions`, and `apply_defaults_to_fp_barcodes`.  The
-groups `pads` (width, height, drill) and `zones`.  `defaults.zones` has the
+`pads` group has width, height and drill. Fab text defaults to 1.0 × 1.0 mm,
+a 0.15 mm stroke, italic off and keep-upright on when project settings are
+loaded. A detached board's initial Fab keep-upright value is off before
+project settings are loaded. `defaults.zones` has the
 following typed members:
 
 | Member | Type and unit |

@@ -56,10 +56,12 @@
 #include "QiCad/Board/Item.hpp"
 #include "QiCad/Board/Jobs.hpp"
 #include "QiCad/Board/Layers.hpp"
+#include "QiCad/Board/SchematicUpdate.hpp"
 #include "QiCad/Board/Setup.hpp"
 #include "QiCad/Board/Versions.hpp"
 #include "QiCad/Board/ZoneFills.hpp"
 #include "QiCad/Board/ZoneItem.hpp"
+#include "QiCad/Schematic/Netlist.hpp"
 #include "QiCad/Common.hpp"
 #include "QiCad/Compatibility.hpp"
 #include "QiCad/Document.hpp"
@@ -194,6 +196,7 @@ namespace qicad {
 
     class CustomRules;
     class Project;
+    class Schematic;
     struct Environment;
 
     /// A side of the board.
@@ -636,6 +639,111 @@ namespace qicad {
         [[nodiscard]] Result<board::ItemModificationReport> modifyItems(const Environment& environment, const modification::Predicate& predicate,
                                                                         const modification::Transform& transform);
 
+        // --- updating from the schematic --------------------------------------------
+        //
+        // Forward annotation, as `docs/Schematic and Board Synchronization.md`
+        // describes it, from the native board-transfer netlist of the
+        // schematic (Schematic::netlist(), netlist::Format::KiCad):
+        //
+        //     Result<board::SchematicUpdateReport> report = board.updateFromSchematic(schematic, environment);
+        //     board.write("board.kicad_pcb");
+        //
+        // A footprint matches the component one of whose units its `path`
+        // names (the component's sheet path, then the unit's UUID), or with
+        // SchematicUpdateOptions::relinkByReference the one whose reference is
+        // its `Reference`, ignoring case (a reference two components or two
+        // footprints share relinks nothing: our convention).  A component's
+        // footprints are those of its library IDs: the base assignment, then
+        // each variant's different `Footprint` field (the variants'
+        // alternatives).  A linked footprint of one of those IDs is kept.  A
+        // missing base assignment takes another linked footprint: replaced,
+        // as modifyItems() replaces one, when the options allow, else kept
+        // with its own ID.  A missing alternative is added from
+        // `environment.footprintLibraries`, every child with a new UUID, as
+        // is a missing base assignment with none to take; it goes in the
+        // middle of the page of an empty board (one with no items but
+        // groups), else 10 mm below the middle of the bottom of the board's
+        // edges, else below the origin.  Those added are laid out by our own
+        // convention (KiCad's interactive update packs them by sheet, and a
+        // file-only one chooses its own way): each other part joins the IC
+        // or connector it has the cheapest route to through the schematic
+        // (wires, components passed, labels by their reach, and distance; by
+        // nets alone from updateFromNetlist()), and is placed round it in
+        // rounds (each the parts joined to those placed, whatever their nets
+        // carry, a side's from its middle out),
+        // its pad as near the pin it joins as room allows, courtyards
+        // touching; the groups keep their ICs' places on their pages (a
+        // multi-unit IC where its units but auxiliary and power ones are on
+        // average), each page's spread by a factor of its own until none
+        // overlap, and the pages' layouts one above another (in rows from
+        // updateFromNetlist()).  The whole, by all it draws, is
+        // centred on that point of an empty board, else hung below it,
+        // centred across.  Footprints
+        // left over are deleted when the options replace or delete footprints,
+        // but not `board_only` ones.
+        //
+        // Each footprint kept, replaced or added then takes its component's
+        // reference, value (`~` too), path (the component's first unit's),
+        // `sheetname` (the human sheet path, else the `Sheetname` property)
+        // and `sheetfile` (the `Sheetfile` property), its footprint filters
+        // (a bare `ki_fp_filters` property), its `dnp` and `exclude_from_bom`
+        // flags, its component classes and its units; and with updateFields
+        // its `exclude_from_pos_files` flag, its jumper settings and its fields
+        // (an empty one too; a new one hidden on its side's Fab layer, at
+        // the anchor and the footprint's angle, with the project's Fab text
+        // size, thickness, italic and keep-upright: 1.0 mm, 0.15 mm, not
+        // italic and upright by default, but not upright with no project).  An alternative is DNP, takes its fields and
+        // flags from the first variant selecting it, and holds those
+        // variants' overrides (but `Footprint`); the base holds the others';
+        // each of a set of alternatives is DNP in the variants not selecting
+        // it.  A pad whose number has a node takes its pin type, and with
+        // copper its net and pin function; any other has none.
+        //
+        // Copper follows its pads: tracks and vias joined, with pads, where
+        // their copper touches on a layer, take the one net the pads among
+        // them now have, pads with no net, and free ones (pin type `free`, on
+        // a net whose short name begins `unconnected-(`), having no say;
+        // joined to pads of several, they are left (and warned of if one
+        // changed); joined to none with a say, they all take the first net
+        // (in the board's order) one of them or their pads has.  A free via
+        // keeps its net.  A copper zone on a net the netlist lacks, unless
+        // the netlist has a net its name begins with, takes the new net of
+        // the first pad (in the board's order) now on another net whose land
+        // its stored fill touches or holds the anchor of on a layer they
+        // share; if that pad now has none, or there is none, the net that
+        // net's pads last went to; a via left on such a net takes that.  What cannot be given a net is
+        // warned of.
+        //
+        // Groups (SchematicUpdateOptions::groupFootprints) are matched by
+        // UUID: a bare one as it is, a path (sheet path, then the group's
+        // UUID) the version 5 UUID (nameBasedUuid()) of its canonical form in
+        // the namespace 8b8b58e2-3d21-4a24-9dcf-42e0f14001a2, so each use of
+        // a sheet has its own.  A new one takes it, with the group's name and
+        // library link.  Every footprint of a component joins its group and
+        // leaves any other; a nested group is a member by the UUID of its
+        // path, one of a single element taken as a bare UUID (so a nested
+        // group of the root sheet is not linked, as in KiCad).  A group left
+        // with fewer than two members is removed.  The board's list of variants is made the
+        // netlist's, the first item when new, and is removed when empty.
+        //
+        // The board is changed in one transaction named "Update PCB from
+        // schematic", unless nothing differs or it is a dry run.
+
+        /// Updates this board from the native netlist of `schematic` under
+        /// `environment` (its variant and footprint libraries): see above.
+        /// Fails as Schematic::netlist() does, and as updateFromNetlist().
+        [[nodiscard]] Result<board::SchematicUpdateReport> updateFromSchematic(const Schematic& schematic, const Environment& environment,
+                                                                               const board::SchematicUpdateOptions& options = {});
+
+        /// Updates this board from `netlist`, a native board-transfer one,
+        /// as above.  `environment` supplies the footprint libraries, the
+        /// fonts and the project.  Fails with ErrorCode::InvalidArgument for a
+        /// generic (XML) netlist, and when replacing a footprint fails (one on
+        /// the back holding children read in a legacy frame); a footprint the
+        /// libraries lack is a warning.  When it fails nothing has changed.
+        [[nodiscard]] Result<board::SchematicUpdateReport> updateFromNetlist(const netlist::Netlist& netlist, const Environment& environment,
+                                                                             const board::SchematicUpdateOptions& options = {});
+
         // --- drawing ----------------------------------------------------------------
         //
         // A PDF of A4 landscape pages, drawn in the styles of
@@ -967,7 +1075,11 @@ namespace qicad {
         // OFFSET_CURVE_3D over the stretch of its curve each runs along),
         // their sides PLANE, CYLINDRICAL_SURFACE and
         // SURFACE_OF_LINEAR_EXTRUSION faces.  Nothing is made polygons that
-        // is not so already (zone fills as the file stores them).
+        // is not so already (zone fills as the file stores them).  The one
+        // stand-in: where a Bézier stops at its end (a control point on the
+        // end), its offset's first or last 10 nm is a line, since no reader
+        // can take an offset's normal from a vanishing tangent; it parts
+        // from the true offset by under a nanometre.
         //
         // With `fuseShapes`, as by default, each connected piece of a part is
         // one solid: its bodies are united where they share area one above

@@ -418,3 +418,74 @@ TEST_CASE("graphics: a schematic rectangle's and circle's worked-out attributes"
     CHECK(near(read(1, "radius"), 1));
     CHECK(near(read(1, "centreY"), 4));
 }
+
+namespace {
+
+    std::string fieldOf(const std::string& name, const std::string& value, double x, double y, bool hidden = false) {
+        return std::format("(property \"{}\" \"{}\" (at {} {} 0){} (effects (font (size 1.27 1.27))))", name, value, x, y, hidden ? " (hide yes)" : "");
+    }
+
+    std::string placedSymbol(const std::string& reference, const std::string& value, double x, int id) {
+        return std::format("(symbol (lib_id \"Device:R\") (at {} 50 0) (unit 1) (uuid \"{}\") {} {} {} (instances (project \"test\" (path \"/{}\" "
+                           "(reference \"{}\") (unit 1)))))\n",
+                           x, uuid(id), fieldOf("Reference", reference, x + 2, 49), fieldOf("Value", value, x + 2, 51),
+                           fieldOf("Footprint", "R:R_0603", x, 50, true), uuid(1), reference);
+    }
+
+    const qicad::schematic::Property* fieldNamed(const std::vector<qicad::schematic::Property>& properties, const std::string& name) {
+        for (const auto& property : properties) {
+            if (property.name == name) {
+                return &property;
+            }
+        }
+        return nullptr;
+    }
+
+    const qicad::schematic::SymbolInstanceItem& symbolAt(const qicad::Schematic& document, std::size_t index) {
+        return *all<qicad::schematic::SymbolInstanceItem>(document).at(index);
+    }
+
+}  // namespace
+
+TEST_CASE("Schematic::modifyItems: fields of symbols and labels are items, their owner @owner") {
+    qicad::Schematic document =
+        schematic(placedSymbol("R1", "10k", 20, 10) + placedSymbol("C1", "100n", 40, 11) +
+                  std::format("(global_label \"SIG\" (shape input) (at 60 50 0) (effects (font (size 1.27 1.27))) (uuid \"{}\") {})\n", uuid(12),
+                              fieldOf("Intersheetrefs", "${INTERSHEET_REFS}", 65, 50)));
+    // The resistors' and capacitors' values hidden.
+    auto report = modified(document, "@type == 'SymbolField' && @name == 'Value' && (@owner.$(Reference) ~~ 'R.*' || @owner.$(Reference) ~~ 'C.*')",
+                           "[@hidden = true]");
+    REQUIRE_OK(report);
+    CHECK_EQ(report->matched, std::size_t{2});
+    CHECK_EQ(report->changed, std::size_t{2});
+    REQUIRE(report->changes.size() == 2);
+    CHECK_EQ(report->changes[0].type, std::string("SymbolField"));
+    CHECK_EQ(report->changes[0].name, std::string("R1 Value"));
+    CHECK_EQ(report->changes[0].field, std::string("@hidden"));
+    CHECK(report->changes[0].after == std::optional<std::string>("true"));
+    CHECK(fieldNamed(symbolAt(document, 0).properties, "Value")->hide == std::optional(true));
+    CHECK(fieldNamed(symbolAt(document, 1).properties, "Value")->hide == std::optional(true));
+    CHECK(!fieldNamed(symbolAt(document, 0).properties, "Reference")->hide.has_value());
+
+    // A field's @text is its owner's field on the use; it is moved in sheet
+    // coordinates, and shown.
+    report = modified(document, "@type == 'SymbolField' && @name == 'Footprint' && @hidden && @owner.@positionX > 30 && @owner.$(Value) == '100n'",
+                      "[@hidden = false, @positionY = 55]");
+    REQUIRE_OK(report);
+    CHECK_EQ(report->matched, std::size_t{1});
+    const auto* footprint = fieldNamed(symbolAt(document, 1).properties, "Footprint");
+    CHECK(footprint->hide == std::optional(false));
+    CHECK(near(footprint->position.position.y(), 55));
+    report = modified(document, "@type == 'SymbolField' && @text == 'C1'", "[@bold = true]");
+    REQUIRE_OK(report);
+    CHECK_EQ(report->matched, std::size_t{1});
+    CHECK(fieldNamed(symbolAt(document, 1).properties, "Reference")->text.font.bold == std::optional(true));
+
+    // A label's field; its text cannot be set, as it is the label's.
+    report = modified(document, "@type == 'LabelField' && @owner.@text == 'SIG'", "[@hidden = true]");
+    REQUIRE_OK(report);
+    CHECK_EQ(report->matched, std::size_t{1});
+    CHECK(all<qicad::schematic::TextItem>(document).at(0)->properties.at(0).hide == std::optional(true));
+    report = modified(document, "@type == 'LabelField'", "[@text = 'x']");
+    REQUIRE(!report);
+}

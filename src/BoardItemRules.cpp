@@ -528,7 +528,9 @@ namespace qicad::detail {
             using T = std::decay_t<decltype(value)>;
             if constexpr (std::is_same_v<T, board::TextItem> || std::is_same_v<T, board::TextBoxItem>) {
                 return &value.text;
-            } else if constexpr (std::is_same_v<T, board::FootprintText> || std::is_same_v<T, board::FootprintProperty>) {
+            } else if constexpr (std::is_same_v<T, board::FootprintProperty>) {
+                return value.drawn() ? &value.attributes.text : nullptr;
+            } else if constexpr (std::is_same_v<T, board::FootprintText>) {
                 return &value.attributes.text;
             } else if constexpr (std::is_same_v<T, board::TableItem>) {
                 return reference.cell ? &value.cells[*reference.cell].text : nullptr;

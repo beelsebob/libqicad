@@ -521,19 +521,33 @@ TEST_CASE("stroke font names are set in the default font") {
     CHECK(noFace->x() > 0.0);
     CHECK(noFace->y() > 0.0);
 
-    // Default Font and the default font's own name are the same face, as is
-    // KiCad Font when no KiCadFont is found.
-    for (const char* face : {"", "Default Font", "Inductance", "KiCad Font"}) {
+    // Default Font and the default font's own name, FontR4, are the same
+    // face, as is KiCad Font when no KiCadFont is found.
+    for (const char* face : {"", "Default Font", "FontR4", "KiCad Font"}) {
         stroke.face = face;
         const auto size = stroke.measureText("AB", {}, false);
         REQUIRE_OK(size);
         CHECK(*size == *noFace);
     }
 
-    // It is fixed width, scales with the size, and has every printable ASCII
-    // character.
+    // FontR4 is proportional, as KiCad's stroke font is; Inductance, the
+    // other font compiled in, is a different face, and fixed width.
     stroke.face.reset();
+    CHECK(stroke.measureText("iiii", {}, false)->x() < stroke.measureText("WWWW", {}, false)->x());
+    stroke.face = "Inductance";
+    REQUIRE_OK(stroke.measureText("AB", {}, false));
+    CHECK(stroke.measureText("AB", {}, false)->x() != noFace->x());
     CHECK(stroke.measureText("iiii", {}, false)->x() == stroke.measureText("WWWW", {}, false)->x());
+
+    // Characters FontR4 lacks are taken from Inductance, not drawn missing.
+    const auto inInductance = stroke.measureText("\u2014", {}, false);
+    stroke.face.reset();
+    const auto inDefault = stroke.measureText("\u2014", {}, false);
+    REQUIRE_OK(inInductance);
+    REQUIRE_OK(inDefault);
+    CHECK(std::abs(inDefault->x() - inInductance->x()) < 1e-9);
+
+    // It scales with the size and has every printable ASCII character.
     stroke.height = 2.0;
     CHECK(std::abs(stroke.measureText("AB", {}, false)->x() - 2.0 * noFace->x()) < 1e-9);
     std::string printable;
@@ -549,6 +563,42 @@ TEST_CASE("stroke font names are set in the default font") {
     REQUIRE_OK(outline);
     CHECK(outline->closed(1e-9));
     CHECK(outline->signedArea() > 0.0);
+}
+
+TEST_CASE("stroke font text has its face's cap height the size") {
+    // FontR4's cap height is 720 of its 1000 units, read from the face: its
+    // em is the size times 1000/720, so its digits, 686 units, advance
+    // 0.686 * 1000/720 of the size.  The 720 is to the ink of the face's own
+    // 80-unit stroke: an H's centre lines run from 40 to 680, so its ink is
+    // 640/720 of the size and the thickness.
+    Text text;
+    text.font.height = 2.0;
+    text.font.width = 2.0;
+    text.font.thickness = 0.2;
+    text.text = "00";
+    const auto one = Font(text.font).measureText("0", {}, false);
+    const auto two = Font(text.font).measureText("00", {}, false);
+    REQUIRE_OK(one);
+    REQUIRE_OK(two);
+    CHECK(std::abs((two->x() - one->x()) - 2.0 * 0.686 * 1000.0 / 720.0) < 1e-9);
+    text.text = "H";
+    const auto ink = text.brep({}, false);
+    REQUIRE_OK(ink);
+    CHECK(std::abs(ink->boundingBox().size().y() - (2.0 * 640.0 / 720.0 + 0.2)) < 1e-6);
+
+    // The width scales the em across alone.
+    text.font.width = 1.0;
+    const auto narrow = Font(text.font).measureText("00", {}, false);
+    REQUIRE_OK(narrow);
+    CHECK(std::abs(narrow->x() - two->x() / 2.0) < 1e-9);
+
+    // Inductance's, by its own cap height, 737 units to the ink of its
+    // 82-unit stroke: an H's centre lines run 655.36 of them.
+    text.font.width = 2.0;
+    text.font.face = "Inductance";
+    const auto inductance = text.brep({}, false);
+    REQUIRE_OK(inductance);
+    CHECK(std::abs(inductance->boundingBox().size().y() - (2.0 * 655.36 / 737.0 + 0.2)) < 1e-6);
 }
 
 TEST_CASE("stroke font glyphs are drawn alike wherever they fall") {
@@ -820,9 +870,10 @@ TEST_CASE("the default font's glyphs are stroked at the text's thickness") {
     CHECK(thin->closed(1e-9));
     CHECK(thin->signedArea() > 0.0);
     CHECK(thick->signedArea() > thin->signedArea() * 2.0);
-    // The design draws its strokes about 0.08 of the em wide.
-    CHECK(natural->signedArea() > 0.0);
-    CHECK(natural->signedArea() < thin->signedArea());
+    // The design draws its strokes 0.08 of the em wide, 0.111 of the size
+    // (its cap height, 720 units, being the size).
+    CHECK(natural->signedArea() > thin->signedArea());
+    CHECK(natural->signedArea() < thick->signedArea());
 
     // A stroke widens the glyphs but leaves the measured box alone.
     const auto box = text.measure({}, false);

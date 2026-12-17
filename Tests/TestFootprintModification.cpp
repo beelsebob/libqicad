@@ -420,27 +420,28 @@ TEST_CASE("footprint modification: a footprint on the back is replaced there, an
     CHECK(r1.layer() == "B.Cu");
     CHECK(propertyOf(r1, "Reference")->attributes.layer == std::optional<std::string>("B.SilkS"));
     CHECK((padsOf(r1)[0]->layers == qicad::StringList{"B.Cu", "B.Mask"}));
+    const double angle = r1.position().angle.degrees();
     // Already on the back, it is replaced there.
     REQUIRE_OK(modified(b, "$(Reference) == 'R1'", "[Value = 'v', @footprint = @footprint]", environment));
     const auto& again = footprintOf(b, 0);
     CHECK(again.layer() == "B.Cu");
     CHECK(propertyOf(again, "Reference")->attributes.layer == std::optional<std::string>("B.SilkS"));
     CHECK(propertyOf(again, "Value")->attributes.text.text == "v");
-    CHECK(std::abs(std::fmod(again.position().angle.degrees() + 360.0, 360.0) - std::fmod(r1.position().angle.degrees() + 360.0, 360.0)) < 1e-9);
+    CHECK(std::abs(std::fmod(again.position().angle.degrees() + 360.0, 360.0) - std::fmod(angle + 360.0, 360.0)) < 1e-9);
 
     // A footprint that cannot be found changes nothing.
-    const auto missing = modified(b, "true", "@name = 'R_9999'", environment);
+    const auto missing = modified(b, "@type == 'FootprintInstance'", "@name = 'R_9999'", environment);
     fs::remove_all(directory);
     REQUIRE(!missing);
     CHECK(missing.error().message.starts_with("R1: replacing it with Lib:R_9999: "));
-    const auto none = modified(b, "true", "@footprint = 'Lib:R_0402'");
+    const auto none = modified(b, "@type == 'FootprintInstance'", "@footprint = 'Lib:R_0402'");
     REQUIRE(!none);
     CHECK_EQ(none.error().message, std::string("R1: replacing it with Lib:R_0402 needs footprint libraries, and there are none"));
 }
 
 TEST_CASE("footprint modification: nothing changes when one footprint fails, and duplicate references are warned of") {
     qicad::Board b = board();
-    const auto failed = modified(b, "true", "@scaleX = 0 if $(Reference) == 'C1' else 2");
+    const auto failed = modified(b, "@type == 'FootprintInstance'", "@scaleX = 0 if $(Reference) == 'C1' else 2");
     REQUIRE(!failed);
     CHECK_EQ(failed.error().message, std::string("C1: setting @scaleX: a footprint's scale cannot be 0"));
     CHECK(footprintOf(b, 0).scale.x() == 1.0);
@@ -450,10 +451,75 @@ TEST_CASE("footprint modification: nothing changes when one footprint fails, and
     REQUIRE_OK(same);
     REQUIRE(same->warnings.size() == 1);
     CHECK_EQ(same->warnings[0].message, std::string("R1: another footprint has that reference too"));
-    // A transform that changes nothing counts as matched, not changed.
+    // A transform that changes nothing counts as matched, not changed: the
+    // footprints and their six fields.
     const auto idle = modified(b, "true", "@locked = false");
     REQUIRE_OK(idle);
-    CHECK(idle->matched == 2);
+    CHECK(idle->matched == 8);
     CHECK(idle->changed == 0);
+}
+
+TEST_CASE("board modifyItems: footprint fields are items, their footprint @owner") {
+    qicad::Board b = board();
+    // The values of the resistors, capacitors and inductors hidden.
+    auto report = modified(b,
+                           "@type == 'FootprintField' && @name == 'Value' && (@owner.$(Reference) ~~ 'R.*' || @owner.$$(Reference) == 'C1' || "
+                           "@owner.$(Reference) ~~ 'L.*')",
+                           "[@hidden = true]");
+    REQUIRE_OK(report);
+    CHECK(report->matched == 2);
+    CHECK(report->changed == 2);
+    REQUIRE(report->changes.size() == 2);
+    CHECK(report->changes[0].type == "FootprintField");
+    CHECK(report->changes[0].name == "R1 Value");
+    CHECK(report->changes[0].field == "@hidden");
+    CHECK(report->changes[0].before == std::optional<std::string>("false"));
+    CHECK(report->changes[0].after == std::optional<std::string>("true"));
+    CHECK(report->changes[0].uuid.has_value() && report->changes[0].uuid->str() == uuid(3));
+    CHECK(propertyOf(footprintOf(b, 0), "Value")->attributes.text.hidden == std::optional(true));
+    CHECK(propertyOf(footprintOf(b, 1), "Value")->attributes.text.hidden == std::optional(true));
+    CHECK(!propertyOf(footprintOf(b, 0), "Reference")->attributes.text.hidden.has_value());
+
+    // An attribute of the owner, and the field's own position, in the
+    // footprint's frame.
+    report = modified(b, "@type == 'FootprintField' && @name == 'Reference' && @owner.@positionX > 20", "[@positionY = -2, @hidden = false]");
+    REQUIRE_OK(report);
+    CHECK(report->matched == 1);
+    CHECK(report->changed == 1);
+    CHECK(propertyOf(footprintOf(b, 1), "Reference")->position.position == Point2d(0, -2));
+    CHECK(propertyOf(footprintOf(b, 0), "Reference")->position.position == Point2d(0, -1.5));
+
+    // A field's text is its footprint's field, set there.
+    report = modified(b, "@type == 'FootprintField' && @name == 'MPN'", "[@text = 'X']");
+    REQUIRE(!report);
+    CHECK(report.error().message == "R1, its field MPN: @text cannot be set");
+
+    // A footprint and its field changed in one run: the field is found in
+    // the footprint as changed.
+    report = modified(b, "@type == 'FootprintInstance' && $(Reference) == 'C1'", "[Value = '1u']");
+    REQUIRE_OK(report);
+    report = modified(b, "@type == 'FootprintField' && @owner.$(Reference) == 'C1' && @name == 'Value'", "[@fontSize = 2]");
+    REQUIRE_OK(report);
+    CHECK(propertyOf(footprintOf(b, 1), "Value")->attributes.text.text == "1u");
+    CHECK(propertyOf(footprintOf(b, 1), "Value")->attributes.text.font.height == std::optional(2.0));
+}
+
+TEST_CASE("board modifyItems: @owner is read through, not as a value") {
+    auto parsed = qicad::board::parseItemPredicate("@owner == 'x'");
+    REQUIRE(!parsed);
+    CHECK(parsed.error().message.find("@owner.$(FIELD)") != std::string::npos);
+    parsed = qicad::board::parseItemPredicate("@owner.@nothing == 1");
+    REQUIRE(!parsed);
+    CHECK(parsed.error().message.find("has no attribute @nothing") != std::string::npos);
+    // An item without an owner: the predicate is false for it, not a failure.
+    qicad::Board b = board();
+    auto report = modified(b, "@owner.$(Reference) == 'R1'", "[@locked = true]");
+    REQUIRE_OK(report);
+    CHECK(report->matched == 4);
+    // Without parentheses.
+    report = modified(b, "@type == 'FootprintField' && @(name) == 'Value' && @(owner).$Reference ~~ 'R.*'", "[@(hidden) = true]");
+    REQUIRE_OK(report);
+    CHECK(report->matched == 1);
+    CHECK(report->changed == 1);
 }
 

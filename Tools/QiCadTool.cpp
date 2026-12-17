@@ -45,6 +45,14 @@
 //   modifyItems [--lenient] [--dry-run] [--project FILE.kicad_pro]
 //               [--fp-lib-table FILE] [--var NAME=VALUE]...
 //               PREDICATE TRANSFORM BOARD.kicad_pcb...
+//   updateBoard [--lenient] [--dry-run] [--verbose] [--relink] [--keep-footprints] [--delete-unused]
+//               [--override-locks] [--group] [--keep-fields] [--remove-extra-fields]
+//               [--variant NAME] [--fp-lib-table FILE] [--var NAME=VALUE]...
+//               [PROJECT.kicad_pro | SCHEMATIC.kicad_sch] [BOARD.kicad_pcb]
+//   updateSchematic [--lenient] [--dry-run] [--verbose] [--relink] [--no-references] [--no-values]
+//                   [--no-footprints] [--no-attributes] [--no-other-fields] [--no-net-names]
+//                   [--no-unit-swaps] [--no-pin-swaps] [--allow-pin-swaps]
+//                   [PROJECT.kicad_pro | SCHEMATIC.kicad_sch] [BOARD.kicad_pcb]
 //   exportGerbers [--lenient] [--refill-zones] [--project FILE.kicad_pro]
 //                 [--layers LIST] [--common-layers LIST] [--precision 5|6] [--no-protel-ext]
 //                 [--no-x2] [--no-netlist] [--no-job-file] [--subtract-soldermask]
@@ -442,6 +450,40 @@
 // for each field and attribute changed and a summary, and its exit status is
 // 0, or 2 when it could not be done.
 //
+// Each takes a project or schematic (every top-level sheet of its project, and
+// every sheet below them), a board, or both, in either order: the project or
+// schematic named, else the board's namesake project, else its namesake
+// schematic, read as for `modifyItems`; the board named, else the project's
+// namesake board (the schematic's, with no project).
+//
+// `updateBoard` updates the board from its schematic (Update PCB from
+// Schematic, with Board::updateFromSchematic()).  Footprints added or replaced come from the footprint
+// libraries, as for `modifyItems`.  The options are those of KiCad's dialog,
+// each starting as it does: `--relink` matches footprints to symbols by
+// reference, `--keep-footprints` keeps footprints whose assignment changed,
+// `--delete-unused` deletes footprints with no symbol, `--override-locks`
+// lets locked footprints be replaced and deleted, `--group` puts footprints in
+// their symbols' groups, `--keep-fields` leaves fields but Reference and Value
+// alone, and `--remove-extra-fields` removes the fields symbols lack.
+// `--variant NAME` takes the schematic's fields in that variant.
+//
+// `updateSchematic` updates the schematic from the board (Update Schematic from
+// PCB, with Schematic::updateFromBoard()).  Everything is updated unless an option
+// says not: `--no-references`, `--no-values`, `--no-footprints`,
+// `--no-attributes`, `--no-other-fields` and `--no-net-names`, and net changes
+// are explained by swapping units and pins where they can be unless
+// `--no-unit-swaps` or `--no-pin-swaps`; pins are swapped only with
+// `--allow-pin-swaps`, as KiCad's own setting defaults to forbidding it.
+// `--relink` matches by reference, leaving references alone, then relinks the
+// board, writing it too.
+//
+// Both write the files that change in place, as `modifyItems` does, and nothing
+// with `--dry-run`.  They write to standard output a line for each warning, as
+// `erc` and `drc` do (`board.kicad_pcb: warning: (21.00, 8.00) R1: ...`, at the
+// position of the footprint with the reference it is about, if one has it),
+// before it a line for each change with `--verbose`, and a summary, and their exit status is 0, or 2 when it could
+// not be done.
+//
 // `boardSetting` and `schematicSetting` list, read and change the settings of
 // a board or schematic, with Board::settings() and Schematic::settings(): those
 // its own file holds (`setup.pad_to_mask_clearance`, `paper`,
@@ -572,6 +614,7 @@
 #include <string_view>
 #include <tuple>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #if defined(_WIN32)
@@ -728,6 +771,14 @@ namespace {
         "  modifyItems [--lenient] [--dry-run] [--project FILE.kicad_pro]\n"
         "              [--fp-lib-table FILE] [--var NAME=VALUE]...\n"
         "              PREDICATE TRANSFORM BOARD.kicad_pcb...\n"
+        "  updateBoard [--lenient] [--dry-run] [--verbose] [--relink] [--keep-footprints]\n"
+        "              [--delete-unused] [--override-locks] [--group] [--keep-fields] [--remove-extra-fields]\n"
+        "              [--variant NAME] [--fp-lib-table FILE] [--var NAME=VALUE]...\n"
+        "              [PROJECT.kicad_pro | SCHEMATIC.kicad_sch] [BOARD.kicad_pcb]\n"
+        "  updateSchematic [--lenient] [--dry-run] [--verbose] [--relink] [--no-references]\n"
+        "                  [--no-values] [--no-footprints] [--no-attributes] [--no-other-fields] [--no-net-names]\n"
+        "                  [--no-unit-swaps] [--no-pin-swaps] [--allow-pin-swaps]\n"
+        "                  [PROJECT.kicad_pro | SCHEMATIC.kicad_sch] [BOARD.kicad_pcb]\n"
         "  exportGerbers [--lenient] [--refill-zones] [--project FILE.kicad_pro]\n"
         "                [--layers LIST] [--common-layers LIST] [--precision 5|6] [--no-protel-ext]\n"
         "                [--no-x2] [--no-netlist] [--no-job-file] [--subtract-soldermask]\n"
@@ -2943,6 +2994,260 @@ namespace {
             }
         }
         std::cout << std::format("{} item(s) matched, {} changed; {}\n", matched, modified, writtenSummary(request.dryRun, written));
+        return boardClean;
+    }
+
+    // --- synchronizing the schematic and the board ------------------------------------
+
+    const Logger syncLogger("sync");
+
+    std::string_view actionName(qicad::board::SchematicUpdateAction action) {
+        using enum qicad::board::SchematicUpdateAction;
+        switch (action) {
+            case Add:
+                return "add";
+            case Replace:
+                return "replace";
+            case Delete:
+                return "delete";
+            case Unlink:
+                return "unlink";
+            case Change:
+                break;
+        }
+        return "change";
+    }
+
+    std::string_view actionName(qicad::schematic::BoardUpdateAction action) {
+        using enum qicad::schematic::BoardUpdateAction;
+        switch (action) {
+            case AddField:
+                return "add field";
+            case RemoveField:
+                return "remove field";
+            case RenameNet:
+                return "rename net";
+            case AddLabel:
+                return "add label";
+            case SwapUnit:
+                return "swap unit";
+            case SwapPins:
+                return "swap pins";
+            case Change:
+                break;
+        }
+        return "change";
+    }
+
+    /// `file` as `updateBoard` and `updateSchematic` show it: relative to the
+    /// working directory where it can be.
+    std::string shownSyncPath(const fs::path& file) {
+        std::error_code error;
+        const fs::path shown = fs::proximate(file, error);
+        return (error ? file : shown).string();
+    }
+
+    /// A line of `updateBoard` or `updateSchematic` for `change`, of `file`.
+    template <class Change>
+    std::string syncLine(const fs::path& file, const Change& change) {
+        return std::format("{}: {} {}: {}: {} -> {}\n", shownSyncPath(file), actionName(change.action), changedItemName(change),
+                           change.field.empty() ? std::string("-") : change.field,
+                           change.before ? "'" + *change.before + "'" : std::string("(none)"),
+                           change.after ? "'" + *change.after + "'" : std::string("(none)"));
+    }
+
+    /// The schematic or project that goes with the board at `board`: its
+    /// namesake project, else its namesake schematic.
+    fs::path namesakeOf(const fs::path& board) {
+        const fs::path project = fs::path(board).replace_extension(".kicad_pro");
+        return fs::exists(project) ? project : fs::path(board).replace_extension(".kicad_sch");
+    }
+
+    /// A line of `updateBoard` or `updateSchematic` for `warning`, of `file`,
+    /// as `erc` and `drc` list what they find: at its footprint's position on
+    /// the board, when it has one.
+    std::string syncWarningLine(const Painter& paint, const fs::path& file, const qicad::UpdateWarning& warning) {
+        const std::string at =
+            warning.position ? std::format("({}, {}) ", shownCoordinate(warning.position->x()), shownCoordinate(warning.position->y())) : std::string();
+        return std::format("{}: {}: {}{}\n", shownSyncPath(file), paint.label(Listing::Warning), at, warning.message);
+    }
+
+    /// What `updateBoard` is to do.
+    struct UpdateBoardRequest {
+        qicad::board::SchematicUpdateOptions options;
+        std::optional<std::string> variant;
+        /// The libraries added footprints come from, as for `exportStep`.
+        CheckOptions libraries;
+        /// Whether to list each change, not only the summary.
+        bool verbose = false;
+    };
+
+    /// The board of the project of `root`: its namesake, else the root
+    /// schematic's with no project.
+    fs::path boardOfProject(const ProjectSchematic& root) {
+        return fs::path(root.files.project ? root.files.projectPath : root.path).replace_extension(".kicad_pcb");
+    }
+
+    /// The files `updateBoard` and `updateSchematic` are given: a project or
+    /// schematic, and a board, each if given.
+    struct SyncFiles {
+        std::optional<fs::path> design;
+        std::optional<fs::path> board;
+    };
+
+    /// The files of `operands`, or what is wrong with them.
+    std::variant<SyncFiles, std::string> syncFiles(const std::vector<std::string_view>& operands) {
+        SyncFiles out;
+        for (const auto operand : operands) {
+            const fs::path path(operand);
+            if (path.extension() == ".kicad_pcb" && !out.board) {
+                out.board = path;
+            } else if ((path.extension() == ".kicad_pro" || path.extension() == ".kicad_sch") && !out.design) {
+                out.design = path;
+            } else if (path.extension() == ".kicad_pcb" || path.extension() == ".kicad_pro" || path.extension() == ".kicad_sch") {
+                return std::format("give one project or schematic and one board, not {} as well", path.string());
+            } else {
+                return std::format("{} is not a .kicad_pro, .kicad_sch or .kicad_pcb file", path.string());
+            }
+        }
+        if (!out.design && !out.board) {
+            return std::string("give a project, schematic or board");
+        }
+        if (!out.design) {
+            out.design = namesakeOf(*out.board);
+        }
+        return out;
+    }
+
+    /// Updates the board at `given`, else the project's, from the schematic of
+    /// the project at `schematicPath`, writes it unless it is a dry run, and
+    /// says what changed, each change only when `request.verbose`.  Returns
+    /// `updateBoard`'s exit status.
+    int updateBoard(const std::optional<fs::path>& given, const fs::path& schematicPath, const qicad::ReadOptions& options, const UpdateBoardRequest& request) {
+        auto root = projectHolding(schematicPath, options, syncLogger);
+        if (!root) {
+            return couldNotCheck;
+        }
+        const fs::path boardPath = given ? *given : boardOfProject(*root);
+        auto read = timed("read " + boardPath.string(), [&] { return qicad::Board::read(boardPath, options); });
+        if (!read) {
+            logError(readLogger, boardPath, read.error());
+            return couldNotCheck;
+        }
+        logDiagnostics(boardPath, *read);
+        qicad::Board board = std::move(read->value);
+        qicad::Environment environment = root->environment();
+        environment.boardPath = boardPath;
+        environment.variant = request.variant;
+        environment.footprintLibraries = openLibraries<qicad::FootprintLibraries>(qicad::libraryTable::Kind::Footprint, root->files.projectPath,
+                                                                                  environment.project, request.libraries,
+                                                                                  request.libraries.footprintLibraryTable);
+        auto report = timed("update " + boardPath.string(), [&] { return board.updateFromSchematic(root->schematic, environment, request.options); });
+        if (!report) {
+            logError(syncLogger, boardPath, report.error());
+            return couldNotCheck;
+        }
+        const Painter paint(qicad::detail::logging::wantsColour(stdout) ? terminalDepth() : ColourDepth::None, environment.project, environment.stylesheet);
+        std::string lines;
+        if (request.verbose) {
+            for (const auto& change : report->changes) {
+                lines += syncLine(boardPath, change);
+            }
+        }
+        for (const auto& warning : report->warnings) {
+            lines += syncWarningLine(paint, boardPath, warning);
+        }
+        std::size_t written = 0;
+        if (board.canUndo()) {
+            const auto writeOptions = inPlaceBoardOptions(boardPath, board, options.validation, request.options.dryRun);
+            if (!writeOptions) {
+                return couldNotCheck;
+            }
+            std::cout << lines;
+            if (!request.options.dryRun &&
+                !wroteFile(boardPath, timed("write " + boardPath.string(), [&] { return board.write(boardPath, *writeOptions); }), written)) {
+                return couldNotCheck;
+            }
+        } else {
+            std::cout << lines;
+        }
+        std::cout << std::format("{} change(s), {} footprint(s) added, {} warning(s); {}\n", report->changes.size(), report->added.size(),
+                                 report->warnings.size(), writtenSummary(request.options.dryRun, written));
+        return boardClean;
+    }
+
+    /// Updates the schematic of the project at `schematicPath` from the board
+    /// at `given`, else the project's, writes the sheets that change (and the
+    /// board, when it is relinked) unless it is a dry run, and says what
+    /// changed, each change only when `verbose`.  Returns `updateSchematic`'s
+    /// exit status.
+    int updateSchematic(const fs::path& schematicPath, const std::optional<fs::path>& given, const qicad::ReadOptions& options,
+                        const qicad::schematic::BoardUpdateOptions& request, bool verbose) {
+        auto root = projectHolding(schematicPath, options, syncLogger);
+        if (!root) {
+            return couldNotCheck;
+        }
+        const fs::path boardPath = given ? *given : boardOfProject(*root);
+        auto read = timed("read " + boardPath.string(), [&] { return qicad::Board::read(boardPath, options); });
+        if (!read) {
+            logError(readLogger, boardPath, read.error());
+            return couldNotCheck;
+        }
+        logDiagnostics(boardPath, *read);
+        qicad::Board board = std::move(read->value);
+        qicad::Environment environment = root->environment();
+        environment.boardPath = boardPath;
+        auto report = timed("update " + root->path.string(), [&] { return root->schematic.updateFromBoard(board, environment, request); });
+        if (!report) {
+            logError(syncLogger, root->path, report.error());
+            return couldNotCheck;
+        }
+        const Painter paint(qicad::detail::logging::wantsColour(stdout) ? terminalDepth() : ColourDepth::None, environment.project, environment.stylesheet);
+        std::string lines;
+        if (verbose) {
+            for (const auto& change : report->changes) {
+                lines += syncLine(change.file ? *change.file : root->path, change);
+            }
+        }
+        for (const auto& warning : report->warnings) {
+            // At a footprint's position, the board's coordinates.
+            lines += syncWarningLine(paint, warning.position ? boardPath : root->path, warning);
+        }
+        if (report->board) {
+            if (verbose) {
+                for (const auto& change : report->board->changes) {
+                    lines += syncLine(boardPath, change);
+                }
+            }
+            for (const auto& warning : report->board->warnings) {
+                lines += syncWarningLine(paint, boardPath, warning);
+            }
+        }
+        const auto schematics = changedSchematics(*root, report->sheets, options.validation, request.dryRun);
+        if (!schematics) {
+            return couldNotCheck;
+        }
+        std::optional<qicad::WriteOptions> boardOptions;
+        if (board.canUndo()) {
+            boardOptions = inPlaceBoardOptions(boardPath, board, options.validation, request.dryRun);
+            if (!boardOptions) {
+                return couldNotCheck;
+            }
+        }
+        std::cout << lines;
+        std::size_t written = 0;
+        if (!request.dryRun) {
+            if (!writeSchematics(*schematics, written)) {
+                return couldNotCheck;
+            }
+            if (boardOptions &&
+                !wroteFile(boardPath, timed("write " + boardPath.string(), [&] { return board.write(boardPath, *boardOptions); }), written)) {
+                return couldNotCheck;
+            }
+        }
+        const std::size_t changes = report->changes.size() + (report->board ? report->board->changes.size() : 0);
+        const std::size_t warnings = report->warnings.size() + (report->board ? report->board->warnings.size() : 0);
+        std::cout << std::format("{} change(s), {} warning(s); {}\n", changes, warnings, writtenSummary(request.dryRun, written));
         return boardClean;
     }
 
@@ -5476,6 +5781,98 @@ int main(int argc, char* argv[]) {
             return wrongArguments(command, std::format("{} is not a .kicad_sch or .kicad_pro file", operands.front()));
         }
         return assignFootprints(input, options, libraries);
+    }
+    if (command == "updateBoard") {
+        UpdateBoardRequest request;
+        std::vector<std::string_view> operands;
+        for (std::size_t i = 0; i < args.size(); ++i) {
+            if (args[i] == "--dry-run") {
+                request.options.dryRun = true;
+            } else if (args[i] == "--verbose") {
+                request.verbose = true;
+            } else if (args[i] == "--lenient") {
+                options.validation = qicad::Validation::Lenient;
+            } else if (args[i] == "--relink") {
+                request.options.relinkByReference = true;
+            } else if (args[i] == "--keep-footprints") {
+                request.options.replaceFootprints = false;
+            } else if (args[i] == "--delete-unused") {
+                request.options.deleteUnusedFootprints = true;
+            } else if (args[i] == "--override-locks") {
+                request.options.overrideLocks = true;
+            } else if (args[i] == "--group") {
+                request.options.groupFootprints = true;
+            } else if (args[i] == "--keep-fields") {
+                request.options.updateFields = false;
+            } else if (args[i] == "--remove-extra-fields") {
+                request.options.removeExtraFields = true;
+            } else if (args[i] == "--variant" && i + 1 < args.size()) {
+                request.variant = std::string(args[++i]);
+            } else if (args[i] == "--fp-lib-table" && i + 1 < args.size()) {
+                request.libraries.footprintLibraryTable = fs::path(args[++i]);
+            } else if (args[i] == "--var" && i + 1 < args.size()) {
+                const std::string_view assignment = args[++i];
+                const std::size_t equals = assignment.find('=');
+                if (equals == std::string_view::npos || equals == 0) {
+                    return wrongArguments(command, std::format("--var takes NAME=VALUE, not {}", assignment));
+                }
+                request.libraries.variables[std::string(assignment.substr(0, equals))] = std::string(assignment.substr(equals + 1));
+            } else if (args[i].starts_with("--")) {
+                return wrongArguments(command, unknownOption(args[i], false));
+            } else {
+                operands.push_back(args[i]);
+            }
+        }
+        const auto files = syncFiles(operands);
+        if (const auto* wrong = std::get_if<std::string>(&files)) {
+            return wrongArguments(command, *wrong);
+        }
+        const auto& given = std::get<SyncFiles>(files);
+        return updateBoard(given.board, *given.design, options, request);
+    }
+    if (command == "updateSchematic") {
+        qicad::schematic::BoardUpdateOptions request;
+        bool verbose = false;
+        std::vector<std::string_view> operands;
+        for (std::size_t i = 0; i < args.size(); ++i) {
+            if (args[i] == "--dry-run") {
+                request.dryRun = true;
+            } else if (args[i] == "--verbose") {
+                verbose = true;
+            } else if (args[i] == "--lenient") {
+                options.validation = qicad::Validation::Lenient;
+            } else if (args[i] == "--relink") {
+                request.relinkByReference = true;
+            } else if (args[i] == "--no-references") {
+                request.references = false;
+            } else if (args[i] == "--no-values") {
+                request.values = false;
+            } else if (args[i] == "--no-footprints") {
+                request.footprints = false;
+            } else if (args[i] == "--no-attributes") {
+                request.attributes = false;
+            } else if (args[i] == "--no-other-fields") {
+                request.otherFields = false;
+            } else if (args[i] == "--no-net-names") {
+                request.netNames = false;
+            } else if (args[i] == "--no-unit-swaps") {
+                request.preferUnitSwaps = false;
+            } else if (args[i] == "--no-pin-swaps") {
+                request.preferPinSwaps = false;
+            } else if (args[i] == "--allow-pin-swaps") {
+                request.allowUnconstrainedPinSwaps = true;
+            } else if (args[i].starts_with("--")) {
+                return wrongArguments(command, unknownOption(args[i], false));
+            } else {
+                operands.push_back(args[i]);
+            }
+        }
+        const auto files = syncFiles(operands);
+        if (const auto* wrong = std::get_if<std::string>(&files)) {
+            return wrongArguments(command, *wrong);
+        }
+        const auto& given = std::get<SyncFiles>(files);
+        return updateSchematic(*given.design, given.board, options, request, verbose);
     }
     if (command == "modifyItems") {
         using Extent = qicad::schematic::ItemScope::Extent;

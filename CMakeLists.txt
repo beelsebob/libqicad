@@ -54,6 +54,62 @@ project(qicad
     DESCRIPTION "Clean-room C++23 library for reading and writing KiCad project files"
     LANGUAGES CXX)
 
+# --- Homebrew upgrades --------------------------------------------------------
+
+# Homebrew's pkg-config files name a package's versioned keg
+# (/opt/homebrew/Cellar/NAME/VERSION), which `brew upgrade` deletes, and
+# pkg_check_modules() keeps what it found in the cache.  Forget a module whose
+# library is gone, so that configuring again finds the new one.
+get_cmake_property(qicad_cached CACHE_VARIABLES)
+foreach(qicad_checked IN LISTS qicad_cached)
+    if(qicad_checked MATCHES "^__pkg_config_checked_(.+)$")
+        set(qicad_module "${CMAKE_MATCH_1}")
+        set(qicad_stale FALSE)
+        set(qicad_found)
+        foreach(qicad_variable IN LISTS qicad_cached)
+            string(FIND "${qicad_variable}" "pkgcfg_lib_${qicad_module}_" qicad_at)
+            if(qicad_at EQUAL 0)
+                list(APPEND qicad_found "${qicad_variable}")
+                if(NOT EXISTS "$CACHE{${qicad_variable}}")
+                    set(qicad_stale TRUE)
+                endif()
+            endif()
+        endforeach()
+        if(qicad_stale)
+            message(STATUS "qicad: ${qicad_module}'s library has gone (a Homebrew upgrade?), so it is looked for again")
+            unset(${qicad_checked} CACHE)
+            foreach(qicad_variable IN LISTS qicad_found)
+                unset(${qicad_variable} CACHE)
+            endforeach()
+        endif()
+    endif()
+endforeach()
+
+# Links an imported target through Homebrew's stable /opt/homebrew/opt/NAME
+# rather than the versioned keg pkg-config names, so that a build keeps
+# linking after `brew upgrade` without configuring again.
+function(qicad_stable_homebrew_paths target)
+    foreach(property INTERFACE_LINK_LIBRARIES INTERFACE_INCLUDE_DIRECTORIES INTERFACE_LINK_DIRECTORIES)
+        get_target_property(values ${target} ${property})
+        if(NOT values)
+            continue()
+        endif()
+        set(stable)
+        foreach(value IN LISTS values)
+            # The match is read in an if() of its own: within one, ${...}
+            # is expanded before the match is made.
+            if(value MATCHES "^(.*)/Cellar/([^/]+)/[^/]+(/.*)?$")
+                set(opt "${CMAKE_MATCH_1}/opt/${CMAKE_MATCH_2}")
+                if(EXISTS "${opt}")
+                    set(value "${opt}${CMAKE_MATCH_3}")
+                endif()
+            endif()
+            list(APPEND stable "${value}")
+        endforeach()
+        set_target_properties(${target} PROPERTIES ${property} "${stable}")
+    endforeach()
+endfunction()
+
 # --- build parallelism --------------------------------------------------------
 
 # Each translation unit can take ~2 GB to compile, so on machines with many
@@ -122,6 +178,7 @@ if(QICAD_WITH_FONTS)
     else()
         find_package(PkgConfig REQUIRED)
         pkg_check_modules(harfbuzz REQUIRED IMPORTED_TARGET harfbuzz)
+        qicad_stable_homebrew_paths(PkgConfig::harfbuzz)
         set(QICAD_HARFBUZZ_TARGET PkgConfig::harfbuzz)
     endif()
 endif()
@@ -141,6 +198,7 @@ find_package(ICU REQUIRED COMPONENTS uc)
 # Repository information for rendered-text version-control functions.
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(libgit2 REQUIRED IMPORTED_TARGET libgit2>=1.5)
+qicad_stable_homebrew_paths(PkgConfig::libgit2)
 
 # Installing libraries (LibraryManager::install): downloads, and unpacking
 # archives.  Homebrew keeps its libarchive out of the default search paths
@@ -265,6 +323,11 @@ add_library(qicad
     src/LocalStateWriter.cpp
     src/Modification.cpp
     src/FootprintModification.cpp
+    src/FootprintChildModification.cpp
+    src/SchematicFieldModification.cpp
+    src/BoardSchematicUpdate.cpp
+    src/FootprintPlacement.cpp
+    src/SchematicBoardUpdate.cpp
     src/BoardItemModification.cpp
     src/ProjectReader.cpp
     src/ProjectWriter.cpp
@@ -300,16 +363,21 @@ add_library(qicad
     src/ZoneFilling.cpp
     src/ZoneIterator.cpp)
 
-# The default board font, compiled into the library.
+# The fonts compiled into the library: FontR4, the default, and Inductance.
 if(QICAD_WITH_FONTS)
-    set(QICAD_DEFAULT_FONT ${CMAKE_CURRENT_SOURCE_DIR}/src/Fonts/Inductance.otf)
-    set(QICAD_DEFAULT_FONT_SOURCE ${CMAKE_CURRENT_BINARY_DIR}/DefaultFont.cpp)
-    add_custom_command(OUTPUT ${QICAD_DEFAULT_FONT_SOURCE}
-        COMMAND ${CMAKE_COMMAND} -DINPUT=${QICAD_DEFAULT_FONT} -DOUTPUT=${QICAD_DEFAULT_FONT_SOURCE} -DSYMBOL=defaultFont
-                -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedFile.cmake
-        DEPENDS ${QICAD_DEFAULT_FONT} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedFile.cmake
-        VERBATIM)
-    target_sources(qicad PRIVATE ${QICAD_DEFAULT_FONT_SOURCE})
+    foreach(qicad_font IN ITEMS FontR4:fontR4 Inductance:inductanceFont)
+        string(REPLACE ":" ";" qicad_font "${qicad_font}")
+        list(GET qicad_font 0 qicad_font_file)
+        list(GET qicad_font 1 qicad_font_symbol)
+        set(qicad_font_input ${CMAKE_CURRENT_SOURCE_DIR}/src/Fonts/${qicad_font_file}.otf)
+        set(qicad_font_source ${CMAKE_CURRENT_BINARY_DIR}/EmbeddedFont${qicad_font_file}.cpp)
+        add_custom_command(OUTPUT ${qicad_font_source}
+            COMMAND ${CMAKE_COMMAND} -DINPUT=${qicad_font_input} -DOUTPUT=${qicad_font_source} -DSYMBOL=${qicad_font_symbol}
+                    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedFile.cmake
+            DEPENDS ${qicad_font_input} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedFile.cmake
+            VERBATIM)
+        target_sources(qicad PRIVATE ${qicad_font_source})
+    endforeach()
 endif()
 add_library(qicad::qicad ALIAS qicad)
 
@@ -743,6 +811,45 @@ if(QICAD_BUILD_TESTS)
                              qicad_tool_modify_items_usage qicad_tool_modify_items_attributes
                              qicad_tool_modify_items_types qicad_tool_modify_items_bare qicad_tool_modify_items_scopes
                              PROPERTIES FIXTURES_REQUIRED symbols RESOURCE_LOCK symbols)
+        # `updateBoard` and `updateSchematic` have a project of their own: R1 goes
+        # on its empty board from the project's library, its value is changed on
+        # the board, and comes back to the schematic.
+        set(sync_fixture ${CMAKE_CURRENT_BINARY_DIR}/sync_fixture)
+        add_test(NAME qicad_tool_sync_copy COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/Synchronization
+                 ${sync_fixture})
+        set_tests_properties(qicad_tool_sync_copy PROPERTIES FIXTURES_SETUP sync)
+        set(sync_added "demo.kicad_pcb: add R1: @footprint: \\(none\\) -> 'Lib:R_0402'\n.*1 change\\(s\\), 1 footprint\\(s\\) added, 0 warning\\(s\\)")
+        add_test(NAME qicad_tool_update_board_dry_run COMMAND qicad_tool updateBoard --dry-run --verbose ${sync_fixture}/demo.kicad_pcb)
+        set_tests_properties(qicad_tool_update_board_dry_run PROPERTIES PASS_REGULAR_EXPRESSION "${sync_added}. dry run, nothing written")
+        add_test(NAME qicad_tool_update_board COMMAND qicad_tool updateBoard --verbose ${sync_fixture}/demo.kicad_pcb)
+        set_tests_properties(qicad_tool_update_board PROPERTIES DEPENDS qicad_tool_update_board_dry_run PASS_REGULAR_EXPRESSION
+                             "${sync_added}. 1 file\\(s\\) written")
+        add_test(NAME qicad_tool_update_board_again COMMAND qicad_tool updateBoard ${sync_fixture}/demo.kicad_sch ${sync_fixture}/demo.kicad_pcb)
+        # The project alone is enough: its board is its namesake.
+        add_test(NAME qicad_tool_update_board_project COMMAND qicad_tool updateBoard --dry-run ${sync_fixture}/demo.kicad_pro)
+        set_tests_properties(qicad_tool_update_board_project PROPERTIES DEPENDS qicad_tool_update_board_again PASS_REGULAR_EXPRESSION
+                             "0 change\\(s\\), 0 footprint\\(s\\) added, 0 warning\\(s\\). dry run, nothing written")
+        set_tests_properties(qicad_tool_update_board_again PROPERTIES DEPENDS qicad_tool_update_board PASS_REGULAR_EXPRESSION
+                             "0 change\\(s\\), 0 footprint\\(s\\) added, 0 warning\\(s\\). 0 file\\(s\\) written")
+        add_test(NAME qicad_tool_update_board_value COMMAND qicad_tool modifyItems "$(Reference) == 'R1'" "Value = '2k2'" ${sync_fixture}/demo.kicad_pcb)
+        set_tests_properties(qicad_tool_update_board_value PROPERTIES DEPENDS qicad_tool_update_board_project PASS_REGULAR_EXPRESSION
+                             "1 item\\(s\\) matched, 1 changed. 1 file\\(s\\) written")
+        add_test(NAME qicad_tool_update_schematic_dry_run COMMAND qicad_tool updateSchematic --dry-run --verbose ${sync_fixture}/demo.kicad_pcb)
+        set_tests_properties(qicad_tool_update_schematic_dry_run PROPERTIES DEPENDS qicad_tool_update_board_value PASS_REGULAR_EXPRESSION
+                             "demo.kicad_sch: change R1: Value: '1k' -> '2k2'\n.*1 change\\(s\\), 0 warning\\(s\\). dry run, nothing written")
+        add_test(NAME qicad_tool_update_schematic COMMAND qicad_tool updateSchematic --no-values ${sync_fixture}/demo.kicad_sch)
+        set_tests_properties(qicad_tool_update_schematic PROPERTIES DEPENDS qicad_tool_update_schematic_dry_run PASS_REGULAR_EXPRESSION
+                             "0 change\\(s\\), 0 warning\\(s\\). 0 file\\(s\\) written")
+        add_test(NAME qicad_tool_update_schematic_values COMMAND qicad_tool updateSchematic --verbose ${sync_fixture}/demo.kicad_sch ${sync_fixture}/demo.kicad_pcb)
+        set_tests_properties(qicad_tool_update_schematic_values PROPERTIES DEPENDS qicad_tool_update_schematic PASS_REGULAR_EXPRESSION
+                             "demo.kicad_sch: change R1: Value: '1k' -> '2k2'\n.*1 change\\(s\\), 0 warning\\(s\\). 1 file\\(s\\) written")
+        add_test(NAME qicad_tool_update_schematic_usage COMMAND qicad_tool updateSchematic ${sync_fixture}/demo.kicad_pcb ${sync_fixture}/other.kicad_pcb)
+        set_tests_properties(qicad_tool_update_schematic_usage PROPERTIES PASS_REGULAR_EXPRESSION
+                             "qicad updateSchematic: give one project or schematic and one board, not .*other.kicad_pcb as well\nusage: qicad")
+        set_tests_properties(qicad_tool_update_board_dry_run qicad_tool_update_board qicad_tool_update_board_again qicad_tool_update_board_project
+                             qicad_tool_update_board_value
+                             qicad_tool_update_schematic_dry_run qicad_tool_update_schematic qicad_tool_update_schematic_values
+                             qicad_tool_update_schematic_usage PROPERTIES FIXTURES_REQUIRED sync RESOURCE_LOCK sync)
         # Items other than symbols and footprints, by @type; a predicate reading
         # an attribute chooses only items that have it (the arc graphic, the circle
         # and the track arc have a radius); and the files given all of one kind.
@@ -1242,7 +1349,7 @@ if(QICAD_BUILD_TESTS)
                              "error: Overlapping courtyards:\n    \\(11\\.80,  9\\.00\\) footprint R1 and footprint J1 on F\\.CrtYd\n\n.*error: Plated hole in a courtyard:\n    \\(11\\.30, 10\\.00\\) hole of pad 1 of J2 and footprint R1 on F\\.CrtYd\n")
         add_test(NAME qicad_tool_drc_silkscreen COMMAND qicad_tool drc ${drc_footprints_fixture})
         set_tests_properties(qicad_tool_drc_silkscreen PROPERTIES PASS_REGULAR_EXPRESSION
-                             "warning: Silkscreen clipped by solder mask:\n    \\( 8\\.94, 10\\.00\\) graphic of R1 and GND pad 1 of R1 on F\\.SilkS\n\ndrc_footprints\\.kicad_pcb: warning: Silkscreen too near the board edge:\n    \\(30\\.00,  4\\.62\\) board edge and text \"EDGE\" on F\\.SilkS\n")
+                             "warning: Silkscreen clipped by solder mask:\n    \\( 8\\.94, 10\\.00\\) graphic of R1 and GND pad 1 of R1 on F\\.SilkS\n\ndrc_footprints\\.kicad_pcb: warning: Silkscreen too near the board edge:\n    \\(30\\.00,  4\\.37\\) board edge and text \"EDGE\" on F\\.SilkS\n")
         set(drc_mask_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/drc_mask.kicad_pcb)
         add_test(NAME qicad_tool_drc_mask COMMAND qicad_tool drc ${drc_mask_fixture})
         set_tests_properties(qicad_tool_drc_mask PROPERTIES PASS_REGULAR_EXPRESSION

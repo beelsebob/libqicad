@@ -876,6 +876,9 @@ namespace qicad::schematic {
             for (const Kind& kind : kinds()) {
                 all.push_back(&kind.language);
             }
+            for (const ItemType owner : {ItemType::SymbolInstance, ItemType::Text, ItemType::Sheet}) {
+                all.push_back(&fieldLanguage(owner));
+            }
             return modification::merged("item", all);
         }();
         return language;

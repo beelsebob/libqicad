@@ -235,7 +235,12 @@ namespace qicad::board {
         /// place in the index, and a none within when it could not be bounded.
         template <class T>
         std::optional<std::optional<geo::Box2d>> partBox(const T& part, const FootprintInstanceItem* footprint, const Environment& environment) {
-            if constexpr (std::is_same_v<T, FootprintText> || std::is_same_v<T, FootprintProperty>) {
+            if constexpr (std::is_same_v<T, FootprintProperty>) {
+                if (!part.drawn()) {
+                    return std::nullopt;
+                }
+                return detail::footprintTextBox(part.attributes, part.position, *footprint, environment);
+            } else if constexpr (std::is_same_v<T, FootprintText>) {
                 return detail::footprintTextBox(part.attributes, part.position, *footprint, environment);
             } else if constexpr (requires { part.boundingBox(environment); }) {
                 const auto box = part.boundingBox(environment);

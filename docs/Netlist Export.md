@@ -2,6 +2,9 @@
 
 ## Scope and inputs
 
+See [Schematic and Board Synchronization](Schematic%20and%20Board%20Synchronization.md) for the
+changes that forward and back annotation apply using editor-to-editor data.
+
 A netlist is a derived export of a schematic hierarchy. It carries the
 logical components, their pin connections and, for the native board
 transfer, the metadata needed to assign footprints, classes, variants

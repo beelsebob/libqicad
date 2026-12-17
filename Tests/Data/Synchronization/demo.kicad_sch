@@ -1,0 +1,14 @@
+(kicad_sch (version 20261015) (generator "test") (uuid "a0000000-0000-4000-8000-000000000001") (paper "A4")
+  (lib_symbols
+    (symbol "L:R" (exclude_from_sim no) (in_bom yes) (on_board yes) (in_pos_files yes)
+      (property "Reference" "R" (at 0 0 0) (effects (font (size 1.27 1.27)))) (property "Value" "R" (at 0 0 0) (effects (font (size 1.27 1.27)))) (property "Footprint" "" (at 0 0 0) (effects (font (size 1.27 1.27)))) (property "Datasheet" "" (at 0 0 0) (effects (font (size 1.27 1.27)))) (property "Description" "" (at 0 0 0) (effects (font (size 1.27 1.27))))
+      (symbol "R_1_1"
+        (pin passive line (at -2.54 0 0) (length 1) (name "" (effects (font (size 1.27 1.27)))) (number "1" (effects (font (size 1.27 1.27)))))
+        (pin passive line (at 2.54 0 180) (length 1) (name "" (effects (font (size 1.27 1.27)))) (number "2" (effects (font (size 1.27 1.27))))))))
+  (symbol (lib_id "L:R") (at 10 10 0) (unit 1) (body_style 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (in_pos_files yes) (dnp no)
+    (uuid "c0000000-0000-4000-8000-000000000001")
+    (property "Reference" "R1" (at 0 0 0) (effects (font (size 1.27 1.27)))) (property "Value" "1k" (at 0 0 0) (effects (font (size 1.27 1.27)))) (property "Footprint" "Lib:R_0402" (at 0 0 0) (effects (font (size 1.27 1.27)))) (property "Datasheet" "" (at 0 0 0) (effects (font (size 1.27 1.27)))) (property "Description" "" (at 0 0 0) (effects (font (size 1.27 1.27))))
+    (instances (project "demo" (path "/a0000000-0000-4000-8000-000000000001" (reference "R1") (unit 1)))))
+  (wire (pts (xy 12.54 10) (xy 20 10)) (stroke (width 0) (type default)) (uuid "e0000000-0000-4000-8000-000000000001"))
+  (label "OUT" (at 20 10 0) (effects (font (size 1.27 1.27))) (uuid "e0000000-0000-4000-8000-000000000002"))
+  (sheet_instances (path "/" (page "1"))))

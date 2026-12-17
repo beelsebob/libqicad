@@ -2477,6 +2477,9 @@ otherwise-identical `npth` span has no matching generated primary entries.
 
 ## Footprints
 
+See [Schematic and Board Synchronization](Schematic%20and%20Board%20Synchronization.md) for how forward
+annotation matches footprints and updates their schematic associations.
+
 A `footprint` begins with its library identifier and contains its board layer,
 UUID, placement transform or legacy `at`, optional descriptive strings, and
 local objects.  Descriptive forms include `descr`, `tags`, `path`, `sheetname`,

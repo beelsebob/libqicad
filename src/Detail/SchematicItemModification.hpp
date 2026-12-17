@@ -44,6 +44,16 @@ namespace qicad::detail {
 
     /// Whether any expression of `predicate` or `transform` reads attribute
     /// `attribute`.
+    /// Sets the attributes `made` sets of `property`, a copy of the field of
+    /// `use`, as Schematic/ItemModification.hpp says.  Fails, naming the
+    /// attribute, for a value it cannot take, and for a field.
+    [[nodiscard]] Result<void> changeField(const schematic::FieldUse& use, schematic::Property& property, const modification::Assignments& made);
+
+    /// Each attribute (but `@type`) that differs between `before` and
+    /// `after`, a field's before and after the change, to `note`.
+    void fieldChanges(const schematic::FieldUse& before, const schematic::FieldUse& after,
+                      const std::function<void(const std::string& field, std::optional<std::string> was, std::optional<std::string> is)>& note);
+
     [[nodiscard]] bool readsAttribute(const modification::Predicate& predicate, const modification::Transform& transform, std::string_view attribute);
 
 }  // namespace qicad::detail

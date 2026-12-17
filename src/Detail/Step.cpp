@@ -261,6 +261,70 @@ namespace qicad::detail::step {
             return out;
         }
 
+        /// `loop` with each offset of a Bézier that ends where its Bézier
+        /// stops (a control point on its end: a corner drawn with a handle
+        /// on one side only) begun or finished instead by a line from that
+        /// end to where the offset has come 10 nm from it.  There the
+        /// Bézier's tangent vanishes, so its offset's normal, which an
+        /// OFFSET_CURVE_3D takes from it, is undefined, and readers drop the
+        /// solid.  No curve the file has can take its place exactly: a
+        /// Bézier's derivative vanishes there however it is reparametrized.
+        /// Beside the stop the offset turns about the stop's point at its
+        /// distance, so the line, ten times the file's uncertainty (no
+        /// sliver prepared() drops), parts from it by about the square of
+        /// its length over eight times the distance: under a nanometre for
+        /// any distance over 0.01 µm.  An offset too short to leave a line
+        /// four times as long is kept as it is.
+        BRep2d::Loop bridged(const BRep2d::Loop& loop) {
+            constexpr double bridge = 10.0 * uncertainty;
+            const auto stopsAt = [](const geo::OffsetCurve2d& offset, double s) {
+                return std::holds_alternative<geo::Bezier2d>(offset.base) && offset.derivativeAt(s) == Vector2d{};
+            };
+            // The place along `offset` at which it has come `bridge` from its
+            // end at `s`, 0 or 1, found by halving within the quarter of it
+            // nearest that end.
+            const auto reach = [&](const geo::OffsetCurve2d& offset, double s) -> std::optional<double> {
+                const Point2d end = offset.pointAt(s);
+                double near = s;
+                double far = s == 0.0 ? 0.25 : 0.75;
+                if ((offset.pointAt(far) - end).magnitude() < 4.0 * bridge) {
+                    return std::nullopt;
+                }
+                for (int i = 0; i < 64; ++i) {
+                    const double middle = 0.5 * (near + far);
+                    ((offset.pointAt(middle) - end).magnitude() < bridge ? near : far) = middle;
+                }
+                return far;
+            };
+            BRep2d::Loop out;
+            for (const Edge& edge : loop.edges) {
+                const auto* offset = std::get_if<geo::OffsetCurve2d>(&edge);
+                if (!offset || offset->from == offset->to) {
+                    out.edges.push_back(edge);
+                    continue;
+                }
+                const std::optional<double> first = stopsAt(*offset, 0.0) ? reach(*offset, 0.0) : std::nullopt;
+                const std::optional<double> last = stopsAt(*offset, 1.0) ? reach(*offset, 1.0) : std::nullopt;
+                if (!first && !last) {
+                    out.edges.push_back(edge);
+                    continue;
+                }
+                const double a = first.value_or(0.0);
+                const double b = last.value_or(1.0);
+                geo::OffsetCurve2d middle = *offset;
+                middle.from = offset->baseParameter(a);
+                middle.to = offset->baseParameter(b);
+                if (first) {
+                    out.edges.emplace_back(geo::Line2d{offset->pointAt(0.0), middle.startPoint()});
+                }
+                out.edges.emplace_back(middle);
+                if (last) {
+                    out.edges.emplace_back(geo::Line2d{middle.endPoint(), offset->pointAt(1.0)});
+                }
+            }
+            return out;
+        }
+
         /// Whether an elliptical arc is a circular one.
         bool round(const geo::EllipseArc2d& arc) { return std::abs(arc.radii.x() - arc.radii.y()) <= uncertainty * 1e-3; }
 
@@ -412,7 +476,7 @@ namespace qicad::detail::step {
                 std::vector<Id> faces;
                 std::vector<LoopEdges> loops;
                 for (const auto& given : prism.region.loops) {
-                    const auto [edges, corners] = prepared(given);
+                    const auto [edges, corners] = prepared(bridged(given));
                     if (edges.size() < 2) {
                         // Without its outer loop there is no solid.
                         if (loops.empty()) {
@@ -697,6 +761,8 @@ namespace qicad::detail::step {
     geo::BRep2d::Edge throughVertices(const geo::BRep2d::Edge& edge, const geo::Point2d& from, const geo::Point2d& to) {
         return moved(edge, from, to);
     }
+
+    geo::BRep2d::Loop offsetStopsBridged(const geo::BRep2d::Loop& loop) { return bridged(loop); }
 
     geo::BRep2d::Loop offsetsJoined(const geo::BRep2d::Loop& loop) {
         const std::size_t n = loop.edges.size();

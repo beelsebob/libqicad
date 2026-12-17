@@ -74,6 +74,14 @@ namespace qicad::board {
         TextAttributes attributes;
         Extra extra;
 
+        /// Whether the property is drawn at all, as a field is: not the
+        /// reserved footprint filters, `ki_fp_filters`, which are the
+        /// schematic's metadata, with no placement or effects of their own
+        /// (docs/Schematic and Board Synchronization.md).  One that is not
+        /// drawn has no box, copper or shapes on any layer, and is no text
+        /// to the design rules.
+        [[nodiscard]] bool drawn() const { return name != "ki_fp_filters"; }
+
         friend bool operator==(const FootprintProperty&, const FootprintProperty&) = default;
     };
 
