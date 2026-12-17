@@ -101,15 +101,11 @@ namespace qicad {
                     }
                     return std::nullopt;
                 };
-                // An effective class of several is named by them, comma-separated: the
-                // first giving the drill decides.
-                const std::string effective = project->netclass(via.net.value_or(NetName{})).name;
-                for (std::size_t start = 0; start <= effective.size();) {
-                    const std::size_t comma = std::min(effective.find(',', start), effective.size());
-                    if (const auto own = named(effective.substr(start, comma - start))) {
+                // The first of its classes, in priority order, giving the drill decides.
+                for (const NetClass& netClass : project->netClasses(via.net.value_or(NetName{}))) {
+                    if (const auto own = named(netClass.name)) {
                         return *own;
                     }
-                    start = comma + 1;
                 }
                 if (const auto fallback = named("Default")) {
                     return *fallback;

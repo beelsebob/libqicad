@@ -1861,8 +1861,8 @@ TEST_CASE("board: finding items") {
     CHECK(qicad::holdsAlternative<board::SegmentItem>(*powerItems[0]));
     CHECK(qicad::holdsAlternative<board::FootprintInstanceItem>(*powerItems[1]));
     CHECK_EQ(board.items(qicad::NetClass{"Default"}, project).size(), std::size_t{1});
-    CHECK_EQ(project.netclass(qicad::NetName{"+5V"}).name, std::string{"Power"});
-    CHECK_EQ(project.netclass(qicad::NetName{"SDA"}).name, std::string{"Default"});
+    CHECK_EQ(project.primaryNetClass(qicad::NetName{"+5V"}), qicad::NetClass{"Power"});
+    CHECK_EQ(project.primaryNetClass(qicad::NetName{"SDA"}), qicad::NetClass{"Default"});
     CHECK((board.nets(qicad::NetClass{"Power"}, project) == std::vector<qicad::NetName>{{"+5V"}}));
     CHECK((board.nets(qicad::NetClass{"Default"}, project) == std::vector<qicad::NetName>{{"SDA"}}));
 
@@ -1874,8 +1874,28 @@ TEST_CASE("board: finding items") {
     assignedContent.netSettings = assigned;
     const Project assignedProject(std::move(assignedContent));
     // Each class assigned or matched, none configured, so all at one priority and in name order.
-    CHECK_EQ(assignedProject.netclass(qicad::NetName{"SDA"}).name, std::string{"I2C,Other,Signal"});
-    CHECK_EQ(assignedProject.netclass(qicad::NetName{"SX"}).name, std::string{"Other"});
+    CHECK((assignedProject.netClasses(qicad::NetName{"SDA"}) == std::vector<qicad::NetClass>{{"I2C"}, {"Other"}, {"Signal"}}));
+    CHECK_EQ(assignedProject.effectiveNetClassName(qicad::NetName{"SDA"}), std::string{"I2C,Other,Signal"});
+    CHECK_EQ(assignedProject.primaryNetClass(qicad::NetName{"SX"}), qicad::NetClass{"Other"});
+
+    // A net is in a class just when netClasses() says so, even where Default fills
+    // in a setting its classes lack.
+    project::NetSettings filled;
+    filled.classes.push_back(project::NetClass{.name = "Default", .clearance = 0.2});
+    filled.classes.push_back(project::NetClass{.name = "Power", .priority = 1});
+    filled.netclassPatterns.emplace_back("+*V", "Power");
+    project::Content filledContent;
+    filledContent.netSettings = filled;
+    const Project filledProject(std::move(filledContent));
+    CHECK_EQ(filledProject.effectiveNetClassName(qicad::NetName{"+5V"}), std::string{"Power,Default"});
+    for (const char* name : {"Default", "Power", "Other"}) {
+        const qicad::NetClass netClass{name};
+        const auto members = board.nets(netClass, filledProject);
+        for (const auto& net : board.nets()) {
+            CHECK_EQ(std::ranges::contains(filledProject.netClasses(net), netClass), std::ranges::contains(members, net));
+        }
+    }
+    CHECK((board.nets(qicad::NetClass{"Default"}, filledProject) == std::vector<qicad::NetName>{{"SDA"}}));
 
     const auto& all = board.itemIds();
     const std::vector<ItemId> ids = {all[3], all[1], ItemId{9999}};

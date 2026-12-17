@@ -169,7 +169,7 @@ namespace qicad::board {
                 if (context.use->project == nullptr || !item.net || item.net->name.empty()) {
                     return null();
                 }
-                return Value(context.use->project->netclass(*item.net).name);
+                return Value(context.use->project->effectiveNetClassName(*item.net));
             }));
         }
 

@@ -938,7 +938,7 @@ namespace qicad {
                     if (use.project == nullptr) {
                         return failure("netClass reads the project's net settings, and there is no project");
                     }
-                    return Value(use.project->netclass(pad.net.value_or(NetName{})).name);
+                    return Value(use.project->effectiveNetClassName(pad.net.value_or(NetName{})));
                 }));
                 out.requiredFields = {"Reference", "Value"};
                 out.exclusive.push_back({{"footprint", "library", "name"}, "replace the footprint"});

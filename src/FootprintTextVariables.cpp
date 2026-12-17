@@ -161,7 +161,7 @@ namespace qicad {
             variables.emplace("NET_NAME(" + number + ")", net.name);
             variables.emplace("SHORT_NET_NAME(" + number + ")", slash == std::string::npos ? net.name : net.name.substr(slash + 1));
             if (environment.project) {
-                variables.emplace("NET_CLASS(" + number + ")", environment.project->netclass(net).name);
+                variables.emplace("NET_CLASS(" + number + ")", environment.project->effectiveNetClassName(net));
             }
             variables.emplace("PIN_NAME(" + number + ")", pad->pinFunction.value_or(""));
         }

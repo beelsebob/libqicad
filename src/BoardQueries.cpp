@@ -84,13 +84,13 @@ namespace qicad {
                 item);
         }
 
-        /// Whether one of the classes of the net's effective class under the project's net
-        /// settings is among `classes`.
+        /// Whether one of the classes the net belongs to under the project's net settings
+        /// (Project::netClasses()) is among `classes`.
         bool inNetClass(const std::string& net, const std::set<std::string>& classes, const project::NetSettings* settings) {
             if (!settings) {
                 return classes.contains("Default");
             }
-            return std::ranges::any_of(detail::effectiveNetClass(*settings, NetName{net}).classes, [&](const std::string& name) { return classes.contains(name); });
+            return std::ranges::any_of(detail::effectiveNetClass(*settings, NetName{net}).members, [&](const std::string& name) { return classes.contains(name); });
         }
 
         /// The names of the copper layers, in stack order.
@@ -250,6 +250,7 @@ namespace qicad {
 
             EffectiveNetClass out;
             out.classes = named;
+            out.members = named;
             const auto classOf = [&](const std::string& name) -> const project::NetClass* {
                 const auto found = std::ranges::find(settings.classes, name, &project::NetClass::name);
                 return found == settings.classes.end() ? nullptr : &*found;
@@ -305,14 +306,45 @@ namespace qicad {
             return out;
         }
 
-        NetClass netClassOf(const project::NetSettings& settings, const NetName& net) {
-            return {effectiveNetClass(settings, net).name};
-        }
-
     }  // namespace detail
 
-    NetClass Project::netclass(const NetName& net) const {
-        return netSettings() ? detail::netClassOf(*netSettings(), net) : NetClass{"Default"};
+    std::vector<NetClass> Project::netClasses(const NetName& net) const {
+        if (!netSettings()) {
+            return {NetClass{"Default"}};
+        }
+        std::vector<NetClass> out;
+        for (std::string& name : detail::effectiveNetClass(*netSettings(), net).members) {
+            out.push_back(NetClass{std::move(name)});
+        }
+        return out;
+    }
+
+    NetClass Project::primaryNetClass(const NetName& net) const {
+        return netClasses(net).front();
+    }
+
+    EffectiveNetClass Project::effectiveNetClass(const NetName& net) const {
+        EffectiveNetClass out;
+        if (!netSettings()) {
+            out.classes = {NetClass{"Default"}};
+            out.name = "Default";
+            out.settings.name = "Default";
+            return out;
+        }
+        detail::EffectiveNetClass effective = detail::effectiveNetClass(*netSettings(), net);
+        for (std::string& name : effective.members) {
+            out.classes.push_back(NetClass{std::move(name)});
+        }
+        out.name = std::move(effective.name);
+        out.settings = std::move(effective.settings);
+        for (auto& [key, name] : effective.from) {
+            out.from.emplace(key, NetClass{std::move(name)});
+        }
+        return out;
+    }
+
+    std::string Project::effectiveNetClassName(const NetName& net) const {
+        return netSettings() ? detail::effectiveNetClass(*netSettings(), net).name : std::string{"Default"};
     }
 
     std::optional<Color4f> Project::netColour(const NetName& net) const {

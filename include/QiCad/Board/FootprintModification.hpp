@@ -22,8 +22,8 @@
 //  * `padNet`, `pinFunction` and `pinType` take a pad number, and give the
 //    net, schematic pin function and electrical type of the first pad of
 //    that number, '' for none.  `netClass` takes a pad number, and gives the
-//    name of the net class of its pad's net, as the project's net settings
-//    find it (Project::netclass()).  Each fails for a number no pad has, and
+//    name of the effective net class of its pad's net, as the project's net
+//    settings find it (Project::effectiveNetClassName()).  Each fails for a number no pad has, and
 //    `netClass` with no project (FootprintUse::project).
 //
 // Every expression is evaluated against the footprint as it was, before

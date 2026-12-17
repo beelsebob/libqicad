@@ -13,7 +13,9 @@
 //    picoseconds.
 #pragma once
 
+#include <algorithm>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -73,6 +75,30 @@ namespace qicad {
     }  // namespace project
 
     struct Environment;
+
+    /// What a net's classes make of it together: Project::effectiveNetClass().
+    struct EffectiveNetClass {
+        /// The classes the net belongs to, highest priority first: Project::netClasses().
+        std::vector<NetClass> classes;
+        /// Its display name: Project::effectiveNetClassName().
+        std::string name;
+        /// Each setting from the first of `classes` that has it.  A required one none
+        /// of them has comes from `Default` (when the project defines it); a colour or
+        /// line style none of them has is left unset.  Named `name`; `priority` and
+        /// `extra` are not resolved and are left empty.
+        project::NetClass settings;
+        /// The class each resolved setting came from, by the setting's key in the
+        /// project file (`clearance`, `track_width`, `diff_pair_gap`, `pcb_color`, ...).
+        /// A setting left unset has no entry.  `Default` appears here, and not in
+        /// `classes`, where it only filled in.
+        std::map<std::string, NetClass, std::less<>> from;
+
+        /// Whether `Default` supplied a setting without being one of `classes`.
+        [[nodiscard]] bool filledFromDefault() const {
+            return std::ranges::find(classes, NetClass{"Default"}) == classes.end() &&
+                   std::ranges::find(from, NetClass{"Default"}, [](const auto& entry) { return entry.second; }) != from.end();
+        }
+    };
 
     /// A `.kicad_pro` document.
     class Project : public Document<Project, project::Content> {
@@ -165,10 +191,31 @@ namespace qicad {
 
         // --- net classes -----------------------------------------------------------
 
-        /// The net class of a net under `net_settings`: the first class explicitly
-        /// assigned to it, else the class of the first pattern it matches, else
-        /// "Default".
-        [[nodiscard]] NetClass netclass(const NetName& net) const;
+        /// Every net class `net` belongs to under `net_settings`: those its explicit
+        /// assignments name and those whose patterns it matches, once each, in priority
+        /// order (highest priority first, ties by name).  A net no class is given to
+        /// belongs to `Default` alone.  `Default` is not among them merely because it
+        /// supplies a setting none of the others has: membership agrees with
+        /// Board::nets(NetClass, Project) and Board::items(NetClass, Project).  Each
+        /// names a class in netClasses(), but for `Default` when the project defines
+        /// none and a class an assignment or pattern names without defining it.
+        [[nodiscard]] std::vector<NetClass> netClasses(const NetName& net) const;
+
+        /// The net's highest-priority class, netClasses(net).front(): the one to show
+        /// as the net's class, and the first its settings come from.
+        [[nodiscard]] NetClass primaryNetClass(const NetName& net) const;
+
+        /// The name of the net's effective class, as KiCad shows it and as
+        /// `${NET_CLASS(PAD-NUMBER)}` expands: the names of netClasses(net) joined with
+        /// commas, `Default` appended where it supplies a required setting none of
+        /// them has.  It is a display name, not a class: for a class, use
+        /// primaryNetClass() or netClasses().
+        [[nodiscard]] std::string effectiveNetClassName(const NetName& net) const;
+
+        /// The net's settings as its classes resolve them, and the class each came
+        /// from, under `net_settings`.  Without net settings, `Default` alone, with
+        /// nothing resolved.
+        [[nodiscard]] EffectiveNetClass effectiveNetClass(const NetName& net) const;
 
         /// The colour of a net: its own in `net_colors`, else its net class's `pcb_color`;
         /// a fully transparent one counts as none.  Red, green and blue are from 0 to 255.

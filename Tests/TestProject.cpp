@@ -470,7 +470,14 @@ TEST_CASE("project: a net in several classes is in their composite") {
         "netclass_patterns": [{"pattern": "*HS*", "netclass": "HighSpeed"}, {"pattern": "*PWR*", "netclass": "Power"},
                               {"pattern": "Q*", "netclass": "Quiet"}, {"pattern": "BARE", "netclass": "Bare"}]}})json");
     REQUIRE_OK(project);
-    const auto nameOf = [&](const char* net) { return project->netclass(qicad::NetName{net}).name; };
+    const auto nameOf = [&](const char* net) { return project->effectiveNetClassName(qicad::NetName{net}); };
+    const auto classesOf = [&](const char* net) {
+        std::vector<std::string> out;
+        for (const auto& netClass : project->netClasses(qicad::NetName{net})) {
+            out.push_back(netClass.name);
+        }
+        return out;
+    };
     // Its classes in priority order, joined; one class is just its name.
     CHECK_EQ(nameOf("HSPWR"), std::string{"HighSpeed,Power"});
     CHECK_EQ(nameOf("BARE"), std::string{"Bare"});
@@ -483,6 +490,16 @@ TEST_CASE("project: a net in several classes is in their composite") {
     // No class at all is Default.
     CHECK_EQ(nameOf("OTHER"), std::string{"Default"});
 
+    // The classes it belongs to: never a Default that only fills in a setting.
+    CHECK((classesOf("HSPWR") == std::vector<std::string>{"HighSpeed", "Power"}));
+    CHECK((classesOf("HS1") == std::vector<std::string>{"HighSpeed"}));
+    CHECK((classesOf("QHS") == std::vector<std::string>{"Quiet", "HighSpeed"}));
+    CHECK((classesOf("GHOSTLY") == std::vector<std::string>{"Ghost"}));
+    CHECK((classesOf("OTHER") == std::vector<std::string>{"Default"}));
+    CHECK_EQ(project->primaryNetClass(qicad::NetName{"HSPWR"}).name, std::string{"HighSpeed"});
+    CHECK_EQ(project->primaryNetClass(qicad::NetName{"QHS"}).name, std::string{"Quiet"});
+    CHECK_EQ(project->primaryNetClass(qicad::NetName{"OTHER"}).name, std::string{"Default"});
+
     // Each setting from the first of its classes to have it.
     const auto effective = qicad::detail::effectiveNetClass(*project->netSettings(), qicad::NetName{"HSPWR"});
     CHECK(effective.settings.clearance == 0.1);
@@ -491,11 +508,70 @@ TEST_CASE("project: a net in several classes is in their composite") {
     CHECK_EQ(effective.from.at("track_width"), std::string{"Power"});
     CHECK_EQ(qicad::detail::effectiveNetClass(*project->netSettings(), qicad::NetName{"HS1"}).from.at("track_width"), std::string{"Default"});
 
+    // The same in public: the settings, and the class each came from.
+    const qicad::EffectiveNetClass hsPwr = project->effectiveNetClass(qicad::NetName{"HSPWR"});
+    CHECK((hsPwr.classes == std::vector<qicad::NetClass>{{"HighSpeed"}, {"Power"}}));
+    CHECK_EQ(hsPwr.name, std::string{"HighSpeed,Power"});
+    CHECK(hsPwr.settings.clearance == 0.1);
+    CHECK(hsPwr.settings.trackWidth == 0.5);
+    CHECK(hsPwr.settings.pcbColor == std::optional<std::string>{"rgb(2, 2, 2)"});
+    CHECK_EQ(hsPwr.from.at("clearance"), qicad::NetClass{"HighSpeed"});
+    CHECK_EQ(hsPwr.from.at("track_width"), qicad::NetClass{"Power"});
+    CHECK_EQ(hsPwr.from.at("pcb_color"), qicad::NetClass{"HighSpeed"});
+    CHECK(!hsPwr.from.contains("via_diameter"));
+    CHECK(!hsPwr.filledFromDefault());
+    // Default fills in HS1's track width without being one of its classes.
+    const qicad::EffectiveNetClass hs1 = project->effectiveNetClass(qicad::NetName{"HS1"});
+    CHECK((hs1.classes == std::vector<qicad::NetClass>{{"HighSpeed"}}));
+    CHECK_EQ(hs1.name, std::string{"HighSpeed,Default"});
+    CHECK(hs1.settings.trackWidth == 0.25);
+    CHECK_EQ(hs1.from.at("track_width"), qicad::NetClass{"Default"});
+    CHECK(hs1.filledFromDefault());
+    // A net in Default alone takes everything from it, as a member.
+    const qicad::EffectiveNetClass other = project->effectiveNetClass(qicad::NetName{"OTHER"});
+    CHECK((other.classes == std::vector<qicad::NetClass>{{"Default"}}));
+    CHECK(other.settings.clearance == 0.2);
+    CHECK_EQ(other.from.at("pcb_color"), qicad::NetClass{"Default"});
+    CHECK(!other.filledFromDefault());
+    // With no net settings, Default with nothing resolved.
+    const qicad::EffectiveNetClass bare = qicad::Project{}.effectiveNetClass(qicad::NetName{"GND"});
+    CHECK((bare.classes == std::vector<qicad::NetClass>{{"Default"}}));
+    CHECK_EQ(bare.name, std::string{"Default"});
+    CHECK(!bare.settings.clearance);
+    CHECK(bare.from.empty());
+
     // Its own colour, else the first of its classes', Default's only where it is one of them.
     CHECK(project->netColour(qicad::NetName{"HSPWR_OWN"}) == qicad::Color4f(9, 9, 9, 1));
     CHECK(project->netColour(qicad::NetName{"HSPWR"}) == qicad::Color4f(2, 2, 2, 1));
     CHECK(project->netColour(qicad::NetName{"GHOSTLY"}) == qicad::Color4f(1, 1, 1, 1));
     CHECK(!project->netColour(qicad::NetName{"BARE"}));
+}
+
+TEST_CASE("project: a net's classes are in priority order, whichever way it got them") {
+    // Assigned A explicitly, matched by B's pattern; B has the higher priority.
+    auto project = qicad::Project::parse(R"json({"net_settings": {
+        "classes": [{"name": "Default", "priority": 2147483647, "clearance": 0.2}, {"name": "A", "priority": 5}, {"name": "B", "priority": 1},
+                    {"name": "Comma,Class", "priority": 0}],
+        "netclass_assignments": {"SIG": ["A"], "ODD": ["Comma,Class"]},
+        "netclass_patterns": [{"pattern": "S*", "netclass": "B"}]}})json");
+    REQUIRE_OK(project);
+    const qicad::NetName sig{"SIG"};
+    CHECK((project->netClasses(sig) == std::vector<qicad::NetClass>{{"B"}, {"A"}}));
+    CHECK_EQ(project->primaryNetClass(sig), qicad::NetClass{"B"});
+    // Default fills in the clearance, so the display name has it; membership does not.
+    CHECK_EQ(project->effectiveNetClassName(sig), std::string{"B,A,Default"});
+    // Each is a class of the project's.
+    for (const auto& netClass : project->netClasses(sig)) {
+        CHECK(std::ranges::find(project->netClasses(), netClass.name, &qicad::project::NetClass::name) != project->netClasses().end());
+    }
+    // A class whose name has a comma is still one class.
+    CHECK((project->netClasses(qicad::NetName{"ODD"}) == std::vector<qicad::NetClass>{{"Comma,Class"}}));
+    // Matched by nothing, Default.
+    CHECK((project->netClasses(qicad::NetName{"GND"}) == std::vector<qicad::NetClass>{{"Default"}}));
+    // With no net settings at all, Default.
+    CHECK((qicad::Project{}.netClasses(sig) == std::vector<qicad::NetClass>{{"Default"}}));
+    CHECK_EQ(qicad::Project{}.primaryNetClass(sig), qicad::NetClass{"Default"});
+    CHECK_EQ(qicad::Project{}.effectiveNetClassName(sig), std::string{"Default"});
 }
 
 TEST_CASE("project: the colour of a net") {

@@ -106,6 +106,9 @@ namespace qicad {
             /// Its classes in priority order, `Default` last where it fills in a required setting
             /// none of the others has.
             std::vector<std::string> classes;
+            /// The classes the net belongs to: `classes` without a `Default` that is
+            /// there only to fill in a setting.
+            std::vector<std::string> members;
             /// Each setting from the first of `classes` that has it; named `name`.
             project::NetClass settings;
             /// Which of `classes` each setting came from, by its key in the project file
@@ -118,9 +121,6 @@ namespace qicad {
         /// the project's assignments and patterns.  *Net chains' classes do not take part.
         [[nodiscard]] EffectiveNetClass effectiveNetClass(const project::NetSettings& settings, const NetName& net,
                                                           const std::vector<std::string>& assigned = {});
-
-        /// The name of `net`'s effective class under `settings`: see Project::netclass().
-        [[nodiscard]] NetClass netClassOf(const project::NetSettings& settings, const NetName& net);
 
         /// What a net's name says of a differential pair, as the specification recognises one: past
         /// any digits and underscores it ends with, a `+` or `P` makes it the positive net of the pair
