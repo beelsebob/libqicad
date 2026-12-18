@@ -23,6 +23,7 @@
 #include "Detail/SchematicGraph.hpp"
 #include "Detail/SchematicText.hpp"
 #include "Detail/Spice.hpp"
+#include "Detail/SpiceExpansion.hpp"
 #include "QiCad/Environment.hpp"
 #include "QiCad/Schematic.hpp"
 #include "QiCad/Schematic/Items.hpp"
@@ -141,6 +142,26 @@ namespace qicad::detail {
             std::string_view direction;
         };
 
+        /// One of a model's terminals, once its element is written: its name,
+        /// the component's terminal (an index) it is assigned, and which of a
+        /// repeated model's copies it is of, from 1.
+        struct ModelTerminal {
+            std::string name;
+            std::optional<std::size_t> terminal;
+            std::size_t copy = 0;
+        };
+
+        /// An element line written for a component: its name, its nets and the
+        /// model terminal (an index) each is of, and what follows them.
+        struct WrittenElement {
+            /// Where it is, when not at the component's reference.
+            std::string path;
+            std::string name;
+            std::vector<std::string> nets;
+            std::vector<std::optional<std::size_t>> terminals;
+            std::string rest;
+        };
+
         /// A component collected for simulation (disabled ones too).
         struct Item {
             std::size_t representative;
@@ -148,6 +169,9 @@ namespace qicad::detail {
             std::vector<Terminal> terminals;
             SimulationInputs inputs;
             SimulationModel model;
+            /// What element() makes of it.
+            std::vector<ModelTerminal> modelTerminals;
+            std::vector<WrittenElement> written;
         };
 
         /// Writes the SPICE netlist of a design.
@@ -167,7 +191,21 @@ namespace qicad::detail {
                 if (_subcircuit) {
                     findPorts();
                 }
-                collect();
+                for (const std::size_t i : representatives(_pages)) {
+                    // Those excluded, and those whose model cannot be made
+                    // (errors), are left out.
+                    if (_design.placements[i].active.excludeFromSim) {
+                        continue;
+                    }
+                    Item item = itemOf(i);
+                    auto model = simulationModel(item.inputs, _libraries);
+                    if (!model) {
+                        fail(_design.placements[i].reference, model.error());
+                    } else if (*model) {
+                        item.model = std::move(**model);
+                        _items.push_back(std::move(item));
+                    }
+                }
                 for (const auto& item : _items) {
                     if (const auto name = probeName(item)) {
                         _probes.push_back(*name);
@@ -193,6 +231,87 @@ namespace qicad::detail {
                 out.files.warnings = _design.warnings;
                 out.files.warnings.insert(out.files.warnings.end(), _warnings.begin(), _warnings.end());
                 out.errors = std::move(_errors);
+                return out;
+            }
+
+            /// Every component's model, as write() has them: made in the same
+            /// order by the same functions, then expanded from the elements
+            /// written.
+            std::vector<simulation::ComponentModel> models(const std::optional<StringList>& references) {
+                (void)selectPages();
+                findPinNets();
+                findEmbeddedFiles();
+                // Those on sheets excluded from simulation too, after the
+                // rest: the first unit met represents a component.
+                std::vector<std::size_t> pages = _pages;
+                for (std::size_t page = 0; page < _design.pages.size(); ++page) {
+                    if (std::ranges::find(_pages, page) == _pages.end()) {
+                        pages.push_back(page);
+                    }
+                }
+                std::vector<simulation::ComponentModel> out;
+                // Which of `out` each item is.
+                std::vector<std::size_t> places;
+                for (const std::size_t i : representatives(pages)) {
+                    const NetlistPlacement& p = _design.placements[i];
+                    Item item = itemOf(i);
+                    simulation::ComponentModel& entry = out.emplace_back();
+                    entry.reference = p.reference;
+                    for (const std::size_t unit : item.units) {
+                        entry.symbolPaths.push_back(_design.uuidPrefix(_design.placements[unit].page) + _design.placements[unit].uuid);
+                    }
+                    if (p.active.excludeFromSim) {
+                        entry.status = simulation::Status::Excluded;
+                        continue;
+                    }
+                    auto model = simulationModel(item.inputs, _libraries);
+                    if (!model) {
+                        if (simulationDisabled(item.inputs)) {
+                            entry.status = simulation::Status::Excluded;
+                            continue;
+                        }
+                        const auto field = [&](const char* name) {
+                            const auto found = item.inputs.fields.find(name);
+                            return found == item.inputs.fields.end() ? std::string() : found->second;
+                        };
+                        entry.status = simulation::Status::Error;
+                        entry.error = model.error();
+                        entry.device = field("Sim.Device");
+                        entry.type = field("Sim.Type");
+                        entry.modelName = field("Sim.Name");
+                        if (const std::string library = field("Sim.Library"); !library.empty()) {
+                            entry.library = simulation::Library{library, {}, {}};
+                            if (auto found = _libraries.resolve(library, std::nullopt, item.inputs.embeddedFiles)) {
+                                entry.library->path = std::move(*found);
+                            }
+                        }
+                        continue;
+                    }
+                    if (!*model) {
+                        continue;
+                    }
+                    item.model = std::move(**model);
+                    places.push_back(out.size() - 1);
+                    _items.push_back(std::move(item));
+                }
+                for (std::size_t k = 0; k < _items.size(); ++k) {
+                    Item& item = _items[k];
+                    simulation::ComponentModel& entry = out[places[k]];
+                    entry.status = item.model.disabled ? simulation::Status::Excluded : simulation::Status::Resolved;
+                    if (!item.model.disabled) {
+                        if (auto written = element(item); !written) {
+                            entry.status = simulation::Status::Error;
+                            entry.error = written.error();
+                        }
+                    }
+                }
+                describe(references, places, out);
+                if (references) {
+                    std::erase_if(out, [&](const simulation::ComponentModel& entry) { return !listed(*references, entry.reference); });
+                }
+                std::ranges::stable_sort(out, [](const simulation::ComponentModel& a, const simulation::ComponentModel& b) {
+                    return naturalCompare(a.reference, b.reference, true) < 0;
+                });
                 return out;
             }
 
@@ -300,11 +419,12 @@ namespace qicad::detail {
 
             // --- components ------------------------------------------------------------
 
-            /// The components to simulate, in page then UUID order, each with
-            /// its model; those whose model cannot be made are errors.
-            void collect() {
+            /// A placement of each component on `pages`, in page then UUID
+            /// order.
+            std::vector<std::size_t> representatives(const std::vector<std::size_t>& pages) const {
+                std::vector<std::size_t> out;
                 std::set<std::string> seen;
-                for (const std::size_t page : _pages) {
+                for (const std::size_t page : pages) {
                     std::vector<std::size_t> here;
                     for (std::size_t i = 0; i < _design.placements.size(); ++i) {
                         if (_design.placements[i].page == page) {
@@ -321,24 +441,20 @@ namespace qicad::detail {
                         if (p.units > 1 && !seen.insert(p.reference).second) {
                             continue;
                         }
-                        if (p.active.excludeFromSim) {
-                            continue;
-                        }
-                        Item item{i, unitsOf(i), {}, {}, {}};
-                        item.terminals = terminalsOf(item.units);
-                        item.inputs = inputsOf(i, item.units);
-                        auto model = simulationModel(item.inputs, _libraries);
-                        if (!model) {
-                            fail(p.reference, model.error());
-                            continue;
-                        }
-                        if (!*model) {
-                            continue;
-                        }
-                        item.model = std::move(**model);
-                        _items.push_back(std::move(item));
+                        out.push_back(i);
                     }
                 }
+                return out;
+            }
+
+            /// A component, before its model is made.
+            Item itemOf(std::size_t representative) const {
+                Item out;
+                out.representative = representative;
+                out.units = unitsOf(representative);
+                out.terminals = terminalsOf(out.units);
+                out.inputs = inputsOf(representative, out.units);
+                return out;
             }
 
             /// The placements of a component: its units throughout the
@@ -573,28 +689,30 @@ namespace qicad::detail {
 
             /// The net of the terminal assigned symbol pin `pin`, or a
             /// missing-terminal net when it has none or the pin is not found.
-            std::string netOf(const Item& item, const std::optional<std::string>& pin, int& missing) {
+            /// It is recorded as the model's next terminal, `name`.
+            std::string netOf(Item& item, const std::string& name, const std::optional<std::string>& pin, int& missing, std::size_t copy = 0) {
                 const Terminal* terminal = pin ? terminalFor(item.terminals, *pin) : nullptr;
+                item.modelTerminals.push_back({name, terminal ? std::optional(static_cast<std::size_t>(terminal - item.terminals.data())) : std::nullopt, copy});
                 return terminal ? netName(*terminal) : "NC-" + item.inputs.reference + "-" + std::to_string(missing++);
             }
 
             /// The nets of a built-in type's terminals: those it makes for the
             /// symbol's pins (madeTerminals()), each written.
-            Result<std::vector<std::string>> netsOf(const SimulationType& type, const Item& item, int& missing) {
+            Result<std::vector<std::string>> netsOf(const SimulationType& type, Item& item, int& missing) {
                 const std::vector<std::string> names(type.terminals.begin(),
                                                      type.terminals.begin() + static_cast<std::ptrdiff_t>(madeTerminals(type, item.inputs.libraryPins.size())));
                 return netsOf(names, item, missing);
             }
 
             /// The nets of the terminals named `names`, each written.
-            Result<std::vector<std::string>> netsOf(const std::vector<std::string>& names, const Item& item, int& missing) {
+            Result<std::vector<std::string>> netsOf(const std::vector<std::string>& names, Item& item, int& missing) {
                 auto pins = assigned(names, item.model.pins, item.inputs.libraryPins);
                 if (!pins) {
                     return std::unexpected(pins.error());
                 }
                 std::vector<std::string> out;
-                for (const auto& pin : *pins) {
-                    out.push_back(netOf(item, pin, missing));
+                for (std::size_t k = 0; k < names.size(); ++k) {
+                    out.push_back(netOf(item, names[k], (*pins)[k], missing));
                 }
                 return out;
             }
@@ -632,7 +750,7 @@ namespace qicad::detail {
             /// the highest, each assigned the pin its last assignment gives
             /// (those none does without a net); another model pin is passed
             /// over.  Without terminals so made, the symbol's in collected order.
-            Result<std::vector<std::string>> collectedNets(const Item& item, int& missing) {
+            Result<std::vector<std::string>> collectedNets(Item& item, int& missing) {
                 std::vector<std::optional<std::string>> pins;
                 for (const auto& assignment : item.model.pins) {
                     const auto ordinal = rawOrdinal(assignment.modelPin);
@@ -649,13 +767,14 @@ namespace qicad::detail {
                 }
                 std::vector<std::string> out;
                 if (pins.empty()) {
-                    for (const auto& terminal : item.terminals) {
-                        out.push_back(netName(terminal));
+                    for (std::size_t k = 0; k < item.terminals.size(); ++k) {
+                        item.modelTerminals.push_back({std::to_string(k + 1), k, 0});
+                        out.push_back(netName(item.terminals[k]));
                     }
                     return out;
                 }
-                for (const auto& pin : pins) {
-                    out.push_back(netOf(item, pin, missing));
+                for (std::size_t k = 0; k < pins.size(); ++k) {
+                    out.push_back(netOf(item, std::to_string(k + 1), pins[k], missing));
                 }
                 return out;
             }
@@ -698,12 +817,27 @@ namespace qicad::detail {
             }
 
             /// The nets of a fallback model's terminals, each written.
-            Result<std::vector<std::string>> fallbackNets(const Item& item, int& missing) {
+            Result<std::vector<std::string>> fallbackNets(Item& item, int& missing) {
                 std::vector<std::string> out;
                 for (const auto& terminal : fallbackTerminals(item)) {
-                    out.push_back(netOf(item, terminal.pin, missing));
+                    out.push_back(netOf(item, terminal.name, terminal.pin, missing));
                 }
                 return out;
+            }
+
+            /// Writes an element line of `item`: its name, its nets (those of
+            /// the model's terminals, in `order` when that is not theirs) and
+            /// what follows.  `text`: the nets as laid out, when not just
+            /// separated.
+            void addElement(Item& item, const std::string& name, const std::vector<std::string>& nets, const std::string& rest,
+                            std::vector<std::optional<std::size_t>> order = {}, const std::optional<std::string>& text = std::nullopt) {
+                if (order.empty()) {
+                    for (std::size_t k = 0; k < nets.size(); ++k) {
+                        order.emplace_back(k);
+                    }
+                }
+                _elements.push_back(name + text.value_or(joined(nets)) + rest);
+                item.written.push_back({{}, name, nets, std::move(order), rest});
             }
 
             static std::string joined(const std::vector<std::string>& nets) {
@@ -841,7 +975,7 @@ namespace qicad::detail {
                             return {};  // An empty ideal value writes no element.
                         }
                         const std::string text = model.kind == SimulationKind::Passive ? spiceValue(*value) : *value;
-                        _elements.push_back(elementName(type->prefix, reference) + joined(*nets) + " " + text);
+                        addElement(item, elementName(type->prefix, reference), *nets, " " + text);
                         return {};
                     }
                     case SimulationKind::MutualInductance: {
@@ -851,7 +985,7 @@ namespace qicad::detail {
                         if (!l1 || !l2 || !k) {
                             return std::unexpected(Error{ErrorCode::InvalidValue, "a mutual inductance needs l1, l2 and k"});
                         }
-                        _elements.push_back(elementName(type->prefix, reference) + " " + *l1 + " " + *l2 + " " + spiceValue(*k));
+                        addElement(item, elementName(type->prefix, reference), {}, " " + *l1 + " " + *l2 + " " + spiceValue(*k));
                         return {};
                     }
                     case SimulationKind::Source: return source(item);
@@ -865,7 +999,7 @@ namespace qicad::detail {
                         if (!expression) {
                             return std::unexpected(Error{ErrorCode::InvalidValue, "a behavioral source needs its expression, " + name});
                         }
-                        _elements.push_back(elementName(type->prefix, reference) + joined(*nets) + " " + type->device + "=" + *expression);
+                        addElement(item, elementName(type->prefix, reference), *nets, " " + type->device + "=" + *expression);
                         return {};
                     }
                     case SimulationKind::Dependent: {
@@ -883,7 +1017,7 @@ namespace qicad::detail {
                         }
                         const auto gain = valueOf(model.parameters, "gain");
                         rest += " " + (gain ? spiceValue(*gain) : std::string("1.0"));
-                        _elements.push_back(elementName(type->prefix, reference) + joined(*nets) + rest);
+                        addElement(item, elementName(type->prefix, reference), *nets, rest);
                         return {};
                     }
                     case SimulationKind::Subcircuit: return subcircuit(item);
@@ -892,7 +1026,7 @@ namespace qicad::detail {
                         if (!nets) {
                             return std::unexpected(nets.error());
                         }
-                        _elements.push_back(elementName(model.rawType, reference) + joined(*nets) + " " + model.rawModel);
+                        addElement(item, elementName(model.rawType, reference), *nets, " " + model.rawModel);
                         return {};
                     }
                     case SimulationKind::Ibis: return std::unexpected(Error{ErrorCode::InvalidValue, "IBIS models are not supported"});
@@ -918,7 +1052,7 @@ namespace qicad::detail {
                     return std::unexpected(nets.error());
                 }
                 // A code model's terminals as its pattern lays them out.
-                std::string terminalText = joined(*nets);
+                std::optional<std::string> terminalText;
                 if (model.kind == SimulationKind::CodeModel && !model.nodesFormat.empty()) {
                     if (static_cast<std::size_t>(std::ranges::count(model.nodesFormat, '?')) != nets->size()) {
                         return std::unexpected(Error{ErrorCode::InvalidValue, "Sim.NodesFormat needs one ? for each of the " + std::to_string(nets->size()) + " terminals"});
@@ -926,7 +1060,7 @@ namespace qicad::detail {
                     terminalText = " ";
                     std::size_t next = 0;
                     for (const char c : model.nodesFormat) {
-                        terminalText += c == '?' ? (*nets)[next++] : std::string(1, c);
+                        *terminalText += c == '?' ? (*nets)[next++] : std::string(1, c);
                     }
                 }
 
@@ -1025,7 +1159,7 @@ namespace qicad::detail {
                         return std::unexpected(Error{ErrorCode::InvalidValue, "a switch needs its four terminals"});
                     }
                     if (type->subtype == "V") {
-                        _elements.push_back(elementName(type->prefix, reference) + " " + n[2] + " " + n[3] + " " + n[0] + " " + n[1] + " " + modelName + instance);
+                        addElement(item, elementName(type->prefix, reference), {n[2], n[3], n[0], n[1]}, " " + modelName + instance, {2, 3, 0, 1});
                     } else {
                         // Between the first two collected terminals, by pin
                         // number: not necessarily ctrl+ and ctrl-.
@@ -1033,15 +1167,22 @@ namespace qicad::detail {
                             return std::unexpected(Error{ErrorCode::InvalidValue, "a current-controlled switch needs two pins"});
                         }
                         const std::string control = "V__" + reference;
-                        _elements.push_back(control + " " + netName(item.terminals[0]) + " " + netName(item.terminals[1]) + " 0");
-                        _elements.push_back(elementName(type->prefix, reference) + " " + n[2] + " " + n[3] + " " + control + " " + modelName + instance);
+                        const auto mapped = [&](std::size_t terminal) -> std::optional<std::size_t> {
+                            const auto found = std::ranges::find(item.modelTerminals, std::optional(terminal), &ModelTerminal::terminal);
+                            return found == item.modelTerminals.end() ? std::nullopt : std::optional(static_cast<std::size_t>(found - item.modelTerminals.begin()));
+                        };
+                        const std::string from = netName(item.terminals[0]);
+                        const std::string to = netName(item.terminals[1]);
+                        addElement(item, control, {from, to}, " 0", {mapped(0), mapped(1)});
+                        item.written.back().path = control;
+                        addElement(item, elementName(type->prefix, reference), {n[2], n[3]}, " " + control + " " + modelName + instance, {2, 3});
                     }
                     return {};
                 }
                 // A fallback model's element is prefixed as its built-in type's,
                 // if it has one, else is its reference unchanged.
                 const SimulationType* named = type ? type : model.fallbackType;
-                _elements.push_back(elementName(named ? named->prefix : "", reference) + terminalText + positional + " " + modelName + instance);
+                addElement(item, elementName(named ? named->prefix : "", reference), *nets, positional + " " + modelName + instance, {}, terminalText);
                 return {};
             }
 
@@ -1163,7 +1304,7 @@ namespace qicad::detail {
                 if (const auto impedance = get("z0")) {
                     rest += " z0 " + spiceValue(*impedance);
                 }
-                _elements.push_back(elementName(type.prefix, _design.placements[item.representative].reference) + joined(*nets) + rest);
+                addElement(item, elementName(type.prefix, _design.placements[item.representative].reference), *nets, rest);
                 return {};
             }
 
@@ -1215,7 +1356,7 @@ namespace qicad::detail {
                 if (!model.definition) {
                     // Without its library it knows no terminals or parameters:
                     // the subcircuit named alone.
-                    _elements.push_back(elementName("X", reference) + " " + model.modelName);
+                    addElement(item, elementName("X", reference), {}, " " + model.modelName);
                     return {};
                 }
                 if (!model.decomposition.empty()) {
@@ -1232,7 +1373,7 @@ namespace qicad::detail {
                 if (!nets) {
                     return std::unexpected(nets.error());
                 }
-                _elements.push_back(elementName("X", reference) + joined(*nets) + " " + model.modelName + subcircuitParameters(&definition, model.parameters));
+                addElement(item, elementName("X", reference), *nets, " " + model.modelName + subcircuitParameters(&definition, model.parameters));
                 return {};
             }
 
@@ -1382,7 +1523,240 @@ namespace qicad::detail {
                     nets.push_back(terminal ? netName(*terminal) : "NC-" + item.inputs.reference + "-" + std::to_string(missing++));
                 }
                 _elements.push_back(elementName("X", reference) + joined(nets) + " " + name);
+
+                // What it stands for: a call of the base for each unit.
+                for (std::size_t unit = 0; unit < maps.size(); ++unit) {
+                    WrittenElement call;
+                    call.path = reference + "." + std::to_string(unit + 1);
+                    call.name = "X" + std::to_string(unit + 1);
+                    call.rest = " " + model.modelName;
+                    for (std::size_t k = 0; k < names.size(); ++k) {
+                        const std::string& pin = shared.contains(k) ? sharedPins[k] : *maps[unit][k];
+                        const Terminal* terminal = terminalFor(item.terminals, pin);
+                        call.terminals.emplace_back(item.modelTerminals.size());
+                        item.modelTerminals.push_back(
+                            {names[k], terminal ? std::optional(static_cast<std::size_t>(terminal - item.terminals.data())) : std::nullopt, unit + 1});
+                        call.nets.push_back(nets[static_cast<std::size_t>(std::ranges::find(header, repeatNode(pin)) - header.begin())]);
+                    }
+                    item.written.push_back(std::move(call));
+                }
                 return {};
+            }
+
+            // --- what it says of each component ------------------------------------------------
+
+            static bool listed(const StringList& references, const std::string& reference) {
+                return std::ranges::any_of(references, [&](const std::string& wanted) { return sameText(wanted, reference); });
+            }
+
+            /// Fills in, from each item and its elements, the component of
+            /// `out` it is (`places`): those `references` lists.
+            void describe(const std::optional<StringList>& references, const std::vector<std::size_t>& places, std::vector<simulation::ComponentModel>& out) {
+                // What the netlist declares itself, its directives (which are
+                // not written without an element), then the files it includes,
+                // in the order it does.
+                directives();
+                std::string own;
+                for (const auto* lines : {&_models, &_directives}) {
+                    for (const auto& line : *lines) {
+                        own += line + "\n";
+                    }
+                }
+                const SpiceScope declared = spiceDefinitions(own);
+                std::map<std::filesystem::path, std::vector<SpiceScope>> files;
+                const auto read = [&](const std::filesystem::path& path) {
+                    if (files.contains(path)) {
+                        return;
+                    }
+                    auto& scopes = files[path];
+                    if (const auto& library = _libraries.library(path, false)) {
+                        for (const auto& [file, text] : library->files) {
+                            scopes.push_back(spiceDefinitions(text));
+                        }
+                    }
+                };
+                for (const auto& name : spiceIncludes(own)) {
+                    if (const auto found = _libraries.resolve(name)) {
+                        read(*found);
+                    }
+                }
+                std::vector<std::optional<std::filesystem::path>> libraries(_items.size());
+                for (std::size_t k = 0; k < _items.size(); ++k) {
+                    const SimulationModel& model = _items[k].model;
+                    libraries[k] = model.library;
+                    if (model.kind == SimulationKind::Raw && !model.rawLibrary.empty()) {
+                        if (auto found = _libraries.resolve(model.rawLibrary, std::nullopt, _items[k].inputs.embeddedFiles)) {
+                            libraries[k] = std::move(*found);
+                        }
+                    }
+                    if (libraries[k]) {
+                        read(*libraries[k]);
+                    }
+                }
+                for (std::size_t k = 0; k < _items.size(); ++k) {
+                    simulation::ComponentModel& entry = out[places[k]];
+                    if (references && !listed(*references, entry.reference)) {
+                        continue;
+                    }
+                    // Its own library's definitions first.
+                    std::vector<const SpiceScope*> sources;
+                    const auto add = [&](const std::vector<SpiceScope>& scopes) {
+                        for (const auto& scope : scopes) {
+                            sources.push_back(&scope);
+                        }
+                    };
+                    if (libraries[k]) {
+                        add(files.at(*libraries[k]));
+                    }
+                    sources.push_back(&declared);
+                    for (const auto& [path, scopes] : files) {
+                        if (!libraries[k] || path != *libraries[k]) {
+                            add(scopes);
+                        }
+                    }
+                    const SpiceExpander expander(std::move(sources));
+                    describe(_items[k], libraries[k], expander, entry);
+                }
+            }
+
+            void describe(const Item& item, const std::optional<std::filesystem::path>& library, const SpiceExpander& expander,
+                          simulation::ComponentModel& entry) {
+                const SimulationModel& model = item.model;
+                if (model.kind == SimulationKind::Raw) {
+                    entry.device = "SPICE";
+                } else if (model.type) {
+                    entry.device = model.type->device;
+                    entry.type = model.type->subtype;
+                } else if (model.definition) {
+                    entry.device = model.fallbackType ? model.fallbackType->device : std::string();
+                    entry.type = model.fallbackType ? model.fallbackType->subtype : model.definition->type;
+                }
+                entry.modelName = model.modelName;
+                entry.inferred = model.inferred;
+                const std::string& named = model.kind == SimulationKind::Raw ? model.rawLibrary : model.libraryText;
+                if (!named.empty()) {
+                    entry.library = simulation::Library{named, library.value_or(std::filesystem::path()), model.definition ? model.definition->file : std::filesystem::path()};
+                }
+                for (const auto& terminal : item.modelTerminals) {
+                    simulation::Terminal& of = entry.terminals.emplace_back();
+                    of.name = terminal.name;
+                    of.copy = terminal.copy;
+                    if (!terminal.terminal) {
+                        continue;
+                    }
+                    const Terminal& assigned = item.terminals[*terminal.terminal];
+                    for (const auto& other : item.terminals) {
+                        if (other.pin == assigned.pin) {
+                            of.pins.push_back(other.pad);
+                        }
+                    }
+                    if (assigned.net && !connectivity().nets[*assigned.net].name.empty()) {
+                        of.net = NetName{connectivity().nets[*assigned.net].name};
+                    }
+                }
+                entry.parameters = parametersOf(model, expander);
+                if (entry.status != simulation::Status::Resolved) {
+                    return;
+                }
+
+                const auto unexpanded = [&](Error error) {
+                    entry.elements.clear();
+                    entry.expansionError = std::move(error);
+                };
+                if (item.written.empty()) {
+                    return unexpanded({ErrorCode::InvalidValue, "it has no value, so the netlist has no element for it"});
+                }
+                for (const auto& written : item.written) {
+                    SpiceExpander::Line line{written.path.empty() ? entry.reference : written.path, written.name, written.nets, {}, written.rest};
+                    for (std::size_t n = 0; n < written.nets.size(); ++n) {
+                        simulation::Node& node = line.nodes.emplace_back();
+                        if (const auto terminal = written.terminals[n]) {
+                            const ModelTerminal& of = item.modelTerminals[*terminal];
+                            node = {simulation::Node::Kind::Terminal, *terminal, of.copy ? std::to_string(of.copy) + "." + of.name : of.name};
+                        } else {
+                            node.name = written.nets[n];
+                        }
+                    }
+                    if (auto expanded = expander.expand(line, entry.elements); !expanded) {
+                        Error error = expanded.error();
+                        // What its library lacks may be why.
+                        if (library) {
+                            if (const auto& read = _libraries.library(*library, false); !read) {
+                                error.message += " (" + read.error().message + ")";
+                            } else {
+                                for (const auto& problem : read->problems) {
+                                    error.message += " (" + problem.message + ")";
+                                }
+                            }
+                        }
+                        return unexpanded(std::move(error));
+                    }
+                }
+                // Raw SPICE standing in for fields that cannot be read, when
+                // it makes no sense as an element either.
+                if (model.fallback && std::ranges::any_of(entry.elements, [](const simulation::Element& element) {
+                        return std::string_view("RLC").find(element.letter) != std::string_view::npos && !element.value;
+                    })) {
+                    unexpanded({ErrorCode::InvalidValue, *model.fallback});
+                }
+            }
+
+            /// A model's parameters: its definition's, the fields' values over
+            /// its own, then the others the fields assign.
+            static std::vector<simulation::Parameter> parametersOf(const SimulationModel& model, const SpiceExpander& expander) {
+                std::vector<simulation::Parameter> out;
+                const std::vector<SimParameter> assigned = lastAssignments(model.parameters);
+                if (model.kind == SimulationKind::Raw) {
+                    out.push_back({"model", model.rawModel, std::nullopt});
+                    if (!model.rawType.empty()) {
+                        out.insert(out.begin(), {"type", model.rawType, std::nullopt});
+                    }
+                    return out;
+                }
+                // (As the netlist has it, when no SI number, in full.)
+                const auto fieldValue = [&](const std::string& text) {
+                    const auto number = siParameterValue(text);
+                    return number ? number : text.empty() ? std::nullopt : expander.value(spiceValue(text));
+                };
+                std::map<std::string, std::optional<double>> called;
+                if (model.definition && model.definition->subcircuit) {
+                    std::vector<std::pair<std::string, std::string>> passed;
+                    for (const auto& p : assigned) {
+                        if (!p.value.empty()) {
+                            passed.emplace_back(p.name, spiceValue(p.value));
+                        }
+                    }
+                    called = expander.callParameters(model.definition->name, passed);
+                }
+                std::vector<bool> used(assigned.size());
+                if (model.definition) {
+                    for (const auto& declared : model.definition->parameters) {
+                        simulation::Parameter& p = out.emplace_back();
+                        p.name = declared.name;
+                        p.text = declared.value;
+                        if (const auto found = called.find(asciiLowered(declared.name)); found != called.end()) {
+                            p.value = found->second;
+                        } else if (!declared.value.empty()) {
+                            p.value = expander.value(declared.value);
+                        }
+                        for (std::size_t k = 0; k < assigned.size(); ++k) {
+                            const bool same = sameText(assigned[k].name, declared.name) ||
+                                              (model.type && !model.definition->subcircuit && !libraryCardSelector(declared.name) &&
+                                               findParameter(*model.type, assigned[k].name) == libraryCardParameter(*model.type, declared.name));
+                            if (same && !assigned[k].value.empty()) {
+                                p.text = assigned[k].value;
+                                p.value = fieldValue(p.text);
+                            }
+                            used[k] = used[k] || same;
+                        }
+                    }
+                }
+                for (std::size_t k = 0; k < assigned.size(); ++k) {
+                    if (!used[k]) {
+                        out.push_back({assigned[k].name, assigned[k].value, fieldValue(assigned[k].value)});
+                    }
+                }
+                return out;
             }
 
             // --- directives -------------------------------------------------------------------
@@ -1511,5 +1885,12 @@ namespace qicad::detail {
     }
 
     Result<SpiceFiles> spiceNetlist(const NetlistDesign& design, const netlist::Options& options) { return SpiceWriter(design, options).write(); }
+
+    std::vector<simulation::ComponentModel> simulationModels(const NetlistDesign& design, const simulation::Options& options) {
+        netlist::Options circuit;
+        circuit.format = netlist::Format::Spice;
+        circuit.spice.embeddedFileDirectory = options.embeddedFileDirectory;
+        return SpiceWriter(design, circuit).models(options.references);
+    }
 
 }  // namespace qicad::detail

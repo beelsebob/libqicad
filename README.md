@@ -511,6 +511,42 @@ spice.spice.saveAllVoltages = true;
 auto files = schematic->netlistFiles(environment.forSchematic(*schematic, "root.kicad_sch"), spice);
 ```
 
+### Reading components' simulation models
+
+`Schematic::simulationModels()` gives each component's simulation model rather than a whole
+netlist's text (`QiCad/Schematic/Simulation.hpp`). The SPICE export resolves models with the
+same code, and the elements given here are expanded from the lines it writes, so the two
+agree.
+
+```cpp
+auto models = schematic->simulationModels(environment.forSchematic(*schematic, "root.kicad_sch"));
+for (const simulation::ComponentModel& model : *models) {
+    if (model.status == simulation::Status::Error) { /* model.error says why; the others stand */ }
+    for (const simulation::Element& element : model.elements) { /* "RN1.R1", its nodes, 10000 ohms */ }
+}
+```
+
+- Each terminal lists the pads of the pin `Sim.Pins` assigns it, so pins sharing a net are
+  told apart. `symbolPaths` are spelled as footprints' `path`.
+- Subcircuits are expanded into primitive elements, their parameters evaluated. When one
+  cannot be (a subcircuit that is not defined, or that has an `.if`, `.include` or `.lib`
+  inside it), `elements` is empty and `expansionError` says why; the rest still stands.
+  `.lib` sections of other files are not followed.
+- An R, L or C's `value` has its `scale` and multiplicities applied. It is empty when it
+  depends on a voltage, time or temperature, and for a number with anything but letters
+  after it: ngspice reads a library's `4k7` as 4k.
+- A model repeated for several units (`Sim.Decomposition`) has each copy's terminals in turn,
+  and its elements are under the copy's number (`U1.2.R1`).
+
+Numbers and expressions are read as ngspice reads them, with these deliberate differences:
+
+- A call's parameter is evaluated where the call is, as other simulators do. ngspice 46
+  evaluates `X1 a b S r={c}` with the `c` of `S` when `S` declares one.
+- Multiplicities of nested calls and of the element multiply. In ngspice 46 the outermost
+  replaces the others.
+- A subcircuit's port named `0` or `GND` is that port, so it leads to the component's pin.
+  ngspice takes it as ground.
+
 ### Exporting Gerber and drill files
 
 A board exports its layers as Gerber X2 files (`docs/Gerber Export.md`) and its holes

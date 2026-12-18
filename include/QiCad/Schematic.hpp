@@ -41,6 +41,7 @@
 #include "QiCad/Schematic/Legacy.hpp"
 #include "QiCad/Schematic/LibraryPin.hpp"
 #include "QiCad/Schematic/Netlist.hpp"
+#include "QiCad/Schematic/Simulation.hpp"
 #include "QiCad/Schematic/PageNumbers.hpp"
 #include "QiCad/Schematic/Property.hpp"
 #include "QiCad/Schematic/ItemModification.hpp"
@@ -1066,6 +1067,23 @@ namespace qicad {
         /// written, and the export then fails as netlistFiles() does.
         [[nodiscard]] Result<std::vector<Error>> exportNetlist(const std::filesystem::path& outPath, const Environment& environment,
                                                                const netlist::Options& options = {}) const;
+
+        /// The simulation model of every component in the hierarchy (power
+        /// and other virtual symbols left out), by reference in natural
+        /// order: what the SPICE netlist (netlist::Format::Spice) writes it
+        /// from, its terminals traced to its pins and its subcircuits
+        /// expanded.  It is read as netlistFiles() reads it, and nothing is
+        /// written but the libraries the schematic embeds.
+        ///
+        /// A component whose model cannot be made is listed with its error.
+        /// The call fails only as netlist() does, when a sheet cannot be read.
+        ///
+        /// Subcircuits and models are looked for in the component's own
+        /// library, then in what else the netlist declares or includes.
+        /// Expressions are evaluated as ngspice does, with the departures
+        /// listed in detail::SpiceExpander.
+        [[nodiscard]] Result<std::vector<simulation::ComponentModel>> simulationModels(const Environment& environment,
+                                                                                       const simulation::Options& options = {}) const;
 
         friend bool operator==(const Schematic&, const Schematic&) = default;
 

@@ -11,12 +11,14 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
 #include "Detail/EmbeddedData.hpp"
 #include "Detail/ImageResolution.hpp"
 #include "Detail/Spice.hpp"
+#include "Detail/SpiceExpansion.hpp"
 #include "QiCad/Environment.hpp"
 #include "QiCad/Schematic.hpp"
 #include "QiCad/Schematic/Netlist.hpp"
@@ -2228,4 +2230,504 @@ TEST_CASE("spice: the current sheet's subtree, and sheets excluded from simulati
           "R1 /TOP /S1/Q 1k\n"
           "XU1 /S1/X /OUT PAIR\n"
           ".end\n");
+
+    // The components' models: those of the excluded sheet listed as such, each
+    // use of a sheet and each unit by its own path.
+    const auto models = root.simulationModels(environment);
+    REQUIRE_OK(models);
+    using qicad::simulation::Status;
+    const std::string first = std::string("/") + s1 + "/";
+    const std::string second = std::string("/") + s2 + "/";
+    const std::tuple<const char*, Status, qicad::StringList> expected[] = {
+        {"R1", Status::Resolved, {first + symbolUuid(1)}},
+        {"R2", Status::Excluded, {second + symbolUuid(1)}},
+        {"R9", Status::Resolved, {"/" + symbolUuid(9)}},
+        {"U1", Status::Resolved, {first + symbolUuid(2), "/" + symbolUuid(10)}},
+        {"U3", Status::Excluded, {second + symbolUuid(2)}},
+    };
+    REQUIRE(models->size() == std::size(expected));
+    for (std::size_t i = 0; i < models->size(); ++i) {
+        const auto& [reference, status, paths] = expected[i];
+        CHECK((*models)[i].reference == reference);
+        CHECK((*models)[i].status == status);
+        CHECK((*models)[i].symbolPaths == paths);
+    }
+    CHECK((*models)[0].terminals.at(0).net == qicad::NetName{"/TOP"});
+    CHECK((*models)[3].terminals.at(0).net == qicad::NetName{"/S1/X"});
+}
+
+// --- simulation models -----------------------------------------------------------------
+
+namespace {
+
+    namespace simulation = qicad::simulation;
+    using simulation::Status;
+
+    std::vector<simulation::ComponentModel> models(const std::string& items, const Workspace& workspace, const simulation::Options& options = {}) {
+        const auto root = schematic(items);
+        auto out = root.simulationModels(workspace.environment(root), options);
+        REQUIRE_OK(out);
+        return std::move(*out);
+    }
+
+    const simulation::ComponentModel& named(const std::vector<simulation::ComponentModel>& models, const std::string& reference) {
+        const auto found = std::ranges::find(models, reference, &simulation::ComponentModel::reference);
+        REQUIRE(found != models.end());
+        return *found;
+    }
+
+    const simulation::Element& element(const simulation::ComponentModel& model, const std::string& path) {
+        const auto found = std::ranges::find(model.elements, path, &simulation::Element::path);
+        REQUIRE(found != model.elements.end());
+        return *found;
+    }
+
+    std::string library(const std::string& name, const std::string& file, const std::string& more = "") {
+        return property("Value", "") + property("Sim.Library", file) + property("Sim.Name", name) + more;
+    }
+
+    /// The pins of the terminals an element's nodes are, `0` for ground and
+    /// the name of an internal node.
+    std::string pinsOf(const simulation::ComponentModel& model, const simulation::Element& element) {
+        std::string out;
+        for (const auto& node : element.nodes) {
+            out += out.empty() ? "" : " ";
+            if (node.kind == simulation::Node::Kind::Terminal) {
+                for (const auto& pin : model.terminals.at(node.terminal).pins) {
+                    out += pin;
+                }
+            } else {
+                out += node.name;
+            }
+        }
+        return out;
+    }
+
+    /// The value of R1 in a subcircuit file holding `definitions` (with a
+    /// subcircuit `S a b`), called with `parameters`.
+    std::optional<double> resistance(const std::string& definitions, const std::string& call = "X1 a b S") {
+        const qicad::detail::SpiceScope scope = qicad::detail::spiceDefinitions(definitions);
+        const qicad::detail::SpiceExpander expander({&scope});
+        std::vector<simulation::Element> out;
+        const auto words = call.substr(call.find(' ', call.find(' ', 3) + 1));
+        const auto done = expander.expand({"X1", "X1", {"a", "b"}, {{simulation::Node::Kind::Terminal, 0, "a"}, {simulation::Node::Kind::Terminal, 1, "b"}}, words}, out);
+        REQUIRE_OK(done);
+        REQUIRE(out.size() == 1u);
+        return out[0].value;
+    }
+
+}  // namespace
+
+TEST_CASE("simulation models: a resistor array's pins as Sim.Pins has them, though they share a net") {
+    const Workspace workspace("models_array");
+    workspace.write("array.lib", ".subckt ARRAY a1 b1 a2 b2\nR1 a1 b1 10k\nR2 a2 b2 10M\n.ends\n");
+    const auto all = models(part("L:X4", "RN1", 1, 1, library("ARRAY", "array.lib", property("Sim.Pins", "1=a2 2=b1 3=a1 4=b2"))) + on(1, 0, "x") +
+                                on(1, 1, "GND") + on(1, 2, "y") + on(1, 3, "GND"),
+                            workspace);
+    REQUIRE(all.size() == 1u);
+    const auto& array = all[0];
+    CHECK(array.status == Status::Resolved);
+    CHECK(array.device == "SUBCKT");
+    CHECK(array.modelName == "ARRAY");
+    CHECK(!array.inferred);
+    REQUIRE(array.library.has_value());
+    CHECK(array.library->text == "array.lib");
+    CHECK(array.library->path == fs::path(workspace.path("array.lib")));
+    CHECK(array.library->definedIn == array.library->path);
+    CHECK(array.symbolPaths == qicad::StringList{"/" + symbolUuid(1)});
+    REQUIRE(array.terminals.size() == 4u);
+    CHECK(array.terminals[0] == (simulation::Terminal{"a1", {"3"}, qicad::NetName{"/y"}, 0}));
+    CHECK(array.terminals[1] == (simulation::Terminal{"b1", {"2"}, qicad::NetName{"GND"}, 0}));
+    CHECK(array.terminals[2] == (simulation::Terminal{"a2", {"1"}, qicad::NetName{"/x"}, 0}));
+    CHECK(array.terminals[3] == (simulation::Terminal{"b2", {"4"}, qicad::NetName{"GND"}, 0}));
+    REQUIRE(array.elements.size() == 2u);
+    CHECK(pinsOf(array, element(array, "RN1.R1")) == "3 2");
+    CHECK(pinsOf(array, element(array, "RN1.R2")) == "1 4");
+    CHECK(element(array, "RN1.R1").value == 10e3);
+    // SPICE's M is milli.
+    CHECK(element(array, "RN1.R2").value == 0.01);
+}
+
+TEST_CASE("simulation models: mega in a field, milli in a library") {
+    const Workspace workspace("models_mega");
+    workspace.write("m.lib", ".subckt S a b params: r=10M\nR1 a b {r}\n.ends\n.subckt T a b\nR1 a b 10Meg\n.ends\n.subckt U a b\nR1 a b 10M\n.ends\n");
+    const auto all = models(part("L:R", "R1", 1, 1, property("Value", "x") + property("Sim.Device", "R") + property("Sim.Params", "r=10M")) +
+                                part("L:R", "U2", 2, 2, library("S", "m.lib")) + part("L:R", "U3", 3, 3, library("S", "m.lib", property("Sim.Params", "r=10M"))) +
+                                part("L:R", "U4", 4, 4, library("T", "m.lib")) + part("L:R", "U5", 5, 5, library("U", "m.lib")) +
+                                part("L:R", "R6", 6, 6, property("Value", "10M")) + part("L:R", "R7", 7, 7, property("Value", "1.2345678k")),
+                            workspace);
+    const auto& field = named(all, "R1");
+    REQUIRE(field.parameters.size() == 1u);
+    CHECK(field.parameters[0] == (simulation::Parameter{"r", "10M", 1e7}));
+    CHECK(field.elements.at(0).value == 1e7);
+    CHECK(named(all, "U2").parameters.at(0) == (simulation::Parameter{"r", "10M", 0.01}));
+    CHECK(element(named(all, "U2"), "U2.R1").value == 0.01);
+    CHECK(named(all, "U3").parameters.at(0) == (simulation::Parameter{"r", "10M", 1e7}));
+    CHECK(element(named(all, "U3"), "U3.R1").value == 1e7);
+    CHECK(element(named(all, "U4"), "U4.R1").value == 1e7);
+    CHECK(element(named(all, "U5"), "U5.R1").value == 0.01);
+    CHECK(named(all, "R6").inferred);
+    CHECK(named(all, "R6").elements.at(0).value == 1e7);
+    CHECK(named(all, "R6").parameters.at(0).value == 1e7);
+    CHECK(near(named(all, "R7").parameters.at(0).value, 1234.5678));
+}
+
+TEST_CASE("simulation models: each component's status, one's error leaving the rest") {
+    const Workspace workspace("models_status");
+    workspace.write("good.lib", ".subckt S a b\nR1 a b 1k\n.ends\n");
+    const std::string excluded = "(exclude_from_sim yes) (in_bom yes) (on_board yes) (in_pos_files yes) (dnp no)";
+    const auto all = models(part("L:R", "U10", 1, 1, library("S", "missing.lib")) + part("L:R", "U2", 2, 2, library("S", "good.lib")) +
+                                part("L:R", "R1", 3, 3, property("Value", "4k7")) + part("L:R", "R2", 4, 4, property("Value", "1k"), 1, excluded) +
+                                part("L:R", "R3", 5, 5, property("Value", "1k") + property("Sim.Enable", "0")) + part("L:A", "J1", 6, 6, property("Value", "CONN")) +
+                                part("L:R", "U4", 7, 7, library("S", "missing.lib", property("Sim.Enable", "0"))) +
+                                part("L:R", "R5", 8, 8, property("Value", "") + property("Sim.Device", "R")) +
+                                part("L:R", "U6", 9, 9, library("NONE", "good.lib")) + on(1, 0, "GND"),
+                            workspace);
+    // In natural order, power symbols left out.
+    std::vector<std::string> references;
+    for (const auto& model : all) {
+        references.push_back(model.reference);
+    }
+    CHECK(references == (std::vector<std::string>{"J1", "R1", "R2", "R3", "R5", "U2", "U4", "U6", "U10"}));
+    const auto& missing = named(all, "U10");
+    CHECK(missing.status == Status::Error);
+    REQUIRE(missing.error.has_value());
+    CHECK(missing.error->message.find("missing.lib") != std::string::npos);
+    CHECK(missing.modelName == "S");
+    CHECK(missing.library == (simulation::Library{"missing.lib", {}, {}}));
+    CHECK(missing.elements.empty());
+    CHECK(named(all, "U6").status == Status::Error);
+    CHECK(named(all, "U6").library->path == fs::path(workspace.path("good.lib")));
+    CHECK(named(all, "U2").status == Status::Resolved);
+    CHECK(element(named(all, "U2"), "U2.R1").value == 1000.0);
+    const auto& inferred = named(all, "R1");
+    CHECK(inferred.status == Status::Resolved);
+    CHECK(inferred.inferred);
+    CHECK(!inferred.error.has_value());
+    CHECK(inferred.device == "R");
+    CHECK(inferred.elements.at(0).value == 4700.0);
+    CHECK(inferred.elements.at(0).path == "R1");
+    CHECK(pinsOf(inferred, inferred.elements.at(0)) == "1 2");
+    CHECK(named(all, "R2").status == Status::Excluded);
+    CHECK(named(all, "R2").symbolPaths.size() == 1u);
+    CHECK(named(all, "R3").status == Status::Excluded);
+    CHECK(named(all, "R3").elements.empty());
+    CHECK(named(all, "U4").status == Status::Excluded);
+    CHECK(named(all, "J1").status == Status::NoModel);
+    // A model with no value writes no element.
+    CHECK(named(all, "R5").status == Status::Resolved);
+    CHECK(named(all, "R5").elements.empty());
+    CHECK(named(all, "R5").expansionError.has_value());
+
+    simulation::Options options;
+    options.references = qicad::StringList{"u2", "R1"};
+    const auto some = models(part("L:R", "R1", 3, 3, property("Value", "4k7")) + part("L:R", "U2", 2, 2, library("S", "good.lib")) +
+                                 part("L:R", "R9", 4, 4, property("Value", "1k")),
+                             workspace, options);
+    REQUIRE(some.size() == 2u);
+    CHECK(some[0].reference == "R1");
+    CHECK(some[1].elements.size() == 1u);
+}
+
+TEST_CASE("simulation models: parameters through nested subcircuits, and where each definition is") {
+    const Workspace workspace("models_nested");
+    workspace.write("outer.lib",
+                    ".include inner.lib\n"
+                    ".param unit=2\n"
+                    ".subckt CAP p n params: c=1u esr={unit*5m} esl=1n\n"
+                    "C1 p x {c}\n"
+                    "Xesr x n SERIES r={esr} l={esl*2}\n"
+                    ".ends\n");
+    workspace.write("inner.lib", ".subckt SERIES a b r=1 l=1\nR2 a Mid {r}\nL1 mid b {l}\n.ends\n");
+    const auto all = models(part("L:R", "C1", 1, 1, library("CAP", "outer.lib", property("Sim.Pins", "2=p 1=n") + property("Sim.Params", "esr=3m"))) +
+                                part("L:R", "C2", 2, 2, library("CAP", "outer.lib")) + part("L:R", "U3", 3, 3, library("SERIES", "outer.lib")) +
+                                on(1, 0, "a"),
+                            workspace);
+    const auto& given = named(all, "C1");
+    REQUIRE(given.parameters.size() == 3u);
+    CHECK(given.parameters[0] == (simulation::Parameter{"c", "1u", 1e-6}));
+    CHECK(given.parameters[1] == (simulation::Parameter{"esr", "3m", 3e-3}));
+    REQUIRE(given.elements.size() == 3u);
+    CHECK(element(given, "C1.C1").value == 1e-6);
+    CHECK(element(given, "C1.Xesr.R2").value == 3e-3);
+    CHECK(near(element(given, "C1.Xesr.L1").value, 2e-9));
+    CHECK(pinsOf(given, element(given, "C1.C1")) == "2 C1.x");
+    CHECK(pinsOf(given, element(given, "C1.Xesr.R2")) == "C1.x C1.Xesr.mid");
+    CHECK(pinsOf(given, element(given, "C1.Xesr.L1")) == "C1.Xesr.mid 1");
+    const auto& defaults = named(all, "C2");
+    CHECK(near(defaults.parameters[1].value, 10e-3));
+    CHECK(defaults.parameters[1].text == "{unit*5m}");
+    CHECK(near(element(defaults, "C2.Xesr.R2").value, 10e-3));
+    CHECK(named(all, "U3").library->definedIn == fs::path(workspace.path("inner.lib")));
+    CHECK(named(all, "U3").library->path == fs::path(workspace.path("outer.lib")));
+}
+
+TEST_CASE("simulation models: multi-unit components, merged and repeated") {
+    const Workspace workspace("models_units");
+    workspace.write("parts.lib", ".subckt PAIR a y\nR1 a y 1k\n.ends\n.subckt BUF a y vcc\nR1 a y 1k\nR2 y vcc 2k\nB1 y 0 V=V(a)*I(v1)\nV1 a n 0\n.ends\n");
+    const auto buffer = [&](int row, int unit, const std::string& pins) {
+        return part("L:D", "U2", row, row, library("BUF", "parts.lib", property("Sim.Pins", pins) + property("Sim.Decomposition", "mode=repeat shared=vcc")), unit);
+    };
+    const auto all = models(part("L:U", "U1", 1, 1, library("PAIR", "parts.lib", property("Sim.Pins", "1=y")), 1) + on(1, 0, "in") +
+                                part("L:U", "U1", 2, 2, property("Value", "") + property("Sim.Pins", "2=a"), 2) + on(2, 0, "out") +
+                                buffer(3, 1, "1=a 2=y 5=vcc") + on(3, 0, "in") + on(3, 2, "VCC") + buffer(4, 2, "3=a 4=y 5=vcc") + on(4, 2, "VCC"),
+                            workspace);
+    REQUIRE(all.size() == 2u);
+    const auto& merged = all[0];
+    CHECK(merged.symbolPaths == (qicad::StringList{"/" + symbolUuid(1), "/" + symbolUuid(2)}));
+    REQUIRE(merged.terminals.size() == 2u);
+    CHECK(merged.terminals[0] == (simulation::Terminal{"a", {"2"}, qicad::NetName{"/out"}, 0}));
+    CHECK(merged.terminals[1] == (simulation::Terminal{"y", {"1"}, qicad::NetName{"/in"}, 0}));
+    const auto& repeated = all[1];
+    REQUIRE(repeated.terminals.size() == 6u);
+    CHECK(repeated.terminals[4].name == "y");
+    CHECK(repeated.terminals[4].copy == 2u);
+    CHECK(repeated.terminals[4].pins == qicad::StringList{"4"});
+    CHECK(repeated.terminals[5].pins == qicad::StringList{"5"});
+    REQUIRE(repeated.elements.size() == 8u);
+    CHECK(pinsOf(repeated, element(repeated, "U2.1.R2")) == "2 5");
+    CHECK(pinsOf(repeated, element(repeated, "U2.2.R2")) == "4 5");
+    CHECK(pinsOf(repeated, element(repeated, "U2.2.B1")) == "4 0");
+    CHECK(element(repeated, "U2.2.B1").text == "V=V(2.a)*I(U2.2.V1)");
+}
+
+TEST_CASE("simulation models: the same elements, models and nets as the netlist") {
+    const Workspace workspace("models_netlist");
+    workspace.write("models.lib", ".model 1N4148 D(Is=2.52n Rs=0.568 N=1.752)\n.model RM R(r=3k)\n.subckt S a b params: r=1k\nR1 a b {r}\n.ends\n");
+    const std::string items =
+        part("L:R", "D1", 1, 1, library("1N4148", "models.lib", property("Sim.Pins", "1=K 2=A") + property("Sim.Params", "rs=1"))) + on(1, 0, "GND") + on(1, 1, "a") +
+        part("L:R", "D2", 2, 2, library("1N4148", "models.lib", property("Sim.Pins", "1=K 2=A"))) + on(2, 0, "b") + on(2, 1, "a") +
+        part("L:R", "U3", 3, 3, library("S", "models.lib", property("Sim.Params", "r=2M"))) + on(3, 0, "b") + on(3, 1, "a") +
+        part("L:X4", "S4", 4, 4, property("Value", "") + property("Sim.Device", "SW") + property("Sim.Type", "V") + property("Sim.Params", "ron=1")) +
+        on(4, 0, "a") + on(4, 1, "GND") + on(4, 2, "b") + on(4, 3, "c") +
+        part("L:R", "V5", 5, 5, property("Value", "DC 5")) + on(5, 0, "a") + on(5, 1, "GND") +
+        part("L:A", "Q6", 6, 6, property("Value", "") + property("Sim.Device", "NPN") + property("Sim.Type", "GUMMELPOON") + property("Sim.Params", "bf=200")) +
+        on(6, 0, "a") + on(6, 1, "b") +
+        part("L:R", "R7", 7, 7, library("RM", "models.lib", property("Sim.Pins", "1=1 2=2"))) + on(7, 0, "a") + on(7, 1, "b");
+    const auto root = schematic(items);
+    const std::string netlist = spice(root, workspace.environment(root)).text;
+    const auto all = models(items, workspace);
+    REQUIRE(all.size() == 7u);
+    for (const auto& model : all) {
+        CHECK(model.status == Status::Resolved);
+        if (model.device == "SUBCKT") {
+            continue;
+        }
+        REQUIRE(model.elements.size() == 1u);
+        // Its line, its nets in its nodes' places.
+        std::string line = "\n" + model.reference;
+        for (const auto& node : model.elements[0].nodes) {
+            REQUIRE(node.kind == simulation::Node::Kind::Terminal);
+            const auto& net = model.terminals.at(node.terminal).net;
+            REQUIRE(net.has_value());
+            line += " " + qicad::detail::spiceNetName(net->name);
+        }
+        line += " " + model.elements[0].text + "\n";
+        CHECK(netlist.find(line) != std::string::npos);
+    }
+    CHECK(netlist.find("XU3 /b /a S r=2Meg\n") != std::string::npos);
+    CHECK(element(named(all, "U3"), "U3.R1").value == 2e6);
+    CHECK(named(all, "D1").elements[0].modelName == "D1.1N4148");
+    CHECK(named(all, "D2").elements[0].modelName == "1N4148");
+    // The library's parameters, the field's over them.
+    const auto& derived = named(all, "D1").parameters;
+    REQUIRE(derived.size() == 3u);
+    CHECK(derived[0].name == "Is");
+    CHECK(near(derived[0].value, 2.52e-9));
+    CHECK(derived[1].value == 1.0);
+    CHECK(named(all, "Q6").device == "NPN");
+    CHECK(named(all, "Q6").modelName.empty());
+    CHECK(named(all, "Q6").elements[0].modelName == "__Q6");
+    CHECK(named(all, "R7").elements[0].value == 3000.0);
+    CHECK(named(all, "R7").type == "R");
+}
+
+TEST_CASE("simulation models: raw SPICE, and definitions the schematic's own text makes") {
+    const Workspace workspace("models_raw");
+    workspace.write("raw.lib", ".subckt S a b r=1k\nR1 a b {r*k}\n.ends\n");
+    workspace.write("more.lib", ".param k=3\n");
+    const auto raw = [](const std::string& reference, int row, const std::string& parameters) {
+        return part("L:R", reference, row, row, property("Value", "") + property("Sim.Device", "SPICE") + property("Sim.Params", parameters)) + on(row, 0, "a") + on(row, 1, "b");
+    };
+    const auto all = models(raw("U1", 1, "type=\\\"X\\\" model=\\\"S r=2k\\\" lib=\\\"raw.lib\\\"") + raw("U2", 2, "type=\\\"R\\\" model=\\\"10M\\\"") +
+                                raw("U3", 3, "type=\\\"X\\\" model=\\\"NOWHERE\\\"") + raw("U4", 4, "type=\\\"X\\\" model=\\\"LOCAL\\\"") +
+                                raw("R5", 5, "type=\\\"R\\\" model=\\\"{k*1k}\\\"") + text(".include more.lib", 200) +
+                                text(".subckt LOCAL a b\\nC1 a b 1p\\n.ends", 210),
+                            workspace);
+    CHECK(named(all, "U1").device == "SPICE");
+    CHECK(named(all, "U1").terminals.at(1) == (simulation::Terminal{"2", {"2"}, qicad::NetName{"/b"}, 0}));
+    CHECK(element(named(all, "U1"), "U1.R1").value == 6000.0);
+    CHECK(named(all, "U2").elements.at(0).value == 0.01);
+    CHECK(named(all, "U3").status == Status::Resolved);
+    CHECK(named(all, "U3").elements.empty());
+    REQUIRE(named(all, "U3").expansionError.has_value());
+    CHECK(named(all, "U3").expansionError->message.find("NOWHERE") != std::string::npos);
+    CHECK(element(named(all, "U4"), "U4.C1").value == 1e-12);
+    CHECK(named(all, "R5").elements.at(0).value == 3000.0);
+}
+
+TEST_CASE("simulation models: expressions as ngspice evaluates them") {
+    const qicad::detail::SpiceScope scope = qicad::detail::spiceDefinitions(".param q=3k a={b*2} b=4k z=3\n.param loop={pool} pool={loop}\n.func f(x,y) {x*y+1}\n"
+                                                                            ".func rec(x) {rec(x)}\n");
+    const qicad::detail::SpiceExpander expander({&scope});
+    // Each measured with ngspice 46, but `pi` and `2*-z`, which it refuses.
+    const std::pair<const char*, double> values[] = {
+        {"10M", 0.01}, {"10Meg", 1e7}, {"10megohm", 1e7}, {"25mil", 635e-6}, {"{25mil}", 0.025}, {"10kOhm", 1e4}, {"-1.5e3u", -1.5e-3}, {"1F", 1e-15},
+        {"{-2^2+10}", 6}, {"{10-2^2}", 6}, {"{2^3^2}", 64}, {"{2**3}", 8}, {"{8*2^-1}", 4}, {"{20+2*-3^2}", 38}, {"'2*5k'", 1e4}, {"' 2 * 5k '", 1e4},
+        {"q", 3000}, {"{Q}", 3000}, {"{a}", 8000}, {"{f(2,5k)}", 10001}, {"{1 > 2 ? 5k : 6k}", 6000}, {"{1000*log(100)}", 4605.170185988092},
+        {"{int(7/2)*1k}", 3000}, {"{7%4*1k}", 3000}, {"{(1<2 && 2<3)*5k}", 5000}, {"{!0*5k}", 5000}, {"{max(1,2)+min(3,4)}", 5}, {"{(1+{2})*3}", 9},
+        {"{pi}", 3.141592653589793}, {"{20+2*-z}", 14},
+    };
+    for (const auto& [text, expected] : values) {
+        const auto value = expander.value(text);
+        if (!near(value, expected)) {
+            std::printf("%s: %g, not %g\n", text, value.value_or(-999), expected);
+        }
+        CHECK(near(value, expected));
+    }
+    for (const char* text : {"", "{}", "4k7", "1\xC2\xB5", "{v(1)*2}", "{time}", "{nothing}", "{1+}", "{(1}", "{1/0}", "{loop}", "{rec(1)}", "{f(1)}", "{gauss(1,2,3)}",
+                             "2*5 k k", "{1 2}", "-", "."}) {
+        CHECK(!expander.value(text).has_value());
+    }
+    CHECK(!expander.value("{" + std::string(100000, '(')).has_value());
+}
+
+TEST_CASE("simulation models: parameters of calls as ngspice passes them") {
+    const auto s = [](const std::string& header, const std::string& body) { return ".subckt S a b " + header + "\n" + body + "\n.ends\n"; };
+    CHECK(resistance(s("p=1k q={2*p}", "R1 a b {q}"), "X1 a b S p=5k") == 10e3);
+    CHECK(resistance(s("p=1k", ".param p=9k\nR1 a b {p}"), "X1 a b S p=5k") == 5e3);
+    CHECK(resistance(s("p=1k", ".param p=9k\nR1 a b {p}")) == 9e3);
+    CHECK(resistance(s("", ".param p=9k\nR1 a b {p}"), "X1 a b S p=5k") == 5e3);
+    CHECK(!resistance(s("", "R1 a b {p}"), "X1 a b S p=5k").has_value());
+    CHECK(resistance(".param p=2k\n" + s("", "R1 a b {p}")) == 2e3);
+    CHECK(resistance(".subckt i a b r=1k\nR1 a b {r}\n.ends\n" + s("r=2k", "X1 a b i r={r*2}"), "X1 a b S r=5k") == 10e3);
+    CHECK(resistance(".subckt i a b\nR1 a b {zz}\n.ends\n" + s("zz=2k", "X1 a b i"), "X1 a b S zz=7k") == 7e3);
+    CHECK(resistance(s("p=1k", ".func g(x) {x*p}\nR1 a b {g(2)}"), "X1 a b S p=5k") == 10e3);
+    CHECK(resistance(s("params: p=1k", "R1 a b {p * 2}"), "X1 a b S params: p = {1k + 1k}") == 4e3);
+    CHECK(resistance(s("", ".subckt t a b\nR1 a b 4k\n.ends\nX1 a b t")) == 4e3);
+    // What a value is written as, and multiplied by.
+    CHECK(resistance(s("", "R1 a b r = 5k")) == 5e3);
+    CHECK(resistance(s("", "R1 a b 1k r=2k")) == 2e3);
+    CHECK(resistance(s("", "R1 (a b) 5k ; note")) == 5e3);
+    CHECK(resistance(s("", "R1 a b\n* note\n+ 5k $ note")) == 5e3);
+    CHECK(resistance(".model rm r(r=3k)\n" + s("", "R1 a b rm")) == 3e3);
+    CHECK(resistance(".model rm r(tc1=0)\n" + s("", "R1 a b rm 3k")) == 3e3);
+    CHECK(resistance(".model rm r(tc1=0)\n" + s("", "R1 a b 3k rm")) == 3e3);
+    CHECK(resistance(s("", "R1 a b 10k m=2")) == 5e3);
+    CHECK(resistance(s("", "R1 a b 10k scale=3")) == 30e3);
+    CHECK(resistance(s("", "R1 a b 10k"), "X1 a b S m=2") == 5e3);
+    CHECK(resistance(s("m=1", "R1 a b 10k"), "X1 a b S m=2") == 10e3);
+    CHECK(!resistance(s("", "R1 a b r={1k+V(a)}")).has_value());
+    // Not as ngspice: the caller's own parameter, and multiplicities that
+    // multiply.
+    CHECK(resistance(".subckt i a b r=1k c=2k\nR1 a b {r}\n.ends\n" + s("c=7k", "X1 a b i r={c}")) == 7e3);
+    CHECK(resistance(s("", "R1 a b 8k m=4"), "X1 a b S m=2") == 1e3);
+}
+
+TEST_CASE("simulation models: elements of every kind, their nodes, text and references") {
+    const qicad::detail::SpiceScope scope = qicad::detail::spiceDefinitions(
+        ".global vdd\n.model nch nmos\n.model dx d(is=1n)\n.func sq(x) {x*x}\n"
+        ".subckt S in GND g=2\n"
+        "L1 in n1 1u\nL2 n1 gnd 1u\nK1 L1 l2 {g/4}\n"
+        "B1 N1 0 V=g*V(in, n1)+I(Vs)+sq(v(n1))+1k\n"
+        "Vs n1 vdd DC {g}\n"
+        "E1 n1 0 in gnd {g}\nE2 n1 0 VALUE={V(in)*g}\nE3 n1 0 POLY(1) (in,n1) 0 {g}\n"
+        "F1 n1 0 vs 5\nM1 in n1 0 0 nch W=1u L={g*1u}\nM2 in n1 0 nch\nD1 in n1 dx\nQ1 in n1 0 0 unknown\n"
+        "A1 [in n1] ~n2 gate\nC1 in n1 {1u*V(in)}\n"
+        ".ends\n");
+    const qicad::detail::SpiceExpander expander({&scope});
+    simulation::ComponentModel model;
+    model.terminals = {{"IN", {"1"}, {}, 0}, {"GND", {"2"}, {}, 0}};
+    REQUIRE_OK(expander.expand({"U1", "XU1", {"/a", "0"}, {{simulation::Node::Kind::Terminal, 0, "IN"}, {simulation::Node::Kind::Terminal, 1, "GND"}}, "S m=3"}, model.elements));
+    const auto at = [&](const std::string& name) -> const simulation::Element& { return element(model, "U1." + name); };
+    CHECK(at("K1").references == (qicad::StringList{"U1.L1", "U1.L2"}));
+    CHECK(at("K1").value == 0.5);
+    CHECK(at("K1").nodes.empty());
+    // The port named GND is the pin, not ground.
+    CHECK(pinsOf(model, at("L2")) == "U1.n1 2");
+    CHECK(at("B1").text == "V=2*V(IN,U1.n1)+I(U1.Vs)+((v(U1.n1))*(v(U1.n1)))+1k");
+    CHECK(pinsOf(model, at("Vs")) == "U1.n1 vdd");
+    CHECK(at("Vs").text == "DC 2");
+    CHECK(pinsOf(model, at("E1")) == "U1.n1 0 1 2");
+    CHECK(at("E1").text == "2");
+    CHECK(pinsOf(model, at("E2")) == "U1.n1 0");
+    CHECK(at("E2").text == "VALUE={V(IN)*2}");
+    CHECK(at("E3").text == "POLY(1) IN U1.n1 0 2");
+    CHECK(at("F1").references == qicad::StringList{"U1.Vs"});
+    CHECK(at("F1").text == "U1.Vs 5");
+    CHECK(pinsOf(model, at("M1")) == "1 U1.n1 0 0");
+    CHECK(at("M1").modelName == "nch");
+    CHECK(at("M1").parameters.size() == 3u);
+    CHECK(near(at("M1").parameters.at(1).value, 2e-6));
+    CHECK(at("M1").parameters.at(2) == (simulation::Parameter{"m", "3", 3.0}));
+    CHECK(at("M2").nodes.size() == 3u);
+    CHECK(at("D1").modelName == "dx");
+    CHECK(at("A1").nodes.size() == 3u);
+    CHECK(at("A1").text == "[? ?] ~? gate");
+    CHECK(at("A1").modelName == "gate");
+    CHECK(!at("C1").value.has_value());
+    CHECK(at("C1").text == "{1u*V(IN)}");
+}
+
+TEST_CASE("simulation models: switches, library cards and couplings of the schematic itself") {
+    const Workspace workspace("models_kinds");
+    workspace.write("gates.lib", ".model AND d_and(rise_delay=1n)\n");
+    const auto all = models(part("L:X4", "W2", 2, 2, property("Value", "") + property("Sim.Device", "SW") + property("Sim.Type", "I") + property("Sim.Pins", "3=ctrl+ 4=ctrl- 1=no+ 2=no-")) +
+                                on(2, 0, "a") + on(2, 1, "GND") + on(2, 2, "c") + on(2, 3, "d") +
+                                part("L:A", "A3", 3, 3, property("Value", "") + property("Sim.Device", "XSPICE") + property("Sim.Library", "gates.lib") + property("Sim.Name", "AND") +
+                                                            property("Sim.Pins", "1=1 2=2 3=3")) +
+                                part("L:R", "L4", 4, 4, property("Value", "1u")) + part("L:R", "L5", 5, 5, property("Value", "1u")) +
+                                part("L:R", "K6", 6, 6, property("Value", "") + property("Sim.Device", "K") + property("Sim.Params", "l1=L4 l2=L5 k=900m")),
+                            workspace);
+    const auto& current = named(all, "W2");
+    REQUIRE(current.elements.size() == 2u);
+    CHECK(current.elements[0].path == "V__W2");
+    // Between the first two pins, as the netlist has it.
+    CHECK(pinsOf(current, current.elements[0]) == "1 2");
+    CHECK(pinsOf(current, current.elements[1]) == "1 2");
+    CHECK(current.elements[1].references == qicad::StringList{"V__W2"});
+    CHECK(current.elements[1].modelName == "__W2");
+    const auto& coupling = named(all, "K6");
+    CHECK(coupling.terminals.empty());
+    CHECK(coupling.elements.at(0).references == (qicad::StringList{"L4", "L5"}));
+    CHECK(coupling.elements.at(0).value == 0.9);
+    const auto& gate = named(all, "A3");
+    CHECK(gate.status == Status::Resolved);
+    CHECK(gate.elements.at(0).nodes.size() == 3u);
+    // (A type beginning with `D` is a diode's, unknown parameters or not.)
+    CHECK(gate.device == "D");
+    CHECK(gate.modelName == "AND");
+    CHECK(gate.elements.at(0).modelName == "AND");
+}
+
+TEST_CASE("simulation models: what cannot be expanded") {
+    const auto failure = [](const std::string& definitions, const std::string& rest = "S") {
+        const qicad::detail::SpiceScope scope = qicad::detail::spiceDefinitions(definitions);
+        const qicad::detail::SpiceExpander expander({&scope});
+        std::vector<simulation::Element> out;
+        const auto done = expander.expand({"U1", "XU1", {"a", "b"}, {{simulation::Node::Kind::Terminal, 0, "a"}, {simulation::Node::Kind::Terminal, 1, "b"}}, rest}, out);
+        return done ? std::string() : done.error().message;
+    };
+    CHECK(failure(".subckt S a b\nX1 a b S\n.ends\n").find("nested too deeply") != std::string::npos);
+    CHECK(failure(".subckt S a b\nX1 a b S\nX2 a b S\n.ends\n").find("nested too deeply") != std::string::npos);
+    CHECK(failure(".subckt S a\nR1 a 0 1\n.ends\n").find("gives the subcircuit S 2 nodes, not 1") != std::string::npos);
+    CHECK(failure(".subckt S a b\nX1 a b T\n.ends\n").find("U1.X1 calls the subcircuit T, which is not defined") != std::string::npos);
+    CHECK(failure(".subckt S a b\n.if (1)\nR1 a b 1\n.endif\n.ends\n").find(".if") != std::string::npos);
+    CHECK(failure("", "").find("names no subcircuit") != std::string::npos);
+    CHECK(failure(".subckt S a b\nR1 a\n.ends\n").find("too few nodes") != std::string::npos);
+    // Functions calling themselves twice over, in text and in values.
+    CHECK(failure(".func f(x) {f(x)+f(x)}\n.func g(x) {g(x*x)}\n.subckt S a b\nB1 a b V=f(V(a))+g(V(a))\nR1 a b {f(1)}\n.ends\n").empty());
+    std::string functions = ".func f0(x) {x}\n";
+    for (int k = 1; k < 40; ++k) {
+        const std::string last = "f" + std::to_string(k - 1) + "(x)";
+        functions += ".func f" + std::to_string(k) + "(x) {" + last + "+" + last + "}\n";
+    }
+    CHECK(failure(functions + ".subckt S a b\nR1 a b {f39(1)}\nB1 a b V=f39(V(a))\n.ends\n").empty());
+    // Doubled at each of twenty levels: stopped, not run out of memory.
+    std::string doubling = ".subckt S a b\nX1 a b T1\n.ends\n";
+    for (int k = 1; k < 20; ++k) {
+        const std::string next = "T" + std::to_string(k + 1);
+        doubling += ".subckt T" + std::to_string(k) + " a b\nX1 a b " + next + "\nX2 a b " + next + "\n.ends\n";
+    }
+    CHECK(failure(doubling + ".subckt T20 a b\nR1 a b 1\n.ends\n").find("too many elements") != std::string::npos);
 }

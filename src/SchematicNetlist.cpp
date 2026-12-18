@@ -1686,6 +1686,17 @@ namespace qicad {
         return std::move(output->files);
     }
 
+    Result<std::vector<simulation::ComponentModel>> Schematic::simulationModels(const Environment& environment, const simulation::Options& options) const {
+        netlist::Options circuit;
+        circuit.format = netlist::Format::Spice;
+        circuit.variant = options.variant;
+        auto design = detail::netlistDesign(*this, environment, circuit);
+        if (!design) {
+            return std::unexpected(design.error());
+        }
+        return detail::simulationModels(**design, options);
+    }
+
     Result<std::vector<Error>> Schematic::exportNetlist(const std::filesystem::path& outPath, const Environment& environment, const netlist::Options& options) const {
         auto output = netlistOutput(*this, environment, options);
         if (!output) {

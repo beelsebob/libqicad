@@ -1009,6 +1009,7 @@ namespace qicad::detail {
             // Inference from the reference and Value, for two-pin parts.
             std::optional<std::vector<SimParameter>> parameters;
             std::vector<SimPinAssignment> defaultPins;
+            bool fromValue = false;
             const std::string prefix = referencePrefix(inputs.reference);
             const bool twoPins = inputs.activePins.size() == 2;
             const bool noParameters = trimmed(fields.parameters).empty();
@@ -1022,9 +1023,11 @@ namespace qicad::detail {
                         }
                     } else if (const auto magnitude = valueMagnitude(value)) {
                         parameters = std::vector<SimParameter>{{asciiLowered(device), *magnitude}};
+                        fromValue = true;
                     } else {
                         fields.subtype = "=";
                         parameters = std::vector<SimParameter>{{asciiLowered(device), value}};
+                        fromValue = true;
                     }
                 }
                 fields.device = device;
@@ -1038,6 +1041,7 @@ namespace qicad::detail {
                 if (inferred.empty() && noParameters && fields.device.empty()) {
                     return std::nullopt;
                 }
+                fromValue = !inferred.empty() && noParameters;
                 if (auto explicitParameters = storedParameters(fields.parameters)) {
                     inferred.insert(inferred.end(), explicitParameters->begin(), explicitParameters->end());
                     parameters = std::move(inferred);
@@ -1113,6 +1117,7 @@ namespace qicad::detail {
                     const std::string value = trimmed(inputs.value);
                     if (siParameterValue(value)) {
                         parameters->push_back({principal, siStored(value)});
+                        fromValue = true;
                     } else if (!value.empty() && !oneOf(value, {"R", "C", "L", "V", "I"})) {
                         failure = "the Value " + value + " is not a number for " + principal;
                     }
@@ -1129,6 +1134,7 @@ namespace qicad::detail {
             out.kind = type->kind;
             out.pins = pins->empty() ? std::move(defaultPins) : std::move(*pins);
             out.parameters = std::move(*parameters);
+            out.inferred = fromValue;
             if (type->kind == SimulationKind::Subcircuit) {
                 // Without a library, the subcircuit the element names
                 // (`__REF` when Sim.Name names none).
@@ -2571,6 +2577,7 @@ namespace qicad::detail {
     Result<void> SpiceLibraries::read(const std::filesystem::path& path, const std::string& text, SpiceLibrary& into,
                                       std::set<std::filesystem::path>& reading) {
         reading.insert(path);
+        into.files.emplace_back(path, text);
         const std::function<void(const std::string&, std::vector<SpiceLibraryModel>&)> include = [&](const std::string& named,
                                                                                                     std::vector<SpiceLibraryModel>& models) {
             // Found from the including file's directory first.  A problem
@@ -2599,11 +2606,17 @@ namespace qicad::detail {
             }
             models.insert(models.end(), std::make_move_iterator(nested.models.begin()), std::make_move_iterator(nested.models.end()));
             into.problems.insert(into.problems.end(), nested.problems.begin(), nested.problems.end());
+            into.files.insert(into.files.end(), std::make_move_iterator(nested.files.begin()), std::make_move_iterator(nested.files.end()));
         };
         auto models = parseSpiceLibrary(text, include);
         reading.erase(path);
         if (!models) {
             return std::unexpected(Error{models.error().code, toUtf8(path) + ": " + models.error().message});
+        }
+        for (auto& model : *models) {
+            if (model.file.empty()) {
+                model.file = path;
+            }
         }
         into.models.insert(into.models.end(), std::make_move_iterator(models->begin()), std::make_move_iterator(models->end()));
         return {};
@@ -2692,6 +2705,18 @@ namespace qicad::detail {
         return legacyPlan(unit, inputs, libraries).pins;
     }
 
+    bool simulationDisabled(const SimulationInputs& inputs) {
+        if (const auto enable = fieldOf(inputs, "Sim.Enable"); enable && simulationDisabled(*enable)) {
+            return true;
+        }
+        // The legacy field counts among legacy fields alone.
+        if (anyField(inputs.fields, currentFields) || !anyField(inputs.fields, olderFields) || anyField(inputs.fields, intermediateFields)) {
+            return false;
+        }
+        const auto enabled = fieldOf(inputs, "Spice_Netlist_Enabled");
+        return enabled && simulationDisabled(*enabled);
+    }
+
     Result<std::optional<SimulationModel>> simulationModel(const SimulationInputs& given, SpiceLibraries& libraries) {
         // The other units' pins, each migrated, for the merge.
         SimulationInputs inputs = given;
@@ -2703,10 +2728,7 @@ namespace qicad::detail {
         }
         const auto field = [&](const char* name) { return fieldOf(inputs, name); };
         const auto present = [&](std::span<const char* const> names) { return anyField(inputs.fields, names); };
-        bool disabled = false;
-        if (const auto enable = field("Sim.Enable"); enable && simulationDisabled(*enable)) {
-            disabled = true;
-        }
+        const bool disabled = simulationDisabled(inputs);
         Result<std::optional<SimulationModel>> model = std::nullopt;
         if (present(currentFields) || !present(olderFields)) {
             const Fields fields = {trimmed(field("Sim.Device").value_or("")), trimmed(field("Sim.Type").value_or("")), trimmed(field("Sim.Library").value_or("")),
@@ -2721,9 +2743,6 @@ namespace qicad::detail {
             fields.pins = convertedOldPins(field("Sim_Pins").value_or(""), inputs.libraryPins, fields.device.empty() ? referencePrefix(inputs.reference) : fields.device);
             model = currentModel(inputs, fields, libraries);
         } else {
-            if (const auto enabled = field("Spice_Netlist_Enabled"); enabled && simulationDisabled(*enabled)) {
-                disabled = true;
-            }
             model = legacyModel(inputs, libraries);
         }
         // A disabled model is still made, and its problems still count; a

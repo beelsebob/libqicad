@@ -18,6 +18,7 @@
 #include "QiCad/EmbeddedFiles.hpp"
 #include "QiCad/Environment.hpp"
 #include "QiCad/Schematic/Netlist.hpp"
+#include "QiCad/Schematic/Simulation.hpp"
 
 namespace qicad::detail {
 
@@ -166,6 +167,8 @@ namespace qicad::detail {
         std::vector<SimParameter> parameters;
         /// A `.subckt`'s terminals, in order.
         std::vector<std::string> pins;
+        /// The file defining it (set by SpiceLibraries).
+        std::filesystem::path file;
     };
 
     /// A SPICE model library: its `.model` and top-level `.subckt`
@@ -177,6 +180,8 @@ namespace qicad::detail {
         /// that include themselves), each named by its includer: its models
         /// are the rest's.
         std::vector<Error> problems;
+        /// The files it was read from, itself first, and their text.
+        std::vector<std::pair<std::filesystem::path, std::string>> files;
 
         /// The first definition whose name is `name` without regard to case
         /// (as SPICE matches).
@@ -452,7 +457,13 @@ namespace qicad::detail {
         std::string modelName;
         /// Whether `Sim.Enable` (or `Spice_Netlist_Enabled`) disables it.
         bool disabled = false;
+        /// Whether its value is the symbol's Value.
+        bool inferred = false;
     };
+
+    /// Whether the fields of `inputs` disable its simulation: `Sim.Enable`, or
+    /// `Spice_Netlist_Enabled` when it has only legacy fields.
+    [[nodiscard]] bool simulationDisabled(const SimulationInputs& inputs);
 
     /// The model `inputs` describe, its libraries read through `libraries`:
     /// none when there is none.  A disabled model is still made, and says
@@ -483,6 +494,10 @@ namespace qicad::detail {
     /// partial netlist written).  Fails with ErrorCode::InvalidArgument when
     /// the current sheet chosen is not in the hierarchy.
     [[nodiscard]] Result<SpiceFiles> spiceNetlist(const NetlistDesign& design, const netlist::Options& options);
+
+    /// The simulation model of every component of `design`, as its SPICE
+    /// circuit has them (Schematic::simulationModels()).
+    [[nodiscard]] std::vector<simulation::ComponentModel> simulationModels(const NetlistDesign& design, const simulation::Options& options);
 
     /// The name of the wrapper calling subcircuit `base` once for each of
     /// `units` (each its nodes in the base's terminal order), its `header`

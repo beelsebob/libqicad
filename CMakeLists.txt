@@ -355,6 +355,7 @@ add_library(qicad
     src/NetlistWriters.cpp
     src/SpiceModels.cpp
     src/SpiceNetlist.cpp
+    src/SpiceExpansion.cpp
     src/SchematicQueries.cpp
     src/SchematicReader.cpp
     src/SchematicSettings.cpp

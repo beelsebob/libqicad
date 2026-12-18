@@ -51,6 +51,7 @@
 #include "QiCad/Project.hpp"
 #include "QiCad/Schematic.hpp"
 #include "QiCad/Schematic/Items.hpp"
+#include "QiCad/Schematic/Simulation.hpp"
 #include "QiCad/Stylesheet.hpp"
 #include "QiCad/Symbol.hpp"
 #include "QiCad/SymbolLibrary.hpp"
