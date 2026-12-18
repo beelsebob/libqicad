@@ -134,6 +134,12 @@ namespace qicad {
     ///    quantity are its series resistance, not its Resistance, and farads
     ///    beside a crystal's frequency its load capacitance.
     ///
+    /// A unit is believed over the type: `R1` with a Value of `100nF` has a
+    /// capacitance of 1e-7, whether or not its type is stored.  Its resistance is
+    /// an error while it is taken for a Resistor, as its Value gives none, and
+    /// empty once its `ComponentType` field says Capacitor.  So a property being
+    /// there does not tell what the component is: componentType() does.
+    ///
     /// Type, Composition and ManufacturerPartNumber are never read from Value.
     /// Numbers are read as modification::parseQuantity() does, but units match
     /// ignoring case.

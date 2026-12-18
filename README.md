@@ -658,8 +658,10 @@ number alone (`100µ`), one with its unit (`2R2`, `220µF`), or a description of
   `Resistor Network`), else one inferred from `Sim.Device` or the reference's letters;
   `inferred` says which. A field naming no type is passed over.
 - A number alone is read only for a resistor, capacitor, inductor, fuse or crystal, or for a
-  relative (a resistor network, an oscillator) whose type is stored. A part whose reference
-  misleads, such as a capacitor called `R1`, is read rightly once its type is stored.
+  relative (a resistor network, an oscillator) whose type is stored.
+- A unit is believed over the type, so any part can have any of these properties: `R1` with a
+  Value of `100nF` has a capacitance. Its `resistance()` is an error, as the Value gives none,
+  until its `ComponentType` says `Capacitor`; then it is empty.
 - A property nothing gives is empty. One that is there but cannot be read is an error naming
   the field and its text: a `Capacitance` of `lots`, a Value with two voltages, or, for the
   capacitance of `C1`, a Value of `DNP`.
