@@ -252,6 +252,28 @@ namespace qicad {
         /// the board defines none.
         [[nodiscard]] Result<board::LayerDefinition> layer(const std::string& name) const;
 
+        /// The layer with this canonical name, or else this display name; none
+        /// when the board has neither.  A display name that is also some
+        /// layer's canonical name so refers only to that layer.
+        [[nodiscard]] std::optional<board::LayerDefinition> findLayer(std::string_view name) const;
+
+        /// The board's layers that `names`, as an item's `layers` lists them,
+        /// refer to: canonical names, and the wildcards `*.Cu` (every copper
+        /// layer) and `F&B.Cu` (the two outer ones), or the same with another
+        /// ending (`*.Mask`).  Each layer is given once, copper first in stack
+        /// order, then the rest in table order.  Names the board does not
+        /// define are skipped.
+        [[nodiscard]] std::vector<board::LayerDefinition> layers(const StringList& names) const;
+
+        /// The copper layers, front to back.
+        [[nodiscard]] std::vector<board::LayerDefinition> copperLayers() const;
+
+        /// All the board's layers in an order to list them in: by what they
+        /// hold, in KnownLayerContent's order, copper front to back, the front
+        /// of other pairs before the back, and user layers by number.  Layers
+        /// of content Other come last, in table order.
+        [[nodiscard]] std::vector<board::LayerDefinition> layersInDisplayOrder() const;
+
         [[nodiscard]] const std::optional<board::Setup>& setup() const noexcept { return content().setup; }
 
         /// The drill and place file origin (`setup`'s `aux_axis_origin`); (0, 0)

@@ -620,6 +620,24 @@ out footprints' texts and properties, which are types of their own (`FootprintTe
 `drilledHoles()` leaves out backdrills. A shape that can't stay its own kind where a footprint is
 scaled unevenly becomes one that can: a circle an ellipse, a turned rectangle a polygon.
 
+### Layers
+
+Pads, zones and vias name layers by canonical name or wildcard. `Board` finds the layers meant:
+
+```cpp
+board->layers(pad.layers);                          // `*.Cu`, `F&B.Cu`, `*.Mask` expanded, none twice
+board->copperLayers();                              // front to back
+board->findLayer("Ground");                         // std::optional, by canonical or else display name
+for (const board::LayerDefinition& layer : board->layersInDisplayOrder()) {
+    std::println("{}", layer.shownName());          // the display name, or else the canonical one
+    if (layer.content() == board::KnownLayerContent::SolderMask) {}  // either side's
+}
+```
+
+`layers(names)` skips names the board does not define, and takes no display names, since items
+never use them. `content()` goes by the canonical name; a layer libqicad does not know is `Other`,
+with its name in `otherLayerName`. `Eco1.User`, `Eco2.User` and `User.1` on are `UserCustom`.
+
 ### Reading components' properties
 
 A placed symbol or footprint gives its component's electrical properties, whichever way its

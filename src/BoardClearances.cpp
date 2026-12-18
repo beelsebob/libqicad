@@ -21,6 +21,7 @@
 
 #include "Detail/DesignRules.hpp"
 #include "Detail/FootprintVariables.hpp"
+#include "Detail/Layers.hpp"
 #include "QiCad/Board.hpp"
 #include "QiCad/Board/Items.hpp"
 #include "QiCad/Clearances.hpp"
@@ -414,8 +415,7 @@ namespace qicad {
             [[nodiscard]] LayerSet listed(const StringList& names) const {
                 LayerSet out;
                 for (std::size_t i = 0; i < stack.size(); ++i) {
-                    out[i] = std::ranges::any_of(names,
-                                                 [&](const std::string& name) { return name == stack[i] || name == "*.Cu" || (outer(i) && name == "F&B.Cu"); });
+                    out[i] = detail::takesLayer(names, stack[i]);
                 }
                 return out;
             }

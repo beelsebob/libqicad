@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "Detail/DesignRules.hpp"
+#include "Detail/Layers.hpp"
 #include "QiCad/Board.hpp"
 #include "QiCad/Board/Items.hpp"
 #include "QiCad/DesignRules.hpp"
@@ -71,24 +72,15 @@ namespace qicad::detail {
         }
 
         /// The layers a pad's `layers` resolve to: each it names, and for a wildcard (`*.Cu`,
-        /// `F&B.Cu`, `*.Mask` and the like) the layers of the board it matches.
-        std::vector<std::string> resolvedLayers(const board::PadItem& pad, const Board& board, const std::vector<std::string>& stack) {
+        /// `F&B.Cu`, `*.Mask` and the like) the layers it takes.
+        std::vector<std::string> resolvedLayers(const board::PadItem& pad, const Board& board) {
+            std::vector<std::string> defined;
+            for (const auto& layer : board.layers()) {
+                defined.push_back(layer.name);
+            }
             std::vector<std::string> out;
             for (const std::string& name : pad.layers) {
-                if (name == "*.Cu") {
-                    out.insert(out.end(), stack.begin(), stack.end());
-                } else if (name == "F&B.Cu") {
-                    out.insert(out.end(), {"F.Cu", "B.Cu"});
-                } else if (name.starts_with("*.")) {
-                    for (const char* side : {"F", "B"}) {
-                        const std::string matched = side + name.substr(1);
-                        if (std::ranges::find(board.layers(), matched, &board::LayerDefinition::name) != board.layers().end()) {
-                            out.push_back(matched);
-                        }
-                    }
-                } else {
-                    out.push_back(name);
-                }
+                forEachLayerTaken(name, defined, [&](const std::string& layer) { out.push_back(layer); });
             }
             return out;
         }
@@ -186,7 +178,7 @@ namespace qicad::detail {
                 if (value.type != board::PadType::Smd && value.type != board::PadType::Connect) {
                     return std::nullopt;
                 }
-                const std::optional<std::string> principal = principalLayer(value, board, stack);
+                const std::optional<std::string> principal = principalLayer(value, board);
                 return principal && disabled(*principal) ? principal : std::nullopt;
             } else if constexpr (std::is_same_v<T, board::SegmentItem> || std::is_same_v<T, board::TrackArcItem> || std::is_same_v<T, board::ShapeItem> ||
                                  std::is_same_v<T, board::BarcodeItem> || std::is_same_v<T, board::TextItem> || std::is_same_v<T, board::TextBoxItem>) {
@@ -204,11 +196,11 @@ namespace qicad::detail {
 
     }  // namespace
 
-    std::optional<std::string> principalLayer(const board::PadItem& pad, const Board& board, const std::vector<std::string>& stack) {
+    std::optional<std::string> principalLayer(const board::PadItem& pad, const Board& board) {
         // A layer with no canonical ID comes after all that have one.
         const auto order = [](const std::string& name) { return canonicalId(name).value_or(std::numeric_limits<int>::max()); };
         std::optional<std::string> principal;
-        for (const std::string& name : resolvedLayers(pad, board, stack)) {
+        for (const std::string& name : resolvedLayers(pad, board)) {
             if (!principal || order(name) < order(*principal)) {
                 principal = name;
             }

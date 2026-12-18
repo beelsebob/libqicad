@@ -13,7 +13,9 @@
 #include <variant>
 
 #include "Detail/Colours.hpp"
+#include "Detail/Copper.hpp"
 #include "Detail/DesignRules.hpp"
+#include "Detail/Layers.hpp"
 #include "QiCad/Board.hpp"
 #include "QiCad/Board/Footprint.hpp"
 #include "QiCad/Board/FootprintInstanceItem.hpp"
@@ -93,17 +95,6 @@ namespace qicad {
             return std::ranges::any_of(detail::effectiveNetClass(*settings, NetName{net}).members, [&](const std::string& name) { return classes.contains(name); });
         }
 
-        /// The names of the copper layers, in stack order.
-        std::vector<std::string> copperLayers(const std::vector<board::LayerDefinition>& layers) {
-            std::vector<std::string> out;
-            for (const auto& layer : layers) {
-                if (layer.name.ends_with(".Cu")) {
-                    out.push_back(layer.name);
-                }
-            }
-            return out;
-        }
-
         /// Whether the item has a pad or via on the copper layer `name`.
         bool padOnCopperLayer(const board::Item& item, const std::string& name, const std::vector<std::string>& copper) {
             const auto position = [&](const std::string& layer) {
@@ -126,12 +117,9 @@ namespace qicad {
                         }
                         return start <= at && at <= end;
                     } else if constexpr (std::is_same_v<T, board::FootprintInstanceItem>) {
-                        const bool outer = !copper.empty() && (name == copper.front() || name == copper.back());
                         return std::ranges::any_of(value.footprint.items, [&](const board::FootprintItem& child) {
                             const auto* pad = qicad::getIf<board::PadItem>(&child);
-                            return pad && pad->type != board::PadType::NonPlatedThroughHole && std::ranges::any_of(pad->layers, [&](const std::string& layer) {
-                                       return layer == name || layer == "*.Cu" || (outer && layer == "F&B.Cu");
-                                   });
+                            return pad && pad->type != board::PadType::NonPlatedThroughHole && detail::takesLayer(pad->layers, name);
                         });
                     } else {
                         return false;
@@ -415,22 +403,13 @@ namespace qicad {
     }
 
     std::unordered_map<std::uint16_t, bool> Board::hasPadOnLayers(const board::Item& item, const std::vector<std::uint16_t>& layerIndices) const {
-        const auto copper = copperLayers(layers());
+        const auto copper = detail::copperStack(*this);
         std::unordered_map<std::uint16_t, bool> out;
         for (const auto index : layerIndices) {
             const auto layer = std::ranges::find(layers(), std::int64_t(index), &board::LayerDefinition::id);
             out[index] = layer != layers().end() && layer->name.ends_with(".Cu") && padOnCopperLayer(item, layer->name, copper);
         }
         return out;
-    }
-
-    Result<board::LayerDefinition> Board::layer(const std::string& name) const {
-        for (const auto& def : layers()) {
-            if (def.name == name) {
-                return def;
-            }
-        }
-        return std::unexpected(Error{ErrorCode::InvalidArgument, "no layer named \"" + name + "\""});
     }
 
 }  // namespace qicad

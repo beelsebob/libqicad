@@ -21,6 +21,7 @@
 #include "Detail/BoardJobs.hpp"
 #include "Detail/Colours.hpp"
 #include "Detail/Copper.hpp"
+#include "Detail/Layers.hpp"
 #include "Detail/WorksheetDrawing.hpp"
 #include "QiCad/Board.hpp"
 #include "QiCad/Board/FootprintInstanceItem.hpp"
@@ -631,25 +632,13 @@ namespace qicad {
         /// The canonical name of the board's layer `specifier` names, if it
         /// has one: by ID, canonical name, or else display name.
         const auto layerName = [&](const LayerSpecifier& specifier) -> std::optional<std::string> {
-            for (const auto& definition : board.layers()) {
-                const bool matches = std::visit(
-                    [&](const auto& s) {
-                        if constexpr (std::is_same_v<std::decay_t<decltype(s)>, std::string>) {
-                            return definition.name == s;
-                        } else {
-                            return definition.id >= 0 && static_cast<std::size_t>(definition.id) == s;
-                        }
-                    },
-                    specifier);
-                if (matches) {
-                    return definition.name;
-                }
-            }
             if (const auto* name = std::get_if<std::string>(&specifier)) {
-                for (const auto& definition : board.layers()) {
-                    if (displayName(definition) == *name) {
-                        return definition.name;
-                    }
+                const auto found = board.findLayer(*name);
+                return found ? std::optional(found->name) : std::nullopt;
+            }
+            for (const auto& definition : board.layers()) {
+                if (definition.id >= 0 && static_cast<std::size_t>(definition.id) == std::get<std::size_t>(specifier)) {
+                    return definition.name;
                 }
             }
             return std::nullopt;
@@ -786,19 +775,11 @@ namespace qicad {
         constexpr double zoneOutlineWidth = 0.05;  // mm
         constexpr double zoneHatchBand = 0.75;     // mm
         constexpr double zoneHatchSpacing = 0.4;   // mm
-        const auto zoneListsLayer = [](const board::ZoneItem& zone, const std::string& name) {
-            const auto dot = name.find('.');
-            const std::string suffix = dot == std::string::npos ? std::string() : name.substr(dot);
-            return std::ranges::any_of(zone.layers, [&](const std::string& listed) {
-                return listed == name || (!suffix.empty() && listed == "*" + suffix) ||
-                       (listed == "F&B" + suffix && (name == "F" + suffix || name == "B" + suffix));
-            });
-        };
         const auto outlineZones = [&](const std::string& name, std::vector<Drawn>& shapes) {
             std::map<std::string, const ItemStyle*> styles;  // by net, "" uncoloured
             for (auto it = board.zones(); it != ZoneIterator(); ++it) {
                 const board::ZoneItem& zone = *it;
-                if (!zoneListsLayer(zone, name)) {
+                if (!detail::takesLayer(zone.layers, name)) {
                     continue;
                 }
                 // A footprint's zone is stored in the footprint's frame.

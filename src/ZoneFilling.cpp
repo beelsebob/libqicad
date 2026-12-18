@@ -24,6 +24,7 @@
 #include "Detail/BoardJobs.hpp"
 #include "Detail/Copper.hpp"
 #include "Detail/FootprintVariables.hpp"
+#include "Detail/Layers.hpp"
 #include "Detail/Pads.hpp"
 #include "Detail/ThreadPool.hpp"
 #include "Detail/ZoneSettings.hpp"
@@ -1238,8 +1239,7 @@ namespace qicad {
                     const StringList copper = detail::pcb::zoneCopperLayers(zone, _board.layers());
                     return !copper.empty() && copper.front() == layer;
                 }
-                const bool outer = layer == _stack.front() || layer == _stack.back();
-                return std::ranges::any_of(zone.layers, [&](const std::string& name) { return name == layer || name == "*.Cu" || (outer && name == "F&B.Cu"); });
+                return detail::takesLayer(zone.layers, layer);
             }
 
             /// The name of the net `zone` fills as, "" for none.

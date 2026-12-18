@@ -33,6 +33,7 @@
 #include "Detail/Files.hpp"
 #include "Detail/Gltf.hpp"
 #include "Detail/ImageMean.hpp"
+#include "Detail/Layers.hpp"
 #include "Detail/Logger.hpp"
 #include "Detail/SolderJoints.hpp"
 #include "Detail/Step.hpp"
@@ -1529,8 +1530,7 @@ namespace qicad {
             std::vector<bool> padLayers(const board::PadItem& pad) const {
                 std::vector<bool> out(_stack.size(), false);
                 for (std::size_t k = 0; k < _stack.size(); ++k) {
-                    const bool outer = k == 0 || k + 1 == _stack.size();
-                    out[k] = std::ranges::any_of(pad.layers, [&](const std::string& name) { return name == _stack[k] || name == "*.Cu" || (outer && name == "F&B.Cu"); });
+                    out[k] = detail::takesLayer(pad.layers, _stack[k]);
                 }
                 return out;
             }

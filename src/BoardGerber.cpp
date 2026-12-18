@@ -14,6 +14,7 @@
 #include <numbers>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <type_traits>
 #include <utility>
@@ -26,6 +27,7 @@
 #include "Detail/Fabrication.hpp"
 #include "Detail/Files.hpp"
 #include "Detail/FootprintVariables.hpp"
+#include "Detail/Layers.hpp"
 #include "Detail/LayerShapes.hpp"
 #include "QiCad/Board.hpp"
 #include "QiCad/Board/Items.hpp"
@@ -98,39 +100,30 @@ namespace qicad {
                 byId.push_back(&definition);
             }
             std::ranges::stable_sort(byId, {}, &board::LayerDefinition::id);
-            const auto group = [&](std::string_view name) -> std::optional<std::function<bool(const std::string&)>> {
-                const auto suffix = [](std::string ending) {
-                    return std::function<bool(const std::string&)>([ending](const std::string& n) { return n.ends_with(ending); });
-                };
+            // The groups a plot job may name: the wildcards of items, by these
+            // endings only, and two of its own.
+            const auto group = [](std::string_view name) -> std::optional<std::function<bool(const std::string&)>> {
                 if (name == "*") {
-                    return std::function<bool(const std::string&)>([](const std::string&) { return true; });
-                }
-                if (name == "*.Cu") {
-                    return suffix(".Cu");
+                    return [](const std::string&) { return true; };
                 }
                 if (name == "*In.Cu") {
-                    return std::function<bool(const std::string&)>([](const std::string& n) { return n.starts_with("In") && n.ends_with(".Cu"); });
+                    return [](const std::string& n) { return n.starts_with("In") && n.ends_with(".Cu"); };
                 }
-                if (name == "F&B.Cu") {
-                    return std::function<bool(const std::string&)>([](const std::string& n) { return n == "F.Cu" || n == "B.Cu"; });
-                }
-                if (name == "*.Adhes" || name == "*.Adhesive") {
-                    return suffix(".Adhes");
-                }
-                if (name == "*.Paste") {
-                    return suffix(".Paste");
-                }
-                if (name == "*.Mask") {
-                    return suffix(".Mask");
-                }
-                if (name == "*.SilkS" || name == "*.Silkscreen") {
-                    return suffix(".SilkS");
-                }
-                if (name == "*.Fab") {
-                    return suffix(".Fab");
-                }
-                if (name == "*.CrtYd" || name == "*.Courtyard") {
-                    return suffix(".CrtYd");
+                static constexpr std::array<std::pair<std::string_view, std::string_view>, 11> wildcards{{{"*.Cu", "*.Cu"},
+                                                                                                          {"F&B.Cu", "F&B.Cu"},
+                                                                                                          {"*.Adhes", "*.Adhes"},
+                                                                                                          {"*.Adhesive", "*.Adhes"},
+                                                                                                          {"*.Paste", "*.Paste"},
+                                                                                                          {"*.Mask", "*.Mask"},
+                                                                                                          {"*.SilkS", "*.SilkS"},
+                                                                                                          {"*.Silkscreen", "*.SilkS"},
+                                                                                                          {"*.Fab", "*.Fab"},
+                                                                                                          {"*.CrtYd", "*.CrtYd"},
+                                                                                                          {"*.Courtyard", "*.CrtYd"}}};
+                for (const auto& [given, wildcard] : wildcards) {
+                    if (name == given) {
+                        return [wildcard](const std::string& n) { return detail::takesLayer(wildcard, n); };
+                    }
                 }
                 return std::nullopt;
             };
@@ -186,7 +179,7 @@ namespace qicad {
         std::string shownName(const Board& board, const std::string& layer) {
             for (const auto& definition : board.layers()) {
                 if (definition.name == layer) {
-                    return definition.displayName.value_or(definition.name);
+                    return definition.shownName();
                 }
             }
             return layer;

@@ -28,6 +28,7 @@
 
 #include "Detail/Copper.hpp"
 #include "Detail/DesignRules.hpp"
+#include "Detail/Layers.hpp"
 #include "QiCad/Board.hpp"
 #include "QiCad/Board/Items.hpp"
 
@@ -587,8 +588,7 @@ namespace qicad {
         std::vector<std::string> layersNamed(const StringList& names, const Board& board) {
             std::vector<std::string> out;
             for (const std::string& layer : detail::copperStack(board)) {
-                const bool outer = layer == "F.Cu" || layer == "B.Cu";
-                if (std::ranges::any_of(names, [&](const std::string& name) { return name == layer || name == "*.Cu" || (outer && name == "F&B.Cu"); })) {
+                if (detail::takesLayer(names, layer)) {
                     out.push_back(layer);
                 }
             }

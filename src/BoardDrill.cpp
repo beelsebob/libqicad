@@ -379,8 +379,8 @@ namespace qicad {
             for (std::size_t i = 0; i < stack.size(); ++i) {
                 std::string name = stack[i];
                 for (const auto& definition : board.layers()) {
-                    if (definition.name == stack[i] && definition.displayName) {
-                        name = *definition.displayName;
+                    if (definition.name == stack[i]) {
+                        name = definition.shownName();
                     }
                 }
                 out += "  " + std::to_string(i + 1) + "  " + name + "\n";

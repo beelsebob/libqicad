@@ -84,6 +84,7 @@ add_executable(qicad_tests
     TestBoardEditing.cpp
     TestCopper.cpp
     TestLayerShapes.cpp
+    TestBoardLayers.cpp
     TestPlacedItems.cpp
     TestComponentProperties.cpp
     TestClearances.cpp

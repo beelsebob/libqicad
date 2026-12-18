@@ -30,6 +30,7 @@
 #include "Detail/DimensionText.hpp"
 #include "Detail/FootprintVariables.hpp"
 #include "Detail/FramedText.hpp"
+#include "Detail/Layers.hpp"
 #include "Detail/Pads.hpp"
 #include "Detail/QrCode.hpp"
 #include "Detail/SExpression.hpp"
@@ -227,17 +228,6 @@ namespace qicad {
         CopperLayer shownLayer(const CopperLayer& layer) {
             CopperLayer out = layer;
             out.board = nullptr;
-            return out;
-        }
-
-        /// The names of the copper layers, in stack order.
-        std::vector<std::string> copperLayers(const std::vector<board::LayerDefinition>& layers) {
-            std::vector<std::string> out;
-            for (const auto& layer : layers) {
-                if (layer.name.ends_with(".Cu")) {
-                    out.push_back(layer.name);
-                }
-            }
             return out;
         }
 
@@ -1055,16 +1045,6 @@ namespace qicad {
             return placed(std::move(out), geo::translationMatrix(Vector2d{pad.offset}));
         }
 
-        /// Whether `layers` names `layer`: by name, or a copper layer as
-        /// `*.Cu` or (an outer one) `F&B.Cu`, or a mask layer as `*.Mask`.
-        bool listsLayer(const StringList& layers, const CopperLayer& layer) {
-            const bool copper = layer.copper();
-            const bool mask = layer.name == "F.Mask" || layer.name == "B.Mask";
-            return std::ranges::any_of(layers, [&](const std::string& name) {
-                return name == layer.name || (copper && name == "*.Cu") || (layer.outer() && name == "F&B.Cu") || (mask && name == "*.Mask");
-            });
-        }
-
         /// The padstack record that shapes `pad` on `layer`, if any.
         const board::PadstackLayer* padstackRecord(const board::PadItem& pad, const CopperLayer& layer) {
             if (!pad.padstack || !pad.padstack->mode || *pad.padstack->mode == board::PadstackMode::Normal) {
@@ -1170,7 +1150,7 @@ namespace qicad {
         }
 
         Result<BRep2d> copperOf(const board::PadItem& pad, const CopperLayer& layer) {
-            if (!listsLayer(pad.layers, layer)) {
+            if (!detail::takesLayer(pad.layers, layer.name)) {
                 return BRep2d{};
             }
             const detail::PadOutline own = detail::padOutline(pad);
@@ -2476,7 +2456,7 @@ namespace qicad {
         }
 
         Result<BRep2d> connectingCopper(const board::PadItem& pad, const CopperLayer& layer) {
-            if (!listsLayer(pad.layers, layer)) {
+            if (!detail::takesLayer(pad.layers, layer.name)) {
                 return BRep2d{};
             }
             if (conditional(pad, layer)) {
@@ -2504,7 +2484,7 @@ namespace qicad {
 
         /// `layer` is for the pad's footprint.
         bool holeMisses(const board::PadItem& pad, const CopperLayer& layer, const Box2d& box) {
-            if (!listsLayer(pad.layers, layer) || !conditional(pad, layer)) {
+            if (!detail::takesLayer(pad.layers, layer.name) || !conditional(pad, layer)) {
                 return false;
             }
             if (layer.scaled()) {
@@ -2841,7 +2821,13 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
     }
 
     std::vector<std::string> detail::copperStack(const Board& board) {
-        return copperLayers(board.layers());
+        std::vector<std::string> out;
+        for (const auto& layer : board.layers()) {
+            if (layer.name.ends_with(".Cu")) {
+                out.push_back(layer.name);
+            }
+        }
+        return out;
     }
 
     Matrix3x3d detail::footprintFrame(const board::FootprintInstanceItem& footprint) {
@@ -2858,7 +2844,7 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
         std::vector<Point2d> out;
         for (const std::string& name : stack) {
             const CopperLayer layer = inFootprint(CopperLayer{name, stack, environment, {}, Matrix3x3d::identity(), 1.0, std::nullopt, nullptr, nullptr}, footprint);
-            if (!listsLayer(pad.layers, layer)) {
+            if (!detail::takesLayer(pad.layers, layer.name)) {
                 continue;
             }
             const board::PadstackLayer* record = padstackRecord(pad, layer);
@@ -3339,7 +3325,7 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
     }
 
     Result<std::vector<board::CopperShape>> Board::copperShapes(const board::Item& item, const std::string& layer, const Environment& environment) const {
-        const std::vector<std::string> stack = copperLayers(layers());
+        const std::vector<std::string> stack = detail::copperStack(*this);
         if (std::ranges::find(stack, layer) == stack.end()) {
             return std::unexpected(Error{ErrorCode::InvalidArgument, "\"" + layer + "\" is not a copper layer of the board"});
         }
@@ -3348,7 +3334,7 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
 
     Result<std::vector<board::CopperShape>> Board::copperShapes(const board::Item& item, const std::string& layer, const Environment& environment,
                                                                 const board::ZoneFills& fills) const {
-        const std::vector<std::string> stack = copperLayers(layers());
+        const std::vector<std::string> stack = detail::copperStack(*this);
         if (std::ranges::find(stack, layer) == stack.end()) {
             return std::unexpected(Error{ErrorCode::InvalidArgument, "\"" + layer + "\" is not a copper layer of the board"});
         }
@@ -3383,7 +3369,7 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
     Result<std::vector<board::CopperShape>> Board::shapesOn(const board::Item& item, const std::string& layer, const Environment& environment,
                                                             const board::ZoneFills* fills, bool wholeLandsOnly, std::vector<detail::TextLine>* lines,
                                                             bool undrilled) const {
-        const std::vector<std::string> stack = copperLayers(layers());
+        const std::vector<std::string> stack = detail::copperStack(*this);
         if (std::ranges::find(layers(), layer, &board::LayerDefinition::name) == layers().end()) {
             return std::unexpected(Error{ErrorCode::InvalidArgument, "\"" + layer + "\" is not a layer of the board"});
         }
@@ -3469,7 +3455,7 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
 
     Result<std::vector<geo::BRep2d>> detail::barcodeHulls(const Board& board, const board::Item& item, std::optional<std::size_t> child,
                                                          const std::string& layer, const Environment& environment) {
-        const std::vector<std::string> stack = copperLayers(board.layers());
+        const std::vector<std::string> stack = copperStack(board);
         std::optional<Environment> unshown;
         if (environment.board) {
             unshown = environment;
@@ -3782,7 +3768,7 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
     }
 
     Result<geo::BRep2d> Board::holeShape(const board::Item& item, const std::string& layer) const {
-        const std::vector<std::string> stack = copperLayers(layers());
+        const std::vector<std::string> stack = detail::copperStack(*this);
         if (std::ranges::find(stack, layer) == stack.end()) {
             return std::unexpected(Error{ErrorCode::InvalidArgument, "\"" + layer + "\" is not a copper layer of the board"});
         }

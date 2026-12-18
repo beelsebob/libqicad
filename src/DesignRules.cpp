@@ -1367,7 +1367,7 @@ namespace qicad {
 
         std::string layerName(const std::string& layer, const Board& board) {
             const auto found = std::ranges::find(board.layers(), layer, &board::LayerDefinition::name);
-            return found != board.layers().end() && found->displayName && !found->displayName->empty() ? *found->displayName : layer;
+            return found != board.layers().end() ? found->shownName() : layer;
         }
 
         MeasurementText measurementText(const Measurement& measurement) {

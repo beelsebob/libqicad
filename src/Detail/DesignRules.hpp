@@ -71,7 +71,7 @@ namespace qicad {
         /// A pad's principal layer, which no file stores: the first of all its layers, wildcards those
         /// of the board they match, by KiCad's canonical numeric layer IDs, which interleave copper and
         /// technical layers; a name with none after all that have one.  None for a pad on no layer.
-        [[nodiscard]] std::optional<std::string> principalLayer(const board::PadItem& pad, const Board& board, const std::vector<std::string>& stack);
+        [[nodiscard]] std::optional<std::string> principalLayer(const board::PadItem& pad, const Board& board);
 
         /// The reference of the footprint that is `board`'s item `item`, as stored; "?" without one.
         [[nodiscard]] std::string footprintReference(const Board& board, std::size_t item);

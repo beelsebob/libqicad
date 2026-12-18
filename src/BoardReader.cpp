@@ -18,6 +18,7 @@
 #include "Detail/Board.hpp"
 #include "Detail/DocumentAccess.hpp"
 #include "Detail/ImageResolution.hpp"
+#include "Detail/Layers.hpp"
 #include "Detail/Reader.hpp"
 #include "Detail/SExpressionBind.hpp"
 #include "Detail/Shapes.hpp"
@@ -3787,8 +3788,7 @@ namespace qicad::detail::pcb {
         std::ranges::stable_sort(copper, {}, rank);
         StringList out;
         for (const auto& name : copper) {
-            const bool outer = name == "F.Cu" || name == "B.Cu";
-            if (std::ranges::any_of(zone.layers, [&](const std::string& listed) { return listed == name || listed == "*.Cu" || (outer && listed == "F&B.Cu"); })) {
+            if (takesLayer(zone.layers, name)) {
                 out.push_back(name);
             }
         }

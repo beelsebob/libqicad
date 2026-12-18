@@ -28,6 +28,7 @@
 
 #include "Detail/Copper.hpp"
 #include "Detail/DesignRules.hpp"
+#include "Detail/Layers.hpp"
 #include "Detail/ThreadPool.hpp"
 #include "Detail/Unrecognized.hpp"
 #include "QiCad/Board.hpp"
@@ -556,8 +557,7 @@ namespace qicad::detail {
         [[nodiscard]] std::vector<std::size_t> padLayers(const board::PadItem& pad) const {
             std::vector<std::size_t> out;
             for (std::size_t l = 0; l < stack.size(); ++l) {
-                const bool outer = l == 0 || l + 1 == stack.size();
-                if (std::ranges::any_of(pad.layers, [&](const std::string& name) { return name == stack[l] || name == "*.Cu" || (outer && name == "F&B.Cu"); })) {
+                if (takesLayer(pad.layers, stack[l])) {
                     out.push_back(l);
                 }
             }
@@ -1139,9 +1139,7 @@ namespace qicad::detail {
             const Board& board = inputs.board;
             std::vector<geo::BRep2d> references;
             for (auto zone = board.zones(); zone != ZoneIterator(); ++zone) {
-                const bool onLayer = std::ranges::any_of(zone->layers, [&](const std::string& name) {
-                    return name == layer || (layer.ends_with(".Cu") && (name == "*.Cu" || (name == "F&B.Cu" && (layer == "F.Cu" || layer == "B.Cu"))));
-                });
+                const bool onLayer = takesLayer(zone->layers, layer);
                 // Board-level zones alone; a pattern matches a zone with no net by the empty name.
                 const std::string net = zone->net ? zone->net->name : std::string();
                 if (zone.childIndex() || ruleArea(*zone) || !onLayer || (set.rule.referenceNet && !customRules::wildcardMatch(*set.rule.referenceNet, net))) {
@@ -1539,7 +1537,7 @@ namespace qicad::detail {
                     ofPad.focus = ofPad.position;
                     ofPad.kind = PieceKind::Pad;
                     ofPad.pad = pad;
-                    ofPad.representative = principalLayer(*pad, board, stack).value_or(stack.front());
+                    ofPad.representative = principalLayer(*pad, board).value_or(stack.front());
                     add(std::move(ofPad), pad->net);
                 }
             }

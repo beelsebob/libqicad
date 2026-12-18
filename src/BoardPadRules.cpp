@@ -15,6 +15,7 @@
 #include "Detail/BoardJobs.hpp"
 #include "Detail/Copper.hpp"
 #include "Detail/DesignRules.hpp"
+#include "Detail/Layers.hpp"
 #include "Detail/Pads.hpp"
 #include "QiCad/Board.hpp"
 #include "QiCad/Board/Items.hpp"
@@ -34,13 +35,6 @@ namespace qicad::detail {
         constexpr double halfway = 0.5;
         /// A drill no wider than this, in nanometres, cannot be made: 0.000004 mm.
         constexpr std::int64_t narrowestDrill = 4;
-
-        /// Whether `layers` lists `name`, by itself or by a wildcard taking it.
-        bool lists(const StringList& layers, std::string_view name) {
-            const std::string_view wildcard = name.ends_with(".Cu") ? "*.Cu" : name.ends_with(".Mask") ? "*.Mask" : name.ends_with(".Paste") ? "*.Paste" : "";
-            const bool outer = name == "F.Cu" || name == "B.Cu";
-            return std::ranges::any_of(layers, [&](const std::string& listed) { return listed == name || (!wildcard.empty() && listed == wildcard) || (outer && listed == "F&B.Cu"); });
-        }
 
         /// What shapes `pad`: its own members, and each layer of a padstack that has them.
         std::vector<PadOutline> outlinesOf(const board::PadItem& pad) {
@@ -177,9 +171,9 @@ namespace qicad::detail {
             }
 
             void checkLayers() {
-                const bool front = lists(_pad->layers, "F.Cu");
-                const bool back = lists(_pad->layers, "B.Cu");
-                const bool paste = lists(_pad->layers, "F.Paste") || lists(_pad->layers, "B.Paste");
+                const bool front = takesLayer(_pad->layers, "F.Cu");
+                const bool back = takesLayer(_pad->layers, "B.Cu");
+                const bool paste = takesLayer(_pad->layers, "F.Paste") || takesLayer(_pad->layers, "B.Paste");
                 if (_pad->type == board::PadType::ThroughHole && _holes.contains(_child) && !front && !back) {
                     found(Check::Padstack, PadCondition::NoOuterCopper);
                 }
@@ -194,10 +188,10 @@ namespace qicad::detail {
                 } else if (front || back) {
                     const std::string_view mask = front ? "B.Mask" : "F.Mask";
                     const std::string_view otherPaste = front ? "B.Paste" : "F.Paste";
-                    if (lists(_pad->layers, mask) || lists(_pad->layers, otherPaste)) {
+                    if (takesLayer(_pad->layers, mask) || takesLayer(_pad->layers, otherPaste)) {
                         found(Check::Padstack, PadCondition::SmdWithWrongSideLayers);
                     }
-                } else if (std::ranges::any_of(_stack, [&](const std::string& layer) { return lists(_pad->layers, layer); })) {
+                } else if (std::ranges::any_of(_stack, [&](const std::string& layer) { return takesLayer(_pad->layers, layer); })) {
                     found(Check::Padstack, PadCondition::SmdOnlyOnInnerLayers);
                 }
             }

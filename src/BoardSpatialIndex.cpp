@@ -20,6 +20,7 @@
 #include "Detail/BoardText.hpp"
 #include "Detail/Copper.hpp"
 #include "Detail/FootprintVariables.hpp"
+#include "Detail/Layers.hpp"
 #include "Detail/ThreadPool.hpp"
 #include "QiCad/Board/FootprintText.hpp"
 #include "QiCad/Board.hpp"
@@ -161,26 +162,6 @@ namespace qicad::board {
             /// Its copper layers, in stack order.
             std::vector<std::string> stack;
 
-            /// Calls `visit` with each layer `name` stands for: a wildcard the
-            /// board's layers it matches, or any other name itself.
-            template <class F>
-            void expand(const std::string& name, F&& visit) const {
-                if (name.starts_with("*.")) {
-                    const std::string_view suffix = std::string_view(name).substr(1);
-                    for (const auto& layer : names) {
-                        if (layer.ends_with(suffix)) {
-                            visit(layer);
-                        }
-                    }
-                } else if (name.starts_with("F&B.")) {
-                    const std::string suffix = name.substr(3);
-                    visit("F" + suffix);
-                    visit("B" + suffix);
-                } else if (!name.empty()) {
-                    visit(name);
-                }
-            }
-
             /// Calls `visit` with each copper layer `via` spans.
             template <class F>
             void forEachSpanned(const ViaItem& via, F&& visit) const {
@@ -227,7 +208,7 @@ namespace qicad::board {
             if constexpr (std::is_same_v<T, ViaItem>) {
                 layers.forEachSpanned(part, visit);
             } else {
-                forEachLayerName(part, footprintLayer, [&](const std::string& name) { layers.expand(name, visit); });
+                forEachLayerName(part, footprintLayer, [&](const std::string& name) { detail::forEachLayerTaken(name, layers.names, visit); });
             }
         }
 

@@ -22,6 +22,7 @@
 #include "Detail/BoardJobs.hpp"
 #include "Detail/Copper.hpp"
 #include "Detail/DesignRules.hpp"
+#include "Detail/Layers.hpp"
 #include "Detail/Shapes.hpp"
 #include "Detail/DimensionText.hpp"
 #include "QiCad/Board.hpp"
@@ -162,12 +163,6 @@ namespace qicad::detail {
 
         bool teardrop(const board::ZoneItem& zone) {
             return zone.attributes && zone.attributes->teardrop;
-        }
-
-        /// Whether a keepout's list of layers, `names`, takes the copper layer at `position` of `stack`.
-        bool keepoutOn(const StringList& names, const std::vector<std::string>& stack, std::size_t position) {
-            const bool outer = position == 0 || position + 1 == stack.size();
-            return std::ranges::any_of(names, [&](const std::string& name) { return name == stack[position] || name == "*.Cu" || (outer && name == "F&B.Cu"); });
         }
 
         /// Whether the item at `reference` is a rule area.
@@ -1268,7 +1263,7 @@ namespace qicad::detail {
             }
             for (std::size_t k = 0; k < data.keepouts.size(); ++k) {
                 const Keepout& keepout = data.keepouts[k];
-                if (!keepoutOn(*keepout.layers, stack, l)) {
+                if (!takesLayer(*keepout.layers, stack[l])) {
                     continue;
                 }
                 for (const auto& entry : index.overlapping(layer, keepout.area.box)) {
@@ -1307,7 +1302,7 @@ namespace qicad::detail {
             }
             auto& layers = data.keepoutLayers[k];
             for (std::size_t l = 0; l < stack.size(); ++l) {
-                if (keepoutOn(*keepout.layers, stack, l)) {
+                if (takesLayer(*keepout.layers, stack[l])) {
                     layers.push_back(stack[l]);
                 }
             }

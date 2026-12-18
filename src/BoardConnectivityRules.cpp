@@ -20,6 +20,7 @@
 
 #include "Detail/Copper.hpp"
 #include "Detail/DesignRules.hpp"
+#include "Detail/Layers.hpp"
 #include "Detail/ThreadPool.hpp"
 #include "Detail/ZoneSettings.hpp"
 #include "QiCad/Board.hpp"
@@ -295,13 +296,6 @@ namespace qicad::detail {
             }
             const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&top);
             return footprint ? qicad::getIf<board::ZoneItem>(&footprint->footprint.items[*reference.child]) : nullptr;
-        }
-
-        /// Whether `zone` lists the copper layer `layer` of `stack`, by name or as `*.Cu` (or
-        /// `F&B.Cu`, an outer layer).
-        bool zoneOn(const board::ZoneItem& zone, const std::vector<std::string>& stack, const std::string& layer) {
-            const bool outer = layer == stack.front() || layer == stack.back();
-            return std::ranges::any_of(zone.layers, [&](const std::string& name) { return name == layer || name == "*.Cu" || (outer && name == "F&B.Cu"); });
         }
 
         /// The two ends of the track or routed arc at `reference` on the board, start then end, if
@@ -932,7 +926,7 @@ namespace qicad::detail {
                 }
                 for (const board::ItemReference& reference : filled) {
                     const board::ZoneItem& zone = *zoneAt(board, reference);
-                    if ((zone.attributes && zone.attributes->teardrop) || !zoneOn(zone, stack, layer)) {
+                    if ((zone.attributes && zone.attributes->teardrop) || !takesLayer(zone.layers, layer)) {
                         continue;
                     }
                     auto [outline, added] = outlineAt.try_emplace(reference);
