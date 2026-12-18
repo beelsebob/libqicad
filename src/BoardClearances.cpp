@@ -336,7 +336,7 @@ namespace qicad {
             /// Held while a footprint's component classes are found, as
             /// several threads may ask for them at once.
             mutable std::mutex classesMutex;
-            const Environment* environment = nullptr;
+            Environment environment;
             /// What a project gives: the net classes, and the limits below.
             drc::Fallbacks fallbacks;
             /// The copper layers, in stack order.
@@ -436,7 +436,7 @@ namespace qicad {
             [[nodiscard]] const std::optional<StringList>& componentClasses(const FootprintEntry& footprint) const {
                 const std::scoped_lock lock(classesMutex);
                 if (!footprint.classes) {
-                    footprint.classes = board->componentClasses(*footprint.item, *environment);
+                    footprint.classes = board->componentClasses(*footprint.item, environment);
                 }
                 return *footprint.classes;
             }
@@ -493,7 +493,9 @@ namespace qicad {
                         return Value::of(false);
                     }
                     const auto wanted = components(*argument);
-                    const auto path = components(footprint->item->sheetname.value_or(""));
+                    // Named, as the components are views of it.
+                    const std::string sheet = footprint->item->sheetname.value_or("");
+                    const auto path = components(sheet);
                     bool matches = wanted.size() <= path.size();
                     for (std::size_t i = 0; matches && i < wanted.size(); ++i) {
                         matches = wildcardMatch(wanted[i], path[i]);
@@ -847,7 +849,7 @@ namespace qicad {
         /// index of the footprint it is in, if any.
         void addItem(ClearanceData& data, const board::ItemReference& reference, std::size_t footprint, const auto& item) {
             const auto* placement = footprint == none ? nullptr : data.footprints[footprint].item;
-            const Environment& environment = *data.environment;
+            const Environment& environment = data.environment;
             CopperEntry entry;
             entry.reference = reference;
             entry.footprint = footprint;
@@ -996,7 +998,7 @@ namespace qicad {
                 if (const auto* property = qicad::getIf<board::FootprintProperty>(&child)) {
                     footprint.fields.emplace(conditionName(property->name), property->attributes.text.text);
                 } else if (const auto* candidate = qicad::getIf<board::FootprintVariant>(&child)) {
-                    if (data.environment->variant && candidate->name == *data.environment->variant) {
+                    if (data.environment.variant && candidate->name == *data.environment.variant) {
                         variant = candidate;
                     }
                 }
@@ -1332,7 +1334,7 @@ namespace qicad {
         : _data(std::make_unique<ClearanceData>()) {
         ClearanceData& data = *_data;
         data.board = &board;
-        data.environment = &environment;
+        data.environment = environment;
         data.fallbacks = fallbacks;
         for (const auto& layer : board.layers()) {
             if (layer.name.ends_with(".Cu") && data.stack.size() < maxCopperLayers) {

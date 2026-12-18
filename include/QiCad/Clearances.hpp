@@ -148,7 +148,8 @@ namespace qicad {
     /// Built once for a board, it holds what every lookup needs (each item's
     /// net, net class and layers, compiled rules, a spatial index), so that
     /// lookups do not repeat that work.  The board, the environment's
-    /// project and the rules must outlive it, unchanged.
+    /// project and the rules must outlive it, unchanged; the environment
+    /// itself is copied.
     ///
     /// The clearance of two items on a copper layer both are on is the first
     /// of these that applies (the specification's order; conventions of this
@@ -201,6 +202,10 @@ namespace qicad {
         /// gives, and `rules` (none: no custom rules).  `environment` is for what
         /// else conditions ask, such as a footprint's component classes.
         ClearanceResolver(const Board& board, const Environment& environment, const drc::Fallbacks& fallbacks, const CustomRules* rules);
+
+        // A temporary board would be gone before the first lookup.
+        ClearanceResolver(const Board&& board, const Environment& environment, const CustomRules* rules = nullptr) = delete;
+        ClearanceResolver(const Board&& board, const Environment& environment, const drc::Fallbacks& fallbacks, const CustomRules* rules) = delete;
 
         ClearanceResolver(ClearanceResolver&&) noexcept;
         ClearanceResolver& operator=(ClearanceResolver&&) noexcept;

@@ -301,7 +301,8 @@ TEST_CASE("clearances: a teardrop is a track to conditions, of either kind, and 
         CHECK(plain.clearance({0, std::nullopt}, {2, std::nullopt}, "F.Cu")->source == ClearanceSource::Zone);
     }
     // Any other zone is a zone to conditions.
-    const qicad::ClearanceResolver ordinary(board(zone + items), environment, &r);
+    const qicad::Board ordinaryBoard = board(zone + items);
+    const qicad::ClearanceResolver ordinary(ordinaryBoard, environment, &r);
     CHECK(ordinary.clearance({0, std::nullopt}, {1, std::nullopt}, "F.Cu")->rule == "zones");
 }
 
@@ -316,13 +317,15 @@ TEST_CASE("clearances: a zone's name is a condition's property") {
                " (connect_pads (clearance 0.25)) (polygon (pts (xy 0 0) (xy 20 0) (xy 20 20) (xy 0 20))))\n";
     };
     // The pattern matches the stored name, ignoring case: the rule applies.
-    const qicad::ClearanceResolver resolver(board(namedZone("KeepoutFP") + items), environment, &r);
+    const qicad::Board matching = board(namedZone("KeepoutFP") + items);
+    const qicad::ClearanceResolver resolver(matching, environment, &r);
     const auto against = resolver.clearance({0, std::nullopt}, {1, std::nullopt}, "F.Cu");
     REQUIRE(against);
     CHECK(against->rule == "named");
     CHECK(against->value == 3.0);
     // A name the pattern does not match leaves the net class's clearance.
-    const qicad::ClearanceResolver other(board(namedZone("Keepout") + items), environment, &r);
+    const qicad::Board unmatched = board(namedZone("Keepout") + items);
+    const qicad::ClearanceResolver other(unmatched, environment, &r);
     CHECK(other.clearance({0, std::nullopt}, {1, std::nullopt}, "F.Cu")->value == 0.5);
 }
 

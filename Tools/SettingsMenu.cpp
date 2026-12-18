@@ -1328,7 +1328,8 @@ namespace qicad::tool {
             }
 
             /// Sets `setting` to `value`, or unsets it.  Returns whether it could be.
-            bool apply(const Setting& setting, std::optional<Json> value) {
+            /// Taken by value, as refresh() replaces the settings it may be one of.
+            bool apply(Setting setting, std::optional<Json> value) {
                 const std::string name = setting.description.name;
                 const SettingFile file = setting.description.file;
                 const auto old = setting.value;

@@ -112,7 +112,7 @@ namespace qicad::detail {
 
     private:
         const worksheet::Content& _worksheet;
-        const ItemStyle& _lines;
+        ItemStyle _lines;
         const Environment& _environment;
         ImageSet& _images;
     };

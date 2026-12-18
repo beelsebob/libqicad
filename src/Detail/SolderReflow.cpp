@@ -956,7 +956,8 @@ namespace qicad::detail::reflow {
                     Index made = 0;
                     const Members both = vertices[a].members & vertices[b].members;
                     if (uses[key] == 1 && (both & onWall) && vertices[a].wall == vertices[b].wall) {
-                        const Vertex& face = vertices[a].motion == Motion::wall ? vertices[a] : vertices[b];
+                        // Copied, as add() moves the vertices.
+                        const Vertex face = vertices[a].motion == Motion::wall ? vertices[a] : vertices[b];
                         const Wall& wall = walls[face.wall];
                         made = add(p, Motion::wall, onWall, -1, face.wall);
                         vertices[made].low = face.low;

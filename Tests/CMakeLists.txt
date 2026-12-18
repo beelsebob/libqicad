@@ -1,18 +1,15 @@
-# The tests are built optimised for size, with fast floating point; but not in
-# a debug build, which is for stepping through them.
+# The tests are built optimised for size, but not in a debug build, which is
+# for stepping through them.  They must not be built with other floating point
+# rules than the library's (-ffast-math, /fp:fast): the linker keeps one copy of
+# each inline function both use, and may keep the tests', so that the library
+# tested would calculate by those rules too.
 function(qicad_set_test_options target)
     if(MSVC)
-        target_compile_options(${target} PRIVATE "$<$<NOT:$<CONFIG:Debug>>:/O1;/fp:fast>")
+        target_compile_options(${target} PRIVATE "$<$<NOT:$<CONFIG:Debug>>:/O1>")
     else()
-        target_compile_options(${target} PRIVATE "$<$<NOT:$<CONFIG:Debug>>:-Os;-ffast-math>")
+        target_compile_options(${target} PRIVATE "$<$<NOT:$<CONFIG:Debug>>:-Os>")
     endif()
 endfunction()
-
-# These check that infinities and NaNs are refused, or found where they
-# could be, which fast math would assume never happen.
-if(NOT MSVC)
-    set_source_files_properties(TestBoard.cpp TestGeometry.cpp TestGltf.cpp TestSpatialIndex.cpp TestValidation.cpp PROPERTIES COMPILE_OPTIONS -fno-finite-math-only)
-endif()
 
 add_executable(qicad_tests
     TestMain.cpp
