@@ -4,9 +4,11 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "QiCad/Common.hpp"
+#include "QiCad/ComponentProperties.hpp"
 #include "QiCad/Drawing.hpp"
 #include "QiCad/PositionedItem.hpp"
 #include "QiCad/Schematic/Instances.hpp"
@@ -64,6 +66,25 @@ namespace qicad::schematic {
         std::optional<PinMapOverride> pinMapOverride;
         std::vector<InstanceProject<SymbolSheetInstance>> instances;
         CustomProperties customProperties;
+
+        /// The value of the field called exactly `name` on the use of its sheet
+        /// whose instance path is `sheetPath` (SchematicSheet::path, which
+        /// Schematic::allItems() gives with each symbol), with the overrides of
+        /// `environment.variant`, as the hierarchy of `environment.schematic`
+        /// shows it (Environment::forSchematic()).  Its text variables are as
+        /// stored when that is not set or has no such sheet; expanding them
+        /// walks the hierarchy.  None when it has no such field.
+        [[nodiscard]] std::optional<std::string> field(std::string_view name, std::string_view sheetPath, const Environment& environment) const;
+
+        /// Its reference on that use, as its footprint has it: without a unit's
+        /// letter.  It is the one recorded for the use, by the project
+        /// `environment.projectPath` names if it has one, else its `Reference`
+        /// field; empty without either.
+        [[nodiscard]] std::string reference(std::string_view sheetPath, const Environment& environment) const;
+
+        /// What its fields, as field() gives them, say of the component: its
+        /// capacitance, rated voltage, part number and so on.
+        [[nodiscard]] ComponentProperties componentProperties(std::string_view sheetPath, const Environment& environment) const;
 
         friend bool operator==(const SymbolInstanceItem&, const SymbolInstanceItem&) = default;
 

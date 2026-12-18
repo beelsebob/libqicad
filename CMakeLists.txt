@@ -288,6 +288,7 @@ add_library(qicad
     src/DesignRuleReport.cpp
     src/DesignRules.cpp
     src/ElectricalRules.cpp
+    src/ComponentProperties.cpp
     src/DesignRuleRepeats.cpp
     src/Environment.cpp
     src/TextVariables.cpp

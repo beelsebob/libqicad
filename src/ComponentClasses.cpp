@@ -1,3 +1,4 @@
+#include "Detail/FootprintVariables.hpp"
 #include "QiCad/Board.hpp"
 #include "QiCad/Board/FootprintInstanceItem.hpp"
 #include "QiCad/Board/FootprintText.hpp"
@@ -45,27 +46,6 @@ namespace qicad {
 
         bool sheetMatches(std::string_view selector, const board::FootprintInstanceItem& footprint) {
             return wildcardMatch(sheetPath(trimmed(selector)), sheetPath(footprint.sheetname.value_or("")));
-        }
-
-        /// The footprint's fields, with the overrides of `variant`.
-        StringMap fieldValues(const board::FootprintInstanceItem& footprint, const std::optional<std::string>& variant) {
-            StringMap out;
-            const board::FootprintVariant* selected = nullptr;
-            for (const auto& child : footprint.footprint.items) {
-                if (const auto* property = qicad::getIf<board::FootprintProperty>(&child)) {
-                    out.emplace(property->name, property->attributes.text.text);
-                } else if (const auto* candidate = qicad::getIf<board::FootprintVariant>(&child)) {
-                    if (variant && candidate->name == *variant) {
-                        selected = candidate;
-                    }
-                }
-            }
-            if (selected) {
-                for (const VariantField& field : selected->fields) {
-                    out.insert_or_assign(field.name, field.value);
-                }
-            }
-            return out;
         }
 
         /// The predicate `condition` contributes, if any.
@@ -165,7 +145,7 @@ namespace qicad {
         std::set<std::string> classes(footprint.footprint.componentClasses.begin(), footprint.footprint.componentClasses.end());
         const auto& settings = environment.project ? environment.project->componentClassSettings() : std::nullopt;
         if (settings) {
-            const StringMap fields = fieldValues(footprint, environment.variant);
+            const StringMap fields = detail::storedFields(footprint, environment.variant);
             for (const auto& assignment : settings->assignments) {
                 if (!assignment.componentClass) {
                     continue;

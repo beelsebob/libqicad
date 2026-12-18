@@ -30,6 +30,9 @@ namespace qicad::detail {
         std::function<std::optional<std::string>()> componentClass;
     };
 
+    /// The fields of `footprint` as stored, with the overrides of `variant`.
+    [[nodiscard]] StringMap storedFields(const board::FootprintInstanceItem& footprint, const std::optional<std::string>& variant);
+
     /// What `footprint`, one of `board`'s, supplies to text in it, its
     /// fields shown in their own context.
     [[nodiscard]] FootprintValues footprintValues(const board::FootprintInstanceItem& footprint, const Board& board, const Environment& environment);

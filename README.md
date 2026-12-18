@@ -620,6 +620,51 @@ out footprints' texts and properties, which are types of their own (`FootprintTe
 `drilledHoles()` leaves out backdrills. A shape that can't stay its own kind where a footprint is
 scaled unevenly becomes one that can: a circle an ellipse, a turned rectangle a polygon.
 
+### Reading components' properties
+
+A placed symbol or footprint gives its component's electrical properties, whichever way its
+fields hold them:
+
+```cpp
+const ComponentProperties c = footprint.componentProperties(environment.forBoard(*board, "board.kicad_pcb"));
+c.capacitance();             // Result<std::optional<double>>, in farads
+c.ratedVoltage();            // volts
+c.tolerance();               // a fraction: 5% is 0.05
+c.temperatureCoefficient();  // "X7R"
+c.mpn();
+bool inferred = false;
+c.componentType(inferred);   // std::optional<ComponentType>: Capacitor
+
+for (const auto& [symbol, sheet] : schematic->allItems<schematic::ItemType::SymbolInstance>(environment)) {
+    symbol.componentProperties(sheet.path, environment).resistance();  // set environment.schematic, and variant
+}
+```
+
+It is best to give each property a field of its own; `fieldName(property)` is the name to use:
+
+| Component | Fields |
+|---|---|
+| Capacitor | `Capacitance`, `Rated Voltage`, `Tolerance`, `Type`, `Temperature Coefficient` |
+| Resistor | `Resistance`, `Power Dissipation`, `Tolerance`, `Composition` |
+| Inductor | `Inductance`, `Rated Current`, `Saturation Current`, `DC Resistance`, `Tolerance` |
+| Any | `ComponentType`, `MPN` |
+
+Other common spellings are read too (`Manufacturer_Part_Number`, `ESR`, a capacitor's `Voltage`;
+see `QiCad/ComponentProperties.hpp`). What has no field is looked for in Value, which may be a
+number alone (`100µ`), one with its unit (`2R2`, `220µF`), or a description of several
+(`1mF, 50V`, `10k 1% 1/4W`).
+
+- `componentType()` is the type the `ComponentType` field names (`Capacitor`,
+  `Resistor Network`), else one inferred from `Sim.Device` or the reference's letters;
+  `inferred` says which. A field naming no type is passed over.
+- A number alone is read only for a resistor, capacitor, inductor, fuse or crystal, or for a
+  relative (a resistor network, an oscillator) whose type is stored. A part whose reference
+  misleads, such as a capacitor called `R1`, is read rightly once its type is stored.
+- A property nothing gives is empty. One that is there but cannot be read is an error naming
+  the field and its text: a `Capacitance` of `lots`, a Value with two voltages, or, for the
+  capacitance of `C1`, a Value of `DNP`.
+- A decimal comma (`4,7k`) is an error, as it can't be told from a thousands separator or a list.
+
 ### Exporting the BoM and placement file for assembly
 
 The bill of materials and placement (pick-and-place) file an assembler wants with the

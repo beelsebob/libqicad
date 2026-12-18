@@ -3,10 +3,12 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include "QiCad/Board/Footprint.hpp"
 #include "QiCad/Board/ParentedItem.hpp"
 #include "QiCad/Common.hpp"
+#include "QiCad/ComponentProperties.hpp"
 #include "QiCad/Footprint.hpp"
 #include "QiCad/Geometry/SimilarityTransform.hpp"
 #include "QiCad/PlacedItem.hpp"
@@ -67,6 +69,19 @@ namespace qicad::board {
         /// footprint can then only be written with this same placement, not
         /// moved.
         std::optional<geo::SimilarityTransform> unresolvedFrame;
+
+        /// The value of the field called exactly `name`, with the overrides of
+        /// `environment.variant`, as `environment.board`, the board it is on,
+        /// shows it (Environment::forBoard()); its text variables are as stored
+        /// when that is not set.  None when it has no such field.
+        [[nodiscard]] std::optional<std::string> field(std::string_view name, const Environment& environment) const;
+
+        /// Its `Reference` field, as field() gives it; empty without one.
+        [[nodiscard]] std::string reference(const Environment& environment) const;
+
+        /// What its fields, as field() gives them, say of the component: its
+        /// capacitance, rated voltage, part number and so on.
+        [[nodiscard]] ComponentProperties componentProperties(const Environment& environment) const;
 
         /// A copy in board coordinates with no parent().  A placed
         /// footprint is only ever a top-level item, so this is a copy as it is.

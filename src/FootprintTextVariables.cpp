@@ -60,6 +60,58 @@ namespace qicad {
 
     }  // namespace
 
+    StringMap detail::storedFields(const board::FootprintInstanceItem& footprint, const std::optional<std::string>& variant) {
+        StringMap out;
+        const board::FootprintVariant* selected = nullptr;
+        for (const auto& child : footprint.footprint.items) {
+            if (const auto* property = qicad::getIf<board::FootprintProperty>(&child)) {
+                out.emplace(property->name, property->attributes.text.text);
+            } else if (const auto* candidate = qicad::getIf<board::FootprintVariant>(&child)) {
+                if (variant && candidate->name == *variant) {
+                    selected = candidate;
+                }
+            }
+        }
+        if (selected) {
+            for (const VariantField& field : selected->fields) {
+                out.insert_or_assign(field.name, field.value);
+            }
+        }
+        return out;
+    }
+
+    std::optional<std::string> board::FootprintInstanceItem::field(std::string_view name, const Environment& environment) const {
+        const StringMap stored = detail::storedFields(*this, environment.variant);
+        const auto found = stored.find(std::string(name));
+        if (found == stored.end()) {
+            return std::nullopt;
+        }
+        if (found->second.contains('{')) {
+            if (const auto scope = detail::footprintScope(*this, environment)) {
+                return scope->shownText(found->second);
+            }
+        }
+        return found->second;
+    }
+
+    std::string board::FootprintInstanceItem::reference(const Environment& environment) const { return field("Reference", environment).value_or(""); }
+
+    ComponentProperties board::FootprintInstanceItem::componentProperties(const Environment& environment) const {
+        StringMap fields = detail::storedFields(*this, environment.variant);
+        if (std::ranges::any_of(fields, [](const auto& field) { return field.second.contains('{'); })) {
+            if (const auto scope = detail::footprintScope(*this, environment)) {
+                for (auto& [name, value] : fields) {
+                    if (value.contains('{')) {
+                        value = scope->shownText(value);
+                    }
+                }
+            }
+        }
+        const auto found = fields.find("Reference");
+        std::string reference = found == fields.end() ? std::string() : found->second;
+        return {std::move(reference), std::move(fields)};
+    }
+
     std::optional<std::string> detail::footprintValue(const FootprintValues& values, const std::string& name) {
         constexpr std::string_view prefix = "PROPERTY.";
         if (!name.starts_with(prefix)) {

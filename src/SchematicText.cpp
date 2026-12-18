@@ -923,3 +923,96 @@ namespace qicad::detail {
     }
 
 }  // namespace qicad::detail
+
+namespace qicad::schematic {
+
+    namespace {
+
+        /// `symbol`'s fields as stored on the use of its sheet at `sheetPath`,
+        /// with the overrides of `environment.variant`.
+        StringMap storedFields(const SymbolInstanceItem& symbol, std::string_view sheetPath, const Environment& environment) {
+            StringMap out;
+            for (const Property& property : symbol.properties) {
+                out.emplace(property.name, property.text.text);
+            }
+            // A project saved under another name keeps the old one's records too.
+            const std::string project = environment.projectPath ? environment.projectPath->stem().string() : std::string();
+            const SymbolSheetInstance* recorded = nullptr;
+            bool own = false;
+            for (const auto& each : symbol.instances) {
+                for (const SymbolSheetInstance& instance : each.paths) {
+                    if (instance.path == sheetPath && (!recorded || (!own && each.name == project))) {
+                        recorded = &instance;
+                        own = each.name == project;
+                    }
+                }
+            }
+            if (!recorded) {
+                return out;
+            }
+            for (const Variant& variant : recorded->variants) {
+                if (environment.variant && variant.name == *environment.variant) {
+                    for (const VariantField& field : variant.fields) {
+                        out.insert_or_assign(field.name, field.value);
+                    }
+                }
+            }
+            if (recorded->reference) {
+                out.insert_or_assign("Reference", *recorded->reference);
+            }
+            return out;
+        }
+
+        /// `environment` for the text of `symbol` on the use of its sheet at
+        /// `sheetPath`; none when its schematic has no such sheet.
+        std::optional<Environment> scopeOf(const SymbolInstanceItem& symbol, std::string_view sheetPath, const Environment& environment) {
+            if (!environment.schematic) {
+                return std::nullopt;
+            }
+            const std::vector<detail::SchematicPage> pages = detail::schematicPages(*environment.schematic, environment);
+            const auto page = std::ranges::find_if(pages, [&](const detail::SchematicPage& each) { return each.sheet.path == sheetPath; });
+            if (page == pages.end()) {
+                return std::nullopt;
+            }
+            const auto index = static_cast<std::size_t>(page - pages.begin());
+            return detail::inSymbolScope(detail::inSheetScope(environment, pages, index), *page->document, symbol, sheetPath,
+                                         detail::sheetStatus(pages, index, environment.variant));
+        }
+
+    }  // namespace
+
+    std::optional<std::string> SymbolInstanceItem::field(std::string_view name, std::string_view sheetPath, const Environment& environment) const {
+        const StringMap stored = storedFields(*this, sheetPath, environment);
+        const auto found = stored.find(std::string(name));
+        if (found == stored.end()) {
+            return std::nullopt;
+        }
+        if (found->second.contains('{')) {
+            if (const auto scope = scopeOf(*this, sheetPath, environment)) {
+                return scope->shownText(found->second);
+            }
+        }
+        return found->second;
+    }
+
+    std::string SymbolInstanceItem::reference(std::string_view sheetPath, const Environment& environment) const {
+        return field("Reference", sheetPath, environment).value_or("");
+    }
+
+    ComponentProperties SymbolInstanceItem::componentProperties(std::string_view sheetPath, const Environment& environment) const {
+        StringMap fields = storedFields(*this, sheetPath, environment);
+        if (std::ranges::any_of(fields, [](const auto& field) { return field.second.contains('{'); })) {
+            if (const auto scope = scopeOf(*this, sheetPath, environment)) {
+                for (auto& [name, value] : fields) {
+                    if (value.contains('{')) {
+                        value = scope->shownText(value);
+                    }
+                }
+            }
+        }
+        const auto found = fields.find("Reference");
+        std::string reference = found == fields.end() ? std::string() : found->second;
+        return {std::move(reference), std::move(fields)};
+    }
+
+}  // namespace qicad::schematic
