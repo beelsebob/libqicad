@@ -170,6 +170,70 @@ namespace {
         return turning && std::abs(covered - area) < tolerance && std::abs(sizes - area) < tolerance;
     }
 
+    /// Whether `loops` triangulate into a face that joins up: each side of a
+    /// loop run along once, the way the loop runs, and every other side of a
+    /// triangle once each way.  (A triangle facing the wrong way, however
+    /// thin, leaves a mesh made of it open.)
+    bool joinsUp(const std::vector<std::vector<Point2d>>& loops) {
+        std::map<std::pair<std::uint32_t, std::uint32_t>, int> runs;
+        for (const auto& corners : qicad::detail::triangulated(loops)) {
+            for (std::size_t k = 0; k < 3; ++k) {
+                ++runs[{corners[k], corners[(k + 1) % 3]}];
+            }
+        }
+        std::uint32_t first = 0;
+        for (const auto& loop : loops) {
+            const auto count = static_cast<std::uint32_t>(loop.size());
+            for (std::uint32_t k = 0; k < count; ++k) {
+                --runs[{first + k, first + (k + 1) % count}];
+            }
+            first += count;
+        }
+        return std::ranges::all_of(runs, [&](const auto& run) {
+            const auto back = runs.find({run.first.second, run.first.first});
+            return run.second == (back == runs.end() ? 0 : back->second);
+        });
+    }
+
+    /// Checks that the region `outline` bounds joins up as joinsUp() says at
+    /// every whole degree, by the origin and 100 mm off, each side divided in
+    /// `parts`, its points as worked out and to the nanometre.
+    void joinsUpTurned(const std::vector<std::vector<Point2d>>& outline, int parts) {
+        std::string missed;
+        int count = 0;
+        for (int degrees = 0; degrees < 360; ++degrees) {
+            const double c = std::cos(degrees * std::numbers::pi / 180.0);
+            const double s = std::sin(degrees * std::numbers::pi / 180.0);
+            for (const double off : {0.0, 100.0}) {
+                for (const bool rounded : {false, true}) {
+                    std::vector<std::vector<Point2d>> loops;
+                    for (const auto& loop : outline) {
+                        std::vector<Point2d>& out = loops.emplace_back();
+                        for (std::size_t i = 0; i < loop.size(); ++i) {
+                            const auto turned = [&](const Point2d& p) { return Point2d{c * p.x() - s * p.y() + off, s * p.x() + c * p.y() + off}; };
+                            const Point2d a = turned(loop[i]);
+                            const Point2d b = turned(loop[(i + 1) % loop.size()]);
+                            for (int k = 0; k < parts; ++k) {
+                                const double t = static_cast<double>(k) / parts;
+                                Point2d p{a.x() + (b.x() - a.x()) * t, a.y() + (b.y() - a.y()) * t};
+                                if (rounded) {
+                                    p = Point2d{std::round(p.x() * 1e6) / 1e6, std::round(p.y() * 1e6) / 1e6};
+                                }
+                                out.push_back(p);
+                            }
+                        }
+                    }
+                    if (!joinsUp(loops) && ++count <= 10) {
+                        missed += std::format(" {}{}{}", degrees, off > 0.0 ? " off" : "", rounded ? " rounded" : "");
+                    }
+                }
+            }
+        }
+        if (!missed.empty()) {
+            test::fail(__FILE__, __LINE__, std::format("sides in {} parts: {} open, first at (degrees){}", parts, count, missed));
+        }
+    }
+
     // --- reading a glTF file ----------------------------------------------------------
 
     std::uint32_t little(const std::vector<std::uint8_t>& data, std::size_t at) {
@@ -506,6 +570,16 @@ TEST_CASE("triangulation: random regions with holes, touching loops, shared side
         test::fail(__FILE__, __LINE__, "the triangles miss the region, overlap, or are flat, in trials" + missed);
     }
     CHECK_EQ(qicad::detail::triangulationFallbacks(), fallbacks);
+}
+
+TEST_CASE("triangulation: a turned region's triangles join up where its straight sides are divided") {
+    const std::vector<Point2d> board{{0, 0}, {50, 0}, {50, 30}, {0, 30}};
+    for (const int parts : {2, 3, 4, 5, 8}) {
+        joinsUpTurned({board}, parts);
+        joinsUpTurned({{{0, 0}, {50, 0}, {50, 10}, {20, 10}, {20, 30}, {0, 30}}}, parts);
+        joinsUpTurned({{{0, 0}, {20, 0}, {20, 5}, {30, 5}, {30, 0}, {50, 0}, {50, 30}, {0, 30}}}, parts);
+        joinsUpTurned({board, {{10, 10}, {10, 20}, {40, 20}, {40, 10}}}, parts);
+    }
 }
 
 TEST_CASE("board gltf: a binary file of meshes as the STEP model has them") {
@@ -2384,7 +2458,14 @@ TEST_CASE("model materials: guessed from the library's colours") {
     CHECK(!estimatedMaterial(rgb(230, 230, 230), 0.6).surface.has_value());
     CHECK_EQ(estimatedMaterial(rgb(97, 69, 55), 0.0).name, "ceramic");
     // Within 2/255 a channel, and no further.
+    for (const int step : {-2, 2}) {
+        CHECK_EQ(estimatedMaterial(rgb(210 + step, 209, 199), 0.0).name, "tin");
+        CHECK_EQ(estimatedMaterial(rgb(210, 209 + step, 199), 0.0).name, "tin");
+        CHECK_EQ(estimatedMaterial(rgb(210, 209, 199 + step), 0.0).name, "tin");
+    }
     CHECK_EQ(estimatedMaterial(rgb(212, 211, 197), 0.0).name, "tin");
+    // As a file gives it, to six places, a little over 2/255 away.
+    CHECK_EQ(estimatedMaterial({0.831373, 0.827451, 0.772549}, 0.0).name, "tin");
     CHECK_EQ(estimatedMaterial(rgb(213, 209, 199), 0.0).name, "plastic");
     // Any other colour plastic, clear when light comes through, even in a
     // metal's colour.

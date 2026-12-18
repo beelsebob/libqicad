@@ -3,8 +3,9 @@
 #include "Detail/Triangulation.hpp"
 
 #include <algorithm>
-#include <limits>
 #include <cmath>
+#include <deque>
+#include <limits>
 #include <map>
 #include <numbers>
 #include <set>
@@ -17,7 +18,10 @@ namespace qicad::detail::reflow {
         using Index = std::uint32_t;
         using Triangle = std::array<Index, 3>;
 
-        /// How a vertex may move: anywhere, not at all, along one of the
+        /// How a vertex may move: along the surface's normal where it stands
+        /// when a relaxation starts (sliding within the surface changes the
+        /// mesh, not the shape, and the energy so little that it would never
+        /// settle; smooth() evens the mesh instead), not at all, along one of the
         /// problem's curves, up and down the wall where it stands (the
         /// contact line on an upright wall being a height along it), or up
         /// and down where it stands above the pad (the surface a height over
@@ -33,18 +37,25 @@ namespace qicad::detail::reflow {
         /// The share of edges whose sagitta must be within the allowed error.
         constexpr double sagittaShare = 0.99;
 
-        /// (convention) When a relaxation stops on a slow crawl: the energy
-        /// falling by under `fall` of itself over the last `steps` steps.
-        /// Looser than the test over 50 steps, but over long enough to span
-        /// ten of the conjugate gradients' restarts, so that no burst of
-        /// progress, or lull, decides it.  On a 605-deposit board it saves
-        /// about a third of the solving, and moves no point of a joint that
-        /// converges by more than 0.9 µm (shorter windows, stopping a coarse
-        /// level early, sent the finer levels as much as 54 µm astray).
+        /// (convention) When a relaxation stops: the forces left under
+        /// `residual` of those the pressure holds, or the energy falling by
+        /// under `fall` of itself over the last `steps` steps, as where a
+        /// wall's corner leaves forces that steps hardly take away.  (Held to
+        /// 1e-9 instead, joints at a castellation and round a pin climb within
+        /// 0.4 µm of the same, and take up to twice as long.)
         struct {
-            std::size_t steps = 400;
+            double residual = 1e-4;
+            std::size_t steps = 50;
             double fall = 1e-6;
-        } constexpr settledLong;
+        } constexpr settled;
+
+        /// How many of the last steps a relaxation learns the energy's
+        /// curvature from.
+        constexpr std::size_t remembered = 6;
+
+        /// The first step of a relaxation, times the forces, each over its
+        /// vertex's share of the mean area.
+        constexpr double firstStep = 0.2;
 
         struct Vertex {
             Motion motion = Motion::free;
@@ -58,6 +69,9 @@ namespace qicad::detail::reflow {
             double high = std::numeric_limits<double>::infinity();
             /// On the wall or above the pad, where it stands.
             Point2d foot{0.0, 0.0};
+            /// Free, the line it moves along: from where, and which way.
+            Vector3d from{0.0, 0.0, 0.0};
+            Vector3d way{0.0, 0.0, 1.0};
             /// On the wall, how high it rises there (the wall's top if less).
             double top = std::numeric_limits<double>::infinity();
         };
@@ -456,10 +470,17 @@ namespace qicad::detail::reflow {
             Vector3d project(Index i, const Vector3d& p) const {
                 const Vertex& v = vertices[i];
                 switch (v.motion) {
-                    case Motion::free:
+                    case Motion::free: {
                         // Not into the pad or board: where the fillet's
                         // pressure is low the pad's corners stop it.
-                        return Vector3d{p.x(), p.y(), std::max(p.z(), 0.0)};
+                        const double along = (p - v.from).dot(v.way);
+                        const Vector3d on = v.from + v.way * along;
+                        if (on.z() >= 0.0) {
+                            return on;
+                        }
+                        const Vector3d stop = v.from - v.way * (v.from.z() / v.way.z());
+                        return Vector3d{stop.x(), stop.y(), 0.0};
+                    }
                     case Motion::fixed:
                         return at[i];
                     case Motion::curve:
@@ -479,7 +500,7 @@ namespace qicad::detail::reflow {
                 const Vertex& v = vertices[i];
                 switch (v.motion) {
                     case Motion::free:
-                        return g;
+                        return v.way * g.dot(v.way);
                     case Motion::fixed:
                         return Vector3d{0.0, 0.0, 0.0};
                     case Motion::curve: {
@@ -496,7 +517,6 @@ namespace qicad::detail::reflow {
 
             struct Measure {
                 double energy = 0.0;
-                double volume = 0.0;
                 double free = 0.0;
                 double wetted = 0.0;
             };
@@ -518,7 +538,6 @@ namespace qicad::detail::reflow {
 
             Measure measure(const std::vector<Vector3d>& p) const {
                 Measure m;
-                m.volume = volumeOf(p);
                 double moment = 0.0;
                 for (const Triangle& t : triangles) {
                     const Vector3d& a = p[t[0]];
@@ -577,11 +596,23 @@ namespace qicad::detail::reflow {
                     const Vector3d& c = p[t[2]];
                     const Vector3d n = (b - a).cross(c - a);
                     const double twice = n.magnitude();
-                    if (twice > 0.0) {
+                    const double longest = std::max({(b - a).dot(b - a), (c - b).dot(c - b), (a - c).dot(a - c)});
+                    // (A rounding error's worth of area is none.)
+                    if (twice > 1e-13 * longest) {
                         const Vector3d unit = n / twice;
                         energy[t[0]] += unit.cross(c - b) / 2.0;
                         energy[t[1]] += unit.cross(a - c) / 2.0;
                         energy[t[2]] += unit.cross(b - a) / 2.0;
+                    } else {
+                        // Collapsed, as where a point of the surface lies
+                        // pressed onto the pad's edge: the area turns sharply
+                        // there, growing as the point rises.
+                        for (std::size_t k = 0; k < 3; ++k) {
+                            if (vertices[t[k]].motion == Motion::column && p[t[k]].z() <= 0.0) {
+                                const Vector3d across = p[t[(k + 2) % 3]] - p[t[(k + 1) % 3]];
+                                energy[t[k]] += Vector3d{0.0, 0.0, std::hypot(across.x(), across.y()) / 2.0};
+                            }
+                        }
                     }
                     if (gravity != 0.0) {
                         const double q = a.z() * a.z() + b.z() * b.z() + c.z() * c.z() + a.z() * b.z() + a.z() * c.z() + b.z() * c.z();
@@ -607,26 +638,41 @@ namespace qicad::detail::reflow {
                 }
             }
 
-            /// Moves the vertices along the volume's gradient until the
-            /// volume is the target: those whose hold lets them move that way
-            /// (not those pressed onto the pad, or against a wall's top or
-            /// bottom).
-            void correctVolume(std::vector<Vector3d>& p) const {
+            /// Whether a push of `force` on vertex `i` at `p` is stopped by a
+            /// limit of its hold: the pad, a wall's top or bottom, or a
+            /// curve's end.
+            bool stopped(Index i, const Vector3d& p, const Vector3d& force) const {
+                const double size = force.magnitude();
+                if (vertices[i].motion == Motion::fixed || !(size > 0.0)) {
+                    return false;
+                }
+                const double probe = 1e-9;
+                return (project(i, p + force * (probe / size)) - p).magnitude() < probe / 2.0;
+            }
+
+            /// Moves the vertices not `held` along the volume's gradient until
+            /// the volume is the target: first along `known`, the gradient
+            /// close by, when given (where vertices only rise and fall it is
+            /// the same everywhere, and takes the volume there at once).
+            void correctVolume(std::vector<Vector3d>& p, const std::vector<char>& held, const std::vector<Vector3d>* known = nullptr) const {
                 std::vector<Vector3d> v;
                 for (int pass = 0; pass < 8; ++pass) {
                     const double now = volumeOf(p);
                     if (std::abs(now - target) <= 1e-13 * std::max(1.0, std::abs(target))) {
                         return;
                     }
-                    volumeGradient(p, v);
+                    if (pass == 0 && known) {
+                        v = *known;
+                    } else {
+                        volumeGradient(p, v);
+                    }
                     const double sign = target > now ? 1.0 : -1.0;
                     double norm = 0.0;
                     for (Index i = 0; i < p.size(); ++i) {
                         v[i] = tangent(i, v[i], p);
-                        const double size = v[i].magnitude();
-                        if (vertices[i].motion != Motion::fixed && vertices[i].motion != Motion::free && size > 0.0) {
-                            const double probe = 1e-9;
-                            v[i] = (project(i, p[i] + v[i] * (sign * probe / size)) - p[i]) * (sign * size / probe);
+                        // Nor those a limit stops.
+                        if (held[i] || stopped(i, p[i], v[i] * sign)) {
+                            v[i] = Vector3d{0.0, 0.0, 0.0};
                         }
                         norm += v[i].dot(v[i]);
                     }
@@ -642,33 +688,57 @@ namespace qicad::detail::reflow {
 
             /// The force at each vertex at `p`, with the volume held: the
             /// energy's gradient less the multiplier times the volume's,
-            /// both as each vertex's hold allows, reversed.  Returns the
-            /// multiplier.
-            double forces(const std::vector<Vector3d>& p, std::vector<Vector3d>& out) const {
+            /// both as each vertex's hold allows, reversed.  Those it presses
+            /// against a limit are `held`, and have no part in it, nor in the
+            /// multiplier.  Returns the multiplier, and in `v` the volume's
+            /// gradient as the holds allow.
+            double forces(const std::vector<Vector3d>& p, std::vector<Vector3d>& out, std::vector<char>& held, std::vector<Vector3d>& v) const {
                 std::vector<Vector3d> e;
-                std::vector<Vector3d> v;
                 gradients(p, e, v);
-                double ev = 0.0;
-                double vv = 0.0;
                 for (Index i = 0; i < p.size(); ++i) {
                     e[i] = tangent(i, e[i], p);
                     v[i] = tangent(i, v[i], p);
-                    ev += e[i].dot(v[i]);
-                    vv += v[i].dot(v[i]);
                 }
-                const double lambda = vv > 0.0 ? ev / vv : 0.0;
+                held.assign(p.size(), 0);
                 out.resize(p.size());
-                for (Index i = 0; i < p.size(); ++i) {
-                    out[i] = (e[i] - v[i] * lambda) * -1.0;
-                    // What of it the hold lets the vertex follow, as a short
-                    // move shows: none past a curve's end or a wall's top.
-                    const double size = out[i].magnitude();
-                    if (vertices[i].motion != Motion::fixed && (vertices[i].motion != Motion::free || p[i].z() <= 0.0) && size > 0.0) {
-                        const double probe = 1e-9;
-                        out[i] = (project(i, p[i] + out[i] * (probe / size)) - p[i]) * (size / probe);
+                double lambda = 0.0;
+                // Which are held depends on the multiplier, and it on them.
+                for (int pass = 0; pass < 10; ++pass) {
+                    double ev = 0.0;
+                    double vv = 0.0;
+                    for (Index i = 0; i < p.size(); ++i) {
+                        if (!held[i]) {
+                            ev += e[i].dot(v[i]);
+                            vv += v[i].dot(v[i]);
+                        }
+                    }
+                    lambda = vv > 0.0 ? ev / vv : 0.0;
+                    bool same = true;
+                    for (Index i = 0; i < p.size(); ++i) {
+                        const Vector3d force = (e[i] - v[i] * lambda) * -1.0;
+                        const char now = stopped(i, p[i], force) ? 1 : 0;
+                        same = same && now == held[i];
+                        held[i] = now;
+                        out[i] = now ? Vector3d{0.0, 0.0, 0.0} : force;
+                    }
+                    if (same) {
+                        break;
                     }
                 }
                 return lambda;
+            }
+
+            /// The surface's normal about each vertex, its triangles' by area
+            /// (not of unit length).
+            std::vector<Vector3d> normals() const {
+                std::vector<Vector3d> out(at.size(), Vector3d{0.0, 0.0, 0.0});
+                for (const Triangle& t : triangles) {
+                    const Vector3d n = (at[t[1]] - at[t[0]]).cross(at[t[2]] - at[t[0]]);
+                    for (const Index i : t) {
+                        out[i] += n;
+                    }
+                }
+                return out;
             }
 
             /// Each vertex's share of the surface's area.
@@ -683,111 +753,148 @@ namespace qicad::detail::reflow {
                 return out;
             }
 
-            /// Conjugate gradients on the energy with the volume held; the
-            /// multiplier and the residual (the largest force over a vertex's
-            /// share of area, against the multiplier) at the end.
+            /// Finds the least energy with the volume held by a quasi-Newton
+            /// method (limited-memory BFGS, from the change of the forces over
+            /// the last few steps), the vertices pressed against a limit set
+            /// aside at each step; the multiplier and the residual (the
+            /// largest force over a vertex's share of area, against the
+            /// multiplier) at the end.
             std::pair<double, double> relax(int steps, int& taken) {
-                correctVolume(at);
+                struct Pair {
+                    std::vector<Vector3d> moved;
+                    std::vector<Vector3d> turned;
+                    double product = 0.0;
+                };
+                const auto dot = [](const std::vector<Vector3d>& a, const std::vector<Vector3d>& b) {
+                    double total = 0.0;
+                    for (std::size_t i = 0; i < a.size(); ++i) {
+                        total += a[i].dot(b[i]);
+                    }
+                    return total;
+                };
+                const std::vector<Vector3d> normal = normals();
+                for (Index i = 0; i < at.size(); ++i) {
+                    vertices[i].from = at[i];
+                    vertices[i].way = normal[i].magnitude() > 0.0 ? normal[i].normalised() : Vector3d{0.0, 0.0, 1.0};
+                }
+                std::vector<char> held(at.size(), 0);
+                correctVolume(at, held);
                 double energy = measure(at).energy;
                 std::vector<Vector3d> f;
-                std::vector<Vector3d> previous;
-                std::vector<Vector3d> previousZ;
-                std::vector<Vector3d> z(at.size());
-                std::vector<Vector3d> direction(at.size(), Vector3d{0.0, 0.0, 0.0});
+                std::vector<Vector3d> next;
+                std::vector<Vector3d> direction(at.size());
                 std::vector<Vector3d> trial(at.size());
-                double step = 0.2;
-                std::vector<double> history;
-                double lambda = 0.0;
+                std::deque<Pair> pairs;
+                std::vector<double> history{energy};
+                std::vector<Vector3d> volume;
+                double lambda = forces(at, f, held, volume);
                 double residual = std::numeric_limits<double>::infinity();
-                int still = 0;
                 for (int k = 0; k < steps; ++k) {
-                    lambda = forces(at, f);
                     const std::vector<double> share = shares(at);
                     double forced = 0.0;
                     double shared = 0.0;
+                    double mean = 0.0;
                     for (Index i = 0; i < at.size(); ++i) {
                         if (share[i] > 0.0 && vertices[i].motion != Motion::fixed) {
                             forced += f[i].dot(f[i]);
                             shared += share[i] * share[i];
                         }
-                    }
-                    residual = shared > 0.0 ? std::sqrt(forced / shared) / std::max(std::abs(lambda), 1.0) : 0.0;
-                    if (residual < 1e-4) {
-                        break;
-                    }
-                    // Preconditioned by each vertex's share of the area, so
-                    // that small triangles beside large ones do not slow it.
-                    double mean = 0.0;
-                    for (Index i = 0; i < at.size(); ++i) {
                         mean += share[i];
                     }
                     mean /= static_cast<double>(std::max<std::size_t>(at.size(), 1));
-                    for (Index i = 0; i < at.size(); ++i) {
-                        z[i] = share[i] > 0.0 ? f[i] * (mean / share[i]) : f[i];
+                    residual = shared > 0.0 ? std::sqrt(forced / shared) / std::max(std::abs(lambda), 1.0) : 0.0;
+                    if (residual < settled.residual) {
+                        break;
                     }
-                    double beta = 0.0;
-                    if (!previous.empty() && k % 40 != 0) {
-                        double top = 0.0;
-                        double bottom = 0.0;
+                    // Scaled by each vertex's share of the area, so that small
+                    // triangles beside large ones do not slow it.
+                    const auto scaled = [&](Index i) { return share[i] > 0.0 ? mean / share[i] : 1.0; };
+                    direction = f;
+                    std::vector<double> part(pairs.size(), 0.0);
+                    for (std::size_t m = pairs.size(); m-- > 0;) {
+                        part[m] = dot(pairs[m].moved, direction) / pairs[m].product;
                         for (Index i = 0; i < at.size(); ++i) {
-                            top += z[i].dot(f[i] - previous[i]);
-                            bottom += previousZ[i].dot(previous[i]);
-                        }
-                        beta = bottom > 0.0 ? std::max(0.0, top / bottom) : 0.0;
-                    }
-                    double slope = 0.0;
-                    for (Index i = 0; i < at.size(); ++i) {
-                        direction[i] = z[i] + direction[i] * beta;
-                        slope += direction[i].dot(f[i]);
-                    }
-                    if (!(slope > 0.0)) {
-                        direction = z;
-                        slope = 0.0;
-                        for (Index i = 0; i < at.size(); ++i) {
-                            slope += z[i].dot(f[i]);
+                            direction[i] -= pairs[m].turned[i] * part[m];
                         }
                     }
-                    previous = f;
-                    previousZ = z;
-                    const bool steepest = beta == 0.0;
+                    double size = firstStep;
+                    if (!pairs.empty()) {
+                        double weighed = 0.0;
+                        for (Index i = 0; i < at.size(); ++i) {
+                            weighed += pairs.back().turned[i].dot(pairs.back().turned[i]) * scaled(i);
+                        }
+                        size = pairs.back().product / weighed;
+                    }
+                    for (Index i = 0; i < at.size(); ++i) {
+                        direction[i] = direction[i] * (size * scaled(i));
+                    }
+                    for (std::size_t m = 0; m < pairs.size(); ++m) {
+                        const double back = part[m] - dot(pairs[m].turned, direction) / pairs[m].product;
+                        for (Index i = 0; i < at.size(); ++i) {
+                            direction[i] += pairs[m].moved[i] * back;
+                        }
+                    }
+                    for (Index i = 0; i < at.size(); ++i) {
+                        direction[i] = held[i] ? Vector3d{0.0, 0.0, 0.0} : tangent(i, direction[i], at);
+                    }
+                    if (!(dot(direction, f) > 0.0)) {
+                        // Straight downhill instead.
+                        pairs.clear();
+                        for (Index i = 0; i < at.size(); ++i) {
+                            direction[i] = f[i] * (firstStep * scaled(i));
+                        }
+                    }
+                    ++taken;
                     bool moved = false;
+                    double step = 1.0;
                     for (int tries = 0; tries < 30; ++tries) {
                         for (Index i = 0; i < at.size(); ++i) {
                             trial[i] = project(i, at[i] + direction[i] * step);
                         }
-                        correctVolume(trial);
+                        correctVolume(trial, held, &volume);
                         const double now = measure(trial).energy;
-                        if (now <= energy - 1e-4 * step * slope) {
-                            still = energy - now < 1e-15 * std::max(1.0, std::abs(energy)) ? still + 1 : 0;
+                        // The fall the forces promise over the way really
+                        // gone, which limits met on it shorten.
+                        double promised = 0.0;
+                        for (Index i = 0; i < at.size(); ++i) {
+                            promised += f[i].dot(trial[i] - at[i]);
+                        }
+                        if (promised > 0.0 && now <= energy - 1e-4 * promised) {
                             energy = now;
-                            history.push_back(energy);
-                            at.swap(trial);
                             moved = true;
-                            step *= 1.6;
                             break;
                         }
-                        step /= 2.0;
+                        // To the least of the parabola through what is known.
+                        const double over = now - energy + promised;
+                        step *= over > 0.0 && promised > 0.0 ? std::clamp(promised / (2.0 * over), 0.1, 0.5) : 0.5;
                     }
-                    ++taken;
-                    if (!moved && !steepest) {
-                        // Start again downhill.
-                        previous.clear();
-                        std::ranges::fill(direction, Vector3d{0.0, 0.0, 0.0});
-                        step = 0.2;
+                    if (!moved) {
+                        if (pairs.empty()) {
+                            break;
+                        }
+                        pairs.clear();
                         continue;
                     }
-                    if (!moved || still > 20) {
-                        break;
+                    history.push_back(energy);
+                    lambda = forces(trial, next, held, volume);
+                    Pair pair;
+                    pair.moved.resize(at.size());
+                    pair.turned.resize(at.size());
+                    for (Index i = 0; i < at.size(); ++i) {
+                        pair.moved[i] = trial[i] - at[i];
+                        pair.turned[i] = f[i] - next[i];
                     }
-                    // Settled: the energy no longer falls, as where a corner
-                    // of the wall leaves forces that steps cannot take away;
-                    // or it falls so slowly that the surface has all but
-                    // stopped (settledLong).
-                    const double scale = std::max(std::abs(energy), 1e-12);
-                    if (history.size() > 50 && history[history.size() - 51] - energy < 1e-9 * scale) {
-                        break;
+                    pair.product = dot(pair.moved, pair.turned);
+                    if (pair.product > 1e-10 * std::sqrt(dot(pair.moved, pair.moved) * dot(pair.turned, pair.turned))) {
+                        pairs.push_back(std::move(pair));
+                        if (pairs.size() > remembered) {
+                            pairs.pop_front();
+                        }
                     }
-                    if (history.size() > settledLong.steps && history[history.size() - 1 - settledLong.steps] - energy < settledLong.fall * scale) {
+                    at.swap(trial);
+                    f.swap(next);
+                    // Settled: the energy no longer falls.
+                    if (history.size() > settled.steps && history[history.size() - 1 - settled.steps] - energy < settled.fall * std::max(std::abs(energy), 1e-12)) {
                         break;
                     }
                 }
@@ -797,15 +904,11 @@ namespace qicad::detail::reflow {
             /// Vertex averaging: each vertex moved toward the middle of its
             /// neighbours across the surface (along its curve, or along the
             /// wall), which keeps the shape but evens the triangles.
-            void smooth() {
-                std::vector<Vector3d> normal(at.size(), Vector3d{0.0, 0.0, 0.0});
-                for (const Triangle& t : triangles) {
-                    const Vector3d n = (at[t[1]] - at[t[0]]).cross(at[t[2]] - at[t[0]]);
-                    for (const Index i : t) {
-                        normal[i] += n;
-                    }
-                }
+            /// Returns whether any did move.
+            bool smooth() {
+                const std::vector<Vector3d> normal = normals();
                 std::vector<Vector3d> moved = at;
+                bool any = false;
                 for (Index i = 0; i < at.size(); ++i) {
                     const Vertex& v = vertices[i];
                     if (v.motion == Motion::free) {
@@ -817,7 +920,9 @@ namespace qicad::detail::reflow {
                         const Vector3d n = normal[i].normalised();
                         Vector3d d = middle - at[i];
                         d -= n * d.dot(n);
-                        moved[i] = project(i, at[i] + d * 0.5);
+                        const Vector3d p = at[i] + d * 0.5;
+                        moved[i] = Vector3d{p.x(), p.y(), std::max(p.z(), 0.0)};
+                        any = true;
                     } else if (v.motion == Motion::curve && !(v.members & onWall)) {
                         if (_next[i] < 0 || _previous[i] < 0) {
                             continue;
@@ -825,9 +930,11 @@ namespace qicad::detail::reflow {
                         const Vector3d middle = (at[static_cast<Index>(_next[i])] + at[static_cast<Index>(_previous[i])]) / 2.0;
                         const Vector3d d = middle - at[i];
                         moved[i] = project(i, at[i] + d * 0.5);
+                        any = true;
                     }
                 }
                 at.swap(moved);
+                return any;
             }
 
             /// Each triangle split in four at its edges' midpoints, each new
@@ -896,13 +1003,7 @@ namespace qicad::detail::reflow {
             /// With `share` below 1, the sagitta that share of the edges'
             /// are within.
             double sagitta(double share = 1.0) const {
-                std::vector<Vector3d> normal(at.size(), Vector3d{0.0, 0.0, 0.0});
-                for (const Triangle& t : triangles) {
-                    const Vector3d n = (at[t[1]] - at[t[0]]).cross(at[t[2]] - at[t[0]]);
-                    for (const Index i : t) {
-                        normal[i] += n;
-                    }
-                }
+                const std::vector<Vector3d> normal = normals();
                 std::vector<double> all;
                 for (Index i = 0; i < at.size(); ++i) {
                     for (const Index j : _neighbours[i]) {
@@ -923,7 +1024,7 @@ namespace qicad::detail::reflow {
             Report report(double lambda, double residual) const {
                 Report r;
                 const Measure m = measure(at);
-                r.volume = m.volume;
+                r.volume = volumeOf(at);
                 r.target = target;
                 r.pressure = lambda;
                 r.wetted = m.wetted;
@@ -984,10 +1085,12 @@ namespace qicad::detail::reflow {
                         smooth();
                     }
                     std::tie(lambda, residual) = relax(settings.iterations, taken);
-                    for (int k = 0; k < 2; ++k) {
+                    // (Where vertices only rise and fall, nothing to smooth,
+                    // nor then to relax again.)
+                    if (smooth()) {
                         smooth();
+                        std::tie(lambda, residual) = relax(settings.iterations, taken);
                     }
-                    std::tie(lambda, residual) = relax(settings.iterations, taken);
                     ++level;
                 }
                 out.report = report(lambda, residual);
@@ -1005,13 +1108,7 @@ namespace qicad::detail::reflow {
             /// the pad's face cannot be divided into triangles.
             std::optional<Surface> closedSurface() const {
                 Surface out;
-                std::vector<Vector3d> normal(at.size(), Vector3d{0.0, 0.0, 0.0});
-                for (const Triangle& t : triangles) {
-                    const Vector3d n = (at[t[1]] - at[t[0]]).cross(at[t[2]] - at[t[0]]);
-                    for (const Index i : t) {
-                        normal[i] += n;
-                    }
-                }
+                const std::vector<Vector3d> normal = normals();
                 for (Index i = 0; i < at.size(); ++i) {
                     out.points.push_back(at[i]);
                     out.normals.push_back(normal[i].magnitude() > 0.0 ? normal[i].normalised() : Vector3d{0.0, 0.0, 1.0});
@@ -1060,33 +1157,7 @@ namespace qicad::detail::reflow {
                         flatPoint.push_back(point(Vector3d{p.x(), p.y(), 0.0}, Vector3d{0.0, 0.0, -1.0}));
                     }
                 }
-                std::vector<std::array<std::uint32_t, 3>> pad = triangulated(loops);
-                // Points along one line of the edge (a side divided as the
-                // mesh was refined), the middle one a rounding error inside
-                // it, can give a sliver of no area outside the edge, which then
-                // runs the wrong way and the bottom does not close; the
-                // constrained Delaunay triangulation leaves it out.
-                std::set<std::pair<std::uint32_t, std::uint32_t>> sides;
-                std::uint32_t count = 0;
-                for (const auto& loop : loops) {
-                    const auto n = static_cast<std::uint32_t>(loop.size());
-                    for (std::uint32_t k = 0; k < n; ++k) {
-                        sides.emplace(count + k, count + (k + 1) % n);
-                    }
-                    count += n;
-                }
-                const auto backward = [&](const std::array<std::uint32_t, 3>& t) {
-                    return sides.contains({t[1], t[0]}) || sides.contains({t[2], t[1]}) || sides.contains({t[0], t[2]});
-                };
-                if (std::ranges::any_of(pad, backward)) {
-                    const ConstrainedTriangulation delaunay(loops);
-                    if (delaunay.points().size() == count && !delaunay.triangles().empty()) {
-                        pad.clear();
-                        for (const auto& t : delaunay.triangles()) {
-                            pad.push_back(t.corners);
-                        }
-                    }
-                }
+                const std::vector<Triangle> pad = triangulated(loops);
                 if (pad.empty()) {
                     return std::nullopt;
                 }
@@ -1142,6 +1213,18 @@ namespace qicad::detail::reflow {
                     fan(up.back(), down);
                     fan(down.back(), up);
                 }
+                // Where the surface comes to rest on a point of the pad's
+                // edge (beside a crossing, its side falling straight from the
+                // wall to the pad short of where the mesh has it), triangles
+                // between the two have collapsed to a line.  Each has its
+                // other two sides the same line both ways, so that the surface
+                // closes as well without it.
+                const auto same = [&](Index i, Index j) {
+                    const Vector3d& a = out.points[i];
+                    const Vector3d& b = out.points[j];
+                    return a.x() == b.x() && a.y() == b.y() && a.z() == b.z();
+                };
+                std::erase_if(out.triangles, [&](const Triangle& t) { return same(t[0], t[1]) || same(t[1], t[2]) || same(t[2], t[0]); });
                 return out;
             }
 
@@ -1165,8 +1248,9 @@ namespace qicad::detail::reflow {
             /// The angle the surface meets a solid at along boundary edge
             /// (a, b) of triangle t, the solid's normal into the solder being
             /// `into`: the angle t's normal makes with it, carried out to the
-            /// edge from the next triangle in (a triangle's normal belongs a
-            /// third of the way across it, so this is good to second order).
+            /// edge from the next row of triangles in (a flat triangle's
+            /// slope is the surface's halfway across it, so this is good to
+            /// second order).
             double edgeAngle(Index a, Index b, Index t, const Vector3d& into) const {
                 const auto angleOf = [&](Index k) {
                     const Triangle& f = triangles[k];
@@ -1174,35 +1258,58 @@ namespace qicad::detail::reflow {
                     return std::acos(std::clamp(n.dot(into), -1.0, 1.0));
                 };
                 const Vector3d line = (at[b] - at[a]).normalised();
-                const auto distance = [&](Index k) {
-                    const Triangle& f = triangles[k];
-                    const Vector3d centre = (at[f[0]] + at[f[1]] + at[f[2]]) / 3.0 - at[a];
-                    return (centre - line * centre.dot(line)).magnitude();
+                const Vector3d middle = (at[a] + at[b]) / 2.0;
+                // How far in from the edge a triangle starts and ends, and how
+                // far along it its centre lies from the edge's middle.
+                struct Span {
+                    double from;
+                    double to;
+                    double aside;
+                };
+                const auto spanOf = [&](Index k) {
+                    Span span{std::numeric_limits<double>::max(), 0.0, 0.0};
+                    for (const Index i : triangles[k]) {
+                        const Vector3d d = at[i] - middle;
+                        const double in = (d - line * d.dot(line)).magnitude();
+                        span.from = std::min(span.from, in);
+                        span.to = std::max(span.to, in);
+                        span.aside += d.dot(line) / 3.0;
+                    }
+                    span.aside = std::abs(span.aside);
+                    return span;
                 };
                 const double first = angleOf(t);
-                const double near = distance(t);
-                const Triangle& f = triangles[t];
-                Index c = f[0];
-                for (const Index k : f) {
-                    if (k != a && k != b) {
-                        c = k;
-                    }
-                }
+                const Span own = spanOf(t);
+                const double near = own.to / 2.0;
+                // The nearest triangle wholly past this one and more in from
+                // the edge than aside, of those within a few of it.
+                std::vector<Index> reached{t};
                 int best = -1;
                 double far = near;
-                for (const auto& edge : {edgeKey(b, c), edgeKey(c, a)}) {
-                    const auto found = _faces.find(edge);
-                    if (found == _faces.end()) {
-                        continue;
-                    }
-                    for (const int k : found->second) {
-                        if (k >= 0 && static_cast<Index>(k) != t && distance(static_cast<Index>(k)) > far) {
-                            far = distance(static_cast<Index>(k));
-                            best = k;
+                double nearest = std::numeric_limits<double>::max();
+                std::size_t start = 0;
+                for (int ring = 0; ring < 4; ++ring) {
+                    const std::size_t end = reached.size();
+                    for (; start < end; ++start) {
+                        const Triangle f = triangles[reached[start]];
+                        for (std::size_t q = 0; q < 3; ++q) {
+                            for (const int k : _faces.at(edgeKey(f[q], f[(q + 1) % 3]))) {
+                                if (k < 0 || std::ranges::contains(reached, static_cast<Index>(k))) {
+                                    continue;
+                                }
+                                reached.push_back(static_cast<Index>(k));
+                                const Span span = spanOf(static_cast<Index>(k));
+                                const double in = (span.from + span.to) / 2.0;
+                                if (span.from > 0.75 * own.to && span.aside < in && in + span.aside < nearest) {
+                                    nearest = in + span.aside;
+                                    far = in;
+                                    best = k;
+                                }
+                            }
                         }
                     }
                 }
-                if (best < 0 || far < near * 1.2) {
+                if (best < 0) {
                     return first;
                 }
                 const double second = angleOf(static_cast<Index>(best));

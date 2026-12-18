@@ -118,7 +118,7 @@ TEST_CASE("Reflowed solder round a pin matches the axisymmetric Young-Laplace fi
     pin.bottom = 0.0;
     pin.top = 1.5;
     const double volume = 0.12;
-    const reflow::Joint joint = reflow::fillet(circle(0.85, 4000), pin, volume, settings);
+    const reflow::Joint joint = reflow::fillet(circle(0.85, 200), pin, volume, settings);
     const auto meridian = reflow::axisymmetricFillet(0.3, 0.85, volume, 30.0 * degrees);
     REQUIRE(meridian.has_value());
     const reflow::Report& r = joint.report;
@@ -130,6 +130,29 @@ TEST_CASE("Reflowed solder round a pin matches the axisymmetric Young-Laplace fi
     CHECK(std::abs(r.wallAngleMean - 30.0 * degrees) < 1.5 * degrees);
     CHECK(std::abs(r.padAngleMean - meridian->ringAngle) < 0.5 * degrees);
 }
+
+namespace {
+
+    /// Checks that solder round a pin standing in the middle of a round pad
+    /// of `points` points climbs it alike all round.
+    void climbsLevel(int points) {
+        reflow::Settings settings;
+        settings.contactAngle = 30.0 * degrees;
+        settings.maxError = 1e-9;
+        settings.maxLevels = 4;
+        reflow::Wall pin;
+        pin.radius = 0.3;
+        pin.bottom = 0.0;
+        pin.top = 1.5;
+        const reflow::Report r = reflow::fillet(circle(0.85, points), pin, 0.12, settings).report;
+        CHECK(std::abs(r.wallHigh - r.wallLow) < 1e-6);
+    }
+
+}  // namespace
+
+TEST_CASE("Reflowed solder round a pin climbs level, its pad of 84 points") { climbsLevel(84); }
+
+TEST_CASE("Reflowed solder round a pin climbs level, its pad of 120 points") { climbsLevel(120); }
 
 TEST_CASE("Reflowed solder climbs a chip resistor's termination at its contact angle") {
     // An 0603: terminations 0.3 mm long, 0.8 mm wide, 0.45 mm high, 0.05 mm
@@ -252,7 +275,7 @@ TEST_CASE("A joint round a pin standing in a ring matches the axisymmetric fille
     pin.bottom = 0.0;
     pin.top = 1.5;
     const double volume = 0.12;
-    const auto joint = reflow::joint({circle(0.85, 400), reversed(circle(0.3, 200))}, pin, volume, settings);
+    const auto joint = reflow::joint({circle(0.85, 100), reversed(circle(0.3, 50))}, pin, volume, settings);
     REQUIRE(joint.has_value());
     const auto meridian = reflow::axisymmetricFillet(0.3, 0.85, volume, 30.0 * degrees);
     REQUIRE(meridian.has_value());
@@ -361,49 +384,81 @@ TEST_CASE("A joint with too little solder to climb far lies pressed onto its pad
     }
 }
 
+namespace {
+
+    /// A joint's pad and wall at a castellation.
+    struct Castellation {
+        static constexpr double bottom = 0.04;
+        static constexpr double land = bottom + 0.035;
+        static constexpr double plating = 0.9;
+        static constexpr double volume = 0.08;
+
+        reflow::Settings settings;
+        reflow::Wall wall;
+        std::vector<Point2d> region;
+    };
+
+    /// With the notch's half circle in `segments` straight lines, and all of
+    /// it turned by `turn` degrees.
+    Castellation castellated(int segments = 18, double turn = 0.0) {
+        constexpr double bottom = Castellation::bottom;
+        constexpr double land = Castellation::land;
+        constexpr double plating = Castellation::plating;
+        // A module's edge at x = 0, the module beyond it: its land, 0.035 thick,
+        // reaching 0.8 along the edge, notched by a half-hole of 0.275 whose
+        // plating rises the module's height.  The board's pad runs under it and
+        // out past the edge.
+        reflow::Settings settings;
+        settings.contactAngle = 30.0 * degrees;
+        settings.maxError = 0.005;
+        constexpr double radius = 0.275;
+        std::vector<Point2d> notch;
+        for (int k = 0; k <= segments; ++k) {
+            const double a = std::numbers::pi * (1.5 - static_cast<double>(k) / segments);
+            notch.push_back(Point2d{radius * std::cos(a), radius * std::sin(a)});
+        }
+        notch.front() = Point2d{0.0, -radius};
+        notch.back() = Point2d{0.0, radius};
+        reflow::Wall castellation;
+        castellation.profile = {{-0.85, -0.4}, {0.0, -0.4}};
+        castellation.tops = {land, land};
+        for (std::size_t k = 0; k + 1 < notch.size(); ++k) {
+            castellation.profile.push_back(notch[k]);
+            castellation.tops.push_back(plating);
+        }
+        castellation.profile.push_back(notch.back());
+        castellation.profile.push_back(Point2d{0.0, 0.4});
+        castellation.profile.push_back(Point2d{-0.85, 0.4});
+        castellation.tops.insert(castellation.tops.end(), {land, land, land});
+        castellation.closed = true;
+        castellation.bottom = bottom;
+        castellation.top = plating;
+        // The pad less the land: past the edge, the strips beside the land, and
+        // the half-hole.
+        std::vector<Point2d> region{{-0.6, -0.45}, {0.5, -0.45}, {0.5, 0.45}, {-0.6, 0.45}, {-0.6, 0.4}, {0.0, 0.4}};
+        for (auto p = notch.rbegin(); p != notch.rend(); ++p) {
+            region.push_back(*p);
+        }
+        region.push_back(Point2d{0.0, -0.4});
+        region.push_back(Point2d{-0.6, -0.4});
+        const double c = std::cos(turn * degrees);
+        const double q = std::sin(turn * degrees);
+        for (auto* points : {&region, &castellation.profile}) {
+            for (Point2d& p : *points) {
+                p = Point2d{c * p.x() - q * p.y(), q * p.x() + c * p.y()};
+            }
+        }
+        return {settings, castellation, region};
+    }
+
+}  // namespace
+
 TEST_CASE("A joint climbs a castellation's plating past the land beside it") {
-    // A module's edge at x = 0, the module beyond it: its land, 0.035 thick,
-    // reaching 0.8 along the edge, notched by a half-hole of 0.275 whose
-    // plating rises the module's height.  The board's pad runs under it and
-    // out past the edge.
-    reflow::Settings settings;
-    settings.contactAngle = 30.0 * degrees;
-    settings.maxError = 0.005;
-    constexpr double radius = 0.275;
-    constexpr double bottom = 0.04;
-    constexpr double land = bottom + 0.035;
-    constexpr double plating = 0.9;
-    std::vector<Point2d> notch;
-    for (int k = 0; k <= 18; ++k) {
-        const double a = std::numbers::pi * (1.5 - static_cast<double>(k) / 18.0);
-        notch.push_back(Point2d{radius * std::cos(a), radius * std::sin(a)});
-    }
-    notch.front() = Point2d{0.0, -radius};
-    notch.back() = Point2d{0.0, radius};
-    reflow::Wall castellation;
-    castellation.profile = {{-0.85, -0.4}, {0.0, -0.4}};
-    castellation.tops = {land, land};
-    for (std::size_t k = 0; k + 1 < notch.size(); ++k) {
-        castellation.profile.push_back(notch[k]);
-        castellation.tops.push_back(plating);
-    }
-    castellation.profile.push_back(notch.back());
-    castellation.profile.push_back(Point2d{0.0, 0.4});
-    castellation.profile.push_back(Point2d{-0.85, 0.4});
-    castellation.tops.insert(castellation.tops.end(), {land, land, land});
-    castellation.closed = true;
-    castellation.bottom = bottom;
-    castellation.top = plating;
+    const auto [settings, castellation, region] = castellated();
+    constexpr double land = Castellation::land;
+    constexpr double plating = Castellation::plating;
+    constexpr double volume = Castellation::volume;
     REQUIRE(castellation.tops.size() == castellation.profile.size());
-    // The pad less the land: past the edge, the strips beside the land, and
-    // the half-hole.
-    std::vector<Point2d> region{{-0.6, -0.45}, {0.5, -0.45}, {0.5, 0.45}, {-0.6, 0.45}, {-0.6, 0.4}, {0.0, 0.4}};
-    for (auto p = notch.rbegin(); p != notch.rend(); ++p) {
-        region.push_back(*p);
-    }
-    region.push_back(Point2d{0.0, -0.4});
-    region.push_back(Point2d{-0.6, -0.4});
-    const double volume = 0.08;
     const auto joint = reflow::joint({region}, castellation, volume, settings);
     REQUIRE(joint.has_value());
     const reflow::Report& r = joint->report;
@@ -430,12 +485,69 @@ TEST_CASE("A joint climbs a castellation's plating past the land beside it") {
             CHECK(p.z() <= land + 1e-9);
         }
     }
+}
 
-    // As high as the land all round, it climbs no further.
+namespace {
+
+    /// Checks that the joint is closed and holds its volume with the notch
+    /// in `segments` lines, turned by `turn` degrees.  A case for each, so
+    /// that none takes long.
+    void closesAtCastellation(int segments, double turn = 0.0) {
+        const auto [settings, castellation, region] = castellated(segments, turn);
+        const auto joint = reflow::joint({region}, castellation, Castellation::volume, settings);
+        REQUIRE(joint.has_value());
+        CHECK(watertight(joint->surface));
+        CHECK(std::abs(enclosed(joint->surface) - Castellation::volume) < 1e-9);
+    }
+
+}  // namespace
+
+TEST_CASE("A joint at a castellation is watertight, its notch in 7 lines") { closesAtCastellation(7); }
+
+TEST_CASE("A joint at a castellation is watertight, its notch in 10 lines") { closesAtCastellation(10); }
+
+TEST_CASE("A joint at a castellation is watertight, its notch in 12 lines") { closesAtCastellation(12); }
+
+TEST_CASE("A joint at a castellation is watertight, its notch in 13 lines") { closesAtCastellation(13); }
+
+TEST_CASE("A joint at a castellation is watertight, its notch in 15 lines") { closesAtCastellation(15); }
+
+TEST_CASE("A joint at a castellation is watertight, its notch in 22 lines") { closesAtCastellation(22); }
+
+TEST_CASE("A joint at a castellation is watertight, its notch in 23 lines") { closesAtCastellation(23); }
+
+// A few degrees off an axis.
+TEST_CASE("A joint at a castellation is watertight, its notch in 18 lines, turned 1 degrees") { closesAtCastellation(18, 1.0); }
+
+TEST_CASE("A joint at a castellation is watertight, its notch in 24 lines, turned 1 degrees") { closesAtCastellation(24, 1.0); }
+
+TEST_CASE("A joint at a castellation is watertight, its notch in 9 lines, turned 7 degrees") { closesAtCastellation(9, 7.0); }
+
+TEST_CASE("A joint at a castellation is watertight, its notch in 14 lines, turned 93 degrees") { closesAtCastellation(14, 93.0); }
+
+TEST_CASE("A joint at a castellation is watertight, its notch in 18 lines, turned 93 degrees") { closesAtCastellation(18, 93.0); }
+
+TEST_CASE("A joint at a castellation is watertight, its notch in 7 lines, turned 184 degrees") { closesAtCastellation(7, 184.0); }
+
+TEST_CASE("A joint at a castellation is watertight, its notch in 20 lines, turned 271 degrees") { closesAtCastellation(20, 271.0); }
+
+TEST_CASE("A joint at a castellation is watertight, its notch in 13 lines, turned 354 degrees") { closesAtCastellation(13, 354.0); }
+
+TEST_CASE("A joint at a castellation is watertight, its notch in 24 lines, turned 185 degrees") { closesAtCastellation(24, 185.0); }
+
+TEST_CASE("A joint at a castellation is watertight, its notch in 15 lines, turned 260 degrees") { closesAtCastellation(15, 260.0); }
+
+TEST_CASE("A joint at a castellation is watertight, its notch in 24 lines, turned 260 degrees") { closesAtCastellation(24, 260.0); }
+
+TEST_CASE("A joint at a castellation is watertight, its notch in 7 lines, turned 300 degrees") { closesAtCastellation(7, 300.0); }
+
+TEST_CASE("A joint at a castellation plated only as high as its land climbs no further") {
+    const auto [settings, castellation, region] = castellated();
+    constexpr double land = Castellation::land;
     reflow::Wall flat = castellation;
     flat.tops.clear();
     flat.top = land;
-    const auto low = reflow::joint({region}, flat, volume, settings);
+    const auto low = reflow::joint({region}, flat, Castellation::volume, settings);
     REQUIRE(low.has_value());
     CHECK(low->report.wallHigh <= land + 1e-9);
 }

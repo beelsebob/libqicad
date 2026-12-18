@@ -295,23 +295,28 @@ was written here from the energy above:
   by vertical curtains from the contact line down to the pad (exact for the
   polygonal mesh); the gap's volume is constant.
 - **Each step:**
-  - Project the energy and volume gradients onto each vertex's hold.
+  - Project the energy and volume gradients onto each vertex's hold. A free
+    vertex moves only along the surface's normal where it stood when the
+    relaxation began: sliding within the surface hardly changes the energy, so
+    a mesh left free to slide creeps on without settling.
   - Take the force as the energy's gradient less λ times the volume's, with λ
     from their projection.
-  - Line-search a Polak–Ribière conjugate gradient, restoring the volume by
-    Newton steps on λ after each trial.
-  - Average vertices along the surface between levels.
+  - Set aside the vertices that force presses against a limit (the pad's
+    plane, a wall's top or bottom) and find λ again without them. Left in,
+    their blocked force makes every step look better than it is, and the line
+    search shrinks its steps to almost nothing.
+  - Where a triangle has collapsed (a vertex pressed onto a point of the pad's
+    edge), count the area that raising the vertex would make: the energy turns
+    sharply there.
+  - Step along a limited-memory BFGS direction (the last 6 steps remembered),
+    backtracking, restoring the volume along its gradient after each trial.
+  - Average vertices along the surface between relaxations.
 - **Stopping.** Each relaxation stops at the first of:
   - the residual force falling below its target;
-  - the energy falling by under 10⁻⁹ of itself over the last 50 steps (it no
-    longer falls, as where a wall's corner leaves a force no step can take
-    away);
-  - *(convention)* the energy falling by under 10⁻⁶ of itself over the last
-    400 steps, ten of the conjugate gradient's restarts: a slow crawl, in which
-    the surface has all but stopped. On a 605-deposit board this saves about a
-    third of the solving and moves no point of a converging joint by more than
-    0.9 µm; shorter windows let a coarse level stop early and sent the finer
-    levels up to 54 µm astray;
+  - *(convention)* the energy falling by under 10⁻⁶ of itself over the last 50
+    steps, as where a wall's corner leaves forces that steps hardly take away.
+    Against 10⁻⁹, this moves the climb at a castellation or round a pin by less
+    than 0.4 µm, and takes as little as half the time;
   - the step limit.
 - **Refinement.** Split each triangle in four, with midpoints inheriting their
   edge's hold, until no edge's sagitta (its length × the turn of the normals
@@ -731,7 +736,8 @@ The user's answers to §7:
      (wall corners, where the contact line truly dips, would never satisfy
      all of them).
    - The surface is closed with a flat bottom and strips down the wall, and
-     given smooth normals.
+     given smooth normals. Triangles that have collapsed, two of their corners
+     at one point, are left out; it closes as well without them.
 5. **Caching and threads.** Each deposit is turned (quarter turns) and moved
    into a frame chosen from its pad's shape alone. It is keyed to 10 nm by
    pad, volume and lead. Distinct joints are solved once, on the thread pool,
@@ -971,11 +977,12 @@ gathered from the barrel's far end to 3 mm past the face.
   or holds two holes (`the solder on pad 1 is left as printed: its metal
   joins that of pad 2`); and a joint the solver cannot settle. Each keeps its
   washer.
-- **A fix found here** (`closedSurface()`, `SolderReflow.cpp`). Where a long
+- **A fix found here** (`triangulated()`, `Triangulation.cpp`). Where a long
   pad side was divided and three of its points lay on a line, the quick
-  triangulation could put a sliver outside the side and leave the surface
-  open. Every loop side is now checked to run its own way, and the
-  constrained triangulation is used if one does not. It could affect any pad.
+  triangulation could turn the sliver between them over, its area being only a
+  rounding error, and leave the surface open. Its triangles are now faced by
+  the sides of the region they came from, not by their areas. It could affect
+  any pad.
 
 ### 11.6 Checks
 

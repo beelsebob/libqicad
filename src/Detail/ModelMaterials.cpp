@@ -81,6 +81,10 @@ namespace qicad::detail {
             Known{176, 169, 152, ink},
         };
 
+        /// Moulding in a grey the table does not know, shown in the
+        /// library's near black.
+        constexpr EstimatedMaterial moulding = shownIn(epoxy, 38, 37, 37);
+
         // Matched exactly (to the nearest 255th), as makers draw other things
         // a step away: a USB-C receptacle's insulator, an inductor's ferrite
         // and a module's chips 64/255 grey.
@@ -90,29 +94,32 @@ namespace qicad::detail {
             Known{102, 102, 102, steel},
             // Cans of round tuning-fork crystals.
             Known{63, 63, 63, steel},
+            // A maker's MOSFET, moulded, though within 2/255 of the
+            // library's steel.
+            Known{111, 111, 111, moulding},
         };
-
-        /// Moulding in a grey the table does not know, shown in the
-        /// library's near black.
-        constexpr EstimatedMaterial moulding = shownIn(epoxy, 38, 37, 37);
 
     }  // namespace
 
     namespace {
 
-        /// The table's entry for `colour`, if it has one.
+        /// A channel from 0 to 1 as the nearest 255th.
+        long nearest255th(double value) { return std::lround(std::clamp(value, 0.0, 1.0) * 255.0); }
+
+        /// The table's entry for `colour`, if it has one: compared in whole
+        /// 255ths, so that neither rounding nor the few digits a file gives
+        /// decides a colour at the limit.
         const Known* listed(const step::Rgb& colour) {
-            const auto within = [&](const Known& k, double tolerance) {
-                return std::abs(colour.red * 255.0 - k.red) <= tolerance && std::abs(colour.green * 255.0 - k.green) <= tolerance &&
-                       std::abs(colour.blue * 255.0 - k.blue) <= tolerance;
+            const auto within = [red = nearest255th(colour.red), green = nearest255th(colour.green), blue = nearest255th(colour.blue)](const Known& k, long tolerance) {
+                return std::abs(red - k.red) <= tolerance && std::abs(green - k.green) <= tolerance && std::abs(blue - k.blue) <= tolerance;
             };
             for (const Known& k : exactly) {
-                if (within(k, 0.5)) {
+                if (within(k, 0)) {
                     return &k;
                 }
             }
             for (const Known& k : known) {
-                if (within(k, 2.0)) {
+                if (within(k, 2)) {
                     return &k;
                 }
             }
@@ -122,10 +129,9 @@ namespace qicad::detail {
         /// Whether `colour` is a grey from the table's darkest moulding (21
         /// a channel, of 255) to 111, its channels within 8 of each other.
         bool mouldingGrey(const step::Rgb& colour) {
-            const auto byte = [](double value) { return std::lround(std::clamp(value, 0.0, 1.0) * 255.0); };
-            const long red = byte(colour.red);
-            const long green = byte(colour.green);
-            const long blue = byte(colour.blue);
+            const long red = nearest255th(colour.red);
+            const long green = nearest255th(colour.green);
+            const long blue = nearest255th(colour.blue);
             const long least = std::min({red, green, blue});
             const long most = std::max({red, green, blue});
             return least >= 21 && most <= 111 && most - least <= 8;

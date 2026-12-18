@@ -282,19 +282,17 @@ namespace qicad::detail {
                 return result;
             }
 
-            void emit(std::uint32_t a, std::uint32_t b, std::uint32_t c, std::vector<std::array<std::uint32_t, 3>>& out) const {
-                if (turn(at(a), at(b), at(c)) < 0.0) {
-                    std::swap(b, c);
-                }
-                out.push_back({a, b, c});
-            }
-
             /// A piece monotone in y triangulated along its two chains, or cut
             /// into ears if it does not come out as a monotone piece should.
+            /// Each triangle's corners go round as the piece does, told by the
+            /// chain they are on and not by its area: where corners lie in a
+            /// line, as along a side in parts, the area's sign is a rounding
+            /// error's, and a triangle turned over by it would not join those
+            /// beside it.
             void triangulate(const std::vector<std::uint32_t>& piece) {
                 const std::size_t m = piece.size();
                 if (m == 3) {
-                    emit(piece[0], piece[1], piece[2], _triangles);
+                    _triangles.push_back({piece[0], piece[1], piece[2]});
                     return;
                 }
                 std::size_t top = 0;
@@ -329,12 +327,21 @@ namespace qicad::detail {
                     }
                 }
                 std::vector<std::array<std::uint32_t, 3>> made;
+                // The triangle of `upper` then `lower` down one chain (the left
+                // one if `onLeft`), and `other` across from or below them.
+                const auto emit = [&](std::size_t other, std::size_t upper, std::size_t lower, bool onLeft) {
+                    if (onLeft) {
+                        made.push_back({piece[other], piece[upper], piece[lower]});
+                    } else {
+                        made.push_back({piece[other], piece[lower], piece[upper]});
+                    }
+                };
                 std::vector<std::size_t> stack{order[0], order[1]};
                 for (std::size_t k = 2; k + 1 < m; ++k) {
                     const std::size_t u = order[k];
                     if (left[u] != left[stack.back()]) {
                         for (std::size_t s = 0; s + 1 < stack.size(); ++s) {
-                            emit(piece[u], piece[stack[s]], piece[stack[s + 1]], made);
+                            emit(u, stack[s], stack[s + 1], left[stack.back()]);
                         }
                         stack = {order[k - 1], u};
                         continue;
@@ -349,7 +356,7 @@ namespace qicad::detail {
                         if (!inside) {
                             break;
                         }
-                        emit(piece[u], piece[last], piece[stack.back()], made);
+                        emit(u, stack.back(), last, left[u]);
                         last = stack.back();
                         stack.pop_back();
                     }
@@ -358,7 +365,7 @@ namespace qicad::detail {
                 }
                 const std::size_t u = order[m - 1];
                 for (std::size_t s = 0; s + 1 < stack.size(); ++s) {
-                    emit(piece[u], piece[stack[s]], piece[stack[s + 1]], made);
+                    emit(u, stack[s], stack[s + 1], left[stack.back()]);
                 }
                 if (made.size() != m - 2) {
                     earCut(piece);
@@ -407,7 +414,7 @@ namespace qicad::detail {
                     }
                 }
                 if (polygon.size() == 3) {
-                    emit(polygon[0], polygon[1], polygon[2], _triangles);
+                    _triangles.push_back({polygon[0], polygon[1], polygon[2]});
                 }
             }
         };
