@@ -98,8 +98,8 @@ namespace {
 TEST_CASE("performance: silkscreen trimmed to the solder mask") {
     // Each line is cut by the openings near it, not by all of them.
     qicad::Environment environment;
-    environment.stylesheet.pcb.drawing.layers.push_back({{std::string("F.SilkS")}, 0});
-    environment.stylesheet.pcb.drawing.trimSilkscreenToSolderMask = true;
+    environment.stylesheet.edit().pcb.drawing.layers.push_back({{std::string("F.SilkS")}, 0});
+    environment.stylesheet.edit().pcb.drawing.trimSilkscreenToSolderMask = true;
     const int size = 128;
     const int factor = 4;
     const qicad::Board small = silkBoard(size);
@@ -124,7 +124,7 @@ TEST_CASE("performance: footprint text and small zones") {
     // Stroke-font text is not simplified again once its strokes are united,
     // and a zone narrower than its hatched band is not shrunk to find it.
     qicad::Environment environment;
-    environment.stylesheet.pcb.drawing.layers.push_back({{std::string("F.Cu"), std::string("F.Fab")}, 0});
+    environment.stylesheet.edit().pcb.drawing.layers.push_back({{std::string("F.Cu"), std::string("F.Fab")}, 0});
     const int size = 256;
     const int factor = 4;
     const qicad::Board small = textBoard(size);

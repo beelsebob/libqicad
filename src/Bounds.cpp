@@ -717,8 +717,8 @@ namespace qicad {
 
         /// The prototype graphics of `pin`'s shape, or none.
         const std::vector<schematic::ShapeItem>* sheetPinPrototypes(const schematic::SheetPin& pin, const Environment& environment) {
-            const auto found = environment.stylesheet.schematic.sheetPins.find(pin.shape);
-            return found == environment.stylesheet.schematic.sheetPins.end() ? nullptr : &found->second;
+            const auto found = environment.stylesheet->schematic.sheetPins.find(pin.shape);
+            return found == environment.stylesheet->schematic.sheetPins.end() ? nullptr : &found->second;
         }
 
         using detail::PadOutline;
@@ -1177,7 +1177,7 @@ namespace qicad {
 
     Result<Box2d> schematic::NoConnectItem::_localBoundingBox(const Environment& environment) const {
         Bounds local;
-        for (const auto& prototype : environment.stylesheet.schematic.noConnect) {
+        for (const auto& prototype : environment.stylesheet->schematic.noConnect) {
             if (auto added = local.add(prototype.boundingBox(environment)); !added) {
                 return std::unexpected(added.error());
             }

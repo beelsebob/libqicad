@@ -692,8 +692,8 @@ TEST_CASE("board gltf: the images made from a surface kept in the image cache") 
     qicad::Environment environment;
     // A copper surface of its own, so that no image of it is made earlier in
     // this process (and so kept only in memory).
-    REQUIRE(environment.stylesheet.materials.copper.surface.has_value());
-    environment.stylesheet.materials.copper.surface->featureSize = 0.0437;
+    REQUIRE(environment.stylesheet->materials.copper.surface.has_value());
+    environment.stylesheet.edit().materials.copper.surface->featureSize = 0.0437;
     auto options = gltfOptions();
     options.imageCache = cache;
     const auto data = board.gltfData(environment, nullptr, options);
@@ -727,17 +727,17 @@ TEST_CASE("board gltf: stylesheet materials, a via, JSON, and bad settings") {
     const qicad::Board board = gltfBoard("(via (at 10 12) (size 0.8) (drill 0.4) (layers \"F.Cu\" \"B.Cu\") (net \"A\"))");
     qicad::Environment environment;
     // A stylesheet's own copper colour, and a Phong mask.
-    auto& copper = std::get<qicad::PbrAppearance>(environment.stylesheet.materials.copper.appearance);
+    auto& copper = std::get<qicad::PbrAppearance>(environment.stylesheet.edit().materials.copper.appearance);
     copper.albedo = qicad::Color4f(255, 0, 0, 1.0f);
     copper.roughness = 0.7;
     qicad::PhongAppearance phong;
     phong.diffuse = qicad::Color4f(0, 0, 255, 1.0f);
     phong.specularPower = 30.0;
-    environment.stylesheet.materials.maskFront.appearance = phong;
-    environment.stylesheet.materials.maskFront.stackupColour = false;
+    environment.stylesheet.edit().materials.maskFront.appearance = phong;
+    environment.stylesheet.edit().materials.maskFront.stackupColour = false;
     // Smooth, so that each value is its factor.
-    environment.stylesheet.materials.copper.surface.reset();
-    environment.stylesheet.materials.maskFront.surface.reset();
+    environment.stylesheet.edit().materials.copper.surface.reset();
+    environment.stylesheet.edit().materials.maskFront.surface.reset();
     auto options = gltfOptions();
     options.binary = false;
     auto data = board.gltfData(environment, nullptr, options);
@@ -2121,7 +2121,7 @@ TEST_CASE("board gltf: solder paste melted onto its pads and up the terminations
     // The paste printed as the layer has it, for volumes known from its
     // openings' areas; the default stencil.
     qicad::Environment environment = stepModelEnvironment();
-    environment.stylesheet.materials.pasteMargin = 0.0;
+    environment.stylesheet.edit().materials.pasteMargin = 0.0;
     std::vector<qicad::board::StepWarning> warnings;
     auto data = board->gltfData(environment, nullptr, options, &warnings);
     REQUIRE_OK(data);
@@ -2196,7 +2196,7 @@ TEST_CASE("board gltf: solder paste melted onto its pads and up the terminations
 
     // Half as much metal in the paste, half as much solder.
     qicad::Environment leaner = environment;
-    leaner.stylesheet.materials.reflow.metalFraction = 0.255;
+    leaner.stylesheet.edit().materials.reflow.metalFraction = 0.255;
     data = board->gltfData(leaner, nullptr, options);
     REQUIRE_OK(data);
     asset = readGlb(*data);
@@ -2211,7 +2211,7 @@ TEST_CASE("board gltf: solder paste melted onto its pads and up the terminations
     options.meltSolder = false;
     warnings.clear();
     qicad::Environment overprinting = stepModelEnvironment();
-    overprinting.stylesheet.materials.pasteMargin = 0.07;
+    overprinting.stylesheet.edit().materials.pasteMargin = 0.07;
     data = board->gltfData(overprinting, nullptr, options, &warnings);
     REQUIRE_OK(data);
     CHECK(std::ranges::all_of(warnings, [](const auto& w) { return w.problem.ends_with("has no 3D model"); }));
@@ -2866,7 +2866,7 @@ TEST_CASE("board gltf: the finish covers vias whose lands overlap") {
     REQUIRE_OK(parsed);
     qicad::Environment environment;
     const double t = 0.01;
-    environment.stylesheet.materials.copperSurface.thickness = t;
+    environment.stylesheet.edit().materials.copperSurface.thickness = t;
     auto options = gltfOptions();
     const double pi = std::numbers::pi;
     const double land = pi * 0.16;
@@ -3036,14 +3036,14 @@ TEST_CASE("board gltf: a material's images mapped onto its parts") {
     substrate.roughness = qicad::TextureMap{directory / "rough.png"};
     substrate.metallic = qicad::TextureMap{directory / "metal.png"};
     substrate.height = qicad::TextureMap{directory / "height.png"};
-    environment.stylesheet.materials.substrate.appearance = substrate;
-    environment.stylesheet.materials.substrate.textureSize = 5.0;
+    environment.stylesheet.edit().materials.substrate.appearance = substrate;
+    environment.stylesheet.edit().materials.substrate.textureSize = 5.0;
     qicad::PhongAppearance mask;
     mask.diffuse = qicad::Color4f(0, 120, 0, 1.0f);
     mask.specular = qicad::TextureMap{directory / "specular.png"};
-    environment.stylesheet.materials.maskFront.appearance = mask;
-    environment.stylesheet.materials.maskFront.stackupColour = false;
-    environment.stylesheet.materials.copper.surface.reset();
+    environment.stylesheet.edit().materials.maskFront.appearance = mask;
+    environment.stylesheet.edit().materials.maskFront.stackupColour = false;
+    environment.stylesheet.edit().materials.copper.surface.reset();
 
     const qicad::Board board = gltfBoard();
     auto plain = gltfOptions();
@@ -3151,7 +3151,7 @@ TEST_CASE("board gltf: a material's images mapped onto its parts") {
 
     // A height image that cannot be read: listed, and no normal texture.
     substrate.height = qicad::TextureMap{directory / "missing.png"};
-    environment.stylesheet.materials.substrate.appearance = substrate;
+    environment.stylesheet.edit().materials.substrate.appearance = substrate;
     warnings.clear();
     data = board.gltfData(environment, nullptr, plain, &warnings);
     REQUIRE_OK(data);
@@ -3174,7 +3174,7 @@ TEST_CASE("board gltf: solder climbs each side of a lead as high as its metal ri
     auto board = qicad::Board::read(std::filesystem::path(QICAD_TEST_DATA_DIR) / "Step" / "leads.kicad_pcb");
     REQUIRE_OK(board);
     qicad::Environment environment = stepModelEnvironment();
-    environment.stylesheet.materials.pasteMargin = 0.0;
+    environment.stylesheet.edit().materials.pasteMargin = 0.0;
     std::vector<qicad::board::StepWarning> warnings;
     auto data = board->gltfData(environment, nullptr, gltfOptions(), &warnings);
     REQUIRE_OK(data);
@@ -3230,7 +3230,7 @@ TEST_CASE("board gltf: vias in a pad filled and capped, or drawing its solder do
     auto board = qicad::Board::read(std::filesystem::path(QICAD_TEST_DATA_DIR) / "Step" / "viasInPads.kicad_pcb");
     REQUIRE_OK(board);
     qicad::Environment environment = stepModelEnvironment();
-    environment.stylesheet.materials.pasteMargin = 0.0;
+    environment.stylesheet.edit().materials.pasteMargin = 0.0;
     constexpr double pi = std::numbers::pi;
     const double paste = 0.12 * 0.51;
     // The pads' faces: the copper 1.545 and -0.035 high, the pads 0.005
@@ -3308,7 +3308,7 @@ TEST_CASE("board gltf: a lead lying across its pad leaves the pad's ends one liq
     auto board = qicad::Board::read(std::filesystem::path(QICAD_TEST_DATA_DIR) / "Step" / "leads.kicad_pcb");
     REQUIRE_OK(board);
     qicad::Environment environment = stepModelEnvironment();
-    environment.stylesheet.materials.pasteMargin = 0.0;
+    environment.stylesheet.edit().materials.pasteMargin = 0.0;
     std::vector<qicad::board::StepWarning> warnings;
     auto data = board->gltfData(environment, nullptr, gltfOptions(), &warnings);
     REQUIRE_OK(data);
@@ -3359,7 +3359,7 @@ TEST_CASE("board gltf: solder climbs every piece of metal standing on its pad, a
     auto board = qicad::Board::read(std::filesystem::path(QICAD_TEST_DATA_DIR) / "Step" / "pieces.kicad_pcb");
     REQUIRE_OK(board);
     qicad::Environment environment = stepModelEnvironment();
-    environment.stylesheet.materials.pasteMargin = 0.0;
+    environment.stylesheet.edit().materials.pasteMargin = 0.0;
     std::vector<qicad::board::StepWarning> warnings;
     auto data = board->gltfData(environment, nullptr, gltfOptions(), &warnings);
     REQUIRE_OK(data);
@@ -3622,7 +3622,7 @@ TEST_CASE("board gltf: the default materials' surfaces as images: roughness stra
 
     // A surface of null: none.
     qicad::Environment smooth;
-    smooth.stylesheet.materials.copper.surface.reset();
+    smooth.stylesheet.edit().materials.copper.surface.reset();
     data = board.gltfData(smooth, nullptr, options);
     REQUIRE_OK(data);
     read = readGlb(*data);

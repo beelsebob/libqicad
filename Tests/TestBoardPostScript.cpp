@@ -51,7 +51,7 @@ TEST_CASE("board postscript: a DSC page for each copper layer by default") {
 TEST_CASE("board postscript: layer groups make the pages, titled by their primary layer") {
     const qicad::Board board = fullBoard();
     qicad::Environment environment;
-    environment.stylesheet.pcb.drawing.layers.push_back({{std::string("F.Cu"), std::string("B.Cu")}, 1});
+    environment.stylesheet.edit().pcb.drawing.layers.push_back({{std::string("F.Cu"), std::string("B.Cu")}, 1});
     const auto data = board.postScriptData(environment, nullptr);
     REQUIRE(data.has_value());
     const std::string ps = text(*data);

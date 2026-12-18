@@ -439,7 +439,7 @@ TEST_CASE("schematic connectivity: junctions take their class's minimum size and
     qicad::detail::ImageSet images;
     auto operations = qicad::detail::drawSchematicItems(pages, 0, environment, images, nullptr, &*c);
     REQUIRE(operations.has_value());
-    const auto& styles = environment.stylesheet.schematic;
+    const auto& styles = environment.stylesheet->schematic;
     std::optional<qicad::Color4f> current;
     double powerWidth = 0.0;
     bool busColoured = false;

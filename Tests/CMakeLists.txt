@@ -73,6 +73,7 @@ add_executable(qicad_tests
     TestAssembly.cpp
     TestStep.cpp
     TestGltf.cpp
+    TestShared.cpp
     TestSolderReflow.cpp
     TestMatrix.cpp
     TestTransform.cpp
@@ -109,7 +110,7 @@ add_executable(qicad_tests
     TestZoneFillJob.cpp
     TestZoneFilling.cpp)
 
-# A font test draws on several threads at once.
+# Some tests work on several threads at once.
 find_package(Threads REQUIRED)
 target_link_libraries(qicad_tests PRIVATE qicad::qicad PkgConfig::libgit2 LibArchive::LibArchive Threads::Threads)
 # The S-expression layer is internal; its unit tests reach it directly.

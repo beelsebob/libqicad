@@ -1380,7 +1380,6 @@ namespace {
 
         // The stylesheet: the one named, else white pages with each copper
         // layer in the plain copper colour.
-        qicad::Stylesheet& stylesheet = context->environment.stylesheet;
         const auto solid = [](const qicad::Color4f& colour) { return qicad::ItemStyle{colour, 0.0, qicad::board::FillType::Solid}; };
         if (colours.stylesheet) {
             auto read = timed("read " + colours.stylesheet->string(), [&] { return qicad::Stylesheet::read(*colours.stylesheet, options); });
@@ -1389,17 +1388,20 @@ namespace {
                 return false;
             }
             logDiagnostics(*colours.stylesheet, *read);
-            stylesheet = std::move(read->value);
+            context->environment.stylesheet = std::move(read->value);
         } else {
+            qicad::Stylesheet& stylesheet = context->environment.stylesheet.edit();
             stylesheet.pcb.background = solid(qicad::Color4f(255, 255, 255, 1.0f));
             stylesheet.pcb.via = solid(copperColour);
             stylesheet.pcb.nonPlatedHole = solid(holeColour);
         }
         // Zones are refilled here, rather than by the export, so that what
         // was filled is logged and timed.
-        if ((refill || stylesheet.pcb.drawing.refillZones) && !refillZones(*context, input)) {
+        if ((refill || context->environment.stylesheet->pcb.drawing.refillZones) && !refillZones(*context, input)) {
             return false;
         }
+        // Taken after the refilling, which may have kept the stylesheet as it was.
+        qicad::Stylesheet& stylesheet = context->environment.stylesheet.edit();
         stylesheet.pcb.drawing.refillZones = false;
         stylesheet.pcb.drawing.netColours = stylesheet.pcb.drawing.netColours || colours.nets;
 
@@ -2481,7 +2483,7 @@ namespace {
         for (const auto& warning : report->warnings) {
             drcLogger.warning("{}: {}", input.string(), warning.message);
         }
-        const Painter paint(coloured(asked.colour) ? terminalDepth() : ColourDepth::None, context.project.get(), context.environment.stylesheet);
+        const Painter paint(coloured(asked.colour) ? terminalDepth() : ColourDepth::None, context.project.get(), *context.environment.stylesheet);
         if (project != nullptr) {
             project->addRules("board", input, *report, drc::totals(*report), drc::allChecks().size(),
                               asked.json ? drc::encode(*report, board) : qicad::Json::object());
@@ -2558,7 +2560,7 @@ namespace {
                 std::cout << erc::reportJson(report, about).dump(4) << '\n';
             }
         } else {
-            const Painter paint(coloured(asked.colour) ? terminalDepth() : ColourDepth::None, environment.project, environment.stylesheet);
+            const Painter paint(coloured(asked.colour) ? terminalDepth() : ColourDepth::None, environment.project, *environment.stylesheet);
             const std::string file = input.filename().string();
             for (const auto& group : erc::bySheet(report)) {
                 for (const std::size_t index : group.violations) {
@@ -3478,7 +3480,7 @@ namespace {
             std::cout << std::format("{}: ({}, {}) on {}: {}{} -> {}{}\n", file, shownCoordinate(change.position.x()), shownCoordinate(change.position.y()),
                                      change.sheetName, change.before, change.unitSuffix, change.after, change.unitSuffix);
         }
-        const Painter paint(qicad::detail::logging::wantsColour(stdout) ? terminalDepth() : ColourDepth::None, environment.project, environment.stylesheet);
+        const Painter paint(qicad::detail::logging::wantsColour(stdout) ? terminalDepth() : ColourDepth::None, environment.project, *environment.stylesheet);
         std::size_t errors = 0;
         for (const auto& problem : done->problems) {
             errors += problem.severity == qicad::Severity::Error ? 1 : 0;
@@ -4022,7 +4024,7 @@ namespace {
             logError(syncLogger, boardPath, report.error());
             return couldNotCheck;
         }
-        const Painter paint(qicad::detail::logging::wantsColour(stdout) ? terminalDepth() : ColourDepth::None, environment.project, environment.stylesheet);
+        const Painter paint(qicad::detail::logging::wantsColour(stdout) ? terminalDepth() : ColourDepth::None, environment.project, *environment.stylesheet);
         std::string lines;
         if (request.verbose) {
             for (const auto& change : report->changes) {
@@ -4077,7 +4079,7 @@ namespace {
             logError(syncLogger, root->path, report.error());
             return couldNotCheck;
         }
-        const Painter paint(qicad::detail::logging::wantsColour(stdout) ? terminalDepth() : ColourDepth::None, environment.project, environment.stylesheet);
+        const Painter paint(qicad::detail::logging::wantsColour(stdout) ? terminalDepth() : ColourDepth::None, environment.project, *environment.stylesheet);
         std::string lines;
         if (verbose) {
             for (const auto& change : report->changes) {

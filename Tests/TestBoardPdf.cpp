@@ -158,9 +158,9 @@ TEST_CASE("board pdf: net colours come from the environment's project") {
     const qicad::Project project{std::move(content)};
     qicad::Environment environment;
     environment.project = &project;
-    environment.stylesheet.pcb.drawing.layers.push_back({{std::string("F.Cu")}, 0});
+    environment.stylesheet.edit().pcb.drawing.layers.push_back({{std::string("F.Cu")}, 0});
     const auto plain = board.pdfData(environment, nullptr);
-    environment.stylesheet.pcb.drawing.netColours = true;
+    environment.stylesheet.edit().pcb.drawing.netColours = true;
     const auto coloured = board.pdfData(environment, nullptr);
     environment.project = nullptr;
     const auto noProject = board.pdfData(environment, nullptr);

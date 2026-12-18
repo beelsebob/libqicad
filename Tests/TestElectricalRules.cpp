@@ -477,7 +477,7 @@ TEST_CASE("erc: the worksheet's text is checked on each page") {
     const auto worksheet = qicad::Worksheet::parse("(kicad_wks (version 20231118) (generator test) (tbtext \"${NOPE_WKS}\" (name \"\") (pos 50 50)))");
     REQUIRE(worksheet.has_value());
     qicad::Environment environment;
-    environment.stylesheet.worksheet = worksheet->content();
+    environment.stylesheet.edit().worksheet = worksheet->content();
     const auto report = checked(schematic(""), std::nullopt, environment);
     REQUIRE(count(report, Check::UnresolvedVariable) == 1);
     const erc::Violation& found = first(report, Check::UnresolvedVariable);
@@ -493,11 +493,11 @@ TEST_CASE("erc: the worksheet's text is checked on each page") {
     CHECK(text.find("[unresolved_variable]: Unresolved text variable in drawing sheet (${NOPE_WKS})\n    ; error\n\n") != std::string::npos);
     const auto asserting = qicad::Worksheet::parse("(kicad_wks (version 20231118) (generator test) (tbtext \"${ERC_WARNING w}\" (name \"\") (pos 50 50)))");
     REQUIRE(asserting.has_value());
-    environment.stylesheet.worksheet = asserting->content();
+    environment.stylesheet.edit().worksheet = asserting->content();
     const std::string asserted = erc::reportFile(checked(schematic(""), std::nullopt, environment), options);
     CHECK(asserted.find("[generic-warning]: Assertion warning (w) (in drawing sheet)\n") != std::string::npos);
     // Without a worksheet, nothing.
-    environment.stylesheet.schematic.drawing.worksheet = false;
+    environment.stylesheet.edit().schematic.drawing.worksheet = false;
     CHECK_EQ(count(checked(schematic(""), std::nullopt, environment), Check::UnresolvedVariable), std::size_t{0});
 }
 

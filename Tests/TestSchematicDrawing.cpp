@@ -598,7 +598,7 @@ TEST_CASE("schematic drawing: a DNP symbol is dimmed and crossed") {
 
 TEST_CASE("schematic drawing: the drawing transform maps every item") {
     qicad::Environment environment;
-    environment.stylesheet.schematic.drawing.transform = qicad::geo::scaleMatrix(Vector2d(2.0, 2.0));
+    environment.stylesheet.edit().schematic.drawing.transform = qicad::geo::scaleMatrix(Vector2d(2.0, 2.0));
     const auto operations = drawn(page("no"), environment);
     const auto* wire = strokeIn(operations, qicad::Stylesheet().schematic.wire.color, Vector2d(10.0, 0.0));
     REQUIRE(wire != nullptr);
@@ -681,7 +681,7 @@ TEST_CASE("schematic drawing: a page for each use of a sheet, in hierarchy order
     CHECK(shown(drawing->pages[1].operations, "U2A") == nullptr);
     CHECK(shown(drawing->pages[2].operations, "U2A") != nullptr);
     CHECK(shown(drawing->pages[2].operations, "U1A") == nullptr);
-    CHECK(drawing->background == hierarchy.environment.stylesheet.schematic.background.color);
+    CHECK(drawing->background == hierarchy.environment.stylesheet->schematic.background.color);
 }
 
 TEST_CASE("schematic drawing: a sheet's pages follow it, those with equal numbers by position") {
@@ -728,7 +728,7 @@ TEST_CASE("schematic drawing: page numbers are repaired, and count across the wh
             " (left_margin 10) (right_margin 10) (top_margin 10) (bottom_margin 10))"
             " (tbtext \"the first\" (name \"\") (pos 50 20) (option page1only)) (tbtext \"another\" (name \"\") (pos 50 20) (option notonpage1)))");
         REQUIRE_OK(worksheet);
-        sheets.environment.stylesheet.worksheet = worksheet->content();
+        sheets.environment.stylesheet.edit().worksheet = worksheet->content();
 
         const auto drawing = qicad::detail::drawSchematic(sheets.root, sheets.environment);
         REQUIRE(drawing.has_value());
@@ -971,9 +971,9 @@ TEST_CASE("schematic drawing: no hop without a size, when turned off, or at a T 
     CHECK(arcs(strokedEdges(drawn(crossing, environment))).empty());
     environment.project = &large;
     CHECK(arcs(strokedEdges(drawn(crossing, environment))).size() == 1);
-    environment.stylesheet.schematic.drawing.hopOvers = false;
+    environment.stylesheet.edit().schematic.drawing.hopOvers = false;
     CHECK(arcs(strokedEdges(drawn(crossing, environment))).empty());
-    environment.stylesheet.schematic.drawing.hopOvers = true;
+    environment.stylesheet.edit().schematic.drawing.hopOvers = true;
 
     const auto tee = gates(wireBetween(0, 0, 10, 0, "default", 0) + wireBetween(5, 0, 5, 5, "default", 1) + wireBetween(10, 0, 10, 5, "default", 2));
     CHECK(arcs(strokedEdges(drawn(tee, environment))).empty());
@@ -1095,7 +1095,7 @@ TEST_CASE("schematic drawing: the worksheet and intersheet references") {
     CHECK(has(texts(1), "Size: A3"));
     CHECK(has(texts(0), "A"));  // the coordinate band
     // Turned off by the stylesheet.
-    hierarchy.environment.stylesheet.schematic.drawing.worksheet = false;
+    hierarchy.environment.stylesheet.edit().schematic.drawing.worksheet = false;
     const auto bare = qicad::detail::drawSchematic(hierarchy.root, hierarchy.environment);
     REQUIRE(bare.has_value());
     for (const auto& operation : bare->pages[0].operations) {

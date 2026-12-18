@@ -234,3 +234,26 @@ TEST_CASE("performance: a footprint's pads under net classes by pattern") {
     CHECK(largeTime <= 0.004 * slowdown);
     CHECK(exponent <= 1.25);
 }
+
+TEST_CASE("performance: copper under an environment showing the board") {
+    // Copper is drawn in an environment without the board, and a copy of one
+    // shares its stylesheet, so showing the board costs hardly anything.
+    const int count = 2000;
+    const qicad::Board b = farBoard(count);
+    qicad::Environment showing;
+    showing.board = &b;
+    const auto passTime = [&](const qicad::Environment& under) {
+        return seconds([&] {
+            for (const auto& item : b.items()) {
+                (void)b.copperShapes(item, "F.Cu", under);
+            }
+        });
+    };
+    const double without = passTime(environment);
+    const double with = passTime(showing);
+    const double extra = (with - without) / static_cast<double>(b.items().size());
+    std::cout << "    copper of " << b.items().size() << " items: " << std::fixed << std::setprecision(3) << with * 1000 << " ms showing the board, "
+              << without * 1000 << " ms not, " << extra * 1e6 << " us more an item\n"
+              << std::defaultfloat;
+    CHECK(extra <= 0.000001 * slowdown);
+}

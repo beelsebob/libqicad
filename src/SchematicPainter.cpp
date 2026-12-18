@@ -1748,7 +1748,7 @@ namespace qicad::detail {
                                                                  ImageSet& images, PageMarks* marks, const schematic::Connectivity* connectivity) {
         const SchematicPage& page = pages[index];
         const Schematic& document = *page.document;
-        const SchematicStyles& styles = environment.stylesheet.schematic;
+        const SchematicStyles& styles = environment.stylesheet->schematic;
         Environment scope = inSheetScope(environment, pages, index);
         scope.connectivity = connectivity;
         Painter painter(styles, scope, images);
@@ -2035,7 +2035,7 @@ namespace qicad::detail {
     }  // namespace
 
     Result<std::optional<worksheet::Content>> schematicWorksheet(const Environment& environment) {
-        if (!environment.stylesheet.schematic.drawing.worksheet) {
+        if (!environment.stylesheet->schematic.drawing.worksheet) {
             return std::nullopt;
         }
         const project::SchematicSettings* settings = environment.project && environment.project->schematicSettings() ? &*environment.project->schematicSettings() : nullptr;
@@ -2050,7 +2050,7 @@ namespace qicad::detail {
                 return std::unexpected(loaded.error());
             }
         }
-        return environment.stylesheet.worksheet;
+        return environment.stylesheet->worksheet;
     }
 
     Environment worksheetScope(const Environment& environment, const std::vector<SchematicPage>& pages, std::size_t index) {
@@ -2082,9 +2082,9 @@ namespace qicad::detail {
 
         constexpr double pointsPerMillimetre = 72.0 / 25.4;
         Drawing drawing;
-        drawing.background = environment.stylesheet.schematic.background.color;
+        drawing.background = environment.stylesheet->schematic.background.color;
         ImageSet images;
-        const Matrix3x3d& transform = environment.stylesheet.schematic.drawing.transform;
+        const Matrix3x3d& transform = environment.stylesheet->schematic.drawing.transform;
         std::vector<Drawing::OutlineEntry> entries(pages.size());
         std::vector<PageMarks> allMarks(pages.size());
 
@@ -2094,7 +2094,7 @@ namespace qicad::detail {
         }
         std::optional<WorksheetPainter> worksheetPainter;
         if (*sheet) {
-            worksheetPainter.emplace(**sheet, environment.stylesheet.schematic.worksheetLines, environment, images);
+            worksheetPainter.emplace(**sheet, environment.stylesheet->schematic.worksheetLines, environment, images);
         }
         const std::vector<std::size_t> places = pageNumberPlaces(pages);
         for (std::size_t index = 0; index < pages.size(); ++index) {

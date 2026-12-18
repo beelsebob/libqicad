@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "QiCad/Common.hpp"
+#include "QiCad/Shared.hpp"
 #include "QiCad/Stylesheet.hpp"
 
 namespace qicad {
@@ -139,8 +140,11 @@ namespace qicad {
         /// Whether the fonts installed on the system (through Fontconfig) are
         /// looked in after `fontPaths`.
         bool useSystemFonts = true;
-        /// The prototype graphics of items whose drawing the file leaves out.
-        Stylesheet stylesheet{};
+        /// The prototype graphics of items whose drawing the file leaves out,
+        /// and the styles to draw in.  Copies of an Environment share it until
+        /// one changes its own: read it as `stylesheet->pcb`, and change it as
+        /// `stylesheet.edit().pcb` or by assigning a Stylesheet.
+        Shared<Stylesheet> stylesheet{};
 
         /// Text-variable sources searched first, in order: each gives a
         /// name's value, or none to pass it on.

@@ -590,7 +590,7 @@ namespace qicad {
     }  // namespace
 
     Result<detail::Drawing> detail::drawBoard(const Board& self, const Environment& baseEnvironment, const CustomRules* rules, FootprintPopupStyle footprintPopups) {
-        const Stylesheet& stylesheet = baseEnvironment.stylesheet;
+        const Stylesheet& stylesheet = *baseEnvironment.stylesheet;
         const DrawingSettings& settings = stylesheet.pcb.drawing;
 
         // Refilling works on a copy, so this board is left as it is.

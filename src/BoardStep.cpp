@@ -827,7 +827,7 @@ namespace qicad {
                         cutPads(k);
                     }
                 });
-                const BoardMaterials& materials = _environment.stylesheet.materials;
+                const BoardMaterials& materials = _environment.stylesheet->materials;
                 for (const auto* material : {&materials.maskFront, &materials.maskBack, &materials.copperSurface, &materials.solder, &materials.silkscreen}) {
                     if (material->thickness && !(*material->thickness > 0.0)) {
                         return std::unexpected(Error{ErrorCode::InvalidArgument, "a material's thickness is not positive"});
@@ -1706,7 +1706,7 @@ namespace qicad {
             }
 
             Result<void> dielectrics(detail::step::Model& model) const {
-                const BoardMaterials& materials = _environment.stylesheet.materials;
+                const BoardMaterials& materials = _environment.stylesheet->materials;
                 for (std::size_t d = 0; d < _heights.dielectrics.size(); ++d) {
                     const Dielectric& dielectric = _heights.dielectrics[d];
                     auto made = part(std::format("Dielectric {} \u2013 {}", dielectric.above, dielectric.below), dielectric.prepreg ? materials.prepreg : materials.substrate, dielectric.colour);
@@ -1795,7 +1795,7 @@ namespace qicad {
             /// The copper: a part for each net, its foils, pads and barrels,
             /// and one for each net's via fill.
             Result<void> copper(detail::step::Model& model) const {
-                const BoardMaterials& materials = _environment.stylesheet.materials;
+                const BoardMaterials& materials = _environment.stylesheet->materials;
                 const bool raised = _options.extraPadThickness;
                 // Fused, each net's foils, pads and barrels are one solid
                 // wherever they touch.
@@ -1908,7 +1908,7 @@ namespace qicad {
             /// layer's material named for the finish, else `Surface finish`);
             /// else the layers the stackup's `copper_finish` names.
             std::vector<FinishLayer> finishLayersOf() const {
-                const BoardMaterials& materials = _environment.stylesheet.materials;
+                const BoardMaterials& materials = _environment.stylesheet->materials;
                 const BoardMaterials defaults;
                 std::optional<std::string> named;
                 if (const auto& setup = _board.setup(); setup && setup->stackup && setup->stackup->copperFinish && !setup->stackup->copperFinish->empty()) {
@@ -1930,7 +1930,7 @@ namespace qicad {
             /// A side's mask thickness: the stylesheet's, else the board's own stored
             /// stackup's (not the default effectiveStackup() makes up), else 0.02 mm.
             double maskThickness(bool front) const {
-                const Material3d& material = front ? _environment.stylesheet.materials.maskFront : _environment.stylesheet.materials.maskBack;
+                const Material3d& material = front ? _environment.stylesheet->materials.maskFront : _environment.stylesheet->materials.maskBack;
                 if (material.thickness) {
                     return *material.thickness;
                 }
@@ -1949,7 +1949,7 @@ namespace qicad {
 
             /// A side's mask, silkscreen, finish and solder.
             Result<void> surfaces(detail::step::Model& model, bool front) const {
-                const BoardMaterials& materials = _environment.stylesheet.materials;
+                const BoardMaterials& materials = _environment.stylesheet->materials;
                 const BoardMaterials defaults;
                 const std::size_t k = front ? 0 : _stack.size() - 1;
                 const char side = front ? 'F' : 'B';
@@ -2280,7 +2280,7 @@ namespace qicad {
             /// is joined to another's is told of, and its washer left as it is.
             Result<void> throughHoleSolder(detail::step::Model& model, const std::vector<BRep2d>& metal, std::size_t k, bool front, double face, double depth,
                                            double stencil, std::map<std::size_t, std::size_t>& claimed) const {
-                const BoardMaterials& materials = _environment.stylesheet.materials;
+                const BoardMaterials& materials = _environment.stylesheet->materials;
                 const double outward = front ? 1.0 : -1.0;
                 const double bottom = std::min(face, face + outward * stencil);
                 const double top = std::max(face, face + outward * stencil);
@@ -2415,7 +2415,7 @@ namespace qicad {
             void addDeposits(const std::vector<BRep2d>& pieces, const std::vector<std::array<std::size_t, 3>>& placed, std::size_t firstPart,
                              const std::vector<BRep2d>& metal, const std::map<std::size_t, std::size_t>& claimed, std::size_t k, double face, bool front,
                              double stencil) const {
-                const SolderReflow& reflow = _environment.stylesheet.materials.reflow;
+                const SolderReflow& reflow = _environment.stylesheet->materials.reflow;
                 // The metal each piece lies on, and the pieces of metal that
                 // paste joins, merged.
                 std::vector<std::vector<std::size_t>> on(pieces.size());
@@ -2730,7 +2730,7 @@ namespace qicad {
             std::vector<detail::gltf::Unmelted> unmelted;
             if (melting) {
                 // ℓ = √(γ/ρg), in millimetres: γ in N/m, ρ in g/cm³.
-                const SolderReflow& reflow = prepared.environment.stylesheet.materials.reflow;
+                const SolderReflow& reflow = prepared.environment.stylesheet->materials.reflow;
                 constexpr double gravity = 9.80665;
                 const double weight = reflow.liquidDensity * 1000.0 * gravity;
                 melting->physics.capillaryLength = weight > 0.0 ? std::sqrt(reflow.surfaceTension / weight) * 1000.0 : 0.0;

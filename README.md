@@ -183,6 +183,10 @@ files and 3D models) takes the
 context itself; with an `Environment` instead, the rules are an argument of their own, null
 for none. Everything else takes an `Environment`.
 
+Copying an `Environment` is cheap: its copies share one stylesheet (a `qicad::Shared`) until one
+changes it. So it is read through a pointer, `environment.stylesheet->pcb`, and changed through
+`environment.stylesheet.edit().pcb` or by assigning a whole `Stylesheet`.
+
 `changedFiles()` says which files have changed, appeared or gone since, sheets read later
 included; open a new context to read them again, and tell it of a file the program itself has
 written with `markCurrent()`. The schematics are shared with the environment's cache, so edit

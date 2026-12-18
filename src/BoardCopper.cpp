@@ -2832,8 +2832,6 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
     }
 
     Matrix3x3d detail::footprintFrame(const board::FootprintInstanceItem& footprint) {
-        // A default environment, built once: building one builds a whole
-        // default stylesheet.
         static const Environment environment;
         const CopperLayer on{"", {}, environment, {}, Matrix3x3d::identity(), 1.0, std::nullopt, nullptr, nullptr};
         return inFootprint(on, footprint).frame;
@@ -3885,8 +3883,6 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
 
     std::vector<std::pair<std::optional<std::size_t>, geo::BRep2d>> detail::drilledHoles(const board::Item& item, const std::string& layer,
                                                                                        const std::vector<std::string>& stack) {
-        // A default environment, built once: building one builds a whole
-        // default stylesheet.
         static const Environment environment;
         const CopperLayer on{layer, stack, environment, {}, Matrix3x3d::identity(), 1.0, std::nullopt, nullptr, nullptr};
         std::vector<std::pair<std::optional<std::size_t>, BRep2d>> out;

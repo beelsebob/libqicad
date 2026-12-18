@@ -146,8 +146,8 @@ TEST_CASE("board pdf: the worksheet on the board's paper") {
     auto board = qicad::Board::read(std::filesystem::path(QICAD_TEST_DATA_DIR) / "full.kicad_pcb");
     REQUIRE(board.has_value());
     qicad::Environment environment;
-    environment.stylesheet.pcb.drawing.worksheet = true;
-    environment.stylesheet.worksheet = fullWorksheet();
+    environment.stylesheet.edit().pcb.drawing.worksheet = true;
+    environment.stylesheet.edit().worksheet = fullWorksheet();
     const auto data = board->pdfData(environment, nullptr);
     REQUIRE(data.has_value());
     const std::string pdf = text(*data);
@@ -166,7 +166,7 @@ TEST_CASE("board pdf: the worksheet on the board's paper") {
     CHECK(text(*svg).find("<image width=\"1\" height=\"1\"") != std::string::npos);
 
     // Off, the board is fitted to A4 with no worksheet.
-    environment.stylesheet.pcb.drawing.worksheet = false;
+    environment.stylesheet.edit().pcb.drawing.worksheet = false;
     const auto fitted = board->pdfData(environment, nullptr);
     REQUIRE(fitted.has_value());
     CHECK(text(*fitted).find("/MediaBox [0 0 842.0000 595.0000]") != std::string::npos);

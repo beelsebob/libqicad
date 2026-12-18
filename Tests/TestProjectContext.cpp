@@ -904,7 +904,7 @@ TEST_CASE("project context: drawings that refill zones fill them under the conte
     const auto wantedSvg = refilled.svgData(stored, nullptr);
     const auto wantedPng = refilled.pngData(stored, nullptr, 0, 50);
 
-    context.environment.stylesheet.pcb.drawing.refillZones = true;
+    context.environment.stylesheet.edit().pcb.drawing.refillZones = true;
     const auto environment = context.boardEnvironment();
     const auto same = [](const auto& drawn, const auto& wanted) {
         REQUIRE_OK(drawn);

@@ -1222,13 +1222,13 @@ TEST_CASE("board step: the paste printed past the layer's openings by the styles
     CHECK(near(extent.high[1], -9.0));
     CHECK(near(extent.high[2], 1.55 + 0.12));
     // Past it all round, and short of it.
-    environment.stylesheet.materials.pasteMargin = 0.07;
+    environment.stylesheet.edit().materials.pasteMargin = 0.07;
     extent = paste();
     CHECK(near(extent.low[0], 19.43));
     CHECK(near(extent.high[0], 20.57));
     CHECK(near(extent.low[1], -11.07));
     CHECK(near(extent.high[1], -8.93));
-    environment.stylesheet.materials.pasteMargin = -0.1;
+    environment.stylesheet.edit().materials.pasteMargin = -0.1;
     extent = paste();
     CHECK(near(extent.low[0], 19.6));
     CHECK(near(extent.high[1], -9.1));
@@ -1242,12 +1242,12 @@ TEST_CASE("board step: the stylesheet sets the mask's thickness") {
     auto data = board.stepData(environment, nullptr, options);
     REQUIRE_OK(data);
     CHECK(near(extentOf(text(*data)).high[2], 1.55 + 0.02));
-    environment.stylesheet.materials.maskFront.thickness = 0.05;
+    environment.stylesheet.edit().materials.maskFront.thickness = 0.05;
     data = board.stepData(environment, nullptr, options);
     REQUIRE_OK(data);
     CHECK(near(extentOf(text(*data)).high[2], 1.55 + 0.05));
     CHECK(closedShells(text(*data)));
-    environment.stylesheet.materials.maskFront.thickness = 0.0;
+    environment.stylesheet.edit().materials.maskFront.thickness = 0.0;
     CHECK(board.stepData(environment, nullptr, options).error().code == qicad::ErrorCode::InvalidArgument);
 }
 
@@ -1283,7 +1283,7 @@ TEST_CASE("board step: the stackup sets the mask's thickness, unless the stylesh
     CHECK(closedShells(text(*data)));
 
     // The stylesheet's, on the side it gives.
-    environment.stylesheet.materials.maskFront.thickness = 0.05;
+    environment.stylesheet.edit().materials.maskFront.thickness = 0.05;
     data = stacked.stepData(environment, nullptr, options);
     REQUIRE_OK(data);
     CHECK(near(extentOf(text(*data)).high[2], 1.55 + 0.05));
@@ -1292,7 +1292,7 @@ TEST_CASE("board step: the stackup sets the mask's thickness, unless the stylesh
     // With no stackup stored, 0.02 mm, not the 0.01 mm the stand-in stackup's masks are
     // (which still come out of the 1.6 mm board's dielectric).  z = 0 is the dielectric's
     // back face, so the front copper's face is 1.6 less both masks and the back foil.
-    environment.stylesheet.materials.maskFront.thickness.reset();
+    environment.stylesheet.edit().materials.maskFront.thickness.reset();
     data = boardWith("").stepData(environment, nullptr, options);
     REQUIRE_OK(data);
     CHECK(near(extentOf(text(*data)).high[2], 1.6 - 2 * 0.01 - 0.035 + 0.02));
@@ -1809,7 +1809,7 @@ TEST_CASE("board step: an albedo texture is taken as its mean colour") {
 
     qicad::PbrAppearance missing;
     missing.albedo = qicad::TextureMap{directory / "missing.png"};
-    environment.stylesheet.materials.substrate.appearance = missing;
+    environment.stylesheet.edit().materials.substrate.appearance = missing;
     CHECK(!qicad::Board(stepBoard()).stepData(environment, nullptr, stepOptions()));
     fs::remove_all(directory);
 }
@@ -2553,7 +2553,7 @@ TEST_CASE("board step: a copper finish is the layers it is made of") {
 
     // A stylesheet that sets the finish has it as its one layer, whatever the
     // stackup names.
-    environment.stylesheet.materials.copperSurface.thickness = 0.002;
+    environment.stylesheet.edit().materials.copperSurface.thickness = 0.002;
     file = exported("ENIG");
     CHECK_EQ(solidsIn(file, pin), std::size_t{1});
     CHECK(near(extentOf(file).high[2], 1.55 + 0.002 + 0.12));
