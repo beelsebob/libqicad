@@ -35,16 +35,20 @@ namespace qicad::detail {
         using geo::BRep2d;
         using SourceKind = drc::RequirementSource::Kind;
 
-        /// `visit` called with the item at `reference`, a top-level item or a footprint's child, as its
+        /// `visit` called with the top-level item `top`, or the footprint's child `child` in it, as its
         /// own type, and the footprint holding it, if any.
         template <class F>
-        auto visitAt(const Board& board, const board::ItemReference& reference, F&& visit) {
-            const board::Item& top = board.items()[reference.item];
-            const auto* footprint = reference.child ? qicad::getIf<board::FootprintInstanceItem>(&top) : nullptr;
+        auto visitAt(const board::Item& top, const std::optional<std::size_t>& child, F&& visit) {
+            const auto* footprint = child ? qicad::getIf<board::FootprintInstanceItem>(&top) : nullptr;
             if (footprint) {
-                return qicad::visit([&](const auto& value) { return visit(value, footprint); }, footprint->footprint.items[*reference.child]);
+                return qicad::visit([&](const auto& value) { return visit(value, footprint); }, footprint->footprint.items[*child]);
             }
             return qicad::visit([&](const auto& value) { return visit(value, static_cast<const board::FootprintInstanceItem*>(nullptr)); }, top);
+        }
+
+        template <class F>
+        auto visitAt(const Board& board, const board::ItemReference& reference, F&& visit) {
+            return visitAt(board.items()[reference.item], reference.child, std::forward<F>(visit));
         }
 
         /// `shape` as measuring takes it, with a Measure if it has many edges.
@@ -89,25 +93,14 @@ namespace qicad::detail {
             return qicad::visit([](const auto& value) { return exposingOfValue(value); }, item);
         }
 
-        /// Whether the top-level `item`, or one of its footprint's children, shows its copper through `mask`.
-        bool holdsExposing(const board::Item& item, const std::string& mask) {
-            const auto shows = [&](const Exposing& exposing) {
-                return exposing.maskLayer && *exposing.maskLayer == mask;
-            };
-            if (const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&item)) {
-                return std::ranges::any_of(footprint->footprint.items, [&](const board::FootprintItem& child) { return shows(exposingOf(child)); });
-            }
-            return shows(exposingOf(item));
-        }
-
         /// The margin `solder_mask_expansion` rules give the item at `reference`, if the rules give the
         /// constraint at all: then they decide every pad's and exposed copper's, the `opt` of one selecting
         /// it, else 0, and no margin of the item, its footprint or the board is consulted.
-        std::optional<double> ruledMargin(const DrcInputs& inputs, const board::ItemReference& reference, const std::string& mask) {
-            if (!inputs.clearances.hasRule(ConstraintType::SolderMaskExpansion)) {
+        std::optional<double> ruledMargin(const ClearanceResolver* rules, const board::ItemReference& reference, const std::string& mask) {
+            if (!rules || !rules->hasRule(ConstraintType::SolderMaskExpansion)) {
                 return std::nullopt;
             }
-            const board::RuleBounds bounds = inputs.clearances.ruleBounds(ConstraintType::SolderMaskExpansion, reference, mask);
+            const board::RuleBounds bounds = rules->ruleBounds(ConstraintType::SolderMaskExpansion, reference, mask);
             return bounds.opt ? bounds.opt->value : 0.0;
         }
 
@@ -115,34 +108,41 @@ namespace qicad::detail {
 
     // --- openings in the mask ---------------------------------------------------------
 
-    bool tented(const board::ViaItem& via, const std::optional<board::Setup>& setup, bool front) {
-        const auto side = [&](const std::optional<board::ViaProtection>& protection) {
-            return protection ? (front ? protection->front : protection->back) : std::optional<bool>{};
+    bool holdsExposing(const board::Item& item, const std::string& mask) {
+        const auto shows = [&](const Exposing& exposing) {
+            return exposing.maskLayer && *exposing.maskLayer == mask;
         };
-        return side(via.tenting).value_or(setup ? side(setup->tenting).value_or(false) : false);
+        if (const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&item)) {
+            return std::ranges::any_of(footprint->footprint.items, [&](const board::FootprintItem& child) { return shows(exposingOf(child)); });
+        }
+        return shows(exposingOf(item));
     }
 
-    double boardMaskMargin(const DrcInputs& inputs) {
-        const auto& setup = inputs.board.setup();
+    double boardMaskMargin(const Board& board) {
+        const auto& setup = board.setup();
         return setup ? setup->padToMaskClearance.value_or(0.0) : 0.0;
     }
 
-    std::optional<std::string> exposedMaskOf(const Board& board, const board::ItemReference& reference) {
-        return visitAt(board, reference, [](const auto& value, const board::FootprintInstanceItem*) -> std::optional<std::string> {
+    std::optional<std::string> exposedMaskOf(const board::Item& item, const std::optional<std::size_t>& child) {
+        return visitAt(item, child, [](const auto& value, const board::FootprintInstanceItem*) -> std::optional<std::string> {
             const Exposing exposing = exposingOfValue(value);
             return exposing.maskLayer ? *exposing.maskLayer : std::nullopt;
         });
     }
 
-    double maskMargin(const DrcInputs& inputs, const board::ItemReference& reference, const std::string& mask) {
-        return visitAt(inputs.board, reference, [&](const auto& value, const board::FootprintInstanceItem* footprint) {
+    std::optional<std::string> exposedMaskOf(const Board& board, const board::ItemReference& reference) {
+        return exposedMaskOf(board.items()[reference.item], reference.child);
+    }
+
+    double maskMargin(const Board& board, const ClearanceResolver* rules, const board::Item& item, const board::ItemReference& reference, const std::string& mask) {
+        return visitAt(item, reference.child, [&](const auto& value, const board::FootprintInstanceItem* footprint) {
             using T = std::decay_t<decltype(value)>;
             if constexpr (std::is_same_v<T, board::PadItem>) {
                 // A pad on technical layers alone is the mask shape it stores.
                 if (std::ranges::none_of(value.layers, [](const std::string& layer) { return layer.ends_with(".Cu"); })) {
                     return 0.0;
                 }
-                if (const auto ruled = ruledMargin(inputs, reference, mask)) {
+                if (const auto ruled = ruledMargin(rules, reference, mask)) {
                     return *ruled;
                 }
                 if (value.solderMaskMargin) {
@@ -151,24 +151,39 @@ namespace qicad::detail {
                 if (footprint && footprint->footprint.solderMaskMargin) {
                     return *footprint->footprint.solderMaskMargin;
                 }
-                return boardMaskMargin(inputs);
+                return boardMaskMargin(board);
             } else {
                 if (const Exposing exposing = exposingOfValue(value); exposing.maskLayer && *exposing.maskLayer) {
-                    if (const auto ruled = ruledMargin(inputs, reference, mask)) {
+                    if (const auto ruled = ruledMargin(rules, reference, mask)) {
                         return *ruled;
                     }
                     if (*exposing.margin) {
                         return **exposing.margin;
                     }
                 }
-                return boardMaskMargin(inputs);
+                return boardMaskMargin(board);
             }
         });
     }
 
+    double maskMargin(const DrcInputs& inputs, const board::ItemReference& reference, const std::string& mask) {
+        return maskMargin(inputs.board, &inputs.clearances, inputs.board.items()[reference.item], reference, mask);
+    }
+
+    std::optional<BRep2d> viaOpening(const Board& board, const board::ViaItem& via, const std::string& copper) {
+        const board::ResolvedViaProtection protection = board.protection(via);
+        const board::ViaLayers span = via.layers.value_or(board::ViaLayers{"F.Cu", "B.Cu"});
+        const double diameter = via.diameter(copper).value_or(0.0);
+        if ((copper == "F.Cu" ? protection.tentedFront : protection.tentedBack) || (span.start != copper && span.end != copper) || !(diameter > 0.0)) {
+            return std::nullopt;
+        }
+        const double radius = diameter / 2.0 + boardMaskMargin(board);
+        return radius > 0.0 ? std::optional(geo::Circle2d{via.position().position, radius}.brep()) : std::nullopt;
+    }
+
     double widestMaskMargin(const DrcInputs& inputs) {
         const Board& board = inputs.board;
-        double out = std::max({inputs.clearances.largestRuleValue(ConstraintType::SolderMaskExpansion).value_or(0.0), boardMaskMargin(inputs), 0.0});
+        double out = std::max({inputs.clearances.largestRuleValue(ConstraintType::SolderMaskExpansion).value_or(0.0), boardMaskMargin(inputs.board), 0.0});
         const auto take = [&](const auto& item) {
             qicad::visit(
                 [&](const auto& value) {
@@ -197,29 +212,18 @@ namespace qicad::detail {
         return kind == CopperKind::Graphic || kind == CopperKind::Text || (kind == CopperKind::Land && reference.child);
     }
 
-    LayerCopper viaOpenings(const DrcInputs& inputs, const std::vector<std::string>& stack, const std::string& copper, bool front) {
+    LayerCopper viaOpenings(const DrcInputs& inputs, const std::vector<std::string>& stack, const std::string& copper) {
         LayerCopper out;
         if (std::ranges::find(stack, copper) == stack.end()) {
             return out;
         }
-        const Board& board = inputs.board;
-        const auto& items = board.items();
+        const auto& items = inputs.board.items();
         for (std::size_t i = 0; i < items.size(); ++i) {
             const auto* via = qicad::getIf<board::ViaItem>(&items[i]);
-            if (!via || tented(*via, board.setup(), front)) {
-                continue;
-            }
-            const board::ViaLayers span = via->layers.value_or(board::ViaLayers{"F.Cu", "B.Cu"});
-            const double diameter = via->diameter(copper).value_or(0.0);
-            if ((span.start != copper && span.end != copper) || !(diameter > 0.0)) {
-                continue;
-            }
-            const board::ItemReference reference{i, std::nullopt};
-            const double grown = diameter / 2.0 + boardMaskMargin(inputs);
-            if (grown > 0.0) {
-                LayerItem opening = measured(geo::Circle2d{via->position().position, grown}.brep());
+            if (auto shape = via ? viaOpening(inputs.board, *via, copper) : std::nullopt) {
+                LayerItem opening = measured(std::move(*shape));
                 opening.kind = CopperKind::Land;
-                out.emplace(reference, std::move(opening));
+                out.emplace(board::ItemReference{i, std::nullopt}, std::move(opening));
             }
         }
         return out;
@@ -641,7 +645,7 @@ namespace qicad::detail {
                     }
                 }
             }
-            side.vias = viaOpenings(inputs, stack, side.copper, front);
+            side.vias = viaOpenings(inputs, stack, side.copper);
             for (const auto& [reference, opening] : side.vias) {
                 side.openings.push_back({reference, opening.box});
             }

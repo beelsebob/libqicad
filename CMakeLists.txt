@@ -243,6 +243,7 @@ add_library(qicad
     src/BoardDrawing.cpp
     src/BoardDrill.cpp
     src/BoardGerber.cpp
+    src/BoardLayerShapes.cpp
     src/BoardStep.cpp
     src/BoardStepModels.cpp
     src/Excellon.cpp
@@ -577,6 +578,22 @@ if(QICAD_BUILD_TESTS)
                  --component-filter "R*, U1" ${board_fixture} ${CMAKE_CURRENT_BINARY_DIR}/board_only.step)
         set_tests_properties(qicad_tool_export_step_board_only PROPERTIES PASS_REGULAR_EXPRESSION "-> .*board_only\\.step"
                              FAIL_REGULAR_EXPRESSION "3D model")
+        # The custom rules beside a board set its mask's and paste's openings: a
+        # 1 × 2 mm pad's opening 0.23 mm wider each side, its aperture 0.17 narrower.
+        set(mask_rules_board ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/mask_rules.kicad_pcb)
+        set(mask_rules_out ${CMAKE_CURRENT_BINARY_DIR}/mask_rules)
+        add_test(NAME qicad_tool_export_gerbers_rules COMMAND qicad_tool exportGerbers ${mask_rules_board} ${mask_rules_out})
+        add_test(NAME qicad_tool_export_gerbers_rules_mask COMMAND ${CMAKE_COMMAND} -E cat ${mask_rules_out}/mask_rules-F_Mask.gts)
+        set_tests_properties(qicad_tool_export_gerbers_rules_mask PROPERTIES PASS_REGULAR_EXPRESSION "X927000Y-1100000D01")
+        add_test(NAME qicad_tool_export_gerbers_rules_paste COMMAND ${CMAKE_COMMAND} -E cat ${mask_rules_out}/mask_rules-F_Paste.gtp)
+        set_tests_properties(qicad_tool_export_gerbers_rules_paste PROPERTIES PASS_REGULAR_EXPRESSION "R,0\\.66X1\\.66")
+        set_tests_properties(qicad_tool_export_gerbers_rules PROPERTIES FIXTURES_SETUP gerbers_rules)
+        set_tests_properties(qicad_tool_export_gerbers_rules_mask qicad_tool_export_gerbers_rules_paste PROPERTIES FIXTURES_REQUIRED gerbers_rules)
+        add_test(NAME qicad_tool_export_step_rules COMMAND qicad_tool exportStep --board-only ${mask_rules_board} ${CMAKE_CURRENT_BINARY_DIR}/mask_rules.step)
+        set_tests_properties(qicad_tool_export_step_rules PROPERTIES FIXTURES_SETUP step_rules)
+        add_test(NAME qicad_tool_export_step_rules_written COMMAND ${CMAKE_COMMAND} -E cat ${CMAKE_CURRENT_BINARY_DIR}/mask_rules.step)
+        set_tests_properties(qicad_tool_export_step_rules_written PROPERTIES FIXTURES_REQUIRED step_rules PASS_REGULAR_EXPRESSION
+                             "\\(9\\.27,-11\\.,.*\\(9\\.670*[0-9]?,")
         add_test(NAME qicad_tool_export_step_bad_var COMMAND qicad_tool exportStep --var NOEQUALS ${board_fixture}
                  ${CMAKE_CURRENT_BINARY_DIR}/board_bad_var.step)
         set_tests_properties(qicad_tool_export_step_bad_var PROPERTIES WILL_FAIL TRUE)

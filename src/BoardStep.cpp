@@ -1080,10 +1080,10 @@ namespace qicad {
                         hole.first = first;
                         hole.last = last;
                         hole.net = via->net;
-                        const bool capped = via->capping.value_or(setup && setup->capping.value_or(false));
-                        hole.filled = _options.fillAllVias || via->filling.value_or(setup && setup->filling.value_or(false));
-                        hole.openFront = !hole.filled && !capped && !detail::tented(*via, setup, true);
-                        hole.openBack = !hole.filled && !capped && !detail::tented(*via, setup, false);
+                        const board::ResolvedViaProtection protection = _board.protection(*via);
+                        hole.filled = _options.fillAllVias || protection.filled;
+                        hole.openFront = !hole.filled && !protection.capped && !protection.tentedFront;
+                        hole.openBack = !hole.filled && !protection.capped && !protection.tentedBack;
                         hole.backdrills = backdrillsOf(via->backdrill, via->tertiaryDrill, hole.shape, layersBetween(first, last));
                         addPostMachining(hole, via->frontPostMachining, via->backPostMachining, {},
                                          std::format("the via at ({}, {})", via->position().position.x(), via->position().position.y()));
@@ -1982,7 +1982,7 @@ namespace qicad {
                         openings = _outline;  // no mask: all of it exposed
                     }
                     if (!openings) {
-                        auto image = detail::plotImage(_board, _environment, std::format("{}.Mask", side));
+                        auto image = detail::plotImage(_board, _environment, std::format("{}.Mask", side), _options.rules);
                         if (!image) {
                             return std::unexpected(image.error());
                         }
@@ -2025,7 +2025,7 @@ namespace qicad {
                 }
 
                 if (_options.silkscreen && hasLayer(std::format("{}.SilkS", side))) {
-                    auto image = detail::plotImage(_board, _environment, std::format("{}.SilkS", side));
+                    auto image = detail::plotImage(_board, _environment, std::format("{}.SilkS", side), _options.rules);
                     if (!image) {
                         return std::unexpected(image.error());
                     }
@@ -2202,7 +2202,7 @@ namespace qicad {
                 }
 
                 if (_options.solder && hasLayer(std::format("{}.Paste", side))) {
-                    auto image = detail::plotImage(_board, _environment, std::format("{}.Paste", side));
+                    auto image = detail::plotImage(_board, _environment, std::format("{}.Paste", side), _options.rules);
                     if (!image) {
                         return std::unexpected(image.error());
                     }
@@ -2665,7 +2665,7 @@ namespace qicad {
             return std::unexpected(Error{ErrorCode::InvalidArgument, "the plating thickness is negative"});
         }
         detail::Prepared prepared;
-        if (auto ready = detail::prepareFabrication(*this, environment, false, options.variant, prepared); !ready) {
+        if (auto ready = detail::prepareFabrication(*this, environment, false, nullptr, options.variant, prepared); !ready) {
             return std::unexpected(ready.error());
         }
         exportLogger.info("Generating CAD model");
@@ -2704,7 +2704,7 @@ namespace qicad {
             }
             const board::StepOptions& step = options.model;
             detail::Prepared prepared;
-            if (auto ready = detail::prepareFabrication(board, environment, false, step.variant, prepared); !ready) {
+            if (auto ready = detail::prepareFabrication(board, environment, false, nullptr, step.variant, prepared); !ready) {
                 return std::unexpected(ready.error());
             }
             if (options.meltSolder && !(options.solderMaxError > 0.0)) {

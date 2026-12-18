@@ -3374,6 +3374,25 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
         return out;
     }
 
+    std::optional<std::size_t> detail::positionOf(const Board& board, const board::Item& item) {
+        const auto found = std::ranges::find_if(board.items(), [&](const board::Item& other) { return sameItem(other, item); });
+        return found == board.items().end() ? std::nullopt : std::optional(static_cast<std::size_t>(found - board.items().begin()));
+    }
+
+    board::Outline Board::outline() const {
+        const std::vector<detail::EdgeCut> cuts = detail::edgeCuts(*this);
+        detail::BoardOutline made = detail::boardOutline(cuts);
+        board::Outline out{std::move(made.region), {}};
+        out.faults.reserve(made.faults.size());
+        for (auto& fault : made.faults) {
+            board::OutlineFault& shown = out.faults.emplace_back(fault.condition, std::move(fault.points), std::vector<board::ItemReference>{});
+            for (const std::size_t cut : fault.cuts) {
+                shown.items.push_back({cuts[cut].item, cuts[cut].child});
+            }
+        }
+        return out;
+    }
+
     geo::BRep2d detail::boardRegion(const Board& board) {
         return boardOutline(edgeCuts(board)).region;
     }
@@ -3425,8 +3444,9 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
         return shapesOn(item, layer, environment, &fills);
     }
 
-    Result<std::vector<board::CopperShape>> Board::layerShapes(const board::Item& item, const std::string& layer, const Environment& environment) const {
-        return shapesOn(item, layer, environment, ownFills());
+    Result<std::vector<board::CopperShape>> detail::BoardAccess::drawnShapes(const Board& board, const board::Item& item, const std::string& layer,
+                                                                             const Environment& environment) {
+        return board.shapesOn(item, layer, environment, board.ownFills());
     }
 
     Result<std::vector<board::CopperShape>> detail::BoardAccess::shapesWithText(const Board& board, const board::Item& item, const std::string& layer,
@@ -3603,6 +3623,35 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
         return (scale.x() + scale.y()) / 2.0;
     }
 
+    board::ResolvedViaProtection detail::viaProtection(const board::ViaItem& via, const std::optional<board::Setup>& setup, std::int64_t version) {
+        static const board::Setup none;
+        const board::Setup& defaults = setup ? *setup : none;
+        const bool inherits = version >= board::versions::viaProtectionDefaults;
+        const auto side = [](const std::optional<board::ViaProtection>& own, const std::optional<board::ViaProtection>& inherited, bool front) {
+            const auto of = [&](const std::optional<board::ViaProtection>& protection) {
+                return protection ? (front ? protection->front : protection->back) : std::optional<bool>{};
+            };
+            return of(own).value_or(of(inherited).value_or(false));
+        };
+        static const std::optional<board::ViaProtection> unset;
+        const auto& covering = inherits ? defaults.covering : unset;
+        const auto& plugging = inherits ? defaults.plugging : unset;
+        board::ResolvedViaProtection out;
+        out.tentedFront = side(via.tenting, defaults.tenting, true);
+        out.tentedBack = side(via.tenting, defaults.tenting, false);
+        out.coveredFront = side(via.covering, covering, true);
+        out.coveredBack = side(via.covering, covering, false);
+        out.pluggedFront = side(via.plugging, plugging, true);
+        out.pluggedBack = side(via.plugging, plugging, false);
+        out.filled = via.filling.value_or(inherits && defaults.filling.value_or(false));
+        out.capped = via.capping.value_or(inherits && defaults.capping.value_or(false));
+        return out;
+    }
+
+    board::ResolvedViaProtection Board::protection(const board::ViaItem& via) const {
+        return detail::viaProtection(via, setup(), version());
+    }
+
     bool detail::stackupBody(const board::StackupLayer& layer) {
         return layer.name.ends_with(".Cu") || layer.name.starts_with("dielectric") || layer.type == std::optional<std::string>("core") ||
                layer.type == std::optional<std::string>("prepreg");
@@ -3630,10 +3679,21 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
         constexpr double mask = 0.01;
         const auto& general = board.generalSettings();
         const double thickness = general && general->thickness ? *general->thickness : 1.6;
-        const auto masks = std::ranges::count_if(board.layers(), [](const board::LayerDefinition& layer) { return layer.name == "F.Mask" || layer.name == "B.Mask"; });
+        const auto has = [&](std::string_view name) { return std::ranges::find(board.layers(), name, &board::LayerDefinition::name) != board.layers().end(); };
+        const int masks = (has("F.Mask") ? 1 : 0) + (has("B.Mask") ? 1 : 0);
         const std::size_t dielectrics = std::max<std::size_t>(stack.size(), 2) - 1;
         const double each = std::max(thickness - static_cast<double>(stack.size()) * foil - static_cast<double>(masks) * mask, 0.0) / static_cast<double>(dielectrics);
         board::Stackup out;
+        const auto addMask = [&](const char* name, const char* type) {
+            if (has(name)) {
+                board::StackupLayer layer;
+                layer.name = name;
+                layer.type = type;
+                layer.properties.thickness = mask;
+                out.layers.push_back(std::move(layer));
+            }
+        };
+        addMask("F.Mask", "Top Solder Mask");
         for (std::size_t k = 0; k < std::max<std::size_t>(stack.size(), 2); ++k) {
             if (k < stack.size()) {
                 board::StackupLayer copper;
@@ -3650,7 +3710,12 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
                 out.layers.push_back(std::move(dielectric));
             }
         }
+        addMask("B.Mask", "Bottom Solder Mask");
         return out;
+    }
+
+    board::Stackup Board::effectiveStackup() const {
+        return detail::effectiveStackup(*this, detail::copperStack(*this));
     }
 
     detail::LayerDepths detail::layerDepths(const Board& board, const std::vector<std::string>& stack) {

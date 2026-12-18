@@ -201,7 +201,9 @@
 // switches change them, `--layers` and `--common-layers` taking comma-separated
 // layer names or groups (`*.Cu`, `*.Mask`, ...).  It plots the zone fills
 // stored in the file, or with `--refill-zones` refills them first as
-// `exportPdf` does, under the project and custom rules.
+// `exportPdf` does, under the project and custom rules.  The custom rules beside
+// the board (its namesake .kicad_dru, if there is one) also set the solder mask's
+// and paste's openings, where they have rules for those.
 // `exportDrill` writes the drill files into DIRECTORY with Board::exportDrill,
 // named after the board file, its settings a fresh drill job's (see
 // board::DrillOptions) but in millimetres unless `--units in`; `--report`
@@ -238,7 +240,9 @@
 // already the default here.  `--net-filter` takes comma-separated wildcard
 // patterns; `--user-origin` a point such as `25x40mm` (millimetres without a
 // unit).  It exports the zone fills stored in the file, or with
-// `--refill-zones` refills them first as `exportPdf` does.  Footprints'
+// `--refill-zones` refills them first as `exportPdf` does.  The custom rules
+// beside the board set the mask's and paste's openings as for `exportGerbers`.
+// Footprints'
 // STEP models are copied in unless `--no-components` or `--board-only`;
 // `--component-filter` takes wildcard patterns of references separated by
 // commas or spaces.  As with `kicad-cli`, a VRML model is replaced by the
@@ -1419,6 +1423,7 @@ namespace {
         const std::string baseName = input.stem().string();
         auto written = timed("write " + directory.string(), [&]() -> qicad::Result<std::vector<fs::path>> {
             if (request.gerbers) {
+                request.gerbers->rules = files->rules ? &*files->rules : nullptr;
                 request.gerbers->baseName = baseName;
                 return board.exportGerbers(directory, environment, *request.gerbers);
             }
@@ -1845,6 +1850,7 @@ namespace {
         std::string extension = output.extension().string();
         std::ranges::transform(extension, extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
         request.step.compressed = extension == ".stpz";
+        request.step.rules = files->rules ? &*files->rules : nullptr;
         std::vector<qicad::board::StepWarning> warnings;
         auto written = timed("write " + output.string(), [&] {
             if (request.gltf) {

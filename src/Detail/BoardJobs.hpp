@@ -51,16 +51,20 @@ namespace qicad::detail {
         /// left undrilled and none removed for want of a connection.
         [[nodiscard]] static Result<std::vector<board::CopperShape>> wholeLands(const Board& board, const board::Item& item, const std::string& layer,
                                                                                 const Environment& environment);
-        /// What `item` has on `layer`, as Board::layerShapes() finds it but with
+        /// What `item` has on the copper layer `layer`, as Board::copperShapes() finds it but with
         /// every land left undrilled, as plots draw them.
         [[nodiscard]] static Result<std::vector<board::CopperShape>> undrilledShapes(const Board& board, const board::Item& item, const std::string& layer,
                                                                                      const Environment& environment);
-        /// What `item` has on `layer`, as Board::layerShapes() finds it, the
-        /// lines of the text it draws added to `lines` (see textLines()), on
-        /// the board.
+        /// What `item` draws on `layer`, as Board::layerShapes() finds it but
+        /// before any mask or paste margins, and without the openings vias and
+        /// exposed copper make in a mask.
+        [[nodiscard]] static Result<std::vector<board::CopperShape>> drawnShapes(const Board& board, const board::Item& item, const std::string& layer,
+                                                                                 const Environment& environment);
+        /// As drawnShapes(), the lines of the text it draws added to `lines`
+        /// (see textLines()), on the board.
         [[nodiscard]] static Result<std::vector<board::CopperShape>> shapesWithText(const Board& board, const board::Item& item, const std::string& layer,
                                                                                     const Environment& environment, std::vector<TextLine>& lines);
-        /// What `item` has on any layer of the board, as Board::layerShapes() finds it,
+        /// What `item` draws on any layer of the board, as drawnShapes() finds it,
         /// its zones' fills being `fills`.
         [[nodiscard]] static Result<std::vector<board::CopperShape>> shapesOn(const Board& board, const board::Item& item, const std::string& layer,
                                                                               const Environment& environment, const board::ZoneFills& fills);

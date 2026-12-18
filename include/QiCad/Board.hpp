@@ -56,8 +56,10 @@
 #include "QiCad/Board/Item.hpp"
 #include "QiCad/Board/Jobs.hpp"
 #include "QiCad/Board/Layers.hpp"
+#include "QiCad/Board/Outline.hpp"
 #include "QiCad/Board/Scene3d.hpp"
 #include "QiCad/Board/SchematicUpdate.hpp"
+#include "QiCad/Board/TrackItems.hpp"
 #include "QiCad/Board/Setup.hpp"
 #include "QiCad/Board/Versions.hpp"
 #include "QiCad/Board/ZoneFills.hpp"
@@ -549,20 +551,52 @@ namespace qicad {
         /// from `fills` rather than from zoneFills().
         [[nodiscard]] Result<std::vector<board::CopperShape>> copperShapes(const board::Item& item, const std::string& layer, const Environment& environment,
                                                                            const board::ZoneFills& fills) const;
-        /// What `item` draws on any layer of the board, `layer`, a part at a
+        /// What `item` makes on any layer of the board, `layer`, a part at a
         /// time as copperShapes() gives them: on a copper layer exactly
         /// copperShapes().  On another layer, each item drawn there as the
         /// rules above draw it on copper (graphics, text, zones' fills,
         /// barcodes, tables and dimensions on that layer), with no layer
-        /// removal and no holes drilled; pads listing the layer by name, or
-        /// a mask layer as `*.Mask`, at their land on their side's outer
-        /// copper (`F.Cu` for a layer named `F.*`, `B.Cu` otherwise), not
-        /// grown by any mask or paste margin, a non-plated pad's land there
-        /// even where its drill covers it; and no vias.  Fails with
-        /// ErrorCode::InvalidArgument when `layer` is no layer of the board,
-        /// and with text's errors.
-        [[nodiscard]] Result<std::vector<board::CopperShape>> layerShapes(const board::Item& item, const std::string& layer,
-                                                                          const Environment& environment) const;
+        /// removal and no holes drilled; and pads listing the layer by name,
+        /// or a mask layer as `*.Mask`, at their land on their side's outer
+        /// copper (`F.Cu` for a layer named `F.*`, `B.Cu` otherwise), a
+        /// non-plated pad's land there even where its drill covers it.
+        ///
+        /// On a mask layer these are the openings in the mask:
+        ///  * each pad's land is grown by its margin: what the
+        ///    `solder_mask_expansion` rules of `rules` give it, when they give
+        ///    the constraint at all (the `opt` of the one selecting it, else
+        ///    0), else the pad's, its footprint's or the board's
+        ///    `pad_to_mask_clearance` (0 for a pad on technical layers alone);
+        ///  * each via reaching the side's outer copper and not tented there
+        ///    (see protection()) opens its land grown by the board's margin;
+        ///  * tracks, routed arcs and graphics naming the mask besides their
+        ///    outer copper open that copper grown by theirs: the rules', else
+        ///    their own, else the board's.
+        /// On a paste layer these are the stencil's apertures, each pad's land
+        /// grown by its paste margins along its own axes, mx = A + W r and
+        /// my = A + H r (each ratio term to the nanometre; A the
+        /// `solder_paste_abs_margin` rule or the pad's, footprint's or board's
+        /// absolute margin, r the `solder_paste_rel_margin` rule or their
+        /// ratio, W × H the pad's size), each at least minus half its side but
+        /// on a custom pad.  Equal margins, a trapezoid or a custom pad: the
+        /// land offset by mx.  Else the land resized, a rectangle rounded by a
+        /// positive mx, a rounded rectangle keeping its radius ratio, an oval
+        /// its round ends (a chamfered rectangle loses its chamfers).
+        ///
+        /// Rules select only items on this board.  With margin rules each call
+        /// goes over the whole board to apply them, so for a whole layer use
+        /// layerShape().  Fails with ErrorCode::InvalidArgument when `layer`
+        /// is no layer of the board, and with text's errors.
+        [[nodiscard]] Result<std::vector<board::CopperShape>> layerShapes(const board::Item& item, const std::string& layer, const Environment& environment,
+                                                                          const CustomRules* rules = nullptr) const;
+        /// Everything on `layer` as manufactured, in board coordinates: every
+        /// item's layerShapes() united.  On a mask layer, its openings, with any
+        /// web of mask between them narrower than `solder_mask_min_width`
+        /// taken out as Gerber export takes it out (see exportGerbers()).
+        /// On a copper layer each land has its own hole drilled,
+        /// but copper of other items crossing a hole still covers it: take away
+        /// holeShape() for what drilling leaves.  Fails as layerShapes() does.
+        [[nodiscard]] Result<geo::BRep2d> layerShape(const std::string& layer, const Environment& environment, const CustomRules* rules = nullptr) const;
         /// The copper of `item` on `layer`, its parts joined into one shape.
         [[nodiscard]] Result<geo::BRep2d> copperShape(const board::Item& item, const std::string& layer, const Environment& environment) const;
         /// The holes drilled through `item` on the copper layer `layer`, in
@@ -573,6 +607,28 @@ namespace qicad {
         /// them.  Fails with ErrorCode::InvalidArgument when `layer` is no
         /// copper layer of the board.
         [[nodiscard]] Result<geo::BRep2d> holeShape(const board::Item& item, const std::string& layer) const;
+
+        // --- the board as made -------------------------------------------------------
+
+        /// The region Edge.Cuts encloses, in board coordinates: the shapes
+        /// there, footprints' included, by their centre lines, closed shapes as
+        /// they are and the rest joined end to end into loops where their ends
+        /// meet within 0.01 mm.  A loop inside another cuts it out, and one
+        /// inside that adds back.  A fault for each run that does not close,
+        /// each loop that crosses itself, each two that cross or are the same,
+        /// or for there being no shapes at all; with any the region is empty.
+        [[nodiscard]] board::Outline outline() const;
+        /// The stored stackup, or with no layers stored the default for this
+        /// board: from the front, its mask layers 0.01 mm thick, its copper
+        /// 0.035 mm, and dielectrics sharing the rest of its thickness (1.6 mm
+        /// if it gives none) equally, core, prepreg and so on alternately.  A
+        /// default gives no materials, permittivities or loss tangents, as the
+        /// format gives none.
+        [[nodiscard]] board::Stackup effectiveStackup() const;
+        /// How `via` is protected: by its own settings, else the board's
+        /// defaults, else not at all, so open.  In a board read from before
+        /// board::versions::viaProtectionDefaults only tenting is inherited.
+        [[nodiscard]] board::ResolvedViaProtection protection(const board::ViaItem& via) const;
 
         // --- changing items ---------------------------------------------------------
         //
@@ -757,7 +813,8 @@ namespace qicad {
         // colour by net), then its holes (holeShape()) in the non-plated hole
         // style for footprints whose drilled pads are all non-plated and in
         // the background style otherwise.  Each other layer's shapes
-        // (layerShapes()) are filled in the layer's style colour, a
+        // (layerShapes(), but before any margins, and with no vias or exposed
+        // copper on a mask layer) are filled in the layer's style colour, a
         // footprint's reference and value on F.SilkS or B.SilkS in the
         // stylesheet's silkscreen override when it has one; when the drawing
         // settings trim silkscreen, each silkscreen layer's shapes are first
@@ -904,28 +961,11 @@ namespace qicad {
         //  * a land that is a circle, or a rectangle or obround square to the
         //    axes, is flashed with that standard aperture; every other part is
         //    a region (G36), its curves exact (circular arcs as G02/G03);
-        //  * on a mask layer, each pad's land is grown by its margin: the
-        //    `solder_mask_expansion` rules' `opt` when the custom rules give
-        //    the constraint, else the pad's, its footprint's or the board's
-        //    `pad_to_mask_clearance` (0 for a pad on technical layers alone);
-        //    each via reaching the side's outer copper and not tented there
-        //    adds its land grown by the board's margin; tracks, routed arcs
-        //    and graphics naming the mask (`solder_mask`) add their copper on
-        //    the side's outer copper grown by theirs.  With a nonzero
-        //    `solder_mask_min_width`, the openings are healed: each grown by
+        //  * on a mask layer with a nonzero `solder_mask_min_width`, the
+        //    openings are healed, which makes them layerShape(): each grown by
         //    half the web less 1 nm (a zone's fill with chamfered joins) and
         //    made polygons to within `rules.max_error`, united, shrunk by as
         //    much with chamfered joins and united with the openings;
-        //  * on a paste layer, each pad's land is grown by its paste margins
-        //    along its own axes, mx = A + W r and my = A + H r (each ratio
-        //    term to the nanometre; A the `solder_paste_abs_margin` rule or
-        //    the pad's, footprint's or board's absolute margin, r the
-        //    `solder_paste_rel_margin` rule or their ratio, W × H the pad's
-        //    size), each at least minus half its side but on a custom pad.
-        //    Equal margins, a trapezoid or a custom pad: the land offset by
-        //    mx.  Else the land resized, a rectangle rounded by a positive mx,
-        //    a rounded rectangle keeping its radius ratio, an oval its round
-        //    ends (a chamfered rectangle loses its chamfers);
         //  * with `subtractMaskFromSilk`, silkscreen less its side's mask
         //    image as above;
         //  * footprint references and values (their fields, and text showing
@@ -2434,7 +2474,9 @@ namespace qicad {
 
         void markSaved() const;
 
-        /// The copper of `item` on `layer`, as layerShapes(); `fills` null means
+        /// What `item` draws on `layer`, as layerShapes() but before any mask or
+        /// paste margins, and without the openings vias and exposed copper make
+        /// in a mask; `fills` null means
         /// a job's copy, whose zones' fills must be passed to it.  `wholeLandsOnly`
         /// gives only pads and vias, their own holes left undrilled; `undrilled`
         /// leaves every land undrilled, layer removal still applying.  `lines`,

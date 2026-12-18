@@ -418,16 +418,17 @@ namespace qicad {
 
         // --- openings in the solder mask, which the mask's and the silkscreen's checks share ---
 
-        /// Whether `via` is tented on a side: by its own setting, else the board's, else not, as a
-        /// drill symbol's protection flags take it.
-        [[nodiscard]] bool tented(const board::ViaItem& via, const std::optional<board::Setup>& setup, bool front);
-
         /// The mask's default expansion: the board's `pad_to_mask_clearance`, else 0.  A legacy project's
         /// `rules.solder_mask_clearance` is migrated into it on import, and is no fallback here.
-        [[nodiscard]] double boardMaskMargin(const DrcInputs& inputs);
+        [[nodiscard]] double boardMaskMargin(const Board& board);
 
-        /// The mask layer the track, routed arc or graphic at `reference` names besides its outer copper,
-        /// which its copper shows through; none for anything else.
+        /// Whether the top-level `item`, or one of its footprint's children, shows its copper through `mask`.
+        [[nodiscard]] bool holdsExposing(const board::Item& item, const std::string& mask);
+
+        /// The mask layer the track, routed arc or graphic `item`, or the child `child` of the footprint
+        /// `item`, names besides its outer copper, which its copper shows through; none for anything else.
+        [[nodiscard]] std::optional<std::string> exposedMaskOf(const board::Item& item, const std::optional<std::size_t>& child);
+        /// That of the item at `reference`.
         [[nodiscard]] std::optional<std::string> exposedMaskOf(const Board& board, const board::ItemReference& reference);
 
         /// What the mask opens beyond the copper of the item at `reference`, on `mask`.  For a pad with a
@@ -436,6 +437,14 @@ namespace qicad {
         /// boardMaskMargin().  For a pad on technical layers alone, 0, as it is the mask shape it stores.
         /// For a via, boardMaskMargin().
         [[nodiscard]] double maskMargin(const DrcInputs& inputs, const board::ItemReference& reference, const std::string& mask);
+        /// The same of the top-level `item`, or its child `reference.child`, under `rules` (null for none),
+        /// which know it as `reference`.
+        [[nodiscard]] double maskMargin(const Board& board, const ClearanceResolver* rules, const board::Item& item, const board::ItemReference& reference,
+                                        const std::string& mask);
+
+        /// The opening `via` makes in the mask over the outer copper layer `copper`: none if it is tented
+        /// there or does not reach it, else its land there grown by boardMaskMargin().
+        [[nodiscard]] std::optional<geo::BRep2d> viaOpening(const Board& board, const board::ViaItem& via, const std::string& copper);
 
         /// The most any opening can reach beyond its copper, and at least 0.
         [[nodiscard]] double widestMaskMargin(const DrcInputs& inputs);
@@ -446,10 +455,9 @@ namespace qicad {
         /// index on its copper layer alone, so exposedMaskOf() finds that.
         [[nodiscard]] bool opensMask(const Board& board, const board::ItemReference& reference);
 
-        /// The openings vias make in the mask of a side, `copper` its outer copper layer: each via
-        /// reaching `copper` not tented there, its land there grown by boardMaskMargin().  None if
-        /// `copper` is not in `stack`.
-        [[nodiscard]] LayerCopper viaOpenings(const DrcInputs& inputs, const std::vector<std::string>& stack, const std::string& copper, bool front);
+        /// The openings vias make in the mask of a side, `copper` its outer copper layer, as viaOpening()
+        /// makes each.  None if `copper` is not in `stack`.
+        [[nodiscard]] LayerCopper viaOpenings(const DrcInputs& inputs, const std::vector<std::string>& stack, const std::string& copper);
 
         /// The openings in `mask` of the top-level `items`: pads' lands there grown by maskMargin(),
         /// graphics, text and zones' stored fills as they are drawn there, and the copper on `copper`, the

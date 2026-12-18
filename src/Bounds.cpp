@@ -20,6 +20,7 @@
 #include <variant>
 #include <vector>
 
+#include "Detail/Copper.hpp"
 #include "Detail/DimensionText.hpp"
 #include "Detail/DrillTotals.hpp"
 #include "Detail/FootprintVariables.hpp"
@@ -1791,27 +1792,14 @@ namespace qicad {
         /// Every hole a drill map can mark: pad holes on the normal F.Cu to B.Cu
         /// span, each via on its own layers, and each via backdrill.
         std::vector<DrillHole> drillHoles(const board::Content& board) {
-            // A via's effective protection: its own, else the board's default
-            // (before board::versions::viaProtectionDefaults, off for all but
-            // tenting).
-            const bool inherits = board.version >= board::versions::viaProtectionDefaults;
-            const board::Setup defaults = board.setup.value_or(board::Setup{});
-            const auto side = [](const std::optional<board::ViaProtection>& p, bool front) {
-                return p ? (front ? p->front : p->back) : std::optional<bool>{};
-            };
+            // A via's effective protection, as the specification's eight flags.
             const auto protectionOf = [&](const board::ViaItem& via) {
-                const auto pick = [&](std::optional<bool> own, std::optional<bool> fallback, bool always) {
-                    return own.value_or((inherits || always) && fallback.value_or(false)) ? '1' : '0';
-                };
-                return std::string{
-                    pick(via.filling, defaults.filling, false),
-                    pick(via.capping, defaults.capping, false),
-                    pick(side(via.covering, true), side(defaults.covering, true), false),
-                    pick(side(via.covering, false), side(defaults.covering, false), false),
-                    pick(side(via.plugging, true), side(defaults.plugging, true), false),
-                    pick(side(via.plugging, false), side(defaults.plugging, false), false),
-                    pick(side(via.tenting, true), side(defaults.tenting, true), true),
-                    pick(side(via.tenting, false), side(defaults.tenting, false), true)};
+                const board::ResolvedViaProtection p = detail::viaProtection(via, board.setup, board.version);
+                std::string out;
+                for (const bool flag : {p.filled, p.capped, p.coveredFront, p.coveredBack, p.pluggedFront, p.pluggedBack, p.tentedFront, p.tentedBack}) {
+                    out += flag ? '1' : '0';
+                }
+                return out;
             };
             std::vector<DrillHole> holes;
             const board::DrillMapSpan normal{"F.Cu", "B.Cu", false, false};

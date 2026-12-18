@@ -32,7 +32,7 @@
 
 namespace qicad {
 
-    Result<void> detail::refillAllZones(Board& board, const Environment& environment) {
+    Result<void> detail::refillAllZones(Board& board, const Environment& environment, const CustomRules* rules) {
         std::size_t expected = 0;
         for (const auto& zone : board.zones()) {
             if (!zone.keepout && !(zone.placement && zone.placement->enabled)) {
@@ -51,7 +51,7 @@ namespace qicad {
             std::optional<Error> failure;
         };
         auto collected = std::make_shared<Collected>();
-        board.refillZones(environment, nullptr, [collected](Result<board::ZoneFillResult> result) {
+        board.refillZones(environment, rules, [collected](Result<board::ZoneFillResult> result) {
             const std::lock_guard lock(collected->mutex);
             if (result) {
                 collected->results.push_back(std::move(*result));

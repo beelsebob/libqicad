@@ -1020,14 +1020,15 @@ namespace qicad {
                    type == ConstraintType::TextHeight || type == ConstraintType::TextThickness || type == ConstraintType::ConnectionWidth ||
                    type == ConstraintType::SolderMaskExpansion || type == ConstraintType::Length || type == ConstraintType::Skew ||
                    type == ConstraintType::ViaCount || type == ConstraintType::DifferentialPairGap || type == ConstraintType::DifferentialPairUncoupled ||
-                   type == ConstraintType::NetChainLength || type == ConstraintType::StubLength;
+                   type == ConstraintType::NetChainLength || type == ConstraintType::StubLength ||
+                   type == ConstraintType::SolderPasteAbsoluteMargin || type == ConstraintType::SolderPasteRelativeMargin;
         }
 
         /// Whether a constraint's values are plain numbers rather than lengths.
         bool unitless(customRules::ConstraintType type) {
             using customRules::ConstraintType;
             return type == ConstraintType::HoleAspectRatio || type == ConstraintType::MicroviaStackDepth || type == ConstraintType::TrackAngle ||
-                   type == ConstraintType::ViaCount;
+                   type == ConstraintType::ViaCount || type == ConstraintType::SolderPasteRelativeMargin;
         }
 
         void addRules(ClearanceData& data, const CustomRules& rules) {

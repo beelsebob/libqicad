@@ -1,0 +1,5 @@
+(version 1)
+(rule "mask"
+	(constraint solder_mask_expansion (opt 0.23mm)))
+(rule "paste"
+	(constraint solder_paste_abs_margin (opt -0.17mm)))

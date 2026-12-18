@@ -11,6 +11,10 @@
 
 #include "QiCad/Geometry/Vector.hpp"
 
+namespace qicad {
+    class CustomRules;
+}  // namespace qicad
+
 namespace qicad::board {
 
     /// What a Gerber export does: the settings of a `pcb_export_gerbers`
@@ -68,6 +72,11 @@ namespace qicad::board {
         std::optional<std::string> variant{};
         /// The time written as each file's creation date; none for now.
         std::optional<std::chrono::system_clock::time_point> creationDate{};
+        /// The project's custom rules, whose `solder_mask_expansion`,
+        /// `solder_paste_abs_margin` and `solder_paste_rel_margin` rules set
+        /// the openings, and which `checkZones` refills under; none for none.
+        /// They must outlive the call.
+        const CustomRules* rules = nullptr;
     };
 
     /// What a drill export does: the settings of a `pcb_export_drill` job,
@@ -253,6 +262,10 @@ namespace qicad::board {
         std::optional<std::string> name{};
         /// The time written as the file's time stamp; none for now.
         std::optional<std::chrono::system_clock::time_point> creationDate{};
+        /// The project's custom rules, which set the solder mask's openings
+        /// and the paste's as GerberOptions::rules does; none for none.  They
+        /// must outlive the call.
+        const CustomRules* rules = nullptr;
     };
 
     /// The settings of a board's 3D scene of triangles (Board::scene3d()),

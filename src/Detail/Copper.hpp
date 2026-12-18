@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <utility>
@@ -10,6 +11,7 @@
 
 #include "QiCad/Board.hpp"
 #include "QiCad/Board/FootprintInstanceItem.hpp"
+#include "QiCad/Board/TrackItems.hpp"
 #include "QiCad/Board/ZoneItem.hpp"
 #include "QiCad/DesignRules.hpp"
 #include "QiCad/Geometry/BRep.hpp"
@@ -29,6 +31,10 @@ namespace qicad::detail {
 
     /// The board's copper layers, in stack order.
     [[nodiscard]] std::vector<std::string> copperStack(const Board& board);
+
+    /// Where `item`, a top-level item of `board` or a copy of one, is among its items; none if
+    /// it is not there.
+    [[nodiscard]] std::optional<std::size_t> positionOf(const Board& board, const board::Item& item);
 
     /// The frame `footprint` places its children in on the board.
     [[nodiscard]] Matrix3x3d footprintFrame(const board::FootprintInstanceItem& footprint);
@@ -65,6 +71,11 @@ namespace qicad::detail {
     /// What `footprint`'s scale makes of a round drill, as Board::holeShape() scales one.
     [[nodiscard]] double drillScale(const board::FootprintInstanceItem& footprint);
 
+    /// How `via` is protected on a board of format `version` with `setup`: by its own
+    /// settings, else the board's, else not at all.  Before
+    /// board::versions::viaProtectionDefaults only tenting is inherited.
+    [[nodiscard]] board::ResolvedViaProtection viaProtection(const board::ViaItem& via, const std::optional<board::Setup>& setup, std::int64_t version);
+
     /// Whether a layer of a stackup is copper or a dielectric, which make up the board's
     /// thickness, rather than mask, paste or silkscreen.
     [[nodiscard]] bool stackupBody(const board::StackupLayer& layer);
@@ -75,7 +86,7 @@ namespace qicad::detail {
     /// The board's stored stackup, or with none stored its default: every foil 0.035 mm and
     /// each mask layer it enables 0.01 mm, the rest of its thickness (1.6 mm if it gives
     /// none) shared equally among the dielectrics, which from the front are core, prepreg,
-    /// and so on.
+    /// and so on, and the mask layers outside them all.
     [[nodiscard]] board::Stackup effectiveStackup(const Board& board, const std::vector<std::string>& stack);
 
     /// How far each copper layer of `stack` lies from each face of the board, by position

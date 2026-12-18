@@ -248,8 +248,8 @@ namespace qicad {
         // `hole_size`, `hole_aspect_ratio`, `annular_width`, `via_diameter`,
         // `microvia_stack_depth`, `track_width`, `track_segment_length`, `track_angle`,
         // `text_height`, `text_thickness`, `connection_width`, `courtyard_clearance`,
-        // `silk_clearance`, `solder_mask_expansion` (its `opt`) and `min_resolved_spokes` (a count,
-        // its `min`).  Besides the copper items, a drilled pad with no copper is known here, as are a
+        // `silk_clearance`, `solder_mask_expansion`, `solder_paste_abs_margin` and
+        // `solder_paste_rel_margin` (their `opt`) and `min_resolved_spokes` (a count, its `min`).  Besides the copper items, a drilled pad with no copper is known here, as are a
         // table's cells, and if a rule gives `physical_clearance`, `physical_hole_clearance`,
         // `silk_clearance` or `bridged_mask`,
         // whatever is on a non-copper physical layer (see detail::physicalLayer()); and if a rule

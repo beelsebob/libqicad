@@ -9,6 +9,7 @@
 #include <ctime>
 #include <filesystem>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <numbers>
 #include <optional>
@@ -22,21 +23,18 @@
 #include "Detail/BoardDrawing.hpp"
 #include "Detail/BoardJobs.hpp"
 #include "Detail/Copper.hpp"
-#include "Detail/DesignRules.hpp"
 #include "Detail/Fabrication.hpp"
 #include "Detail/Files.hpp"
 #include "Detail/FootprintVariables.hpp"
+#include "Detail/LayerShapes.hpp"
 #include "QiCad/Board.hpp"
 #include "QiCad/Board/Items.hpp"
-#include "QiCad/Clearances.hpp"
-#include "QiCad/CustomRules/Constraint.hpp"
 #include "QiCad/Environment.hpp"
 #include "QiCad/Geometry/Arc.hpp"
 #include "QiCad/Geometry/BRep.hpp"
 #include "QiCad/Geometry/Box.hpp"
 #include "QiCad/Geometry/Circle.hpp"
 #include "QiCad/Geometry/Line.hpp"
-#include "QiCad/Geometry/RoundBox.hpp"
 #include "QiCad/Geometry/Transform.hpp"
 #include "QiCad/Gerber.hpp"
 #include "QiCad/Indirect.hpp"
@@ -47,7 +45,6 @@ namespace qicad {
 
     namespace {
 
-        using customRules::ConstraintType;
         using geo::BRep2d;
         using Edge = BRep2d::Edge;
 
@@ -55,13 +52,6 @@ namespace qicad {
         constexpr double sketchWidth = 0.1;
         /// The fabrication line width when the project gives none.
         constexpr double defaultFabLineWidth = 0.1;
-        /// The board's geometric approximation error when the project gives none.
-        constexpr double defaultMaxError = 0.005;
-
-        /// `length` to the nearest nanometre, halves away from zero.
-        double toNanometre(double length) {
-            return std::round(length * 1e6) / 1e6;
-        }
 
         // --- layers -------------------------------------------------------------------
 
@@ -294,8 +284,6 @@ namespace qicad {
             /// The `.AperFunction` values; none for none.
             std::vector<std::string> function{};
             gerber::Attributes objectAttributes{};
-            /// Whether it is a zone's fill, which mask healing grows with chamfered joins.
-            bool zone = false;
         };
 
         bool near(double a, double b) {
@@ -572,7 +560,7 @@ namespace qicad {
         class Plotter {
         public:
             Plotter(const Board& board, const Environment& environment, const board::GerberOptions& options)
-                : _board(board), _environment(environment), _options(options), _stack(detail::copperStack(board)), _resolver(board, environment) {}
+                : _board(board), _environment(environment), _options(options), _shapes(board, environment, options.rules) {}
 
             /// The image of `layer`.
             Result<std::vector<Part>> image(const std::string& layer) {
@@ -586,18 +574,6 @@ namespace qicad {
             }
 
         private:
-            /// `margin`, or what the custom rules give `constraint` for the item at
-            /// `reference`, when they give the constraint at all.
-            double ruled(ConstraintType constraint, const board::ItemReference& reference, const std::string& layer, double margin) const {
-                if (!_resolver.hasRule(constraint)) {
-                    return margin;
-                }
-                const board::RuleBounds bounds = _resolver.ruleBounds(constraint, reference, layer);
-                return bounds.opt ? bounds.opt->value : 0.0;
-            }
-
-            double boardMaskMargin() const { return _board.setup() ? _board.setup()->padToMaskClearance.value_or(0.0) : 0.0; }
-
             /// Object attributes of a part of the top-level item `item`, the
             /// footprint child `child` if any.
             gerber::Attributes objectAttributes(const board::Item& item, std::optional<std::size_t> child, const std::optional<NetName>& net) const {
@@ -778,21 +754,17 @@ namespace qicad {
                     if (dnp && _options.hideDnpOnFab) {
                         continue;
                     }
-                    auto shapes = _board.layerShapes(item, layer, _environment);
+                    auto shapes = _shapes.of(item, i, layer);
                     if (!shapes) {
                         return std::unexpected(shapes.error());
                     }
-                    for (auto& part : *shapes) {
+                    for (auto& [part, zone] : *shapes) {
                         bool skip = false;
                         BRep2d shape = std::move(part.shape);
                         visitAt(item, part.child, [&](const auto& value) {
                             using T = std::decay_t<decltype(value)>;
                             if constexpr (std::is_same_v<T, board::FootprintProperty> || std::is_same_v<T, board::FootprintText>) {
                                 skip = skippedText(value);
-                            } else if constexpr (std::is_same_v<T, board::PadItem>) {
-                                if (isPaste(layer) && footprint) {
-                                    shape = pasteShape(value, *footprint, {i, part.child}, layer, std::move(shape));
-                                }
                             } else if constexpr (std::is_same_v<T, board::ShapeItem>) {
                                 if (!mask) {
                                     const Matrix3x3d frame = footprint && part.child ? detail::footprintFrame(*footprint) * value.position().matrix()
@@ -853,15 +825,6 @@ namespace qicad {
                 return defaultFabLineWidth;
             }
 
-            /// The board's geometric approximation error.
-            double maxError() const {
-                const Project* project = _environment.project;
-                if (project && project->boardSettings() && project->boardSettings()->designSettings && project->boardSettings()->designSettings->rules) {
-                    return project->boardSettings()->designSettings->rules->maxError.value_or(defaultMaxError);
-                }
-                return defaultMaxError;
-            }
-
             /// The corners, in order round it, of the rectangle square to
             /// `footprint` round its courtyard on the side of `layer`, or with
             /// none round its body: its pads' lands and its shapes on that fab
@@ -899,168 +862,27 @@ namespace qicad {
                     geo::transformPoint(toBoard, box->end), geo::transformPoint(toBoard, Point2d{box->start.x(), box->end.y()})};
             }
 
-            /// A pad's paste aperture, `land` its shape on the paste layer
-            /// `layer`: grown by the margins `mx` and `my` along the pad's own
-            /// axes, from the absolute margin and the ratio of the pad's size.
-            BRep2d pasteShape(const board::PadItem& pad, const board::FootprintInstanceItem& footprint, const board::ItemReference& reference,
-                              const std::string& layer, BRep2d land) const {
-                if (std::ranges::none_of(pad.layers, [](const std::string& name) { return name.ends_with(".Cu"); })) {
-                    return land;
-                }
-                const auto& setup = _board.setup();
-                const double absolute = ruled(
-                    ConstraintType::SolderPasteAbsoluteMargin, reference, layer,
-                    pad.solderPasteMargin.value_or(footprint.footprint.solderPasteMargin.value_or(setup ? setup->padToPasteClearance.value_or(0.0) : 0.0)));
-                const double ratio = ruled(ConstraintType::SolderPasteRelativeMargin, reference, layer,
-                                           pad.solderPasteMarginRatio.value_or(footprint.footprint.solderPasteMarginRatio.value_or(
-                                               setup ? setup->padToPasteClearanceRatio.value_or(0.0) : 0.0)));
-                const Vector2d size = pad.size.value_or(Vector2d{});
-                double mx = absolute + toNanometre(size.x() * ratio);
-                double my = absolute + toNanometre(size.y() * ratio);
-                const bool custom = pad.shape == board::PadShape::Custom;
-                if (!custom) {
-                    // At least minus half the size, by integer division in nanometres.
-                    const auto half = [](double length) {
-                        return static_cast<double>(std::llround(length * 1e6) / 2) / 1e6;
-                    };
-                    mx = std::max(mx, -half(size.x()));
-                    my = std::max(my, -half(size.y()));
-                }
-                if (custom || pad.shape == board::PadShape::Trapezoid || std::abs(mx - my) < 5e-7) {
-                    return mx == 0.0 ? land : land.expanded(mx);
-                }
-                // Unequal margins: the shape resized in the pad's axes.
-                const Vector2d grown{size.x() + 2.0 * mx, size.y() + 2.0 * my};
-                if (!(grown.x() > 0.0) || !(grown.y() > 0.0)) {
-                    return {};
-                }
-                double radius = 0.0;
-                switch (pad.shape) {
-                    case board::PadShape::Rectangle:
-                        radius = std::max(mx, 0.0);
-                        break;
-                    case board::PadShape::RoundRectangle:
-                        radius = std::clamp(pad.roundrectRratio.value_or(0.0), 0.0, 0.5) * std::min(grown.x(), grown.y());
-                        break;
-                    default:  // Circles and ovals: round ends.
-                        radius = std::min(grown.x(), grown.y()) / 2.0;
-                        break;
-                }
-                const Point2d offset = pad.drill ? pad.drill->offset.value_or(Point2d{}) : Point2d{};
-                BRep2d shape = geo::RoundBox2d{geo::Box2d{offset - grown / 2.0, offset + grown / 2.0}, radius}.brep();
-                return detail::placedShape(std::move(shape), detail::footprintFrame(footprint) * pad.position().matrix());
-            }
-
-            /// The openings of the mask layer `mask`, before healing.
+            /// The openings of the mask layer `mask`, healed.
             Result<std::vector<Part>> maskOpenings(const std::string& mask) {
                 if (const auto found = _openings.find(mask); found != _openings.end()) {
                     return found->second;
                 }
-                std::vector<Part> out;
-                const std::string copper = sideCopper(mask);
-                const bool front = isFront(mask);
-                const bool hasCopper = std::ranges::find(_stack, copper) != _stack.end();
+                std::vector<detail::LayerPart> openings;
                 const auto& items = _board.items();
                 for (std::size_t i = 0; i < items.size(); ++i) {
-                    const board::Item& item = items[i];
-                    const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&item);
-                    auto shapes = _board.layerShapes(item, mask, _environment);
-                    if (!shapes) {
-                        return std::unexpected(shapes.error());
+                    auto parts = _shapes.of(items[i], i, mask);
+                    if (!parts) {
+                        return std::unexpected(parts.error());
                     }
-                    for (auto& part : *shapes) {
-                        double margin = 0.0;
-                        visitAt(item, part.child, [&](const auto& value) {
-                            if constexpr (std::is_same_v<std::decay_t<decltype(value)>, board::PadItem>) {
-                                if (std::ranges::any_of(value.layers, [](const std::string& name) { return name.ends_with(".Cu"); })) {
-                                    margin = ruled(ConstraintType::SolderMaskExpansion, {i, part.child}, mask,
-                                                   value.solderMaskMargin.value_or(footprint && footprint->footprint.solderMaskMargin
-                                                                                       ? *footprint->footprint.solderMaskMargin
-                                                                                       : boardMaskMargin()));
-                                }
-                            }
-                        });
-                        bool zone = false;
-                        visitAt(item, part.child, [&](const auto& value) { zone = std::is_same_v<std::decay_t<decltype(value)>, board::ZoneItem>; });
-                        BRep2d shape = margin == 0.0 ? std::move(part.shape) : part.shape.expanded(margin);
-                        if (!shape.loops.empty()) {
-                            out.push_back(shapePart(std::move(shape)));
-                            out.back().zone = zone;
-                        }
-                    }
-                    if (!hasCopper) {
-                        continue;
-                    }
-                    // Vias not tented on this side.
-                    if (const auto* via = qicad::getIf<board::ViaItem>(&item)) {
-                        const board::ViaLayers span = via->layers.value_or(board::ViaLayers{"F.Cu", "B.Cu"});
-                        const double diameter = via->diameter(copper).value_or(0.0);
-                        if (!detail::tented(*via, _board.setup(), front) && (span.start == copper || span.end == copper) && diameter > 0.0) {
-                            if (const double radius = diameter / 2.0 + boardMaskMargin(); radius > 0.0) {
-                                out.push_back(shapePart(geo::Circle2d{via->position().position, radius}.brep()));
-                            }
-                        }
-                        continue;
-                    }
-                    // Copper showing through the mask.
-                    const auto exposes = [&](const auto& value) -> std::optional<double> {
-                        if constexpr (requires {
-                                          value.maskLayer;
-                                          value.solderMaskMargin;
-                                      }) {
-                            if (value.maskLayer == std::optional<std::string>(mask)) {
-                                return value.solderMaskMargin.value_or(boardMaskMargin());
-                            }
-                        }
-                        return std::nullopt;
-                    };
-                    bool any = false;
-                    qicad::visit([&](const auto& value) { any = any || exposes(value).has_value(); }, item);
-                    if (footprint) {
-                        for (const auto& child : footprint->footprint.items) {
-                            qicad::visit([&](const auto& value) { any = any || exposes(value).has_value(); }, child);
-                        }
-                    }
-                    if (!any) {
-                        continue;
-                    }
-                    auto shown = _board.copperShapes(item, copper, _environment);
-                    if (!shown) {
-                        return std::unexpected(shown.error());
-                    }
-                    for (auto& part : *shown) {
-                        std::optional<double> margin;
-                        visitAt(item, part.child, [&](const auto& value) { margin = exposes(value); });
-                        if (margin) {
-                            const double grown = ruled(ConstraintType::SolderMaskExpansion, {i, part.child}, mask, *margin);
-                            BRep2d shape = grown == 0.0 ? std::move(part.shape) : part.shape.expanded(grown);
-                            if (!shape.loops.empty()) {
-                                out.push_back(shapePart(std::move(shape)));
-                            }
-                        }
-                    }
+                    std::ranges::move(*parts, std::back_inserter(openings));
                 }
-                // The least web of mask: openings nearer than it are joined.
-                const double web = _board.setup() ? _board.setup()->solderMaskMinWidth.value_or(0.0) : 0.0;
-                if (web > 0.0 && !out.empty()) {
-                    // Each opening grown as a polygon (a zone's fill with chamfered
-                    // joins), the growths united and shrunk with chamfered joins,
-                    // and the openings themselves added back.
-                    const double reach = web / 2.0 - 1e-6;
-                    const double tolerance = maxError();
-                    std::vector<BRep2d> shapes;
-                    std::vector<BRep2d> grown;
-                    for (auto& part : out) {
-                        if (reach > 0.0) {
-                            grown.push_back(
-                                (part.zone ? part.shape.expanded(reach, BRep2d::Join::square, tolerance) : part.shape.expanded(reach)).flattened(tolerance));
-                        }
-                        shapes.push_back(std::move(part.shape));
+                std::vector<Part> out;
+                if (_shapes.heals(mask) && !openings.empty()) {
+                    out.push_back(shapePart(_shapes.healed(std::move(openings)), {}, {}, false));
+                } else {
+                    for (auto& opening : openings) {
+                        out.push_back(shapePart(std::move(opening.part.shape)));
                     }
-                    const BRep2d all = BRep2d::united(shapes);
-                    BRep2d healed = reach > 0.0 ? BRep2d::united(grown).expanded(-reach, BRep2d::Join::square, tolerance).united(all) : all;
-                    out.clear();
-                    out.push_back(shapePart(std::move(healed), {}, {}, false));
                 }
                 _openings.emplace(mask, out);
                 return out;
@@ -1071,8 +893,7 @@ namespace qicad {
             const Board& _board;
             const Environment& _environment;
             const board::GerberOptions& _options;
-            std::vector<std::string> _stack;
-            ClearanceResolver _resolver;
+            detail::LayerShapes _shapes;
             std::map<std::string, std::vector<Part>> _openings;
         };
 
@@ -1246,7 +1067,12 @@ namespace qicad {
             }
             job["FilesAttributes"] = attributes;
             nlohmann::ordered_json materials = nlohmann::ordered_json::array();
+            const bool stored = board.setup() && board.setup()->stackup && !board.setup()->stackup->layers.empty();
             for (const auto& layer : stackup.layers) {
+                // A default stackup says only what the board's body is made of.
+                if (!stored && !detail::stackupBody(layer)) {
+                    continue;
+                }
                 nlohmann::ordered_json entry;
                 const std::string type = layer.type.value_or("");
                 if (layer.name.ends_with(".Cu")) {
@@ -1277,7 +1103,8 @@ namespace qicad {
 
     }  // namespace
 
-    Result<void> detail::prepareFabrication(const Board& self, const Environment& base, bool refill, const std::optional<std::string>& variant, Prepared& out) {
+    Result<void> detail::prepareFabrication(const Board& self, const Environment& base, bool refill, const CustomRules* rules, const std::optional<std::string>& variant,
+                                            Prepared& out) {
         out.environment = base;
         if (variant) {
             out.environment.variant = variant;
@@ -1285,7 +1112,7 @@ namespace qicad {
         if (refill) {
             out.refilled.emplace(self);
             out.environment.board = &*out.refilled;
-            if (auto filled = refillAllZones(*out.refilled, out.environment); !filled) {
+            if (auto filled = refillAllZones(*out.refilled, out.environment, rules); !filled) {
                 return std::unexpected(filled.error());
             }
         } else {
@@ -1294,8 +1121,8 @@ namespace qicad {
         return {};
     }
 
-    Result<geo::BRep2d> detail::plotImage(const Board& board, const Environment& environment, const std::string& layer) {
-        const board::GerberOptions options;
+    Result<geo::BRep2d> detail::plotImage(const Board& board, const Environment& environment, const std::string& layer, const CustomRules* rules) {
+        const board::GerberOptions options{.rules = rules};
         Plotter plotter(board, environment, options);
         auto parts = plotter.image(layer);
         if (!parts) {
@@ -1319,7 +1146,7 @@ namespace qicad {
 
     Result<std::string> Board::gerberData(const std::string& layer, const Environment& environment, const board::GerberOptions& options) const {
         detail::Prepared prepared;
-        if (auto ready = detail::prepareFabrication(*this, environment, options.checkZones, options.variant, prepared); !ready) {
+        if (auto ready = detail::prepareFabrication(*this, environment, options.checkZones, options.rules, options.variant, prepared); !ready) {
             return std::unexpected(ready.error());
         }
         const Board& board = prepared.refilled ? *prepared.refilled : *this;
@@ -1345,7 +1172,7 @@ namespace qicad {
             return std::unexpected(Error{ErrorCode::InvalidArgument, "Gerber precision must be 5 or 6"});
         }
         detail::Prepared prepared;
-        if (auto ready = detail::prepareFabrication(*this, environment, options.checkZones, options.variant, prepared); !ready) {
+        if (auto ready = detail::prepareFabrication(*this, environment, options.checkZones, options.rules, options.variant, prepared); !ready) {
             return std::unexpected(ready.error());
         }
         const Board& board = prepared.refilled ? *prepared.refilled : *this;
@@ -1394,7 +1221,7 @@ namespace qicad {
 
     Result<void> Board::exportGerber(const std::filesystem::path& path, const Environment& environment, const board::GerberOptions& options) const {
         detail::Prepared prepared;
-        if (auto ready = detail::prepareFabrication(*this, environment, options.checkZones, options.variant, prepared); !ready) {
+        if (auto ready = detail::prepareFabrication(*this, environment, options.checkZones, options.rules, options.variant, prepared); !ready) {
             return std::unexpected(ready.error());
         }
         const Board& board = prepared.refilled ? *prepared.refilled : *this;

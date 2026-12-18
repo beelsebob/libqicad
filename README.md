@@ -568,6 +568,28 @@ as single contours with cut-ins. Standard pad and via shapes are flashed. These 
 written yet: the worksheet, pad numbers on fab layers, drill maps and the via-protection
 (IPC-4761) files.
 
+### What a board is as made
+
+`Board` gives what its Gerber and STEP exports and design rule checks work from, so that a
+program using it need not work it out again:
+
+```cpp
+auto mask = board->layerShape("F.Mask", environment, &rules);  // openings: margins, untented vias, webs healed
+auto parts = board->layerShapes(item, "F.Paste", environment); // one item's, a part at a time
+
+board::Outline outline = board->outline();                     // Edge.Cuts, footprints' included
+for (const board::OutlineFault& fault : outline.faults) {}     // its condition, places and items
+
+board::Stackup stackup = board->effectiveStackup();            // stored, or this board's default
+board::ResolvedViaProtection via = board->protection(viaItem); // its own, else the board's, else none
+```
+
+`rules` (a `CustomRules`) is optional. Its `solder_mask_expansion` and solder paste margin
+rules set the openings; give the same ones to `GerberOptions::rules` and `StepOptions::rules`
+(`MeshOptions::model.rules` for glTF) for exports that agree. `qicad exportGerbers`,
+`exportStep` and `exportGltf` use the `.kicad_dru` file beside the board. A default stackup
+leaves permittivity and loss tangent unset.
+
 ### Exporting the BoM and placement file for assembly
 
 The bill of materials and placement (pick-and-place) file an assembler wants with the

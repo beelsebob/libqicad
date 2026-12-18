@@ -43,6 +43,7 @@
 #include <variant>
 #include <vector>
 
+#include "QiCad/Board/Outline.hpp"
 #include "QiCad/Clearances.hpp"
 #include "QiCad/Common.hpp"
 #include "QiCad/CustomRules.hpp"
@@ -571,17 +572,6 @@ namespace qicad {
         /// What is wrong with a net tie, as a person reads it: `group 1 names pad 3, which the
         /// footprint has none of`, or `group 1 names pad 2 twice`, the groups counted from 1.
         [[nodiscard]] std::string describe(const NetTieFault& fault);
-
-        /// What is wrong with an outline, the board's or a courtyard's.
-        enum class OutlineCondition {
-            Missing,       ///< Nothing to make one of.
-            Open,          ///< A run of shapes that does not close.
-            SelfCrossing,  ///< A loop that crosses or runs back over itself, enclosing no one region.
-            Crossing,      ///< Two loops that cross, or one twice over.
-        };
-
-        /// `not a closed shape`, and the like.
-        [[nodiscard]] std::string_view to_string(OutlineCondition condition) noexcept;
 
         /// invalid_outline and malformed_courtyard
         struct OutlineProblem {

@@ -155,4 +155,19 @@ namespace qicad::board {
         [[nodiscard]] bool _localHitTest(const Environment& environment, const Point3d& point) const override;
     };
 
+    /// How a via is protected, with nothing left to inherit (see
+    /// Board::protection()).
+    struct ResolvedViaProtection {
+        bool tentedFront = false;
+        bool tentedBack = false;
+        bool coveredFront = false;
+        bool coveredBack = false;
+        bool pluggedFront = false;
+        bool pluggedBack = false;
+        bool filled = false;
+        bool capped = false;
+
+        friend bool operator==(const ResolvedViaProtection&, const ResolvedViaProtection&) = default;
+    };
+
 }  // namespace qicad::board

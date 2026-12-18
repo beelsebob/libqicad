@@ -463,7 +463,7 @@ namespace qicad::detail {
             // With no mask on the side, nothing is open in it.
             if (openings && hasLayer(side.mask)) {
                 const bool hasCopper = std::ranges::find(stack, side.copper) != stack.end();
-                side.vias = viaOpenings(inputs, stack, side.copper, front);
+                side.vias = viaOpenings(inputs, stack, side.copper);
                 const std::vector<FilledZone> maskZones = filledZonesOn(inputs, side.mask);
                 std::vector<geo::Box2d> viaBoxes;
                 std::vector<board::ItemReference> viaReferences;

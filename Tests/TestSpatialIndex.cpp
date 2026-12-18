@@ -249,7 +249,7 @@ TEST_CASE("spatial index: every part's copper and shapes lie within its box, on 
         for (const auto& layer : b.layers()) {
             const auto entries = index.entries(layer.name);
             for (std::size_t i = 0; i < b.items().size(); ++i) {
-                const auto parts = b.layerShapes(b.items()[i], layer.name, environment);
+                const auto parts = qicad::detail::BoardAccess::drawnShapes(b, b.items()[i], layer.name, environment);
                 if (!parts) {
                     continue;
                 }

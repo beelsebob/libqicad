@@ -86,6 +86,7 @@ add_executable(qicad_tests
     TestRevert.cpp
     TestBoardEditing.cpp
     TestCopper.cpp
+    TestLayerShapes.cpp
     TestClearances.cpp
     TestDesignRuleConnectivity.cpp
     TestDesignRuleEdges.cpp

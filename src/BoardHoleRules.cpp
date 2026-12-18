@@ -728,11 +728,8 @@ namespace qicad::detail {
                 }
             }
             if (runs(Check::MicroviaStackNotFilled)) {
-                // A via with none of its own takes the board's, from when boards have one.
-                const auto& setup = inputs.board.setup();
-                const bool inherited = inputs.board.version() >= board::versions::viaProtectionDefaults && setup && setup->filling.value_or(false);
                 for (const std::size_t member : stacked) {
-                    if (!holes[member].via->filling.value_or(inherited)) {
+                    if (!inputs.board.protection(*holes[member].via).filled) {
                         foundOfItem(Check::MicroviaStackNotFilled, holes[member], found);
                     }
                 }
