@@ -289,24 +289,29 @@ namespace qicad::detail {
             const Uuid uuid = uuidOf(board, reference);
             const auto& footprint = qicad::get<board::FootprintInstanceItem>(items[footprints[k]]);
             // A courtyard with nothing that closes is none, unless it is malformed, which says so instead.
-            const auto none = [](const BoardOutline& outline) { return outline.closed.loops.empty() && outline.faults.empty(); };
+            const auto none = [](const BoardOutline& outline) { return outline.region.loops.empty() && outline.faults.empty(); };
             if (none(found[k].outlines[0]) && none(found[k].outlines[1]) && !exempt(footprint)) {
                 data.missing.push_back(footprints[k]);
             }
             for (std::size_t side = 0; side < 2; ++side) {
                 BoardOutline& outline = found[k].outlines[side];
+                const bool sound = outline.faults.empty();
                 for (OutlineFault& fault : outline.faults) {
                     data.malformed.push_back({footprints[k], side, std::move(fault)});
                 }
-                if (!outline.region.loops.empty()) {
-                    if (BRep2d region = tested(std::move(outline.region)); !region.loops.empty()) {
-                        data.courtyards[side].push_back({reference, uuid, bodyOf(std::move(region))});
-                    }
+                if (outline.region.loops.empty() || !(sound || holes)) {
+                    continue;
                 }
-                if (holes && !outline.closed.loops.empty()) {
-                    if (BRep2d closed = tested(std::move(outline.closed)); !closed.loops.empty()) {
-                        data.closedRegions[side].push_back({reference, uuid, bodyOf(std::move(closed))});
-                    }
+                BRep2d region = tested(std::move(outline.region));
+                if (region.loops.empty()) {
+                    continue;
+                }
+                // The hole checks take what closes of a malformed one.
+                if (holes) {
+                    data.closedRegions[side].push_back({reference, uuid, bodyOf(region)});
+                }
+                if (sound) {
+                    data.courtyards[side].push_back({reference, uuid, bodyOf(std::move(region))});
                 }
             }
         }

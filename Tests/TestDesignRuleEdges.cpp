@@ -984,7 +984,7 @@ TEST_CASE("board edge: exclusions match their markers") {
     const auto exclusion = drc::exclusion(violation);
     REQUIRE(exclusion.has_value());
     qicad::Environment environment;
-    drc::RuleSet set = board.designRules(environment);
+    drc::RuleSet set = board.designRules(environment, nullptr);
     set.checks = {{Check::CopperEdgeClearance, qicad::Severity::Error}};
     set.exclusions.push_back(*exclusion);
     auto report = board.checkDesignRulesAndWait(std::move(set), environment);

@@ -78,6 +78,8 @@ add_executable(qicad_tests
     TestCurves.cpp
     TestFont.cpp
     TestEnvironment.cpp
+    TestAutosave.cpp
+    TestProjectContext.cpp
     TestLogger.cpp
     TestBounds.cpp
     TestRevert.cpp

@@ -411,14 +411,14 @@ TEST_CASE("drawing pixels: bad pages and resolutions are refused") {
 TEST_CASE("drawing pixels: a board's PNG looks as PDFium paints its PDF") {
     auto board = qicad::Board::read(std::filesystem::path(QICAD_TEST_DATA_DIR) / "full.kicad_pcb");
     REQUIRE(board.has_value());
-    const auto pdf = board->pdfData({});
+    const auto pdf = board->pdfData({}, nullptr);
     REQUIRE(pdf.has_value());
     const std::size_t pages = test::pdfPageTexts(*pdf).size();
     REQUIRE(pages > 0);
     for (std::size_t page = 0; page < pages; ++page) {
         const auto theirs = test::pdfPagePixels(*pdf, page, 100.0);
         REQUIRE(theirs.has_value());
-        const auto png = board->pngData({}, page, 100.0);
+        const auto png = board->pngData({}, nullptr, page, 100.0);
         REQUIRE(png.has_value());
         const auto ours = qicad::detail::decodePixels(*png);
         REQUIRE(ours.has_value());

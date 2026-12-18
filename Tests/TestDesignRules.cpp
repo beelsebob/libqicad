@@ -245,7 +245,7 @@ TEST_CASE("design rules: the rule set the files specify") {
     REQUIRE(set.warnings.size() == 1);
     CHECK(set.warnings[0].message.find("legacy string") != std::string::npos);
 
-    const drc::RuleSet bare = board.designRules(qicad::Environment{});
+    const drc::RuleSet bare = board.designRules(qicad::Environment{}, nullptr);
     CHECK(bare.checks.at(Check::Clearance) == qicad::Severity::Error);
     CHECK(!bare.customRules.has_value());
     CHECK(bare.warnings.empty());
@@ -692,7 +692,7 @@ TEST_CASE("design rules: severities") {
     environment.project = &p;
 
     // The project's severity.
-    const auto warned = incidentalAside(checked(board, board.designRules(environment), environment));
+    const auto warned = incidentalAside(checked(board, board.designRules(environment, nullptr), environment));
     REQUIRE(warned.violations.size() == 1);
     CHECK(warned.violations.begin()->severity == qicad::Severity::Warning);
 
@@ -710,7 +710,7 @@ TEST_CASE("design rules: severities") {
     const auto ignored = ruled("(rule \"r\" (severity ignore) (constraint clearance (min 0.25mm)))");
     REQUIRE(ignored.violations.size() == 1);
     CHECK(ignored.violations.begin()->severity == qicad::Severity::Ignore);
-    drc::RuleSet quiet = board.designRules(environment);
+    drc::RuleSet quiet = board.designRules(environment, nullptr);
     quiet.checks[Check::Clearance] = qicad::Severity::Ignore;
     const auto quietly = incidentalAside(checked(board, quiet, environment));
     REQUIRE(quietly.violations.size() == 1);
@@ -724,7 +724,7 @@ TEST_CASE("design rules: severities") {
     CHECK(!excluded.violations.begin()->exclusion->comment);
 
     // A check left out is not run.
-    drc::RuleSet without = board.designRules(environment);
+    drc::RuleSet without = board.designRules(environment, nullptr);
     without.checks.erase(Check::Clearance);
     CHECK(incidentalAside(checked(board, without, environment)).violations.empty());
 }
@@ -1007,7 +1007,7 @@ TEST_CASE("design rules: fills this library makes pass") {
     environment.project = &p;
 
     // The job asks for fills first, and is labelled as having done so.
-    board.setStandardInputs(environment);
+    board.setStandardInputs(environment, nullptr);
     board.ensureJob(qicad::board::JobKind::DesignRules);
     board.waitForJobs();
     REQUIRE(!board.jobError(qicad::board::JobKind::DesignRules));
@@ -1104,7 +1104,7 @@ TEST_CASE("design rules: exclusions") {
                                        "]}}, \"net_settings\": {\"classes\": [{\"name\": \"Default\", \"clearance\": 0.2}]}}";
     const qicad::Project saved = project(withExclusions);
     environment.project = &saved;
-    const drc::Report third = incidentalAside(checked(board, board.designRules(environment), environment));
+    const drc::Report third = incidentalAside(checked(board, board.designRules(environment, nullptr), environment));
     REQUIRE(third.violations.size() == 1);
     CHECK(third.violations.begin()->exclusion.has_value());
 }
@@ -1252,7 +1252,7 @@ TEST_CASE("design rules: legacy exclusions") {
     qicad::Environment environment;
     environment.project = &p;
     const qicad::Board board;
-    const drc::RuleSet rules = board.designRules(environment);
+    const drc::RuleSet rules = board.designRules(environment, nullptr);
     CHECK(rules.exclusions.size() == 2);
     CHECK(rules.warnings.size() == 2);
 }
@@ -1285,7 +1285,7 @@ TEST_CASE("design rules: reports are the same however the board is laid out") {
 TEST_CASE("design rules: what is not checked yet is said so") {
     const qicad::Board board = parsed(track(0, 0, 10, "GND"));
     const qicad::Environment environment;
-    const drc::Report report = checked(board, board.designRules(environment), environment);
+    const drc::Report report = checked(board, board.designRules(environment, nullptr), environment);
     CHECK(report.skipped.size() == drc::allChecks().size() - checksImplemented);
     CHECK(std::ranges::find(report.skipped, drc::SkippedCheck{Check::DuplicateFootprints, drc::Unavailability::NotImplemented}) != report.skipped.end());
     CHECK(std::ranges::find_if(report.skipped, [](const drc::SkippedCheck& skipped) { return skipped.check == Check::Clearance; }) == report.skipped.end());
@@ -1369,7 +1369,7 @@ TEST_CASE("design rules: the job's report stands until the board changes") {
     qicad::Environment environment;
     environment.project = &p;
     CHECK(board.designRuleReport() == nullptr);
-    board.setStandardInputs(environment);
+    board.setStandardInputs(environment, nullptr);
     board.ensureJob(qicad::board::JobKind::DesignRules);
     board.waitForJobs();
     const auto report = board.designRuleReport();
@@ -1420,7 +1420,7 @@ TEST_CASE("design rules: the full fixture can be checked") {
     auto board = qicad::Board::read(std::string(QICAD_TEST_DATA_DIR) + "/full.kicad_pcb");
     REQUIRE_OK(board);
     const qicad::Environment environment;
-    const drc::Report report = checked(*board, board->designRules(environment), environment);
+    const drc::Report report = checked(*board, board->designRules(environment, nullptr), environment);
     CHECK(report.skipped.size() == drc::allChecks().size() - checksImplemented);
     for (const auto& violation : report.violations) {
         CHECK(!drc::describe(violation, *board).empty());
@@ -1751,7 +1751,7 @@ TEST_CASE("design rules: asking and waiting") {
     // The same as asking for it to arrive, but here.
     auto waited = board.checkDesignRulesAndWait(environment, nullptr);
     REQUIRE_OK(waited);
-    CHECK(waited->violations == checked(board, board.designRules(environment), environment).violations);
+    CHECK(waited->violations == checked(board, board.designRules(environment, nullptr), environment).violations);
     CHECK(waited->measured == drc::MeasuredFills::Latest);
     CHECK(board.isCurrent(*waited));
 

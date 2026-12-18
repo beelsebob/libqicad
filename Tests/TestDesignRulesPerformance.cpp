@@ -117,7 +117,7 @@ TEST_CASE("performance: copper design rules grow in step with the board") {
 
         // The fills first, as they are no part of what is being timed.
         const auto fillStart = std::chrono::steady_clock::now();
-        board.setStandardInputs(environment);
+        board.setStandardInputs(environment, nullptr);
         board.ensureJob(qicad::board::JobKind::ZoneFill);
         board.waitForJobs();
         REQUIRE(!board.jobError(qicad::board::JobKind::ZoneFill));
@@ -395,12 +395,12 @@ TEST_CASE("performance: the solder mask grows in step with the board") {
                                           nets + "\n" + body + ")");
         REQUIRE_OK(parsed);
         qicad::Board& board = *parsed;
-        board.setStandardInputs(environment);
+        board.setStandardInputs(environment, nullptr);
         board.ensureJob(qicad::board::JobKind::ZoneFill);
         board.waitForJobs();
         REQUIRE(!board.jobError(qicad::board::JobKind::ZoneFill));
 
-        qicad::drc::RuleSet set = board.designRules(environment);
+        qicad::drc::RuleSet set = board.designRules(environment, nullptr);
         set.checks = {{qicad::drc::Check::SolderMaskBridge, qicad::Severity::Error}};
         std::size_t compared = 0;
         const auto start = std::chrono::steady_clock::now();
@@ -496,7 +496,7 @@ TEST_CASE("performance: shorts against a large stale fill") {
     auto parsed = qicad::Board::parse(gridBoard(1600));
     REQUIRE_OK(parsed);
     qicad::Board& board = *parsed;
-    board.setStandardInputs(environment);
+    board.setStandardInputs(environment, nullptr);
     board.ensureJob(qicad::board::JobKind::ZoneFill);
     board.waitForJobs();
     REQUIRE(!board.jobError(qicad::board::JobKind::ZoneFill));

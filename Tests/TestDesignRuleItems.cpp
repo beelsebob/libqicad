@@ -488,7 +488,7 @@ TEST_CASE("text thickness: a face of outlines is tested by thinning its glyphs")
     qicad::Environment limitedFaces = testFaces;
     const qicad::Project p = limited("min_text_thickness", 1.3);
     limitedFaces.project = &p;
-    drc::RuleSet set = inFace("A", "F.SilkS").designRules(limitedFaces);
+    drc::RuleSet set = inFace("A", "F.SilkS").designRules(limitedFaces, nullptr);
     set.checks = {{Check::TextThickness, qicad::Severity::Error}};
     auto report = inFace("A", "F.SilkS").checkDesignRulesAndWait(std::move(set), limitedFaces);
     REQUIRE_OK(report);
@@ -998,7 +998,7 @@ TEST_CASE("connection width: a span between two loops can be a neck, each of the
     const qicad::CustomRules parsedRules = rulesOf(rule);
     const auto filled = [&](const std::string& body) {
         qicad::Board board = parsed(outline + body);
-        board.setStandardInputs(environment);
+        board.setStandardInputs(environment, nullptr);
         board.ensureJob(qicad::board::JobKind::ZoneFill);
         board.waitForJobs();
         REQUIRE(!board.jobError(qicad::board::JobKind::ZoneFill));
@@ -1049,7 +1049,7 @@ TEST_CASE("connection width: curves are measured as the BRep holds them, not as 
     const qicad::Environment environment;
     const auto filled = [&](const std::string& body) {
         qicad::Board board = parsed(outline + body);
-        board.setStandardInputs(environment);
+        board.setStandardInputs(environment, nullptr);
         board.ensureJob(qicad::board::JobKind::ZoneFill);
         board.waitForJobs();
         REQUIRE(!board.jobError(qicad::board::JobKind::ZoneFill));

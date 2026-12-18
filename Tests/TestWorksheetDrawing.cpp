@@ -148,7 +148,7 @@ TEST_CASE("board pdf: the worksheet on the board's paper") {
     qicad::Environment environment;
     environment.stylesheet.pcb.drawing.worksheet = true;
     environment.stylesheet.worksheet = fullWorksheet();
-    const auto data = board->pdfData(environment);
+    const auto data = board->pdfData(environment, nullptr);
     REQUIRE(data.has_value());
     const std::string pdf = text(*data);
     const auto paper = qicad::detail::paperSize(board->pageSetup());
@@ -158,16 +158,16 @@ TEST_CASE("board pdf: the worksheet on the board's paper") {
     CHECK(pdf.find("/Subtype /Image") != std::string::npos);
     CHECK(pdf.find(" cm /I0 Do Q") != std::string::npos);
 
-    const auto ps = board->postScriptData(environment);
+    const auto ps = board->postScriptData(environment, nullptr);
     REQUIRE(ps.has_value());
     CHECK(text(*ps).find("colorimage") != std::string::npos);
-    const auto svg = board->svgData(environment);
+    const auto svg = board->svgData(environment, nullptr);
     REQUIRE(svg.has_value());
     CHECK(text(*svg).find("<image width=\"1\" height=\"1\"") != std::string::npos);
 
     // Off, the board is fitted to A4 with no worksheet.
     environment.stylesheet.pcb.drawing.worksheet = false;
-    const auto fitted = board->pdfData(environment);
+    const auto fitted = board->pdfData(environment, nullptr);
     REQUIRE(fitted.has_value());
     CHECK(text(*fitted).find("/MediaBox [0 0 842.0000 595.0000]") != std::string::npos);
     CHECK(text(*fitted).find("/Subtype /Image") == std::string::npos);

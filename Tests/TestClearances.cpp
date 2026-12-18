@@ -185,7 +185,7 @@ TEST_CASE("clearances: net classes, zones and local overrides") {
     const qicad::Project p = project();
     qicad::Environment environment;
     environment.project = &p;
-    const qicad::ClearanceResolver resolver(b, environment);
+    const qicad::ClearanceResolver resolver(b, environment, nullptr);
     CHECK(resolver.warnings().empty());
     using qicad::board::ClearanceSource;
     using qicad::board::ItemReference;
@@ -213,10 +213,10 @@ TEST_CASE("clearances: net classes, zones and local overrides") {
 
     // Without connect_pads, the project's zone default applies.
     const qicad::Board plain = board("(zone (net \"GND\") (layer \"F.Cu\") (polygon (pts (xy 0 0) (xy 20 0) (xy 20 20))))\n" + items);
-    const qicad::ClearanceResolver defaults(plain, environment);
+    const qicad::ClearanceResolver defaults(plain, environment, nullptr);
     CHECK(defaults.clearance({0, std::nullopt}, {2, std::nullopt}, "F.Cu")->value == 0.3);
     // Without a project, only the zone's own.
-    const qicad::ClearanceResolver bare(b, qicad::Environment{});
+    const qicad::ClearanceResolver bare(b, qicad::Environment{}, nullptr);
     CHECK(bare.clearance({0, std::nullopt}, {1, std::nullopt}, "F.Cu")->value == 0.25);
     CHECK(bare.largestClearance() == 0.4);
 
@@ -296,7 +296,7 @@ TEST_CASE("clearances: a teardrop is a track to conditions, of either kind, and 
         REQUIRE(aroundTrack != knockouts.end());
         CHECK(aroundTrack->clearance.rule == "tracks");
         // Without rules it is a zone still: its own clearance raises its net class's.
-        const qicad::ClearanceResolver plain(b, environment);
+        const qicad::ClearanceResolver plain(b, environment, nullptr);
         CHECK(plain.clearance({0, std::nullopt}, {2, std::nullopt}, "F.Cu")->value == 0.25);
         CHECK(plain.clearance({0, std::nullopt}, {2, std::nullopt}, "F.Cu")->source == ClearanceSource::Zone);
     }
@@ -374,7 +374,7 @@ TEST_CASE("clearances: the board minimum, net ties and item properties") {
         "  (pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\") (net \"GND\") (clearance 0.1))\n"
         "  (pad \"2\" smd rect (at 2 0) (size 1 1) (layers \"F.Cu\") (net \"VCC\"))\n"
         "  (pad \"3\" smd rect (at 4 0) (size 1 1) (layers \"F.Cu\") (net \"SIG\")))\n");
-    const qicad::ClearanceResolver resolver(b, environment);
+    const qicad::ClearanceResolver resolver(b, environment, nullptr);
     using qicad::board::ClearanceSource;
     // The minimum raises the net classes' clearance and a pad's override.
     CHECK(resolver.clearance({0, std::nullopt}, {1, std::nullopt}, "F.Cu")->value == 0.3);
@@ -433,7 +433,7 @@ TEST_CASE("clearances: a net in several classes, in conditions and as a clearanc
     const ItemReference gnd{2, std::nullopt};
 
     // VCC's clearance is HighSpeed's, the first of its classes, and named for it.
-    const qicad::ClearanceResolver resolver(b, environment);
+    const qicad::ClearanceResolver resolver(b, environment, nullptr);
     const auto clearance = resolver.clearance(vcc, gnd, "F.Cu");
     REQUIRE(clearance);
     CHECK(clearance->value == 0.4);

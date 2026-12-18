@@ -168,7 +168,7 @@ namespace {
         environment.environmentVariables["KICAD10_3DMODEL_DIR"] = library.generic_string();
         std::vector<qicad::board::StepWarning> warnings;
         const auto start = std::chrono::steady_clock::now();
-        const auto data = board->gltfData(environment, {}, &warnings);
+        const auto data = board->gltfData(environment, nullptr, {}, &warnings);
         const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
         if (!data) {
             std::printf("FAIL: %s does not export to glTF\n", path.string().c_str());

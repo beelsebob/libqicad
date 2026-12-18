@@ -96,7 +96,7 @@ namespace qicad {
             snapshot->project = std::move(project);
             Environment environment = inputs;
             environment.project = snapshot->project.get();
-            environment.schematicCache = std::make_shared<SchematicCache>();
+            environment.schematicCache = SchematicCache::emptyLike(inputs.schematicCache);
             environment.schematic = snapshot->root.get();
             snapshot->environment = std::move(environment);
             // The pages again, this schematic this copy (and the sheet symbols

@@ -176,6 +176,21 @@ namespace qicad {
             friend bool operator==(const CopperShape&, const CopperShape&) = default;
         };
 
+        /// An item left out of a layer's shapes because it could not be drawn
+        /// (see Board::layerShape()).
+        struct UndrawnItem {
+            /// The item itself, or the footprint's child.  An item given to the
+            /// call is found on the board by its Item::id; for one the board has
+            /// no such item for, `item` is how many items the board has.
+            ItemReference item;
+            /// The layer whose shapes it is missing from.
+            std::string layer;
+            /// Why: ErrorCode::FontNotFound, say.
+            Error error;
+
+            friend bool operator==(const UndrawnItem&, const UndrawnItem&) = default;
+        };
+
         /// One zone's new fill, computed from a snapshot of a board by
         /// Board::refillZones, and written to the board by Board::applyZoneFill.
         struct ZoneFillResult {
@@ -200,6 +215,7 @@ namespace qicad {
     }  // namespace board
 
     class CustomRules;
+    struct ProjectContext;
     class Project;
     class Schematic;
     struct Environment;
@@ -586,12 +602,19 @@ namespace qicad {
         /// The copper of `item` on `layer`, a part at a time: one for the item
         /// itself, or one for each child of a footprint with copper there.
         /// An item with none there gives none.
-        [[nodiscard]] Result<std::vector<board::CopperShape>> copperShapes(const board::Item& item, const std::string& layer,
-                                                                           const Environment& environment) const;
+        ///
+        /// Without `undrawn`, the first part that cannot be drawn (its text in
+        /// a font that is not found, say) fails the call.  With it, each such
+        /// part is left out and added to `undrawn`, which is not cleared, and
+        /// the rest are given as ever: a footprint's child alone, but the whole
+        /// of a table or dimension whose text fails.
+        [[nodiscard]] Result<std::vector<board::CopperShape>> copperShapes(const board::Item& item, const std::string& layer, const Environment& environment,
+                                                                           std::vector<board::UndrawnItem>* undrawn = nullptr) const;
         /// As copperShapes(item, layer, environment), zones taking their fills
         /// from `fills` rather than from zoneFills().
         [[nodiscard]] Result<std::vector<board::CopperShape>> copperShapes(const board::Item& item, const std::string& layer, const Environment& environment,
-                                                                           const board::ZoneFills& fills) const;
+                                                                           const board::ZoneFills& fills,
+                                                                           std::vector<board::UndrawnItem>* undrawn = nullptr) const;
         /// What `item` makes on any layer of the board, `layer`, a part at a
         /// time as copperShapes() gives them: on a copper layer exactly
         /// copperShapes().  On another layer, each item drawn there as the
@@ -627,9 +650,16 @@ namespace qicad {
         /// Rules select only items on this board.  With margin rules each call
         /// goes over the whole board to apply them, so for a whole layer use
         /// layerShape().  Fails with ErrorCode::InvalidArgument when `layer`
-        /// is no layer of the board, and with text's errors.
+        /// is no layer of the board, and with text's errors, unless `undrawn`
+        /// is given to take them as copperShapes() does.
         [[nodiscard]] Result<std::vector<board::CopperShape>> layerShapes(const board::Item& item, const std::string& layer, const Environment& environment,
-                                                                          const CustomRules* rules = nullptr) const;
+                                                                          const CustomRules* rules,
+                                                                          std::vector<board::UndrawnItem>* undrawn = nullptr) const;
+        /// As layerShapes(item, layer, context.boardEnvironment(*this), the
+        /// context's rules), which is quicker for many items when given one
+        /// environment for them all.
+        [[nodiscard]] Result<std::vector<board::CopperShape>> layerShapes(const board::Item& item, const std::string& layer, const ProjectContext& context,
+                                                                          std::vector<board::UndrawnItem>* undrawn = nullptr) const;
         /// Everything on `layer` as manufactured, in board coordinates: every
         /// item's layerShapes() united.  On a mask layer, its openings, with any
         /// web of mask between them narrower than `solder_mask_min_width`
@@ -637,9 +667,21 @@ namespace qicad {
         /// On a copper layer each land has its own hole drilled,
         /// but copper of other items crossing a hole still covers it: take away
         /// holeShape() for what drilling leaves.  Fails as layerShapes() does.
-        [[nodiscard]] Result<geo::BRep2d> layerShape(const std::string& layer, const Environment& environment, const CustomRules* rules = nullptr) const;
-        /// The copper of `item` on `layer`, its parts joined into one shape.
-        [[nodiscard]] Result<geo::BRep2d> copperShape(const board::Item& item, const std::string& layer, const Environment& environment) const;
+        ///
+        /// With `undrawn`, what cannot be drawn is left out and added to it in
+        /// board order, and the shape is what the board without it gives, webs
+        /// taken out included: empty when nothing there can be drawn.  It is not
+        /// cleared, so one list can serve several layers.  That is for showing a
+        /// board: made from, it would lack what the list says, so the exports
+        /// and design rule checks never leave anything out this way.
+        [[nodiscard]] Result<geo::BRep2d> layerShape(const std::string& layer, const Environment& environment, const CustomRules* rules,
+                                                     std::vector<board::UndrawnItem>* undrawn = nullptr) const;
+        /// As layerShape(layer, context.boardEnvironment(*this), the context's rules).
+        [[nodiscard]] Result<geo::BRep2d> layerShape(const std::string& layer, const ProjectContext& context,
+                                                     std::vector<board::UndrawnItem>* undrawn = nullptr) const;
+        /// The copper of `item` on `layer`, its parts (copperShapes()) joined into one shape.
+        [[nodiscard]] Result<geo::BRep2d> copperShape(const board::Item& item, const std::string& layer, const Environment& environment,
+                                                      std::vector<board::UndrawnItem>* undrawn = nullptr) const;
         /// The holes drilled through `item` on the copper layer `layer`, in
         /// board coordinates: a via's drill on each layer it spans, and each
         /// pad's drill, plated or not, on every layer, a disc or a slot
@@ -664,11 +706,18 @@ namespace qicad {
         /// The region Edge.Cuts encloses, in board coordinates: the shapes
         /// there, footprints' included, by their centre lines, closed shapes as
         /// they are and the rest joined end to end into loops where their ends
-        /// meet within 0.01 mm.  A loop inside another cuts it out, and one
-        /// inside that adds back.  A fault for each run that does not close,
-        /// each loop that crosses itself, each two that cross or are the same,
-        /// or for there being no shapes at all; with any the region is empty.
-        [[nodiscard]] board::Outline outline() const;
+        /// meet within `joinTolerance`, in mm.  A loop inside another cuts it
+        /// out, and one inside that adds back.  A fault for each run that does
+        /// not close, each loop that crosses itself, each two that cross or are
+        /// the same, or for there being no shapes at all; what is at fault is
+        /// left out, and the region is what the other loops enclose.  Where
+        /// several lines meet the order of the items does not matter: a line
+        /// that leads nowhere is left out, and of several ways round the one
+        /// enclosing most is the loop.
+        ///
+        /// Zone fills and design rule checks take an outline with any fault as
+        /// none, as KiCad does; the exports take the region.
+        [[nodiscard]] board::Outline outline(double joinTolerance = 0.01) const;
         /// The stored stackup, or with no layers stored the default for this
         /// board: from the front, its mask layers 0.01 mm thick, its copper
         /// 0.035 mm, and dielectrics sharing the rest of its thickness (1.6 mm
@@ -855,7 +904,7 @@ namespace qicad {
         // primary layer in its colour.  The primary layer only annotates the
         // page: it is drawn in its place among the others.  Each page is
         // filled with the background style's colour, then the board area (the
-        // Edge.Cuts region, see refillZone(), when the board has a valid one)
+        // Edge.Cuts region, see outline(), when the board has one)
         // in the board area style's colour, then the group's layers are drawn
         // in reverse, its last layer first, so its first is on top; a layer
         // the board lacks is left out.  Each copper layer's copper
@@ -900,7 +949,8 @@ namespace qicad {
         // convention), and `KICAD_VERSION` this library's name and version.
         // Zones are first refilled, on a copy of the board, when the drawing
         // settings ask, under `environment` (its board replaced by the copy)
-        // with no custom rules.  `environment` gives the fonts, text variables
+        // and the custom `rules` (null: none), which change nothing else drawn.
+        // `environment` gives the fonts, text variables
         // and project; its board is replaced by this one (or the copy), and
         // its variant by the drawing settings' when they name one.
         //
@@ -918,10 +968,16 @@ namespace qicad {
         // errors of refilling, copperShapes() and layerShapes(); and, writing,
         // ErrorCode::IoError.
 
-        [[nodiscard]] Result<std::vector<std::uint8_t>> pdfData(const Environment& environment,
+        [[nodiscard]] Result<std::vector<std::uint8_t>> pdfData(const Environment& environment, const CustomRules* rules,
+                                                                FootprintPopupStyle footprintPopups = FootprintPopupStyleNone) const;
+        /// As pdfData() with context.boardEnvironment(*this) and the context's rules.
+        [[nodiscard]] Result<std::vector<std::uint8_t>> pdfData(const ProjectContext& context,
                                                                 FootprintPopupStyle footprintPopups = FootprintPopupStyleNone) const;
         /// Write pdfData() atomically to `outPath`.
-        [[nodiscard]] Result<void> exportPdf(const std::filesystem::path& outPath, const Environment& environment,
+        [[nodiscard]] Result<void> exportPdf(const std::filesystem::path& outPath, const Environment& environment, const CustomRules* rules,
+                                             FootprintPopupStyle footprintPopups = FootprintPopupStyleNone) const;
+        /// As exportPdf() with context.boardEnvironment(*this) and the context's rules.
+        [[nodiscard]] Result<void> exportPdf(const std::filesystem::path& outPath, const ProjectContext& context,
                                              FootprintPopupStyle footprintPopups = FootprintPopupStyleNone) const;
 
         // The pages of pdfData() as a DSC-conforming PostScript (Level 2)
@@ -931,9 +987,14 @@ namespace qicad {
         // no footprint popups.
         //
         // Fails with pdfData()'s errors.
-        [[nodiscard]] Result<std::vector<std::uint8_t>> postScriptData(const Environment& environment) const;
+        [[nodiscard]] Result<std::vector<std::uint8_t>> postScriptData(const Environment& environment, const CustomRules* rules) const;
+        /// As postScriptData() with context.boardEnvironment(*this) and the context's rules.
+        [[nodiscard]] Result<std::vector<std::uint8_t>> postScriptData(const ProjectContext& context) const;
         /// Write postScriptData() atomically to `outPath`.
-        [[nodiscard]] Result<void> exportPostScript(const std::filesystem::path& outPath, const Environment& environment) const;
+        [[nodiscard]] Result<void> exportPostScript(const std::filesystem::path& outPath, const Environment& environment,
+                                                    const CustomRules* rules) const;
+        /// As exportPostScript() with context.boardEnvironment(*this) and the context's rules.
+        [[nodiscard]] Result<void> exportPostScript(const std::filesystem::path& outPath, const ProjectContext& context) const;
 
         // Page `page` (from 0) of pdfData() as an SVG of the page's size in
         // points, drawn the same but for these differences: arcs, circular
@@ -943,10 +1004,16 @@ namespace qicad {
         //
         // Fails with pdfData()'s errors, and with ErrorCode::InvalidArgument
         // when `page` is past the last page.
-        [[nodiscard]] Result<std::vector<std::uint8_t>> svgData(const Environment& environment, std::size_t page = 0,
+        [[nodiscard]] Result<std::vector<std::uint8_t>> svgData(const Environment& environment, const CustomRules* rules, std::size_t page = 0,
+                                                                FootprintPopupStyle footprintPopups = FootprintPopupStyleNone) const;
+        /// As svgData() with context.boardEnvironment(*this) and the context's rules.
+        [[nodiscard]] Result<std::vector<std::uint8_t>> svgData(const ProjectContext& context, std::size_t page = 0,
                                                                 FootprintPopupStyle footprintPopups = FootprintPopupStyleNone) const;
         /// Write svgData() atomically to `outPath`.
-        [[nodiscard]] Result<void> exportSvg(const std::filesystem::path& outPath, const Environment& environment, std::size_t page = 0,
+        [[nodiscard]] Result<void> exportSvg(const std::filesystem::path& outPath, const Environment& environment, const CustomRules* rules,
+                                             std::size_t page = 0, FootprintPopupStyle footprintPopups = FootprintPopupStyleNone) const;
+        /// As exportSvg() with context.boardEnvironment(*this) and the context's rules.
+        [[nodiscard]] Result<void> exportSvg(const std::filesystem::path& outPath, const ProjectContext& context, std::size_t page = 0,
                                              FootprintPopupStyle footprintPopups = FootprintPopupStyleNone) const;
 
         // Page `page` (from 0) of the drawing pdfData() makes, painted into
@@ -964,11 +1031,16 @@ namespace qicad {
         // `page` is past the last page or `dotsPerInch` is not above 0 and at
         // most 10000; with ErrorCode::RenderingFailed when the page would have
         // more than 2^28 pixels; and, writing, ErrorCode::IoError.
-        [[nodiscard]] Result<std::vector<std::uint8_t>> pngData(const Environment& environment, std::size_t page = 0,
+        [[nodiscard]] Result<std::vector<std::uint8_t>> pngData(const Environment& environment, const CustomRules* rules, std::size_t page = 0,
                                                                 double dotsPerInch = 300) const;
+        /// As pngData() with context.boardEnvironment(*this) and the context's rules.
+        [[nodiscard]] Result<std::vector<std::uint8_t>> pngData(const ProjectContext& context, std::size_t page = 0, double dotsPerInch = 300) const;
         /// Write pngData() atomically to `outPath`.
-        [[nodiscard]] Result<void> exportPng(const std::filesystem::path& outPath, const Environment& environment,
+        [[nodiscard]] Result<void> exportPng(const std::filesystem::path& outPath, const Environment& environment, const CustomRules* rules,
                                              std::size_t page = 0, double dotsPerInch = 300) const;
+        /// As exportPng() with context.boardEnvironment(*this) and the context's rules.
+        [[nodiscard]] Result<void> exportPng(const std::filesystem::path& outPath, const ProjectContext& context, std::size_t page = 0,
+                                             double dotsPerInch = 300) const;
 
         // A drill map draws a mark on each hole it selects, and the board's
         // outline (its own and its footprints' Edge.Cuts shapes), all moved by
@@ -1047,7 +1119,9 @@ namespace qicad {
 
         /// One file of `layer`'s image and its common layers', as exportGerbers()
         /// writes it.
-        [[nodiscard]] Result<std::string> gerberData(const std::string& layer, const Environment& environment,
+        [[nodiscard]] Result<std::string> gerberData(const std::string& layer, const Environment& environment, const CustomRules* rules,
+                                                     const board::GerberOptions& options = {}) const;
+        [[nodiscard]] Result<std::string> gerberData(const std::string& layer, const ProjectContext& context,
                                                      const board::GerberOptions& options = {}) const;
         /// A file for each selected layer of the board (`options.layers`, every
         /// layer when none), in the fixed order F.Cu, inner copper by number,
@@ -1060,10 +1134,14 @@ namespace qicad {
         /// `createJobFile` the Gerber job file `BASENAME-job.gbrjob`.
         /// Returns the files written, in that order.
         [[nodiscard]] Result<std::vector<std::filesystem::path>> exportGerbers(const std::filesystem::path& directory, const Environment& environment,
+                                                                               const CustomRules* rules, const board::GerberOptions& options) const;
+        [[nodiscard]] Result<std::vector<std::filesystem::path>> exportGerbers(const std::filesystem::path& directory, const ProjectContext& context,
                                                                                const board::GerberOptions& options) const;
         /// One file at `path` of every layer `options.layers` selects
         /// together, the first the primary layer (`pcb export gerber`).
-        [[nodiscard]] Result<void> exportGerber(const std::filesystem::path& path, const Environment& environment,
+        [[nodiscard]] Result<void> exportGerber(const std::filesystem::path& path, const Environment& environment, const CustomRules* rules,
+                                                const board::GerberOptions& options) const;
+        [[nodiscard]] Result<void> exportGerber(const std::filesystem::path& path, const ProjectContext& context,
                                                 const board::GerberOptions& options) const;
 
         // Drill files, as docs/Drill Export.md describes them, written by
@@ -1233,9 +1311,9 @@ namespace qicad {
         // `Surface finish`) unless the stylesheet names it.
         //
         // The shapes: each region is clipped to the board's outline (its
-        // Edge.Cuts region, or with none valid the box round its Edge.Cuts
-        // shapes, else round its copper, grown 1 mm each way if that box has
-        // no area).
+        // Edge.Cuts region, see outline(), or with that empty the box round its
+        // Edge.Cuts shapes, else round its copper, grown 1 mm each way if that
+        // box has no area).
         // Copper is each selected item's copperShapes() on its layer, by
         // `options`, united; pads on outer layers `extraPadThickness` higher.
         // Mask, silkscreen and solder are the layers' Gerber images
@@ -1357,11 +1435,15 @@ namespace qicad {
         // ErrorCode::IoError.
 
         /// The model as the text of a STEP file (gzipped when `compressed`).
-        [[nodiscard]] Result<std::vector<std::uint8_t>> stepData(const Environment& environment, const board::StepOptions& options = {},
+        [[nodiscard]] Result<std::vector<std::uint8_t>> stepData(const Environment& environment, const CustomRules* rules, const board::StepOptions& options = {},
+                                                                 std::vector<board::StepWarning>* warnings = nullptr) const;
+        [[nodiscard]] Result<std::vector<std::uint8_t>> stepData(const ProjectContext& context, const board::StepOptions& options = {},
                                                                  std::vector<board::StepWarning>* warnings = nullptr) const;
         /// Write stepData() atomically to `outPath`, its product named after
         /// the file's basename unless `options.name` gives one.
-        [[nodiscard]] Result<void> exportStep(const std::filesystem::path& outPath, const Environment& environment,
+        [[nodiscard]] Result<void> exportStep(const std::filesystem::path& outPath, const Environment& environment, const CustomRules* rules,
+                                              const board::StepOptions& options = {}, std::vector<board::StepWarning>* warnings = nullptr) const;
+        [[nodiscard]] Result<void> exportStep(const std::filesystem::path& outPath, const ProjectContext& context,
                                               const board::StepOptions& options = {}, std::vector<board::StepWarning>* warnings = nullptr) const;
 
         // --- glTF ------------------------------------------------------------------
@@ -1460,13 +1542,17 @@ namespace qicad {
 
         /// The model as a glTF file: binary (`.glb`) unless `options.binary`
         /// is off, then JSON (`.gltf`) with its buffer in it as base64.
-        [[nodiscard]] Result<std::vector<std::uint8_t>> gltfData(const Environment& environment, const board::GltfOptions& options = {},
+        [[nodiscard]] Result<std::vector<std::uint8_t>> gltfData(const Environment& environment, const CustomRules* rules, const board::GltfOptions& options = {},
+                                                                 std::vector<board::StepWarning>* warnings = nullptr) const;
+        [[nodiscard]] Result<std::vector<std::uint8_t>> gltfData(const ProjectContext& context, const board::GltfOptions& options = {},
                                                                  std::vector<board::StepWarning>* warnings = nullptr) const;
         /// Write gltfData() atomically to `outPath`, its root node named after
         /// the file's basename unless `options.model.name` gives one, binary
         /// unless the file name ends in `.gltf` (and JSON for that whatever
         /// `options.binary` says, binary for `.glb`).
-        [[nodiscard]] Result<void> exportGltf(const std::filesystem::path& outPath, const Environment& environment, const board::GltfOptions& options = {},
+        [[nodiscard]] Result<void> exportGltf(const std::filesystem::path& outPath, const Environment& environment, const CustomRules* rules,
+                                              const board::GltfOptions& options = {}, std::vector<board::StepWarning>* warnings = nullptr) const;
+        [[nodiscard]] Result<void> exportGltf(const std::filesystem::path& outPath, const ProjectContext& context, const board::GltfOptions& options = {},
                                               std::vector<board::StepWarning>* warnings = nullptr) const;
 
         // --- 3D scene --------------------------------------------------------------
@@ -1489,7 +1575,9 @@ namespace qicad {
         // Fails as gltfData() does.
 
         /// The model as triangles in memory.
-        [[nodiscard]] Result<board::Scene3d> scene3d(const Environment& environment, const board::MeshOptions& options = {},
+        [[nodiscard]] Result<board::Scene3d> scene3d(const Environment& environment, const CustomRules* rules, const board::MeshOptions& options = {},
+                                                     std::vector<board::StepWarning>* warnings = nullptr) const;
+        [[nodiscard]] Result<board::Scene3d> scene3d(const ProjectContext& context, const board::MeshOptions& options = {},
                                                      std::vector<board::StepWarning>* warnings = nullptr) const;
 
         // --- zone fills ------------------------------------------------------------
@@ -1575,7 +1663,9 @@ namespace qicad {
         /// Setting what is already set changes nothing, unless the environment
         /// has `textResolvers`, which cannot be compared.  *`kicadQuirks` are the
         /// defects of KiCad's the DesignRules job reproduces (drc::RuleSet::kicadQuirks).
-        void setStandardInputs(const Environment& environment, const CustomRules* rules = nullptr, const std::set<drc::KiCadQuirk>& kicadQuirks = {});
+        void setStandardInputs(const Environment& environment, const CustomRules* rules, const std::set<drc::KiCadQuirk>& kicadQuirks = {});
+        /// As setStandardInputs(context.environment, the context's rules, kicadQuirks).
+        void setStandardInputs(const ProjectContext& context, const std::set<drc::KiCadQuirk>& kicadQuirks = {});
 
         /// Asks for job `kind`'s result, and through it its dependencies',
         /// starting what can start (see commitJobs()).
@@ -2125,7 +2215,9 @@ namespace qicad {
         /// severity (else its default), `rules` as given, the fallbacks and exclusions
         /// of `environment.project` (none: built-in values only).  Exclusions that
         /// cannot be decoded are reported in its warnings.
-        [[nodiscard]] drc::RuleSet designRules(const Environment& environment, const CustomRules* rules = nullptr) const;
+        [[nodiscard]] drc::RuleSet designRules(const Environment& environment, const CustomRules* rules) const;
+        /// As designRules(context.boardEnvironment(*this), the context's rules).
+        [[nodiscard]] drc::RuleSet designRules(const ProjectContext& context) const;
 
         /// Checks the board under `rules`.  Without an environment, a default one
         /// draws what text needs drawing, and checks needing a schematic or libraries
@@ -2134,6 +2226,9 @@ namespace qicad {
                               drc::ProgressCallback progress = {}) const;
         /// As checkDesignRules(designRules(environment, rules), environment, ...).
         void checkDesignRules(const Environment& environment, const CustomRules* rules, drc::Completion completion, drc::ProgressCallback progress = {}) const;
+        /// As checkDesignRules(designRules(context), context.boardEnvironment(*this), ...).
+        /// What it needs of the context is copied too, so that need not outlive the call.
+        void checkDesignRules(const ProjectContext& context, drc::Completion completion, drc::ProgressCallback progress = {}) const;
 
         /// As checkDesignRules(rules, environment, ...), but on this thread, the
         /// library's other threads helping, returning the report once it is made.
@@ -2143,6 +2238,8 @@ namespace qicad {
         /// As checkDesignRulesAndWait(designRules(environment, rules), environment, ...).
         [[nodiscard]] Result<drc::Report> checkDesignRulesAndWait(const Environment& environment, const CustomRules* rules,
                                                                   drc::ProgressCallback progress = {}) const;
+        /// As checkDesignRulesAndWait(designRules(context), context.boardEnvironment(*this), ...).
+        [[nodiscard]] Result<drc::Report> checkDesignRulesAndWait(const ProjectContext& context, drc::ProgressCallback progress = {}) const;
 
         /// Whether `report` describes this board as it now is: false once an edit, or
         /// a change to the fills it measured, has come since the check began.  Item
@@ -2318,6 +2415,13 @@ namespace qicad {
                          bool refillLowerPriority = true) const;
         /// Refill every zone of the board.
         void refillZones(const Environment& environment, const CustomRules* rules, board::ZoneFillCompletion completion) const;
+
+        /// As the same calls with context.boardEnvironment(*this) and the
+        /// context's rules.  What they need of the context is copied too, so
+        /// that need not outlive the call.
+        void refillZone(const board::ZoneItem& zone, const ProjectContext& context, board::ZoneFillCompletion completion, bool refillLowerPriority = true) const;
+        void refillZones(ZoneIterator zones, const ProjectContext& context, board::ZoneFillCompletion completion, bool refillLowerPriority = true) const;
+        void refillZones(const ProjectContext& context, board::ZoneFillCompletion completion) const;
 
         /// Replace one zone's fill with its new fill, returning the zone.
         [[nodiscard]] Result<const board::ZoneItem*> applyZoneFill(const board::ZoneFillResult& result);
@@ -2532,9 +2636,11 @@ namespace qicad {
         /// gives only pads and vias, their own holes left undrilled; `undrilled`
         /// leaves every land undrilled, layer removal still applying.  `lines`,
         /// when given, gathers the lines of the text drawn, on the board.
+        /// `undrawn` is as copperShapes() has it.
         [[nodiscard]] Result<std::vector<board::CopperShape>> shapesOn(const board::Item& item, const std::string& layer, const Environment& environment,
                                                                        const board::ZoneFills* fills, bool wholeLandsOnly = false,
-                                                                       std::vector<detail::TextLine>* lines = nullptr, bool undrilled = false) const;
+                                                                       std::vector<detail::TextLine>* lines = nullptr, bool undrilled = false,
+                                                                       std::vector<board::UndrawnItem>* undrawn = nullptr) const;
 
         /// The zones' fills to draw with, or null for a job's copy, which has
         /// none of its own.

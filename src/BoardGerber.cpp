@@ -553,7 +553,7 @@ namespace qicad {
         class Plotter {
         public:
             Plotter(const Board& board, const Environment& environment, const board::GerberOptions& options)
-                : _board(board), _environment(environment), _options(options), _shapes(board, environment, options.rules) {}
+                : _board(board), _environment(environment), _options(options), _shapes(board, environment, options.rules.value_or(nullptr)) {}
 
             /// The image of `layer`.
             Result<std::vector<Part>> image(const std::string& layer) {
@@ -839,7 +839,8 @@ namespace qicad {
                 add(detail::courtyardRegion(footprint, isFront(layer) ? "F.CrtYd" : "B.CrtYd"));
                 if (!box) {
                     for (const std::string& on : {sideCopper(layer), layer}) {
-                        if (auto shapes = _board.layerShapes(item, on, _environment)) {
+                        // Rules change no copper or fab layer.
+                        if (auto shapes = _board.layerShapes(item, on, _environment, nullptr)) {
                             for (const auto& part : *shapes) {
                                 add(part.shape);
                             }
@@ -1094,6 +1095,12 @@ namespace qicad {
             return job.dump(2) + "\n";
         }
 
+        /// `options` with its rules set: its own, else `rules`.
+        board::GerberOptions withRules(board::GerberOptions options, const CustomRules* rules) {
+            options.rules = options.rules.value_or(rules);
+            return options;
+        }
+
     }  // namespace
 
     Result<void> detail::prepareFabrication(const Board& self, const Environment& base, bool refill, const CustomRules* rules, const std::optional<std::string>& variant,
@@ -1137,9 +1144,11 @@ namespace qicad {
         return BRep2d::united(shapes);
     }
 
-    Result<std::string> Board::gerberData(const std::string& layer, const Environment& environment, const board::GerberOptions& options) const {
+    Result<std::string> Board::gerberData(const std::string& layer, const Environment& environment, const CustomRules* rules,
+                                          const board::GerberOptions& given) const {
+        const board::GerberOptions options = withRules(given, rules);
         detail::Prepared prepared;
-        if (auto ready = detail::prepareFabrication(*this, environment, options.checkZones, options.rules, options.variant, prepared); !ready) {
+        if (auto ready = detail::prepareFabrication(*this, environment, options.checkZones, *options.rules, options.variant, prepared); !ready) {
             return std::unexpected(ready.error());
         }
         const Board& board = prepared.refilled ? *prepared.refilled : *this;
@@ -1157,7 +1166,8 @@ namespace qicad {
     }
 
     Result<std::vector<std::filesystem::path>> Board::exportGerbers(const std::filesystem::path& directory, const Environment& environment,
-                                                                    const board::GerberOptions& options) const {
+                                                                    const CustomRules* rules, const board::GerberOptions& given) const {
+        const board::GerberOptions options = withRules(given, rules);
         if (options.baseName.empty()) {
             return std::unexpected(Error{ErrorCode::InvalidArgument, "Gerber export needs the board's base name"});
         }
@@ -1165,7 +1175,7 @@ namespace qicad {
             return std::unexpected(Error{ErrorCode::InvalidArgument, "Gerber precision must be 5 or 6"});
         }
         detail::Prepared prepared;
-        if (auto ready = detail::prepareFabrication(*this, environment, options.checkZones, options.rules, options.variant, prepared); !ready) {
+        if (auto ready = detail::prepareFabrication(*this, environment, options.checkZones, *options.rules, options.variant, prepared); !ready) {
             return std::unexpected(ready.error());
         }
         const Board& board = prepared.refilled ? *prepared.refilled : *this;
@@ -1212,9 +1222,11 @@ namespace qicad {
         return written;
     }
 
-    Result<void> Board::exportGerber(const std::filesystem::path& path, const Environment& environment, const board::GerberOptions& options) const {
+    Result<void> Board::exportGerber(const std::filesystem::path& path, const Environment& environment, const CustomRules* rules,
+                                     const board::GerberOptions& given) const {
+        const board::GerberOptions options = withRules(given, rules);
         detail::Prepared prepared;
-        if (auto ready = detail::prepareFabrication(*this, environment, options.checkZones, options.rules, options.variant, prepared); !ready) {
+        if (auto ready = detail::prepareFabrication(*this, environment, options.checkZones, *options.rules, options.variant, prepared); !ready) {
             return std::unexpected(ready.error());
         }
         const Board& board = prepared.refilled ? *prepared.refilled : *this;

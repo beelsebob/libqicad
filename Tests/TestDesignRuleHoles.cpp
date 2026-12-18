@@ -443,7 +443,7 @@ TEST_CASE("hole rules: a fill keeps clear of a hole as it is on the layer") {
     const auto refilled = [](const std::string& body, const std::string& before = "") {
         qicad::Board board = parsed(body, before);
         const qicad::Environment environment;
-        board.setStandardInputs(environment);
+        board.setStandardInputs(environment, nullptr);
         board.ensureJob(qicad::board::JobKind::DesignRules);
         board.waitForJobs();
         REQUIRE(!board.jobError(qicad::board::JobKind::DesignRules));
@@ -469,7 +469,7 @@ TEST_CASE("hole rules: a fill keeps clear of a hole as it is on the layer") {
     const auto fillAround = [](const std::string& body, const std::string& before = "") {
         qicad::Board board = parsed(body, before);
         const qicad::Environment environment;
-        board.setStandardInputs(environment);
+        board.setStandardInputs(environment, nullptr);
         board.ensureJob(qicad::board::JobKind::ZoneFill);
         board.waitForJobs();
         REQUIRE(!board.jobError(qicad::board::JobKind::ZoneFill));
@@ -504,7 +504,7 @@ TEST_CASE("hole rules: a fill keeps clear of a hole as it is on the layer") {
     // Measuring the fill itself: it starts as far off as the opening and its clearance.
     qicad::Board board = parsed(backdrilled + plane);
     const qicad::Environment environment;
-    board.setStandardInputs(environment);
+    board.setStandardInputs(environment, nullptr);
     board.ensureJob(qicad::board::JobKind::ZoneFill);
     board.waitForJobs();
     REQUIRE(!board.jobError(qicad::board::JobKind::ZoneFill));
@@ -1948,7 +1948,7 @@ TEST_CASE("pad rules: as reports show them") {
 
     // One exclusion covers them, having one marker.
     qicad::Environment environment;
-    drc::RuleSet set = board.designRules(environment);
+    drc::RuleSet set = board.designRules(environment, nullptr);
     set.checks = {{Check::Padstack, qicad::Severity::Error}};
     set.exclusions.push_back(*drc::exclusion(first));
     auto excluded = board.checkDesignRulesAndWait(std::move(set), environment);
@@ -2045,7 +2045,7 @@ TEST_CASE("hole rules: a marker excludes what it marks") {
     REQUIRE(exclusion.has_value());
 
     qicad::Environment environment;
-    drc::RuleSet set = board.designRules(environment);
+    drc::RuleSet set = board.designRules(environment, nullptr);
     set.checks = {{Check::HoleClearance, qicad::Severity::Error}};
     set.exclusions.push_back(*exclusion);
     auto again = board.checkDesignRulesAndWait(std::move(set), environment);

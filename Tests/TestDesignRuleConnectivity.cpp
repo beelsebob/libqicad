@@ -433,7 +433,7 @@ TEST_CASE("unconnected items: an exclusion matches on any layer") {
     REQUIRE(exclusion.has_value());
     exclusion->marker.layer = "BL_B_Cu";
     qicad::Environment environment;
-    drc::RuleSet set = board.designRules(environment);
+    drc::RuleSet set = board.designRules(environment, nullptr);
     set.checks = {{Check::UnconnectedItems, qicad::Severity::Error}};
     set.exclusions.push_back(*exclusion);
     const auto report = board.checkDesignRulesAndWait(std::move(set), environment);
@@ -625,7 +625,7 @@ TEST_CASE("isolated copper: a graphic of its net connects a part for filling as 
         const std::string body = "(zone (net \"GND\") (layer \"F.Cu\") (uuid \"" + highestUuid + "\") (polygon " + corners(0, 0, 20, 10) +
                                  ") (fill (island_removal_mode 0)))\n" + padAt(5, 5, "GND", lowUuid) + segment(10, -1, 10, 11, "VCC", otherUuid) + more;
         qicad::Board board = parsed(body);
-        board.setStandardInputs(qicad::Environment{});
+        board.setStandardInputs(qicad::Environment{}, nullptr);
         board.ensureJob(qicad::board::JobKind::DesignRules);
         board.waitForJobs();
         REQUIRE(board.designRuleReport() != nullptr);
@@ -642,7 +642,7 @@ TEST_CASE("isolated copper: what this library's fill keeps as islands, and nothi
     const std::string body = "(zone (net \"GND\") (layer \"F.Cu\") (uuid \"" + highestUuid + "\") (polygon " + corners(0, 0, 20, 10) +
                              ") (fill (island_removal_mode 1)))\n" + padAt(5, 5, "GND", lowUuid) + segment(10, -1, 10, 11, "VCC", otherUuid);
     qicad::Board board = parsed(body);
-    board.setStandardInputs(qicad::Environment{});
+    board.setStandardInputs(qicad::Environment{}, nullptr);
     board.ensureJob(qicad::board::JobKind::DesignRules);
     board.waitForJobs();
     const auto report = board.designRuleReport();
@@ -803,7 +803,7 @@ TEST_CASE("starved thermal: spokes this library's fill prunes are not counted") 
                              segment(0, 8.875, 20, 8.875, "VCC", "00000000-0000-0000-0000-000000000012") +
                              segment(0, 11.125, 20, 11.125, "VCC", "00000000-0000-0000-0000-000000000013");
     qicad::Board board = parsed(body);
-    board.setStandardInputs(qicad::Environment{});
+    board.setStandardInputs(qicad::Environment{}, nullptr);
     board.ensureJob(qicad::board::JobKind::DesignRules);
     board.waitForJobs();
     const auto report = board.designRuleReport();
@@ -815,7 +815,7 @@ TEST_CASE("starved thermal: spokes this library's fill prunes are not counted") 
 
     // Without them, all four.
     qicad::Board clear = parsed("(zone (net \"GND\") (layer \"F.Cu\") (uuid \"" + lowUuid + "\") (polygon " + corners(0, 0, 20, 20) + "))\n" + padAt(10, 10, "GND", highUuid));
-    clear.setStandardInputs(qicad::Environment{});
+    clear.setStandardInputs(qicad::Environment{}, nullptr);
     clear.ensureJob(qicad::board::JobKind::DesignRules);
     clear.waitForJobs();
     REQUIRE(clear.designRuleReport() != nullptr);

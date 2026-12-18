@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdlib>
 #include <map>
+#include <memory>
 #include <numbers>
 #include <optional>
 #include <sstream>
@@ -23,6 +24,7 @@
 #include "QiCad/Geometry/Circle.hpp"
 #include "QiCad/Geometry/Line.hpp"
 #include "QiCad/Geometry/RoundBox.hpp"
+#include "QiCad/ProjectContext.hpp"
 #include "TestFramework.hpp"
 
 namespace {
@@ -210,7 +212,7 @@ namespace {
         options.baseName = "board";
         options.precision = 6;
         options.rules = rules;
-        const auto data = board.gerberData(name, environment, options);
+        const auto data = board.gerberData(name, environment, nullptr, options);
         if (!data) {
             test::fail(__FILE__, __LINE__, name + ": " + data.error().message);
             return {};
@@ -259,13 +261,13 @@ TEST_CASE("layer shapes: a pad's opening takes its own margin, else its footprin
 
 TEST_CASE("layer shapes: each part is an item's own, with its child and net") {
     const qicad::Board board = parsed(padded("(solder_mask_margin 0.2)") + via(3), "(pad_to_mask_clearance 0.05)");
-    const auto pads = board.layerShapes(board.items()[0], "F.Mask", environment);
+    const auto pads = board.layerShapes(board.items()[0], "F.Mask", environment, nullptr);
     REQUIRE(pads.has_value());
     REQUIRE(pads->size() == 1);
     CHECK(pads->front().child == std::optional<std::size_t>(0));
     CHECK(pads->front().net.has_value());
     CHECK(near(area(pads->front().shape), grownRectangle(1, 2, 0.2)));
-    const auto vias = board.layerShapes(board.items()[1], "F.Mask", environment);
+    const auto vias = board.layerShapes(board.items()[1], "F.Mask", environment, nullptr);
     REQUIRE(vias.has_value());
     REQUIRE(vias->size() == 1);
     CHECK(!vias->front().child.has_value());
@@ -273,10 +275,10 @@ TEST_CASE("layer shapes: each part is an item's own, with its child and net") {
     CHECK(vias->front().net->name == "GND");
     CHECK(near(area(vias->front().shape), disc(0.7)));
 
-    const auto refused = board.layerShape("No.Such", environment);
+    const auto refused = board.layerShape("No.Such", environment, nullptr);
     REQUIRE(!refused.has_value());
     CHECK(refused.error().code == qicad::ErrorCode::InvalidArgument);
-    CHECK(!qicad::Board{}.layerShape("F.Mask", environment).has_value());
+    CHECK(!qicad::Board{}.layerShape("F.Mask", environment, nullptr).has_value());
 }
 
 TEST_CASE("layer shapes: expansion rules decide every margin once there are any") {
@@ -341,7 +343,7 @@ TEST_CASE("layer shapes: tracks and graphics naming the mask show through it") {
         "(footprint \"L:F\" (layer \"F.Cu\") (at 10 10) (fp_rect (start 0 0) (end 2 1) (stroke (width 0) (type solid)) (fill yes) (layers \"F.Cu\" \"F.Mask\")"
         " (solder_mask_margin 0.1)))",
         setup);
-    const auto parts = drawn.layerShapes(drawn.items()[0], "F.Mask", environment);
+    const auto parts = drawn.layerShapes(drawn.items()[0], "F.Mask", environment, nullptr);
     REQUIRE(parts.has_value());
     REQUIRE(parts->size() == 1);
     CHECK(parts->front().child.has_value());
@@ -410,6 +412,187 @@ TEST_CASE("layer shapes: paste takes its margins as the mask does") {
     CHECK(difference(layer(every, "F.Paste"), plotted(every, "F.Paste")) < 1e-4);
 }
 
+// --- what cannot be drawn -----------------------------------------------------------------
+
+namespace {
+
+    using Undrawn = std::vector<qicad::board::UndrawnItem>;
+
+    /// Finds only the fonts compiled in, whatever the machine has.
+    qicad::Environment builtInFonts() {
+        qicad::Environment out;
+        out.useSystemFonts = false;
+        return out;
+    }
+
+    const std::string noFont = "(effects (font (face \"No Such Font 7f3a\") (size 1 1) (thickness 0.1)))";
+
+    /// Text nothing can draw, a footprint's or the board's own.
+    std::string lostText(const std::string& kind, const std::string& layer) {
+        return "(" + kind + " \"Lost\" (at 0.5 0.5) (layer \"" + layer + "\") " + noFont + ")\n";
+    }
+
+    /// Two pads 0.1 mm apart at (10, 10), `between` them among the footprint's items.
+    std::string twoPads(const std::string& between) {
+        return "(footprint \"L:F\" (layer \"F.Cu\") (at 10 10) (pad \"1\" smd rect (at 0 0) (size 1 2) (layers \"F.Cu\" \"F.Mask\") (net \"GND\"))\n" + between +
+               "(pad \"2\" smd rect (at 1.1 0) (size 1 2) (layers \"F.Cu\" \"F.Mask\")))\n";
+    }
+
+    BRep2d without(const qicad::Board& board, const std::string& name, Undrawn& undrawn, const qicad::CustomRules* rules = nullptr) {
+        auto shape = board.layerShape(name, builtInFonts(), rules, &undrawn);
+        if (!shape) {
+            test::fail(__FILE__, __LINE__, name + ": " + shape.error().message);
+            return {};
+        }
+        return std::move(*shape);
+    }
+
+    /// Whether `undrawn` is texts in the font that is not there, at `expected` in order.
+    bool missingFonts(const Undrawn& undrawn, const std::vector<std::pair<ItemReference, std::string>>& expected) {
+        return std::ranges::equal(undrawn, expected, [](const qicad::board::UndrawnItem& found, const std::pair<ItemReference, std::string>& wanted) {
+            return found.item == wanted.first && found.layer == wanted.second && found.error.code == qicad::ErrorCode::FontNotFound &&
+                   found.error.message.find("No Such Font 7f3a") != std::string::npos;
+        });
+    }
+
+}  // namespace
+
+TEST_CASE("layer shapes: without a list, the first text that cannot be drawn fails the layer") {
+    const qicad::Board board = parsed(twoPads(lostText("fp_text user", "F.Mask") + lostText("fp_text user", "F.Cu")));
+    const qicad::Environment fonts = builtInFonts();
+    const auto& item = board.items()[0];
+    const auto failed = [](const auto& result) { return !result && result.error().code == qicad::ErrorCode::FontNotFound; };
+    CHECK(failed(board.layerShape("F.Mask", fonts, nullptr)));
+    CHECK(failed(board.layerShapes(item, "F.Mask", fonts, nullptr)));
+    CHECK(failed(board.copperShapes(item, "F.Cu", fonts)));
+    CHECK(failed(board.copperShapes(item, "F.Cu", fonts, board.zoneFills())));
+    CHECK(failed(board.copperShape(item, "F.Cu", fonts)));
+    // Files to make the board from never leave anything out.
+    qicad::board::GerberOptions options;
+    options.baseName = "board";
+    CHECK(failed(board.gerberData("F.Mask", fonts, nullptr, options)));
+    CHECK(failed(board.gerberData("F.Cu", fonts, nullptr, options)));
+}
+
+TEST_CASE("layer shapes: with a list, everything drawn is the same, and the list stays empty") {
+    const qicad::Board board = parsed(everyOpening, "(pad_to_mask_clearance 0.05) (solder_mask_min_width 0.2)");
+    const qicad::CustomRules rules = rulesOf("(rule \"r\" (constraint solder_mask_expansion (opt 0.15mm)))");
+    for (const char* const name : {"F.Cu", "B.Cu", "F.Mask", "B.Mask", "F.Paste", "F.SilkS"}) {
+        for (const qicad::CustomRules* given : {static_cast<const qicad::CustomRules*>(nullptr), &rules}) {
+            Undrawn undrawn;
+            const auto strict = board.layerShape(name, builtInFonts(), given);
+            REQUIRE(strict.has_value());
+            CHECK(without(board, name, undrawn, given) == *strict);
+            CHECK(undrawn.empty());
+        }
+    }
+}
+
+TEST_CASE("layer shapes: a footprint keeps its pads when its texts cannot be drawn") {
+    const qicad::Board board = parsed(via(3) + twoPads(lostText("fp_text user", "F.Mask") + lostText("fp_text user", "F.Cu")));
+    const qicad::Board bare = parsed(via(3) + twoPads(""));
+    const qicad::Environment fonts = builtInFonts();
+    // One list serves several layers.
+    Undrawn undrawn;
+    CHECK(without(board, "F.Cu", undrawn) == layer(bare, "F.Cu"));
+    CHECK(without(board, "F.Mask", undrawn) == layer(bare, "F.Mask"));
+    CHECK(missingFonts(undrawn, {{{1, 2}, "F.Cu"}, {{1, 1}, "F.Mask"}}));
+    // Layers with none of it have nothing to say.
+    CHECK(without(board, "B.Cu", undrawn) == layer(bare, "B.Cu"));
+    CHECK(without(board, "B.Mask", undrawn) == layer(bare, "B.Mask"));
+    CHECK(undrawn.size() == 2);
+
+    // A part at a time, each pad its own index, for a copy of the item too.
+    const qicad::board::Item copy = board.items()[1];
+    for (const qicad::board::Item* item : {&board.items()[1], &copy}) {
+        Undrawn parts;
+        const auto mask = board.layerShapes(*item, "F.Mask", fonts, nullptr, &parts);
+        const auto copper = board.copperShapes(*item, "F.Cu", fonts, &parts);
+        const auto filled = board.copperShapes(*item, "F.Cu", fonts, board.zoneFills(), &parts);
+        const auto whole = board.copperShape(*item, "F.Cu", fonts, &parts);
+        REQUIRE((mask && copper && filled && whole));
+        CHECK(missingFonts(parts, {{{1, 1}, "F.Mask"}, {{1, 2}, "F.Cu"}, {{1, 2}, "F.Cu"}, {{1, 2}, "F.Cu"}}));
+        for (const auto* shapes : {&*mask, &*copper, &*filled}) {
+            REQUIRE(shapes->size() == 2);
+            CHECK((shapes->front().child == std::optional<std::size_t>(0) && shapes->back().child == std::optional<std::size_t>(3)));
+        }
+        CHECK(near(area(*whole), 4.0));
+    }
+
+    // One whose identifier no item of the board has is past the last.
+    const qicad::Board larger = parsed(via(3) + via(4) + via(5) + lostText("gr_text", "F.Cu"));
+    Undrawn foreign;
+    REQUIRE(board.copperShapes(larger.items()[3], "F.Cu", fonts, &foreign).has_value());
+    CHECK(missingFonts(foreign, {{{2, std::nullopt}, "F.Cu"}}));
+}
+
+TEST_CASE("layer shapes: a mask missing a text is the mask of the board without it, its webs healed") {
+    const std::string setup = "(pad_to_mask_clearance 0.02) (solder_mask_min_width 0.2)";
+    // Copper showing through the mask, in the same footprint as a copper text that does not.
+    const std::string exposed = "(fp_rect (start 3 0) (end 5 1) (stroke (width 0) (type solid)) (fill yes) (layers \"F.Cu\" \"F.Mask\"))\n";
+    const qicad::Board bare = parsed(twoPads(exposed) + via(3), setup);
+    const qicad::Board board =
+        parsed(twoPads(exposed + lostText("fp_text user", "F.Mask") + lostText("fp_text user", "F.Cu")) + lostText("gr_text", "F.Mask") + via(3), setup);
+    const qicad::CustomRules rules = rulesOf("(rule \"r\" (constraint solder_mask_expansion (opt 0.01mm)))");
+    for (const qicad::CustomRules* given : {static_cast<const qicad::CustomRules*>(nullptr), &rules}) {
+        Undrawn undrawn;
+        const BRep2d shape = without(board, "F.Mask", undrawn, given);
+        CHECK(shape == layer(bare, "F.Mask", given));
+        // The text on copper is not missing from the mask.
+        CHECK(missingFonts(undrawn, {{{0, 2}, "F.Mask"}, {{1, std::nullopt}, "F.Mask"}}));
+        // The web between the pads is gone: one opening for both, the rectangle's and the via's.
+        CHECK(shape.components().size() == 3);
+        CHECK(itemsOn(bare, "F.Mask", given).components().size() == 4);
+    }
+}
+
+TEST_CASE("layer shapes: a table or dimension whose text cannot be drawn is left out whole") {
+    const std::string table =
+        "(table (column_count 1) (layer \"F.SilkS\") (border (external yes) (header no) (stroke (width 0.2))) (separators (rows no) (cols no))"
+        " (column_widths 10) (row_heights 5) (cells (table_cell \"Lost\" (start 0 0) (end 10 5) (span 1 1) (layer \"F.SilkS\") " +
+        noFont + ")))\n";
+    const std::string dimension =
+        "(dimension (type aligned) (layer \"F.SilkS\") (pts (xy 0 0) (xy 10 0)) (height 2)"
+        " (format (units 3) (units_format 1) (precision 2)) (style (thickness 0.2) (arrow_length 1) (text_position_mode 0) (extension_height 0.5))"
+        " (gr_text \"10 mm\" (at 5 1) (layer \"F.SilkS\") " +
+        noFont + "))\n";
+    const std::string line = "(gr_line (start 0 20) (end 4 20) (stroke (width 0.5) (type solid)) (layer \"F.SilkS\"))\n";
+    Undrawn undrawn;
+    CHECK(near(area(without(parsed(table + dimension + line), "F.SilkS", undrawn)), 4.0 * 0.5 + disc(0.5)));
+    CHECK(missingFonts(undrawn, {{{0, std::nullopt}, "F.SilkS"}, {{1, std::nullopt}, "F.SilkS"}}));
+}
+
+TEST_CASE("layer shapes: a layer of nothing that can be drawn is empty, and one that is not there still fails") {
+    const qicad::Board board = parsed(lostText("gr_text", "F.Mask") + lostText("gr_text", "F.Mask"), "(solder_mask_min_width 0.2)");
+    Undrawn undrawn;
+    CHECK(without(board, "F.Mask", undrawn).loops.empty());
+    const std::vector<std::pair<ItemReference, std::string>> both = {{{0, std::nullopt}, "F.Mask"}, {{1, std::nullopt}, "F.Mask"}};
+    CHECK(missingFonts(undrawn, both));
+    const qicad::Environment fonts = builtInFonts();
+    const auto refused = [](const auto& result) { return !result && result.error().code == qicad::ErrorCode::InvalidArgument; };
+    CHECK(refused(board.layerShape("No.Such", fonts, nullptr, &undrawn)));
+    CHECK(refused(board.layerShapes(board.items()[0], "No.Such", fonts, nullptr, &undrawn)));
+    CHECK(refused(board.copperShapes(board.items()[0], "F.Mask", fonts, &undrawn)));
+    CHECK(refused(board.copperShape(board.items()[0], "F.Mask", fonts, &undrawn)));
+    CHECK(missingFonts(undrawn, both));
+}
+
+TEST_CASE("layer shapes: a project's context takes the list too") {
+    const qicad::Board board = parsed(twoPads(lostText("fp_text user", "F.Mask")));
+    qicad::ProjectContext context;
+    context.environment.useSystemFonts = false;
+    context.rules = std::make_unique<qicad::CustomRules>(rulesOf("(rule \"r\" (constraint solder_mask_expansion (opt 0.01mm)))"));
+    const BRep2d bare = layer(parsed(twoPads("")), "F.Mask", context.rules.get());
+    Undrawn undrawn;
+    const auto whole = board.layerShape("F.Mask", context, &undrawn);
+    const auto parts = board.layerShapes(board.items()[0], "F.Mask", context, &undrawn);
+    REQUIRE((whole && parts));
+    CHECK(*whole == bare);
+    CHECK(parts->size() == 2);
+    CHECK(missingFonts(undrawn, {{{0, 1}, "F.Mask"}, {{0, 1}, "F.Mask"}}));
+    CHECK(!board.layerShape("F.Mask", context).has_value());
+}
+
 // --- in the exports -----------------------------------------------------------------------
 
 TEST_CASE("layer shapes: STEP and glTF models open the mask and stencil as the rules say") {
@@ -429,8 +612,8 @@ TEST_CASE("layer shapes: STEP and glTF models open the mask and stencil as the r
     step.creationDate = std::chrono::system_clock::time_point{};
     const auto models = [&](const qicad::Board& board, const qicad::CustomRules* rules) {
         step.rules = rules;
-        auto file = board.stepData(environment, step);
-        auto scene = board.gltfData(environment, mesh);
+        auto file = board.stepData(environment, nullptr, step);
+        auto scene = board.gltfData(environment, nullptr, mesh);
         REQUIRE(file.has_value());
         REQUIRE(scene.has_value());
         return std::pair{std::move(*file), std::move(*scene)};
@@ -523,6 +706,232 @@ TEST_CASE("board outline: faults say what, where and of which items") {
     CHECK(missing.faults[0].condition == OutlineCondition::Missing);
     CHECK(missing.faults[0].places.empty());
     CHECK(missing.faults[0].items.empty());
+}
+
+namespace {
+
+    /// A footprint at (x, y) with `shapes` in it.
+    std::string placedEdges(const std::string& at, const std::string& shapes) {
+        return "(footprint \"L:Edge\" (layer \"F.Cu\") (at " + at + ") " + shapes + ")\n";
+    }
+
+    std::string edgeLine(const std::string& from, const std::string& to) {
+        return edge("line (start " + from + ") (end " + to + ")");
+    }
+
+    /// Calls `visit` with the outline of `items` in every order.
+    template <class Visit>
+    void inEveryOrder(std::vector<std::string> items, Visit&& visit) {
+        std::ranges::sort(items);
+        do {
+            std::string body;
+            for (const auto& item : items) {
+                body += item;
+            }
+            visit(parsed(body).outline());
+        } while (std::ranges::next_permutation(items).found);
+    }
+
+    /// The four sides of a 20 × 10 rectangle.
+    const std::vector<std::string> sides{edgeLine("0 0", "20 0"), edgeLine("20 10", "20 0"), edgeLine("20 10", "0 10"), edgeLine("0 10", "0 0")};
+
+    std::vector<std::string> with(std::vector<std::string> items, const std::vector<std::string>& more) {
+        items.insert(items.end(), more.begin(), more.end());
+        return items;
+    }
+
+}  // namespace
+
+TEST_CASE("board outline: lines that do not close leave what does") {
+    // As a board whose connectors each draw the board's edge across themselves: a polygon, and
+    // a line in each of four footprints.
+    const std::string board = edge("poly (pts (xy 0 0) (xy 60 0) (xy 60 30) (xy 40 40) (xy 0 40))");
+    std::string body = board;
+    for (const char* at : {"10 5", "30 5", "50 5", "10 30"}) {
+        body += placedEdges(at, edge("line (start -4.5 1) (end 4.5 1)", "fp"));
+    }
+    const qicad::board::Outline outline = parsed(body).outline();
+    CHECK(outline.region == parsed(board).outline().region);
+    CHECK(near(area(outline.region), 2400.0 - 100.0));
+    REQUIRE(outline.faults.size() == 4);
+    for (std::size_t item = 1; item <= 4; ++item) {
+        const auto fault = std::ranges::find(outline.faults, std::vector{ItemReference{item, 0}}, &qicad::board::OutlineFault::items);
+        REQUIRE(fault != outline.faults.end());
+        CHECK(fault->condition == OutlineCondition::Open);
+        CHECK(fault->places.size() == 2);
+        CHECK(!fault->outsideRegion);
+    }
+}
+
+TEST_CASE("board outline: a footprint's cutout stands whatever another's lines do") {
+    const std::string board = edge("rect (start 0 0) (end 20 10)");
+    const std::string cutout = placedEdges("5 5", edge("circle (center 0 0) (end 2 0)", "fp"));
+    const std::string slot = placedEdges("12 5", edge("line (start -1 -1) (end 1 -1)", "fp") + edge("line (start 1 -1) (end 1 1)", "fp") +
+                                                     edge("line (start 1 1) (end -1 1)", "fp") + edge("line (start -1 1) (end -1 -1)", "fp"));
+    const std::string stray = placedEdges("17 5", edge("line (start -1 0) (end 1 0)", "fp"));
+    const qicad::board::Outline outline = parsed(board + cutout + slot + stray).outline();
+    CHECK(near(area(outline.region), 200.0 - 4.0 * pi - 4.0));
+    CHECK(outline.region.windingAt({5, 5}) == 0);
+    CHECK(outline.region.windingAt({12, 5}) == 0);
+    REQUIRE(outline.faults.size() == 1);
+    CHECK((outline.faults[0].items == std::vector{ItemReference{3, 0}}));
+}
+
+TEST_CASE("board outline: a stray line at a corner changes nothing, in any order") {
+    // Off a corner inward, outward, along a side it lies on, two off one corner, and one that
+    // itself branches.
+    const std::vector<std::vector<std::string>> strays{
+        {edgeLine("0 0", "5 5")},
+        {edgeLine("-3 -4", "0 0")},
+        {edgeLine("0 0", "8 0")},
+        {edgeLine("0 0", "30 0")},
+        {edgeLine("0 0", "5 5"), edgeLine("20 10", "25 15")},
+        {edgeLine("0 0", "5 5"), edgeLine("3 8", "0 0")},
+        {edge("arc (start 20 0) (mid 22 1) (end 23 3)")},
+    };
+    for (const auto& stray : strays) {
+        inEveryOrder(with(sides, stray), [&](const qicad::board::Outline& outline) {
+            CHECK(difference(outline.region, qicad::geo::Box2d{{0, 0}, {20, 10}}.brep()) < 1e-9);
+            CHECK(!outline.faults.empty());
+            CHECK(outline.faults.size() <= stray.size());
+            for (const auto& fault : outline.faults) {
+                CHECK(fault.condition == OutlineCondition::Open);
+            }
+        });
+    }
+    inEveryOrder(with(sides, {edgeLine("0 0", "5 5"), edgeLine("5 5", "8 5")}), [&](const qicad::board::Outline& outline) {
+        CHECK(near(area(outline.region), 200.0));
+        REQUIRE(outline.faults.size() == 1);
+        CHECK(!outline.faults[0].outsideRegion);
+    });
+}
+
+TEST_CASE("board outline: of several ways round, the outer is the loop, in any order") {
+    // A line from corner to corner, and the side drawn twice.
+    for (const std::string& across : {edgeLine("0 0", "20 10"), edgeLine("0 0", "20 0")}) {
+        inEveryOrder(with(sides, {across}), [&](const qicad::board::Outline& outline) {
+            CHECK(near(area(outline.region), 200.0));
+            REQUIRE(outline.faults.size() == 1);
+            CHECK(outline.faults[0].condition == OutlineCondition::Open);
+            CHECK(!outline.faults[0].outsideRegion);
+        });
+    }
+    // Every side drawn twice but one.
+    inEveryOrder(with(sides, {sides[0], sides[1], sides[2]}), [&](const qicad::board::Outline& outline) {
+        CHECK(near(area(outline.region), 200.0));
+        CHECK(!outline.faults.empty());
+    });
+    // A line between corners that crosses the outline on its way.
+    inEveryOrder({edgeLine("0 0", "10 8"), edgeLine("10 8", "20 0"), edgeLine("20 0", "20 10"), edgeLine("20 10", "0 10"), edgeLine("0 10", "0 0"), edgeLine("0 0", "20 10")},
+                 [&](const qicad::board::Outline& outline) {
+                     CHECK(near(area(outline.region), 120.0));
+                     REQUIRE(outline.faults.size() == 1);
+                     CHECK(outline.faults[0].outsideRegion);
+                 });
+    // A curve leaving a corner the way the side does.
+    inEveryOrder(with(sides, {edge("arc (start 0 0) (mid 10 2) (end 20 0)")}), [&](const qicad::board::Outline& outline) {
+        CHECK(near(area(outline.region), 200.0));
+        CHECK(outline.faults.size() == 1);
+    });
+    // A cutout, tied to the outline by a line.
+    const std::vector<std::string> triangle{edgeLine("5 5", "10 5"), edgeLine("10 5", "5 8"), edgeLine("5 8", "5 5")};
+    std::vector<std::string> tied = with({edgeLine("0 0", "20 0"), edgeLine("20 0", "0 20")}, triangle);
+    tied.push_back(edgeLine("0 20", "0 0"));
+    tied.push_back(edgeLine("0 0", "5 5"));
+    for (std::size_t turn = 0; turn < tied.size(); ++turn) {
+        std::ranges::rotate(tied, tied.begin() + 1);
+        for (const bool backward : {false, true}) {
+            std::string body;
+            for (std::size_t i = 0; i < tied.size(); ++i) {
+                body += tied[backward ? tied.size() - 1 - i : i];
+            }
+            const qicad::board::Outline outline = parsed(body).outline();
+            CHECK(near(area(outline.region), 200.0 - 7.5));
+            CHECK(outline.faults.size() == 1);
+        }
+    }
+    // Two loops that share a corner are both loops.
+    inEveryOrder({edgeLine("0 0", "10 0"), edgeLine("10 0", "0 10"), edgeLine("0 10", "0 0"), edgeLine("0 0", "-10 0"), edgeLine("-10 0", "0 -10"), edgeLine("0 -10", "0 0")},
+                 [&](const qicad::board::Outline& outline) {
+                     CHECK(near(area(outline.region), 100.0));
+                     CHECK(outline.region.windingAt({2, 2}) != 0);
+                     CHECK(outline.region.windingAt({-2, -2}) != 0);
+                     CHECK(outline.faults.empty());
+                 });
+}
+
+TEST_CASE("board outline: ends join within the tolerance, and not beyond it") {
+    const auto gapped = [](const std::string& corner) {
+        return edgeLine("0 0", "20 0") + edgeLine("20 0", "20 10") + edgeLine("20 10", "0 10") + edgeLine("0 10", corner);
+    };
+    const std::string stray = edgeLine("20 10", "25 12");
+    CHECK(parsed(gapped("0 0.009")).outline().faults.empty());
+    const qicad::board::Outline joined = parsed(gapped("0 0.009") + stray).outline();
+    CHECK(near(area(joined.region), 200.0));
+    CHECK(joined.faults.size() == 1);
+    const qicad::board::Outline apart = parsed(gapped("0 0.1")).outline();
+    CHECK(apart.region.loops.empty());
+    REQUIRE(apart.faults.size() == 1);
+    CHECK(apart.faults[0].condition == OutlineCondition::Open);
+    CHECK(apart.faults[0].outsideRegion);
+    // Unless the caller says so.
+    const qicad::board::Outline wide = parsed(gapped("0 0.1")).outline(0.2);
+    CHECK(wide.faults.empty());
+    CHECK(near(area(wide.region), 200.0));
+    // Sides shorter than the tolerance are sides all the same, with a stray line among them.
+    std::string fine;
+    const auto onCircle = [](int k) {
+        const double angle = 2.0 * pi * (k % 100) / 100.0;
+        std::ostringstream out;
+        out.precision(12);
+        out << 0.1 * std::cos(angle) << ' ' << 0.1 * std::sin(angle);
+        return out.str();
+    };
+    for (int k = 0; k < 100; ++k) {
+        fine += edgeLine(onCircle(k), onCircle(k + 1));
+    }
+    const qicad::board::Outline small = parsed(fine + edgeLine("0.1 0", "1 0")).outline();
+    CHECK(near(area(small.region), 50.0 * 0.01 * std::sin(2.0 * pi / 100.0)));
+    CHECK(small.faults.size() == 1);
+}
+
+TEST_CASE("board outline: a fault says if what it left out is outside the region") {
+    const std::string cutout = edge("circle (center 10 5) (end 12 5)");
+    // The board's edge does not close, and leaves its cutout as the region.
+    const qicad::board::Outline lost = parsed(edgeLine("0 0.1", "0 10") + edgeLine("0 10", "20 10") + edgeLine("20 10", "20 0") + edgeLine("20 0", "0 0") + cutout).outline();
+    CHECK(near(area(lost.region), 4.0 * pi));
+    REQUIRE(lost.faults.size() == 1);
+    CHECK(lost.faults[0].outsideRegion);
+
+    const std::string board = edge("rect (start 0 0) (end 20 10)");
+    const auto outside = [&](const std::string& stray) {
+        const qicad::board::Outline outline = parsed(board + cutout + stray).outline();
+        REQUIRE(outline.faults.size() == 1);
+        return outline.faults[0].outsideRegion;
+    };
+    CHECK(!outside(edgeLine("1 1", "5 1")));
+    CHECK(!outside(edgeLine("0 0", "20 0")));
+    CHECK(!outside(edgeLine("1 1", "1 10.005")));
+    CHECK(outside(edgeLine("1 1", "1 10.02")));
+    CHECK(outside(edgeLine("1 12", "5 12")));
+    // Both ends in the board, its middle over the cutout or past the edge.
+    CHECK(outside(edgeLine("5 5", "15 5")));
+    CHECK(outside(edge("arc (start 5 9) (mid 10 12) (end 15 9)")));
+}
+
+TEST_CASE("board outline: loops that cross themselves or each other are left out alone") {
+    const std::string board = edge("rect (start 0 0) (end 20 10)");
+    const std::string bowTie = edge("poly (pts (xy 2 2) (xy 4 4) (xy 4 2) (xy 2 4))");
+    const qicad::board::Outline tied = parsed(board + bowTie).outline();
+    CHECK(near(area(tied.region), 200.0));
+    REQUIRE(tied.faults.size() == 1);
+    CHECK(tied.faults[0].condition == OutlineCondition::SelfCrossing);
+    CHECK(!tied.faults[0].outsideRegion);
+    const qicad::board::Outline crossed = parsed(board + edge("rect (start 5 2) (end 8 5)") + edge("rect (start 7 4) (end 10 7)")).outline();
+    CHECK(near(area(crossed.region), 200.0));
+    REQUIRE(crossed.faults.size() == 1);
+    CHECK(crossed.faults[0].condition == OutlineCondition::Crossing);
+    CHECK(!crossed.faults[0].outsideRegion);
 }
 
 // --- the stackup and vias' protection -------------------------------------------------------

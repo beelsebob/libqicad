@@ -14,6 +14,7 @@
 #include <memory>
 #include <numbers>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -3081,11 +3082,11 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
             }
             if (!least) {
                 const Point2d start = BRep2d::startPoint(edges.front());
-                return {{outline.from.front()}, {start}, start, drc::OutlineCondition::SelfCrossing};
+                return {{outline.from.front()}, {start}, start, drc::OutlineCondition::SelfCrossing, {}, BRep2d{{outline.loop}}};
             }
             at = eachOnce(std::move(at));
             const Point2d marker = markedAt(cuts, at, *least);
-            return {std::move(at), {*least}, marker, drc::OutlineCondition::SelfCrossing};
+            return {std::move(at), {*least}, marker, drc::OutlineCondition::SelfCrossing, {}, BRep2d{{outline.loop}}};
         }
 
         /// The shape of `outline` whose edge is nearest `point`.
@@ -3117,20 +3118,42 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
             const Point2d point = least ? *least : BRep2d::startPoint(a.loop.edges.front());
             std::vector<std::size_t> at = eachOnce({shapeAt(a, point), shapeAt(b, point)});
             const Point2d marker = markedAt(cuts, at, point);
-            return {std::move(at), {point}, marker, drc::OutlineCondition::Crossing};
+            return {std::move(at), {point}, marker, drc::OutlineCondition::Crossing, {}, BRep2d{{a.loop, b.loop}}};
         }
 
     }  // namespace
 
     namespace {
 
-        /// The loops `cuts` make, closed shapes as they are and the rest joined end to end where
-        /// they meet within `joinGap`, either way round, and a fault for each run that never
-        /// closes.
-        std::vector<OutlineLoop> outlineLoops(const std::vector<detail::EdgeCut>& cuts, std::vector<detail::OutlineFault>& faults, double joinGap) {
-            // Closed shapes give loops; the rest give edges to be joined.
+        /// An edge of a shape that does not close alone, and the shape it is from.
+        using LooseEdge = std::pair<BRep2d::Edge, std::size_t>;
+
+        /// Puts `next` at the end of `run`, a gap the join spans bridged by a line.
+        void addToRun(OutlineLoop& run, LooseEdge next) {
+            auto& edges = run.loop.edges;
+            if (!edges.empty()) {
+                const Point2d end = BRep2d::endPoint(edges.back());
+                if ((BRep2d::startPoint(next.first) - end).magnitude() > joinTolerance) {
+                    edges.emplace_back(geo::Line2d{end, BRep2d::startPoint(next.first)});
+                    run.from.push_back(next.second);
+                }
+            }
+            edges.push_back(std::move(next.first));
+            run.from.push_back(next.second);
+        }
+
+        /// Closes `run`, its ends near enough to join.
+        void closeRun(OutlineLoop& run) {
+            auto& edges = run.loop.edges;
+            if (!run.loop.closed(joinTolerance)) {
+                edges.emplace_back(geo::Line2d{BRep2d::endPoint(edges.back()), BRep2d::startPoint(edges.front())});
+                run.from.push_back(run.from.back());
+            }
+        }
+
+        /// The shapes of `cuts` that close alone, as loops, the edges of the rest going to `open`.
+        std::vector<OutlineLoop> closedShapes(const std::vector<detail::EdgeCut>& cuts, std::vector<LooseEdge>& open) {
             std::vector<OutlineLoop> loops;
-            std::vector<std::pair<BRep2d::Edge, std::size_t>> open;
             for (std::size_t c = 0; c < cuts.size(); ++c) {
                 for (const auto& loop : cuts[c].edges.loops) {
                     if (loop.edges.size() == 1 && !loop.closed(joinTolerance)) {
@@ -3140,9 +3163,18 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
                     }
                 }
             }
+            return loops;
+        }
+
+        /// Joins `open` end to end where they meet within `joinGap`, either way round, following
+        /// the first edge at each end: each run that closes goes to `loops`, and there is a fault
+        /// for each that does not.  Where more than two ends meet it may follow the wrong one:
+        /// see branchedLoops().
+        void followRuns(std::vector<LooseEdge> open, const std::vector<detail::EdgeCut>& cuts, double joinGap, std::vector<OutlineLoop>& loops,
+                        std::vector<detail::OutlineFault>& faults) {
             // The edge of `open` with an end at `point`, taken from it, facing away from there
             // if `onward` and toward there if not.
-            const auto takeAt = [&](const Point2d& point, bool onward) -> std::optional<std::pair<BRep2d::Edge, std::size_t>> {
+            const auto takeAt = [&](const Point2d& point, bool onward) -> std::optional<LooseEdge> {
                 for (std::size_t i = 0; i < open.size(); ++i) {
                     const bool startsThere = (BRep2d::startPoint(open[i].first) - point).magnitude() <= joinGap;
                     const bool endsThere = (BRep2d::endPoint(open[i].first) - point).magnitude() <= joinGap;
@@ -3160,8 +3192,7 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
             };
             while (!open.empty()) {
                 OutlineLoop run;
-                run.loop.edges.push_back(std::move(open.back().first));
-                run.from.push_back(open.back().second);
+                addToRun(run, std::move(open.back()));
                 open.pop_back();
                 auto& edges = run.loop.edges;
                 const auto closes = [&] { return (BRep2d::endPoint(edges.back()) - BRep2d::startPoint(edges.front())).magnitude() <= joinGap; };
@@ -3170,14 +3201,7 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
                     if (!next) {
                         break;
                     }
-                    // A gap the join spans is bridged by a line.
-                    const Point2d end = BRep2d::endPoint(edges.back());
-                    if ((BRep2d::startPoint(next->first) - end).magnitude() > joinTolerance) {
-                        edges.emplace_back(geo::Line2d{end, BRep2d::startPoint(next->first)});
-                        run.from.push_back(next->second);
-                    }
-                    edges.push_back(std::move(next->first));
-                    run.from.push_back(next->second);
+                    addToRun(run, std::move(*next));
                 }
                 if (!closes()) {
                     // Nothing can close it now, so all that is left is where it ends the other
@@ -3190,16 +3214,12 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
                     const Point2d end = BRep2d::endPoint(edges.back());
                     std::vector<std::size_t> at = eachOnce({run.from.front(), run.from.back()});
                     const Point2d marker = markedAt(cuts, at, leastFirst(start, end) ? start : end);
-                    faults.push_back({std::move(at), {start, end}, marker, drc::OutlineCondition::Open, {run.from.front(), run.from.back()}});
+                    faults.push_back({std::move(at), {start, end}, marker, drc::OutlineCondition::Open, {run.from.front(), run.from.back()}, BRep2d{{std::move(run.loop)}}});
                     continue;
                 }
-                if (!run.loop.closed(joinTolerance)) {
-                    edges.emplace_back(geo::Line2d{BRep2d::endPoint(edges.back()), BRep2d::startPoint(edges.front())});
-                    run.from.push_back(run.from.back());
-                }
+                closeRun(run);
                 loops.push_back(std::move(run));
             }
-            return loops;
         }
 
         /// Whether `region`, `loop` simplified, is the one region it encloses.
@@ -3209,64 +3229,384 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
             return region.loops.size() == 1 && std::abs(region.signedArea() - area) <= areaTolerance * std::max(area, 1.0);
         }
 
+        /// Which junction each end of `edges` is at, edge i's start being end 2i and its end
+        /// 2i + 1.  Ends that coincide are at one, and an end that coincides with no other joins
+        /// the other such ends within `joinGap` and the nearest junction that is: so short edges
+        /// that meet exactly keep their ends apart.
+        std::vector<std::size_t> junctionsOf(const std::vector<LooseEdge>& edges, double joinGap) {
+            const std::size_t n = edges.size() * 2;
+            std::vector<Point2d> points;
+            points.reserve(n);
+            for (const auto& edge : edges) {
+                points.push_back(BRep2d::startPoint(edge.first));
+                points.push_back(BRep2d::endPoint(edge.first));
+            }
+            std::vector<std::size_t> byX(n);
+            std::iota(byX.begin(), byX.end(), std::size_t{0});
+            std::ranges::sort(byX, {}, [&](std::size_t end) { return points[end].x(); });
+            const auto forEachNear = [&](double within, auto&& visit) {
+                for (std::size_t i = 0; i < n; ++i) {
+                    for (std::size_t j = i + 1; j < n && points[byX[j]].x() - points[byX[i]].x() <= within; ++j) {
+                        if (const double apart = (points[byX[j]] - points[byX[i]]).magnitude(); apart <= within) {
+                            visit(byX[i], byX[j], apart);
+                        }
+                    }
+                }
+            };
+            std::vector<std::size_t> parent(n);
+            std::iota(parent.begin(), parent.end(), std::size_t{0});
+            const auto root = [&](std::size_t end) {
+                while (parent[end] != end) {
+                    parent[end] = parent[parent[end]];
+                    end = parent[end];
+                }
+                return end;
+            };
+            std::vector<bool> loose(n, true);
+            forEachNear(std::min(outlineContact, joinGap), [&](std::size_t a, std::size_t b, double) {
+                parent[root(a)] = root(b);
+                loose[a] = false;
+                loose[b] = false;
+            });
+            std::vector<std::optional<std::pair<double, std::size_t>>> nearest(n);
+            forEachNear(joinGap, [&](std::size_t a, std::size_t b, double apart) {
+                if (loose[a] && loose[b]) {
+                    parent[root(a)] = root(b);
+                } else if (loose[a] != loose[b]) {
+                    auto& found = nearest[loose[a] ? a : b];
+                    if (!found || apart < found->first) {
+                        found = {apart, loose[a] ? b : a};
+                    }
+                }
+            });
+            for (std::size_t end = 0; end < n; ++end) {
+                if (nearest[end]) {
+                    parent[root(end)] = root(nearest[end]->second);
+                }
+            }
+            std::vector<std::size_t> out(n);
+            for (std::size_t end = 0; end < n; ++end) {
+                out[end] = root(end);
+            }
+            return out;
+        }
+
+        /// How far `edge` gets from its start.
+        double reachOf(const BRep2d::Edge& edge) {
+            double out = 0.0;
+            for (int k = 1; k <= 8; ++k) {
+                out = std::max(out, (BRep2d::pointAlong(edge, k / 8.0) - BRep2d::startPoint(edge)).magnitude());
+            }
+            return out;
+        }
+
+        /// The way `edge` has gone where it is first `radius` from its start, which tells apart
+        /// edges that set out the same way and then curve apart.
+        double headingAt(const BRep2d::Edge& edge, double radius) {
+            const Point2d start = BRep2d::startPoint(edge);
+            const auto beyond = [&](double s) { return (BRep2d::pointAlong(edge, s) - start).magnitude() >= radius; };
+            constexpr int steps = 64;
+            double high = 1.0;
+            for (int k = 1; k <= steps; ++k) {
+                if (beyond(static_cast<double>(k) / steps)) {
+                    high = static_cast<double>(k) / steps;
+                    break;
+                }
+            }
+            double low = high - 1.0 / steps;
+            for (int k = 0; k < 48; ++k) {
+                const double middle = (low + high) / 2.0;
+                (beyond(middle) ? high : low) = middle;
+            }
+            const Vector2d way = BRep2d::pointAlong(edge, high) - start;
+            return std::atan2(way.y(), way.x());
+        }
+
+        /// The loops among `open`, whichever edge comes first where several meet, each taken from
+        /// it; what is left closes nothing.  Edges joined to one another are taken apart from
+        /// the outside in: the loop that encloses most, of those that do not cross themselves,
+        /// then the same of what that leaves.  So of two ways round, as a line across the board
+        /// from corner to corner makes, the outer is the outline.
+        std::vector<OutlineLoop> branchedLoops(std::vector<LooseEdge>& open, double joinGap) {
+            const std::vector<std::size_t> junction = junctionsOf(open, joinGap);
+            const std::size_t ends = junction.size();
+            // Each edge is gone along both ways, away from each of its ends: `end` names the one
+            // setting out from there, and `end ^ 1` the same edge the other way.
+            const auto setOut = [&](std::size_t end) { return end % 2 == 0 ? open[end / 2].first : BRep2d::reversed(open[end / 2].first); };
+            std::vector<std::vector<std::size_t>> at(ends);
+            for (std::size_t end = 0; end < ends; ++end) {
+                at[junction[end]].push_back(end);
+            }
+            // An edge the join swallows whole, at a junction of others, is no part of any loop.
+            std::vector<bool> swallowed(open.size(), false);
+            std::vector<bool> used(open.size(), false);
+            for (std::size_t e = 0; e < open.size(); ++e) {
+                swallowed[e] = junction[2 * e] == junction[2 * e + 1] && at[junction[2 * e]].size() > 2 && reachOf(open[e].first) <= joinGap;
+            }
+            // Nor can one that lies along another be, as a side drawn twice, with that one there.
+            std::vector<bool> aside = swallowed;
+            const auto liesAlong = [&](std::size_t a, std::size_t b) {
+                const BRep2d::Edge one = setOut(a);
+                const BRep2d::Edge other = setOut(b);
+                return std::ranges::all_of(std::array{0.25, 0.5, 0.75}, [&](double s) {
+                    const Point2d point = BRep2d::pointAlong(one, s);
+                    return (point - BRep2d::pointAlong(other, BRep2d::placeNearest(other, point))).magnitude() <= joinGap;
+                });
+            };
+            for (const auto& here : at) {
+                for (std::size_t i = 0; here.size() > 2 && i < here.size(); ++i) {
+                    for (std::size_t j = i + 1; j < here.size() && !aside[here[i] / 2]; ++j) {
+                        if (here[i] / 2 != here[j] / 2 && !aside[here[j] / 2] && junction[here[i] ^ 1] == junction[here[j] ^ 1] && liesAlong(here[i], here[j]) && liesAlong(here[j], here[i])) {
+                            aside[here[j] / 2] = true;
+                        }
+                    }
+                }
+            }
+            // The edges at each junction, in the order they go round it.
+            for (auto& here : at) {
+                std::erase_if(here, [&](std::size_t end) { return aside[end / 2]; });
+                if (here.size() < 3) {
+                    continue;
+                }
+                double radius = std::numeric_limits<double>::max();
+                for (const std::size_t end : here) {
+                    radius = std::min(radius, reachOf(setOut(end)) / 4.0);
+                }
+                std::vector<std::pair<double, std::size_t>> round;
+                round.reserve(here.size());
+                for (const std::size_t end : here) {
+                    round.emplace_back(headingAt(setOut(end), radius), end);
+                }
+                std::ranges::sort(round);
+                std::ranges::transform(round, here.begin(), [](const auto& entry) { return entry.second; });
+            }
+
+            constexpr std::size_t none = std::numeric_limits<std::size_t>::max();
+            std::vector<OutlineLoop> out;
+            while (true) {
+                // Turning always the same way at a junction goes round each face between the
+                // edges, and the outside.  Where such a walk comes back to a junction it has
+                // closed a loop, unless it only went out along an edge and back.
+                std::vector<std::size_t> next(ends, none);
+                std::vector<std::size_t> group(ends);
+                std::iota(group.begin(), group.end(), std::size_t{0});
+                const auto groupOf = [&](std::size_t j) {
+                    while (group[j] != j) {
+                        group[j] = group[group[j]];
+                        j = group[j];
+                    }
+                    return j;
+                };
+                for (const auto& here : at) {
+                    for (std::size_t k = 0; k < here.size(); ++k) {
+                        next[here[k] ^ 1] = here[(k + 1) % here.size()];
+                        group[groupOf(junction[here[k]])] = groupOf(junction[here[k] ^ 1]);
+                    }
+                }
+                // Each walk, by the group of joined edges it is among, and how many junctions less
+                // edges and more walks that has: two, if none of its edges cross.
+                std::map<std::size_t, std::pair<std::vector<std::vector<std::size_t>>, std::ptrdiff_t>> groups;
+                std::vector<bool> walked(ends, false);
+                for (std::size_t first = 0; first < ends; ++first) {
+                    if (next[first] == none) {
+                        continue;
+                    }
+                    auto& [walks, characteristic] = groups[groupOf(junction[first])];
+                    if (first == at[junction[first]].front()) {
+                        ++characteristic;
+                    }
+                    if (first % 2 == 0) {
+                        --characteristic;
+                    }
+                    if (walked[first]) {
+                        continue;
+                    }
+                    ++characteristic;
+                    auto& walk = walks.emplace_back();
+                    for (std::size_t end = first; !walked[end]; end = next[end]) {
+                        walked[end] = true;
+                        walk.push_back(end);
+                    }
+                }
+                struct Found {
+                    OutlineLoop loop;
+                    std::vector<std::size_t> way;
+                    double area = 0.0;
+                };
+                std::map<std::size_t, std::vector<Found>> found;
+                std::vector<std::size_t> reached(ends, none);
+                for (const auto& [inGroup, walksAndCharacteristic] : groups) {
+                    const auto& [walks, characteristic] = walksAndCharacteristic;
+                    std::set<std::vector<std::size_t>> seen;
+                    const auto add = [&](std::vector<std::size_t> round) {
+                        std::vector<std::size_t> edges;
+                        edges.reserve(round.size());
+                        std::ranges::transform(round, std::back_inserter(edges), [](std::size_t end) { return end / 2; });
+                        std::ranges::sort(edges);
+                        if ((edges.size() == 2 && edges[0] == edges[1]) || !seen.insert(std::move(edges)).second) {
+                            return;
+                        }
+                        Found closed;
+                        for (const std::size_t part : round) {
+                            addToRun(closed.loop, {setOut(part), open[part / 2].second});
+                        }
+                        closeRun(closed.loop);
+                        closed.area = std::abs(closed.loop.loop.signedArea());
+                        closed.way = std::move(round);
+                        found[inGroup].push_back(std::move(closed));
+                    };
+                    for (const auto& walk : walks) {
+                        // Where edges cross, which loops a walk closes depends on where it starts.
+                        for (std::size_t start = 0; start < (characteristic == 2 ? 1 : walk.size()); ++start) {
+                            if (start > 0 && at[junction[walk[start]]].size() < 3) {
+                                continue;
+                            }
+                            std::vector<std::size_t> way;
+                            reached[junction[walk[start]]] = 0;
+                            for (std::size_t k = 0; k < walk.size(); ++k) {
+                                way.push_back(walk[(start + k) % walk.size()]);
+                                const std::size_t arrived = junction[way.back() ^ 1];
+                                if (reached[arrived] == none) {
+                                    reached[arrived] = way.size();
+                                    continue;
+                                }
+                                const auto from = way.begin() + static_cast<std::ptrdiff_t>(reached[arrived]);
+                                std::vector<std::size_t> round(from, way.end());
+                                way.erase(from, way.end());
+                                for (std::size_t m = 0; m + 1 < round.size(); ++m) {
+                                    reached[junction[round[m] ^ 1]] = none;
+                                }
+                                add(std::move(round));
+                            }
+                            // A walk ends where it began, so nothing but that is still reached.
+                            reached[junction[walk[start]]] = none;
+                        }
+                    }
+                }
+                if (found.empty()) {
+                    break;
+                }
+                for (auto& [_, loops] : found) {
+                    std::ranges::stable_sort(loops, std::ranges::greater{}, &Found::area);
+                    auto best = std::ranges::find_if(loops, [](const Found& one) { return enclosesOneRegion(one.loop.loop, BRep2d{{one.loop.loop}}.simplified(fillTolerance)); });
+                    if (best == loops.end()) {
+                        best = loops.begin();
+                    }
+                    for (const std::size_t end : best->way) {
+                        used[end / 2] = true;
+                    }
+                    out.push_back(std::move(best->loop));
+                }
+                for (auto& here : at) {
+                    std::erase_if(here, [&](std::size_t end) { return used[end / 2]; });
+                }
+            }
+
+            std::vector<bool> onLoop(ends, false);
+            for (std::size_t end = 0; end < ends; ++end) {
+                if (used[end / 2]) {
+                    onLoop[junction[end]] = true;
+                }
+            }
+            std::vector<LooseEdge> left;
+            for (std::size_t e = 0; e < open.size(); ++e) {
+                if (!used[e] && !(swallowed[e] && onLoop[junction[2 * e]])) {
+                    left.push_back(std::move(open[e]));
+                }
+            }
+            open = std::move(left);
+            return out;
+        }
+
+        /// The loops `cuts` make, closed shapes as they are and the rest joined end to end where
+        /// they meet within `joinGap`, either way round, and a fault for each run that never
+        /// closes.  With `branched`, edges may branch: see branchedLoops().
+        std::vector<OutlineLoop> outlineLoops(const std::vector<detail::EdgeCut>& cuts, std::vector<detail::OutlineFault>& faults, double joinGap, bool branched) {
+            std::vector<LooseEdge> open;
+            std::vector<OutlineLoop> loops = closedShapes(cuts, open);
+            if (branched) {
+                std::ranges::move(branchedLoops(open, joinGap), std::back_inserter(loops));
+            }
+            followRuns(std::move(open), cuts, joinGap, loops, faults);
+            return loops;
+        }
+
+        /// What `loops` enclose, adding what is wrong with them to `faults`, what is already
+        /// known to be wrong.
+        detail::BoardOutline outlineOf(const std::vector<OutlineLoop>& loops, std::vector<detail::OutlineFault> faults, const std::vector<detail::EdgeCut>& cuts, double joinGap) {
+            detail::BoardOutline out;
+            out.faults = std::move(faults);
+            if (loops.empty() && out.faults.empty()) {
+                out.faults.push_back({{}, {}, Point2d{}, drc::OutlineCondition::Missing});
+                return out;
+            }
+            // Each loop must enclose one region without crossing itself...
+            constexpr double areaTolerance = 1e-9;
+            std::vector<BRep2d> regions;
+            regions.reserve(loops.size());
+            for (const auto& loop : loops) {
+                BRep2d region = BRep2d{{loop.loop}}.simplified(fillTolerance);
+                if (!enclosesOneRegion(loop.loop, region)) {
+                    out.faults.push_back(selfCrossing(loop, cuts, joinGap));
+                    region = {};
+                }
+                regions.push_back(std::move(region));
+            }
+            // ...and lie wholly inside or outside each of the others, and not be one of them
+            // again, which would cut it away.
+            std::vector<bool> crossed(regions.size(), false);
+            std::vector<std::vector<std::size_t>> around(regions.size());
+            for (std::size_t i = 0; i < regions.size(); ++i) {
+                for (std::size_t j = i + 1; j < regions.size(); ++j) {
+                    if (regions[i].loops.empty() || regions[j].loops.empty() || !meet(regions[i].boundingBox(), regions[j].boundingBox())) {
+                        continue;
+                    }
+                    const double shared = regions[i].intersected(regions[j], fillTolerance).signedArea();
+                    const double smaller = std::min(regions[i].signedArea(), regions[j].signedArea());
+                    const double larger = std::max(regions[i].signedArea(), regions[j].signedArea());
+                    const double slack = areaTolerance * std::max(smaller, 1.0);
+                    const bool nested = std::abs(shared - smaller) <= slack;
+                    if ((shared > slack && !nested) || (nested && larger - smaller <= slack)) {
+                        out.faults.push_back(crossing(loops[i], loops[j], cuts));
+                        crossed[i] = true;
+                        crossed[j] = true;
+                    } else if (nested) {
+                        const bool first = regions[i].signedArea() < regions[j].signedArea();
+                        around[first ? i : j].push_back(first ? j : i);
+                    }
+                }
+            }
+            // The loops with nothing wrong, largest first, each inside the region so far
+            // cutting it out and each outside it adding to it: inside an even number of
+            // loops is board, inside an odd number is not.
+            std::vector<std::size_t> sound;
+            for (std::size_t i = 0; i < regions.size(); ++i) {
+                if (!crossed[i] && !regions[i].loops.empty()) {
+                    sound.push_back(i);
+                }
+            }
+            std::ranges::sort(sound, [&](std::size_t a, std::size_t b) { return std::abs(regions[a].signedArea()) > std::abs(regions[b].signedArea()); });
+            for (const std::size_t i : sound) {
+                const bool cut = std::ranges::count_if(around[i], [&](std::size_t outer) { return !crossed[outer]; }) % 2 != 0;
+                out.region = cut ? out.region.subtracted(regions[i], fillTolerance) : out.region.united(regions[i], fillTolerance);
+            }
+            return out;
+        }
+
     }  // namespace
 
     detail::BoardOutline detail::boardOutline(const std::vector<EdgeCut>& cuts, double joinGap) {
-        BoardOutline out;
-        std::vector<OutlineLoop> loops = outlineLoops(cuts, out.faults, joinGap);
-        if (loops.empty() && out.faults.empty()) {
-            out.faults.push_back({{}, {}, Point2d{}, drc::OutlineCondition::Missing});
-            return out;
-        }
-        // Each loop must enclose one region without crossing itself...
-        constexpr double areaTolerance = 1e-9;
-        std::vector<BRep2d> regions;
-        regions.reserve(loops.size());
-        for (const auto& loop : loops) {
-            BRep2d region = BRep2d{{loop.loop}}.simplified(fillTolerance);
-            if (!enclosesOneRegion(loop.loop, region)) {
-                out.faults.push_back(selfCrossing(loop, cuts, joinGap));
-                region = {};
-            }
-            regions.push_back(std::move(region));
-        }
-        // ...and lie wholly inside or outside each of the others, and not be one of them
-        // again, which would cut it away.
-        std::vector<bool> crossed(regions.size(), false);
-        for (std::size_t i = 0; i < regions.size(); ++i) {
-            for (std::size_t j = i + 1; j < regions.size(); ++j) {
-                if (regions[i].loops.empty() || regions[j].loops.empty() || !meet(regions[i].boundingBox(), regions[j].boundingBox())) {
-                    continue;
-                }
-                const double shared = regions[i].intersected(regions[j], fillTolerance).signedArea();
-                const double smaller = std::min(regions[i].signedArea(), regions[j].signedArea());
-                const double larger = std::max(regions[i].signedArea(), regions[j].signedArea());
-                const double slack = areaTolerance * std::max(smaller, 1.0);
-                const bool nested = std::abs(shared - smaller) <= slack;
-                if ((shared > slack && !nested) || (nested && larger - smaller <= slack)) {
-                    out.faults.push_back(crossing(loops[i], loops[j], cuts));
-                    crossed[i] = true;
-                    crossed[j] = true;
-                }
-            }
-        }
-        // The loops with nothing wrong, largest first, each inside the region so far
-        // cutting it out and each outside it adding to it: inside an even number of
-        // loops is board, inside an odd number is not.
-        std::vector<BRep2d> sound;
-        for (std::size_t i = 0; i < regions.size(); ++i) {
-            if (!crossed[i] && !regions[i].loops.empty()) {
-                sound.push_back(std::move(regions[i]));
-            }
-        }
-        std::ranges::sort(sound, [](const BRep2d& a, const BRep2d& b) { return std::abs(a.signedArea()) > std::abs(b.signedArea()); });
-        for (const auto& region : sound) {
-            const Point2d inside = BRep2d::startPoint(region.loops.front().edges.front());
-            const bool cut = !out.closed.loops.empty() && out.closed.windingAt(inside) != 0;
-            out.closed = cut ? out.closed.subtracted(region, fillTolerance) : out.closed.united(region, fillTolerance);
-        }
-        if (out.faults.empty()) {
-            out.region = out.closed;
+        std::vector<OutlineFault> faults;
+        std::vector<OutlineLoop> loops = outlineLoops(cuts, faults, joinGap, false);
+        BoardOutline out = outlineOf(loops, std::move(faults), cuts, joinGap);
+        // With something wrong, it may be only that an edge that leads nowhere was followed.
+        const bool joined = std::ranges::any_of(cuts, [](const EdgeCut& cut) {
+            return std::ranges::any_of(cut.edges.loops, [](const BRep2d::Loop& loop) { return loop.edges.size() == 1 && !loop.closed(joinTolerance); });
+        });
+        if (!out.faults.empty() && joined) {
+            faults.clear();
+            loops = outlineLoops(cuts, faults, joinGap, true);
+            out = outlineOf(loops, std::move(faults), cuts, joinGap);
         }
         return out;
     }
@@ -3276,13 +3616,46 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
         return found == board.items().end() ? std::nullopt : std::optional(static_cast<std::size_t>(found - board.items().begin()));
     }
 
-    board::Outline Board::outline() const {
+    namespace {
+
+        /// Whether any of `path` is outside `region` by more than `within`.
+        bool strays(const BRep2d& path, const BRep2d& region, double within) {
+            if (region.loops.empty()) {
+                return !path.loops.empty();
+            }
+            const auto outside = [&](const Point2d& point) { return region.windingAt(point) == 0 && region.distanceTo(point) > within; };
+            for (const auto& loop : path.loops) {
+                for (const auto& edge : loop.edges) {
+                    if (outside(BRep2d::startPoint(edge)) || outside(BRep2d::endPoint(edge))) {
+                        return true;
+                    }
+                    // Between the stretches inside, it is outside or along the boundary.
+                    double from = 0.0;
+                    std::vector<std::pair<double, double>> inside = region.stretchesInside(edge);
+                    inside.emplace_back(1.0, 1.0);
+                    for (const auto& [enters, leaves] : inside) {
+                        constexpr int places = 8;
+                        for (int k = 1; enters > from && k < places; ++k) {
+                            if (outside(BRep2d::pointAlong(edge, from + (enters - from) * k / places))) {
+                                return true;
+                            }
+                        }
+                        from = leaves;
+                    }
+                }
+            }
+            return false;
+        }
+
+    }  // namespace
+
+    board::Outline Board::outline(double joinGap) const {
         const std::vector<detail::EdgeCut> cuts = detail::edgeCuts(*this);
-        detail::BoardOutline made = detail::boardOutline(cuts);
+        detail::BoardOutline made = detail::boardOutline(cuts, joinGap);
         board::Outline out{std::move(made.region), {}};
         out.faults.reserve(made.faults.size());
         for (auto& fault : made.faults) {
-            board::OutlineFault& shown = out.faults.emplace_back(fault.condition, std::move(fault.points), std::vector<board::ItemReference>{});
+            board::OutlineFault& shown = out.faults.emplace_back(fault.condition, std::move(fault.points), std::vector<board::ItemReference>{}, strays(fault.path, out.region, joinGap));
             for (const std::size_t cut : fault.cuts) {
                 shown.items.push_back({cuts[cut].item, cuts[cut].child});
             }
@@ -3292,6 +3665,11 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
 
     geo::BRep2d detail::boardRegion(const Board& board) {
         return boardOutline(edgeCuts(board)).region;
+    }
+
+    geo::BRep2d detail::clippingRegion(const Board& board) {
+        BoardOutline outline = boardOutline(edgeCuts(board));
+        return outline.faults.empty() ? std::move(outline.region) : BRep2d{};
     }
 
     std::vector<detail::EdgeCut> detail::courtyardCuts(const board::FootprintInstanceItem& footprint, std::size_t item, const std::string& layer) {
@@ -3308,13 +3686,16 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
 
     geo::BRep2d detail::courtyardRegion(const board::FootprintInstanceItem& footprint, const std::string& layer) {
         const std::vector<EdgeCut> cuts = courtyardCuts(footprint, 0, layer);
-        return cuts.empty() ? BRep2d{} : boardOutline(cuts, courtyardJoinGap).closed;
+        return cuts.empty() ? BRep2d{} : boardOutline(cuts, courtyardJoinGap).region;
     }
 
     geo::BRep2d detail::footprintCourtyard(const board::FootprintInstanceItem& footprint, const std::string& layer) {
         const std::vector<EdgeCut> cuts = courtyardCuts(footprint, 0, layer);
         std::vector<OutlineFault> faults;
-        std::vector<OutlineLoop> loops = outlineLoops(cuts, faults, courtyardJoinGap);
+        std::vector<OutlineLoop> loops = outlineLoops(cuts, faults, courtyardJoinGap, false);
+        if (!faults.empty()) {
+            loops = outlineLoops(cuts, faults, courtyardJoinGap, true);
+        }
         std::ranges::sort(loops, {}, [](const OutlineLoop& loop) { return std::ranges::min(loop.from); });
         for (const auto& loop : loops) {
             if (BRep2d region = BRep2d{{loop.loop}}.simplified(fillTolerance); enclosesOneRegion(loop.loop, region)) {
@@ -3324,26 +3705,27 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
         return {};
     }
 
-    Result<std::vector<board::CopperShape>> Board::copperShapes(const board::Item& item, const std::string& layer, const Environment& environment) const {
+    Result<std::vector<board::CopperShape>> Board::copperShapes(const board::Item& item, const std::string& layer, const Environment& environment,
+                                                                std::vector<board::UndrawnItem>* undrawn) const {
         const std::vector<std::string> stack = detail::copperStack(*this);
         if (std::ranges::find(stack, layer) == stack.end()) {
             return std::unexpected(Error{ErrorCode::InvalidArgument, "\"" + layer + "\" is not a copper layer of the board"});
         }
-        return shapesOn(item, layer, environment, ownFills());
+        return shapesOn(item, layer, environment, ownFills(), false, nullptr, false, undrawn);
     }
 
     Result<std::vector<board::CopperShape>> Board::copperShapes(const board::Item& item, const std::string& layer, const Environment& environment,
-                                                                const board::ZoneFills& fills) const {
+                                                                const board::ZoneFills& fills, std::vector<board::UndrawnItem>* undrawn) const {
         const std::vector<std::string> stack = detail::copperStack(*this);
         if (std::ranges::find(stack, layer) == stack.end()) {
             return std::unexpected(Error{ErrorCode::InvalidArgument, "\"" + layer + "\" is not a copper layer of the board"});
         }
-        return shapesOn(item, layer, environment, &fills);
+        return shapesOn(item, layer, environment, &fills, false, nullptr, false, undrawn);
     }
 
     Result<std::vector<board::CopperShape>> detail::BoardAccess::drawnShapes(const Board& board, const board::Item& item, const std::string& layer,
-                                                                             const Environment& environment) {
-        return board.shapesOn(item, layer, environment, board.ownFills());
+                                                                             const Environment& environment, std::vector<board::UndrawnItem>* undrawn) {
+        return board.shapesOn(item, layer, environment, board.ownFills(), false, nullptr, false, undrawn);
     }
 
     Result<std::vector<board::CopperShape>> detail::BoardAccess::shapesWithText(const Board& board, const board::Item& item, const std::string& layer,
@@ -3368,7 +3750,7 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
 
     Result<std::vector<board::CopperShape>> Board::shapesOn(const board::Item& item, const std::string& layer, const Environment& environment,
                                                             const board::ZoneFills* fills, bool wholeLandsOnly, std::vector<detail::TextLine>* lines,
-                                                            bool undrilled) const {
+                                                            bool undrilled, std::vector<board::UndrawnItem>* undrawn) const {
         const std::vector<std::string> stack = detail::copperStack(*this);
         if (std::ranges::find(layers(), layer, &board::LayerDefinition::name) == layers().end()) {
             return std::unexpected(Error{ErrorCode::InvalidArgument, "\"" + layer + "\" is not a layer of the board"});
@@ -3385,6 +3767,8 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
         std::vector<board::CopperShape> out;
         // The zones' fills go by the identifier of the top-level item.
         const ItemId id = idOf(item);
+        // Where `item` is on the board, once something of it is not drawn.
+        std::optional<std::size_t> position;
         // Adds `value`'s copper, drawn `within` its footprint (if it is in
         // one, moved by `matrix`, its frame), as the part `child`.
         const auto add = [&](const auto& value, std::optional<std::size_t> child, const CopperLayer& within,
@@ -3394,18 +3778,28 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
                     return {};
                 }
             }
+            if constexpr (std::is_same_v<std::decay_t<decltype(value)>, board::ZoneItem>) {
+                if (!fills) {
+                    return std::unexpected(Error{ErrorCode::InvalidArgument, "a job's copy of a board has no zone fills: a job needs the ZoneFill job's, or the latest"});
+                }
+            }
             auto shape = [&]() -> Result<BRep2d> {
                 if constexpr (std::is_same_v<std::decay_t<decltype(value)>, board::ZoneItem>) {
-                    if (!fills) {
-                        return std::unexpected(Error{ErrorCode::InvalidArgument, "a job's copy of a board has no zone fills: a job needs the ZoneFill job's, or the latest"});
-                    }
                     return copperOf(value, fills->find(id, child), within);
                 } else {
                     return copperOf(value, within);
                 }
             }();
             if (!shape) {
-                return std::unexpected(shape.error());
+                if (!undrawn) {
+                    return std::unexpected(shape.error());
+                }
+                // Looked for only now, as hardly any item fails.
+                if (!position) {
+                    position = detail::positionOf(*this, item).value_or(items().size());
+                }
+                undrawn->push_back({{*position, child}, layer, std::move(shape.error())});
+                return {};
             }
             if (shape->loops.empty()) {
                 return {};
@@ -3779,8 +4173,9 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
         return joined(std::move(holes));
     }
 
-    Result<geo::BRep2d> Board::copperShape(const board::Item& item, const std::string& layer, const Environment& environment) const {
-        return copperShapes(item, layer, environment).transform([](std::vector<board::CopperShape> parts) {
+    Result<geo::BRep2d> Board::copperShape(const board::Item& item, const std::string& layer, const Environment& environment,
+                                               std::vector<board::UndrawnItem>* undrawn) const {
+        return copperShapes(item, layer, environment, undrawn).transform([](std::vector<board::CopperShape> parts) {
             std::vector<BRep2d> shapes;
             shapes.reserve(parts.size());
             for (auto& part : parts) {

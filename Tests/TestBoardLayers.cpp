@@ -142,7 +142,7 @@ TEST_CASE("Board layers: a pad's *.Paste opens the paste as the two names do") {
         const Board board = boardOf(twoLayers, R"( (footprint "L:F" (layer "F.Cu") (at 10 10) (pad "1" smd rect (at 0 0) (size 1 2) (layers "F.Cu" )" + listed + ")))");
         std::string out;
         for (const char* layer : {"F.Paste", "B.Paste"}) {
-            const auto shape = board.layerShape(layer, qicad::Environment{});
+            const auto shape = board.layerShape(layer, qicad::Environment{}, nullptr);
             out += shape ? std::to_string(shape->loops.size()) : "error";
         }
         return out;

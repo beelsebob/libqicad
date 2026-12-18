@@ -586,7 +586,7 @@ TEST_CASE("board gltf: a binary file of meshes as the STEP model has them") {
     const qicad::Board board = gltfBoard();
     qicad::Environment environment;
     auto options = gltfOptions();
-    auto data = board.gltfData(environment, options);
+    auto data = board.gltfData(environment, nullptr, options);
     REQUIRE_OK(data);
     auto asset = readGlb(*data);
     REQUIRE(asset.has_value());
@@ -637,7 +637,7 @@ TEST_CASE("board gltf: a binary file of meshes as the STEP model has them") {
 
     // Unfused, the same copper.
     options.model.fuseShapes = false;
-    data = board.gltfData(environment, options);
+    data = board.gltfData(environment, nullptr, options);
     REQUIRE_OK(data);
     asset = readGlb(*data);
     REQUIRE(asset.has_value());
@@ -649,7 +649,7 @@ TEST_CASE("board gltf: a binary file of meshes as the STEP model has them") {
     options.model.fuseShapes = true;
     const std::size_t fine = mesh.triangles;
     options.maxError = 0.05;
-    data = board.gltfData(environment, options);
+    data = board.gltfData(environment, nullptr, options);
     REQUIRE_OK(data);
     asset = readGlb(*data);
     REQUIRE(asset.has_value());
@@ -696,7 +696,7 @@ TEST_CASE("board gltf: the images made from a surface kept in the image cache") 
     environment.stylesheet.materials.copper.surface->featureSize = 0.0437;
     auto options = gltfOptions();
     options.imageCache = cache;
-    const auto data = board.gltfData(environment, options);
+    const auto data = board.gltfData(environment, nullptr, options);
     REQUIRE_OK(data);
     const auto asset = readGlb(*data);
     REQUIRE(asset.has_value());
@@ -740,7 +740,7 @@ TEST_CASE("board gltf: stylesheet materials, a via, JSON, and bad settings") {
     environment.stylesheet.materials.maskFront.surface.reset();
     auto options = gltfOptions();
     options.binary = false;
-    auto data = board.gltfData(environment, options);
+    auto data = board.gltfData(environment, nullptr, options);
     REQUIRE_OK(data);
     // JSON, its buffer in it as base64.
     const json document = json::parse(std::string(data->begin(), data->end()));
@@ -776,7 +776,7 @@ TEST_CASE("board gltf: stylesheet materials, a via, JSON, and bad settings") {
     CHECK(outward);
 
     options.maxError = 0.0;
-    CHECK(!board.gltfData(environment, options).has_value());
+    CHECK(!board.gltfData(environment, nullptr, options).has_value());
 }
 
 namespace {
@@ -784,7 +784,7 @@ namespace {
     /// The asset of `board` exported with `options`.
     Asset gltfAsset(const qicad::Board& board, const qicad::board::GltfOptions& options) {
         qicad::Environment environment;
-        auto data = board.gltfData(environment, options);
+        auto data = board.gltfData(environment, nullptr, options);
         if (!data) {
             test::fail(__FILE__, __LINE__, "the export fails: " + data.error().message);
             return {};
@@ -1038,7 +1038,7 @@ TEST_CASE("board gltf: two countersinks cut from the same side of the board") {
             const qicad::Board board = gltfBoard(vias);
             qicad::Environment environment;
             std::vector<qicad::board::StepWarning> warnings;
-            auto data = board.gltfData(environment, options, &warnings);
+            auto data = board.gltfData(environment, nullptr, options, &warnings);
             REQUIRE_OK(data);
             for (const auto& warning : warnings) {
                 CHECK(warning.message().find("countersink") == std::string::npos);
@@ -1068,7 +1068,7 @@ TEST_CASE("board gltf: a countersink it cannot cut is listed") {
                                          "(layers \"F.Cu\" \"B.Cu\") (net \"A\"))");
     qicad::Environment environment;
     std::vector<qicad::board::StepWarning> warnings;
-    auto data = board.gltfData(environment, gltfOptions(), &warnings);
+    auto data = board.gltfData(environment, nullptr, gltfOptions(), &warnings);
     REQUIRE_OK(data);
     bool listed = false;
     for (const auto& warning : warnings) {
@@ -1906,7 +1906,7 @@ TEST_CASE("step meshing: names decoded to UTF-8, whatever the file holds") {
     std::ofstream(directory / "named.step", std::ios::binary) << text;
     const auto board = stepModelBoard(stepModelFootprint("R1", "20 10", "(attr smd) (model \"" + (directory / "named.step").generic_string() + "\")"));
     std::vector<qicad::board::StepWarning> warnings;
-    auto data = board.gltfData(stepModelEnvironment(), gltfOptions(), &warnings);
+    auto data = board.gltfData(stepModelEnvironment(), nullptr, gltfOptions(), &warnings);
     REQUIRE_OK(data);
     auto asset = readGlb(*data);
     REQUIRE(asset.has_value());
@@ -1928,7 +1928,7 @@ TEST_CASE("board gltf: footprints' STEP models meshed once, placed, and coloured
     qicad::board::GltfOptions options = gltfOptions();
     options.maxError = 0.01;
     std::vector<qicad::board::StepWarning> warnings;
-    auto data = board.gltfData(stepModelEnvironment(), options, &warnings);
+    auto data = board.gltfData(stepModelEnvironment(), nullptr, options, &warnings);
     REQUIRE_OK(data);
     CHECK(warnings.empty());
     const auto asset = readGlb(*data);
@@ -2014,7 +2014,7 @@ TEST_CASE("board gltf: footprints' STEP models meshed once, placed, and coloured
 
     // Without components, no models.
     options.model.components = false;
-    data = board.gltfData(stepModelEnvironment(), options);
+    data = board.gltfData(stepModelEnvironment(), nullptr, options);
     REQUIRE_OK(data);
     const auto bare = readGlb(*data);
     REQUIRE(bare.has_value());
@@ -2083,7 +2083,7 @@ TEST_CASE("board gltf: each flat face of the board's meshes covers its region on
     REQUIRE_OK(board);
     qicad::Environment environment;
     const std::size_t fallbacks = qicad::detail::triangulationFallbacks();
-    auto data = board->gltfData(environment, gltfOptions());
+    auto data = board->gltfData(environment, nullptr, gltfOptions());
     REQUIRE_OK(data);
     // Its front mask has holes touching at a corner, which the sweep takes.
     CHECK_EQ(qicad::detail::triangulationFallbacks(), fallbacks);
@@ -2123,7 +2123,7 @@ TEST_CASE("board gltf: solder paste melted onto its pads and up the terminations
     qicad::Environment environment = stepModelEnvironment();
     environment.stylesheet.materials.pasteMargin = 0.0;
     std::vector<qicad::board::StepWarning> warnings;
-    auto data = board->gltfData(environment, options, &warnings);
+    auto data = board->gltfData(environment, nullptr, options, &warnings);
     REQUIRE_OK(data);
     // Paste that would bridge two nets, paste on no metal, and paste a pin
     // stands in: each left as printed, and told of.
@@ -2197,7 +2197,7 @@ TEST_CASE("board gltf: solder paste melted onto its pads and up the terminations
     // Half as much metal in the paste, half as much solder.
     qicad::Environment leaner = environment;
     leaner.stylesheet.materials.reflow.metalFraction = 0.255;
-    data = board->gltfData(leaner, options);
+    data = board->gltfData(leaner, nullptr, options);
     REQUIRE_OK(data);
     asset = readGlb(*data);
     REQUIRE(asset.has_value());
@@ -2212,7 +2212,7 @@ TEST_CASE("board gltf: solder paste melted onto its pads and up the terminations
     warnings.clear();
     qicad::Environment overprinting = stepModelEnvironment();
     overprinting.stylesheet.materials.pasteMargin = 0.07;
-    data = board->gltfData(overprinting, options, &warnings);
+    data = board->gltfData(overprinting, nullptr, options, &warnings);
     REQUIRE_OK(data);
     CHECK(std::ranges::all_of(warnings, [](const auto& w) { return w.problem.ends_with("has no 3D model"); }));
     asset = readGlb(*data);
@@ -2228,7 +2228,7 @@ TEST_CASE("board gltf: solder paste melted onto its pads and up the terminations
     // The solder's tolerance must be positive.
     options.meltSolder = true;
     options.solderMaxError = 0.0;
-    CHECK(!board->gltfData(stepModelEnvironment(), options).has_value());
+    CHECK(!board->gltfData(stepModelEnvironment(), nullptr, options).has_value());
 }
 
 TEST_CASE("solder reflow: a through-hole fillet's volume is a quarter circle's spandrel swept round the pin") {
@@ -2256,7 +2256,7 @@ TEST_CASE("board gltf: through-hole solder fills each barrel and climbs the pin 
     options.maxError = 0.002;
     options.model.solderThroughHole = true;
     std::vector<qicad::board::StepWarning> warnings;
-    auto data = board->gltfData(stepModelEnvironment(), options, &warnings);
+    auto data = board->gltfData(stepModelEnvironment(), nullptr, options, &warnings);
     REQUIRE_OK(data);
     // The pin that stops inside its hole is told of; the rest melt.
     std::vector<std::string> told;
@@ -2379,7 +2379,7 @@ TEST_CASE("board gltf: through-hole solder fills each barrel and climbs the pin 
     // Unmelted, each through-hole pad's washer, and nothing told.
     options.meltSolder = false;
     warnings.clear();
-    data = board->gltfData(stepModelEnvironment(), options, &warnings);
+    data = board->gltfData(stepModelEnvironment(), nullptr, options, &warnings);
     REQUIRE_OK(data);
     CHECK(std::ranges::all_of(warnings, [](const auto& w) { return w.problem.ends_with("has no 3D model"); }));
     asset = readGlb(*data);
@@ -2393,7 +2393,7 @@ TEST_CASE("board gltf: through-hole solder fills each barrel and climbs the pin 
     options.meltSolder = true;
     options.model.solderThroughHole = false;
     warnings.clear();
-    data = board->gltfData(stepModelEnvironment(), options, &warnings);
+    data = board->gltfData(stepModelEnvironment(), nullptr, options, &warnings);
     REQUIRE_OK(data);
     told.clear();
     for (const auto& warning : warnings) {
@@ -2592,7 +2592,7 @@ TEST_CASE("board gltf: footprints' models' materials estimated from their colour
     options.maxError = 0.01;
     options.estimateMaterials = true;
     std::vector<qicad::board::StepWarning> warnings;
-    auto data = board.gltfData(stepModelEnvironment(), options, &warnings);
+    auto data = board.gltfData(stepModelEnvironment(), nullptr, options, &warnings);
     REQUIRE_OK(data);
     CHECK(warnings.empty());
     auto asset = readGlb(*data);
@@ -2636,7 +2636,7 @@ TEST_CASE("board gltf: footprints' models' materials estimated from their colour
 
     // Unasked, the colour alone.
     options.estimateMaterials = false;
-    data = board.gltfData(stepModelEnvironment(), options);
+    data = board.gltfData(stepModelEnvironment(), nullptr, options);
     REQUIRE_OK(data);
     asset = readGlb(*data);
     REQUIRE(asset.has_value());
@@ -2749,7 +2749,7 @@ TEST_CASE("board gltf: a model's thin folded bodies of a light colour no table k
     options.maxError = 0.01;
     options.estimateMaterials = true;
     std::vector<qicad::board::StepWarning> warnings;
-    auto data = board->gltfData(stepModelEnvironment(), options, &warnings);
+    auto data = board->gltfData(stepModelEnvironment(), nullptr, options, &warnings);
     REQUIRE_OK(data);
     CHECK(warnings.empty());
     auto asset = readGlb(*data);
@@ -2792,7 +2792,7 @@ TEST_CASE("board gltf: a model's thin folded bodies of a light colour no table k
 
     // Unasked, the colours alone.
     options.estimateMaterials = false;
-    data = board->gltfData(stepModelEnvironment(), options);
+    data = board->gltfData(stepModelEnvironment(), nullptr, options);
     REQUIRE_OK(data);
     asset = readGlb(*data);
     REQUIRE(asset.has_value());
@@ -2822,7 +2822,7 @@ TEST_CASE("board gltf: what a model's file holds that cannot be meshed is left o
     const auto board = stepModelBoard(stepModelFootprint("R1", "20 10", "(attr smd) (model \"" + (scratch / "odd.step").generic_string() + "\")") +
                                       stepModelFootprint("R2", "40 10", "(attr smd) (model \"" + (scratch / "odd.step").generic_string() + "\")"));
     std::vector<qicad::board::StepWarning> warnings;
-    auto data = board.gltfData(stepModelEnvironment(), gltfOptions(), &warnings);
+    auto data = board.gltfData(stepModelEnvironment(), nullptr, gltfOptions(), &warnings);
     REQUIRE_OK(data);
     REQUIRE(warnings.size() == std::size_t{1});
     CHECK_EQ(warnings[0].reference, "R1");
@@ -2836,7 +2836,7 @@ TEST_CASE("board gltf: what a model's file holds that cannot be meshed is left o
     REQUIRE(r1 != nullptr);
     CHECK(meshOf(*asset, *r1).triangles == 10);
     // Its file says it is closed; without that face it is not.
-    const auto scene = board.scene3d(stepModelEnvironment(), gltfOptions());
+    const auto scene = board.scene3d(stepModelEnvironment(), nullptr, gltfOptions());
     REQUIRE_OK(scene);
     REQUIRE(scene->components.size() == std::size_t{2});
     REQUIRE(!scene->components[0].parts.empty());
@@ -2899,7 +2899,7 @@ TEST_CASE("board gltf: the finish covers vias whose lands overlap") {
     };
     for (const bool fused : {true, false}) {
         options.model.fuseShapes = fused;
-        auto data = parsed->gltfData(environment, options);
+        auto data = parsed->gltfData(environment, nullptr, options);
         REQUIRE_OK(data);
         auto asset = readGlb(*data);
         REQUIRE(asset.has_value());
@@ -2939,7 +2939,7 @@ TEST_CASE("board gltf: copper meeting the board edge is meshed as closed volumes
     auto options = gltfOptions();
     for (const bool fused : {true, false}) {
         options.model.fuseShapes = fused;
-        auto data = board->gltfData(environment, options);
+        auto data = board->gltfData(environment, nullptr, options);
         REQUIRE_OK(data);
         auto asset = readGlb(*data);
         REQUIRE(asset.has_value());
@@ -3049,7 +3049,7 @@ TEST_CASE("board gltf: a material's images mapped onto its parts") {
     auto plain = gltfOptions();
     plain.model.components = false;  // H1 names no model
     std::vector<qicad::board::StepWarning> warnings;
-    auto data = board.gltfData(environment, plain, &warnings);
+    auto data = board.gltfData(environment, nullptr, plain, &warnings);
     REQUIRE_OK(data);
     CHECK(warnings.empty());
     auto read = readGlb(*data);
@@ -3144,7 +3144,7 @@ TEST_CASE("board gltf: a material's images mapped onto its parts") {
     // JSON: the images in its buffer the same way.
     auto options = gltfOptions();
     options.binary = false;
-    auto text = board.gltfData(environment, options);
+    auto text = board.gltfData(environment, nullptr, options);
     REQUIRE_OK(text);
     const json jsonDocument = json::parse(std::string(text->begin(), text->end()));
     CHECK_EQ(jsonDocument["images"].size(), document["images"].size());
@@ -3153,7 +3153,7 @@ TEST_CASE("board gltf: a material's images mapped onto its parts") {
     substrate.height = qicad::TextureMap{directory / "missing.png"};
     environment.stylesheet.materials.substrate.appearance = substrate;
     warnings.clear();
-    data = board.gltfData(environment, plain, &warnings);
+    data = board.gltfData(environment, nullptr, plain, &warnings);
     REQUIRE_OK(data);
     REQUIRE(warnings.size() == 1);
     CHECK(warnings[0].message().starts_with("an image is left unmapped: "));
@@ -3176,7 +3176,7 @@ TEST_CASE("board gltf: solder climbs each side of a lead as high as its metal ri
     qicad::Environment environment = stepModelEnvironment();
     environment.stylesheet.materials.pasteMargin = 0.0;
     std::vector<qicad::board::StepWarning> warnings;
-    auto data = board->gltfData(environment, gltfOptions(), &warnings);
+    auto data = board->gltfData(environment, nullptr, gltfOptions(), &warnings);
     REQUIRE_OK(data);
     CHECK(warnings.empty());
     auto asset = readGlb(*data);
@@ -3251,7 +3251,7 @@ TEST_CASE("board gltf: vias in a pad filled and capped, or drawing its solder do
     qicad::board::GltfOptions options = gltfOptions();
     options.model.fillAllVias = true;
     std::vector<qicad::board::StepWarning> warnings;
-    auto data = board->gltfData(environment, options, &warnings);
+    auto data = board->gltfData(environment, nullptr, options, &warnings);
     REQUIRE_OK(data);
     CHECK(toldOf(warnings).empty());
     auto asset = readGlb(*data);
@@ -3269,7 +3269,7 @@ TEST_CASE("board gltf: vias in a pad filled and capped, or drawing its solder do
     // and each barrel drawing its solder down from the pad.
     options.model.fillAllVias = false;
     warnings.clear();
-    data = board->gltfData(environment, options, &warnings);
+    data = board->gltfData(environment, nullptr, options, &warnings);
     REQUIRE_OK(data);
     asset = readGlb(*data);
     REQUIRE(asset.has_value());
@@ -3310,7 +3310,7 @@ TEST_CASE("board gltf: a lead lying across its pad leaves the pad's ends one liq
     qicad::Environment environment = stepModelEnvironment();
     environment.stylesheet.materials.pasteMargin = 0.0;
     std::vector<qicad::board::StepWarning> warnings;
-    auto data = board->gltfData(environment, gltfOptions(), &warnings);
+    auto data = board->gltfData(environment, nullptr, gltfOptions(), &warnings);
     REQUIRE_OK(data);
     CHECK(warnings.empty());
     auto asset = readGlb(*data);
@@ -3361,7 +3361,7 @@ TEST_CASE("board gltf: solder climbs every piece of metal standing on its pad, a
     qicad::Environment environment = stepModelEnvironment();
     environment.stylesheet.materials.pasteMargin = 0.0;
     std::vector<qicad::board::StepWarning> warnings;
-    auto data = board->gltfData(environment, gltfOptions(), &warnings);
+    auto data = board->gltfData(environment, nullptr, gltfOptions(), &warnings);
     REQUIRE_OK(data);
     REQUIRE(warnings.size() == std::size_t{1});
     CHECK_EQ(warnings[0].message(), "Y2: the solder on pad 1 touches a piece of metal under 1% of whose face toward the board lies over the pad: it may not "
@@ -3560,7 +3560,7 @@ TEST_CASE("board gltf: the default materials' surfaces as images: roughness stra
     const qicad::Board board = gltfBoard();
     auto options = gltfOptions();
     options.model.components = false;
-    auto data = board.gltfData(qicad::Environment{}, options);
+    auto data = board.gltfData(qicad::Environment{}, nullptr, options);
     REQUIRE_OK(data);
     auto read = readGlb(*data);
     REQUIRE(read.has_value());
@@ -3611,7 +3611,7 @@ TEST_CASE("board gltf: the default materials' surfaces as images: roughness stra
     }
 
     // Made the same in a second export.
-    data = board.gltfData(qicad::Environment{}, options);
+    data = board.gltfData(qicad::Environment{}, nullptr, options);
     REQUIRE_OK(data);
     read = readGlb(*data);
     REQUIRE(read.has_value());
@@ -3623,7 +3623,7 @@ TEST_CASE("board gltf: the default materials' surfaces as images: roughness stra
     // A surface of null: none.
     qicad::Environment smooth;
     smooth.stylesheet.materials.copper.surface.reset();
-    data = board.gltfData(smooth, options);
+    data = board.gltfData(smooth, nullptr, options);
     REQUIRE_OK(data);
     read = readGlb(*data);
     REQUIRE(read.has_value());
@@ -3642,7 +3642,7 @@ TEST_CASE("board gltf: molten solder and models' faces mapped a triangle at a ti
     REQUIRE_OK(board);
     auto options = gltfOptions();
     options.estimateMaterials = true;
-    auto data = board->gltfData(stepModelEnvironment(), options);
+    auto data = board->gltfData(stepModelEnvironment(), nullptr, options);
     REQUIRE_OK(data);
     auto read = readGlb(*data);
     REQUIRE(read.has_value());
@@ -3797,9 +3797,9 @@ TEST_CASE("board scene3d: the glTF file's scene, with the board's planes and eac
     options.maxError = 0.01;
     std::vector<qicad::board::StepWarning> sceneWarnings;
     std::vector<qicad::board::StepWarning> fileWarnings;
-    const auto scene = board.scene3d(stepModelEnvironment(), options, &sceneWarnings);
+    const auto scene = board.scene3d(stepModelEnvironment(), nullptr, options, &sceneWarnings);
     REQUIRE_OK(scene);
-    auto data = board.gltfData(stepModelEnvironment(), options, &fileWarnings);
+    auto data = board.gltfData(stepModelEnvironment(), nullptr, options, &fileWarnings);
     REQUIRE_OK(data);
     CHECK(sceneWarnings.empty());
     CHECK(sceneWarnings == fileWarnings);
@@ -3934,9 +3934,9 @@ TEST_CASE("board scene3d: the board's parts, their folders, nets and materials, 
     options.model.fuseShapes = false;
     options.model.origin = qicad::board::StepOptions::Origin::User;
     options.model.userOrigin = qicad::Point2d(10.0, 5.0);
-    const auto scene = board.scene3d(qicad::Environment{}, options);
+    const auto scene = board.scene3d(qicad::Environment{}, nullptr, options);
     REQUIRE_OK(scene);
-    auto data = board.gltfData(qicad::Environment{}, options);
+    auto data = board.gltfData(qicad::Environment{}, nullptr, options);
     REQUIRE_OK(data);
     const auto asset = readGlb(*data);
     REQUIRE(asset.has_value());
@@ -4002,7 +4002,7 @@ TEST_CASE("board scene3d: the board's parts, their folders, nets and materials, 
     // Bad settings fail as for the file.
     auto bad = options;
     bad.maxError = 0.0;
-    const auto failed = board.scene3d(qicad::Environment{}, bad);
+    const auto failed = board.scene3d(qicad::Environment{}, nullptr, bad);
     REQUIRE(!failed.has_value());
     CHECK_EQ(failed.error().code, qicad::ErrorCode::InvalidArgument);
 }
@@ -4013,7 +4013,7 @@ TEST_CASE("board scene3d: molten solder is closed, and materials estimated from 
     auto options = gltfOptions();
     options.maxError = 0.01;
     options.estimateMaterials = true;
-    const auto scene = read->scene3d(stepModelEnvironment(), options);
+    const auto scene = read->scene3d(stepModelEnvironment(), nullptr, options);
     REQUIRE_OK(scene);
     std::size_t solder = 0;
     for (const auto& part : scene->boardParts) {
@@ -4025,7 +4025,7 @@ TEST_CASE("board scene3d: molten solder is closed, and materials estimated from 
     CHECK(solder > 0);
 
     const auto board = stepModelBoard(stepModelFootprint("U1", "10 30", "(attr smd) (model \"${FIXTURES}/assembly.step\")"));
-    const auto estimated = board.scene3d(stepModelEnvironment(), options);
+    const auto estimated = board.scene3d(stepModelEnvironment(), nullptr, options);
     REQUIRE_OK(estimated);
     std::size_t named = 0;
     for (const auto& component : estimated->components) {

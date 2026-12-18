@@ -72,11 +72,12 @@ namespace qicad::board {
         std::optional<std::string> variant{};
         /// The time written as each file's creation date; none for now.
         std::optional<std::chrono::system_clock::time_point> creationDate{};
-        /// The project's custom rules, whose `solder_mask_expansion`,
-        /// `solder_paste_abs_margin` and `solder_paste_rel_margin` rules set
-        /// the openings, and which `checkZones` refills under; none for none.
-        /// They must outlive the call.
-        const CustomRules* rules = nullptr;
+        /// Custom rules, or null for none, in place of those the export is
+        /// given (its argument, or the ProjectContext's); unset for those.
+        /// Their `solder_mask_expansion`, `solder_paste_abs_margin` and
+        /// `solder_paste_rel_margin` rules set the openings, and `checkZones`
+        /// refills under them.  They must outlive the call.
+        std::optional<const CustomRules*> rules{};
     };
 
     /// What a drill export does: the settings of a `pcb_export_drill` job,
@@ -262,10 +263,10 @@ namespace qicad::board {
         std::optional<std::string> name{};
         /// The time written as the file's time stamp; none for now.
         std::optional<std::chrono::system_clock::time_point> creationDate{};
-        /// The project's custom rules, which set the solder mask's openings
-        /// and the paste's as GerberOptions::rules does; none for none.  They
-        /// must outlive the call.
-        const CustomRules* rules = nullptr;
+        /// Custom rules, or null for none, in place of those the export is
+        /// given, as GerberOptions::rules: they set the solder mask's openings
+        /// and the paste's.  They must outlive the call.
+        std::optional<const CustomRules*> rules{};
     };
 
     /// The settings of a board's 3D scene of triangles (Board::scene3d()),

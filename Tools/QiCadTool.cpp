@@ -650,6 +650,7 @@
 #include "QiCad/LibraryTable/Kind.hpp"
 #include "QiCad/LocalState.hpp"
 #include "QiCad/Project.hpp"
+#include "QiCad/ProjectContext.hpp"
 #include "QiCad/Schematic.hpp"
 #include "QiCad/Schematic/SheetItem.hpp"
 #include "QiCad/Schematic/SymbolInstanceItem.hpp"
@@ -1186,9 +1187,10 @@ namespace {
     /// The colour non-plated holes are filled in.
     const qicad::Color4f holeColour(64, 64, 64, 1.0f);
 
-    /// Refills every zone of `board` under `environment` and `rules`, and
-    /// writes the new fills back.  Returns success.
-    bool refillZones(qicad::Board& board, const qicad::Environment& environment, const qicad::CustomRules* rules, const fs::path& input) {
+    /// Refills every zone of the board of `context`, and writes the new fills
+    /// back.  Returns success.
+    bool refillZones(qicad::ProjectContext& context, const fs::path& input) {
+        qicad::Board& board = *context.board;
         // The zones refilled: all but rule areas.
         std::size_t expected = 0;
         for (const auto& zone : board.zones()) {
@@ -1209,7 +1211,7 @@ namespace {
         };
         StageTimer filling("fill zones");
         auto collected = std::make_shared<Collected>();
-        board.refillZones(environment, rules, [collected](qicad::Result<qicad::board::ZoneFillResult> result) {
+        board.refillZones(context, [collected](qicad::Result<qicad::board::ZoneFillResult> result) {
             const std::lock_guard lock(collected->mutex);
             if (result) {
                 collected->results.push_back(std::move(*result));
@@ -1247,40 +1249,53 @@ namespace {
         return true;
     }
 
-    /// What a board is drawn or checked under.
-    struct BoardFiles {
-        std::optional<qicad::Project> project;
-        fs::path projectPath;
-        std::optional<qicad::CustomRules> rules;
-    };
+    /// Opens the project of the file at `path`, as ProjectContext::open() finds
+    /// it, logging what that warns of.  None on failure, which has been logged.
+    std::optional<qicad::ProjectContext> openProject(const fs::path& path, const qicad::ProjectContextOptions& options) {
+        auto opened = timed("open " + path.string(), [&] { return qicad::ProjectContext::open(path, options); });
+        if (!opened) {
+            // The message names the file.
+            const bool unnamed = opened.error().code == qicad::ErrorCode::InvalidArgument && !options.project;
+            readLogger.error("{}: {}{}", qicad::to_string(opened.error().code), opened.error().message, unnamed ? " (--project names it)" : "");
+            return std::nullopt;
+        }
+        for (const auto& [file, error] : opened->warnings) {
+            std::error_code unseen;
+            if (!fs::exists(file, unseen)) {
+                continue;  // What needs a top-level sheet that is not there says so.
+            }
+            readLogger.warning("{}: {}: {}", file.string(), qicad::to_string(error.code), error.message);
+        }
+        return std::move(*opened);
+    }
 
-    /// Reads the project and custom rules of the board at `input`: those named, else
-    /// its namesakes beside it, if there are any, or as to the project, if
-    /// `needsProject`, failing without one.  None on failure, which has been logged.
-    std::optional<BoardFiles> readBoardFiles(const fs::path& input, const qicad::ReadOptions& options, const std::optional<fs::path>& namedProject,
-                                             const std::optional<fs::path>& namedRules, bool needsProject) {
-        BoardFiles out;
-        out.projectPath = namedProject.value_or(fs::path(input).replace_extension(".kicad_pro"));
-        if (namedProject || needsProject || fs::exists(out.projectPath)) {
-            auto read = timed("read " + out.projectPath.string(), [&] { return qicad::Project::read(out.projectPath, options); });
-            if (!read) {
-                logError(readLogger, out.projectPath, read.error());
-                return std::nullopt;
-            }
-            logDiagnostics(out.projectPath, *read);
-            out.project = std::move(read->value);
-        }
-        const fs::path rulesPath = namedRules.value_or(fs::path(input).replace_extension(".kicad_dru"));
-        if (namedRules || fs::exists(rulesPath)) {
-            auto read = timed("read " + rulesPath.string(), [&] { return qicad::CustomRules::read(rulesPath, options); });
-            if (!read) {
-                logError(readLogger, rulesPath, read.error());
-                return std::nullopt;
-            }
-            logDiagnostics(rulesPath, *read);
-            out.rules = std::move(read->value);
-        }
+    /// How a command on a board opens its project: without its schematics or
+    /// libraries, the project and rules those named, else the board's namesakes.
+    qicad::ProjectContextOptions boardOptions(const qicad::ReadOptions& options, const std::optional<fs::path>& project,
+                                              const std::optional<fs::path>& rules = std::nullopt) {
+        qicad::ProjectContextOptions out;
+        out.schematics = false;
+        out.libraries = false;
+        out.project = project;
+        out.rules = rules;
+        out.read = options;
         return out;
+    }
+
+    /// Opens the board at `input` with its project and custom rules.  None on
+    /// failure, which has been logged.
+    std::optional<qicad::ProjectContext> openBoard(const fs::path& input, const qicad::ProjectContextOptions& options) {
+        if (input.extension() != ".kicad_pcb") {
+            // Not the board of a project or schematic given by mistake.
+            logError(readLogger, input, qicad::Board::read(input).error());
+            return std::nullopt;
+        }
+        auto context = openProject(input, options);
+        if (context && !context->project) {
+            // Text naming a project that is not there is drawn as it is stored.
+            context->environment.projectPath.reset();
+        }
+        return context;
     }
 
     /// Reads the board at `input`, refills its zones if `refill`, and writes
@@ -1288,35 +1303,21 @@ namespace {
     /// one page as a PNG.  Returns success.
     bool exportBoard(const fs::path& input, const fs::path& output, const qicad::ReadOptions& options, bool refill,
                      const DrawingOptions& colours) {
-        auto result = timed("read " + input.string(), [&] { return qicad::Board::read(input, options); });
-        if (!result) {
-            logError(readLogger, input, result.error());
-            return false;
-        }
-        logDiagnostics(input, *result);
-        qicad::Board board = std::move(result->value);
-
         // The project, which net colours need and zone fills use when there is one,
         // and the custom rules beside the board.
-        auto files = readBoardFiles(input, options, colours.project, std::nullopt, colours.nets);
-        if (!files) {
+        std::optional<fs::path> named = colours.project;
+        if (!named && colours.nets) {
+            named = fs::path(input).replace_extension(".kicad_pro");
+        }
+        auto context = openBoard(input, boardOptions(options, named));
+        if (!context) {
             return false;
         }
-        std::optional<qicad::Project>& project = files->project;
-        const fs::path& projectPath = files->projectPath;
-        std::optional<qicad::CustomRules>& rules = files->rules;
-
-        qicad::Environment environment;
-        environment.board = &board;
-        environment.boardPath = input;
-        if (project) {
-            environment.project = &*project;
-            environment.projectPath = projectPath;
-        }
+        const qicad::Board& board = *context->board;
 
         // The stylesheet: the one named, else white pages with each copper
         // layer in the plain copper colour.
-        qicad::Stylesheet& stylesheet = environment.stylesheet;
+        qicad::Stylesheet& stylesheet = context->environment.stylesheet;
         const auto solid = [](const qicad::Color4f& colour) { return qicad::ItemStyle{colour, 0.0, qicad::board::FillType::Solid}; };
         if (colours.stylesheet) {
             auto read = timed("read " + colours.stylesheet->string(), [&] { return qicad::Stylesheet::read(*colours.stylesheet, options); });
@@ -1331,9 +1332,9 @@ namespace {
             stylesheet.pcb.via = solid(copperColour);
             stylesheet.pcb.nonPlatedHole = solid(holeColour);
         }
-        // Zones are refilled here, under the custom rules, rather than by
-        // the export, which has none.
-        if ((refill || stylesheet.pcb.drawing.refillZones) && !refillZones(board, environment, rules ? &*rules : nullptr, input)) {
+        // Zones are refilled here, rather than by the export, so that what
+        // was filled is logged and timed.
+        if ((refill || stylesheet.pcb.drawing.refillZones) && !refillZones(*context, input)) {
             return false;
         }
         stylesheet.pcb.drawing.refillZones = false;
@@ -1359,7 +1360,7 @@ namespace {
         using Format = DrawingOptions::Format;
         if (colours.format == Format::Png) {
             auto written = timed("draw, render and write " + output.string(),
-                                 [&] { return board.exportPng(output, environment, colours.page, colours.dotsPerInch); });
+                                 [&] { return board.exportPng(output, *context, colours.page, colours.dotsPerInch); });
             if (!written) {
                 logError(writeLogger, output, written.error());
                 return false;
@@ -1368,7 +1369,7 @@ namespace {
             return true;
         }
         if (colours.format == Format::Svg) {
-            auto written = timed("draw and write " + output.string(), [&] { return board.exportSvg(output, environment, colours.page); });
+            auto written = timed("draw and write " + output.string(), [&] { return board.exportSvg(output, *context, colours.page); });
             if (!written) {
                 logError(writeLogger, output, written.error());
                 return false;
@@ -1377,7 +1378,7 @@ namespace {
             return true;
         }
         auto written = timed("draw and write " + output.string(), [&] {
-            return colours.format == Format::PostScript ? board.exportPostScript(output, environment) : board.exportPdf(output, environment);
+            return colours.format == Format::PostScript ? board.exportPostScript(output, *context) : board.exportPdf(output, *context);
         });
         if (!written) {
             logError(writeLogger, output, written.error());
@@ -1399,36 +1400,22 @@ namespace {
     /// zones if asked, and writes its Gerber or drill files into `directory`.
     /// Returns success.
     bool exportFabrication(const fs::path& input, const fs::path& directory, const qicad::ReadOptions& options, FabricationRequest request) {
-        auto result = timed("read " + input.string(), [&] { return qicad::Board::read(input, options); });
-        if (!result) {
-            logError(readLogger, input, result.error());
+        auto context = openBoard(input, boardOptions(options, request.project));
+        if (!context) {
             return false;
         }
-        logDiagnostics(input, *result);
-        qicad::Board board = std::move(result->value);
-        auto files = readBoardFiles(input, options, request.project, std::nullopt, false);
-        if (!files) {
+        if (request.refill && !refillZones(*context, input)) {
             return false;
         }
-        qicad::Environment environment;
-        environment.board = &board;
-        environment.boardPath = input;
-        if (files->project) {
-            environment.project = &*files->project;
-            environment.projectPath = files->projectPath;
-        }
-        if (request.refill && !refillZones(board, environment, files->rules ? &*files->rules : nullptr, input)) {
-            return false;
-        }
+        const qicad::Board& board = *context->board;
         const std::string baseName = input.stem().string();
         auto written = timed("write " + directory.string(), [&]() -> qicad::Result<std::vector<fs::path>> {
             if (request.gerbers) {
-                request.gerbers->rules = files->rules ? &*files->rules : nullptr;
                 request.gerbers->baseName = baseName;
-                return board.exportGerbers(directory, environment, *request.gerbers);
+                return board.exportGerbers(directory, *context, *request.gerbers);
             }
             request.drills->baseName = baseName;
-            return board.exportDrill(directory, environment, *request.drills);
+            return board.exportDrill(directory, context->boardEnvironment(), *request.drills);
         });
         if (!written) {
             logError(writeLogger, directory, written.error());
@@ -1475,25 +1462,13 @@ namespace {
             logError(readLogger, fs::path(request.profile), profile.error());
             return false;
         }
-        auto result = timed("read " + input.string(), [&] { return qicad::Board::read(input, options); });
-        if (!result) {
-            logError(readLogger, input, result.error());
+        auto context = openBoard(input, boardOptions(options, request.project));
+        if (!context) {
             return false;
         }
-        logDiagnostics(input, *result);
-        const qicad::Board board = std::move(result->value);
-        auto files = readBoardFiles(input, options, request.project, std::nullopt, false);
-        if (!files) {
-            return false;
-        }
-        qicad::Environment environment;
-        environment.board = &board;
-        environment.boardPath = input;
-        environment.variant = request.variant;
-        if (files->project) {
-            environment.project = &*files->project;
-            environment.projectPath = files->projectPath;
-        }
+        context->environment.variant = request.variant;
+        const qicad::Board& board = *context->board;
+        const qicad::Environment environment = context->boardEnvironment();
         const std::string baseName = input.stem().string();
         auto written = timed("write " + directory.string(), [&]() -> qicad::Result<std::vector<fs::path>> {
             if (request.bom) {
@@ -1563,120 +1538,76 @@ namespace {
         return out;
     }
 
-    /// The files a command on a project's schematics is to start from.
-    struct ProjectFiles {
-        fs::path schematic;
-        std::optional<fs::path> project;  ///< None for the schematic's namesake, if there is one.
-    };
-
-    /// The files of the top-level sheets the project `read`, read from `path`,
-    /// lists, in its order.
-    std::vector<fs::path> topLevelFiles(const qicad::Project& read, const fs::path& path) {
-        std::vector<fs::path> out;
-        qicad::Environment environment;
-        environment.project = &read;
-        environment.projectPath = path;
-        if (const auto& settings = read.schematicSettings(); settings && settings->topLevelSheets) {
-            for (const auto& sheet : *settings->topLevelSheets) {
-                if (sheet.filename && !sheet.filename->empty()) {
-                    out.push_back(environment.resolvePath(*sheet.filename));
-                }
-            }
-        }
-        return out;
-    }
-
-    /// Finds the schematic and project for `input`, either of which it can be;
-    /// none, having logged why, if there is no telling.  A schematic without a
-    /// project of its name is looked for in the lists of top-level sheets of
-    /// those beside it, as it would otherwise be taken apart from the rest.
-    std::optional<ProjectFiles> projectFiles(const fs::path& input, const std::optional<fs::path>& project, const qicad::ReadOptions& options,
-                                             const Logger& logger) {
-        if (input.extension() == ".kicad_pro") {
-            const auto read = qicad::Project::read(input, options);
-            if (!read) {
-                logError(readLogger, input, read.error());
-                return std::nullopt;
-            }
-            const std::vector<fs::path> sheets = topLevelFiles(read->value, input);
-            return ProjectFiles{sheets.empty() ? fs::path(input).replace_extension(".kicad_sch") : sheets.front(), input};
-        }
-        if (project || fs::exists(fs::path(input).replace_extension(".kicad_pro"))) {
-            return ProjectFiles{input, project};
-        }
-        std::vector<fs::path> listing;
-        std::error_code error;
-        for (const auto& entry : fs::directory_iterator(input.has_parent_path() ? input.parent_path() : fs::path("."), error)) {
-            if (entry.path().extension() != ".kicad_pro") {
-                continue;
-            }
-            const auto read = qicad::Project::read(entry.path(), options);
-            if (read && std::ranges::any_of(topLevelFiles(read->value, entry.path()), [&input](const fs::path& sheet) {
-                    std::error_code failed;
-                    return fs::equivalent(sheet, input, failed);
-                })) {
-                listing.push_back(entry.path());
-            }
-        }
-        if (listing.size() > 1) {
-            logger.error("{}: {} projects beside it have it as a top-level sheet: name one with --project", input.string(), listing.size());
+    /// Opens the project of the schematic or project at `input`: the one
+    /// `options` names, else as ProjectContext::open() finds it, saying from
+    /// `logger` if it is one that lists the schematic.  None on failure, which
+    /// has been logged.
+    std::optional<qicad::ProjectContext> openSchematicProject(const fs::path& input, qicad::ProjectContextOptions options, const Logger& logger) {
+        if (input.extension() != ".kicad_sch" && input.extension() != ".kicad_pro") {
+            // Not the schematic of a board given by mistake.
+            logError(readLogger, input, qicad::Schematic::read(input).error());
             return std::nullopt;
         }
-        if (listing.empty()) {
-            return ProjectFiles{input, std::nullopt};
+        options.board = false;
+        options.libraries = false;
+        auto context = openProject(input, options);
+        if (context && context->project && !options.project && input.extension() == ".kicad_sch" &&
+            *context->environment.projectPath != fs::path(input).replace_extension(".kicad_pro")) {
+            logger.info("{}: a top-level sheet of {}", input.string(), context->environment.projectPath->string());
         }
-        logger.info("{}: a top-level sheet of {}", input.string(), listing.front().string());
-        return ProjectFiles{input, listing.front()};
+        return context;
     }
 
-    /// A project's schematic read, with the project.
-    struct ProjectSchematic {
+    /// A project's schematic, to be changed, with the project.
+    struct OpenSchematic {
+        qicad::ProjectContext context;
         fs::path path;
-        BoardFiles files;
+        /// The context's, copied.
         qicad::Schematic schematic;
 
-        /// Refers to `schematic` and to `files`' project.
+        /// The project's file, or where it would be.
+        [[nodiscard]] const fs::path& projectPath() const { return *context.environment.projectPath; }
+
+        /// Refers to `schematic` and to the context's project.
         [[nodiscard]] qicad::Environment environment() const {
-            qicad::Environment out;
-            out.projectPath = files.projectPath;
-            if (files.project) {
-                out.project = &*files.project;
-            }
+            qicad::Environment out = context.environment;
             out.schematic = &schematic;
             out.schematicPath = path;
             return out;
         }
     };
 
-    /// Reads the schematic for `input`, as projectFiles() finds it; none, having
-    /// logged why, if it cannot be.
-    std::optional<ProjectSchematic> readProjectSchematic(const fs::path& input, const std::optional<fs::path>& project, const qicad::ReadOptions& options,
-                                                         const Logger& logger) {
-        const auto found = projectFiles(input, project, options, logger);
-        if (!found) {
+    /// Opens the project of `input` as openSchematicProject() does, and its
+    /// schematic: `input` if it is one, else the first; none, having logged
+    /// why, if it cannot be.
+    std::optional<OpenSchematic> openSchematic(const fs::path& input, const std::optional<fs::path>& project, const qicad::ReadOptions& options,
+                                               const Logger& logger) {
+        qicad::ProjectContextOptions opening;
+        opening.project = project;
+        opening.read = options;
+        auto context = openSchematicProject(input, opening, logger);
+        if (!context) {
             return std::nullopt;
         }
-        const fs::path& path = found->schematic;
-        auto files = readBoardFiles(path, options, found->project, std::nullopt, false);
-        if (!files) {
+        const auto& schematics = context->schematics;
+        const auto found = input.extension() == ".kicad_sch" ? std::ranges::find(schematics, input, &qicad::ProjectContext::TopLevelSchematic::path)
+                                                             : schematics.begin();
+        if (found == schematics.end()) {
+            const fs::path missing = context->warnings.empty() ? fs::path(*context->environment.projectPath).replace_extension(".kicad_sch")
+                                                               : context->warnings.back().file;
+            logError(readLogger, missing, qicad::Schematic::read(missing).error());
             return std::nullopt;
         }
-        qicad::ReadOptions schematicOptions = options;
-        schematicOptions.projectName = files->projectPath.stem().string();
-        auto result = timed("read " + path.string(), [&] { return qicad::Schematic::read(path, schematicOptions); });
-        if (!result) {
-            logError(readLogger, path, result.error());
-            return std::nullopt;
-        }
-        logDiagnostics(path, *result);
-        return ProjectSchematic{path, std::move(*files), std::move(result->value)};
+        fs::path path = found->path;
+        qicad::Schematic schematic{*found->schematic};
+        return OpenSchematic{std::move(*context), std::move(path), std::move(schematic)};
     }
 
     /// Reads the schematic at `input` and writes its project's top-level sheets,
     /// and those below them, to `output` as a PDF, a page for each use of a sheet.
     /// Returns success.
     bool exportSchematic(const fs::path& input, const fs::path& output, const qicad::ReadOptions& options, const DrawingOptions& colours) {
-        const auto root = readProjectSchematic(input, colours.project, options, readLogger);
+        const auto root = openSchematic(input, colours.project, options, readLogger);
         if (!root) {
             return false;
         }
@@ -1800,24 +1731,11 @@ namespace {
     std::string shownCoordinate(double value);
 
     bool exportStepModel(const fs::path& input, const fs::path& output, const qicad::ReadOptions& options, StepRequest request) {
-        auto result = timed("read " + input.string(), [&] { return qicad::Board::read(input, options); });
-        if (!result) {
-            logError(readLogger, input, result.error());
+        auto context = openBoard(input, boardOptions(options, request.project));
+        if (!context) {
             return false;
         }
-        logDiagnostics(input, *result);
-        qicad::Board board = std::move(result->value);
-        auto files = readBoardFiles(input, options, request.project, std::nullopt, false);
-        if (!files) {
-            return false;
-        }
-        qicad::Environment environment;
-        environment.board = &board;
-        environment.boardPath = input;
-        if (files->project) {
-            environment.project = &*files->project;
-            environment.projectPath = files->projectPath;
-        }
+        qicad::Environment& environment = context->environment;
         if (request.stylesheet) {
             auto read = timed("read " + request.stylesheet->string(), [&] { return qicad::Stylesheet::read(*request.stylesheet, options); });
             if (!read) {
@@ -1827,22 +1745,18 @@ namespace {
             logDiagnostics(*request.stylesheet, *read);
             environment.stylesheet = std::move(read->value);
         }
-        if (request.refill && !refillZones(board, environment, files->rules ? &*files->rules : nullptr, input)) {
+        if (request.refill && !refillZones(*context, input)) {
             return false;
         }
         if (request.step.components && !request.step.boardOnly) {
             // Where models are found: KiCad's path variables, then each --var.
-            std::vector<qicad::Error> warnings;
-            environment.environmentVariables = qicad::libraryPaths::pathVariables({}, &warnings);
-            for (const auto& warning : warnings) {
-                readLogger.warning("{}: {}", qicad::to_string(warning.code), warning.message);
-            }
             for (const auto& [name, value] : request.variables) {
                 environment.environmentVariables[name] = value;
             }
             CheckOptions asked;
             asked.variables = request.variables;
-            environment.footprintLibraries = openLibraries<qicad::FootprintLibraries>(qicad::libraryTable::Kind::Footprint, files->projectPath,
+            const fs::path projectPath = environment.projectPath.value_or(fs::path(input).replace_extension(".kicad_pro"));
+            environment.footprintLibraries = openLibraries<qicad::FootprintLibraries>(qicad::libraryTable::Kind::Footprint, projectPath,
                                                                                       environment.project, asked, request.footprintLibraryTable);
             // Installed 3D model libraries, looked in last.
             environment.installedLibraries = std::make_shared<const qicad::LibraryManager>();
@@ -1850,7 +1764,6 @@ namespace {
         std::string extension = output.extension().string();
         std::ranges::transform(extension, extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
         request.step.compressed = extension == ".stpz";
-        request.step.rules = files->rules ? &*files->rules : nullptr;
         std::vector<qicad::board::StepWarning> warnings;
         auto written = timed("write " + output.string(), [&] {
             if (request.gltf) {
@@ -1867,9 +1780,9 @@ namespace {
                 } else if (const auto storage = qicad::LibraryManager::storageDirectory(qicad::libraryManager::Owner::LibQiCad, qicad::libraryManager::Scope::User)) {
                     gltf.imageCache = *storage / "Textures";
                 }
-                return board.exportGltf(output, environment, gltf, &warnings);
+                return context->board->exportGltf(output, *context, gltf, &warnings);
             }
-            return board.exportStep(output, environment, request.step, &warnings);
+            return context->board->exportStep(output, *context, request.step, &warnings);
         });
         // As `erc` and `drc` list what they find: the file, the label, the
         // footprint's position and what is wrong, a line each.
@@ -2252,32 +2165,18 @@ namespace {
     int checkBoard(const fs::path& input, const qicad::ReadOptions& options, const CheckOptions& asked) {
         namespace drc = qicad::drc;
         qicad::detail::logging::setColour(asked.colour);
-        auto result = timed("read " + input.string(), [&] { return qicad::Board::read(input, options); });
-        if (!result) {
-            logError(readLogger, input, result.error());
+        auto context = openBoard(input, boardOptions(options, asked.project, asked.rules));
+        if (!context) {
             return couldNotCheck;
         }
-        logDiagnostics(input, *result);
-        qicad::Board board = std::move(result->value);
-        auto files = readBoardFiles(input, options, asked.project, asked.rules, false);
-        if (!files) {
-            return couldNotCheck;
-        }
-        const qicad::CustomRules* rules = files->rules ? &*files->rules : nullptr;
-
-        qicad::Environment environment;
-        environment.boardPath = input;
-        if (files->project) {
-            environment.project = &*files->project;
-            environment.projectPath = files->projectPath;
-        }
+        qicad::Board& board = *context->board;
 
         // Filling first is the job's, whose report says that it did.
         std::optional<drc::Report> own;
         std::shared_ptr<const drc::Report> report;
         if (asked.refill) {
             const StageTimer checking("fill zones and check design rules");
-            board.setStandardInputs(environment, rules, asked.kicadQuirks);
+            board.setStandardInputs(*context, asked.kicadQuirks);
             board.ensureJob(qicad::board::JobKind::DesignRules);
             board.waitForJobs();
             if (const auto failure = board.jobError(qicad::board::JobKind::DesignRules)) {
@@ -2286,9 +2185,9 @@ namespace {
             }
             report = board.designRuleReport();
         } else {
-            drc::RuleSet ruleSet = board.designRules(environment, rules);
+            drc::RuleSet ruleSet = board.designRules(*context);
             ruleSet.kicadQuirks = asked.kicadQuirks;
-            auto checked = timed("check design rules", [&] { return board.checkDesignRulesAndWait(std::move(ruleSet), environment); });
+            auto checked = timed("check design rules", [&] { return board.checkDesignRulesAndWait(std::move(ruleSet), context->boardEnvironment()); });
             if (!checked) {
                 logError(drcLogger, input, checked.error());
                 return couldNotCheck;
@@ -2307,13 +2206,14 @@ namespace {
             drc::ReportFileOptions about;
             about.boardName = input.filename().string();
             about.created = localTimeNow();
-            about.checks = board.designRules(environment, rules).checks;
+            about.checks = board.designRules(*context).checks;
             about.all = asked.all;
             std::cout << drc::reportFile(*report, board, about);
         } else {
             namespace logging = qicad::detail::logging;
             const bool coloured = asked.colour == logging::Colour::Always || (asked.colour == logging::Colour::Automatic && logging::wantsColour(stdout));
-            printReport(*report, board, input, asked.all, Painter(coloured ? terminalDepth() : ColourDepth::None, environment.project, environment.stylesheet));
+            printReport(*report, board, input, asked.all,
+                        Painter(coloured ? terminalDepth() : ColourDepth::None, context->project.get(), context->environment.stylesheet));
         }
         return drc::totals(*report).errors > 0 ? boardHasErrors : boardClean;
     }
@@ -2333,12 +2233,12 @@ namespace {
     int checkSchematic(const fs::path& input, const qicad::ReadOptions& options, const CheckOptions& asked) {
         namespace erc = qicad::erc;
         qicad::detail::logging::setColour(asked.colour);
-        const auto root = readProjectSchematic(input, asked.project, options, ercLogger);
+        const auto root = openSchematic(input, asked.project, options, ercLogger);
         if (!root) {
             return couldNotCheck;
         }
         const qicad::Schematic& schematic = root->schematic;
-        const fs::path& projectPath = root->files.projectPath;
+        const fs::path& projectPath = root->projectPath();
         qicad::Environment environment = root->environment();
         if (asked.libraries) {
             environment.symbolLibraries =
@@ -2410,10 +2310,10 @@ namespace {
 
     /// Says so if `root` has no project, whose other sheets may have what it is
     /// given, and whose name it is recorded under.
-    void warnWithoutProject(const ProjectSchematic& root, const Logger& logger) {
-        if (!root.files.project) {
+    void warnWithoutProject(const OpenSchematic& root, const Logger& logger) {
+        if (!root.context.project) {
             logger.warning("{}: no project was found for it: only its own hierarchy is looked at, for a project named {} (--project names another)",
-                           root.path.string(), root.files.projectPath.stem().string());
+                           root.path.string(), root.projectPath().stem().string());
         }
     }
 
@@ -2464,7 +2364,7 @@ namespace {
     /// The schematics to be written: `root`'s if it has been changed, and
     /// `sheets`, each as inPlaceOptions() says.  None, having logged why, if
     /// any cannot be.
-    std::optional<std::vector<InPlaceWrite>> changedSchematics(const ProjectSchematic& root, const std::vector<qicad::schematic::ChangedSheet>& sheets,
+    std::optional<std::vector<InPlaceWrite>> changedSchematics(const OpenSchematic& root, const std::vector<qicad::schematic::ChangedSheet>& sheets,
                                                                qicad::Validation validation, bool dryRun) {
         std::vector<InPlaceWrite> out;
         if (root.schematic.canUndo()) {
@@ -2535,13 +2435,13 @@ namespace {
     int annotateSchematic(const fs::path& input, const qicad::ReadOptions& options, AnnotateRequest request) {
         namespace erc = qicad::erc;
         using Extent = qicad::schematic::AnnotationScope::Extent;
-        auto root = readProjectSchematic(input, request.project, options, annotateLogger);
+        auto root = openSchematic(input, request.project, options, annotateLogger);
         if (!root) {
             return couldNotCheck;
         }
         warnWithoutProject(*root, annotateLogger);
         qicad::Schematic& schematic = root->schematic;
-        BoardFiles* const files = &root->files;
+        const auto& project = root->context.project;
         const qicad::Environment environment = root->environment();
 
         qicad::schematic::AnnotationScope& scope = request.options.scope;
@@ -2567,18 +2467,18 @@ namespace {
         if (!schematics) {
             return couldNotCheck;
         }
-        const bool history = done->usedDesignators && files->project;
+        const bool history = done->usedDesignators && project;
         if (history) {
-            auto settings = files->project->schematicSettings().value_or(qicad::project::SchematicSettings{});
+            auto settings = project->schematicSettings().value_or(qicad::project::SchematicSettings{});
             settings.usedDesignators = done->usedDesignators;
             if (auto changed =
-                    files->project->transaction("Annotate schematic", [&](qicad::Mutable<qicad::Project>& m) { m.setSchematicSettings(std::move(settings)); });
+                    project->transaction("Annotate schematic", [&](qicad::Mutable<qicad::Project>& m) { m.setSchematicSettings(std::move(settings)); });
                 !changed) {
-                logError(writeLogger, files->projectPath, changed.error());
+                logError(writeLogger, root->projectPath(), changed.error());
                 return couldNotCheck;
             }
-            if (const auto text = files->project->serialize(writeOptions); !text) {
-                logError(writeLogger, files->projectPath, text.error());
+            if (const auto text = project->serialize(writeOptions); !text) {
+                logError(writeLogger, root->projectPath(), text.error());
                 return couldNotCheck;
             }
         }
@@ -2601,7 +2501,7 @@ namespace {
         std::size_t written = 0;
         if (!request.dryRun) {
             if (!writeSchematics(*schematics, written) ||
-                (history && !wroteFile(files->projectPath, files->project->write(files->projectPath, writeOptions), written))) {
+                (history && !wroteFile(root->projectPath(), project->write(root->projectPath(), writeOptions), written))) {
                 return couldNotCheck;
             }
         }
@@ -2615,7 +2515,7 @@ namespace {
     /// `dryRun`, and says what changed.
     /// Returns `renumberPages`'s exit status.
     int renumberPages(const fs::path& input, const qicad::ReadOptions& options, const std::optional<fs::path>& project, bool dryRun) {
-        auto root = readProjectSchematic(input, project, options, pagesLogger);
+        auto root = openSchematic(input, project, options, pagesLogger);
         if (!root) {
             return couldNotCheck;
         }
@@ -2656,36 +2556,22 @@ namespace {
         return fs::equivalent(a, b, error);
     }
 
-    /// Whether the schematic at `input` is a sheet of `root`'s project: one of
-    /// its top-level sheets, or below one.  Sheets that cannot be read are
-    /// passed over.
-    bool holdsSheet(const ProjectSchematic& root, const fs::path& input, const qicad::ReadOptions& options) {
-        bool found = isFile(root.path, input);
-        const auto visit = [&](const qicad::Schematic& /*document*/, const qicad::SchematicSheet& sheet) {
-            found = found || (sheet.filePath && isFile(*sheet.filePath, input));
-        };
-        const qicad::Environment environment = root.environment();
-        root.schematic.forEachSheet(environment, visit);
-        if (!root.files.project) {
-            return found;
-        }
-        qicad::ReadOptions sheetOptions = options;
-        sheetOptions.projectName = root.files.projectPath.stem().string();
-        for (const fs::path& other : topLevelFiles(*root.files.project, root.files.projectPath)) {
-            if (found || isFile(other, root.path)) {
-                continue;
+    /// Whether the schematic at `input` is a sheet of the project of `root`: one
+    /// of its top-level sheets, or below one.  Sheets below them that cannot be
+    /// read are passed over.
+    bool holdsSheet(const OpenSchematic& root, const fs::path& input) {
+        const auto& schematics = root.context.schematics;
+        for (std::size_t i = 0; i < schematics.size(); ++i) {
+            bool found = isFile(schematics[i].path, input);
+            schematics[i].schematic->forEachSheet(root.context.schematicEnvironment(i),
+                                                  [&](const qicad::Schematic& /*document*/, const qicad::SchematicSheet& sheet) {
+                                                      found = found || (sheet.filePath && isFile(*sheet.filePath, input));
+                                                  });
+            if (found) {
+                return true;
             }
-            auto read = qicad::Schematic::read(other, sheetOptions);
-            if (!read) {
-                continue;
-            }
-            qicad::Environment theirs = environment;
-            theirs.schematic = &read->value;
-            theirs.schematicPath = other;
-            found = isFile(other, input);
-            read->value.forEachSheet(theirs, visit);
         }
-        return found;
+        return false;
     }
 
     /// The schematic of the project that has the schematic at `input` as a
@@ -2693,13 +2579,20 @@ namespace {
     /// cannot be.
     /// `logger` says what is found and wrong, and when `warnAlone`, that no
     /// project is.
-    std::optional<ProjectSchematic> projectHolding(const fs::path& input, const qicad::ReadOptions& options, const Logger& logger = symbolsLogger,
+    std::optional<OpenSchematic> projectHolding(const fs::path& input, const qicad::ReadOptions& options, const Logger& logger = symbolsLogger,
                                                    bool warnAlone = true) {
-        const auto found = projectFiles(input, std::nullopt, options, logger);
-        if (!found) {
-            return std::nullopt;
+        bool alone = input.extension() == ".kicad_sch" && !fs::exists(fs::path(input).replace_extension(".kicad_pro"));
+        if (alone) {
+            qicad::ProjectContextOptions opening;
+            opening.schematics = false;
+            opening.read = options;
+            const auto found = openSchematicProject(input, opening, logger);
+            if (!found) {
+                return std::nullopt;
+            }
+            alone = !found->project;
         }
-        if (input.extension() == ".kicad_sch" && !found->project && !fs::exists(fs::path(input).replace_extension(".kicad_pro"))) {
+        if (alone) {
             // Not a top-level sheet, so perhaps below one: our convention.
             std::error_code error;
             for (fs::path directory = fs::absolute(input, error).parent_path();; directory = directory.parent_path()) {
@@ -2711,10 +2604,10 @@ namespace {
                 }
                 if (!projects.empty()) {
                     std::ranges::sort(projects);
-                    std::vector<ProjectSchematic> holding;
+                    std::vector<OpenSchematic> holding;
                     for (const fs::path& project : projects) {
-                        auto root = readProjectSchematic(project, std::nullopt, options, logger);
-                        if (root && holdsSheet(*root, input, options)) {
+                        auto root = openSchematic(project, std::nullopt, options, logger);
+                        if (root && holdsSheet(*root, input)) {
                             holding.push_back(std::move(*root));
                         }
                     }
@@ -2724,7 +2617,7 @@ namespace {
                         return std::nullopt;
                     }
                     if (holding.size() == 1) {
-                        logger.info("{}: a sheet of {}", input.string(), holding.front().files.projectPath.string());
+                        logger.info("{}: a sheet of {}", input.string(), holding.front().projectPath().string());
                         return std::move(holding.front());
                     }
                     break;
@@ -2734,7 +2627,7 @@ namespace {
                 }
             }
         }
-        auto root = readProjectSchematic(input, std::nullopt, options, logger);
+        auto root = openSchematic(input, std::nullopt, options, logger);
         if (root && warnAlone) {
             warnWithoutProject(*root, logger);
         }
@@ -2782,7 +2675,7 @@ namespace {
                              const qicad::modification::Transform& transform, const SymbolsRequest& request) {
         // The files of one project are changed together, from its schematic.
         struct Project {
-            ProjectSchematic root;
+            OpenSchematic root;
             qicad::schematic::ItemScope scope;
         };
 
@@ -2821,7 +2714,7 @@ namespace {
             qicad::Environment environment = project.root.environment();
             if (replacesSymbols(transform)) {
                 environment.symbolLibraries = openLibraries<qicad::SymbolLibraries>(
-                    qicad::libraryTable::Kind::Symbol, project.root.files.projectPath, environment.project, request.libraries,
+                    qicad::libraryTable::Kind::Symbol, project.root.projectPath(), environment.project, request.libraries,
                     request.libraries.symbolLibraryTable);
             }
             auto done = timed("modify items of " + project.root.path.string(),
@@ -2935,29 +2828,16 @@ namespace {
         bool ready = true;
         for (const std::string_view file : files) {
             const fs::path input(file);
-            auto result = timed("read " + input.string(), [&] { return qicad::Board::read(input, options); });
-            if (!result) {
-                logError(readLogger, input, result.error());
+            auto context = openProject(input, boardOptions(options, request.project));
+            if (!context) {
                 ready = false;
                 continue;
             }
-            logDiagnostics(input, *result);
-            qicad::Board board = std::move(result->value);
-            auto boardFiles = readBoardFiles(input, options, request.project, std::nullopt, false);
-            if (!boardFiles) {
-                ready = false;
-                continue;
-            }
-            qicad::Environment environment;
-            environment.board = &board;
-            environment.boardPath = input;
-            environment.projectPath = boardFiles->projectPath;
-            if (boardFiles->project) {
-                environment.project = &*boardFiles->project;
-            }
+            qicad::Board& board = *context->board;
+            qicad::Environment environment = context->boardEnvironment();
             if (replaces) {
                 environment.footprintLibraries = openLibraries<qicad::FootprintLibraries>(
-                    qicad::libraryTable::Kind::Footprint, boardFiles->projectPath, environment.project, request.libraries,
+                    qicad::libraryTable::Kind::Footprint, *environment.projectPath, environment.project, request.libraries,
                     request.libraries.footprintLibraryTable);
             }
             auto done = timed("modify items of " + input.string(), [&] { return board.modifyItems(environment, predicate, transform); });
@@ -3090,8 +2970,8 @@ namespace {
 
     /// The board of the project of `root`: its namesake, else the root
     /// schematic's with no project.
-    fs::path boardOfProject(const ProjectSchematic& root) {
-        return fs::path(root.files.project ? root.files.projectPath : root.path).replace_extension(".kicad_pcb");
+    fs::path boardOfProject(const OpenSchematic& root) {
+        return fs::path(root.context.project ? root.projectPath() : root.path).replace_extension(".kicad_pcb");
     }
 
     /// The files `updateBoard` and `updateSchematic` are given: a project or
@@ -3145,7 +3025,7 @@ namespace {
         qicad::Environment environment = root->environment();
         environment.boardPath = boardPath;
         environment.variant = request.variant;
-        environment.footprintLibraries = openLibraries<qicad::FootprintLibraries>(qicad::libraryTable::Kind::Footprint, root->files.projectPath,
+        environment.footprintLibraries = openLibraries<qicad::FootprintLibraries>(qicad::libraryTable::Kind::Footprint, root->projectPath(),
                                                                                   environment.project, request.libraries,
                                                                                   request.libraries.footprintLibraryTable);
         auto report = timed("update " + boardPath.string(), [&] { return board.updateFromSchematic(root->schematic, environment, request.options); });
@@ -3264,7 +3144,7 @@ namespace {
     /// The components of the project of `root` that go on the board, as its
     /// netlist has them (a component once, however many units it has); none,
     /// having logged why, if it cannot be made.
-    std::optional<qicad::tool::FootprintSource> assignableComponents(const ProjectSchematic* root, const CheckOptions& libraries) {
+    std::optional<qicad::tool::FootprintSource> assignableComponents(const OpenSchematic* root, const CheckOptions& libraries) {
         const qicad::Environment environment = root->environment();
         auto netlist = timed("list components of " + root->path.string(), [&] { return root->schematic.netlist(environment); });
         if (!netlist) {
@@ -3272,7 +3152,7 @@ namespace {
             return std::nullopt;
         }
         qicad::tool::FootprintSource out;
-        out.title = (root->files.project ? root->files.projectPath : root->path).filename().string();
+        out.title = (root->context.project ? root->projectPath() : root->path).filename().string();
         for (const auto& component : netlist->components) {
             const bool offBoard = std::ranges::any_of(component.properties, [](const auto& property) { return property.name == "exclude_from_board"; });
             if (offBoard) {
@@ -3293,7 +3173,7 @@ namespace {
             out.components.push_back(std::move(assignable));
         }
         // The footprint libraries, as `erc` finds them; each listed when first shown.
-        auto found = openLibraries<qicad::FootprintLibraries>(qicad::libraryTable::Kind::Footprint, root->files.projectPath,
+        auto found = openLibraries<qicad::FootprintLibraries>(qicad::libraryTable::Kind::Footprint, root->projectPath(),
                                                                environment.project, libraries, libraries.footprintLibraryTable);
         if (found) {
             for (const auto& library : found->libraries().libraries) {
@@ -3338,7 +3218,7 @@ namespace {
     /// Sets the Footprint field of each of `changes`' components, on every
     /// unit, in the project of `root`, as `modifyItems` would, and writes the
     /// files that changes.  Says what was written, or why nothing was.
-    qicad::Result<std::string> saveFootprints(ProjectSchematic& root, const std::vector<qicad::tool::FootprintChange>& changes, qicad::Validation validation) {
+    qicad::Result<std::string> saveFootprints(OpenSchematic& root, const std::vector<qicad::tool::FootprintChange>& changes, qicad::Validation validation) {
         // An unannotated reference names every component not yet numbered.
         for (const auto& change : changes) {
             if (change.reference.find('?') != std::string::npos) {
@@ -3372,7 +3252,9 @@ namespace {
         if (!transform) {
             return std::unexpected(transform.error());
         }
-        const qicad::Environment environment = root.environment();
+        // The sheets as they are now: they may have been saved elsewhere since.
+        qicad::Environment environment = root.environment();
+        environment.schematicCache = std::make_shared<qicad::SchematicCache>();
         auto done = timed("set footprints in " + root.path.string(), [&] {
             return root.schematic.modifyItems(environment, *predicate, *transform, qicad::schematic::ItemScope{qicad::schematic::ItemScope::Extent::Project, {}});
         });
@@ -3562,7 +3444,7 @@ namespace {
     /// dry run only checks that it could), and unless it is a dry run the
     /// project, keeping its schemas' versions.  Returns the command's exit status.
     template <class D, class Save>
-    int runSetting(D& document, std::optional<qicad::Project>& project, const fs::path& projectPath, const SettingRequest& request,
+    int runSetting(D& document, const std::unique_ptr<qicad::Project>& project, const fs::path& projectPath, const SettingRequest& request,
                    qicad::Validation validation, Save save) {
         qicad::Project* projectHere = project ? &*project : nullptr;
         const fs::path& input = request.file;
@@ -3673,7 +3555,7 @@ namespace {
     /// changed there and writing it all), and the project, keeping its
     /// schemas' versions.  Returns the command's exit status.
     template <class D, class WriteOptionsFor>
-    int interactSettings(D& document, std::optional<qicad::Project>& project, const fs::path& projectPath, const SettingRequest& request,
+    int interactSettings(D& document, const std::unique_ptr<qicad::Project>& project, const fs::path& projectPath, const SettingRequest& request,
                          const qicad::ReadOptions& options, WriteOptionsFor writeOptionsFor) {
         const fs::path& path = request.file;
         // Found, and what they warn of said, before the terminal is taken.
@@ -3776,18 +3658,21 @@ namespace {
         }
         logDiagnostics(request.file, *read);
         qicad::Board board = std::move(read->value);
-        auto files = readBoardFiles(request.file, options, request.project, std::nullopt, false);
-        if (!files) {
+        qicad::ProjectContextOptions opening = boardOptions(options, request.project);
+        opening.board = false;
+        const auto context = openProject(request.file, opening);
+        if (!context) {
             return couldNotCheck;
         }
+        const fs::path& projectPath = *context->environment.projectPath;
         const auto writeOptionsFor = [&](const qicad::Board& b) { return inPlaceBoardOptions(request.file, b, options.validation, request.dryRun); };
         if (request.verb == SettingRequest::Verb::Interact) {
-            return interactSettings(board, files->project, files->projectPath, request, options, writeOptionsFor);
+            return interactSettings(board, context->project, projectPath, request, options, writeOptionsFor);
         }
         const auto save = [&](const qicad::Board& changed, const std::optional<qicad::Json>& value, std::size_t& written) {
             return saveSettings<qicad::Board>(request, changed, value, options, written, writeOptionsFor);
         };
-        return runSetting(board, files->project, files->projectPath, request, options.validation, save);
+        return runSetting(board, context->project, projectPath, request, options.validation, save);
     }
 
     /// `schematicSetting`: the schematic's project is the one named, else that
@@ -3796,22 +3681,26 @@ namespace {
     /// `modifyItems`.
     int schematicSetting(const SettingRequest& request, const qicad::ReadOptions& options) {
         qicad::ReadOptions sheetOptions = options;
-        std::optional<qicad::Project> project;
+        std::unique_ptr<qicad::Project> project;
         fs::path projectPath;
         if (request.project) {
-            auto files = readBoardFiles(request.file, options, request.project, std::nullopt, true);
-            if (!files) {
+            qicad::ProjectContextOptions opening;
+            opening.schematics = false;
+            opening.project = request.project;
+            opening.read = options;
+            auto context = openSchematicProject(request.file, opening, settingsLogger);
+            if (!context) {
                 return couldNotCheck;
             }
-            project = std::move(files->project);
-            projectPath = files->projectPath;
+            project = std::move(context->project);
+            projectPath = *context->environment.projectPath;
         } else {
             auto root = projectHolding(request.file, options, settingsLogger, false);
             if (!root) {
                 return couldNotCheck;
             }
-            project = std::move(root->files.project);
-            projectPath = root->files.projectPath;
+            projectPath = root->projectPath();
+            project = std::move(root->context.project);
         }
         sheetOptions.projectName = projectPath.stem().string();
         auto read = timed("read settings of " + request.file.string(), [&] { return qicad::Schematic::readSettings(request.file, sheetOptions); });
@@ -3908,15 +3797,18 @@ namespace {
         if (request.project) {
             return request.project->stem().string();
         }
-        const auto found = projectFiles(path, std::nullopt, options, upgradeLogger);
+        std::error_code error;
+        if (fs::exists(fs::path(path).replace_extension(".kicad_pro"), error)) {
+            return path.stem().string();
+        }
+        qicad::ProjectContextOptions opening;
+        opening.schematics = false;
+        opening.read = options;
+        const auto found = openSchematicProject(path, opening, upgradeLogger);
         if (!found) {
             return std::nullopt;
         }
-        if (found->project) {
-            return found->project->stem().string();
-        }
-        std::error_code error;
-        return fs::exists(fs::path(path).replace_extension(".kicad_pro"), error) ? path.stem().string() : std::string();
+        return found->project ? found->environment.projectPath->stem().string() : std::string();
     }
 
     /// Whether the older root schematic `document` records references or page
@@ -3934,11 +3826,11 @@ namespace {
     bool prepareRootUpgrade(const fs::path& path, const qicad::ReadOptions& options, const UpgradeRequest& request, const qicad::WriteOptions& writeOptions,
                             Upgrades& out) {
         constexpr std::int64_t newest = qicad::schematic::versions::current;
-        auto root = readProjectSchematic(path, request.project, options, upgradeLogger);
+        auto root = openSchematic(path, request.project, options, upgradeLogger);
         if (!root) {
             return false;
         }
-        if (!root->files.project) {
+        if (!root->context.project) {
             upgradeLogger.error("{}: it records references or page numbers for the files below it under its project's name, and it has no project, so "
                                 "they cannot be moved there (--project names it)",
                                 path.string());

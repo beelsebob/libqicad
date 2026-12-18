@@ -472,7 +472,8 @@ namespace qicad::detail {
         const std::vector<EdgeCut> cuts = edgeCuts(board);
         BoardOutline outline = boardOutline(cuts);
         data.faults = std::move(outline.faults);
-        if (!outline.region.loops.empty()) {
+        // The specification has nothing compared with part of an outline.
+        if (data.faults.empty() && !outline.region.loops.empty()) {
             data.region = holeItem(std::move(outline.region));
             data.region.measure.emplace(data.region.shape);
         }

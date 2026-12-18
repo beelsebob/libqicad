@@ -85,10 +85,11 @@ namespace qicad::detail {
         }
     }
 
-    Result<std::vector<LayerPart>> LayerShapes::of(const board::Item& item, std::optional<std::size_t> index, const std::string& layer) const {
+    Result<std::vector<LayerPart>> LayerShapes::of(const board::Item& item, std::optional<std::size_t> index, const std::string& layer,
+                                                           std::vector<board::UndrawnItem>* undrawn) const {
         // Rules know no item past the board's last, so none selects one not on it.
         const std::size_t position = index.value_or(_board.items().size());
-        auto drawn = BoardAccess::drawnShapes(_board, item, layer, _environment);
+        auto drawn = BoardAccess::drawnShapes(_board, item, layer, _environment, undrawn);
         if (!drawn) {
             return std::unexpected(drawn.error());
         }
@@ -112,14 +113,15 @@ namespace qicad::detail {
             }
         }
         if (isMask(layer)) {
-            if (auto added = addOpenings(item, position, layer, out); !added) {
+            if (auto added = addOpenings(item, position, layer, out, undrawn); !added) {
                 return std::unexpected(added.error());
             }
         }
         return out;
     }
 
-    Result<void> LayerShapes::addOpenings(const board::Item& item, std::size_t index, const std::string& mask, std::vector<LayerPart>& out) const {
+    Result<void> LayerShapes::addOpenings(const board::Item& item, std::size_t index, const std::string& mask, std::vector<LayerPart>& out,
+                                          std::vector<board::UndrawnItem>* undrawn) const {
         const std::string copper = mask.starts_with("F.") ? "F.Cu" : "B.Cu";
         const auto* via = qicad::getIf<board::ViaItem>(&item);
         if ((!via && !holdsExposing(item, mask)) || std::ranges::find(_board.layers(), copper, &board::LayerDefinition::name) == _board.layers().end()) {
@@ -132,9 +134,17 @@ namespace qicad::detail {
             return {};
         }
         // Copper showing through the mask.
-        auto shown = _board.copperShapes(item, copper, _environment);
+        std::vector<board::UndrawnItem> unshown;
+        auto shown = _board.copperShapes(item, copper, _environment, undrawn ? &unshown : nullptr);
         if (!shown) {
             return std::unexpected(shown.error());
+        }
+        // Copper that stays under the mask is not missing from it.
+        for (auto& missing : unshown) {
+            if (exposedMaskOf(item, missing.item.child) == mask) {
+                missing.layer = mask;
+                undrawn->push_back(std::move(missing));
+            }
         }
         for (auto& part : *shown) {
             if (exposedMaskOf(item, part.child) != mask) {
@@ -231,11 +241,11 @@ namespace qicad::detail {
         return reach > 0.0 ? BRep2d::united(grown).expanded(-reach, BRep2d::Join::square, tolerance).united(all) : all;
     }
 
-    Result<BRep2d> LayerShapes::all(const std::string& layer) const {
+    Result<BRep2d> LayerShapes::all(const std::string& layer, std::vector<board::UndrawnItem>* undrawn) const {
         std::vector<LayerPart> parts;
         const auto& items = _board.items();
         for (std::size_t i = 0; i < items.size(); ++i) {
-            auto made = of(items[i], i, layer);
+            auto made = of(items[i], i, layer, undrawn);
             if (!made) {
                 return std::unexpected(made.error());
             }
@@ -257,9 +267,9 @@ namespace qicad::detail {
 namespace qicad {
 
     Result<std::vector<board::CopperShape>> Board::layerShapes(const board::Item& item, const std::string& layer, const Environment& environment,
-                                                               const CustomRules* rules) const {
+                                                               const CustomRules* rules, std::vector<board::UndrawnItem>* undrawn) const {
         const std::optional<std::size_t> index = rules ? detail::positionOf(*this, item) : std::nullopt;
-        return detail::LayerShapes(*this, environment, rules).of(item, index, layer).transform([](std::vector<detail::LayerPart> parts) {
+        return detail::LayerShapes(*this, environment, rules).of(item, index, layer, undrawn).transform([](std::vector<detail::LayerPart> parts) {
             std::vector<board::CopperShape> out;
             out.reserve(parts.size());
             for (auto& part : parts) {
@@ -269,11 +279,12 @@ namespace qicad {
         });
     }
 
-    Result<geo::BRep2d> Board::layerShape(const std::string& layer, const Environment& environment, const CustomRules* rules) const {
+    Result<geo::BRep2d> Board::layerShape(const std::string& layer, const Environment& environment, const CustomRules* rules,
+                                              std::vector<board::UndrawnItem>* undrawn) const {
         if (std::ranges::find(layers(), layer, &board::LayerDefinition::name) == layers().end()) {
             return std::unexpected(Error{ErrorCode::InvalidArgument, "\"" + layer + "\" is not a layer of the board"});
         }
-        return detail::LayerShapes(*this, environment, rules).all(layer);
+        return detail::LayerShapes(*this, environment, rules).all(layer, undrawn);
     }
 
 }  // namespace qicad

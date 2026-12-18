@@ -226,7 +226,7 @@ TEST_CASE("excellon writer: header, tools, hits and slots") {
 
 TEST_CASE("board gerber: copper, flipped upward, with netlist attributes") {
     const qicad::Board board = fabricationBoard();
-    const auto copper = board.gerberData("F.Cu", environment, gerberOptions());
+    const auto copper = board.gerberData("F.Cu", environment, nullptr, gerberOptions());
     REQUIRE(copper.has_value());
     const std::string& out = *copper;
     CHECK(has(out, "%TF.GenerationSoftware,qicad,qicad,"));
@@ -256,7 +256,7 @@ TEST_CASE("board gerber: copper, flipped upward, with netlist attributes") {
     CHECK(!has(out, "X26000000Y-10000000D03*"));
     CHECK(!has(out, "G36*"));
 
-    const auto inner = board.gerberData("In2.Cu", environment, gerberOptions());
+    const auto inner = board.gerberData("In2.Cu", environment, nullptr, gerberOptions());
     REQUIRE(inner.has_value());
     CHECK(has(*inner, "%TF.FileFunction,Copper,L3,Inr*%"));
     // The blind via ends at In1.Cu.
@@ -268,7 +268,7 @@ TEST_CASE("board gerber: without netlist attributes or X2") {
     auto options = gerberOptions();
     options.netlistAttributes = false;
     options.x2 = false;
-    const auto copper = board.gerberData("F.Cu", environment, options);
+    const auto copper = board.gerberData("F.Cu", environment, nullptr, options);
     REQUIRE(copper.has_value());
     CHECK(!has(*copper, "AperFunction"));
     CHECK(!has(*copper, "TO."));
@@ -278,7 +278,7 @@ TEST_CASE("board gerber: without netlist attributes or X2") {
 
 TEST_CASE("board gerber: mask openings are grown by their margins") {
     const qicad::Board board = fabricationBoard();
-    const auto mask = board.gerberData("F.Mask", environment, gerberOptions());
+    const auto mask = board.gerberData("F.Mask", environment, nullptr, gerberOptions());
     REQUIRE(mask.has_value());
     const std::string& out = *mask;
     CHECK(has(out, "%TF.FileFunction,Soldermask,Top*%"));
@@ -305,7 +305,7 @@ TEST_CASE("board gerber: mask openings are grown by their margins") {
         REQUIRE(parsed.has_value());
         return std::move(*parsed);
     }();
-    const auto healed = webbed.gerberData("F.Mask", environment, gerberOptions());
+    const auto healed = webbed.gerberData("F.Mask", environment, nullptr, gerberOptions());
     REQUIRE(healed.has_value());
     CHECK(count(*healed, "G36*") == 1);
     CHECK(!has(*healed, "D03*"));
@@ -313,25 +313,25 @@ TEST_CASE("board gerber: mask openings are grown by their margins") {
 
 TEST_CASE("board gerber: paste, silkscreen clipping and references") {
     const qicad::Board board = fabricationBoard("  (gr_rect (start 19 9) (end 21 11) (stroke (width 0.1) (type solid)) (fill yes) (layer \"F.SilkS\"))\n");
-    const auto paste = board.gerberData("F.Paste", environment, gerberOptions());
+    const auto paste = board.gerberData("F.Paste", environment, nullptr, gerberOptions());
     REQUIRE(paste.has_value());
     CHECK(has(*paste, "%TF.FileFunction,Paste,Top*%"));
     CHECK(has(*paste, "R,1X2*%"));
     CHECK(!has(*paste, "X23000000"));
 
     auto options = gerberOptions();
-    const auto silk = board.gerberData("F.SilkS", environment, options);
+    const auto silk = board.gerberData("F.SilkS", environment, nullptr, options);
     REQUIRE(silk.has_value());
     const std::size_t withReference = count(*silk, "G36*");
     CHECK(withReference > 1);
     options.plotReferences = false;
-    const auto unreferenced = board.gerberData("F.SilkS", environment, options);
+    const auto unreferenced = board.gerberData("F.SilkS", environment, nullptr, options);
     REQUIRE(unreferenced.has_value());
     CHECK(count(*unreferenced, "G36*") == 1);
     // Clipped by the mask, the rectangle has the SMD pad's opening, which
     // reaches past it above and below, cut from it: two pieces are left.
     options.subtractMaskFromSilk = true;
-    const auto clipped = board.gerberData("F.SilkS", environment, options);
+    const auto clipped = board.gerberData("F.SilkS", environment, nullptr, options);
     REQUIRE(clipped.has_value());
     CHECK(count(*clipped, "G36*") == 2);
     CHECK(*clipped != *unreferenced);
@@ -341,7 +341,7 @@ TEST_CASE("board gerber: common layers, origin and errors") {
     const qicad::Board board = fabricationBoard("  (gr_line (start 0 0) (end 40 0) (stroke (width 0.1) (type solid)) (layer \"Edge.Cuts\"))\n");
     auto options = gerberOptions();
     options.commonLayers = {"Edge.Cuts"};
-    const auto copper = board.gerberData("F.Cu", environment, options);
+    const auto copper = board.gerberData("F.Cu", environment, nullptr, options);
     REQUIRE(copper.has_value());
     CHECK(has(*copper, "%TF.FileFunction,Copper,L1,Top*%"));
     // The edge is drawn along its centreline, so a profile can be traced.
@@ -350,16 +350,16 @@ TEST_CASE("board gerber: common layers, origin and errors") {
     CHECK(has(*copper, "X40000000Y0D01*"));
     CHECK(!has(*copper, "G36*"));
 
-    const auto edge = board.gerberData("Edge.Cuts", environment, gerberOptions());
+    const auto edge = board.gerberData("Edge.Cuts", environment, nullptr, gerberOptions());
     REQUIRE(edge.has_value());
     CHECK(has(*edge, "%TF.FileFunction,Profile,NP*%"));
 
     options = gerberOptions();
     options.precision = 7;
-    const auto refused = board.gerberData("F.Cu", environment, options);
+    const auto refused = board.gerberData("F.Cu", environment, nullptr, options);
     REQUIRE(!refused.has_value());
     CHECK(refused.error().code == qicad::ErrorCode::InvalidArgument);
-    const auto missing = board.gerberData("In7.Cu", environment, gerberOptions());
+    const auto missing = board.gerberData("In7.Cu", environment, nullptr, gerberOptions());
     REQUIRE(!missing.has_value());
     CHECK(missing.error().code == qicad::ErrorCode::InvalidArgument);
 }
@@ -371,7 +371,7 @@ TEST_CASE("board gerber: an outline with tiny gaps is drawn as one closed path")
         "  (gr_line (start 0 10) (end 0 0) (stroke (width 0.05) (type solid)) (layer \"Edge.Cuts\"))\n"
         "  (gr_line (start 0 0) (end 10 0) (stroke (width 0.05) (type solid)) (layer \"Edge.Cuts\"))\n"
         "  (gr_line (start 0.005 10) (end 10 10) (stroke (width 0.05) (type solid)) (layer \"Edge.Cuts\"))\n");
-    const auto edge = board.gerberData("Edge.Cuts", environment, gerberOptions());
+    const auto edge = board.gerberData("Edge.Cuts", environment, nullptr, gerberOptions());
     REQUIRE(edge.has_value());
     std::size_t moves = 0;
     for (std::size_t at = edge->find("D02*"); at != std::string::npos; at = edge->find("D02*", at + 1)) {
@@ -388,7 +388,7 @@ TEST_CASE("board gerber: an unfilled poly is drawn with its closing side") {
         "  (gr_poly (pts (xy 0 0) (xy 4 0) (xy 4 2) (xy 0 2)) (stroke (width 0.1) (type solid)) (fill no) (layer \"F.SilkS\"))\n");
     auto options = gerberOptions();
     options.plotReferences = false;
-    const auto silk = board.gerberData("F.SilkS", environment, options);
+    const auto silk = board.gerberData("F.SilkS", environment, nullptr, options);
     REQUIRE(silk.has_value());
     CHECK(has(*silk, "X0Y0D02*"));
     CHECK(has(*silk, "X0Y-2000000D01*\nX0Y0D01*"));
@@ -396,7 +396,7 @@ TEST_CASE("board gerber: an unfilled poly is drawn with its closing side") {
 
 TEST_CASE("board gerber: the outline's draws are marked as the profile") {
     const qicad::Board board = fabricationBoard("  (gr_line (start 0 0) (end 40 0) (stroke (width 0.1) (type solid)) (layer \"Edge.Cuts\"))\n");
-    const auto edge = board.gerberData("Edge.Cuts", environment, gerberOptions());
+    const auto edge = board.gerberData("Edge.Cuts", environment, nullptr, gerberOptions());
     REQUIRE(edge.has_value());
     CHECK(has(*edge, "%TA.AperFunction,Profile*%"));
 }
@@ -407,14 +407,14 @@ TEST_CASE("board gerber: fab layers sketch pads and cross out DNP footprints") {
         "    (pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\")))\n";
     const qicad::Board board = fabricationBoard(dnp);
     auto options = gerberOptions();
-    const auto plain = board.gerberData("F.Fab", environment, options);
+    const auto plain = board.gerberData("F.Fab", environment, nullptr, options);
     REQUIRE(plain.has_value());
     CHECK(has(*plain, "%TF.FileFunction,AssemblyDrawing,Top*%"));
     // Crossed out: two diagonals through the pad's box.
     CHECK(has(*plain, "X49500000Y-9500000D02*"));
     options.crossoutDnpOnFab = false;
     options.sketchPadsOnFab = true;
-    const auto sketched = board.gerberData("F.Fab", environment, options);
+    const auto sketched = board.gerberData("F.Fab", environment, nullptr, options);
     REQUIRE(sketched.has_value());
     CHECK(!has(*sketched, "X49500000Y-9500000D02*\nG01*\nX50500000Y-10500000D01*"));
     CHECK(has(*sketched, "C,0.1*%"));
@@ -423,12 +423,26 @@ TEST_CASE("board gerber: fab layers sketch pads and cross out DNP footprints") {
 
 // --- Board::exportGerbers -------------------------------------------------------------------
 
+TEST_CASE("board gerber: the job file has the size of the outline that closes") {
+    const qicad::Board board = fabricationBoard("  (gr_rect (start 0 0) (end 40 20) (stroke (width 0.1) (type solid)) (fill no) (layer \"Edge.Cuts\"))\n"
+                                                  "  (gr_line (start 35 10) (end 50 10) (stroke (width 0.1) (type solid)) (layer \"Edge.Cuts\"))\n");
+    REQUIRE(board.outline().faults.size() == 1);
+    auto options = gerberOptions();
+    options.layers = {"F.Cu"};
+    const auto written = board.exportGerbers(scratch("gerber_size"), environment, nullptr, options);
+    REQUIRE(written.has_value());
+    const auto job = nlohmann::json::parse(slurp(written->back()));
+    REQUIRE(job["GeneralSpecs"].contains("Size"));
+    CHECK(std::abs(job["GeneralSpecs"]["Size"]["X"].get<double>() - 40.0) < 1e-9);
+    CHECK(std::abs(job["GeneralSpecs"]["Size"]["Y"].get<double>() - 20.0) < 1e-9);
+}
+
 TEST_CASE("board gerber: a file per layer, named, and the job file") {
     const qicad::Board board = fabricationBoard();
     const fs::path directory = scratch("gerbers");
     auto options = gerberOptions();
     options.layers = {"F.Cu", "*.Mask", "In1.Cu"};
-    const auto written = board.exportGerbers(directory, environment, options);
+    const auto written = board.exportGerbers(directory, environment, nullptr, options);
     REQUIRE(written.has_value());
     REQUIRE(written->size() == 5);
     // Board order: copper first, by stack, then the masks.
@@ -450,13 +464,13 @@ TEST_CASE("board gerber: a file per layer, named, and the job file") {
     options.protelExtensions = false;
     options.createJobFile = false;
     options.layers = {"F.Cu"};
-    const auto plain = board.exportGerbers(directory, environment, options);
+    const auto plain = board.exportGerbers(directory, environment, nullptr, options);
     REQUIRE(plain.has_value());
     REQUIRE(plain->size() == 1);
     CHECK(plain->front().filename() == "board-F_Cu.gbr");
 
     options.baseName.clear();
-    const auto unnamed = board.exportGerbers(directory, environment, options);
+    const auto unnamed = board.exportGerbers(directory, environment, nullptr, options);
     REQUIRE(!unnamed.has_value());
     CHECK(unnamed.error().code == qicad::ErrorCode::InvalidArgument);
     fs::remove_all(directory);
@@ -467,12 +481,12 @@ TEST_CASE("board gerber: one file of several layers") {
     const fs::path directory = scratch("gerber");
     auto options = gerberOptions();
     options.layers = {"F.Cu", "F.Mask"};
-    REQUIRE(board.exportGerber(directory / "all.gbr", environment, options).has_value());
+    REQUIRE(board.exportGerber(directory / "all.gbr", environment, nullptr, options).has_value());
     const std::string out = slurp(directory / "all.gbr");
     CHECK(has(out, "%TF.FileFunction,Copper,L1,Top*%"));
     CHECK(has(out, "C,0.7*%"));
     options.layers.clear();
-    CHECK(!board.exportGerber(directory / "none.gbr", environment, options).has_value());
+    CHECK(!board.exportGerber(directory / "none.gbr", environment, nullptr, options).has_value());
     fs::remove_all(directory);
 }
 
@@ -578,7 +592,7 @@ TEST_CASE("board gerber and drill: the full board exports") {
     auto board = qicad::Board::read(fs::path(QICAD_TEST_DATA_DIR) / "full.kicad_pcb");
     REQUIRE(board.has_value());
     const fs::path directory = scratch("full");
-    const auto gerbers = board->exportGerbers(directory, environment, gerberOptions());
+    const auto gerbers = board->exportGerbers(directory, environment, nullptr, gerberOptions());
     REQUIRE(gerbers.has_value());
     CHECK(gerbers->size() == board->layers().size() + 1);
     for (const auto& path : *gerbers) {
@@ -600,7 +614,7 @@ TEST_CASE("board gerber: paste ratio applies to each axis") {
         "  (footprint \"L:F\" (layer \"F.Cu\") (at 0 0)\n"
         "    (pad \"1\" smd rect (at 0 0) (size 1 2) (layers \"F.Cu\" \"F.Paste\") (solder_paste_margin_ratio -0.1))))");
     REQUIRE(parsed.has_value());
-    const auto paste = parsed->gerberData("F.Paste", environment, gerberOptions());
+    const auto paste = parsed->gerberData("F.Paste", environment, nullptr, gerberOptions());
     REQUIRE(paste.has_value());
     // The documented example: a 1 × 2 mm land at -10% is a 0.8 × 1.6 mm opening.
     CHECK(has(*paste, "R,0.8X1.6*%"));
@@ -613,7 +627,7 @@ TEST_CASE("board gerber: files follow the fixed layer order") {
     options.createJobFile = false;
     options.protelExtensions = false;
     options.layers = {"F.Fab", "Edge.Cuts", "F.Mask", "B.Cu", "F.SilkS", "In2.Cu", "F.Cu", "F.Paste"};
-    const auto written = board.exportGerbers(directory, environment, options);
+    const auto written = board.exportGerbers(directory, environment, nullptr, options);
     REQUIRE(written.has_value());
     std::vector<std::string> names;
     for (const auto& path : *written) {
@@ -633,7 +647,7 @@ TEST_CASE("board gerber: a DNP cross turns with its footprint and takes the proj
     REQUIRE(project.has_value());
     qicad::Environment withProject;
     withProject.project = &*project;
-    const auto fab = board.gerberData("F.Fab", withProject, gerberOptions());
+    const auto fab = board.gerberData("F.Fab", withProject, nullptr, gerberOptions());
     REQUIRE(fab.has_value());
     CHECK(has(*fab, "C,0.15*%"));
     // The diagonal from the corner (-1, -0.5) of the pad, in the footprint's axes,

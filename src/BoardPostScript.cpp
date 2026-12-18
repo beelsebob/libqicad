@@ -325,16 +325,16 @@ namespace qicad {
         return postScriptFile(drawing);
     }
 
-    Result<std::vector<std::uint8_t>> Board::postScriptData(const Environment& environment) const {
-        auto drawing = detail::drawBoard(*this, environment, FootprintPopupStyleNone);
+    Result<std::vector<std::uint8_t>> Board::postScriptData(const Environment& environment, const CustomRules* rules) const {
+        auto drawing = detail::drawBoard(*this, environment, rules, FootprintPopupStyleNone);
         if (!drawing) {
             return std::unexpected(drawing.error());
         }
         return postScriptFile(*drawing);
     }
 
-    Result<void> Board::exportPostScript(const std::filesystem::path& outPath, const Environment& environment) const {
-        auto data = postScriptData(environment);
+    Result<void> Board::exportPostScript(const std::filesystem::path& outPath, const Environment& environment, const CustomRules* rules) const {
+        auto data = postScriptData(environment, rules);
         if (!data) {
             return std::unexpected(data.error());
         }

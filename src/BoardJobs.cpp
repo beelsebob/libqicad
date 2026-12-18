@@ -41,7 +41,7 @@ namespace qicad {
                 inputs->rules = rules ? std::make_shared<const CustomRules>(*rules) : nullptr;
                 inputs->environment.project = inputs->project.get();
                 inputs->environment.board = nullptr;
-                inputs->environment.schematicCache = std::make_shared<SchematicCache>();
+                inputs->environment.schematicCache = SchematicCache::emptyLike(environment.schematicCache);
                 return inputs;
             }
 

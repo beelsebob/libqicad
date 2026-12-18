@@ -104,11 +104,11 @@ TEST_CASE("performance: silkscreen trimmed to the solder mask") {
     const int factor = 4;
     const qicad::Board small = silkBoard(size);
     const qicad::Board large = silkBoard(size * factor);
-    const auto data = large.pdfData(environment);
+    const auto data = large.pdfData(environment, nullptr);
     REQUIRE_OK(data);
 
     const auto drawTime = [&](const qicad::Board& b) {
-        return seconds([&] { (void)b.pdfData(environment); });
+        return seconds([&] { (void)b.pdfData(environment, nullptr); });
     };
     const double smallTime = drawTime(small);
     const double largeTime = drawTime(large);
@@ -129,11 +129,11 @@ TEST_CASE("performance: footprint text and small zones") {
     const int factor = 4;
     const qicad::Board small = textBoard(size);
     const qicad::Board large = textBoard(size * factor);
-    const auto data = large.pdfData(environment);
+    const auto data = large.pdfData(environment, nullptr);
     REQUIRE_OK(data);
 
     const auto drawTime = [&](const qicad::Board& b) {
-        return seconds([&] { (void)b.pdfData(environment); });
+        return seconds([&] { (void)b.pdfData(environment, nullptr); });
     };
     const double smallTime = drawTime(small);
     const double largeTime = drawTime(large);

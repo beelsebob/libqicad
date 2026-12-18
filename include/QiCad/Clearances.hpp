@@ -18,6 +18,7 @@ namespace qicad {
 
     class Board;
     class CustomRules;
+    struct ProjectContext;
     struct Environment;
 
     namespace detail {
@@ -196,15 +197,20 @@ namespace qicad {
     public:
         /// The clearances of `board` under `environment.project` (none: no
         /// net classes or zone defaults) and `rules` (none: no custom rules).
-        ClearanceResolver(const Board& board, const Environment& environment, const CustomRules* rules = nullptr);
+        ClearanceResolver(const Board& board, const Environment& environment, const CustomRules* rules);
+        /// The clearances of `board` under the project and rules of `context`.
+        ClearanceResolver(const Board& board, const ProjectContext& context);
 
         /// The clearances of `board` under `fallbacks` in place of what a project
         /// gives, and `rules` (none: no custom rules).  `environment` is for what
         /// else conditions ask, such as a footprint's component classes.
         ClearanceResolver(const Board& board, const Environment& environment, const drc::Fallbacks& fallbacks, const CustomRules* rules);
+        ClearanceResolver(const Board& board, const ProjectContext& context, const drc::Fallbacks& fallbacks);
 
         // A temporary board would be gone before the first lookup.
-        ClearanceResolver(const Board&& board, const Environment& environment, const CustomRules* rules = nullptr) = delete;
+        ClearanceResolver(const Board&& board, const Environment& environment, const CustomRules* rules) = delete;
+        ClearanceResolver(const Board&& board, const ProjectContext& context) = delete;
+        ClearanceResolver(const Board&& board, const ProjectContext& context, const drc::Fallbacks& fallbacks) = delete;
         ClearanceResolver(const Board&& board, const Environment& environment, const drc::Fallbacks& fallbacks, const CustomRules* rules) = delete;
 
         ClearanceResolver(ClearanceResolver&&) noexcept;

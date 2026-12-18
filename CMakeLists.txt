@@ -348,6 +348,8 @@ add_library(qicad
     src/ProjectReader.cpp
     src/ProjectWriter.cpp
     src/QrCode.cpp
+    src/Autosave.cpp
+    src/ProjectContext.cpp
     src/ProjectSheets.cpp
     src/SchematicAnnotation.cpp
     src/SchematicPageNumbers.cpp

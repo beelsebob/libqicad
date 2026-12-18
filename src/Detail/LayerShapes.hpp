@@ -30,8 +30,10 @@ namespace qicad::detail {
         LayerShapes(const Board& board, const Environment& environment, const CustomRules* rules);
 
         /// What `item`, at `index` among the board's items (none if it is not
-        /// one of them), makes on `layer`: see Board::layerShapes().
-        [[nodiscard]] Result<std::vector<LayerPart>> of(const board::Item& item, std::optional<std::size_t> index, const std::string& layer) const;
+        /// one of them), makes on `layer`: see Board::layerShapes(), for
+        /// `undrawn` too.
+        [[nodiscard]] Result<std::vector<LayerPart>> of(const board::Item& item, std::optional<std::size_t> index, const std::string& layer,
+                                                        std::vector<board::UndrawnItem>* undrawn = nullptr) const;
 
         /// Whether `layer` is a mask with a least web, so whose openings healed() joins.
         [[nodiscard]] bool heals(const std::string& layer) const;
@@ -41,12 +43,13 @@ namespace qicad::detail {
         [[nodiscard]] geo::BRep2d healed(std::vector<LayerPart> openings) const;
 
         /// Every item's shapes on `layer`, united, and healed if heals().
-        [[nodiscard]] Result<geo::BRep2d> all(const std::string& layer) const;
+        [[nodiscard]] Result<geo::BRep2d> all(const std::string& layer, std::vector<board::UndrawnItem>* undrawn = nullptr) const;
 
     private:
         /// Adds the openings the item makes besides those it draws on `mask`: a
         /// via's, and those of copper showing through.
-        [[nodiscard]] Result<void> addOpenings(const board::Item& item, std::size_t index, const std::string& mask, std::vector<LayerPart>& out) const;
+        [[nodiscard]] Result<void> addOpenings(const board::Item& item, std::size_t index, const std::string& mask, std::vector<LayerPart>& out,
+                                               std::vector<board::UndrawnItem>* undrawn) const;
 
         [[nodiscard]] double ruled(customRules::ConstraintType constraint, const board::ItemReference& reference, const std::string& layer, double margin) const;
 

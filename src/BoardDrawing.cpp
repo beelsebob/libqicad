@@ -589,7 +589,7 @@ namespace qicad {
 
     }  // namespace
 
-    Result<detail::Drawing> detail::drawBoard(const Board& self, const Environment& baseEnvironment, FootprintPopupStyle footprintPopups) {
+    Result<detail::Drawing> detail::drawBoard(const Board& self, const Environment& baseEnvironment, const CustomRules* rules, FootprintPopupStyle footprintPopups) {
         const Stylesheet& stylesheet = baseEnvironment.stylesheet;
         const DrawingSettings& settings = stylesheet.pcb.drawing;
 
@@ -602,7 +602,7 @@ namespace qicad {
         if (settings.refillZones) {
             refilled.emplace(self);
             environment.board = &*refilled;
-            if (auto filled = refillAllZones(*refilled, environment); !filled) {
+            if (auto filled = refillAllZones(*refilled, environment, rules); !filled) {
                 return std::unexpected(filled.error());
             }
         } else {

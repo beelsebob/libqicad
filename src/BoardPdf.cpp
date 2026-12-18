@@ -619,16 +619,16 @@ namespace qicad {
         return pdfFile(drawing);
     }
 
-    Result<std::vector<std::uint8_t>> Board::pdfData(const Environment& environment, FootprintPopupStyle footprintPopups) const {
-        auto drawing = detail::drawBoard(*this, environment, footprintPopups);
+    Result<std::vector<std::uint8_t>> Board::pdfData(const Environment& environment, const CustomRules* rules, FootprintPopupStyle footprintPopups) const {
+        auto drawing = detail::drawBoard(*this, environment, rules, footprintPopups);
         if (!drawing) {
             return std::unexpected(drawing.error());
         }
         return pdfFile(*drawing);
     }
 
-    Result<void> Board::exportPdf(const std::filesystem::path& outPath, const Environment& environment, FootprintPopupStyle footprintPopups) const {
-        auto data = pdfData(environment, footprintPopups);
+    Result<void> Board::exportPdf(const std::filesystem::path& outPath, const Environment& environment, const CustomRules* rules, FootprintPopupStyle footprintPopups) const {
+        auto data = pdfData(environment, rules, footprintPopups);
         if (!data) {
             return std::unexpected(data.error());
         }

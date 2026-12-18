@@ -202,6 +202,8 @@ namespace qicad::detail {
         /// For a run that does not close, the shapes at its two loose ends, start then end, one
         /// shape twice where it is at both, as the specification's diagnostic names them.
         std::vector<std::size_t> ends{};
+        /// What the region leaves out for it: the run, the loop, or the two loops.
+        geo::BRep2d path{};
     };
 
     /// How far apart the ends of a board outline's shapes may be and be joined.
@@ -211,11 +213,9 @@ namespace qicad::detail {
 
     /// A board's outline.
     struct BoardOutline {
-        /// The region it encloses: see boardRegion().  Empty if there is any fault.
+        /// The region its closed loops with nothing wrong enclose, whatever is wrong with the
+        /// rest: see boardRegion().  It is all of the outline only if there are no faults.
         geo::BRep2d region;
-        /// The region its closed loops with nothing wrong enclose, nested alike, whatever is
-        /// wrong with the rest: what a malformed courtyard still has of one.
-        geo::BRep2d closed;
         std::vector<OutlineFault> faults;
     };
 
@@ -223,7 +223,9 @@ namespace qicad::detail {
     /// `joinGap` joined.  A fault for
     /// each run of edges that does not close, each loop that crosses itself or encloses
     /// no area, and each two loops that cross or are the same loop, and one if there is
-    /// nothing to make an outline of.  Loops that only touch are no fault.
+    /// nothing to make an outline of.  Loops that only touch are no fault.  Where more than
+    /// two ends meet, the loops are found whatever order `cuts` is in: of several ways round
+    /// the one enclosing most, what is left of the others being runs that do not close.
     [[nodiscard]] BoardOutline boardOutline(const std::vector<EdgeCut>& cuts, double joinGap = outlineJoinGap);
 
     /// The first valid outline of `footprint`'s courtyard on `layer`, as a keepout takes it, in
@@ -234,7 +236,7 @@ namespace qicad::detail {
 
     /// The region `footprint`'s courtyard on `layer` encloses, in board coordinates: all the
     /// closed loops of its graphics there with nothing wrong, joined and nested as an outline's
-    /// are (BoardOutline::closed), holes and all.  Empty if there are none.
+    /// are (BoardOutline::region), holes and all.  Empty if there are none.
     [[nodiscard]] geo::BRep2d courtyardRegion(const board::FootprintInstanceItem& footprint, const std::string& layer);
 
     /// `footprint`'s graphics on the courtyard layer `layer`, as boardOutline() takes an
@@ -246,9 +248,14 @@ namespace qicad::detail {
     /// Edge.Cuts shapes (see edgeCuts()), closed shapes as they are and the
     /// rest joined end to end into loops where their ends meet within 0.01
     /// mm, by even-odd nesting (a loop inside another cuts it out, a loop
-    /// inside that adds back).  Empty when it has no Edge.Cuts shapes, or
-    /// when they make no valid outline: a run that does not close, a loop
-    /// crossing itself, or two loops crossing.
+    /// inside that adds back).  Runs that do not close, loops crossing
+    /// themselves and loops crossing each other are left out, so it is empty
+    /// only when nothing else is there.
     [[nodiscard]] geo::BRep2d boardRegion(const Board& board);
+
+    /// boardRegion() if nothing is wrong with the outline, and else empty: what zone
+    /// fills are clipped to, as the specification has a fill not clipped at all, rather
+    /// than to the loops that do close, when any contour is at fault.
+    [[nodiscard]] geo::BRep2d clippingRegion(const Board& board);
 
 }  // namespace qicad::detail

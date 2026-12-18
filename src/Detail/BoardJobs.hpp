@@ -57,9 +57,11 @@ namespace qicad::detail {
                                                                                      const Environment& environment);
         /// What `item` draws on `layer`, as Board::layerShapes() finds it but
         /// before any mask or paste margins, and without the openings vias and
-        /// exposed copper make in a mask.
+        /// exposed copper make in a mask.  `undrawn` is as Board::copperShapes()
+        /// has it.
         [[nodiscard]] static Result<std::vector<board::CopperShape>> drawnShapes(const Board& board, const board::Item& item, const std::string& layer,
-                                                                                 const Environment& environment);
+                                                                                 const Environment& environment,
+                                                                                 std::vector<board::UndrawnItem>* undrawn = nullptr);
         /// As drawnShapes(), the lines of the text it draws added to `lines`
         /// (see textLines()), on the board.
         [[nodiscard]] static Result<std::vector<board::CopperShape>> shapesWithText(const Board& board, const board::Item& item, const std::string& layer,

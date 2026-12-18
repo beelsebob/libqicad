@@ -135,7 +135,8 @@ Three pieces, in one header `KiCad/DesignRules.hpp`, namespace `qicad::drc`:
    schematic or libraries are skipped.
 3. **`Board::checkDesignRules(environment, customRules, completion, progress)`**
    — the convenience: `designRules(environment, customRules)` passed to the
-   first, with the same environment.
+   first, with the same environment. `checkDesignRules(context, completion,
+   progress)` is the same of a `ProjectContext`, with its rules.
 
 A violation carries data only; there is no message. `drc::describe()` turns
 one into text, so programs and people read the same information.
@@ -208,7 +209,9 @@ On `Board`:
 /// severity (else its default), `rules` as given, the fallbacks and
 /// exclusions of `environment.project` (none: built-in values only).
 /// Exclusions that cannot be decoded are reported in its warnings.
-[[nodiscard]] drc::RuleSet designRules(const Environment& environment, const CustomRules* rules = nullptr) const;
+[[nodiscard]] drc::RuleSet designRules(const Environment& environment, const CustomRules* rules) const;
+/// The same, of a project opened as one.
+[[nodiscard]] drc::RuleSet designRules(const ProjectContext& context) const;
 ```
 
 A custom rule's explicit `(severity …)` overrides its check's severity for the
@@ -362,7 +365,7 @@ These are the flexible requests. The authoritative list of violations is the
 `DesignRules` job's (`docs/drc-plan.md`):
 
 ```cpp
-board.setStandardInputs(environment, rules);
+board.setStandardInputs(context);   // or (environment, rules)
 board.ensureJob(board::JobKind::DesignRules);   // needs ZoneFill, so fills first
 board.waitForJobs();                            // or commitJobs() from a ready handler
 std::shared_ptr<const drc::Report> report = board.designRuleReport();  // current, or null

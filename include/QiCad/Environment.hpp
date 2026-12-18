@@ -37,6 +37,50 @@ namespace qicad {
     class SymbolLibraries;
     class FootprintLibraries;
     class Worksheet;
+    struct ProjectContext;
+
+    namespace detail {
+        /// What a file on disk was when it was looked at, to tell whether it
+        /// has changed since.
+        struct FileStamp {
+            bool found = false;
+            std::filesystem::file_time_type modified{};
+            std::uintmax_t size = 0;
+
+            /// `path`'s now.  A file that cannot be looked at counts as found,
+            /// so that it is not taken for one that is not there.
+            [[nodiscard]] static FileStamp of(const std::filesystem::path& path);
+
+            friend bool operator==(const FileStamp&, const FileStamp&) = default;
+        };
+
+        /// A file read in place of another: see ProjectContextOptions::substitutes.
+        struct Substitute {
+            std::filesystem::path source;     ///< Absolute and normal.
+            std::filesystem::path canonical;  ///< `source` without symbolic links, as far as it exists.
+            std::filesystem::path file;       ///< Holds the contents, unless `contents` does.  Absolute and normal.
+            std::shared_ptr<const std::string> contents{};
+
+            /// The one of `substitutes` for the file at `source`, however it
+            /// is spelled, or null.
+            [[nodiscard]] static const Substitute* find(const std::vector<Substitute>& substitutes, const std::filesystem::path& source);
+        };
+
+        /// What a file, and its substitute if it has one, were when its
+        /// contents were looked for.
+        struct ContentStamp {
+            FileStamp source;
+            std::optional<std::filesystem::path> substitute{};
+            /// The substitute's, if it is a file.
+            std::optional<FileStamp> substituteStamp{};
+
+            [[nodiscard]] static ContentStamp of(const std::filesystem::path& path, const std::vector<Substitute>& substitutes);
+            /// Whether either is no longer as it was, the file being at `path`.
+            [[nodiscard]] bool changed(const std::filesystem::path& path) const;
+            /// Whether there were contents to read.
+            [[nodiscard]] bool found() const noexcept { return source.found || substitute.has_value(); }
+        };
+    }  // namespace detail
 
     namespace designBlockLibrary {
         struct Item;
@@ -53,18 +97,35 @@ namespace qicad {
     public:
         /// The schematic in `path`, read strictly with `projectName` (see
         /// ReadOptions::projectName) on the first request for that path, made
-        /// absolute and normal; later requests return the same result.
+        /// absolute and normal; later requests return the same result.  A
+        /// ProjectContext's cache reads a file that has a substitute from that
+        /// (see ProjectContextOptions::substitutes).
         [[nodiscard]] Result<std::shared_ptr<const Schematic>> get(const std::filesystem::path& path, const std::string& projectName = {});
 
         /// Keep `schematic` as what `path` holds, which later requests for it
-        /// return without reading the file.
+        /// return without reading the file.  A ProjectContext counts the file
+        /// as changed once it is written, until told of it
+        /// (ProjectContext::markCurrent()).
         void set(const std::filesystem::path& path, std::shared_ptr<const Schematic> schematic);
 
         /// Forget every schematic read, so that later requests read the files again.
         void clear() noexcept { _schematics.clear(); }
 
+        /// A cache of nothing that reads files as `cache` does, from the same
+        /// substitutes, for what must not share `cache`.  Without a `cache`,
+        /// an ordinary one.
+        [[nodiscard]] static std::shared_ptr<SchematicCache> emptyLike(const std::shared_ptr<SchematicCache>& cache);
+
     private:
-        std::map<std::filesystem::path, Result<std::shared_ptr<const Schematic>>> _schematics;
+        friend struct ProjectContext;
+
+        struct Entry {
+            Result<std::shared_ptr<const Schematic>> schematic;
+            detail::ContentStamp stamp;  ///< The file's, from before it was read.
+        };
+
+        std::map<std::filesystem::path, Entry> _schematics;
+        std::vector<detail::Substitute> _substitutes;
     };
 
     /// A source of text variables: the value of a name, or none.
@@ -97,7 +158,8 @@ namespace qicad {
         /// the project name sheet instances are looked up under.
         std::optional<std::filesystem::path> projectPath{};
         /// Where documents read on the way are kept; copies of an Environment
-        /// share it.  Null reads every file afresh.
+        /// share it.  Null reads every file afresh, and from where it is even
+        /// if a ProjectContext was given a substitute for it.
         std::shared_ptr<SchematicCache> schematicCache = std::make_shared<SchematicCache>();
         /// The symbol libraries placed symbols' library IDs name (see
         /// SymbolLibraries.hpp), which the electrical rule check compares their

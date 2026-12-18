@@ -706,7 +706,7 @@ TEST_CASE("board jobs: the standard inputs decide what jobs make, and changing t
     const qicad::Project narrow = projectWith("0.1");
     qicad::Environment underNarrow;
     underNarrow.project = &narrow;
-    b.setStandardInputs(underNarrow);
+    b.setStandardInputs(underNarrow, nullptr);
     b.ensureJob(JobKind::ZoneFill);
     b.waitForJobs();
     const auto narrowFills = b.zoneFills();
@@ -716,14 +716,14 @@ TEST_CASE("board jobs: the standard inputs decide what jobs make, and changing t
     const qicad::Project same = projectWith("0.1");
     qicad::Environment underSame;
     underSame.project = &same;
-    b.setStandardInputs(underSame);
+    b.setStandardInputs(underSame, nullptr);
     CHECK(b.jobCurrent(JobKind::ZoneFill));
 
     // Others do not, though nothing runs until asked for.
     const qicad::Project wide = projectWith("2");
     qicad::Environment underWide;
     underWide.project = &wide;
-    b.setStandardInputs(underWide);
+    b.setStandardInputs(underWide, nullptr);
     CHECK(!b.jobCurrent(JobKind::ZoneFill));
     CHECK(b.zoneFills() == narrowFills);
     b.ensureJob(JobKind::ZoneFill);

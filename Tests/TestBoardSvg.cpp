@@ -36,7 +36,7 @@ namespace {
 
 TEST_CASE("board svg: one page, titled by its layer") {
     const qicad::Board board = fullBoard();
-    const auto front = board.svgData({}, 0);
+    const auto front = board.svgData({}, nullptr, 0);
     REQUIRE(front.has_value());
     const std::string svg = text(*front);
     CHECK(svg.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<svg "));
@@ -46,14 +46,14 @@ TEST_CASE("board svg: one page, titled by its layer") {
     CHECK(svg.find(">F.Cu</text>") != std::string::npos);
     // Circles, such as vias' rings, are drawn exactly.
     CHECK(svg.find(" A ") != std::string::npos);
-    const auto back = board.svgData({}, 1);
+    const auto back = board.svgData({}, nullptr, 1);
     REQUIRE(back.has_value());
     CHECK(text(*back).find(">B.Cu</text>") != std::string::npos);
 }
 
 TEST_CASE("board svg: pages past the last are refused") {
     const qicad::Board board = fullBoard();
-    const auto past = board.svgData({}, board.copperLayerCount());
+    const auto past = board.svgData({}, nullptr, board.copperLayerCount());
     REQUIRE(!past.has_value());
     CHECK(past.error().code == qicad::ErrorCode::InvalidArgument);
 }
@@ -64,20 +64,20 @@ TEST_CASE("board svg: footprint popups as titles") {
     for ([[maybe_unused]] const auto& footprint : board.items<qicad::board::ItemType::FootprintInstance>()) {
         ++footprints;
     }
-    const auto data = board.svgData({}, 0, qicad::FootprintPopupStyleFrontAndBack);
+    const auto data = board.svgData({}, nullptr, 0, qicad::FootprintPopupStyleFrontAndBack);
     REQUIRE(data.has_value());
     CHECK(count(text(*data), "pointer-events=\"all\"><title>") == footprints);
-    const auto none = board.svgData({}, 0);
+    const auto none = board.svgData({}, nullptr, 0);
     REQUIRE(none.has_value());
     CHECK(count(text(*none), "pointer-events=\"all\"") == 0);
 }
 
 TEST_CASE("board svg: exportSvg writes svgData") {
     const qicad::Board board = fullBoard();
-    const auto data = board.svgData({}, 1);
+    const auto data = board.svgData({}, nullptr, 1);
     REQUIRE(data.has_value());
     const auto path = std::filesystem::temp_directory_path() / "qicad_board_svg_test.svg";
-    REQUIRE(board.exportSvg(path, {}, 1).has_value());
+    REQUIRE(board.exportSvg(path, {}, nullptr, 1).has_value());
     std::ifstream in(path, std::ios::binary);
     const std::vector<std::uint8_t> written{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
     CHECK((written == *data));

@@ -448,7 +448,7 @@ TEST_CASE("zone fill job: new standard inputs refill everything") {
     REQUIRE_OK(project);
     qicad::Environment under;
     under.project = &*project;
-    b.setStandardInputs(under);
+    b.setStandardInputs(under, nullptr);
     fillAndCheck(b, under);
     CHECK((filledOn(b, "F.Cu") == Names{"high", "mid", "low", "far"}));
 }

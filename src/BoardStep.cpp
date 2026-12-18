@@ -1982,7 +1982,7 @@ namespace qicad {
                         openings = _outline;  // no mask: all of it exposed
                     }
                     if (!openings) {
-                        auto image = detail::plotImage(_board, _environment, std::format("{}.Mask", side), _options.rules);
+                        auto image = detail::plotImage(_board, _environment, std::format("{}.Mask", side), _options.rules.value_or(nullptr));
                         if (!image) {
                             return std::unexpected(image.error());
                         }
@@ -2025,7 +2025,7 @@ namespace qicad {
                 }
 
                 if (_options.silkscreen && hasLayer(std::format("{}.SilkS", side))) {
-                    auto image = detail::plotImage(_board, _environment, std::format("{}.SilkS", side), _options.rules);
+                    auto image = detail::plotImage(_board, _environment, std::format("{}.SilkS", side), _options.rules.value_or(nullptr));
                     if (!image) {
                         return std::unexpected(image.error());
                     }
@@ -2056,7 +2056,8 @@ namespace qicad {
                         if (ink.loops.empty()) {
                             break;
                         }
-                        auto shapes = _board.layerShapes(item, layer, _environment);
+                        // Rules change no silkscreen.
+                        auto shapes = _board.layerShapes(item, layer, _environment, nullptr);
                         if (!shapes || shapes->empty()) {
                             if (!shapes) {
                                 return std::unexpected(shapes.error());
@@ -2202,7 +2203,7 @@ namespace qicad {
                 }
 
                 if (_options.solder && hasLayer(std::format("{}.Paste", side))) {
-                    auto image = detail::plotImage(_board, _environment, std::format("{}.Paste", side), _options.rules);
+                    auto image = detail::plotImage(_board, _environment, std::format("{}.Paste", side), _options.rules.value_or(nullptr));
                     if (!image) {
                         return std::unexpected(image.error());
                     }
@@ -2660,7 +2661,10 @@ namespace qicad {
 
     }  // namespace
 
-    Result<std::vector<std::uint8_t>> Board::stepData(const Environment& environment, const board::StepOptions& options, std::vector<board::StepWarning>* warnings) const {
+    Result<std::vector<std::uint8_t>> Board::stepData(const Environment& environment, const CustomRules* rules, const board::StepOptions& given,
+                                                      std::vector<board::StepWarning>* warnings) const {
+        board::StepOptions options = given;
+        options.rules = given.rules.value_or(rules);
         if (options.platingThickness < 0.0) {
             return std::unexpected(Error{ErrorCode::InvalidArgument, "the plating thickness is negative"});
         }
@@ -2694,7 +2698,7 @@ namespace qicad {
 
         /// The board's model meshed as `options` say (Board::scene3d()),
         /// telling what is left out in `warnings`.
-        Result<detail::gltf::Scene> meshedScene(const Board& board, const Environment& environment, const board::MeshOptions& options,
+        Result<detail::gltf::Scene> meshedScene(const Board& board, const Environment& environment, const CustomRules* rules, const board::MeshOptions& options,
                                                 std::vector<board::StepWarning>* warnings) {
             if (!(options.maxError > 0.0)) {
                 return std::unexpected(Error{ErrorCode::InvalidArgument, "the maximum error is not positive"});
@@ -2702,7 +2706,8 @@ namespace qicad {
             if (options.model.platingThickness < 0.0) {
                 return std::unexpected(Error{ErrorCode::InvalidArgument, "the plating thickness is negative"});
             }
-            const board::StepOptions& step = options.model;
+            board::StepOptions step = options.model;
+            step.rules = step.rules.value_or(rules);
             detail::Prepared prepared;
             if (auto ready = detail::prepareFabrication(board, environment, false, nullptr, step.variant, prepared); !ready) {
                 return std::unexpected(ready.error());
@@ -2775,8 +2780,9 @@ namespace qicad {
 
     }  // namespace
 
-    Result<board::Scene3d> Board::scene3d(const Environment& environment, const board::MeshOptions& options, std::vector<board::StepWarning>* warnings) const {
-        auto scene = meshedScene(*this, environment, options, warnings);
+    Result<board::Scene3d> Board::scene3d(const Environment& environment, const CustomRules* rules, const board::MeshOptions& options,
+                                           std::vector<board::StepWarning>* warnings) const {
+        auto scene = meshedScene(*this, environment, rules, options, warnings);
         if (!scene) {
             return std::unexpected(scene.error());
         }
@@ -2787,15 +2793,16 @@ namespace qicad {
         return std::move(scene->scene);
     }
 
-    Result<std::vector<std::uint8_t>> Board::gltfData(const Environment& environment, const board::GltfOptions& options, std::vector<board::StepWarning>* warnings) const {
-        auto scene = meshedScene(*this, environment, options, warnings);
+    Result<std::vector<std::uint8_t>> Board::gltfData(const Environment& environment, const CustomRules* rules, const board::GltfOptions& options,
+                                                      std::vector<board::StepWarning>* warnings) const {
+        auto scene = meshedScene(*this, environment, rules, options, warnings);
         if (!scene) {
             return std::unexpected(scene.error());
         }
         return detail::gltf::serialise(std::move(*scene), options.binary);
     }
 
-    Result<void> Board::exportGltf(const std::filesystem::path& outPath, const Environment& environment, const board::GltfOptions& options,
+    Result<void> Board::exportGltf(const std::filesystem::path& outPath, const Environment& environment, const CustomRules* rules, const board::GltfOptions& options,
                                    std::vector<board::StepWarning>* warnings) const {
         board::GltfOptions named = options;
         if (!named.model.name) {
@@ -2808,20 +2815,20 @@ namespace qicad {
         } else if (extension == ".glb") {
             named.binary = true;
         }
-        auto data = gltfData(environment, named, warnings);
+        auto data = gltfData(environment, rules, named, warnings);
         if (!data) {
             return std::unexpected(data.error());
         }
         return detail::writeFileAtomically(outPath, std::string(data->begin(), data->end()));
     }
 
-    Result<void> Board::exportStep(const std::filesystem::path& outPath, const Environment& environment, const board::StepOptions& options,
+    Result<void> Board::exportStep(const std::filesystem::path& outPath, const Environment& environment, const CustomRules* rules, const board::StepOptions& options,
                                    std::vector<board::StepWarning>* warnings) const {
         board::StepOptions named = options;
         if (!named.name) {
             named.name = outPath.stem().string();
         }
-        auto data = stepData(environment, named, warnings);
+        auto data = stepData(environment, rules, named, warnings);
         if (!data) {
             return std::unexpected(data.error());
         }

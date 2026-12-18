@@ -336,8 +336,8 @@ namespace qicad {
         return svgFile(drawing, drawing.pages[page], pageFile);
     }
 
-    Result<std::vector<std::uint8_t>> Board::svgData(const Environment& environment, std::size_t page, FootprintPopupStyle footprintPopups) const {
-        auto drawing = detail::drawBoard(*this, environment, footprintPopups);
+    Result<std::vector<std::uint8_t>> Board::svgData(const Environment& environment, const CustomRules* rules, std::size_t page, FootprintPopupStyle footprintPopups) const {
+        auto drawing = detail::drawBoard(*this, environment, rules, footprintPopups);
         if (!drawing) {
             return std::unexpected(drawing.error());
         }
@@ -348,9 +348,9 @@ namespace qicad {
         return svgFile(*drawing, drawing->pages[page], {});
     }
 
-    Result<void> Board::exportSvg(const std::filesystem::path& outPath, const Environment& environment, std::size_t page,
+    Result<void> Board::exportSvg(const std::filesystem::path& outPath, const Environment& environment, const CustomRules* rules, std::size_t page,
                                   FootprintPopupStyle footprintPopups) const {
-        auto data = svgData(environment, page, footprintPopups);
+        auto data = svgData(environment, rules, page, footprintPopups);
         if (!data) {
             return std::unexpected(data.error());
         }

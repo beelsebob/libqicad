@@ -805,7 +805,7 @@ namespace qicad {
                        std::optional<board::SpatialIndex> ownIndex, const board::SpatialIndex* index)
                 : _board(board), _environment(environment), _fills(fills), _ownClearances(std::move(ownClearances)),
                   _clearances(_ownClearances ? *_ownClearances : *clearances), _ownShown(std::move(ownShown)), _shown(_ownShown ? *_ownShown : *shown),
-                  _ownIndex(std::move(ownIndex)), _index(_ownIndex ? *_ownIndex : *index), _stack(detail::copperStack(board)), _zones(copperZones(board)), _edge(detail::boardRegion(board)), _edgeCuts(detail::edgeCuts(board)) {
+                  _ownIndex(std::move(ownIndex)), _index(_ownIndex ? *_ownIndex : *index), _stack(detail::copperStack(board)), _zones(copperZones(board)), _edge(detail::clippingRegion(board)), _edgeCuts(detail::edgeCuts(board)) {
                 for (const auto& layer : _stack) {
                     _layers[layer];
                 }
@@ -2282,7 +2282,7 @@ namespace qicad {
             Environment copied = environment;
             copied.project = project.get();
             copied.board = nullptr;
-            copied.schematicCache = std::make_shared<SchematicCache>();
+            copied.schematicCache = SchematicCache::emptyLike(environment.schematicCache);
             detail::threadPool().submit([snapshot = detail::BoardAccess::copyForJob(board), fills = detail::BoardAccess::latestFills(board), project = std::move(project),
                                          rules = std::move(copiedRules), environment = std::move(copied), slots = std::move(slots), completion = std::move(completion),
                                          job = std::move(job)] {

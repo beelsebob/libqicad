@@ -712,10 +712,34 @@ namespace {
     std::size_t solidsIn(const std::string& file, const std::string& name);
 }  // namespace
 
+TEST_CASE("board step: lines that do not close leave the board its shape") {
+    const auto boardWith = [](const std::string& body) {
+        auto parsed = qicad::Board::parse("(kicad_pcb (version 20260206) (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user))\n" + body + ")");
+        if (!parsed) {
+            test::fail(__FILE__, __LINE__, "the board does not parse: " + parsed.error().message);
+            return qicad::Board{};
+        }
+        return std::move(*parsed);
+    };
+    const std::string outline =
+        "(gr_poly (pts (xy 0 0) (xy 20 0) (xy 20 10) (xy 10 15) (xy 0 10)) (stroke (width 0.1) (type solid)) (fill no) (layer \"Edge.Cuts\"))\n";
+    // One that overhangs the edge, so the box round them all is not the board's.
+    const std::string connector =
+        "(footprint \"L:J\" (layer \"F.Cu\") (at 18 5) (fp_line (start -4.5 0) (end 4.5 0) (stroke (width 0.05) (type solid)) (layer \"Edge.Cuts\")))\n";
+    const qicad::Environment environment;
+    const auto wanted = boardWith(outline).stepData(environment, nullptr, stepOptions());
+    const auto made = boardWith(outline + connector).stepData(environment, nullptr, stepOptions());
+    REQUIRE_OK(wanted);
+    REQUIRE_OK(made);
+    CHECK(text(*made) == text(*wanted));
+    CHECK(near(extentOf(text(*made)).high[0], 20));
+    CHECK(closedShells(text(*made)));
+}
+
 TEST_CASE("board step: by default the dielectric alone, board y turned up") {
     const qicad::Board board = stepBoard();
     qicad::Environment environment;
-    const auto data = board.stepData(environment, stepOptions());
+    const auto data = board.stepData(environment, nullptr, stepOptions());
     REQUIRE_OK(data);
     const std::string file = text(*data);
     CHECK(has(file, "PRODUCT('Dielectric F.Cu \\X2\\2013\\X0\\ B.Cu',"));
@@ -740,7 +764,7 @@ TEST_CASE("board step: every part, with thickness") {
     const qicad::Board board = stepBoard();
     qicad::Environment environment;
     auto options = everything();
-    const auto data = board.stepData(environment, options);
+    const auto data = board.stepData(environment, nullptr, options);
     REQUIRE_OK(data);
     const std::string file = text(*data);
     CHECK(has(file, "PRODUCT('Dielectric F.Cu \\X2\\2013\\X0\\ B.Cu',"));
@@ -761,7 +785,7 @@ TEST_CASE("board step: every part, with thickness") {
     CHECK(near(extent.low[2], -0.05 - 0.02));
     // Unfused, the same nets in more pieces, as large.
     options.fuseShapes = false;
-    const auto apart = board.stepData(environment, options);
+    const auto apart = board.stepData(environment, nullptr, options);
     REQUIRE_OK(apart);
     CHECK(solidsIn(text(*apart), "PCB/Nets/GND/Copper") > solidsIn(file, "PCB/Nets/GND/Copper"));
     CHECK(has(text(*apart), "PRODUCT('VCC',"));
@@ -781,7 +805,7 @@ TEST_CASE("board step: through-hole solder as a washer on each pad's far side") 
     auto options = everything();
     options.components = false;
     options.solderThroughHole = true;
-    const auto data = board->stepData(environment, options);
+    const auto data = board->stepData(environment, nullptr, options);
     REQUIRE_OK(data);
     const std::string file = text(*data);
     CHECK(closedShells(file));
@@ -802,7 +826,7 @@ TEST_CASE("board step: through-hole solder as a washer on each pad's far side") 
     CHECK(near(extent.high[2], 1.545 + 0.005 + 0.005 + 0.12));
     // Without it, none.
     options.solderThroughHole = false;
-    const auto without = board->stepData(environment, options);
+    const auto without = board->stepData(environment, nullptr, options);
     REQUIRE_OK(without);
     CHECK_EQ(solidsIn(text(*without), "PCB/Components/J1/Solder/Pin 1"), std::size_t{0});
 }
@@ -900,7 +924,7 @@ TEST_CASE("board step: each connected piece of copper is one solid") {
     qicad::Environment environment;
     auto options = everything();
     options.boardBody = false;
-    auto data = joinedBoard().stepData(environment, options);
+    auto data = joinedBoard().stepData(environment, nullptr, options);
     REQUIRE_OK(data);
     std::string file = text(*data);
     CHECK(closedShells(file));
@@ -916,7 +940,7 @@ TEST_CASE("board step: each connected piece of copper is one solid") {
     const Extent extent = extentOf(file);
 
     // Copper of another net is apart from it even where it touches.
-    data = joinedBoard("(segment (start 5 8) (end 5 12) (width 0.3) (layer \"F.Cu\") (net \"B\"))").stepData(environment, options);
+    data = joinedBoard("(segment (start 5 8) (end 5 12) (width 0.3) (layer \"F.Cu\") (net \"B\"))").stepData(environment, nullptr, options);
     REQUIRE_OK(data);
     CHECK_EQ(solidsIn(text(*data), "PCB/Nets/A/Copper"), std::size_t{2});
     CHECK_EQ(solidsIn(text(*data), "PCB/Nets/B/Copper"), std::size_t{3});
@@ -924,7 +948,7 @@ TEST_CASE("board step: each connected piece of copper is one solid") {
 
     // Without the via's barrel, the two sides of it are apart.
     options.cutViasInBody = false;
-    data = joinedBoard().stepData(environment, options);
+    data = joinedBoard().stepData(environment, nullptr, options);
     REQUIRE_OK(data);
     CHECK_EQ(solidsIn(text(*data), "PCB/Nets/A/Copper"), std::size_t{3});
     CHECK(closedShells(text(*data)));
@@ -932,7 +956,7 @@ TEST_CASE("board step: each connected piece of copper is one solid") {
     // Unfused, the same extent in more pieces.
     options.cutViasInBody = true;
     options.fuseShapes = false;
-    data = joinedBoard().stepData(environment, options);
+    data = joinedBoard().stepData(environment, nullptr, options);
     REQUIRE_OK(data);
     file = text(*data);
     CHECK(closedShells(file));
@@ -994,7 +1018,7 @@ TEST_CASE("board step: copper on every layer is one solid through its barrels, a
     auto options = copperOnly();
     for (const bool raised : {true, false}) {
         options.extraPadThickness = raised;
-        auto data = board.stepData(environment, options);
+        auto data = board.stepData(environment, nullptr, options);
         REQUIRE_OK(data);
         std::string file = text(*data);
         CHECK(closedShells(file));
@@ -1007,7 +1031,7 @@ TEST_CASE("board step: copper on every layer is one solid through its barrels, a
 
         // Without the via's barrel, each layer's copper is apart.
         options.cutViasInBody = false;
-        data = board.stepData(environment, options);
+        data = board.stepData(environment, nullptr, options);
         REQUIRE_OK(data);
         file = text(*data);
         CHECK(closedShells(file));
@@ -1029,7 +1053,7 @@ TEST_CASE("board step: stacked vias meet at a solid land, one solid") {
         auto options = copperOnly();
         options.fuseShapes = fused;
         options.fillAllVias = filled;
-        const auto data = layeredBoard(items).stepData(environment, options);
+        const auto data = layeredBoard(items).stepData(environment, nullptr, options);
         REQUIRE_OK(data);
         const std::string file = data ? text(*data) : std::string();
         CHECK(closedShells(file));
@@ -1081,7 +1105,7 @@ TEST_CASE("board step: a via ending at a foil sunk into a dielectric it does not
         options.boardBody = true;
         options.fuseShapes = fused;
         options.fillAllVias = filled;
-        const auto data = layeredBoard(items).stepData(environment, options);
+        const auto data = layeredBoard(items).stepData(environment, nullptr, options);
         REQUIRE_OK(data);
         const std::string file = data ? text(*data) : std::string();
         CHECK(closedShells(file));
@@ -1106,7 +1130,7 @@ TEST_CASE("board step: a via ending at a foil sunk into a dielectric it does not
     options.boardBody = true;
     options.fuseShapes = false;
     options.cutViasInBody = false;
-    const auto data = layeredBoard(buried).stepData(environment, options);
+    const auto data = layeredBoard(buried).stepData(environment, nullptr, options);
     REQUIRE_OK(data);
     CHECK(closedShells(text(*data)));
 }
@@ -1126,7 +1150,7 @@ TEST_CASE("board step: what a backdrill leaves of a barrel is one solid with the
     auto options = copperOnly();
     for (const bool filled : {false, true}) {
         options.fillAllVias = filled;
-        const auto data = board.stepData(environment, options);
+        const auto data = board.stepData(environment, nullptr, options);
         REQUIRE_OK(data);
         const std::string file = text(*data);
         CHECK(closedShells(file));
@@ -1157,7 +1181,7 @@ TEST_CASE("board step: unfused, round ends touching a ring leave no edge shorter
     auto options = everything();
     options.boardBody = false;
     options.fuseShapes = false;
-    const auto data = parsed->stepData(environment, options);
+    const auto data = parsed->stepData(environment, nullptr, options);
     REQUIRE_OK(data);
     const std::string file = text(*data);
     CHECK(closedShells(file));
@@ -1174,7 +1198,7 @@ TEST_CASE("board step: the paste printed past the layer's openings by the styles
     options.solder = true;
     qicad::Environment environment;
     const auto paste = [&]() {
-        const auto data = board.stepData(environment, options);
+        const auto data = board.stepData(environment, nullptr, options);
         Extent out;
         if (!data) {
             test::fail(__FILE__, __LINE__, data.error().message);
@@ -1215,16 +1239,16 @@ TEST_CASE("board step: the stylesheet sets the mask's thickness") {
     auto options = stepOptions();
     options.solderMask = true;
     qicad::Environment environment;
-    auto data = board.stepData(environment, options);
+    auto data = board.stepData(environment, nullptr, options);
     REQUIRE_OK(data);
     CHECK(near(extentOf(text(*data)).high[2], 1.55 + 0.02));
     environment.stylesheet.materials.maskFront.thickness = 0.05;
-    data = board.stepData(environment, options);
+    data = board.stepData(environment, nullptr, options);
     REQUIRE_OK(data);
     CHECK(near(extentOf(text(*data)).high[2], 1.55 + 0.05));
     CHECK(closedShells(text(*data)));
     environment.stylesheet.materials.maskFront.thickness = 0.0;
-    CHECK(board.stepData(environment, options).error().code == qicad::ErrorCode::InvalidArgument);
+    CHECK(board.stepData(environment, nullptr, options).error().code == qicad::ErrorCode::InvalidArgument);
 }
 
 TEST_CASE("board step: the stackup sets the mask's thickness, unless the stylesheet does") {
@@ -1252,7 +1276,7 @@ TEST_CASE("board step: the stackup sets the mask's thickness, unless the stylesh
         "      (layer \"dielectric 1\" (type \"core\") (thickness 1.5))\n"
         "      (layer \"B.Cu\" (type \"copper\") (thickness 0.05))\n"
         "      (layer \"B.Mask\" (type \"Bottom Solder Mask\") (thickness 0))))\n");
-    auto data = stacked.stepData(environment, options);
+    auto data = stacked.stepData(environment, nullptr, options);
     REQUIRE_OK(data);
     CHECK(near(extentOf(text(*data)).high[2], 1.55 + 0.03));
     CHECK(near(extentOf(text(*data)).low[2], -0.05 - 0.02));
@@ -1260,7 +1284,7 @@ TEST_CASE("board step: the stackup sets the mask's thickness, unless the stylesh
 
     // The stylesheet's, on the side it gives.
     environment.stylesheet.materials.maskFront.thickness = 0.05;
-    data = stacked.stepData(environment, options);
+    data = stacked.stepData(environment, nullptr, options);
     REQUIRE_OK(data);
     CHECK(near(extentOf(text(*data)).high[2], 1.55 + 0.05));
     CHECK(near(extentOf(text(*data)).low[2], -0.05 - 0.02));
@@ -1269,7 +1293,7 @@ TEST_CASE("board step: the stackup sets the mask's thickness, unless the stylesh
     // (which still come out of the 1.6 mm board's dielectric).  z = 0 is the dielectric's
     // back face, so the front copper's face is 1.6 less both masks and the back foil.
     environment.stylesheet.materials.maskFront.thickness.reset();
-    data = boardWith("").stepData(environment, options);
+    data = boardWith("").stepData(environment, nullptr, options);
     REQUIRE_OK(data);
     CHECK(near(extentOf(text(*data)).high[2], 1.6 - 2 * 0.01 - 0.035 + 0.02));
     CHECK(near(extentOf(text(*data)).low[2], -0.035 - 0.02));
@@ -1323,7 +1347,7 @@ TEST_CASE("board step: backdrills cut the body through their named foils") {
     options.cutViasInBody = true;
     // Unfused, each slab of the body a solid of its own, edged where it ends.
     options.fuseShapes = false;
-    auto data = board.stepData(environment, options);
+    auto data = board.stepData(environment, nullptr, options);
     REQUIRE_OK(data);
     std::string file = text(*data);
     CHECK(closedShells(file));
@@ -1341,7 +1365,7 @@ TEST_CASE("board step: backdrills cut the body through their named foils") {
 
     // Without cutViasInBody a via's hole leaves the body whole, its backdrill not.
     options.cutViasInBody = false;
-    data = board.stepData(environment, options);
+    data = board.stepData(environment, nullptr, options);
     REQUIRE_OK(data);
     file = text(*data);
     CHECK(closedShells(file));
@@ -1353,7 +1377,7 @@ TEST_CASE("board step: backdrills cut the body through their named foils") {
     // Between two inner layers, named in either order, the cut is inside the board.
     options.cutViasInBody = true;
     const std::string inner = "(via (at 10 10) (size 0.6) (drill 0.3) (backdrill (size 0.5) (layers \"In2.Cu\" \"In1.Cu\")) (layers \"F.Cu\" \"B.Cu\") (net \"GND\"))";
-    data = backdrilledBoard(inner).stepData(environment, options);
+    data = backdrilledBoard(inner).stepData(environment, nullptr, options);
     REQUIRE_OK(data);
     circles = circlesOf(text(*data));
     CHECK(levelsAre(levelsOf(circles, 10, -10, 0.175), {0.0, 0.164, 1.236, 1.399, 1.4}));
@@ -1363,7 +1387,7 @@ TEST_CASE("board step: backdrills cut the body through their named foils") {
     const std::string scaled = "(footprint \"L:S\" (layer \"F.Cu\") (transform (translate 5 5) (rotate 0) (scale 2 2))\n"
                                "    (pad \"1\" thru_hole circle (at 1 0) (size 1 1) (drill 0.4) (backdrill (size 1.2) (layers \"F.Cu\" \"In1.Cu\")) "
                                "(layers \"*.Cu\") (net \"GND\")))";
-    data = backdrilledBoard(inner, scaled).stepData(environment, options);
+    data = backdrilledBoard(inner, scaled).stepData(environment, nullptr, options);
     REQUIRE_OK(data);
     circles = circlesOf(text(*data));
     CHECK(includes(levelsOf(circles, 7, -5, 0.6), {1.199, 1.4}));
@@ -1372,7 +1396,7 @@ TEST_CASE("board step: backdrills cut the body through their named foils") {
     // Fused, each dielectric is one solid, a hole's side one face from where
     // it starts to where it changes, whatever other holes do between.
     options.fuseShapes = true;
-    data = board.stepData(environment, options);
+    data = board.stepData(environment, nullptr, options);
     REQUIRE_OK(data);
     file = text(*data);
     CHECK(closedShells(file));
@@ -1388,7 +1412,7 @@ TEST_CASE("board step: backdrills take away copper, plating and fill") {
     const qicad::Board board = backdrilledBoard();
     qicad::Environment environment;
     auto options = everything();
-    auto data = board.stepData(environment, options);
+    auto data = board.stepData(environment, nullptr, options);
     REQUIRE_OK(data);
     std::string file = text(*data);
     for (const char* name : {"PCB/Nets/GND/Copper", "PCB/Nets/GND/Via Fill", "PCB/F.Mask/F.Mask", "PCB/B.Mask/B.Mask"}) {
@@ -1425,7 +1449,7 @@ TEST_CASE("board step: backdrills take away copper, plating and fill") {
     // fillAllVias fills the via's bore and keeps its copper whole, but its
     // backdrill still cuts the copper, barrel and fill.
     options.fillAllVias = true;
-    data = board.stepData(environment, options);
+    data = board.stepData(environment, nullptr, options);
     REQUIRE_OK(data);
     file = text(*data);
     CHECK(closedShells(file));
@@ -1437,7 +1461,7 @@ TEST_CASE("board step: backdrills take away copper, plating and fill") {
     // Between two inner layers, neither face is opened.
     data = backdrilledBoard("(via (at 10 10) (size 0.6) (drill 0.3) (backdrill (size 0.5) (layers \"In1.Cu\" \"In2.Cu\")) (layers \"F.Cu\" \"B.Cu\") "
                             "(tenting (front yes) (back yes)) (net \"GND\"))")
-               .stepData(environment, everything());
+               .stepData(environment, nullptr, everything());
     REQUIRE_OK(data);
     circles = circlesOf(text(*data));
     CHECK(near(levelsOf(circles, 10, -10, 0.25).back(), 1.236));
@@ -1452,7 +1476,7 @@ TEST_CASE("board step: a backdrill knocks out track copper only on its host's la
     options.boardBody = false;
     options.tracks = options.pads = options.innerCopper = true;
     qicad::Environment environment;
-    auto data = backdrilledBoard(blind, "(segment (start 8 10) (end 12 10) (width 1) (layer \"In2.Cu\") (net \"GND\"))").stepData(environment, options);
+    auto data = backdrilledBoard(blind, "(segment (start 8 10) (end 12 10) (width 1) (layer \"In2.Cu\") (net \"GND\"))").stepData(environment, nullptr, options);
     REQUIRE_OK(data);
     std::string file = text(*data);
     CHECK(closedShells(file));
@@ -1461,7 +1485,7 @@ TEST_CASE("board step: a backdrill knocks out track copper only on its host's la
 
     // A pad there is cut, whatever its net.
     data = backdrilledBoard(blind, "(footprint \"L:P\" (layer \"F.Cu\") (at 10 10) (pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"In2.Cu\")))")
-               .stepData(environment, options);
+               .stepData(environment, nullptr, options);
     REQUIRE_OK(data);
     file = text(*data);
     CHECK(closedShells(file));
@@ -1505,7 +1529,7 @@ TEST_CASE("board step: a Bézier pad's mask and finish keep the edges of its out
             options.boardBody = false;
             options.extraPadThickness = raised;
             options.fuseShapes = fused;
-            const auto data = parsed->stepData(environment, options);
+            const auto data = parsed->stepData(environment, nullptr, options);
             REQUIRE_OK(data);
             const std::string file = text(*data);
             const std::string variant = std::string(raised ? "raised" : "flat") + (fused ? ", fused" : ", apart");
@@ -1556,7 +1580,7 @@ TEST_CASE("board step: offset sides are written over the stretch of their curve 
         auto options = everything();
         options.boardBody = false;
         options.fuseShapes = fused;
-        const auto data = parsed->stepData(environment, options);
+        const auto data = parsed->stepData(environment, nullptr, options);
         REQUIRE_OK(data);
         const std::string file = text(*data);
         CHECK(closedShells(file));
@@ -1696,7 +1720,7 @@ TEST_CASE("board step: an offset never runs from where its Bézier stops") {
         auto options = everything();
         options.boardBody = false;
         options.fuseShapes = fused;
-        const auto data = parsed->stepData(environment, options);
+        const auto data = parsed->stepData(environment, nullptr, options);
         REQUIRE_OK(data);
         const std::string file = text(*data);
         CHECK(closedShells(file));
@@ -1736,20 +1760,20 @@ TEST_CASE("board step: the net filter and origins") {
     options.tracks = true;
     options.fuseShapes = false;
     options.netFilter = {"V?C"};
-    auto data = board.stepData(environment, options);
+    auto data = board.stepData(environment, nullptr, options);
     REQUIRE_OK(data);
     // The VCC track alone on F.Cu: no via land, so no circles there.
     std::string file = text(*data);
     CHECK(has(file, "PRODUCT('VCC',"));
     CHECK(!has(file, "PRODUCT('GND"));
     options.netFilter = {"vcc"};
-    data = board.stepData(environment, options);
+    data = board.stepData(environment, nullptr, options);
     REQUIRE_OK(data);
     CHECK(!has(text(*data), "PRODUCT('VCC',"));
 
     options = stepOptions();
     options.userOrigin = qicad::Point2d(10, 5);
-    data = board.stepData(environment, options);
+    data = board.stepData(environment, nullptr, options);
     REQUIRE_OK(data);
     const Extent extent = extentOf(text(*data));
     CHECK(near(extent.low[0], -10.0));
@@ -1760,7 +1784,7 @@ TEST_CASE("board step: compressed") {
     const qicad::Board board = stepBoard();
     auto options = stepOptions();
     options.compressed = true;
-    const auto data = board.stepData(qicad::Environment{}, options);
+    const auto data = board.stepData(qicad::Environment{}, nullptr, options);
     REQUIRE_OK(data);
     REQUIRE(data->size() > 2);
     CHECK((*data)[0] == 0x1f);
@@ -1777,7 +1801,7 @@ TEST_CASE("board step: an albedo texture is taken as its mean colour") {
     REQUIRE_OK(parsed);
     qicad::Environment environment;
     environment.stylesheet = std::move(*parsed);
-    const auto data = qicad::Board(stepBoard()).stepData(environment, stepOptions());
+    const auto data = qicad::Board(stepBoard()).stepData(environment, nullptr, stepOptions());
     REQUIRE_OK(data);
     // Half red and half blue, averaged in linear light.
     const double half = 1.055 * std::pow(0.5, 1.0 / 2.4) - 0.055;
@@ -1786,7 +1810,7 @@ TEST_CASE("board step: an albedo texture is taken as its mean colour") {
     qicad::PbrAppearance missing;
     missing.albedo = qicad::TextureMap{directory / "missing.png"};
     environment.stylesheet.materials.substrate.appearance = missing;
-    CHECK(!qicad::Board(stepBoard()).stepData(environment, stepOptions()));
+    CHECK(!qicad::Board(stepBoard()).stepData(environment, nullptr, stepOptions()));
     fs::remove_all(directory);
 }
 
@@ -1796,7 +1820,7 @@ TEST_CASE("board step: exportStep names the product after the file") {
     fs::create_directories(directory);
     auto options = stepOptions();
     options.name.reset();
-    REQUIRE_OK(stepBoard().exportStep(directory / "widget.step", qicad::Environment{}, options));
+    REQUIRE_OK(stepBoard().exportStep(directory / "widget.step", qicad::Environment{}, nullptr, options));
     std::ifstream in(directory / "widget.step", std::ios::binary);
     const std::string file{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
     CHECK(has(file, "PRODUCT('widget','widget'"));
@@ -2119,7 +2143,7 @@ TEST_CASE("board step: a model is copied once and placed at each footprint") {
         modelFootprint("R2", "30 10 90", "(attr smd) (model \"tetra.step\" (rotate (xyz 0 0 90)))") +
         modelFootprint("R3", "10 5", "(attr smd) (model \"tetra.step\" (offset (xyz 1 2 3)))", "B.Cu"));
     std::vector<qicad::board::StepWarning> warnings;
-    const auto data = board.stepData(scratch.environment(), stepOptions(), &warnings);
+    const auto data = board.stepData(scratch.environment(), nullptr, stepOptions(), &warnings);
     REQUIRE_OK(data);
     CHECK(warnings.empty());
     const std::string file = text(*data);
@@ -2161,7 +2185,7 @@ TEST_CASE("board step: a model turns about x, then y, then z, each by the negati
     scratch.write("tetra.step", tetrahedron());
     const auto board = modelBoard(modelFootprint("R1", "20 10", "(model \"tetra.step\" (rotate (xyz 90 0 90)))") +
                                   modelFootprint("R2", "20 10", "(model \"tetra.step\" (rotate (xyz 0 90 0)))"));
-    const auto data = board.stepData(scratch.environment(), stepOptions());
+    const auto data = board.stepData(scratch.environment(), nullptr, stepOptions());
     REQUIRE_OK(data);
     const auto placed = placedComponents(text(*data));
     REQUIRE(placed.size() == 2);
@@ -2184,7 +2208,7 @@ TEST_CASE("board step: which footprints' models are exported") {
                                   modelFootprint("R5", "25 5", "(attr smd) (model \"tetra.step\" (hide yes)) (model \"\")") +
                                   modelFootprint("R6", "30 5", "(attr smd board_only exclude_from_bom) " + model));
     const auto exported = [&](const qicad::board::StepOptions& options) {
-        const auto data = board.stepData(scratch.environment(), options);
+        const auto data = board.stepData(scratch.environment(), nullptr, options);
         REQUIRE_OK(data);
         return namesOf(placedComponents(text(*data)));
     };
@@ -2220,7 +2244,7 @@ TEST_CASE("board step: a footprint with no 3D model is listed") {
                                   modelFootprint("R4", "20 5", "(attr smd dnp)") + modelFootprint("R5", "25 5", "(attr smd) (model \"\")") +
                                   modelFootprint("R6", "30 5", ""));
     std::vector<qicad::board::StepWarning> warnings;
-    REQUIRE_OK(board.stepData(scratch.environment(), stepOptions(), &warnings));
+    REQUIRE_OK(board.stepData(scratch.environment(), nullptr, stepOptions(), &warnings));
     // R2 and R5 name none; R3's is hidden by choice; R4 (DNP) and R6
     // (neither SMD nor through-hole) are exported, and named none.
     std::set<std::string> listed;
@@ -2235,7 +2259,7 @@ TEST_CASE("board step: a footprint with no 3D model is listed") {
     options.includeDnp = false;
     options.includeUnspecified = false;
     warnings.clear();
-    REQUIRE_OK(board.stepData(scratch.environment(), options, &warnings));
+    REQUIRE_OK(board.stepData(scratch.environment(), nullptr, options, &warnings));
     listed.clear();
     for (const auto& w : warnings) {
         listed.insert(w.reference);
@@ -2245,7 +2269,7 @@ TEST_CASE("board step: a footprint with no 3D model is listed") {
     // None without footprints' models.
     options.components = false;
     warnings.clear();
-    REQUIRE_OK(board.stepData(scratch.environment(), options, &warnings));
+    REQUIRE_OK(board.stepData(scratch.environment(), nullptr, options, &warnings));
     CHECK(warnings.empty());
 }
 
@@ -2271,7 +2295,7 @@ TEST_CASE("board step: where models are found") {
     REQUIRE_OK(libraries);
     environment.footprintLibraries = libraries->value;
     std::vector<qicad::board::StepWarning> warnings;
-    const auto data = board.stepData(environment, stepOptions(), &warnings);
+    const auto data = board.stepData(environment, nullptr, stepOptions(), &warnings);
     REQUIRE_OK(data);
     const std::string file = text(*data);
     CHECK((namesOf(placedComponents(file)) == std::set<std::string>{"R1", "R2", "R3", "R4", "R5", "R6"}));
@@ -2290,7 +2314,7 @@ TEST_CASE("board step: where models are found") {
     // Without its library, R6's model is not found.
     environment.footprintLibraries.reset();
     warnings.clear();
-    REQUIRE_OK(board.stepData(environment, stepOptions(), &warnings));
+    REQUIRE_OK(board.stepData(environment, nullptr, stepOptions(), &warnings));
     CHECK(warned(warnings, "R6: the 3D model shapes/tetra.step was not found"));
 }
 
@@ -2310,14 +2334,14 @@ TEST_CASE("board step: models found in installed 3D model libraries") {
     options.substituteModels = true;
 
     // Without installed libraries, and with KICAD10_3DMODEL_DIR unset, none is found.
-    REQUIRE_OK(board.stepData(environment, options, &warnings));
+    REQUIRE_OK(board.stepData(environment, nullptr, options, &warnings));
     CHECK(warnings.size() == 4);
 
     // With them, a model is found by the library its directory names; a VRML
     // one gives way to the STEP file beside it.
     environment.installedLibraries = std::make_shared<const qicad::LibraryManager>(std::vector<fs::path>{scratch.directory / "installed"});
     warnings.clear();
-    auto data = board.stepData(environment, options, &warnings);
+    auto data = board.stepData(environment, nullptr, options, &warnings);
     REQUIRE_OK(data);
     CHECK((namesOf(placedComponents(text(*data))) == std::set<std::string>{"R1", "R2"}));
     REQUIRE(warnings.size() == 2);
@@ -2345,7 +2369,7 @@ TEST_CASE("board step: VRML stand-ins, gzipped, embedded and IGES models") {
     auto options = stepOptions();
     options.substituteModels = false;
     std::vector<qicad::board::StepWarning> warnings;
-    auto data = board.stepData(scratch.environment(), options, &warnings);
+    auto data = board.stepData(scratch.environment(), nullptr, options, &warnings);
     REQUIRE_OK(data);
     CHECK((namesOf(placedComponents(text(*data))) == std::set<std::string>{"R2", "R4", "R5"}));
     CHECK(has(text(*data), "CONVERSION_BASED_UNIT('INCH'"));
@@ -2358,7 +2382,7 @@ TEST_CASE("board step: VRML stand-ins, gzipped, embedded and IGES models") {
     // A stand-in takes the VRML model's place, at unit scale.
     options.substituteModels = true;
     warnings.clear();
-    data = board.stepData(scratch.environment(), options, &warnings);
+    data = board.stepData(scratch.environment(), nullptr, options, &warnings);
     REQUIRE_OK(data);
     CHECK((namesOf(placedComponents(text(*data))) == std::set<std::string>{"R1", "R2", "R4", "R5"}));
     CHECK(!has(text(*data), "'scaled length'"));
@@ -2373,13 +2397,13 @@ TEST_CASE("board step: an embedded VRML model's stand-in is the embedded file of
                                         embeddedFiles("mesh.STEP", tetrahedron()));
     auto options = stepOptions();
     options.substituteModels = true;
-    auto data = withStandIn.stepData(scratch.environment(), options);
+    auto data = withStandIn.stepData(scratch.environment(), nullptr, options);
     REQUIRE_OK(data);
     CHECK((namesOf(placedComponents(text(*data))) == std::set<std::string>{"R1"}));
     // `step.gz` is a compound extension: embedded, it never matches.
     const auto compound = modelBoard(modelFootprint("R1", "5 5", "(model \"kicad-embed://mesh.wrl\") " + embeddedFiles("mesh.wrl", mesh)),
                                      embeddedFiles("mesh.step.gz", gzipStored(tetrahedron())));
-    data = compound.stepData(scratch.environment(), options);
+    data = compound.stepData(scratch.environment(), nullptr, options);
     REQUIRE_OK(data);
     CHECK(placedComponents(text(*data)).empty());
 }
@@ -2395,7 +2419,7 @@ TEST_CASE("board step: a uniform scale is a scaled length unit; an uneven one is
                                   modelFootprint("R5", "25 5", "(model \"inch.step\" (scale (xyz 1 2 1)))") +
                                   modelFootprint("R6", "30 5", "(model \"inch.step\" (scale (xyz -1 -1 -1)))"));
     std::vector<qicad::board::StepWarning> warnings;
-    const auto data = board.stepData(scratch.environment(), stepOptions(), &warnings);
+    const auto data = board.stepData(scratch.environment(), nullptr, stepOptions(), &warnings);
     REQUIRE_OK(data);
     const std::string file = text(*data);
     CHECK((namesOf(placedComponents(file)) == std::set<std::string>{"R1", "R2", "R3", "R4"}));
@@ -2435,7 +2459,7 @@ TEST_CASE("board step: a filled via is capped: the copper, finish and paste run 
     options.boardBody = false;
     for (const bool fused : {true, false}) {
         options.fuseShapes = fused;
-        auto data = board("(filling yes) ").stepData(environment, options);
+        auto data = board("(filling yes) ").stepData(environment, nullptr, options);
         REQUIRE_OK(data);
         std::string file = text(*data);
         CHECK(closedShells(file));
@@ -2450,7 +2474,7 @@ TEST_CASE("board step: a filled via is capped: the copper, finish and paste run 
         CHECK(near(bore.back(), 1.5));
 
         // Open, the hole goes through the copper, the finish and the paste.
-        data = board("").stepData(environment, options);
+        data = board("").stepData(environment, nullptr, options);
         REQUIRE_OK(data);
         file = text(*data);
         CHECK(closedShells(file));
@@ -2486,7 +2510,7 @@ TEST_CASE("board step: a copper finish is the layers it is made of") {
     options.extraPadThickness = false;
     const std::string pin = "PCB/Components/U1/Finish/Pin 1";
     const auto exported = [&](const std::string& finish) {
-        const auto data = board(finish).stepData(environment, options);
+        const auto data = board(finish).stepData(environment, nullptr, options);
         REQUIRE_OK(data);
         const std::string file = data ? text(*data) : std::string();
         CHECK(closedShells(file));
@@ -2542,7 +2566,7 @@ TEST_CASE("board step: counterbores cut the body, copper and surfaces from their
     options.fillAllVias = false;
     const auto exported = [&](const std::string& machining) {
         const std::string via = "(via (at 10 10) (size 0.6) (drill 0.3) " + machining + " (layers \"F.Cu\" \"B.Cu\") (net \"GND\"))";
-        auto data = backdrilledBoard(via).stepData(environment, options);
+        auto data = backdrilledBoard(via).stepData(environment, nullptr, options);
         REQUIRE_OK(data);
         const std::string file = data ? text(*data) : std::string();
         CHECK(closedShells(file));
@@ -2630,7 +2654,7 @@ TEST_CASE("board step: countersinks cut cones from their face") {
     const auto exported = [&](const std::string& machining, const std::string& extra = "") {
         const std::string via = "(via (at 10 10) (size 0.6) (drill 0.3) " + machining + " (layers \"F.Cu\" \"B.Cu\") (net \"GND\"))";
         Exported out;
-        auto data = backdrilledBoard(via, extra).stepData(environment, options, &out.warnings);
+        auto data = backdrilledBoard(via, extra).stepData(environment, nullptr, options, &out.warnings);
         REQUIRE_OK(data);
         out.file = data ? text(*data) : std::string();
         CHECK(closedShells(out.file));
@@ -2800,7 +2824,7 @@ TEST_CASE("board step: the finish covers vias whose lands overlap") {
         options.fillAllVias = filled;
         for (const bool fused : {true, false}) {
             options.fuseShapes = fused;
-            const auto data = parsed->stepData(environment, options);
+            const auto data = parsed->stepData(environment, nullptr, options);
             REQUIRE_OK(data);
             const std::string file = data ? text(*data) : std::string();
             CHECK(closedShells(file));
@@ -2825,7 +2849,7 @@ TEST_CASE("board step: copper meeting the board edge is clipped to closed solids
         options.extraPadThickness = raised;
         for (const bool fused : {true, false}) {
             options.fuseShapes = fused;
-            const auto data = board->stepData(environment, options);
+            const auto data = board->stepData(environment, nullptr, options);
             REQUIRE_OK(data);
             const std::string file = data ? text(*data) : std::string();
             CHECK(closedShells(file));

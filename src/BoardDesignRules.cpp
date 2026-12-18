@@ -1006,7 +1006,7 @@ namespace qicad {
             Environment copied = environment ? std::move(*environment) : Environment{};
             copied.project = project.get();
             copied.board = nullptr;
-            copied.schematicCache = std::make_shared<SchematicCache>();
+            copied.schematicCache = SchematicCache::emptyLike(copied.schematicCache);
             return {
                 detail::BoardAccess::copyForJob(board), detail::BoardAccess::latestFills(board), std::move(project),
                 std::make_shared<const drc::RuleSet>(std::move(rules)), std::move(copied)};

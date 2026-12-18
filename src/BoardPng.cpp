@@ -107,11 +107,11 @@ namespace qicad {
 
     }  // namespace
 
-    Result<std::vector<std::uint8_t>> Board::pngData(const Environment& environment, std::size_t page, double dotsPerInch) const {
+    Result<std::vector<std::uint8_t>> Board::pngData(const Environment& environment, const CustomRules* rules, std::size_t page, double dotsPerInch) const {
         if (!(dotsPerInch > 0) || dotsPerInch > 10000) {
             return std::unexpected(Error{ErrorCode::InvalidArgument, "the resolution must be above 0 and at most 10000 dots per inch"});
         }
-        auto drawing = detail::drawBoard(*this, environment, FootprintPopupStyleNone);
+        auto drawing = detail::drawBoard(*this, environment, rules, FootprintPopupStyleNone);
         if (!drawing) {
             return std::unexpected(drawing.error());
         }
@@ -125,9 +125,9 @@ namespace qicad {
         return pngFile(*pixels);
     }
 
-    Result<void> Board::exportPng(const std::filesystem::path& outPath, const Environment& environment, std::size_t page,
+    Result<void> Board::exportPng(const std::filesystem::path& outPath, const Environment& environment, const CustomRules* rules, std::size_t page,
                                   double dotsPerInch) const {
-        auto data = pngData(environment, page, dotsPerInch);
+        auto data = pngData(environment, rules, page, dotsPerInch);
         if (!data) {
             return std::unexpected(data.error());
         }

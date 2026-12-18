@@ -1,6 +1,7 @@
 // Umbrella header for qicad.
 #pragma once
 
+#include "QiCad/Autosave.hpp"
 #include "QiCad/Board.hpp"
 #include "QiCad/Board/Items.hpp"
 #include "QiCad/Board/SpatialIndex.hpp"
@@ -16,6 +17,7 @@
 #include "QiCad/Drawing.hpp"
 #include "QiCad/EmbeddedFiles.hpp"
 #include "QiCad/Environment.hpp"
+#include "QiCad/FileSubstitute.hpp"
 #include "QiCad/Footprint.hpp"
 #include "QiCad/FootprintLibraries.hpp"
 #include "QiCad/FootprintLibrary.hpp"
@@ -49,6 +51,7 @@
 #include "QiCad/LibraryTable.hpp"
 #include "QiCad/LocalState.hpp"
 #include "QiCad/Project.hpp"
+#include "QiCad/ProjectContext.hpp"
 #include "QiCad/Schematic.hpp"
 #include "QiCad/Schematic/Items.hpp"
 #include "QiCad/Schematic/Simulation.hpp"

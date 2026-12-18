@@ -476,7 +476,7 @@ TEST_CASE("report file: a keepout an item is in is what it breaks, and not liste
   (segment (start 25 10) (end 35 10) (width 0.2) (layer "F.Cu") (net "GND") (uuid "00000000-0000-0000-0000-000000000006"))
 ))");
     const qicad::Environment environment;
-    drc::RuleSet rules = board.designRules(environment);
+    drc::RuleSet rules = board.designRules(environment, nullptr);
     rules.checks = {{Check::ItemsNotAllowed, Severity::Error}};
     auto report = board.checkDesignRulesAndWait(std::move(rules), environment);
     REQUIRE_OK(report);

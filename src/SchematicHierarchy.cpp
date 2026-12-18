@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "Detail/ProjectSheets.hpp"
+#include "Detail/Substitutes.hpp"
 #include "QiCad/Common.hpp"
 #include "QiCad/Environment.hpp"
 #include "QiCad/Indirect.hpp"
@@ -35,18 +36,33 @@ namespace qicad {
     Result<std::shared_ptr<const Schematic>> SchematicCache::get(const std::filesystem::path& path, const std::string& projectName) {
         auto key = normalPath(path);
         if (const auto found = _schematics.find(key); found != _schematics.end()) {
-            return found->second;
+            return found->second.schematic;
         }
+        auto stamp = detail::ContentStamp::of(key, _substitutes);
         ReadOptions options;
         options.projectName = projectName;
-        auto read = Schematic::read(key, options).transform([](ReadResult<Schematic>&& result) {
+        auto read = detail::readSubstituted<Schematic>(key, _substitutes, options).transform([](ReadResult<Schematic>&& result) {
             return std::shared_ptr<const Schematic>(std::make_shared<Schematic>(std::move(result.value)));
         });
-        return _schematics.emplace(std::move(key), std::move(read)).first->second;
+        return _schematics.emplace(std::move(key), Entry{std::move(read), std::move(stamp)}).first->second.schematic;
     }
 
     void SchematicCache::set(const std::filesystem::path& path, std::shared_ptr<const Schematic> schematic) {
-        _schematics.insert_or_assign(normalPath(path), std::move(schematic));
+        auto key = normalPath(path);
+        if (const auto found = _schematics.find(key); found != _schematics.end()) {
+            found->second.schematic = std::move(schematic);
+            return;
+        }
+        auto stamp = detail::ContentStamp::of(key, _substitutes);
+        _schematics.emplace(std::move(key), Entry{std::move(schematic), std::move(stamp)});
+    }
+
+    std::shared_ptr<SchematicCache> SchematicCache::emptyLike(const std::shared_ptr<SchematicCache>& cache) {
+        auto out = std::make_shared<SchematicCache>();
+        if (cache) {
+            out->_substitutes = cache->_substitutes;
+        }
+        return out;
     }
 
     namespace {

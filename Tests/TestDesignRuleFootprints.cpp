@@ -340,7 +340,7 @@ TEST_CASE("courtyards: the legacy settings migrate to their checks") {
     const qicad::Project old = project(R"({"board": {"design_settings": {"rule_severities": {"legacy_no_courtyard_defined": true, "legacy_courtyards_overlap": false}}}})");
     qicad::Environment environment;
     environment.project = &old;
-    const drc::RuleSet set = parsed("").designRules(environment);
+    const drc::RuleSet set = parsed("").designRules(environment, nullptr);
     CHECK(set.checks.at(Check::MissingCourtyard) == qicad::Severity::Error);
     CHECK(set.checks.at(Check::CourtyardsOverlap) == qicad::Severity::Ignore);
     // And are gone once read, the checks' own keys written in their place.
@@ -351,7 +351,7 @@ TEST_CASE("courtyards: the legacy settings migrate to their checks") {
     // Migrating writes over a check's own key.
     const qicad::Project both = project(R"({"board": {"design_settings": {"rule_severities": {"legacy_courtyards_overlap": false, "courtyards_overlap": "warning"}}}})");
     environment.project = &both;
-    CHECK(parsed("").designRules(environment).checks.at(Check::CourtyardsOverlap) == qicad::Severity::Ignore);
+    CHECK(parsed("").designRules(environment, nullptr).checks.at(Check::CourtyardsOverlap) == qicad::Severity::Ignore);
 }
 
 TEST_CASE("courtyards: reports read as what they are") {
@@ -600,7 +600,7 @@ TEST_CASE("silkscreen: exclusions match their markers") {
     const qicad::Board board = parsed(line(5, 15, 10) + text(10, 10));
     const drc::Violation found = only(checked(board, Check::SilkscreenOverlap));
     qicad::Environment environment;
-    drc::RuleSet set = board.designRules(environment);
+    drc::RuleSet set = board.designRules(environment, nullptr);
     set.checks = {{Check::SilkscreenOverlap, qicad::Severity::Warning}};
     set.exclusions.push_back(*drc::exclusion(found, "known"));
     auto report = board.checkDesignRulesAndWait(std::move(set), environment);

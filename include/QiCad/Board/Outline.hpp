@@ -1,5 +1,5 @@
-// The region a board's Edge.Cuts shapes enclose, and what is wrong with them
-// when they enclose none (see Board::outline()).
+// The region a board's Edge.Cuts shapes enclose, and what of them was left out
+// of it and why (see Board::outline()).
 #pragma once
 
 #include <string_view>
@@ -39,15 +39,23 @@ namespace qicad {
             /// the loose ends of a run, or those that meet.  None for a board with
             /// no Edge.Cuts shapes.
             std::vector<ItemReference> items;
+            /// Whether any of what was left out for this lies outside the region,
+            /// a cutout being outside it, by more than the join tolerance.  Only a
+            /// hint: it is so of a board's edge that does not close round a cutout
+            /// that does, leaving the cutout as the region, but also of a harmless
+            /// line that overhangs the edge.  Always so of a region that is empty,
+            /// unless there are no Edge.Cuts shapes.
+            bool outsideRegion = false;
 
             friend bool operator==(const OutlineFault&, const OutlineFault&) = default;
         };
 
         /// A board's outline.
         struct Outline {
-            /// What it encloses, in board coordinates: outer loops and cutouts.
-            /// Empty if there is any fault.
+            /// What its sound loops enclose, in board coordinates: outer loops and
+            /// cutouts.  Empty if there are none.
             geo::BRep2d region;
+            /// What was left out of the region, and why.
             std::vector<OutlineFault> faults;
 
             friend bool operator==(const Outline&, const Outline&) = default;

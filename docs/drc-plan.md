@@ -230,8 +230,8 @@ listed under "checking design rules" in `Board.hpp`:
   and the others still have it whole. Its outer rectangle comes from drawing a hairline border
   round it, so that a turned or scaled table's needs nothing of its own.
 - `detail::boardOutline()` is `boardRegion()` keeping what it found wrong, and which shapes
-  each edge came from. Filling goes by the same outline, so a fault in it means no clipping
-  and a report saying why. There is no test of touching apart from that: loops that touch are
+  each edge came from. Filling goes by the same outline (`detail::clippingRegion()`), so a fault
+  in it means no clipping and a report saying why; the exports take what its sound loops enclose. There is no test of touching apart from that: loops that touch are
   valid if it can make a region of them. A loop drawn twice, which it could not, is a fault.
 - Candidates are found along each obstacle's edges, as a shape's own box can span the board, or
   by its box if all it encloses counts, and what comes near none of them has one point tested
@@ -419,7 +419,7 @@ listed under "checking design rules" in `Board.hpp`:
   layer it needs, and a via's opening in the mask is a circle.
 - A courtyard is made as the board's outline is: `detail::courtyardCuts()` gives `boardOutline()` a footprint's
   graphics on the layer, so what makes an outline invalid makes a courtyard malformed, at the same places.
-  `BoardOutline::closed` keeps what the sound loops enclose whatever is wrong with the rest, which the hole checks
+  `BoardOutline::region` keeps what the sound loops enclose whatever is wrong with the rest, which the hole checks
   compare with (`detail::courtyardRegion()`). `footprintCourtyard()`, the first closed loop, is now only a keepout's.
 - Mask openings are made here for now, from pads' lands grown by the first margin that applies, graphics and text
   on the mask, and vias not tented, an unstated tenting being open, as the specification now says; zones on the mask

@@ -155,6 +155,60 @@ std::println("Undo {}", board->undoName().value_or(""));  // "Undo Add via"
 board->undo();
 ```
 
+### Opening a project
+
+`ProjectContext` opens a whole project from any one of its files (`.kicad_pro`,
+`.kicad_pcb` or `.kicad_sch`): the project, its board, the board's custom rules, the
+top-level schematics, and the library tables and path variables they are shown under.
+
+```cpp
+auto context = ProjectContext::open("Keyboard Hub.kicad_pcb");
+if (!context) {
+    // context.error() names the file that is there but cannot be read
+}
+if (context->board) {                                              // null without one
+    auto mask = context->board->layerShape("F.Mask", *context);    // under its custom rules
+    auto drawn = context->board->exportPdf("hub.pdf", *context);
+}
+for (std::size_t i = 0; i < context->schematics.size(); ++i) {
+    Environment environment = context->schematicEnvironment(i);
+    auto report = context->schematics[i].schematic->checkElectricalRulesAndWait(environment);
+}
+```
+
+A file that is missing leaves its member empty, but one that cannot be read is an error, so
+no `rules` always means that there are none. What custom rules can change (masks' and
+paste's openings, zones' fills and drawings that refill them, design rule checks, Gerber
+files and 3D models) takes the
+context itself; with an `Environment` instead, the rules are an argument of their own, null
+for none. Everything else takes an `Environment`.
+
+`changedFiles()` says which files have changed, appeared or gone since, sheets read later
+included; open a new context to read them again, and tell it of a file the program itself has
+written with `markCurrent()`. The schematics are shared with the environment's cache, so edit
+a copy of one. A context can be moved, and the environments it gave stay valid.
+
+A file's contents can be read from elsewhere while its path, and everything found from that, stay
+its own: from another file, or from memory, such as what an editor has not saved. This works for
+the project, board, custom rules and schematics, with the sheets below them, even for files not
+there yet. A substitute that cannot be read is an error, never replaced by the saved file, and
+`changedFiles()` watches both.
+
+`autosave::findUnsaved()` finds what KiCad 10 holds of a project that its files do not, in
+autosaves and in the history it keeps, without changing either:
+
+```cpp
+auto unsaved = autosave::findUnsaved("Keyboard Hub.kicad_pro");
+ProjectContextOptions options;
+for (const auto& each : unsaved->value) {                          // the newest of a file's last
+    options.substitutes[each.source] = each.substitute();
+}
+auto newer = ProjectContext::open("Keyboard Hub.kicad_pro", options);
+```
+
+`unsaved->diagnostics` says what could not be looked in: only when it is empty too does finding
+nothing mean that there was nothing to find.
+
 ### Checking design rules
 
 A board's design rules are checked under the rules its files specify, or any others
@@ -163,14 +217,12 @@ severity, items, locations, measured and required values, and the marker that a
 project's `drc_exclusions` can exclude it by (see `KiCad/DesignRules.hpp`).
 
 ```cpp
-auto project = Project::read("board.kicad_pro");
-Environment environment;
-environment.project = &*project;
+auto context = ProjectContext::open("board.kicad_pcb");
 
 // As KiCad's own check does, this measures the zone fills stored in the board.
-auto report = board->checkDesignRulesAndWait(environment, nullptr);
+auto report = context->board->checkDesignRulesAndWait(*context);
 for (const auto& violation : report->violations) {
-    std::println("{}: {}", to_string(violation.severity), drc::describe(violation, *board));
+    std::println("{}: {}", to_string(violation.severity), drc::describe(violation, *context->board));
 }
 std::println("{} errors", drc::totals(*report).errors);
 ```
@@ -214,7 +266,7 @@ passes everything KiCad checks.
 ### Projects with several top-level sheets
 
 A KiCad project can list several top-level sheets, each with a hierarchy of its own below
-it, which make one design. Given the project, every operation on a whole schematic covers
+it, which make one design. `ProjectContext` sets this up; by hand, given the project, every operation on a whole schematic covers
 them all, and gives the same from whichever of them it is asked: plots, connectivity, the
 electrical rules, netlists, annotation and page numbers. The environment says which project,
 and which of its sheets the schematic is:
@@ -557,7 +609,7 @@ and `excellon::Writer` (`KiCad/Excellon.hpp`).
 
 ```cpp
 board::GerberOptions gerbers{.baseName = "keyboard"};
-auto files = board->exportGerbers("fab", environment, gerbers);   // one file per layer, and the .gbrjob
+auto files = board->exportGerbers("fab", context, gerbers);       // one file per layer, and the .gbrjob
 
 board::DrillOptions drills{.baseName = "keyboard"};
 auto holes = board->exportDrill("fab", environment, drills);       // keyboard.drl, ...
@@ -574,20 +626,26 @@ written yet: the worksheet, pad numbers on fab layers, drill maps and the via-pr
 program using it need not work it out again:
 
 ```cpp
-auto mask = board->layerShape("F.Mask", environment, &rules);  // openings: margins, untented vias, webs healed
-auto parts = board->layerShapes(item, "F.Paste", environment); // one item's, a part at a time
+auto mask = board->layerShape("F.Mask", context);       // openings: margins, untented vias, webs healed
+auto parts = board->layerShapes(item, "F.Paste", context); // one item's, a part at a time
+
+std::vector<board::UndrawnItem> undrawn;                       // to show what can be drawn:
+auto shown = board->layerShape("F.Mask", context, &undrawn);   // all but these, each with its layer and error
 
 board::Outline outline = board->outline();                     // Edge.Cuts, footprints' included
 for (const board::OutlineFault& fault : outline.faults) {}     // its condition, places and items
+// outline.region is what the loops that close enclose, whatever was left out for a fault.
 
 board::Stackup stackup = board->effectiveStackup();            // stored, or this board's default
 board::ResolvedViaProtection via = board->protection(viaItem); // its own, else the board's, else none
 ```
 
-`rules` (a `CustomRules`) is optional. Its `solder_mask_expansion` and solder paste margin
-rules set the openings; give the same ones to `GerberOptions::rules` and `StepOptions::rules`
-(`MeshOptions::model.rules` for glTF) for exports that agree. `qicad exportGerbers`,
-`exportStep` and `exportGltf` use the `.kicad_dru` file beside the board. A default stackup
+`context` is a `ProjectContext`, whose custom rules' `solder_mask_expansion` and solder paste
+margins set the openings, the same in the exports. `GerberOptions::rules` and
+`StepOptions::rules` (`MeshOptions::model.rules` for glTF) override them for one export, with
+null for none. Without a list for `UndrawnItem`s, one text in a font that is not found fails the
+whole layer. With one, only that item or footprint child is left out; the exports and design rule
+checks never leave anything out this way. A default stackup
 leaves permittivity and loss tangent unset.
 
 ### Finding items and where they are

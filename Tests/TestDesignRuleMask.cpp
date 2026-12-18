@@ -554,10 +554,10 @@ TEST_CASE("mask: its severity is solder_mask_bridge's, or solder_mask_sliver's, 
     const qicad::Project warned = project(R"({"board": {"design_settings": {"rule_severities": {"solder_mask_sliver": "warning"}}}})");
     qicad::Environment environment;
     environment.project = &warned;
-    const drc::RuleSet set = board.designRules(environment);
+    const drc::RuleSet set = board.designRules(environment, nullptr);
     CHECK(set.checks.at(Check::SolderMaskBridge) == qicad::Severity::Warning);
     const drc::Violation found = only(checked(board));
-    drc::RuleSet excluding = board.designRules(qicad::Environment{});
+    drc::RuleSet excluding = board.designRules(qicad::Environment{}, nullptr);
     excluding.checks = {{Check::SolderMaskBridge, qicad::Severity::Error}};
     excluding.exclusions.push_back(*drc::exclusion(found, "known"));
     CHECK(!excluding.exclusions[0].marker.layer.has_value());
