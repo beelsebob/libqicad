@@ -1,19 +1,24 @@
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <numbers>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "QiCad/Board.hpp"
+#include "QiCad/Board/Items.hpp"
 #include "QiCad/Environment.hpp"
 #include "QiCad/Excellon.hpp"
 #include "QiCad/Geometry/Arc.hpp"
 #include "QiCad/Geometry/BRep.hpp"
+#include "QiCad/Geometry/Box.hpp"
 #include "QiCad/Geometry/Circle.hpp"
 #include "QiCad/Geometry/Line.hpp"
+#include "QiCad/Geometry/RoundBox.hpp"
 #include "QiCad/Gerber.hpp"
 #include "QiCad/Json.hpp"
 #include "QiCad/Project.hpp"
@@ -261,6 +266,45 @@ TEST_CASE("board gerber: copper, flipped upward, with netlist attributes") {
     CHECK(has(*inner, "%TF.FileFunction,Copper,L3,Inr*%"));
     // The blind via ends at In1.Cu.
     CHECK(!has(*inner, "X30000000Y-10000000D03*"));
+}
+
+TEST_CASE("board gerber: lands are plotted as copperShapes() leaves them undrilled") {
+    // A via, a slotted pad, and a castellated pad: its offset moves its land, so the hole is on the edge.
+    const qicad::Board board = fabricationBoard(
+        "  (footprint \"L:C\" (layer \"F.Cu\") (at 40 10)\n"
+        "    (pad \"1\" thru_hole rect (at 0 0) (size 2 3) (drill 0.5 (offset 1 0)) (layers \"*.Cu\")))\n");
+    const auto plotted = board.gerberData("F.Cu", environment, nullptr, gerberOptions());
+    REQUIRE(plotted.has_value());
+    struct Land {
+        std::size_t item;
+        std::optional<std::size_t> child;
+        std::string aperture;
+        BRep2d shape;  ///< What the aperture covers where it is flashed.
+        std::string flash;
+    };
+    const auto& items = board.items();
+    const auto padOf = [&](std::size_t item, const std::string& number) {
+        const auto& children = qicad::get<qicad::board::FootprintInstanceItem>(items.at(item)).footprint.items;
+        return static_cast<std::size_t>(std::ranges::find_if(children, [&](const auto& child) {
+            const auto* pad = qicad::getIf<qicad::board::PadItem>(&child);
+            return pad && pad->number == number;
+        }) - children.begin());
+    };
+    const std::vector<Land> lands = {
+        {1, {}, "C,0.6*%", qicad::geo::Circle2d{{10, 10}, 0.3}.brep(), "X10000000Y-10000000D03*"},
+        {3, padOf(3, "2"), "O,1.5X2.5*%", qicad::geo::RoundBox2d{{{22.25, 8.75}, {23.75, 11.25}}, 0.75}.brep(), "X23000000Y-10000000D03*"},
+        {4, padOf(4, "1"), "R,2X3*%", qicad::geo::Box2d{{40, 8.5}, {42, 11.5}}.brep(), "X41000000Y-10000000D03*"},
+    };
+    for (const Land& land : lands) {
+        CHECK(has(*plotted, land.aperture));
+        CHECK(has(*plotted, land.flash));
+        const auto shapes = board.copperShapes(items.at(land.item), "F.Cu", environment, qicad::board::LandHoles::Undrilled);
+        REQUIRE_OK(shapes);
+        const auto found = std::ranges::find(*shapes, land.child, &qicad::board::CopperShape::child);
+        REQUIRE(found != shapes->end());
+        CHECK(std::abs(found->shape.subtracted(land.shape).signedArea()) < 1e-9);
+        CHECK(std::abs(land.shape.subtracted(found->shape).signedArea()) < 1e-9);
+    }
 }
 
 TEST_CASE("board gerber: without netlist attributes or X2") {

@@ -3707,25 +3707,36 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
 
     Result<std::vector<board::CopperShape>> Board::copperShapes(const board::Item& item, const std::string& layer, const Environment& environment,
                                                                 std::vector<board::UndrawnItem>* undrawn) const {
-        const std::vector<std::string> stack = detail::copperStack(*this);
-        if (std::ranges::find(stack, layer) == stack.end()) {
-            return std::unexpected(Error{ErrorCode::InvalidArgument, "\"" + layer + "\" is not a copper layer of the board"});
-        }
-        return shapesOn(item, layer, environment, ownFills(), false, nullptr, false, undrawn);
+        return copperShapes(item, layer, environment, board::LandHoles::Drilled, undrawn);
     }
 
     Result<std::vector<board::CopperShape>> Board::copperShapes(const board::Item& item, const std::string& layer, const Environment& environment,
                                                                 const board::ZoneFills& fills, std::vector<board::UndrawnItem>* undrawn) const {
+        return copperShapes(item, layer, environment, fills, board::LandHoles::Drilled, undrawn);
+    }
+
+    Result<std::vector<board::CopperShape>> Board::copperShapes(const board::Item& item, const std::string& layer, const Environment& environment,
+                                                                board::LandHoles holes, std::vector<board::UndrawnItem>* undrawn) const {
         const std::vector<std::string> stack = detail::copperStack(*this);
         if (std::ranges::find(stack, layer) == stack.end()) {
             return std::unexpected(Error{ErrorCode::InvalidArgument, "\"" + layer + "\" is not a copper layer of the board"});
         }
-        return shapesOn(item, layer, environment, &fills, false, nullptr, false, undrawn);
+        return shapesOn(item, layer, environment, ownFills(), false, nullptr, holes, undrawn);
+    }
+
+    Result<std::vector<board::CopperShape>> Board::copperShapes(const board::Item& item, const std::string& layer, const Environment& environment,
+                                                                const board::ZoneFills& fills, board::LandHoles holes,
+                                                                std::vector<board::UndrawnItem>* undrawn) const {
+        const std::vector<std::string> stack = detail::copperStack(*this);
+        if (std::ranges::find(stack, layer) == stack.end()) {
+            return std::unexpected(Error{ErrorCode::InvalidArgument, "\"" + layer + "\" is not a copper layer of the board"});
+        }
+        return shapesOn(item, layer, environment, &fills, false, nullptr, holes, undrawn);
     }
 
     Result<std::vector<board::CopperShape>> detail::BoardAccess::drawnShapes(const Board& board, const board::Item& item, const std::string& layer,
                                                                              const Environment& environment, std::vector<board::UndrawnItem>* undrawn) {
-        return board.shapesOn(item, layer, environment, board.ownFills(), false, nullptr, false, undrawn);
+        return board.shapesOn(item, layer, environment, board.ownFills(), false, nullptr, board::LandHoles::Drilled, undrawn);
     }
 
     Result<std::vector<board::CopperShape>> detail::BoardAccess::shapesWithText(const Board& board, const board::Item& item, const std::string& layer,
@@ -3738,11 +3749,6 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
         return board.shapesOn(item, layer, environment, nullptr, true);
     }
 
-    Result<std::vector<board::CopperShape>> detail::BoardAccess::undrilledShapes(const Board& board, const board::Item& item, const std::string& layer,
-                                                                                 const Environment& environment) {
-        return board.shapesOn(item, layer, environment, board.ownFills(), false, nullptr, true);
-    }
-
     Result<std::vector<board::CopperShape>> detail::BoardAccess::shapesOn(const Board& board, const board::Item& item, const std::string& layer,
                                                                           const Environment& environment, const board::ZoneFills& fills) {
         return board.shapesOn(item, layer, environment, &fills);
@@ -3750,7 +3756,7 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
 
     Result<std::vector<board::CopperShape>> Board::shapesOn(const board::Item& item, const std::string& layer, const Environment& environment,
                                                             const board::ZoneFills* fills, bool wholeLandsOnly, std::vector<detail::TextLine>* lines,
-                                                            bool undrilled, std::vector<board::UndrawnItem>* undrawn) const {
+                                                            board::LandHoles holes, std::vector<board::UndrawnItem>* undrawn) const {
         const std::vector<std::string> stack = detail::copperStack(*this);
         if (std::ranges::find(layers(), layer, &board::LayerDefinition::name) == layers().end()) {
             return std::unexpected(Error{ErrorCode::InvalidArgument, "\"" + layer + "\" is not a layer of the board"});
@@ -3818,7 +3824,7 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
                 }
             }
             // The land is tested whole, then drilled.
-            if (BRep2d hole = wholeLandsOnly || undrilled ? BRep2d{} : drilled(value, within); !hole.loops.empty()) {
+            if (BRep2d hole = wholeLandsOnly || holes == board::LandHoles::Undrilled ? BRep2d{} : drilled(value, within); !hole.loops.empty()) {
                 onBoard = onBoard.subtracted(matrix ? placed(std::move(hole), *matrix) : hole);
                 if (onBoard.loops.empty()) {
                     return {};
@@ -4174,8 +4180,13 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
     }
 
     Result<geo::BRep2d> Board::copperShape(const board::Item& item, const std::string& layer, const Environment& environment,
-                                               std::vector<board::UndrawnItem>* undrawn) const {
-        return copperShapes(item, layer, environment, undrawn).transform([](std::vector<board::CopperShape> parts) {
+                                           std::vector<board::UndrawnItem>* undrawn) const {
+        return copperShape(item, layer, environment, board::LandHoles::Drilled, undrawn);
+    }
+
+    Result<geo::BRep2d> Board::copperShape(const board::Item& item, const std::string& layer, const Environment& environment, board::LandHoles holes,
+                                           std::vector<board::UndrawnItem>* undrawn) const {
+        return copperShapes(item, layer, environment, holes, undrawn).transform([](std::vector<board::CopperShape> parts) {
             std::vector<BRep2d> shapes;
             shapes.reserve(parts.size());
             for (auto& part : parts) {

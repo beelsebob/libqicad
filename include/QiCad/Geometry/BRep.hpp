@@ -29,6 +29,7 @@
 #include "QiCad/Geometry/Matrix.hpp"
 #include "QiCad/Geometry/OffsetCurve.hpp"
 #include "QiCad/Geometry/Parallel.hpp"
+#include "QiCad/Geometry/PolygonWithHoles.hpp"
 #include "QiCad/Geometry/StrokeStyle.hpp"
 #include "QiCad/Geometry/Vector.hpp"
 
@@ -1525,6 +1526,101 @@ namespace qicad::geo {
         /// made to keep clear of something still does when written as lines.  Other
         /// curves are as flattened() leaves them, as nothing here needs better.
         [[nodiscard]] BRep flattenedWithin(T tolerance) const { return flattenedBy(tolerance, true); }
+
+        /// The shape as lists of points, for renderers, meshers and other
+        /// geometry libraries: a polygon for each outer loop, in the order of
+        /// `loops`, with the holes directly inside it (see components()), so
+        /// an island in a hole is a polygon of its own.  Curves are replaced by
+        /// lines within `tolerance` of them, as flattened() replaces them; call
+        /// flattenedWithin() first for lines that add nothing to the shape.  A
+        /// tolerance of zero or less picks a ten-thousandth of the shape's
+        /// larger side.
+        ///
+        /// Each corner is given once: a loop's first point is not repeated at
+        /// its end, whether the edge closing the loop is there or left out.
+        /// Outlines have a positive signed area (see Polygon::signedArea()),
+        /// turning from the x axis toward the y axis, and holes a negative one;
+        /// a shape whose loops enclose a negative area together is turned
+        /// round first, as united() turns it.  Loops of fewer than three
+        /// distinct points, or enclosing no area, are left out.
+        ///
+        /// The loops should not cross, and should turn one way for outlines
+        /// and the other for holes: a hole inside no outline is dropped.  Call
+        /// simplified() first for a shape that may not be so.
+        [[nodiscard]] std::vector<PolygonWithHoles<T>> polygons(T tolerance) const {
+            if (!(tolerance > T{})) {
+                const Box<2, T> box = boundingBox();
+                tolerance = std::max(box.end.x() - box.start.x(), box.end.y() - box.start.y()) / 10000;
+            }
+            // Points this close are one, parted only by rounding.
+            const T same = defaultTolerance();
+            // Closed first, as areas and windings mean little for open loops.
+            BRep whole;
+            whole.loops.reserve(loops.size());
+            for (const auto& loop : loops) {
+                if (loop.edges.empty()) {
+                    continue;
+                }
+                Loop& closing = whole.loops.emplace_back(loop);
+                const Vector<2, T> from = endPoint(loop.edges.back());
+                const Vector<2, T> to = startPoint(loop.edges.front());
+                if ((to - from).magnitude() > same) {
+                    closing.edges.emplace_back(Line<2, T>{from, to});
+                }
+            }
+            if (whole.signedArea() < T{}) {
+                for (auto& loop : whole.loops) {
+                    loop = loop.reversed();
+                }
+            }
+            // The corners of a loop of lines, turning the way asked; none if it encloses nothing.
+            const auto corners = [&](const Loop& loop, bool hole) {
+                std::vector<Vector<2, T>> out;
+                const auto add = [&](const Vector<2, T>& point) {
+                    if (out.empty() || (point - out.back()).magnitude() > same) {
+                        out.push_back(point);
+                    }
+                };
+                for (const auto& edge : loop.edges) {
+                    add(startPoint(edge));
+                    add(endPoint(edge));
+                }
+                while (out.size() > 1 && (out.back() - out.front()).magnitude() <= same) {
+                    out.pop_back();
+                }
+                // Measured from a corner, so that rounding does not grow with
+                // the distance from the origin.
+                T twice{};
+                T around{};
+                for (std::size_t i = 0; i < out.size(); ++i) {
+                    const Vector<2, T>& next = out[(i + 1) % out.size()];
+                    twice += cross(out[i] - out.front(), next - out.front());
+                    around += (next - out[i]).magnitude();
+                }
+                if (out.size() < 3 || std::abs(twice) / 2 <= same * around) {
+                    out.clear();
+                } else if ((twice < T{}) != hole) {
+                    // Only a loop thinner than the tolerance turns over when flattened.
+                    std::ranges::reverse(out);
+                }
+                return out;
+            };
+            std::vector<PolygonWithHoles<T>> out;
+            for (const BRep& part : whole.components()) {
+                const BRep flat = part.flattened(tolerance);
+                PolygonWithHoles<T> polygon{corners(flat.loops.front(), false), {}};
+                if (polygon.outline.empty()) {
+                    continue;
+                }
+                for (std::size_t i = 1; i < flat.loops.size(); ++i) {
+                    if (auto hole = corners(flat.loops[i], true); !hole.empty()) {
+                        polygon.holes.push_back(std::move(hole));
+                    }
+                }
+                out.push_back(std::move(polygon));
+            }
+            return out;
+        }
 
         friend bool operator==(const BRep&, const BRep&) = default;
 

@@ -2169,3 +2169,134 @@ TEST_CASE("geometry: combining shapes with exact offsets and their cusps") {
     // from each end to where it crosses itself.
     CHECK_EQ(simple.loops[0].edges.size(), 5u);
 }
+
+namespace {
+
+    double area(const std::vector<Vector2d>& points) { return qicad::geo::Polygon2d{points}.signedArea(); }
+
+    double area(const std::vector<qicad::geo::PolygonWithHoles2d>& polygons) {
+        double out = 0;
+        for (const auto& polygon : polygons) {
+            out += area(polygon.outline);
+            for (const auto& hole : polygon.holes) {
+                out += area(hole);
+            }
+        }
+        return out;
+    }
+
+    /// Whether outlines turn one way and holes the other, with no point given twice running,
+    /// the last and first included.
+    bool wellFormed(const std::vector<qicad::geo::PolygonWithHoles2d>& polygons) {
+        const auto distinct = [](const std::vector<Vector2d>& points) {
+            for (std::size_t i = 0; i < points.size(); ++i) {
+                if ((points[(i + 1) % points.size()] - points[i]).magnitude() < 1e-9) {
+                    return false;
+                }
+            }
+            return points.size() >= 3;
+        };
+        return std::ranges::all_of(polygons, [&](const auto& polygon) {
+            return distinct(polygon.outline) && area(polygon.outline) > 0 &&
+                   std::ranges::all_of(polygon.holes, [&](const auto& hole) { return distinct(hole) && area(hole) < 0; });
+        });
+    }
+
+    /// A loop of lines through `points`, with the edge closing it only when `closed`.
+    BRep2d::Loop linesThrough(const std::vector<Vector2d>& points, bool closed) {
+        BRep2d::Loop loop;
+        for (std::size_t i = 0; i + (closed ? 0 : 1) < points.size(); ++i) {
+            loop.edges.emplace_back(qicad::geo::Line2d{points[i], points[(i + 1) % points.size()]});
+        }
+        return loop;
+    }
+
+}  // namespace
+
+TEST_CASE("geometry: a shape as polygons has each corner once, however its loops close") {
+    // Far from the origin, where an open loop's own area means nothing.
+    const std::vector<Vector2d> corners = {{100, 50}, {104, 50}, {104, 52}, {100, 52}};
+    const auto closed = BRep2d{{linesThrough(corners, true)}}.polygons(0.01);
+    const auto open = BRep2d{{linesThrough(corners, false)}}.polygons(0.01);
+    REQUIRE(closed.size() == 1);
+    CHECK(closed[0].outline == corners);
+    CHECK(closed[0].holes.empty());
+    CHECK(open == closed);
+
+    // A last edge that ends a rounding error from the first is closed already.
+    auto rounded = linesThrough(corners, true);
+    std::get<qicad::geo::Line2d>(rounded.edges.back()).end += Vector2d{1e-13, -1e-13};
+    CHECK(BRep2d{{rounded}}.polygons(0.01) == closed);
+
+    // Holes' closing edges may be left out too, and a shape turning the other way is turned round.
+    const BRep2d plate{{linesThrough({{0, 0}, {10, 0}, {10, 10}, {0, 10}}, false), linesThrough({{2, 2}, {2, 4}, {4, 4}, {4, 2}}, false)}};
+    const BRep2d backward{{plate.loops[0].reversed(), plate.loops[1].reversed()}};
+    for (const BRep2d& shape : {plate, backward}) {
+        const auto holed = shape.polygons(0.01);
+        REQUIRE(holed.size() == 1);
+        REQUIRE(holed[0].holes.size() == 1);
+        CHECK(holed[0].outline.size() == 4 && holed[0].holes[0].size() == 4);
+        CHECK(wellFormed(holed));
+        CHECK(near(area(holed), 96));
+    }
+}
+
+TEST_CASE("geometry: a shape's polygons have the holes that are in them") {
+    const auto disc = [](double radius) { return Circle2d{{30, -20}, radius}.brep(); };
+    const BRep2d ring = disc(10).subtracted(disc(8));
+    const BRep2d holed = ring.united(disc(5).subtracted(disc(2)));
+    const BRep2d apart = holed.united(Box2d{{50, 0}, {52, 2}}.brep());
+    for (const double tolerance : {0.5, 0.01, 0.0001}) {
+        // Each line is within the tolerance of its arc, so the area is within
+        // the tolerance times the length of the edges.
+        const auto close = [&](const BRep2d& shape, double length) {
+            const auto polygons = shape.polygons(tolerance);
+            return wellFormed(polygons) && std::abs(area(polygons) - shape.signedArea()) <= tolerance * length;
+        };
+        CHECK(close(ring, 2 * pi * 18));
+        CHECK(close(holed, 2 * pi * 25));
+        CHECK(close(apart, 2 * pi * 25 + 8));
+
+        const auto one = ring.polygons(tolerance);
+        REQUIRE(one.size() == 1);
+        CHECK(one[0].holes.size() == 1);
+
+        const auto two = holed.polygons(tolerance);
+        REQUIRE(two.size() == 2);
+        CHECK(two[0].holes.size() == 1 && two[1].holes.size() == 1);
+        // Each hole is inside its own outline, not the other's.
+        for (const auto& polygon : two) {
+            const bool outer = area(polygon.outline) > 150;
+            CHECK(std::abs(area(polygon.holes[0])) > (outer ? 100 : 0) && std::abs(area(polygon.holes[0])) < (outer ? 202 : 13));
+        }
+        CHECK(apart.polygons(tolerance).size() == 3);
+    }
+    // No tolerance picks one rather than leaving curves out.
+    for (const double none : {0.0, -1.0}) {
+        const auto picked = ring.polygons(none);
+        REQUIRE(picked.size() == 1);
+        CHECK(std::abs(area(picked) - ring.signedArea()) < 0.002 * 2 * pi * 18);
+    }
+    // Every kind of curve.
+    const BRep2d curved = Ellipse2d{{0, 0}, {3, 1}, {}}.brep().expanded(0.5);
+    const auto flat = curved.polygons(0.001);
+    REQUIRE(flat.size() == 1);
+    CHECK(wellFormed(flat));
+    CHECK(std::abs(area(flat) - curved.signedArea()) < 0.001 * 20);
+}
+
+TEST_CASE("geometry: loops enclosing nothing give no polygons") {
+    CHECK(BRep2d{}.polygons(0.01).empty());
+    CHECK((BRep2d{{BRep2d::Loop{}}}.polygons(0.01).empty()));
+    // A point, a line there and back, and three corners along one line, not at round numbers.
+    CHECK((BRep2d{{linesThrough({{3, 3}, {3, 3}, {3, 3}}, true)}}.polygons(0.01).empty()));
+    CHECK((BRep2d{{linesThrough({{3, 3}, {7, 4}}, true)}}.polygons(0.01).empty()));
+    CHECK((BRep2d{{linesThrough({{100.1, 70.3}, {100.2, 70.6}, {100.4, 71.2}}, true)}}.polygons(0.01).empty()));
+    // Beside a loop that does, they are left out, outlines and holes alike.
+    BRep2d square = Box2d{{0, 0}, {10, 10}}.brep();
+    square.loops.push_back(linesThrough({{3, 3}, {7, 4}}, true));
+    square.loops.push_back(linesThrough({{5, 5}, {5, 5}}, true));
+    const auto polygons = square.polygons(0.01);
+    REQUIRE(polygons.size() == 1);
+    CHECK(polygons[0].holes.empty());
+}

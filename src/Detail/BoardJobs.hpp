@@ -51,10 +51,6 @@ namespace qicad::detail {
         /// left undrilled and none removed for want of a connection.
         [[nodiscard]] static Result<std::vector<board::CopperShape>> wholeLands(const Board& board, const board::Item& item, const std::string& layer,
                                                                                 const Environment& environment);
-        /// What `item` has on the copper layer `layer`, as Board::copperShapes() finds it but with
-        /// every land left undrilled, as plots draw them.
-        [[nodiscard]] static Result<std::vector<board::CopperShape>> undrilledShapes(const Board& board, const board::Item& item, const std::string& layer,
-                                                                                     const Environment& environment);
         /// What `item` draws on `layer`, as Board::layerShapes() finds it but
         /// before any mask or paste margins, and without the openings vias and
         /// exposed copper make in a mask.  `undrawn` is as Board::copperShapes()

@@ -629,3 +629,63 @@ TEST_CASE("placed items: drilled holes are holeShape()'s, with their layers") {
         }
     }
 }
+
+TEST_CASE("placed items: footprints by reference, and their pads by number and function") {
+    const auto named = [](const std::string& reference, const std::string& layer, const std::string& at, const std::string& more) {
+        return "(footprint \"X\" (layer \"" + layer + "\") (at " + at + ") (property \"Reference\" \"" + reference + "\" (at 0 0) (layer \"F.SilkS\"))\n" + more + ")\n";
+    };
+    const auto pad = [](const std::string& number, const std::string& at, const std::string& function, const std::string& layer) {
+        return "(pad \"" + number + "\" smd rect (at " + at + ") (size 1 0.5) (layers \"" + layer + "\")" +
+               (function.empty() ? "" : " (pinfunction \"" + function + "\")") + ")\n";
+    };
+    const qicad::Board b = parsed(
+        named("U1", "F.Cu", "0 0", pad("1", "1 0", "GND", "F.Cu") + pad("EP", "2 0", "GND", "F.Cu") + pad("EP", "3 0", "", "F.Cu") + pad("", "4 0", "", "F.Cu") +
+                                       pad("2", "5 0", "1", "F.Cu")) +
+        named("J1", "B.Cu", "10 20 90", pad("A", "3 1 90", "D+", "B.Cu")) + named("U1", "F.Cu", "30 0", "") + named("", "F.Cu", "40 0", "") +
+        named("${PREFIX}7", "F.Cu", "50 0",
+              "(property \"PREFIX\" \"R\" (at 0 0) (layer \"F.SilkS\"))\n(variant (name \"Lite\") (field (name \"PREFIX\") (value \"C\")))\n"));
+    using Footprints = std::vector<const FootprintInstanceItem*>;
+
+    // Every one sharing a reference, in order, and exactly matched.
+    CHECK((b.footprints("U1", environment) == Footprints{&footprintAt(b, 0), &footprintAt(b, 2)}));
+    CHECK((b.footprints("J1", environment) == Footprints{&footprintAt(b, 1)}));
+    CHECK(b.footprints("u1", environment).empty());
+    CHECK(b.footprints("U", environment).empty());
+    CHECK(b.footprints("", environment).empty());
+
+    // As reference() shows them.
+    qicad::Environment shown = environment.forBoard(b, "");
+    CHECK((b.footprints("R7", shown) == Footprints{&footprintAt(b, 4)}));
+    CHECK(b.footprints("${PREFIX}7", shown).empty());
+    shown.variant = "Lite";
+    CHECK((b.footprints("C7", shown) == Footprints{&footprintAt(b, 4)}));
+    CHECK(b.footprints("R7", shown).empty());
+
+    const FootprintInstanceItem& u1 = footprintAt(b, 0);
+    const auto xs = [](const std::vector<const board::PadItem*>& pads) {
+        std::vector<double> out;
+        for (const auto* found : pads) {
+            out.push_back(found->position().position.x());
+        }
+        return out;
+    };
+    CHECK((xs(u1.pads("1")) == std::vector<double>{1}));
+    CHECK((xs(u1.pads("EP")) == std::vector<double>{2, 3}));
+    CHECK((xs(u1.padsWithFunction("GND")) == std::vector<double>{1, 2}));
+    CHECK((xs(u1.padsWithFunction("1")) == std::vector<double>{5}));  // another pad's number
+    CHECK(u1.pads("GND").empty() && u1.pads("ep").empty() && u1.pads("").empty());
+    CHECK(u1.padsWithFunction("EP").empty() && u1.padsWithFunction("").empty());
+
+    // On a turned footprint on the back, a pad found is where its copper is.
+    const FootprintInstanceItem& j1 = footprintAt(b, 1);
+    const auto found = j1.pads("A");
+    REQUIRE(found.size() == 1);
+    CHECK(found == j1.padsWithFunction("D+"));
+    CHECK(found[0]->parent() == &j1);
+    const board::PadItem placed = found[0]->toBoardSpace();
+    const auto shapes = copper(b, b.items()[1], "B.Cu");
+    REQUIRE(shapes.size() == 1);
+    const auto box = shapes[0].shape.boundingBox();
+    CHECK(near(placed.position().position, (box.min() + box.max()) / 2.0));
+    CHECK(near(placed.position().position, Point2d{11, 17}));
+}

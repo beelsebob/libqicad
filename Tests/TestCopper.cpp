@@ -316,6 +316,61 @@ TEST_CASE("copper: pad shapes") {
     CHECK(near(padArea("custom (size 1 1) (options (clearance outline) (anchor circle)) " + primitive), pi / 4 + 0.5));
 }
 
+TEST_CASE("copper: lands left undrilled are whole") {
+    using qicad::board::LandHoles;
+    const auto land = [](const qicad::Board& b, LandHoles holes) {
+        const auto parts = b.copperShapes(b.items().front(), "F.Cu", environment, holes);
+        const auto joined = b.copperShape(b.items().front(), "F.Cu", environment, holes);
+        if (!parts || !joined || parts->size() != 1 || std::abs(joined->signedArea() - parts->front().shape.signedArea()) > 1e-9) {
+            test::fail(__FILE__, __LINE__, "no single land");
+            return BRep2d{};
+        }
+        return parts->front().shape;
+    };
+    const auto pad = [](const std::string& body) { return board("(footprint \"L:F\" (layer \"F.Cu\") (at 5 5 30) (pad \"1\" " + body + "))"); };
+    struct Case {
+        qicad::Board board;
+        double whole;
+        double drilled;  ///< The area the hole takes out.
+    };
+    const double half = pi * 0.25 * 0.25;
+    const std::vector<Case> cases = {
+        {pad("thru_hole circle (at 0 0) (size 1 1) (drill 0.5) (layers \"*.Cu\")"), pi / 4, half},
+        {pad("thru_hole oval (at 0 0) (size 3 2) (drill oval 1.5 0.5) (layers \"*.Cu\")"), 2 + pi, 0.5 + half},
+        {pad("thru_hole rect (at 0 0) (size 3 2) (drill 0.5 (offset 0.75 0)) (layers \"*.Cu\")"), 6, half},
+        // Castellated: the land's edge runs through the middle of the hole.
+        {pad("thru_hole rect (at 0 0) (size 2 2) (drill 0.5 (offset 1 0)) (layers \"*.Cu\")"), 4, half / 2},
+        {board("(via (at 1 2) (size 0.8) (drill 0.5) (layers \"F.Cu\" \"B.Cu\") (net \"GND\"))"), pi * 0.16, half},
+    };
+    for (const auto& [b, whole, drilled] : cases) {
+        const BRep2d undrilled = land(b, LandHoles::Undrilled);
+        CHECK(undrilled.loops.size() == 1);
+        CHECK(near(undrilled.signedArea(), whole));
+        CHECK(near(land(b, LandHoles::Drilled).signedArea(), whole - drilled));
+        // Left out, it is drilled, as it ever was.
+        CHECK(b.copperShapes(b.items().front(), "F.Cu", environment).value() ==
+              b.copperShapes(b.items().front(), "F.Cu", environment, LandHoles::Drilled).value());
+        CHECK(b.copperShapes(b.items().front(), "F.Cu", environment, b.zoneFills(), LandHoles::Undrilled).value() ==
+              b.copperShapes(b.items().front(), "F.Cu", environment, LandHoles::Undrilled).value());
+    }
+
+    // A custom pad's own opening, here inside a ring round a small drilled anchor, is no drilled hole.
+    const auto custom = pad(
+        "thru_hole custom (at 0 0) (size 1 1) (drill 0.5) (layers \"*.Cu\") (options (clearance outline) (anchor circle))\n"
+        "  (primitives (gr_circle (center 0 0) (end 2 0) (width 0.5) (fill no)) (gr_line (start 0 0) (end 2 0) (width 0.2)))");
+    const BRep2d opened = land(custom, LandHoles::Undrilled);
+    const BRep2d drilled = land(custom, LandHoles::Drilled);
+    CHECK(opened.loops.size() == 2);
+    CHECK(drilled.loops.size() == 3);
+    CHECK(near(opened.signedArea() - drilled.signedArea(), half));
+
+    // Layers a via is not connected on lose its land all the same, and a layer must be copper.
+    const auto removed = board("(via (at 0 0) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net \"GND\") (remove_unused_layers yes) (keep_end_layers yes))");
+    CHECK(removed.copperShapes(removed.items().front(), "In1.Cu", environment, LandHoles::Undrilled).value().empty());
+    CHECK(removed.copperShapes(removed.items().front(), "F.Cu", environment, LandHoles::Undrilled).value().size() == 1);
+    CHECK(!removed.copperShapes(removed.items().front(), "F.SilkS", environment, LandHoles::Undrilled));
+}
+
 TEST_CASE("copper: pads on the layers they list, shaped by their padstack") {
     const auto b = board(
         "(footprint \"L:F\" (layer \"F.Cu\") (at 10 10 90)\n"

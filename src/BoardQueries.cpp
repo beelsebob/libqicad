@@ -11,6 +11,7 @@
 #include <string_view>
 #include <type_traits>
 #include <variant>
+#include <vector>
 
 #include "Detail/Colours.hpp"
 #include "Detail/Copper.hpp"
@@ -392,6 +393,19 @@ namespace qicad {
             }
         }
         return std::nullopt;
+    }
+
+    std::vector<const board::FootprintInstanceItem*> Board::footprints(std::string_view reference, const Environment& environment) const {
+        std::vector<const board::FootprintInstanceItem*> out;
+        if (reference.empty()) {
+            return out;
+        }
+        for (const auto& item : items()) {
+            if (const auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&item); footprint && footprint->reference(environment) == reference) {
+                out.push_back(footprint);
+            }
+        }
+        return out;
     }
 
     std::size_t Board::copperLayerCount() const {

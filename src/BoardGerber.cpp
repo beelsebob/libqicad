@@ -599,7 +599,7 @@ namespace qicad {
                 const auto& items = _board.items();
                 for (std::size_t i = 0; i < items.size(); ++i) {
                     const board::Item& item = items[i];
-                    auto shapes = detail::BoardAccess::undrilledShapes(_board, item, layer, _environment);
+                    auto shapes = _board.copperShapes(item, layer, _environment, board::LandHoles::Undrilled);
                     if (!shapes) {
                         return std::unexpected(shapes.error());
                     }

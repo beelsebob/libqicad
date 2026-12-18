@@ -4,6 +4,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "QiCad/Board/Footprint.hpp"
 #include "QiCad/Board/ParentedItem.hpp"
@@ -14,6 +15,8 @@
 #include "QiCad/PlacedItem.hpp"
 
 namespace qicad::board {
+
+    struct PadItem;
 
     /// A footprint placed on a board: the board's copy of the definition, and
     /// where and how it is placed.  It is written as one
@@ -78,6 +81,16 @@ namespace qicad::board {
 
         /// Its `Reference` field, as field() gives it; empty without one.
         [[nodiscard]] std::string reference(const Environment& environment) const;
+
+        /// The pads numbered exactly `number`, in file order: all of them, as a
+        /// split pad's parts share one, and none for an empty string, so never
+        /// the unnumbered pads.  A pad's toBoardSpace() is it placed on the
+        /// board.  The pointers are good until the footprint changes.
+        [[nodiscard]] std::vector<const PadItem*> pads(std::string_view number) const;
+        /// The pads whose `pinFunction` is exactly `function`, as pads() gives
+        /// them.  It is kept apart because one pad's number can be another's
+        /// function.
+        [[nodiscard]] std::vector<const PadItem*> padsWithFunction(std::string_view function) const;
 
         /// What its fields, as field() gives them, say of the component: its
         /// capacitance, rated voltage, part number and so on.

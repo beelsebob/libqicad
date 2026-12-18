@@ -628,6 +628,8 @@ program using it need not work it out again:
 ```cpp
 auto mask = board->layerShape("F.Mask", context);       // openings: margins, untented vias, webs healed
 auto parts = board->layerShapes(item, "F.Paste", context); // one item's, a part at a time
+auto lands = board->copperShapes(item, "F.Cu", environment, board::LandHoles::Undrilled); // whole, as plotted
+for (const geo::PolygonWithHoles2d& polygon : mask->polygons(0.005)) {}   // points: an outline, its holes
 
 std::vector<board::UndrawnItem> undrawn;                       // to show what can be drawn:
 auto shown = board->layerShape("F.Mask", context, &undrawn);   // all but these, each with its layer and error
@@ -669,6 +671,15 @@ for (const board::DrilledHole& hole : board->drilledHoles()) {}      // vias' an
 
 for (const auto& [symbol, sheet] : schematic->allItems<schematic::ItemType::SymbolInstance>(environment)) {
     std::println("{}", sheet.path);                                  // a sheet used twice gives its items twice
+}
+```
+
+Footprints and pads are found by name, all of them, as several may share one:
+
+```cpp
+for (const board::FootprintInstanceItem* u14 : board->footprints("U14", environment.forBoard(*board, "board.kicad_pcb"))) {
+    for (const board::PadItem* pad : u14->pads("C1")) { pad->toBoardSpace(); }
+    auto grounds = u14->padsWithFunction("GND");
 }
 ```
 

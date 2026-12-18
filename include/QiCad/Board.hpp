@@ -176,6 +176,13 @@ namespace qicad {
             friend bool operator==(const CopperShape&, const CopperShape&) = default;
         };
 
+        /// Whether pads' and vias' lands have their own holes taken out (see
+        /// Board::copperShapes()).
+        enum class LandHoles {
+            Drilled,    ///< Each land has its own hole taken out.
+            Undrilled,  ///< Lands are left whole.
+        };
+
         /// An item left out of a layer's shapes because it could not be drawn
         /// (see Board::layerShape()).
         struct UndrawnItem {
@@ -388,6 +395,14 @@ namespace qicad {
         /// The top-level item with this UUID (an item inside a footprint is not
         /// matched).
         [[nodiscard]] std::optional<board::Item> item(const Uuid& uuid) const;
+        /// The footprints whose reference is exactly `reference`, in board order:
+        /// all of them, as several may share one, and none for an empty string.
+        /// References are as FootprintInstanceItem::reference(environment) gives
+        /// them, so variants apply, and text variables when
+        /// `environment.board` is set (Environment::forBoard()).  Each call
+        /// works out every footprint's, so to look up many, make a map.  The
+        /// pointers are good until the board changes.
+        [[nodiscard]] std::vector<const board::FootprintInstanceItem*> footprints(std::string_view reference, const Environment& environment) const;
 
         // A layer index is a layer's `id` in the layer table.  Only copper
         // layers (named `*.Cu`) carry pads; their stack order is their order
@@ -615,6 +630,21 @@ namespace qicad {
         [[nodiscard]] Result<std::vector<board::CopperShape>> copperShapes(const board::Item& item, const std::string& layer, const Environment& environment,
                                                                            const board::ZoneFills& fills,
                                                                            std::vector<board::UndrawnItem>* undrawn = nullptr) const;
+        /// As copperShapes(item, layer, environment), but with `holes` saying
+        /// whether each land has its own hole taken out.  Undrilled, lands are
+        /// as Gerber export plots them, with no notch where a drill reaches
+        /// their edge, as on a castellated pad.  Nothing else changes: lands
+        /// are removed from layers as ever, openings in a custom pad's own
+        /// shape stay, and a non-plated pad whose drill covers its land still
+        /// has none.
+        [[nodiscard]] Result<std::vector<board::CopperShape>> copperShapes(const board::Item& item, const std::string& layer, const Environment& environment,
+                                                                           board::LandHoles holes,
+                                                                           std::vector<board::UndrawnItem>* undrawn = nullptr) const;
+        /// As copperShapes(item, layer, environment, holes), zones taking their
+        /// fills from `fills` rather than from zoneFills().
+        [[nodiscard]] Result<std::vector<board::CopperShape>> copperShapes(const board::Item& item, const std::string& layer, const Environment& environment,
+                                                                           const board::ZoneFills& fills, board::LandHoles holes,
+                                                                           std::vector<board::UndrawnItem>* undrawn = nullptr) const;
         /// What `item` makes on any layer of the board, `layer`, a part at a
         /// time as copperShapes() gives them: on a copper layer exactly
         /// copperShapes().  On another layer, each item drawn there as the
@@ -682,6 +712,11 @@ namespace qicad {
         /// The copper of `item` on `layer`, its parts (copperShapes()) joined into one shape.
         [[nodiscard]] Result<geo::BRep2d> copperShape(const board::Item& item, const std::string& layer, const Environment& environment,
                                                       std::vector<board::UndrawnItem>* undrawn = nullptr) const;
+        /// As copperShape(item, layer, environment), with `holes` as
+        /// copperShapes() has it.  Where an item's parts overlap, as two pads
+        /// of a footprint may, drilled lands let another's copper cover a hole.
+        [[nodiscard]] Result<geo::BRep2d> copperShape(const board::Item& item, const std::string& layer, const Environment& environment,
+                                                      board::LandHoles holes, std::vector<board::UndrawnItem>* undrawn = nullptr) const;
         /// The holes drilled through `item` on the copper layer `layer`, in
         /// board coordinates: a via's drill on each layer it spans, and each
         /// pad's drill, plated or not, on every layer, a disc or a slot
@@ -2633,13 +2668,14 @@ namespace qicad {
         /// paste margins, and without the openings vias and exposed copper make
         /// in a mask; `fills` null means
         /// a job's copy, whose zones' fills must be passed to it.  `wholeLandsOnly`
-        /// gives only pads and vias, their own holes left undrilled; `undrilled`
-        /// leaves every land undrilled, layer removal still applying.  `lines`,
+        /// gives only pads and vias, their own holes left undrilled; `holes`
+        /// is as copperShapes() has it.  `lines`,
         /// when given, gathers the lines of the text drawn, on the board.
         /// `undrawn` is as copperShapes() has it.
         [[nodiscard]] Result<std::vector<board::CopperShape>> shapesOn(const board::Item& item, const std::string& layer, const Environment& environment,
                                                                        const board::ZoneFills* fills, bool wholeLandsOnly = false,
-                                                                       std::vector<detail::TextLine>* lines = nullptr, bool undrilled = false,
+                                                                       std::vector<detail::TextLine>* lines = nullptr,
+                                                                       board::LandHoles holes = board::LandHoles::Drilled,
                                                                        std::vector<board::UndrawnItem>* undrawn = nullptr) const;
 
         /// The zones' fills to draw with, or null for a job's copy, which has

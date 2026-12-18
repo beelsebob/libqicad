@@ -4,6 +4,7 @@
 #include "QiCad/Footprint.hpp"
 
 #include <iterator>
+#include <string_view>
 #include <vector>
 
 namespace qicad {
@@ -36,6 +37,29 @@ namespace qicad {
 
     FootprintPadIterator Board::pads() const {
         return FootprintPadIterator(items());
+    }
+
+    namespace {
+
+        template <class Predicate>
+        std::vector<const board::PadItem*> padsIf(const board::FootprintContent& footprint, const Predicate& matches) {
+            std::vector<const board::PadItem*> out;
+            for (const board::PadItem& pad : FootprintPadIterator(footprint)) {
+                if (matches(pad)) {
+                    out.push_back(&pad);
+                }
+            }
+            return out;
+        }
+
+    }  // namespace
+
+    std::vector<const board::PadItem*> board::FootprintInstanceItem::pads(std::string_view number) const {
+        return padsIf(footprint, [&](const PadItem& pad) { return !number.empty() && pad.number == number; });
+    }
+
+    std::vector<const board::PadItem*> board::FootprintInstanceItem::padsWithFunction(std::string_view function) const {
+        return padsIf(footprint, [&](const PadItem& pad) { return !function.empty() && pad.pinFunction == function; });
     }
 
 }  // namespace qicad

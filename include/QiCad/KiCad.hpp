@@ -38,6 +38,7 @@
 #include "QiCad/Geometry/OffsetCurve.hpp"
 #include "QiCad/Geometry/OrientedBox.hpp"
 #include "QiCad/Geometry/Polygon.hpp"
+#include "QiCad/Geometry/PolygonWithHoles.hpp"
 #include "QiCad/Geometry/RigidTransform.hpp"
 #include "QiCad/Geometry/RoundBox.hpp"
 #include "QiCad/Geometry/Transform.hpp"
