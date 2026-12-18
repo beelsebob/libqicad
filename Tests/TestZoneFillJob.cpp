@@ -824,13 +824,22 @@ namespace {
 
 }  // namespace
 
-TEST_CASE("zone fill job: through any edits, what it leaves is what filling the whole board makes") {
-    for (const unsigned seed : {1U, 2U, 3U}) {
+// A case for each seed, so that none takes long.
+namespace {
+
+    void fillThroughEdits(unsigned seed) {
         qicad::Board b = parsed(zones() + busy);
         fillAndCheck(b);
         editAtRandom(b, seed, 40, environment, nullptr);
     }
-}
+
+}  // namespace
+
+TEST_CASE("zone fill job: through any edits, what it leaves is what filling the whole board makes, 1") { fillThroughEdits(1); }
+
+TEST_CASE("zone fill job: through any edits, what it leaves is what filling the whole board makes, 2") { fillThroughEdits(2); }
+
+TEST_CASE("zone fill job: through any edits, what it leaves is what filling the whole board makes, 3") { fillThroughEdits(3); }
 
 TEST_CASE("zone fill job: under rules too") {
     auto rules = qicad::CustomRules::parse(

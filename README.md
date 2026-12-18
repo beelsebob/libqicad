@@ -50,11 +50,32 @@ text, and cloning libraries; found with pkg-config), and libcurl and libarchive 
 automatically).
 
 ```bash
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --preset release
 ```
 
 ```bash
-cmake --build build && ctest --test-dir build
+cmake --build --preset release && ctest --preset release
+```
+
+The presets (`CMakePresets.json`) need Ninja. `release`, in `build/release`, is what the tests
+normally run against, with all the effects of optimisation. `debug`, in `build/debug`, is
+unoptimised, with assertions, for finding out what is going on. Without a preset or a build
+type, CMake builds Release.
+
+A release build holds the unit tests to a time limit: each case may take at most 0.5 s, and
+all of them 0.2 s on average (`Tests/CMakeLists.txt`). `qicad_tests` prints how long each case
+took and lists the slowest; `qicad_tests NAME` runs only the cases whose names contain `NAME`.
+
+The performance tests are left out of those runs. Run them when a change may affect speed, all
+of them or one area's (`brep`, `clearances`, `copper`, `designRules`, `drawing`,
+`spatialIndex` or `zoneFill`):
+
+```bash
+ctest --preset performance
+```
+
+```bash
+ctest --preset performance -R performance_zoneFill
 ```
 
 The tests read the PDFs the library draws back with PDFium, which they build from the
@@ -595,11 +616,11 @@ into the output directory, leaving its other files alone), design blocks
 could only be read in part are reported and not written):
 
 ```bash
-./build/qicad validate path/to/project.kicad_pro path/to/project.kicad_prl
+./build/release/qicad validate path/to/project.kicad_pro path/to/project.kicad_prl
 ```
 
 ```bash
-./build/qicad roundtrip --lenient in.kicad_pro out.kicad_pro
+./build/release/qicad roundtrip --lenient in.kicad_pro out.kicad_pro
 ```
 
 `qicad upgrade` writes each file that is in an older format in the newest one libqicad
@@ -615,7 +636,7 @@ older than the first migration, are refused, as are projects whose mask and past
 have since moved to the board. It exits with 0, or 1 if any file could not be upgraded:
 
 ```bash
-./build/qicad upgrade --dry-run path/to/root.kicad_sch path/to/library.pretty
+./build/release/qicad upgrade --dry-run path/to/root.kicad_sch path/to/library.pretty
 ```
 
 `qicad downgrade --to VERSION` writes each file that is in a newer format than KiCad VERSION
@@ -659,7 +680,7 @@ written as it is. The exit status then follows the files it could not read or wr
 not the findings. Its output and exit status are as `upgrade`'s:
 
 ```bash
-./build/qicad downgrade --to 10 path/to/board.kicad_pcb path/to/root.kicad_sch
+./build/release/qicad downgrade --to 10 path/to/board.kicad_pcb path/to/root.kicad_sch
 ```
 
 `qicad erc` checks the electrical rules of a project's top-level sheets and those below
@@ -674,7 +695,7 @@ project's, with KiCad's path variables, the project's text variables and any
 `--var NAME=VALUE`; `--no-libraries` leaves them out. Its exit status is as `drc`'s:
 
 ```bash
-./build/qicad erc path/to/root.kicad_sch
+./build/release/qicad erc path/to/root.kicad_sch
 ```
 
 `qicad annotate` gives a project's symbols their references, in all its top-level sheets
@@ -694,7 +715,7 @@ with 0 if the annotation is then sound, 1 if it has errors left, such as two sym
 one reference, and 2 if it could not be done:
 
 ```bash
-./build/qicad annotate --dry-run path/to/root.kicad_sch
+./build/release/qicad annotate --dry-run path/to/root.kicad_sch
 ```
 
 `qicad renumberPages` saves the page numbers that plots, ERC and netlists give to sheets
@@ -704,7 +725,7 @@ schematic in its own KiCad major version's format as `annotate` does, and takes
 `--dry-run` too. It exits with 0, or 2 if it could not be done:
 
 ```bash
-./build/qicad renumberPages --dry-run path/to/root.kicad_sch
+./build/release/qicad renumberPages --dry-run path/to/root.kicad_sch
 ```
 
 `qicad updateBoard` updates a board from its schematic, as KiCad's Update PCB from
@@ -728,9 +749,9 @@ list each with `--verbose`), take `--dry-run`, and exit with 0, or 2 if it could
 not be done:
 
 ```bash
-./build/qicad updateBoard --dry-run path/to/project.kicad_pro
-./build/qicad updateBoard --fp-lib-table path/to/fp-lib-table --delete-unused path/to/board.kicad_pcb
-./build/qicad updateSchematic --no-net-names path/to/project.kicad_pro
+./build/release/qicad updateBoard --dry-run path/to/project.kicad_pro
+./build/release/qicad updateBoard --fp-lib-table path/to/fp-lib-table --delete-unused path/to/board.kicad_pcb
+./build/release/qicad updateSchematic --no-net-names path/to/project.kicad_pro
 ```
 
 `qicad boardSetting` and `qicad schematicSetting` list, read and change the settings of a
@@ -745,9 +766,9 @@ board takes a moment and the rest of its file is left as it was. A board's proje
 top-level ones has its project's settings:
 
 ```bash
-./build/qicad boardSetting ls path/to/board.kicad_pcb board.design_settings.rules
-./build/qicad boardSetting set path/to/board.kicad_pcb board.design_settings.rules.min_clearance 0.15
-./build/qicad schematicSetting get path/to/sheet.kicad_sch schematic.connection_grid_size
+./build/release/qicad boardSetting ls path/to/board.kicad_pcb board.design_settings.rules
+./build/release/qicad boardSetting set path/to/board.kicad_pcb board.design_settings.rules.min_clearance 0.15
+./build/release/qicad schematicSetting get path/to/sheet.kicad_sch schematic.connection_grid_size
 ```
 
 `interact` opens a full-screen menu of the settings on the terminal instead. It shows a
@@ -768,7 +789,7 @@ place at every level. Every other row is shaded slightly.
 - `q` quits, asking whether to save.
 
 ```bash
-./build/qicad boardSetting interact path/to/board.kicad_pcb
+./build/release/qicad boardSetting interact path/to/board.kicad_pcb
 ```
 
 `qicad assignFootprints` opens a full-screen list of the components of a project that go on
@@ -874,8 +895,8 @@ The row still shows the Value as written:
   the list is on the terminal is printed when it is left.
 
 ```bash
-./build/qicad assignFootprints path/to/project.kicad_pro
-./build/qicad assignFootprints --fp-lib-table path/to/fp-lib-table path/to/project.kicad_pro
+./build/release/qicad assignFootprints path/to/project.kicad_pro
+./build/release/qicad assignFootprints --fp-lib-table path/to/fp-lib-table path/to/project.kicad_pro
 ```
 
 `qicad installLibrary` installs a library, or collection of them, from a URL as
@@ -885,7 +906,7 @@ trust an SSH host it does not know. On a terminal it shows a clone's progress as
 and a download's as a progress bar:
 
 ```bash
-./build/qicad installLibrary https://github.com/example/kicad-libraries.git
+./build/release/qicad installLibrary https://github.com/example/kicad-libraries.git
 ```
 
 `qicad drc` checks a board's design rules, under the project and custom rules
@@ -893,7 +914,7 @@ beside it (or those named by `--project` and `--rules`), and exits with 0 if it 
 errors, 1 if it has, and 2 if it could not be checked:
 
 ```bash
-./build/qicad drc path/to/board.kicad_pcb
+./build/release/qicad drc path/to/board.kicad_pcb
 ```
 
 It lists errors, then warnings, and ends with a summary saying how many of the checks
@@ -937,7 +958,7 @@ KiCad writes one (`drc::reportFile()`), for what reads those; `--all` adds the i
 and excluded violations there too:
 
 ```bash
-./build/qicad drc --rpt path/to/board.kicad_pcb > board.rpt
+./build/release/qicad drc --rpt path/to/board.kicad_pcb > board.rpt
 ```
 
 ```

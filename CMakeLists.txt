@@ -54,6 +54,17 @@ project(qicad
     DESCRIPTION "Clean-room C++23 library for reading and writing KiCad project files"
     LANGUAGES CXX)
 
+# --- build type ---------------------------------------------------------------
+
+# With no build type the library would be compiled without optimisation, which
+# is neither what is shipped nor convenient to debug, and takes the tests
+# several times as long.
+get_property(qicad_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+if(PROJECT_IS_TOP_LEVEL AND NOT qicad_multi_config AND NOT CMAKE_BUILD_TYPE)
+    message(STATUS "qicad: no build type given, so building Release")
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Debug, Release, RelWithDebInfo or MinSizeRel" FORCE)
+endif()
+
 # --- Homebrew upgrades --------------------------------------------------------
 
 # Homebrew's pkg-config files name a package's versioned keg
@@ -575,7 +586,11 @@ if(QICAD_BUILD_TESTS)
                      DOC "FreeCAD's command-line program, for checking STEP exports")
         if(QICAD_FREECADCMD)
             set(step_everything --no-components)
-            foreach(board twoLayer backdrills stackedVias random countersinks edgeLands)
+            # `dense` has vias, tracks, zones and pads of one net crossing at odd angles
+            # on every layer, a via close beside a backdrill, and silkscreen digits whose
+            # strokes' offsets stop.  Keep the boards small:
+            # FreeCAD's booleans take minutes over a few thousand faces.
+            foreach(board twoLayer backdrills stackedVias dense countersinks edgeLands)
                 foreach(variant raised flat)
                     set(name ${board}_${variant})
                     # Raised pads and open vias; or flat pads and every via filled.
@@ -592,8 +607,9 @@ if(QICAD_BUILD_TESTS)
                              ${QICAD_FREECADCMD} ${CMAKE_CURRENT_SOURCE_DIR}/Tests/FreeCAD/checkStep.py)
                     set_tests_properties(freecad_export_${name} freecad_export_${name}_unfused PROPERTIES LABELS freecad
                                          FIXTURES_SETUP freecad_${name})
+                    # FreeCAD's booleans run on several cores, so fewer at once under `ctest -j`.
                     set_tests_properties(freecad_check_${name} PROPERTIES LABELS freecad FIXTURES_REQUIRED freecad_${name}
-                                         PASS_REGULAR_EXPRESSION "RESULT pass" TIMEOUT 1800)
+                                         PASS_REGULAR_EXPRESSION "RESULT pass" TIMEOUT 1800 PROCESSORS 2)
                 endforeach()
             endforeach()
             file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/freecad)

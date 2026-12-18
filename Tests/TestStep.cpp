@@ -11,6 +11,7 @@
 #include <regex>
 #include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -48,19 +49,109 @@ namespace {
 
     std::string text(const std::vector<std::uint8_t>& data) { return {data.begin(), data.end()}; }
 
+    // --- reading instances back -------------------------------------------------------
+    //
+    // Scanned by hand: std::regex took longer to look through a file than the
+    // library did to write it.
+
+    /// Calls `with(id, parameters)` for every instance `#id=KEYWORD(parameters);`.
+    template <typename With>
+    void eachInstance(std::string_view file, std::string_view keyword, With with) {
+        const std::string opening = "=" + std::string(keyword) + "(";
+        for (std::size_t at = file.find(opening); at != std::string_view::npos; at = file.find(opening, at + opening.size())) {
+            std::size_t id = at;
+            while (id > 0 && file[id - 1] >= '0' && file[id - 1] <= '9') {
+                --id;
+            }
+            if (id == at || id == 0 || file[id - 1] != '#') {
+                continue;
+            }
+            const std::size_t start = at + opening.size();
+            bool quoted = false;
+            std::size_t end = start;
+            while (end < file.size() && (quoted || file[end] != ';')) {
+                quoted = quoted != (file[end] == '\'');
+                ++end;
+            }
+            if (end < file.size() && end > start && file[end - 1] == ')') {
+                with(file.substr(id, at - id), file.substr(start, end - 1 - start));
+            }
+        }
+    }
+
+    /// What lies between the commas of `parameters` outside its strings and
+    /// parentheses.
+    std::vector<std::string_view> fieldsOf(std::string_view parameters) {
+        std::vector<std::string_view> out;
+        bool quoted = false;
+        int depth = 0;
+        std::size_t start = 0;
+        for (std::size_t at = 0; at < parameters.size(); ++at) {
+            const char c = parameters[at];
+            if (c == '\'') {
+                quoted = !quoted;
+            } else if (!quoted && c == '(') {
+                ++depth;
+            } else if (!quoted && c == ')') {
+                --depth;
+            } else if (!quoted && depth == 0 && c == ',') {
+                out.push_back(parameters.substr(start, at - start));
+                start = at + 1;
+            }
+        }
+        out.push_back(parameters.substr(start));
+        return out;
+    }
+
+    /// `field` without the character at each end: a string's quotes or a
+    /// list's parentheses.
+    std::string_view within(std::string_view field) { return field.size() < 2 ? std::string_view() : field.substr(1, field.size() - 2); }
+
+    /// The number of the instance `field` refers to, `#12`; or empty.
+    std::string_view referenceIn(std::string_view field) { return field.starts_with('#') ? field.substr(1) : std::string_view(); }
+
+    double realIn(std::string_view field) { return std::stod(std::string(field)); }
+
+    /// Each unnamed CARTESIAN_POINT in three dimensions, by its number.
+    std::map<std::string_view, std::array<double, 3>> pointsOf(std::string_view file) {
+        std::map<std::string_view, std::array<double, 3>> out;
+        eachInstance(file, "CARTESIAN_POINT", [&](std::string_view id, std::string_view parameters) {
+            const auto fields = fieldsOf(parameters);
+            if (fields.size() != 2 || fields[0] != "''") {
+                return;
+            }
+            const auto at = fieldsOf(within(fields[1]));
+            if (at.size() == 3) {
+                out[id] = {realIn(at[0]), realIn(at[1]), realIn(at[2])};
+            }
+        });
+        return out;
+    }
+
+    /// The number of the point each AXIS2_PLACEMENT_3D is at, by its number.
+    std::map<std::string_view, std::string_view> placementsOf(std::string_view file) {
+        std::map<std::string_view, std::string_view> out;
+        eachInstance(file, "AXIS2_PLACEMENT_3D", [&](std::string_view id, std::string_view parameters) {
+            const auto fields = fieldsOf(parameters);
+            if (fields.size() > 2 && fields[0] == "''") {
+                out[id] = referenceIn(fields[1]);
+            }
+        });
+        return out;
+    }
+
     /// Whether every EDGE_CURVE is used by exactly two ORIENTED_EDGEs, once
     /// each way: the shells are closed and consistently oriented.
     bool closedShells(const std::string& file) {
-        static const std::regex edgeCurve(R"(#(\d+)=EDGE_CURVE\()");
-        static const std::regex oriented(R"(=ORIENTED_EDGE\('',\*,\*,#(\d+),\.(T|F)\.\))");
-        std::map<std::string, std::pair<int, int>> uses;
-        for (auto it = std::sregex_iterator(file.begin(), file.end(), edgeCurve); it != std::sregex_iterator(); ++it) {
-            uses[(*it)[1].str()] = {0, 0};
-        }
-        for (auto it = std::sregex_iterator(file.begin(), file.end(), oriented); it != std::sregex_iterator(); ++it) {
-            auto& [forward, backward] = uses[(*it)[1].str()];
-            ((*it)[2].str() == "T" ? forward : backward) += 1;
-        }
+        std::map<std::string_view, std::pair<int, int>> uses;
+        eachInstance(file, "EDGE_CURVE", [&](std::string_view id, std::string_view) { uses[id] = {0, 0}; });
+        eachInstance(file, "ORIENTED_EDGE", [&](std::string_view, std::string_view parameters) {
+            const auto fields = fieldsOf(parameters);
+            if (fields.size() == 5) {
+                auto& [forward, backward] = uses[referenceIn(fields[3])];
+                (fields[4] == ".T." ? forward : backward) += 1;
+            }
+        });
         return !uses.empty() && std::ranges::all_of(uses, [](const auto& use) { return use.second == std::pair{1, 1}; });
     }
 
@@ -71,13 +162,11 @@ namespace {
     };
 
     Extent extentOf(const std::string& file) {
-        static const std::regex point(R"(CARTESIAN_POINT\('',\(([^,]+),([^,]+),([^)]+)\)\))");
         Extent out;
-        for (auto it = std::sregex_iterator(file.begin(), file.end(), point); it != std::sregex_iterator(); ++it) {
+        for (const auto& [id, at] : pointsOf(file)) {
             for (std::size_t i = 0; i < 3; ++i) {
-                const double v = std::stod((*it)[i + 1].str());
-                out.low[i] = std::min(out.low[i], v);
-                out.high[i] = std::max(out.high[i], v);
+                out.low[i] = std::min(out.low[i], at[i]);
+                out.high[i] = std::max(out.high[i], at[i]);
             }
         }
         return out;
@@ -90,43 +179,41 @@ namespace {
 
     /// Each VERTEX_POINT of the file, by its number, where it is.
     std::map<std::string, std::array<double, 3>> verticesOf(const std::string& file) {
-        static const std::regex point(R"(#(\d+)=CARTESIAN_POINT\('',\(([^,]+),([^,]+),([^)]+)\)\))");
-        static const std::regex vertex(R"(#(\d+)=VERTEX_POINT\('',#(\d+)\))");
-        std::map<std::string, std::array<double, 3>> points;
-        for (auto it = std::sregex_iterator(file.begin(), file.end(), point); it != std::sregex_iterator(); ++it) {
-            points[(*it)[1].str()] = {std::stod((*it)[2].str()), std::stod((*it)[3].str()), std::stod((*it)[4].str())};
-        }
+        const auto points = pointsOf(file);
         std::map<std::string, std::array<double, 3>> out;
-        for (auto it = std::sregex_iterator(file.begin(), file.end(), vertex); it != std::sregex_iterator(); ++it) {
-            out[(*it)[1].str()] = points[(*it)[2].str()];
-        }
+        eachInstance(file, "VERTEX_POINT", [&](std::string_view id, std::string_view parameters) {
+            const auto fields = fieldsOf(parameters);
+            if (fields.size() == 2) {
+                const auto point = points.find(referenceIn(fields[1]));
+                out[std::string(id)] = point == points.end() ? std::array<double, 3>{} : point->second;
+            }
+        });
         return out;
     }
 
     /// The least distance between the two vertices of an EDGE_CURVE that has
     /// two, or the greatest double when none has.
     double shortestEdge(const std::string& file) {
-        static const std::regex edge(R"(=EDGE_CURVE\('',#(\d+),#(\d+),)");
         auto vertices = verticesOf(file);
         double out = std::numeric_limits<double>::max();
-        for (auto it = std::sregex_iterator(file.begin(), file.end(), edge); it != std::sregex_iterator(); ++it) {
-            if ((*it)[1].str() == (*it)[2].str()) {
-                continue;
+        eachInstance(file, "EDGE_CURVE", [&](std::string_view, std::string_view parameters) {
+            const auto fields = fieldsOf(parameters);
+            if (fields.size() < 3 || fields[1] == fields[2]) {
+                return;
             }
-            const auto& a = vertices[(*it)[1].str()];
-            const auto& b = vertices[(*it)[2].str()];
+            const auto& a = vertices[std::string(referenceIn(fields[1]))];
+            const auto& b = vertices[std::string(referenceIn(fields[2]))];
             out = std::min(out, std::hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]));
-        }
+        });
         return out;
     }
 
     /// How many edges the longest EDGE_LOOP of the file has.
     std::size_t longestLoop(const std::string& file) {
-        static const std::regex loop(R"(=EDGE_LOOP\('',\(([^)]*)\)\))");
         std::size_t out = 0;
-        for (auto it = std::sregex_iterator(file.begin(), file.end(), loop); it != std::sregex_iterator(); ++it) {
-            out = std::max(out, count((*it)[1].str(), "#"));
-        }
+        eachInstance(file, "EDGE_LOOP", [&](std::string_view, std::string_view parameters) {
+            out = std::max(out, static_cast<std::size_t>(std::ranges::count(parameters, '#')));
+        });
         return out;
     }
 
@@ -137,21 +224,15 @@ namespace {
     };
 
     std::vector<CircleAt> circlesOf(const std::string& file) {
-        static const std::regex point(R"(#(\d+)=CARTESIAN_POINT\('',\(([^,]+),([^,]+),([^)]+)\)\))");
-        static const std::regex axes(R"(#(\d+)=AXIS2_PLACEMENT_3D\('',#(\d+),)");
-        static const std::regex circle(R"(=CIRCLE\('',#(\d+),([^)]+)\))");
-        std::map<std::string, std::array<double, 3>> points;
-        for (auto it = std::sregex_iterator(file.begin(), file.end(), point); it != std::sregex_iterator(); ++it) {
-            points[(*it)[1].str()] = {std::stod((*it)[2].str()), std::stod((*it)[3].str()), std::stod((*it)[4].str())};
-        }
-        std::map<std::string, std::string> placements;
-        for (auto it = std::sregex_iterator(file.begin(), file.end(), axes); it != std::sregex_iterator(); ++it) {
-            placements[(*it)[1].str()] = (*it)[2].str();
-        }
+        const auto points = pointsOf(file);
+        const auto placements = placementsOf(file);
         std::vector<CircleAt> out;
-        for (auto it = std::sregex_iterator(file.begin(), file.end(), circle); it != std::sregex_iterator(); ++it) {
-            out.push_back({points[placements[(*it)[1].str()]], std::stod((*it)[2].str())});
-        }
+        eachInstance(file, "CIRCLE", [&](std::string_view, std::string_view parameters) {
+            const auto fields = fieldsOf(parameters);
+            if (fields.size() == 3) {
+                out.push_back({points.at(placements.at(referenceIn(fields[1]))), realIn(fields[2])});
+            }
+        });
         return out;
     }
 
@@ -733,33 +814,52 @@ namespace {
     /// names and the body's from below the root (`PCB/Nets/GND/Copper`), the
     /// body's name with or without a number after it.
     std::size_t solidsIn(const std::string& file, const std::string& path) {
-        std::map<std::string, std::string> names;  // product -> name
-        std::map<std::string, std::string> formations;  // formation -> product
-        std::map<std::string, std::string> definitions;  // definition -> product
-        std::map<std::string, std::string> parents;  // definition -> its folder's
-        const std::regex product("#(\\d+)=PRODUCT\\('(?:[^']|'')*','((?:[^']|'')*)'");
-        const std::regex formation("#(\\d+)=PRODUCT_DEFINITION_FORMATION\\('','',#(\\d+)\\)");
-        const std::regex definition("#(\\d+)=PRODUCT_DEFINITION\\('design','',#(\\d+),");
-        const std::regex usage("NEXT_ASSEMBLY_USAGE_OCCURRENCE\\('[^']*','(?:[^']|'')*','',#(\\d+),#(\\d+)");
-        const auto each = [&](const std::regex& pattern, const auto& with) {
-            for (auto it = std::sregex_iterator(file.begin(), file.end(), pattern); it != std::sregex_iterator(); ++it) {
-                with((*it)[1].str(), (*it)[2].str());
+        std::map<std::string_view, std::string> names;  // product -> name
+        std::map<std::string_view, std::string_view> formations;  // formation -> product
+        std::map<std::string_view, std::string_view> definitions;  // definition -> product
+        std::map<std::string_view, std::string_view> parents;  // definition -> its folder's
+        std::set<std::string, std::less<>> shapes;  // names of the solids
+        eachInstance(file, "PRODUCT", [&](std::string_view id, std::string_view parameters) {
+            const auto fields = fieldsOf(parameters);
+            if (fields.size() > 1) {
+                names[id] = within(fields[1]);
             }
-        };
-        each(product, [&](const std::string& id, const std::string& name) { names[id] = name; });
-        each(formation, [&](const std::string& id, const std::string& of) { formations[id] = of; });
-        each(definition, [&](const std::string& id, const std::string& of) { definitions[id] = formations[of]; });
-        each(usage, [&](const std::string& parent, const std::string& child) { parents[child] = parent; });
+        });
+        eachInstance(file, "PRODUCT_DEFINITION_FORMATION", [&](std::string_view id, std::string_view parameters) {
+            const auto fields = fieldsOf(parameters);
+            if (fields.size() == 3) {
+                formations[id] = referenceIn(fields[2]);
+            }
+        });
+        eachInstance(file, "PRODUCT_DEFINITION", [&](std::string_view id, std::string_view parameters) {
+            const auto fields = fieldsOf(parameters);
+            if (fields.size() > 3 && fields[0] == "'design'") {
+                definitions[id] = formations[referenceIn(fields[2])];
+            }
+        });
+        eachInstance(file, "NEXT_ASSEMBLY_USAGE_OCCURRENCE", [&](std::string_view, std::string_view parameters) {
+            const auto fields = fieldsOf(parameters);
+            if (fields.size() > 4) {
+                parents[referenceIn(fields[4])] = referenceIn(fields[3]);
+            }
+        });
+        eachInstance(file, "ADVANCED_BREP_SHAPE_REPRESENTATION", [&](std::string_view, std::string_view parameters) {
+            shapes.emplace(within(fieldsOf(parameters).front()));
+        });
         std::size_t out = 0;
-        const std::regex numbered(" [0-9]+$");
         for (const auto& [id, made] : definitions) {
-            if (!file.contains("ADVANCED_BREP_SHAPE_REPRESENTATION('" + names[made] + "',") || !parents.contains(id)) {
+            if (!shapes.contains(names[made]) || !parents.contains(id)) {
                 continue;
             }
-            std::string at = names[made];
-            const std::string plain = std::regex_replace(at, numbered, "");
+            const std::string at = names[made];
+            // Without " 12" at its end, if it has it.
+            std::string plain = at;
+            const std::size_t digits = at.find_last_not_of("0123456789");
+            if (digits != std::string::npos && digits + 1 < at.size() && at[digits] == ' ') {
+                plain.resize(digits);
+            }
             std::string folders;
-            for (std::string up = parents[id]; parents.contains(up); up = parents[up]) {
+            for (std::string_view up = parents[id]; parents.contains(up); up = parents[up]) {
                 folders = names[definitions[up]] + "/" + folders;
             }
             if (folders + at == path || folders + plain == path) {
@@ -2493,21 +2593,15 @@ namespace {
     };
 
     std::vector<ConeAt> conesOf(const std::string& file) {
-        static const std::regex point(R"(#(\d+)=CARTESIAN_POINT\('',\(([^,]+),([^,]+),([^)]+)\)\))");
-        static const std::regex axes(R"(#(\d+)=AXIS2_PLACEMENT_3D\('',#(\d+),)");
-        static const std::regex cone(R"(=CONICAL_SURFACE\('',#(\d+),([^,]+),([^)]+)\))");
-        std::map<std::string, std::array<double, 3>> points;
-        for (auto it = std::sregex_iterator(file.begin(), file.end(), point); it != std::sregex_iterator(); ++it) {
-            points[(*it)[1].str()] = {std::stod((*it)[2].str()), std::stod((*it)[3].str()), std::stod((*it)[4].str())};
-        }
-        std::map<std::string, std::string> placements;
-        for (auto it = std::sregex_iterator(file.begin(), file.end(), axes); it != std::sregex_iterator(); ++it) {
-            placements[(*it)[1].str()] = (*it)[2].str();
-        }
+        const auto points = pointsOf(file);
+        const auto placements = placementsOf(file);
         std::vector<ConeAt> out;
-        for (auto it = std::sregex_iterator(file.begin(), file.end(), cone); it != std::sregex_iterator(); ++it) {
-            out.push_back({points[placements[(*it)[1].str()]], std::stod((*it)[2].str()), std::stod((*it)[3].str())});
-        }
+        eachInstance(file, "CONICAL_SURFACE", [&](std::string_view, std::string_view parameters) {
+            const auto fields = fieldsOf(parameters);
+            if (fields.size() == 4) {
+                out.push_back({points.at(placements.at(referenceIn(fields[1]))), realIn(fields[2]), realIn(fields[3])});
+            }
+        });
         return out;
     }
 

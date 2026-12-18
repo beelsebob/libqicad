@@ -1475,25 +1475,46 @@ TEST_CASE("physical clearance: two curves are nearest where the line between the
     CHECK(near(std::abs(one.locations[0].point.y()), 0.1));
 }
 
-TEST_CASE("physical clearance: curves measure what ever finer polygons of them come to") {
-    const auto hairpin = geo::Bezier2d{Point2d{0, 0}, Point2d{8, 3}, Point2d{8, -3}, Point2d{0, -0.2}};
-    const geo::Arc2d cap{Point2d{}, 1.0, Angled::degrees(70.0), Angled::degrees(220.0)};
-    const std::vector<std::pair<BRep2d::Loop, double>> shapes{
+// In a case for each few shapes, so that none takes long.
+namespace {
+
+    /// Checks that a hole of each shape measures the same, under its minimum,
+    /// as a fine polygon of it.
+    void curvesMeasureAsPolygons(const std::vector<std::pair<BRep2d::Loop, double>>& shapes) {
+        for (const auto& [loop, minimum] : shapes) {
+            const BRep2d shape = plateWith(loop);
+            const double exact = narrowestOf(checked(filledWith(shape), Check::PhysicalClearance, zoneRule(minimum)));
+            const double polygons = narrowestOf(checked(filledWith(shape.flattened(1e-5)), Check::PhysicalClearance, zoneRule(minimum)));
+            CHECK(std::abs(exact - polygons) < 2e-3);
+        }
+    }
+
+}  // namespace
+
+TEST_CASE("physical clearance: curves measure what ever finer polygons of them come to, circles and ellipses") {
+    curvesMeasureAsPolygons({
         {geo::Circle2d{Point2d{}, 0.5}.brep().loops.front(), 1.0},
         {geo::Ellipse2d{Point2d{}, Vector2d{3.0, 0.1}, Angled::degrees(0.0)}.brep().loops.front(), 0.3},
         {geo::Ellipse2d{Point2d{}, Vector2d{1.0, 0.6}, Angled::degrees(25.0)}.brep().loops.front(), 1.5},
+    });
+}
+
+TEST_CASE("physical clearance: curves measure what ever finer polygons of them come to, round boxes and lenses") {
+    curvesMeasureAsPolygons({
         {geo::RoundBox2d{geo::Box2d{Point2d{-2, -0.2}, Point2d{2, 0.2}}, 0.2}.brep().loops.front(), 0.5},
         {lens(), 0.2},
-        {{{hairpin, geo::Line2d{hairpin.end, hairpin.start}}}, 5.0},
-        // An arc, and lines not tangent to it to a point, where they turn sharply.
-        {{{cap, geo::Line2d{cap.endPoint(), Point2d{3, 0}}, geo::Line2d{Point2d{3, 0}, cap.startPoint()}}}, 5.0},
-    };
-    for (const auto& [loop, minimum] : shapes) {
-        const BRep2d shape = plateWith(loop);
-        const double exact = narrowestOf(checked(filledWith(shape), Check::PhysicalClearance, zoneRule(minimum)));
-        const double polygons = narrowestOf(checked(filledWith(shape.flattened(1e-5)), Check::PhysicalClearance, zoneRule(minimum)));
-        CHECK(std::abs(exact - polygons) < 2e-3);
-    }
+    });
+}
+
+TEST_CASE("physical clearance: curves measure what ever finer polygons of them come to, a hairpin") {
+    const auto hairpin = geo::Bezier2d{Point2d{0, 0}, Point2d{8, 3}, Point2d{8, -3}, Point2d{0, -0.2}};
+    curvesMeasureAsPolygons({{{{hairpin, geo::Line2d{hairpin.end, hairpin.start}}}, 5.0}});
+}
+
+TEST_CASE("physical clearance: curves measure what ever finer polygons of them come to, an arc between lines") {
+    // Lines not tangent to the arc, to a point, where they turn sharply.
+    const geo::Arc2d cap{Point2d{}, 1.0, Angled::degrees(70.0), Angled::degrees(220.0)};
+    curvesMeasureAsPolygons({{{{cap, geo::Line2d{cap.endPoint(), Point2d{3, 0}}, geo::Line2d{Point2d{3, 0}, cap.startPoint()}}}, 5.0}});
 }
 
 TEST_CASE("physical clearance: holds on the board's other layers, and only those") {

@@ -1,0 +1,47 @@
+{
+    "version": 6,
+    "cmakeMinimumRequired": { "major": 3, "minor": 25, "patch": 0 },
+    "configurePresets": [
+        {
+            "name": "release",
+            "displayName": "Release: what the tests normally run against",
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/build/release",
+            "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+        },
+        {
+            "name": "debug",
+            "displayName": "Debug: unoptimised, with assertions and debugging information",
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/build/debug",
+            "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+        }
+    ],
+    "buildPresets": [
+        { "name": "release", "configurePreset": "release" },
+        { "name": "debug", "configurePreset": "debug" }
+    ],
+    "testPresets": [
+        {
+            "name": "release",
+            "configurePreset": "release",
+            "output": { "outputOnFailure": true },
+            "execution": { "jobs": 6 }
+        },
+        {
+            "name": "debug",
+            "configurePreset": "debug",
+            "output": { "outputOnFailure": true },
+            "execution": { "jobs": 6 }
+        },
+        {
+            "name": "performance",
+            "displayName": "Only the performance tests; -R performance_AREA for one area's",
+            "configurePreset": "release",
+            "configuration": "Performance",
+            "filter": { "include": { "label": "performance" } },
+            "output": { "verbosity": "verbose" },
+            "execution": { "jobs": 1 }
+        }
+    ]
+}

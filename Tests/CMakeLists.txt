@@ -1,9 +1,10 @@
-# The tests are built optimised for size, with fast floating point.
+# The tests are built optimised for size, with fast floating point; but not in
+# a debug build, which is for stepping through them.
 function(qicad_set_test_options target)
     if(MSVC)
-        target_compile_options(${target} PRIVATE /O1 /fp:fast)
+        target_compile_options(${target} PRIVATE "$<$<NOT:$<CONFIG:Debug>>:/O1;/fp:fast>")
     else()
-        target_compile_options(${target} PRIVATE -Os -ffast-math)
+        target_compile_options(${target} PRIVATE "$<$<NOT:$<CONFIG:Debug>>:-Os;-ffast-math>")
     endif()
 endfunction()
 
@@ -116,32 +117,57 @@ target_compile_definitions(qicad_tests PRIVATE
 qicad_set_warnings(qicad_tests)
 qicad_set_test_options(qicad_tests)
 
+# How long unit test cases may take, in seconds: on average, and any one of
+# them.  TestMain.cpp fails the run when they take longer.  The limits are for
+# an optimised library, so other builds are not held to them.
+target_compile_definitions(qicad_tests PRIVATE
+    $<$<CONFIG:Release,RelWithDebInfo,MinSizeRel>:QICAD_TEST_AVERAGE_SECONDS=0.2>
+    $<$<CONFIG:Release,RelWithDebInfo,MinSizeRel>:QICAD_TEST_LONGEST_SECONDS=0.5>)
+
 add_test(NAME qicad_tests COMMAND qicad_tests)
+# Run alone even under `ctest -j`: other tests beside it take its cases over
+# their limits.
+set_tests_properties(qicad_tests PROPERTIES RUN_SERIAL TRUE)
 
-# Timed apart from the unit tests, whose run time they would swamp; skip them
-# with `ctest -LE performance`.
-add_executable(qicad_performance
-    TestMain.cpp
-    TestBRepPerformance.cpp
-    TestCopperPerformance.cpp
-    TestClearancePerformance.cpp
-    TestDesignRulesPerformance.cpp
-    TestSpatialIndexPerformance.cpp
-    TestZoneFillPerformance.cpp
-    TestDrawingPerformance.cpp)
-
-target_link_libraries(qicad_performance PRIVATE qicad::qicad)
-target_include_directories(qicad_performance PRIVATE ${PROJECT_SOURCE_DIR}/src)
-# The time limits are for an optimised library, and relaxed for one built
-# without optimisation (by a build type other than these).
-target_compile_definitions(qicad_performance PRIVATE
-    $<$<CONFIG:Release,RelWithDebInfo,MinSizeRel>:QICAD_OPTIMISED_LIBRARY=1>)
-qicad_set_warnings(qicad_performance)
-qicad_set_test_options(qicad_performance)
-
-add_test(NAME qicad_performance COMMAND qicad_performance)
-# Run alone even under `ctest -j`: other tests beside it skew its timings.
-set_tests_properties(qicad_performance PROPERTIES LABELS performance RUN_SERIAL TRUE)
+# The performance tests, a program and a test for each area of the code, which
+# plain `ctest` leaves out: they take minutes, and nothing may run beside them.
+# Run them when a change may affect speed, all or one area's:
+#
+#   ctest --preset performance
+#   ctest --preset performance -R performance_zoneFill
+#
+# CTest runs a test that names configurations only when given one of them with
+# -C; a multi-configuration generator needs -C for its own, so there they are
+# left out with `ctest -LE performance`.
+set(qicad_performance_configurations CONFIGURATIONS Performance)
+get_property(qicad_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+if(qicad_multi_config)
+    set(qicad_performance_configurations)
+endif()
+add_custom_target(qicad_performance)
+function(qicad_add_performance_test area source)
+    set(target qicad_performance_${area})
+    add_executable(${target} TestMain.cpp ${source})
+    target_link_libraries(${target} PRIVATE qicad::qicad)
+    target_include_directories(${target} PRIVATE ${PROJECT_SOURCE_DIR}/src)
+    # The time limits are for an optimised library, and relaxed for one built
+    # without optimisation (by a build type other than these).
+    target_compile_definitions(${target} PRIVATE
+        $<$<CONFIG:Release,RelWithDebInfo,MinSizeRel>:QICAD_OPTIMISED_LIBRARY=1>)
+    qicad_set_warnings(${target})
+    qicad_set_test_options(${target})
+    add_dependencies(qicad_performance ${target})
+    add_test(NAME performance_${area} COMMAND ${target} ${qicad_performance_configurations})
+    # Run alone even under `ctest -j`: other tests beside it skew its timings.
+    set_tests_properties(performance_${area} PROPERTIES LABELS performance RUN_SERIAL TRUE)
+endfunction()
+qicad_add_performance_test(brep TestBRepPerformance.cpp)
+qicad_add_performance_test(clearances TestClearancePerformance.cpp)
+qicad_add_performance_test(copper TestCopperPerformance.cpp)
+qicad_add_performance_test(designRules TestDesignRulesPerformance.cpp)
+qicad_add_performance_test(drawing TestDrawingPerformance.cpp)
+qicad_add_performance_test(spatialIndex TestSpatialIndexPerformance.cpp)
+qicad_add_performance_test(zoneFill TestZoneFillPerformance.cpp)
 
 # Meshes every STEP file of an installed KiCad 3D model library as the glTF
 # export does, reporting how many close up and how long it takes; skipped
