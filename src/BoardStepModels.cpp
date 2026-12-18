@@ -64,8 +64,7 @@ namespace qicad::detail {
 
     namespace {
 
-        /// How far a model's origin stands off the copper (docs/STEP Export.md).
-        constexpr double standoff = 0.05;
+        constexpr double standoff = modelStandoff;
 
         /// The STEP files tried in place of a VRML one, by extension, in order (docs/STEP Export.md).
         constexpr std::array<std::string_view, 15> substitutes = {"stp",  "step", "STP",     "STEP",   "Stp",  "Step", "stpz", "stpZ",
@@ -155,11 +154,17 @@ namespace qicad::detail {
             [[nodiscard]] std::string name() const { return embedded ? embedded->name : toUtf8(path->filename()); }
         };
 
-        /// A STEP file to place, and whether it stands in for a VRML one.
+        /// A STEP file to place, whether it stands in for a VRML one, and
+        /// where it was found (`kicad-embed://<name>` for an embedded one).
         struct Loaded {
             std::shared_ptr<const step::Source> source;
             bool substituted = false;
+            fs::path resolved;
         };
+
+        fs::path resolvedPath(const Located& located) {
+            return located.embedded ? fromUtf8(std::string(embeddedScheme) + located.embedded->name) : *located.path;
+        }
 
         class Models {
         public:
@@ -207,8 +212,9 @@ namespace qicad::detail {
                         return std::nullopt;
                     }
                     std::string why = "is a VRML file and no STEP file with its basename was found";
-                    if (auto substitute = substituteFor(footprint, *located, why)) {
-                        return Loaded{std::move(substitute), true};
+                    fs::path resolved;
+                    if (auto substitute = substituteFor(footprint, *located, why, resolved)) {
+                        return Loaded{std::move(substitute), true, std::move(resolved)};
                     }
                     warn(why);
                     return std::nullopt;
@@ -218,7 +224,7 @@ namespace qicad::detail {
                     warn(std::format("cannot be read as a STEP file: {}", source.error().message));
                     return std::nullopt;
                 }
-                return Loaded{std::move(*source), false};
+                return Loaded{std::move(*source), false, resolvedPath(*located)};
             }
 
             /// Says why a footprint's model was left out, once for each footprint,
@@ -308,7 +314,8 @@ namespace qicad::detail {
 
             /// The STEP file standing in for the VRML one `vrml`, or none,
             /// `why` saying why when there is a reason beyond its absence.
-            std::shared_ptr<const step::Source> substituteFor(const board::FootprintInstanceItem& footprint, const Located& vrml, std::string& why) {
+            std::shared_ptr<const step::Source> substituteFor(const board::FootprintInstanceItem& footprint, const Located& vrml, std::string& why,
+                                                              fs::path& resolved) {
                 const auto attempt = [&](const Located& candidate, std::string_view extension) -> std::shared_ptr<const step::Source> {
                     if (formatOf(std::string(".") + std::string(extension)) == Format::Iges) {
                         why = std::format("is a VRML file and its stand-in {} is an IGES file, which this library cannot copy into a STEP file", candidate.name());
@@ -319,6 +326,7 @@ namespace qicad::detail {
                         why = std::format("is a VRML file and its stand-in {} cannot be read as a STEP file: {}", candidate.name(), source.error().message);
                         return nullptr;
                     }
+                    resolved = resolvedPath(candidate);
                     return *source;
                 };
                 if (vrml.embedded) {
@@ -522,7 +530,8 @@ namespace qicad::detail {
                 }
                 out[found->second].instances.push_back(step::Instance{name, reference, placementOf(*footprint, *model, frame),
                                                                       {"PCB", "Components", reference.empty() ? std::string("unreferenced component") : reference},
-                                                                      footprint->position().position, model->path});
+                                                                      footprint->position().position, model->path, footprint->id,
+                                                                      footprint->layer() == "B.Cu", loaded->resolved});
             }
         }
         return out;

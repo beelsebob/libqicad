@@ -32,6 +32,12 @@ namespace qicad {
         friend auto operator<=>(const ItemId&, const ItemId&) = default;
     };
 
+    /// A side of the board.
+    enum class BoardSide {
+        Front = 0,
+        Back = 1,
+    };
+
     /// JSON value type used for preserved (unknown or uninterpreted) data.
     using Json = nlohmann::json;  // defined by KiCad/Json.hpp
 

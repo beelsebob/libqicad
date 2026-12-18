@@ -11,6 +11,7 @@
 #include <limits>
 #include <map>
 #include <mutex>
+#include <numeric>
 #include <numbers>
 #include <optional>
 #include <span>
@@ -1604,7 +1605,7 @@ namespace qicad::detail::gltf {
         }
 
         template <typename T>
-        void appendValues(std::vector<std::uint8_t>& out, const std::vector<T>& values) {
+        void appendValues(std::vector<std::uint8_t>& out, std::span<const T> values) {
             static_assert(sizeof(T) == 4);
             // Grown as a vector grows (not reserved to just this much, which
             // would copy the whole buffer on every call), then written in place.
@@ -1992,9 +1993,8 @@ namespace qicad::detail::gltf {
                writeFileAtomically(stem.string() + ".key", versioned);
     }
 
-    std::vector<std::uint8_t> write(const step::Model& model, double maxError, bool binary, bool estimateMaterials, std::vector<std::size_t>* uncut,
-                                    std::vector<ComponentProblem>* problems, const Melting* melting, std::vector<Unmelted>* unmelted,
-                                    std::vector<std::string>* textureProblems, const std::filesystem::path* imageCache) {
+    Scene build(const step::Model& model, double maxError, bool estimateMaterials, std::vector<std::size_t>* uncut, std::vector<ComponentProblem>* problems,
+                const Melting* melting, std::vector<Unmelted>* unmelted, std::vector<std::string>* textureProblems, const std::filesystem::path* imageCache) {
         // Components: each one's file meshed once, the files side by side.
         std::vector<ComponentMeshes> meshed(model.components.size());
         threadPool().forEach(model.components.size(), [&](std::size_t i) { meshed[i] = meshedComponent(model.components[i], maxError); });
@@ -2073,30 +2073,19 @@ namespace qicad::detail::gltf {
             }
         }
 
-        std::vector<std::uint8_t> buffer;
-        std::vector<std::string> nodes;
-        std::vector<std::vector<std::size_t>> children;
-        std::vector<std::string> meshes;
-        std::vector<std::string> accessors;
-        std::vector<std::string> views;
-        std::vector<std::string> materials;
-        std::map<Look, std::size_t> materialOf;
-        // Whether each material maps images, its parts then needing coordinates.
-        std::vector<bool> texturedMaterial;
-        std::vector<std::string> images;
-        std::vector<std::string> textures;
+        Scene out;
+        out.scene.name = model.name;
+        board::Scene3d& scene = out.scene;
+        std::vector<SceneNode>& nodes = out.nodes;
+        std::map<Look, std::uint32_t> materialOf;
         // Each image made, by what it was made from; none for one that failed.
-        std::map<std::string, std::optional<std::size_t>> textureOf;
-        bool specularUsed = false;
+        std::map<std::string, std::optional<std::uint32_t>> textureOf;
         std::map<std::vector<std::string>, std::size_t> folders;
 
-        // The model's node: millimetres to metres, z up to y up.
-        nodes.push_back(std::format("{{\"name\":{},\"matrix\":[0.001,0,0,0,0,0,-0.001,0,0,0.001,0,0,0,0,0,1]", jsonString(model.name)));
-        children.emplace_back();
-        const auto newNode = [&](std::string text, std::size_t parent) {
-            nodes.push_back(std::move(text));
-            children.emplace_back();
-            children[parent].push_back(nodes.size() - 1);
+        nodes.push_back(SceneNode{model.name});
+        const auto newNode = [&](SceneNode node, std::size_t parent) {
+            nodes.push_back(std::move(node));
+            nodes[parent].children.push_back(nodes.size() - 1);
             return nodes.size() - 1;
         };
         // The node of folder `path`, made with those it lies in as needed.
@@ -2108,39 +2097,12 @@ namespace qicad::detail::gltf {
                 return found->second;
             }
             const std::size_t parent = self(std::vector<std::string>(path.begin(), path.end() - 1));
-            const std::size_t made = newNode(std::format("{{\"name\":{}", jsonString(path.back())), parent);
+            const std::size_t made = newNode(SceneNode{path.back()}, parent);
             folders.emplace(path, made);
             return made;
         };
-        const auto view = [&](std::size_t offset, std::size_t length, int target) {
-            views.push_back(std::format("{{\"buffer\":0,\"byteOffset\":{},\"byteLength\":{},\"target\":{}}}", offset, length, target));
-            return views.size() - 1;
-        };
-        // Accessors for positions and normals (three floats a point), each in a
-        // 4-byte aligned view of the buffer.
-        const auto vertices = [&](const std::vector<float>& positions, const std::vector<float>& normals) {
-            std::array<float, 3> low{std::numeric_limits<float>::max(), std::numeric_limits<float>::max(), std::numeric_limits<float>::max()};
-            std::array<float, 3> high{std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest()};
-            for (std::size_t i = 0; i < positions.size(); ++i) {
-                low[i % 3] = std::min(low[i % 3], positions[i]);
-                high[i % 3] = std::max(high[i % 3], positions[i]);
-            }
-            const std::size_t count = positions.size() / 3;
-            std::size_t offset = buffer.size();
-            appendValues(buffer, positions);
-            const std::size_t positionView = view(offset, buffer.size() - offset, 34962);
-            accessors.push_back(std::format("{{\"bufferView\":{},\"componentType\":5126,\"count\":{},\"type\":\"VEC3\",\"min\":[{},{},{}],\"max\":[{},{},{}]}}",
-                                            positionView, count, number(low[0]), number(low[1]), number(low[2]), number(high[0]), number(high[1]),
-                                            number(high[2])));
-            const std::size_t positionAccessor = accessors.size() - 1;
-            offset = buffer.size();
-            appendValues(buffer, normals);
-            const std::size_t normalView = view(offset, buffer.size() - offset, 34962);
-            accessors.push_back(std::format("{{\"bufferView\":{},\"componentType\":5126,\"count\":{},\"type\":\"VEC3\"}}", normalView, count));
-            return std::pair{positionAccessor, accessors.size() - 1};
-        };
         // The texture of the image `make` makes, made once for each `key`.
-        const auto texture = [&](const std::string& key, const auto& make) -> std::optional<std::size_t> {
+        const auto texture = [&](const std::string& key, const auto& make) -> std::optional<std::uint32_t> {
             if (const auto found = textureOf.find(key); found != textureOf.end()) {
                 return found->second;
             }
@@ -2152,35 +2114,18 @@ namespace qicad::detail::gltf {
                 textureOf.emplace(key, std::nullopt);
                 return std::nullopt;
             }
-            while (buffer.size() % 4 != 0) {
-                buffer.push_back(0);
-            }
-            const std::size_t offset = buffer.size();
-            buffer.insert(buffer.end(), image->bytes.begin(), image->bytes.end());
-            views.push_back(std::format("{{\"buffer\":0,\"byteOffset\":{},\"byteLength\":{}}}", offset, image->bytes.size()));
-            while (buffer.size() % 4 != 0) {
-                buffer.push_back(0);
-            }
-            images.push_back(std::format("{{\"bufferView\":{},\"mimeType\":\"{}\"}}", views.size() - 1, image->mime));
-            textures.push_back(std::format("{{\"sampler\":0,\"source\":{}}}", images.size() - 1));
-            textureOf.emplace(key, textures.size() - 1);
-            return textures.size() - 1;
-        };
-        // An accessor for points' places in the images, VEC2 floats.
-        const auto coordinates = [&](const std::vector<float>& uvs) {
-            const std::size_t offset = buffer.size();
-            appendValues(buffer, uvs);
-            const std::size_t uvView = view(offset, buffer.size() - offset, 34962);
-            accessors.push_back(std::format("{{\"bufferView\":{},\"componentType\":5126,\"count\":{},\"type\":\"VEC2\"}}", uvView, uvs.size() / 2));
-            return accessors.size() - 1;
+            scene.textures.push_back(board::SceneTexture{image->mime, std::vector<std::uint8_t>(image->bytes.begin(), image->bytes.end())});
+            const auto made = static_cast<std::uint32_t>(scene.textures.size() - 1);
+            textureOf.emplace(key, made);
+            return made;
         };
         // The images of a material taking its look from `t`, `roughness` its
         // roughness where it gives no image of it; each where it can be made.
         struct Images {
-            std::optional<std::size_t> albedo;
-            std::optional<std::size_t> metallicRoughness;
-            std::optional<std::size_t> normal;
-            std::optional<std::size_t> specular;
+            std::optional<std::uint32_t> albedo;
+            std::optional<std::uint32_t> metallicRoughness;
+            std::optional<std::uint32_t> normal;
+            std::optional<std::uint32_t> specular;
             // Whether the metallic-roughness image holds each.
             bool roughness = false;
             bool metallic = false;
@@ -2188,10 +2133,10 @@ namespace qicad::detail::gltf {
             [[nodiscard]] bool any() const { return albedo || metallicRoughness || normal || specular; }
         };
         const auto imagesOf = [&](const step::Textures& t, double roughness) {
-            Images out;
+            Images images;
             const auto path = [](const std::optional<std::filesystem::path>& file) { return file ? file->generic_string() : std::string(); };
             if (t.albedo) {
-                out.albedo = texture("colour\n" + t.albedo->generic_string(), [&] { return colourImage(*t.albedo); });
+                images.albedo = texture("colour\n" + t.albedo->generic_string(), [&] { return colourImage(*t.albedo); });
             }
             const bool rough = madeRoughness(t);
             if (t.roughness || t.metallic || rough) {
@@ -2222,9 +2167,9 @@ namespace qicad::detail::gltf {
                     }
                     return metallicRoughnessImage(roughnesses ? &*roughnesses : nullptr, metallics ? &*metallics : nullptr);
                 };
-                out.metallicRoughness = texture(key, [&] { return t.roughness || t.metallic ? make() : generatedImage(key, make, imageCache); });
-                out.roughness = out.metallicRoughness && (t.roughness || rough);
-                out.metallic = out.metallicRoughness && t.metallic;
+                images.metallicRoughness = texture(key, [&] { return t.roughness || t.metallic ? make() : generatedImage(key, make, imageCache); });
+                images.roughness = images.metallicRoughness && (t.roughness || rough);
+                images.metallic = images.metallicRoughness && t.metallic;
             }
             const bool bumps = madeBumps(t);
             if (t.normal || t.height || bumps) {
@@ -2242,50 +2187,55 @@ namespace qicad::detail::gltf {
                     }
                     return normalImage(t.normal, heights ? &*heights : nullptr, t.size);
                 };
-                out.normal = texture(key, [&] { return t.normal || t.height ? make() : generatedImage(key, make, imageCache); });
+                images.normal = texture(key, [&] { return t.normal || t.height ? make() : generatedImage(key, make, imageCache); });
             }
             if (t.specular) {
-                out.specular = texture("colour\n" + t.specular->generic_string(), [&] { return colourImage(*t.specular); });
+                images.specular = texture("colour\n" + t.specular->generic_string(), [&] { return colourImage(*t.specular); });
             }
-            return out;
+            return images;
         };
-        // A material's look: its colour (sRGB) and alpha, roughness and
-        // metallic, each texture in `images` in place of its value.
-        const auto lookOf = [&](const Images& images, const step::Rgb& colour, double alpha, double roughness, double metallic) {
-            std::string out = "\"pbrMetallicRoughness\":{";
-            if (images.albedo) {
-                out += std::format("\"baseColorFactor\":[1,1,1,1],\"baseColorTexture\":{{\"index\":{}}},", *images.albedo);
-            } else {
-                out += std::format("\"baseColorFactor\":[{},{},{},{}],", number(srgbToLinear(std::clamp(colour.red, 0.0, 1.0))),
-                                   number(srgbToLinear(std::clamp(colour.green, 0.0, 1.0))), number(srgbToLinear(std::clamp(colour.blue, 0.0, 1.0))),
-                                   number(std::clamp(alpha, 0.0, 1.0)));
-            }
-            out += std::format("\"metallicFactor\":{},\"roughnessFactor\":{}", images.metallic ? "1" : number(std::clamp(metallic, 0.0, 1.0)),
-                               images.roughness ? "1" : number(std::clamp(roughness, 0.0, 1.0)));
-            if (images.metallicRoughness) {
-                out += std::format(",\"metallicRoughnessTexture\":{{\"index\":{}}}", *images.metallicRoughness);
-            }
-            out += "}";
-            if (images.normal) {
-                out += std::format(",\"normalTexture\":{{\"index\":{}}}", *images.normal);
-            }
-            if (images.specular) {
-                out += std::format(",\"extensions\":{{\"KHR_materials_specular\":{{\"specularColorTexture\":{{\"index\":{}}}}}}}", *images.specular);
-                specularUsed = true;
-            }
-            return out;
+        // A material of colour `colour` (sRGB) and alpha, roughness and
+        // metallic, each image in `images` taking the place of its value.
+        const auto materialOfLook = [&](std::string name, const Images& images, const step::Rgb& colour, double alpha, double roughness,
+                                         double metallic) {
+            board::SceneMaterial material;
+            material.name = std::move(name);
+            const auto byte = [](double value) { return static_cast<float>(std::clamp(value, 0.0, 1.0) * 255.0); };
+            material.baseColour = Color4f{byte(colour.red), byte(colour.green), byte(colour.blue), static_cast<float>(std::clamp(alpha, 0.0, 1.0))};
+            out.colours.push_back({std::clamp(colour.red, 0.0, 1.0), std::clamp(colour.green, 0.0, 1.0), std::clamp(colour.blue, 0.0, 1.0),
+                                   std::clamp(alpha, 0.0, 1.0)});
+            material.roughness = std::clamp(roughness, 0.0, 1.0);
+            material.metallic = std::clamp(metallic, 0.0, 1.0);
+            material.baseColourTexture = images.albedo;
+            material.metallicRoughnessTexture = images.metallicRoughness;
+            material.normalTexture = images.normal;
+            material.specularTexture = images.specular;
+            material.roughnessInTexture = images.roughness;
+            material.metallicInTexture = images.metallic;
+            return material;
         };
-        // An accessor for triangles' corners.
-        const auto corners = [&](const std::vector<std::uint32_t>& indices) {
-            const std::size_t offset = buffer.size();
-            appendValues(buffer, indices);
-            const std::size_t indexView = view(offset, buffer.size() - offset, 34963);
-            accessors.push_back(std::format("{{\"bufferView\":{},\"componentType\":5125,\"count\":{},\"type\":\"SCALAR\"}}", indexView, indices.size()));
-            return accessors.size() - 1;
+        const auto addMesh = [&](board::SceneMesh mesh) {
+            scene.meshes.push_back(std::move(mesh));
+            return static_cast<std::uint32_t>(scene.meshes.size() - 1);
+        };
+        // Three floats a point as points.
+        const auto points3 = [](const std::vector<float>& values) {
+            std::vector<Point3f> points(values.size() / 3);
+            for (std::size_t i = 0; i < points.size(); ++i) {
+                points[i] = Point3f{values[3 * i], values[3 * i + 1], values[3 * i + 2]};
+            }
+            return points;
+        };
+        const auto points2 = [](const std::vector<float>& values) {
+            std::vector<Point2f> points(values.size() / 2);
+            for (std::size_t i = 0; i < points.size(); ++i) {
+                points[i] = Point2f{values[2 * i], values[2 * i + 1]};
+            }
+            return points;
         };
 
         // Each part's mesh, made apart from the rest (the parts meshed side by
-        // side, a batch at a time, and then written in order).
+        // side, a batch at a time, and then taken in order).
         const auto partMesh = [&](std::size_t p, std::vector<std::size_t>* uncutHere) {
             const step::Part& part = model.parts[p];
             Mesh mesh;
@@ -2362,53 +2312,59 @@ namespace qicad::detail::gltf {
             const step::Pbr pbr = pbrOf(part);
             const std::string materialName = part.material.value_or(part.name);
             const Look look{materialName, pbr.albedo.red, pbr.albedo.green, pbr.albedo.blue, pbr.alpha, pbr.roughness, pbr.metallic, textureKey(part)};
-            auto [found, added] = materialOf.try_emplace(look, materials.size());
+            auto [found, added] = materialOf.try_emplace(look, static_cast<std::uint32_t>(scene.materials.size()));
             if (added) {
                 const Images maps = part.textures ? imagesOf(*part.textures, pbr.roughness) : Images{};
-                materials.push_back(std::format("{{\"name\":{},{}{}}}", jsonString(materialName), lookOf(maps, pbr.albedo, pbr.alpha, pbr.roughness, pbr.metallic),
-                                                pbr.alpha < 1.0 ? ",\"alphaMode\":\"BLEND\"" : ""));
-                texturedMaterial.push_back(maps.any());
+                board::SceneMaterial material = materialOfLook(materialName, maps, pbr.albedo, pbr.alpha, pbr.roughness, pbr.metallic);
+                material.physicalMaterial = part.material;
+                material.density = part.density;
+                scene.materials.push_back(std::move(material));
             }
-            // Its buffers: positions, normals, indices and, where its material
-            // maps images, their coordinates (points copied where the
-            // triangles meeting there are mapped differently).
-            std::vector<float> uvs;
-            const bool textured = texturedMaterial[found->second];
+            const board::SceneMaterial& material = scene.materials[found->second];
+            const bool textured = material.baseColourTexture || material.metallicRoughnessTexture || material.normalTexture || material.specularTexture;
+            // Its points, normals, triangles and, where its material maps
+            // images, their places (points copied where the triangles meeting
+            // there are mapped differently).
+            board::SceneMesh built;
+            built.name = part.name;
             if (textured) {
                 std::vector<std::uint32_t>* const lists[] = {&mesh.indices};
                 boxMapped(mesh.positions, mesh.normals, mesh.uvs, lists, 1.0);
                 const double size = part.textures->size;
-                uvs.reserve(mesh.uvs.size());
-                for (const float at : mesh.uvs) {
-                    uvs.push_back(static_cast<float>(at / size));
+                for (float& at : mesh.uvs) {
+                    at = static_cast<float>(at / size);
                 }
+                built.texcoords = points2(mesh.uvs);
             }
-            const auto [positionAccessor, normalAccessor] = vertices(mesh.positions, mesh.normals);
-            const std::size_t indexAccessor = corners(mesh.indices);
-            const std::string uv = textured ? std::format(",\"TEXCOORD_0\":{}", coordinates(uvs)) : std::string();
-            meshes.push_back(std::format("{{\"name\":{},\"primitives\":[{{\"attributes\":{{\"POSITION\":{},\"NORMAL\":{}{}}},\"indices\":{},\"material\":{},\"mode\":4}}]}}",
-                                         jsonString(part.name), positionAccessor, normalAccessor, uv, indexAccessor, found->second));
+            built.positions = points3(mesh.positions);
+            built.normals = points3(mesh.normals);
+            built.indices = std::move(mesh.indices);
+            built.primitives.push_back({0, static_cast<std::uint32_t>(built.indices.size() / 3), found->second});
+            // Prisms and molten solder's surfaces are both closed.
+            built.closed = true;
+            const std::uint32_t meshIndex = addMesh(std::move(built));
             // Its node.
-            std::string node = std::format("{{\"name\":{},\"mesh\":{}", jsonString(part.name), meshes.size() - 1);
-            std::vector<std::string> extras;
-            if (part.material) {
-                extras.push_back(std::format("\"material\":{}", jsonString(*part.material)));
-            }
-            if (part.density) {
-                extras.push_back(std::format("\"density\":{}", number(*part.density)));
-            }
-            if (!extras.empty()) {
-                node += ",\"extras\":{";
-                for (std::size_t i = 0; i < extras.size(); ++i) {
-                    node += (i ? "," : "") + extras[i];
-                }
-                node += "}";
-            }
+            SceneNode node{part.name};
+            node.mesh = meshIndex;
+            node.material = part.material;
+            node.density = part.density;
             newNode(std::move(node), folderNode(part.folder));
+            board::BoardPart boardPart;
+            boardPart.name = part.name;
+            for (std::size_t k = 0; k < part.folder.size(); ++k) {
+                boardPart.folder += (k ? "/" : "") + part.folder[k];
+            }
+            if (part.folder.size() == 3 && part.folder[0] == "PCB" && part.folder[1] == "Nets") {
+                boardPart.net = NetName{part.folder[2]};
+            }
+            boardPart.physicalMaterial = part.material;
+            boardPart.density = part.density;
+            boardPart.meshes.push_back(board::MeshInstance{meshIndex, Matrix4x4d::identity(), part.name});
+            scene.boardParts.push_back(std::move(boardPart));
         }
 
         // Components.
-        std::map<std::tuple<std::optional<std::tuple<double, double, double, double>>, bool, bool>, std::size_t> componentMaterialOf;
+        std::map<std::tuple<std::optional<std::tuple<double, double, double, double>>, bool, bool>, std::uint32_t> componentMaterialOf;
         const auto componentMaterial = [&](const ComponentLook& look) {
             std::optional<std::tuple<double, double, double, double>> key;
             if (look.colour) {
@@ -2416,7 +2372,7 @@ namespace qicad::detail::gltf {
             }
             // Sheet metal is a material of its own only when estimated.
             const bool sheet = estimateMaterials && look.colour && look.sheet;
-            auto [found, added] = componentMaterialOf.try_emplace(std::tuple{key, look.doubleSided, sheet}, materials.size());
+            auto [found, added] = componentMaterialOf.try_emplace(std::tuple{key, look.doubleSided, sheet}, static_cast<std::uint32_t>(scene.materials.size()));
             if (!added) {
                 return found->second;
             }
@@ -2432,9 +2388,11 @@ namespace qicad::detail::gltf {
             // (an unstyled face is not), with that material's surface.
             EstimatedMaterial surface{"", 0.0, 0.5, std::nullopt, std::nullopt};
             Images maps;
+            std::optional<std::string> physical;
             if (estimateMaterials && look.colour) {
                 surface = sheet ? sheetMetalMaterial() : estimatedMaterial(colour, 1.0 - alpha);
                 name = std::format("{} ({})", surface.name, name);
+                physical = std::string(surface.name);
                 colour = surface.colour.value_or(colour);
                 if (surface.surface) {
                     step::Textures textures;
@@ -2443,14 +2401,19 @@ namespace qicad::detail::gltf {
                     maps = imagesOf(textures, surface.roughness);
                 }
             }
-            materials.push_back(std::format("{{\"name\":{},{}{}{}}}", jsonString(name), lookOf(maps, colour, alpha, surface.roughness, surface.metallic),
-                                            alpha < 1.0 ? ",\"alphaMode\":\"BLEND\"" : "", look.doubleSided ? ",\"doubleSided\":true" : ""));
-            texturedMaterial.push_back(maps.any());
+            board::SceneMaterial material = materialOfLook(std::move(name), maps, colour, alpha, surface.roughness, surface.metallic);
+            material.doubleSided = look.doubleSided;
+            material.physicalMaterial = std::move(physical);
+            scene.materials.push_back(std::move(material));
             return found->second;
+        };
+        const auto texturedMaterial = [&](std::uint32_t m) {
+            const board::SceneMaterial& material = scene.materials[m];
+            return material.baseColourTexture || material.metallicRoughnessTexture || material.normalTexture || material.specularTexture;
         };
         for (std::size_t i = 0; i < model.components.size(); ++i) {
             const step::Component& component = model.components[i];
-            const ComponentMeshes& file = meshed[i];
+            ComponentMeshes& file = meshed[i];
             if (problems) {
                 for (const std::string& problem : file.problems) {
                     problems->push_back(ComponentProblem{i, problem});
@@ -2460,33 +2423,32 @@ namespace qicad::detail::gltf {
                 continue;
             }
             // Each body's mesh, once.
-            std::vector<std::optional<std::size_t>> meshOf(file.bodies.size());
+            std::vector<std::optional<std::uint32_t>> meshOf(file.bodies.size());
             for (std::size_t b = 0; b < file.bodies.size(); ++b) {
-                const BodyMesh& body = file.bodies[b];
+                BodyMesh& body = file.bodies[b];
                 if (body.parts.empty() || body.positions.empty()) {
                     continue;
                 }
                 // Its looks' materials, and where any maps images, the places
                 // of them on its points, from the model's own millimetres
                 // (points copied where its triangles are mapped differently).
-                std::vector<std::size_t> looks;
+                std::vector<std::uint32_t> looks;
                 bool textured = false;
                 for (const auto& part : body.parts) {
                     looks.push_back(componentMaterial(part.first));
-                    textured = textured || texturedMaterial[looks.back()];
+                    textured = textured || texturedMaterial(looks.back());
                 }
                 std::vector<std::vector<std::uint32_t>> triangles;
-                std::size_t positionAccessor = 0;
-                std::size_t normalAccessor = 0;
-                std::string uv;
+                for (const auto& part : body.parts) {
+                    triangles.push_back(part.second);
+                }
+                board::SceneMesh built;
+                built.name = body.name;
                 if (textured) {
                     std::vector<float> positions = body.positions;
                     std::vector<float> normals = body.normals;
                     std::vector<float> uvs;
                     std::vector<std::vector<std::uint32_t>*> lists;
-                    for (const auto& part : body.parts) {
-                        triangles.push_back(part.second);
-                    }
                     for (auto& list : triangles) {
                         lists.push_back(&list);
                     }
@@ -2494,19 +2456,21 @@ namespace qicad::detail::gltf {
                     for (float& at : uvs) {
                         at = static_cast<float>(at / estimatedTextureSize);
                     }
-                    std::tie(positionAccessor, normalAccessor) = vertices(positions, normals);
-                    uv = std::format(",\"TEXCOORD_0\":{}", coordinates(uvs));
+                    built.positions = points3(positions);
+                    built.normals = points3(normals);
+                    built.texcoords = points2(uvs);
                 } else {
-                    std::tie(positionAccessor, normalAccessor) = vertices(body.positions, body.normals);
+                    built.positions = points3(body.positions);
+                    built.normals = points3(body.normals);
                 }
-                std::string primitives;
-                for (std::size_t k = 0; k < body.parts.size(); ++k) {
-                    primitives += std::format("{}{{\"attributes\":{{\"POSITION\":{},\"NORMAL\":{}{}}},\"indices\":{},\"material\":{},\"mode\":4}}",
-                                              primitives.empty() ? "" : ",", positionAccessor, normalAccessor, uv,
-                                              corners(textured ? triangles[k] : body.parts[k].second), looks[k]);
+                for (std::size_t k = 0; k < triangles.size(); ++k) {
+                    const auto first = static_cast<std::uint32_t>(built.indices.size() / 3);
+                    built.indices.insert(built.indices.end(), triangles[k].begin(), triangles[k].end());
+                    built.primitives.push_back({first, static_cast<std::uint32_t>(triangles[k].size() / 3), looks[k]});
                 }
-                meshes.push_back(std::format("{{\"name\":{},\"primitives\":[{}]}}", jsonString(body.name), primitives));
-                meshOf[b] = meshes.size() - 1;
+                // Closed where every shell of the body is (as its looks say).
+                built.closed = !body.parts.front().first.doubleSided;
+                meshOf[b] = addMesh(std::move(built));
             }
             // Node `node` given shape `shape`'s bodies and, beneath it, the
             // shapes placed in it.
@@ -2522,15 +2486,32 @@ namespace qicad::detail::gltf {
                     }
                 }
                 if (bodies.size() == 1) {
-                    nodes[node] += std::format(",\"mesh\":{}", *meshOf[bodies.front()]);
+                    nodes[node].mesh = *meshOf[bodies.front()];
                 } else {
                     for (const std::size_t b : bodies) {
-                        newNode(std::format("{{\"name\":{},\"mesh\":{}", jsonString(file.bodies[b].name.empty() ? placed.name : file.bodies[b].name), *meshOf[b]), node);
+                        SceneNode body{file.bodies[b].name.empty() ? placed.name : file.bodies[b].name};
+                        body.mesh = *meshOf[b];
+                        newNode(std::move(body), node);
                     }
                 }
                 for (const step::Geometry::Child& child : placed.children) {
                     const std::string& name = child.name.empty() && child.shape < file.shapes.size() ? file.shapes[child.shape].name : child.name;
-                    self(newNode(std::format("{{\"name\":{}{}", jsonString(name), matrixOf(child.placement)), node), child.shape, depth + 1);
+                    SceneNode made{name};
+                    if (child.placement != Matrix4x4d::identity()) {
+                        made.matrix = child.placement;
+                    }
+                    self(newNode(std::move(made), node), child.shape, depth + 1);
+                }
+            };
+            // The meshes beneath node `node`, placed by `placement` and the
+            // nodes' own.
+            const auto flatten = [&](this const auto& self, std::size_t node, const Matrix4x4d& above, std::vector<board::MeshInstance>& parts) -> void {
+                const Matrix4x4d here = nodes[node].matrix ? above * *nodes[node].matrix : above;
+                if (nodes[node].mesh) {
+                    parts.push_back(board::MeshInstance{*nodes[node].mesh, here, nodes[node].name});
+                }
+                for (const std::size_t child : nodes[node].children) {
+                    self(child, here, parts);
                 }
             };
             for (const step::Instance& instance : component.instances) {
@@ -2538,17 +2519,222 @@ namespace qicad::detail::gltf {
                 for (std::size_t x = 0; x < 3; ++x) {
                     placement[x] *= component.scale;
                 }
-                const std::size_t node = newNode(std::format("{{\"name\":{}{}", jsonString(instance.name), matrixOf(placement)), folderNode(instance.folder));
+                SceneNode made{instance.name};
+                if (placement != Matrix4x4d::identity()) {
+                    made.matrix = placement;
+                }
+                const std::size_t node = newNode(std::move(made), folderNode(instance.folder));
                 if (file.roots.size() == 1) {
                     fill(node, file.roots.front(), 0);
                 } else {
                     for (const std::size_t root : file.roots) {
                         if (root < file.shapes.size()) {
-                            fill(newNode(std::format("{{\"name\":{}", jsonString(file.shapes[root].name)), node), root, 0);
+                            fill(newNode(SceneNode{file.shapes[root].name}, node), root, 0);
                         }
                     }
                 }
+                board::ComponentModel placed;
+                placed.footprint = instance.footprint;
+                placed.reference = instance.designator;
+                placed.modelPath = instance.model;
+                placed.resolvedPath = instance.resolved;
+                placed.side = instance.back ? BoardSide::Back : BoardSide::Front;
+                placed.placement = placement;
+                flatten(node, Matrix4x4d::identity(), placed.parts);
+                scene.components.push_back(std::move(placed));
             }
+        }
+        return out;
+    }
+
+    bool closes(const board::SceneMesh& mesh) {
+        // Each point numbered by where it is.
+        std::vector<std::uint32_t> order(mesh.positions.size());
+        std::iota(order.begin(), order.end(), std::uint32_t{0});
+        const auto at = [&](std::uint32_t i) {
+            const Point3f& p = mesh.positions[i];
+            return std::tuple{p.x(), p.y(), p.z()};
+        };
+        std::ranges::sort(order, {}, at);
+        std::vector<std::uint32_t> place(order.size());
+        for (std::size_t k = 1; k < order.size(); ++k) {
+            place[order[k]] = place[order[k - 1]] + (at(order[k]) == at(order[k - 1]) ? 0 : 1);
+        }
+        // Each side of each triangle, and which way it runs.
+        std::vector<std::tuple<std::uint32_t, std::uint32_t, int>> sides;
+        sides.reserve(mesh.indices.size());
+        for (std::size_t t = 0; t + 2 < mesh.indices.size(); t += 3) {
+            for (std::size_t k = 0; k < 3; ++k) {
+                const std::uint32_t a = place[mesh.indices[t + k]];
+                const std::uint32_t b = place[mesh.indices[t + (k + 1) % 3]];
+                if (a != b) {
+                    sides.emplace_back(std::min(a, b), std::max(a, b), a < b ? 1 : -1);
+                }
+            }
+        }
+        std::ranges::sort(sides);
+        for (std::size_t i = 0; i < sides.size();) {
+            const auto [a, b, way] = sides[i];
+            int net = 0;
+            for (; i < sides.size() && std::get<0>(sides[i]) == a && std::get<1>(sides[i]) == b; ++i) {
+                net += std::get<2>(sides[i]);
+            }
+            if (net != 0) {
+                return false;
+            }
+        }
+        return !sides.empty();
+    }
+
+    std::vector<std::uint8_t> serialise(Scene&& scene, bool binary) {
+        board::Scene3d& model = scene.scene;
+        std::vector<std::uint8_t> buffer;
+        std::vector<std::string> accessors;
+        std::vector<std::string> views;
+        const auto view = [&](std::size_t offset, std::size_t length, int target) {
+            views.push_back(std::format("{{\"buffer\":0,\"byteOffset\":{},\"byteLength\":{},\"target\":{}}}", offset, length, target));
+            return views.size() - 1;
+        };
+        // An accessor of `count` vectors of `size` floats, from `data`.
+        const auto floats = [&](const float* data, std::size_t count, std::size_t size, std::string extra) {
+            const std::size_t offset = buffer.size();
+            appendValues(buffer, std::span<const float>(data, count * size));
+            const std::size_t made = view(offset, buffer.size() - offset, 34962);
+            accessors.push_back(std::format("{{\"bufferView\":{},\"componentType\":5126,\"count\":{},\"type\":\"VEC{}\"{}}}", made, count, size, extra));
+            return accessors.size() - 1;
+        };
+        // An accessor for triangles' corners.
+        const auto corners = [&](std::span<const std::uint32_t> indices) {
+            const std::size_t offset = buffer.size();
+            appendValues(buffer, indices);
+            const std::size_t indexView = view(offset, buffer.size() - offset, 34963);
+            accessors.push_back(std::format("{{\"bufferView\":{},\"componentType\":5125,\"count\":{},\"type\":\"SCALAR\"}}", indexView, indices.size()));
+            return accessors.size() - 1;
+        };
+
+        static_assert(sizeof(Point3f) == 3 * sizeof(float) && sizeof(Point2f) == 2 * sizeof(float));
+        std::vector<std::string> meshes;
+        for (board::SceneMesh& mesh : model.meshes) {
+            // Positions, with their bounds; normals; places in the images.
+            std::array<float, 3> low{std::numeric_limits<float>::max(), std::numeric_limits<float>::max(), std::numeric_limits<float>::max()};
+            std::array<float, 3> high{std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest()};
+            for (const Point3f& p : mesh.positions) {
+                for (std::size_t k = 0; k < 3; ++k) {
+                    low[k] = std::min(low[k], p[k]);
+                    high[k] = std::max(high[k], p[k]);
+                }
+            }
+            const std::size_t count = mesh.positions.size();
+            const std::size_t positions = floats(reinterpret_cast<const float*>(mesh.positions.data()), count, 3,
+                                                 std::format(",\"min\":[{},{},{}],\"max\":[{},{},{}]", number(low[0]), number(low[1]), number(low[2]),
+                                                             number(high[0]), number(high[1]), number(high[2])));
+            const std::size_t normals = floats(reinterpret_cast<const float*>(mesh.normals.data()), mesh.normals.size(), 3, "");
+            const std::string uv = mesh.texcoords.empty()
+                                       ? std::string()
+                                       : std::format(",\"TEXCOORD_0\":{}", floats(reinterpret_cast<const float*>(mesh.texcoords.data()), mesh.texcoords.size(), 2, ""));
+            std::string primitives;
+            for (const board::SceneMesh::Primitive& primitive : mesh.primitives) {
+                const std::span<const std::uint32_t> indices(mesh.indices.data() + 3 * static_cast<std::size_t>(primitive.firstTriangle),
+                                                             3 * static_cast<std::size_t>(primitive.triangleCount));
+                primitives += std::format("{}{{\"attributes\":{{\"POSITION\":{},\"NORMAL\":{}{}}},\"indices\":{},\"material\":{},\"mode\":4}}",
+                                          primitives.empty() ? "" : ",", positions, normals, uv, corners(indices), primitive.material);
+            }
+            meshes.push_back(std::format("{{\"name\":{},\"primitives\":[{}]}}", jsonString(mesh.name), primitives));
+            mesh = board::SceneMesh{};
+        }
+
+        // Images, each a texture.
+        std::vector<std::string> images;
+        std::vector<std::string> textures;
+        for (const board::SceneTexture& texture : model.textures) {
+            while (buffer.size() % 4 != 0) {
+                buffer.push_back(0);
+            }
+            const std::size_t offset = buffer.size();
+            buffer.insert(buffer.end(), texture.bytes.begin(), texture.bytes.end());
+            views.push_back(std::format("{{\"buffer\":0,\"byteOffset\":{},\"byteLength\":{}}}", offset, texture.bytes.size()));
+            while (buffer.size() % 4 != 0) {
+                buffer.push_back(0);
+            }
+            images.push_back(std::format("{{\"bufferView\":{},\"mimeType\":{}}}", views.size() - 1, jsonString(texture.mimeType)));
+            textures.push_back(std::format("{{\"sampler\":0,\"source\":{}}}", images.size() - 1));
+        }
+
+        // Materials: the colour linear, as glTF has it, each image in place
+        // of its value.
+        bool specularUsed = false;
+        std::vector<std::string> materials;
+        for (std::size_t m = 0; m < model.materials.size(); ++m) {
+            const board::SceneMaterial& material = model.materials[m];
+            // The colour as given where build() kept it, else the material's.
+            const bool exact = scene.colours.size() == model.materials.size();
+            std::string out = std::format("{{\"name\":{},\"pbrMetallicRoughness\":{{", jsonString(material.name));
+            const double alpha = exact ? scene.colours[m][3] : std::clamp(static_cast<double>(material.baseColour[3]), 0.0, 1.0);
+            if (material.baseColourTexture) {
+                out += std::format("\"baseColorFactor\":[1,1,1,1],\"baseColorTexture\":{{\"index\":{}}},", *material.baseColourTexture);
+            } else {
+                const auto linear = [&](std::size_t k) {
+                    return number(srgbToLinear(exact ? scene.colours[m][k] : std::clamp(material.baseColour[k] / 255.0, 0.0, 1.0)));
+                };
+                out += std::format("\"baseColorFactor\":[{},{},{},{}],", linear(0), linear(1), linear(2), number(alpha));
+            }
+            out += std::format("\"metallicFactor\":{},\"roughnessFactor\":{}", material.metallicInTexture ? "1" : number(material.metallic),
+                               material.roughnessInTexture ? "1" : number(material.roughness));
+            if (material.metallicRoughnessTexture) {
+                out += std::format(",\"metallicRoughnessTexture\":{{\"index\":{}}}", *material.metallicRoughnessTexture);
+            }
+            out += "}";
+            if (material.normalTexture) {
+                out += std::format(",\"normalTexture\":{{\"index\":{}}}", *material.normalTexture);
+            }
+            if (material.specularTexture) {
+                out += std::format(",\"extensions\":{{\"KHR_materials_specular\":{{\"specularColorTexture\":{{\"index\":{}}}}}}}", *material.specularTexture);
+                specularUsed = true;
+            }
+            if (alpha < 1.0) {
+                out += ",\"alphaMode\":\"BLEND\"";
+            }
+            if (material.doubleSided) {
+                out += ",\"doubleSided\":true";
+            }
+            materials.push_back(out + "}");
+        }
+
+        // Nodes, the model's turning millimetres to metres and z up to y up.
+        std::vector<std::string> nodes;
+        for (std::size_t i = 0; i < scene.nodes.size(); ++i) {
+            const SceneNode& node = scene.nodes[i];
+            std::string out = std::format("{{\"name\":{}", jsonString(node.name));
+            if (i == 0) {
+                out += ",\"matrix\":[0.001,0,0,0,0,0,-0.001,0,0,0.001,0,0,0,0,0,1]";
+            } else if (node.matrix) {
+                out += matrixOf(*node.matrix);
+            }
+            if (node.mesh) {
+                out += std::format(",\"mesh\":{}", *node.mesh);
+            }
+            std::vector<std::string> extras;
+            if (node.material) {
+                extras.push_back(std::format("\"material\":{}", jsonString(*node.material)));
+            }
+            if (node.density) {
+                extras.push_back(std::format("\"density\":{}", number(*node.density)));
+            }
+            if (!extras.empty()) {
+                out += ",\"extras\":{";
+                for (std::size_t k = 0; k < extras.size(); ++k) {
+                    out += (k ? "," : "") + extras[k];
+                }
+                out += "}";
+            }
+            if (!node.children.empty()) {
+                out += ",\"children\":[";
+                for (std::size_t k = 0; k < node.children.size(); ++k) {
+                    out += std::format("{}{}", k ? "," : "", node.children[k]);
+                }
+                out += "]";
+            }
+            nodes.push_back(out + "}");
         }
 
         // The JSON.
@@ -2559,20 +2745,8 @@ namespace qicad::detail::gltf {
             }
             return out + "]";
         };
-        std::vector<std::string> closedNodes;
-        for (std::size_t i = 0; i < nodes.size(); ++i) {
-            std::string node = nodes[i];
-            if (!children[i].empty()) {
-                node += ",\"children\":[";
-                for (std::size_t k = 0; k < children[i].size(); ++k) {
-                    node += std::format("{}{}", k ? "," : "", children[i][k]);
-                }
-                node += "]";
-            }
-            closedNodes.push_back(node + "}");
-        }
         std::string json = std::format("{{\"asset\":{{\"version\":\"2.0\",\"generator\":\"libqicad\"}},\"scene\":0,\"scenes\":[{{\"name\":{},\"nodes\":[0]}}],\"nodes\":{}",
-                                       jsonString(model.name), list(closedNodes));
+                                       jsonString(model.name), list(nodes));
         if (!meshes.empty()) {
             json += std::format(",\"meshes\":{},\"materials\":{},\"accessors\":{},\"bufferViews\":{}", list(meshes), list(materials), list(accessors), list(views));
             if (!images.empty()) {
@@ -2618,6 +2792,12 @@ namespace qicad::detail::gltf {
             out.insert(out.end(), buffer.begin(), buffer.end());
         }
         return out;
+    }
+
+    std::vector<std::uint8_t> write(const step::Model& model, double maxError, bool binary, bool estimateMaterials, std::vector<std::size_t>* uncut,
+                                    std::vector<ComponentProblem>* problems, const Melting* melting, std::vector<Unmelted>* unmelted,
+                                    std::vector<std::string>* textureProblems, const std::filesystem::path* imageCache) {
+        return serialise(build(model, maxError, estimateMaterials, uncut, problems, melting, unmelted, textureProblems, imageCache), binary);
     }
 
 }  // namespace qicad::detail::gltf

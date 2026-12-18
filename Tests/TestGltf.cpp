@@ -36,6 +36,7 @@
 #include "Detail/Triangulation.hpp"
 #include "Detail/Unicode.hpp"
 #include "QiCad/Board.hpp"
+#include "QiCad/Board/FootprintInstanceItem.hpp"
 #include "QiCad/Environment.hpp"
 #include "QiCad/Stylesheet.hpp"
 #include "TestFramework.hpp"
@@ -2753,6 +2754,12 @@ TEST_CASE("board gltf: what a model's file holds that cannot be meshed is left o
     const json* r1 = nodeAt(asset->document, {"PCB", "Components", "R1", "odd"});
     REQUIRE(r1 != nullptr);
     CHECK(meshOf(*asset, *r1).triangles == 10);
+    // Its file says it is closed; without that face it is not.
+    const auto scene = board.scene3d(stepModelEnvironment(), gltfOptions());
+    REQUIRE_OK(scene);
+    REQUIRE(scene->components.size() == std::size_t{2});
+    REQUIRE(!scene->components[0].parts.empty());
+    CHECK(!scene->meshes[scene->components[0].parts[0].mesh].closed);
     std::filesystem::remove_all(scratch);
 }
 
@@ -3593,4 +3600,362 @@ TEST_CASE("board gltf: molten solder and models' faces mapped a triangle at a ti
     CHECK(std::abs(strayed - 0.04 * 255.0) < 1.0);
     CHECK(tin->contains("normalTexture"));
     std::filesystem::remove(scratch);
+}
+
+namespace {
+
+    using Corners = std::array<std::array<double, 3>, 3>;
+
+    /// The triangles of the meshes beneath glTF node `at` (with `above` the
+    /// transform of the nodes above it), in glTF's metres, y up, in the
+    /// order the nodes, primitives and indices hold them.
+    void trianglesOf(const Asset& asset, std::size_t at, const std::array<double, 16>& above, std::vector<Corners>& out) {
+        const json& node = asset.document["nodes"][at];
+        std::array<double, 16> local{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+        if (node.contains("matrix")) {
+            for (std::size_t i = 0; i < 16; ++i) {
+                local[i] = node["matrix"][i].get<double>();
+            }
+        }
+        std::array<double, 16> m{};
+        for (std::size_t c = 0; c < 4; ++c) {
+            for (std::size_t r = 0; r < 4; ++r) {
+                for (std::size_t k = 0; k < 4; ++k) {
+                    m[c * 4 + r] += above[k * 4 + r] * local[c * 4 + k];
+                }
+            }
+        }
+        if (node.contains("mesh")) {
+            for (const json& primitive : asset.document["meshes"][node["mesh"].get<std::size_t>()]["primitives"]) {
+                const auto positions = accessorValues<float>(asset, primitive["attributes"]["POSITION"].get<std::size_t>());
+                const auto indices = accessorValues<std::uint32_t>(asset, primitive["indices"].get<std::size_t>());
+                for (std::size_t t = 0; t + 2 < indices.size(); t += 3) {
+                    Corners corners{};
+                    for (std::size_t c = 0; c < 3; ++c) {
+                        const std::size_t i = 3 * static_cast<std::size_t>(indices[t + c]);
+                        for (std::size_t r = 0; r < 3; ++r) {
+                            corners[c][r] = m[r] * positions[i] + m[4 + r] * positions[i + 1] + m[8 + r] * positions[i + 2] + m[12 + r];
+                        }
+                    }
+                    out.push_back(corners);
+                }
+            }
+        }
+        for (const auto& child : node.value("children", json::array())) {
+            trianglesOf(asset, child.get<std::size_t>(), m, out);
+        }
+    }
+
+    /// The triangles beneath `node`, in the board's millimetres, z up.
+    std::vector<Corners> boardTriangles(const Asset& asset, const json* node) {
+        const std::array<double, 16> identity{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+        std::array<double, 16> above = identity;
+        const std::size_t root = asset.document["scenes"][0]["nodes"][0].get<std::size_t>();
+        REQUIRE(transformTo(asset.document, root, nodeIndex(asset.document, node), identity, above));
+        std::vector<Corners> out;
+        trianglesOf(asset, nodeIndex(asset.document, node), above, out);
+        for (Corners& corners : out) {
+            for (auto& p : corners) {
+                p = {p[0] * 1000.0, -p[2] * 1000.0, p[1] * 1000.0};
+            }
+        }
+        return out;
+    }
+
+    /// How far apart the corners of two lists of triangles are at most, in
+    /// order; infinite when the lists differ in length.
+    double furthestApart(const std::vector<Corners>& a, const std::vector<qicad::board::PlacedTriangle>& b) {
+        if (a.size() != b.size()) {
+            return std::numeric_limits<double>::infinity();
+        }
+        double out = 0.0;
+        for (std::size_t t = 0; t < a.size(); ++t) {
+            const std::array<const qicad::Point3f*, 3> corners{&b[t].a, &b[t].b, &b[t].c};
+            for (std::size_t c = 0; c < 3; ++c) {
+                for (std::size_t r = 0; r < 3; ++r) {
+                    out = std::max(out, std::abs(a[t][c][r] - static_cast<double>((*corners[c])[r])));
+                }
+            }
+        }
+        return out;
+    }
+
+    /// The number of edges of a mesh's triangles (corners taken by where
+    /// they are) not met once each way.
+    std::size_t unmatchedEdges(const qicad::board::SceneMesh& mesh) {
+        using Corner = std::array<float, 3>;
+        const auto corner = [&](std::uint32_t i) { return Corner{mesh.positions[i][0], mesh.positions[i][1], mesh.positions[i][2]}; };
+        std::map<std::pair<Corner, Corner>, int> edges;
+        for (std::size_t t = 0; t + 2 < mesh.indices.size(); t += 3) {
+            const std::array<Corner, 3> c{corner(mesh.indices[t]), corner(mesh.indices[t + 1]), corner(mesh.indices[t + 2])};
+            for (std::size_t k = 0; k < 3; ++k) {
+                if (c[k] != c[(k + 1) % 3]) {
+                    ++edges[{c[k], c[(k + 1) % 3]}];
+                }
+            }
+        }
+        std::size_t unmatched = 0;
+        for (const auto& [edge, count] : edges) {
+            const auto back = edges.find({edge.second, edge.first});
+            unmatched += back == edges.end() || back->second != count ? 1 : 0;
+        }
+        return unmatched;
+    }
+
+}  // namespace
+
+TEST_CASE("board scene3d: the glTF file's scene, with the board's planes and each model's footprint and side") {
+    const auto board = stepModelBoard(stepModelFootprint("R1", "20 10", "(attr smd) (model \"${FIXTURES}/box.step\")") +
+                                      stepModelFootprint("R2", "40 10", "(attr smd) (model \"${FIXTURES}/box.step\" (offset (xyz 1 2 3)))") +
+                                      stepModelFootprint("U1", "10 30 90", "(attr smd) (model \"${FIXTURES}/assembly.step\")") +
+                                      stepModelFootprint("R3", "50 30", "(attr smd) (model \"${FIXTURES}/inch_box.step\")", "B.Cu") +
+                                      stepModelFootprint("R4", "30 30", "(attr smd) (model \"${FIXTURES}/cylinder.step\" (scale (xyz 2 2 2)))") +
+                                      // A reference repeated: told apart by footprint.
+                                      stepModelFootprint("R1", "50 10", "(attr smd) (model \"${FIXTURES}/box.step\")"));
+    qicad::board::GltfOptions options = gltfOptions();
+    options.maxError = 0.01;
+    std::vector<qicad::board::StepWarning> sceneWarnings;
+    std::vector<qicad::board::StepWarning> fileWarnings;
+    const auto scene = board.scene3d(stepModelEnvironment(), options, &sceneWarnings);
+    REQUIRE_OK(scene);
+    auto data = board.gltfData(stepModelEnvironment(), options, &fileWarnings);
+    REQUIRE_OK(data);
+    CHECK(sceneWarnings.empty());
+    CHECK(sceneWarnings == fileWarnings);
+    const auto asset = readGlb(*data);
+    REQUIRE(asset.has_value());
+    const json& document = asset->document;
+
+    // The same meshes and materials, named alike.
+    CHECK_EQ(scene->name, "test");
+    REQUIRE(scene->meshes.size() == document["meshes"].size());
+    REQUIRE(scene->materials.size() == document["materials"].size());
+    for (std::size_t m = 0; m < scene->meshes.size(); ++m) {
+        CHECK_EQ(scene->meshes[m].name, document["meshes"][m]["name"].get<std::string>());
+        CHECK_EQ(scene->meshes[m].primitives.size(), document["meshes"][m]["primitives"].size());
+        CHECK_EQ(scene->meshes[m].normals.size(), scene->meshes[m].positions.size());
+    }
+    for (std::size_t m = 0; m < scene->materials.size(); ++m) {
+        CHECK_EQ(scene->materials[m].name, document["materials"][m]["name"].get<std::string>());
+    }
+    // Colours in sRGB, 0 to 255, as Color4f has them; the file's linear.
+    const auto material = [&](const std::string& name) -> const qicad::board::SceneMaterial* {
+        for (const auto& each : scene->materials) {
+            if (each.name == name) {
+                return &each;
+            }
+        }
+        return nullptr;
+    };
+    const auto* blue = material("#1A33CC");
+    const auto* clear = material("#E6E6E6 (60% transparent)");
+    REQUIRE(blue != nullptr);
+    REQUIRE(clear != nullptr);
+    CHECK(std::abs(blue->baseColour[2] - 204.0f) < 1e-3f);
+    CHECK(std::abs(clear->baseColour[3] - 0.4f) < 1e-6f);
+    CHECK(!blue->physicalMaterial.has_value());
+
+    // The frame: the user origin (0, 0); the copper's outer faces either
+    // side of the 1.5 mm core with its 0.05 mm foils; models standing
+    // 0.05 mm off them.
+    const auto near = [](double a, double b) { return std::abs(a - b) < 1e-9; };
+    CHECK(near(scene->frame.origin.x(), 0.0) && near(scene->frame.origin.y(), 0.0));
+    CHECK(near(scene->frame.backCopperOuterZ, -0.05));
+    CHECK(near(scene->frame.frontCopperOuterZ, 1.55));
+    CHECK(near(scene->frame.frontMountZ, 1.6));
+    CHECK(near(scene->frame.backMountZ, -0.1));
+    CHECK(near(scene->frame.boardThickness, 1.6));
+
+    // Each model placed, with its footprint and side; its triangles the
+    // file's beneath its footprint's folder.
+    REQUIRE(scene->components.size() == std::size_t{6});
+    std::set<std::uint64_t> footprints;
+    std::map<std::string, std::size_t> perReference;
+    for (const auto& component : scene->components) {
+        footprints.insert(component.footprint.value);
+        const qicad::board::Item* item = board.find(component.footprint);
+        REQUIRE(item != nullptr);
+        const auto* footprint = qicad::getIf<qicad::board::FootprintInstanceItem>(item);
+        REQUIRE(footprint != nullptr);
+        CHECK_EQ(component.side, footprint->layer() == "B.Cu" ? qicad::BoardSide::Back : qicad::BoardSide::Front);
+        CHECK(component.modelPath.starts_with("${FIXTURES}/"));
+        CHECK(std::filesystem::is_regular_file(component.resolvedPath));
+        CHECK_EQ(component.resolvedPath.filename(), std::filesystem::path(component.modelPath.substr(component.modelPath.rfind('/') + 1)));
+        CHECK(!component.parts.empty());
+        std::vector<qicad::board::PlacedTriangle> triangles;
+        qicad::board::forEachTriangle(*scene, component, [&](const qicad::board::PlacedTriangle& t) { triangles.push_back(t); });
+        // Standing on the mounting plane of its side, or above it by its offset.
+        double low = 1e300;
+        double high = -1e300;
+        for (const auto& t : triangles) {
+            for (const auto* p : {&t.a, &t.b, &t.c}) {
+                low = std::min(low, static_cast<double>((*p)[2]));
+                high = std::max(high, static_cast<double>((*p)[2]));
+            }
+        }
+        if (component.side == qicad::BoardSide::Front) {
+            CHECK(low >= scene->frame.frontMountZ - 1e-4);
+        } else {
+            CHECK(high <= scene->frame.backMountZ + 1e-4);
+        }
+        // The repeated R1's are the file's second and first R1 nodes alike:
+        // compare each with the one of its folder whose triangles match.
+        const std::size_t seen = perReference[component.reference]++;
+        std::vector<const json*> folders;
+        const json* components = nodeAt(document, {"PCB", "Components"});
+        REQUIRE(components != nullptr);
+        for (const auto& child : (*components)["children"]) {
+            if (document["nodes"][child.get<std::size_t>()]["name"] == component.reference) {
+                folders.push_back(&document["nodes"][child.get<std::size_t>()]);
+            }
+        }
+        REQUIRE(!folders.empty());
+        // Every instance in that folder, in the order the scene lists them.
+        std::vector<Corners> all = boardTriangles(*asset, folders.front());
+        const std::size_t count = triangles.size();
+        REQUIRE(all.size() >= count * (seen + 1));
+        const std::vector<Corners> mine(all.begin() + static_cast<std::ptrdiff_t>(count * seen), all.begin() + static_cast<std::ptrdiff_t>(count * (seen + 1)));
+        const double apart = furthestApart(mine, triangles);
+        if (!(apart < 1e-4)) {
+            test::fail(__FILE__, __LINE__, std::format("{} (#{}): the scene's triangles are {} mm from the file's", component.reference, seen + 1, apart));
+        }
+    }
+    CHECK_EQ(footprints.size(), std::size_t{6});
+    CHECK_EQ(perReference["R1"], std::size_t{2});
+    // The boxes share one mesh.
+    std::set<std::uint32_t> boxMeshes;
+    for (const auto& component : scene->components) {
+        if (component.modelPath.ends_with("/box.step")) {
+            boxMeshes.insert(component.parts.front().mesh);
+        }
+    }
+    CHECK_EQ(boxMeshes.size(), std::size_t{1});
+    // The assembly's closed blocks are closed meshes; its placement the
+    // file's frame to the scene's.
+    for (const auto& component : scene->components) {
+        if (component.reference == "U1") {
+            CHECK_EQ(component.parts.size(), std::size_t{3});
+            for (const auto& part : component.parts) {
+                if (part.name.starts_with("block")) {
+                    CHECK(scene->meshes[part.mesh].closed);
+                    CHECK_EQ(unmatchedEdges(scene->meshes[part.mesh]), std::size_t{0});
+                }
+            }
+            const qicad::Point3d origin = qicad::geo::transformPoint(component.placement, qicad::Point3d(0.0, 0.0, 0.0));
+            CHECK(std::abs(origin.x() - 10.0) < 1e-9 && std::abs(origin.y() + 30.0) < 1e-9 && std::abs(origin.z() - 1.6) < 1e-9);
+        }
+    }
+}
+
+TEST_CASE("board scene3d: the board's parts, their folders, nets and materials, closed, as the file has them") {
+    const auto board = gltfBoard();
+    auto options = gltfOptions();
+    options.model.fuseShapes = false;
+    options.model.origin = qicad::board::StepOptions::Origin::User;
+    options.model.userOrigin = qicad::Point2d(10.0, 5.0);
+    const auto scene = board.scene3d(qicad::Environment{}, options);
+    REQUIRE_OK(scene);
+    auto data = board.gltfData(qicad::Environment{}, options);
+    REQUIRE_OK(data);
+    const auto asset = readGlb(*data);
+    REQUIRE(asset.has_value());
+
+    CHECK(std::abs(scene->frame.origin.x() - 10.0) < 1e-12 && std::abs(scene->frame.origin.y() - 5.0) < 1e-12);
+    CHECK(std::abs(scene->frame.boardThickness - 1.57) < 1e-9);
+    CHECK(scene->components.empty());
+    REQUIRE(!scene->boardParts.empty());
+    bool onNet = false;
+    bool withMaterial = false;
+    for (const auto& part : scene->boardParts) {
+        // Where the file has it, with the same triangles.
+        std::vector<std::string> path;
+        for (std::size_t at = 0, slash = 0; slash != std::string::npos; at = slash + 1) {
+            slash = part.folder.find('/', at);
+            path.push_back(part.folder.substr(at, slash == std::string::npos ? std::string::npos : slash - at));
+        }
+        path.push_back(part.name);
+        const json* node = nodeAt(asset->document, path);
+        REQUIRE(node != nullptr);
+        std::vector<qicad::board::PlacedTriangle> triangles;
+        qicad::board::forEachTriangle(*scene, part, [&](const qicad::board::PlacedTriangle& t) { triangles.push_back(t); });
+        const double apart = furthestApart(boardTriangles(*asset, node), triangles);
+        if (!(apart < 1e-4)) {
+            test::fail(__FILE__, __LINE__, std::format("{}/{}: the scene's triangles are {} mm from the file's", part.folder, part.name, apart));
+        }
+        // Its net from its folder.
+        if (part.folder == "PCB/Nets/A") {
+            REQUIRE(part.net.has_value());
+            CHECK_EQ(part.net->name, "A");
+            onNet = true;
+        } else {
+            CHECK(!part.net.has_value());
+        }
+        // Closed, with no solder melted.
+        REQUIRE(part.meshes.size() == std::size_t{1});
+        const auto& mesh = scene->meshes[part.meshes.front().mesh];
+        CHECK(mesh.closed);
+        if (mesh.closed && unmatchedEdges(mesh) != 0) {
+            test::fail(__FILE__, __LINE__, std::format("{}/{}: {} edges unmatched", part.folder, part.name, unmatchedEdges(mesh)));
+        }
+        // Its material's physical material, the node's extras.
+        if (part.physicalMaterial) {
+            withMaterial = true;
+            for (const auto& primitive : mesh.primitives) {
+                CHECK(scene->materials[primitive.material].physicalMaterial == part.physicalMaterial);
+            }
+            CHECK_EQ((*node)["extras"]["material"].get<std::string>(), *part.physicalMaterial);
+        }
+    }
+    CHECK(onNet);
+    CHECK(withMaterial);
+
+    // The whole scene's triangles: the parts', then the components'.
+    std::size_t total = 0;
+    qicad::board::forEachTriangle(*scene, [&](const qicad::board::PlacedTriangle&) { ++total; });
+    std::size_t expected = 0;
+    for (const auto& mesh : scene->meshes) {
+        expected += mesh.indices.size() / 3;
+    }
+    CHECK_EQ(total, expected);
+
+    // Bad settings fail as for the file.
+    auto bad = options;
+    bad.maxError = 0.0;
+    const auto failed = board.scene3d(qicad::Environment{}, bad);
+    REQUIRE(!failed.has_value());
+    CHECK_EQ(failed.error().code, qicad::ErrorCode::InvalidArgument);
+}
+
+TEST_CASE("board scene3d: molten solder is closed, and materials estimated from a model's colours are named") {
+    const auto read = qicad::Board::read(std::filesystem::path(QICAD_TEST_DATA_DIR) / "Step" / "solder.kicad_pcb");
+    REQUIRE_OK(read);
+    auto options = gltfOptions();
+    options.maxError = 0.01;
+    options.estimateMaterials = true;
+    const auto scene = read->scene3d(stepModelEnvironment(), options);
+    REQUIRE_OK(scene);
+    std::size_t solder = 0;
+    for (const auto& part : scene->boardParts) {
+        const auto& mesh = scene->meshes[part.meshes.front().mesh];
+        CHECK(mesh.closed);
+        CHECK_EQ(unmatchedEdges(mesh), std::size_t{0});
+        solder += part.folder.ends_with("/Paste") ? 1 : 0;
+    }
+    CHECK(solder > 0);
+
+    const auto board = stepModelBoard(stepModelFootprint("U1", "10 30", "(attr smd) (model \"${FIXTURES}/assembly.step\")"));
+    const auto estimated = board.scene3d(stepModelEnvironment(), options);
+    REQUIRE_OK(estimated);
+    std::size_t named = 0;
+    for (const auto& component : estimated->components) {
+        for (const auto& part : component.parts) {
+            for (const auto& primitive : estimated->meshes[part.mesh].primitives) {
+                const auto& material = estimated->materials[primitive.material];
+                REQUIRE(material.physicalMaterial.has_value());
+                CHECK(material.name.starts_with(*material.physicalMaterial + " ("));
+                ++named;
+            }
+        }
+    }
+    CHECK(named > 0);
 }

@@ -4,6 +4,7 @@
 // metallic, rough surfaces.
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -13,6 +14,8 @@
 
 #include "Detail/SolderJoints.hpp"
 #include "Detail/Step.hpp"
+#include "QiCad/Board/Scene3d.hpp"
+#include "QiCad/Geometry/Matrix.hpp"
 
 namespace qicad::detail::gltf {
 
@@ -39,6 +42,49 @@ namespace qicad::detail::gltf {
         std::size_t component = 0;
         std::string problem;
     };
+
+    /// A node of the glTF file's tree: a folder, a part, a model's
+    /// instance, or a product or body placed in its file's assembly.
+    struct SceneNode {
+        explicit SceneNode(std::string named) : name(std::move(named)) {}
+
+        std::string name;
+        /// Its frame in its parent's; none for the same.
+        std::optional<Matrix4x4d> matrix;
+        std::optional<std::uint32_t> mesh;
+        std::vector<std::size_t> children;
+        /// A part's physical material and density, its node's `extras`.
+        std::optional<std::string> material;
+        std::optional<double> density;
+    };
+
+    /// A model meshed (build()), as the scene a glTF file holds: the
+    /// scene's meshes, materials and images, and the tree of nodes placing
+    /// them, `nodes[0]` the model's (in millimetres, z up).  `scene`'s frame
+    /// is left for the caller, which knows the board.
+    struct Scene {
+        board::Scene3d scene;
+        std::vector<SceneNode> nodes;
+        /// Each material's colour (sRGB) and alpha as exactly as it was
+        /// given, for the file, which Color4f's floats would round.
+        std::vector<std::array<double, 4>> colours;
+    };
+
+    /// `model` meshed, as write() describes, without writing the file.
+    [[nodiscard]] Scene build(const step::Model& model, double maxError, bool estimateMaterials = false, std::vector<std::size_t>* uncut = nullptr,
+                              std::vector<ComponentProblem>* problems = nullptr, const Melting* melting = nullptr,
+                              std::vector<Unmelted>* unmelted = nullptr, std::vector<std::string>* textureProblems = nullptr,
+                              const std::filesystem::path* imageCache = nullptr);
+
+    /// Whether `mesh`'s triangles close up: each edge, its ends taken by
+    /// where they are, run as often one way as the other.  build() marks a
+    /// mesh closed where its source says so; this finds whether it is.
+    [[nodiscard]] bool closes(const board::SceneMesh& mesh);
+
+    /// `scene` as a glTF file (binary, or JSON with its buffer in it), its
+    /// root node turning millimetres, z up, into glTF's metres, y up.  Its
+    /// meshes are emptied as they are written.
+    [[nodiscard]] std::vector<std::uint8_t> serialise(Scene&& scene, bool binary);
 
     /// `model` as a glTF asset: a binary `.glb` file, or with `binary` false a
     /// `.gltf` JSON file with its buffer written into it (base64).  Each part

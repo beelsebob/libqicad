@@ -56,6 +56,7 @@
 #include "QiCad/Board/Item.hpp"
 #include "QiCad/Board/Jobs.hpp"
 #include "QiCad/Board/Layers.hpp"
+#include "QiCad/Board/Scene3d.hpp"
 #include "QiCad/Board/SchematicUpdate.hpp"
 #include "QiCad/Board/Setup.hpp"
 #include "QiCad/Board/Versions.hpp"
@@ -198,12 +199,6 @@ namespace qicad {
     class Project;
     class Schematic;
     struct Environment;
-
-    /// A side of the board.
-    enum class BoardSide {
-        Front = 0,
-        Back = 1,
-    };
 
     /// A set of board sides, each BoardSide's bit set for that side.
     using FootprintPopupStyle = std::bitset<2>;
@@ -1382,6 +1377,29 @@ namespace qicad {
         /// `options.binary` says, binary for `.glb`).
         [[nodiscard]] Result<void> exportGltf(const std::filesystem::path& outPath, const Environment& environment, const board::GltfOptions& options = {},
                                               std::vector<board::StepWarning>* warnings = nullptr) const;
+
+        // --- 3D scene --------------------------------------------------------------
+        //
+        // The glTF export's scene in memory (board::Scene3d), before it is
+        // written: the same meshes, materials, images and placements, so the
+        // two cannot disagree, in the STEP model's millimetres with z up
+        // (no glTF metres or y up).  Each part of the board is a BoardPart
+        // (its folder and net, its physical material), each footprint's
+        // model a ComponentModel (its footprint's identifier and side, the
+        // file found for it, its placement, and each of the file's bodies
+        // placed in the scene), each file meshed once and its meshes shared.
+        // The frame says where the origin is and where the outer copper
+        // faces and the models' mounting planes lie, so that no consumer has
+        // to work them out from the stackup.  Materials are sRGB, as
+        // Color4f has colours.  A model left out is missing from
+        // `components`, and said so in `warnings` as for gltfData().  Nothing
+        // is written, and the working directory is not changed.
+        //
+        // Fails as gltfData() does.
+
+        /// The model as triangles in memory.
+        [[nodiscard]] Result<board::Scene3d> scene3d(const Environment& environment, const board::MeshOptions& options = {},
+                                                     std::vector<board::StepWarning>* warnings = nullptr) const;
 
         // --- zone fills ------------------------------------------------------------
         //

@@ -15,6 +15,9 @@ namespace qicad::detail {
     /// Whether the wildcard `pattern` (`*`, `?`) matches the whole of `text`, case and all.
     [[nodiscard]] bool wildcard(std::string_view pattern, std::string_view text);
 
+    /// How far a model's origin stands off the copper (docs/STEP Export.md).
+    inline constexpr double modelStandoff = 0.05;
+
     /// Where the models of a board's footprints go.
     struct StepFrame {
         /// Board points to the model's x and y, in millimetres.

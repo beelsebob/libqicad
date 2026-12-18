@@ -853,6 +853,21 @@ namespace qicad {
                 return model;
             }
 
+            /// Where the scene's planes lie, and its origin in board coordinates.
+            board::SceneFrame sceneFrame() const {
+                board::SceneFrame out;
+                const auto inverse = _transform.inverse();
+                out.origin = inverse ? geo::transformPoint(*inverse, Point2d(0.0, 0.0)) : Point2d(0.0, 0.0);
+                if (!_heights.foils.empty()) {
+                    out.frontCopperOuterZ = _heights.foils.front().second;
+                    out.backCopperOuterZ = _heights.foils.back().first;
+                }
+                out.frontMountZ = out.frontCopperOuterZ + detail::modelStandoff;
+                out.backMountZ = out.backCopperOuterZ - detail::modelStandoff;
+                out.boardThickness = out.frontCopperOuterZ - out.backCopperOuterZ;
+                return out;
+            }
+
             /// Have build() gather the solder paste into `deposits`, to melt
             /// (detail::reflow::melt()), telling of paste it cannot melt.
             void gatherDeposits(std::vector<detail::reflow::Deposit>* deposits) { _deposits = deposits; }
@@ -2675,80 +2690,109 @@ namespace qicad {
         return std::vector<std::uint8_t>(text.begin(), text.end());
     }
 
+    namespace {
+
+        /// The board's model meshed as `options` say (Board::scene3d()),
+        /// telling what is left out in `warnings`.
+        Result<detail::gltf::Scene> meshedScene(const Board& board, const Environment& environment, const board::MeshOptions& options,
+                                                std::vector<board::StepWarning>* warnings) {
+            if (!(options.maxError > 0.0)) {
+                return std::unexpected(Error{ErrorCode::InvalidArgument, "the maximum error is not positive"});
+            }
+            if (options.model.platingThickness < 0.0) {
+                return std::unexpected(Error{ErrorCode::InvalidArgument, "the plating thickness is negative"});
+            }
+            const board::StepOptions& step = options.model;
+            detail::Prepared prepared;
+            if (auto ready = detail::prepareFabrication(board, environment, false, step.variant, prepared); !ready) {
+                return std::unexpected(ready.error());
+            }
+            if (options.meltSolder && !(options.solderMaxError > 0.0)) {
+                return std::unexpected(Error{ErrorCode::InvalidArgument, "the molten solder's maximum error is not positive"});
+            }
+            exportLogger.info("Generating CAD model");
+            Builder builder(board, prepared.environment, step, warnings);
+            std::optional<detail::gltf::Melting> melting;
+            if (options.meltSolder && (step.solder || step.solderThroughHole)) {
+                melting.emplace();
+                builder.gatherDeposits(&melting->deposits);
+            }
+            auto model = builder.build();
+            if (!model) {
+                return std::unexpected(model.error());
+            }
+            model->name = step.name.value_or("board");
+            std::vector<detail::gltf::Unmelted> unmelted;
+            if (melting) {
+                // ℓ = √(γ/ρg), in millimetres: γ in N/m, ρ in g/cm³.
+                const SolderReflow& reflow = prepared.environment.stylesheet.materials.reflow;
+                constexpr double gravity = 9.80665;
+                const double weight = reflow.liquidDensity * 1000.0 * gravity;
+                melting->physics.capillaryLength = weight > 0.0 ? std::sqrt(reflow.surfaceTension / weight) * 1000.0 : 0.0;
+                melting->physics.contactAngle = reflow.contactAngle * std::numbers::pi / 180.0;
+                melting->physics.maxError = options.solderMaxError;
+                if (!melting->deposits.empty()) {
+                    exportLogger.info("Melting {} deposits of solder paste", melting->deposits.size());
+                }
+            }
+            std::vector<std::size_t> uncut;
+            std::vector<detail::gltf::ComponentProblem> problems;
+            std::vector<std::string> textureProblems;
+            exportLogger.info("Triangulating model");
+            detail::gltf::Scene scene =
+                detail::gltf::build(*model, options.maxError, options.estimateMaterials, warnings ? &uncut : nullptr, warnings ? &problems : nullptr,
+                                    melting ? &*melting : nullptr, &unmelted, &textureProblems, options.imageCache ? &*options.imageCache : nullptr);
+            scene.scene.frame = builder.sceneFrame();
+            if (warnings) {
+                for (std::string& problem : textureProblems) {
+                    warnings->push_back(board::StepWarning{{}, {}, {}, "an image is left unmapped: " + std::move(problem)});
+                }
+            }
+            if (warnings && melting) {
+                for (const auto& [index, problem, melted] : unmelted) {
+                    const detail::reflow::Deposit& deposit = melting->deposits[index];
+                    warnings->push_back(board::StepWarning{deposit.reference, deposit.position, {},
+                                                           melted ? std::format("the solder on {} {}", deposit.pads, problem)
+                                                                  : std::format("the solder on {} is left as printed: {}", deposit.pads, problem)});
+                }
+            }
+            std::ranges::sort(uncut);
+            uncut.erase(std::unique(uncut.begin(), uncut.end()), uncut.end());
+            for (const std::size_t k : uncut) {
+                warnings->push_back(builder.uncut(k));
+            }
+            // What a model's file holds that cannot be meshed, told once, at the
+            // first footprint using it.
+            for (const auto& [component, problem] : problems) {
+                const auto& instances = model->components[component].instances;
+                if (!instances.empty()) {
+                    const detail::step::Instance& first = instances.front();
+                    warnings->push_back(board::StepWarning{first.designator, first.position, first.model, problem});
+                }
+            }
+            return scene;
+        }
+
+    }  // namespace
+
+    Result<board::Scene3d> Board::scene3d(const Environment& environment, const board::MeshOptions& options, std::vector<board::StepWarning>* warnings) const {
+        auto scene = meshedScene(*this, environment, options, warnings);
+        if (!scene) {
+            return std::unexpected(scene.error());
+        }
+        // Closed only where the triangles are: a model's file may say a shell
+        // is closed that is not, or hold a face that could not be meshed.
+        std::vector<board::SceneMesh>& meshes = scene->scene.meshes;
+        detail::threadPool().forEach(meshes.size(), [&](std::size_t i) { meshes[i].closed = meshes[i].closed && detail::gltf::closes(meshes[i]); });
+        return std::move(scene->scene);
+    }
+
     Result<std::vector<std::uint8_t>> Board::gltfData(const Environment& environment, const board::GltfOptions& options, std::vector<board::StepWarning>* warnings) const {
-        if (!(options.maxError > 0.0)) {
-            return std::unexpected(Error{ErrorCode::InvalidArgument, "the maximum error is not positive"});
+        auto scene = meshedScene(*this, environment, options, warnings);
+        if (!scene) {
+            return std::unexpected(scene.error());
         }
-        if (options.model.platingThickness < 0.0) {
-            return std::unexpected(Error{ErrorCode::InvalidArgument, "the plating thickness is negative"});
-        }
-        const board::StepOptions& step = options.model;
-        detail::Prepared prepared;
-        if (auto ready = detail::prepareFabrication(*this, environment, false, step.variant, prepared); !ready) {
-            return std::unexpected(ready.error());
-        }
-        if (options.meltSolder && !(options.solderMaxError > 0.0)) {
-            return std::unexpected(Error{ErrorCode::InvalidArgument, "the molten solder's maximum error is not positive"});
-        }
-        exportLogger.info("Generating CAD model");
-        Builder builder(*this, prepared.environment, step, warnings);
-        std::optional<detail::gltf::Melting> melting;
-        if (options.meltSolder && (step.solder || step.solderThroughHole)) {
-            melting.emplace();
-            builder.gatherDeposits(&melting->deposits);
-        }
-        auto model = builder.build();
-        if (!model) {
-            return std::unexpected(model.error());
-        }
-        model->name = step.name.value_or("board");
-        std::vector<detail::gltf::Unmelted> unmelted;
-        if (melting) {
-            // ℓ = √(γ/ρg), in millimetres: γ in N/m, ρ in g/cm³.
-            const SolderReflow& reflow = prepared.environment.stylesheet.materials.reflow;
-            constexpr double gravity = 9.80665;
-            const double weight = reflow.liquidDensity * 1000.0 * gravity;
-            melting->physics.capillaryLength = weight > 0.0 ? std::sqrt(reflow.surfaceTension / weight) * 1000.0 : 0.0;
-            melting->physics.contactAngle = reflow.contactAngle * std::numbers::pi / 180.0;
-            melting->physics.maxError = options.solderMaxError;
-            if (!melting->deposits.empty()) {
-                exportLogger.info("Melting {} deposits of solder paste", melting->deposits.size());
-            }
-        }
-        std::vector<std::size_t> uncut;
-        std::vector<detail::gltf::ComponentProblem> problems;
-        std::vector<std::string> textureProblems;
-        exportLogger.info("Triangulating model");
-        auto data = detail::gltf::write(*model, options.maxError, options.binary, options.estimateMaterials, warnings ? &uncut : nullptr, warnings ? &problems : nullptr,
-                                        melting ? &*melting : nullptr, &unmelted, &textureProblems, options.imageCache ? &*options.imageCache : nullptr);
-        if (warnings) {
-            for (std::string& problem : textureProblems) {
-                warnings->push_back(board::StepWarning{{}, {}, {}, "an image is left unmapped: " + std::move(problem)});
-            }
-        }
-        if (warnings && melting) {
-            for (const auto& [index, problem, melted] : unmelted) {
-                const detail::reflow::Deposit& deposit = melting->deposits[index];
-                warnings->push_back(board::StepWarning{deposit.reference, deposit.position, {},
-                                                       melted ? std::format("the solder on {} {}", deposit.pads, problem)
-                                                              : std::format("the solder on {} is left as printed: {}", deposit.pads, problem)});
-            }
-        }
-        std::ranges::sort(uncut);
-        uncut.erase(std::unique(uncut.begin(), uncut.end()), uncut.end());
-        for (const std::size_t k : uncut) {
-            warnings->push_back(builder.uncut(k));
-        }
-        // What a model's file holds that cannot be meshed, told once, at the
-        // first footprint using it.
-        for (const auto& [component, problem] : problems) {
-            const auto& instances = model->components[component].instances;
-            if (!instances.empty()) {
-                const detail::step::Instance& first = instances.front();
-                warnings->push_back(board::StepWarning{first.designator, first.position, first.model, problem});
-            }
-        }
-        return data;
+        return detail::gltf::serialise(std::move(*scene), options.binary);
     }
 
     Result<void> Board::exportGltf(const std::filesystem::path& outPath, const Environment& environment, const board::GltfOptions& options,

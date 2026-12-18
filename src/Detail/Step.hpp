@@ -12,6 +12,7 @@
 
 #include "Detail/StepSource.hpp"
 #include "Detail/SurfaceTextures.hpp"
+#include "QiCad/Common.hpp"
 #include "QiCad/Geometry/BRep.hpp"
 #include "QiCad/Geometry/Matrix.hpp"
 
@@ -121,6 +122,11 @@ namespace qicad::detail::step {
         /// coordinates, and the model's path as the footprint gives it.
         Point2d position;
         std::string model;
+        /// The footprint it is of, and whether that is on the back.
+        ItemId footprint;
+        bool back = false;
+        /// The file read for it (Located::name() for an embedded one).
+        std::filesystem::path resolved;
     };
 
     /// Another STEP file's products, copied into the file once, with their

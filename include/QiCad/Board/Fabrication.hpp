@@ -255,8 +255,9 @@ namespace qicad::board {
         std::optional<std::chrono::system_clock::time_point> creationDate{};
     };
 
-    /// The settings of a glTF export (Board::gltfData()), this library's own.
-    struct GltfOptions {
+    /// The settings of a board's 3D scene of triangles (Board::scene3d()),
+    /// this library's own, and so of a glTF export, which writes that scene.
+    struct MeshOptions {
         /// What the model holds and where it lies, footprints' models included,
         /// as for a STEP export.  Its file compression and time stamp are not
         /// used.
@@ -264,8 +265,6 @@ namespace qicad::board {
         /// How far a triangle may stray from the curved surface it stands for,
         /// in millimetres; greater than 0.
         double maxError = 0.001;
-        /// A binary file (`.glb`), else JSON (`.gltf`) with its data in it.
-        bool binary = true;
         /// Whether footprints' models' materials are guessed from their
         /// colours (metals metallic, and each as rough as it is likely to
         /// be, a maker's tinted metal in the metal's own colour), as their
@@ -301,6 +300,13 @@ namespace qicad::board {
         /// keeps them only while the process runs.  Failing to keep one there
         /// is not an error.
         std::optional<std::filesystem::path> imageCache{};
+    };
+
+    /// The settings of a glTF export (Board::gltfData()): the scene's, and
+    /// the file's format.
+    struct GltfOptions : MeshOptions {
+        /// A binary file (`.glb`), else JSON (`.gltf`) with its data in it.
+        bool binary = true;
     };
 
 }  // namespace qicad::board

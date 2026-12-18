@@ -351,6 +351,7 @@ add_library(qicad
     src/SchematicConversion.cpp
     src/SchematicUpgrade.cpp
     src/SchematicWriter.cpp
+    src/Scene3d.cpp
     src/SettingLabels.cpp
     src/Settings.cpp
     src/SettingsConversion.cpp
