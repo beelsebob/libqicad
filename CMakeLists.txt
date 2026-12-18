@@ -308,6 +308,7 @@ add_library(qicad
     src/LibraryPaths.cpp
     src/SymbolLibraries.cpp
     src/SymbolParity.cpp
+    src/Detail/BoardImages.cpp
     src/Detail/Colours.cpp
     src/Detail/EmbeddedData.cpp
     src/Detail/Files.cpp
@@ -363,6 +364,7 @@ add_library(qicad
     src/SpiceModels.cpp
     src/SpiceNetlist.cpp
     src/SpiceExpansion.cpp
+    src/FootprintChecker.cpp
     src/SchematicQueries.cpp
     src/SchematicReader.cpp
     src/SchematicSettings.cpp
@@ -376,6 +378,7 @@ add_library(qicad
     src/SettingsConversion.cpp
     src/SExpression.cpp
     src/Unrecognized.cpp
+    src/SymbolChecker.cpp
     src/SymbolLibraryDirectory.cpp
     src/UUID.cpp
     src/Worksheet.cpp
@@ -1221,6 +1224,22 @@ if(QICAD_BUILD_TESTS)
         add_test(NAME qicad_tool_downgrade_bad_release COMMAND qicad_tool downgrade --to 9 ${downgrade_fixture}/new.kicad_pcb)
         set_tests_properties(qicad_tool_downgrade_bad_release PROPERTIES FIXTURES_REQUIRED downgrade RESOURCE_LOCK downgrade
                              WILL_FAIL TRUE)
+        add_test(NAME qicad_tool_check_symbols COMMAND qicad_tool checkSymbols --colour never ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/full.kicad_sym)
+        set_tests_properties(qicad_tool_check_symbols PROPERTIES PASS_REGULAR_EXPRESSION
+                             "full.kicad_sym: warning: R_Small: the reference is empty\n.*full.kicad_sym: warning: VCC_LOCAL: a power symbol should have one pin, not 0\n4 symbol.s. checked: 0 error.s., 2 warning.s., 1 for information")
+        add_test(NAME qicad_tool_check_symbols_json COMMAND qicad_tool checkSymbols --kicad 11 --json ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/full.kicad_symdir)
+        set_tests_properties(qicad_tool_check_symbols_json PROPERTIES PASS_REGULAR_EXPRESSION "\"check\": \"power_pins\"")
+        add_test(NAME qicad_tool_check_symbols_missing COMMAND qicad_tool checkSymbols ${CMAKE_CURRENT_BINARY_DIR}/no-such.kicad_sym)
+        set_tests_properties(qicad_tool_check_symbols_missing PROPERTIES WILL_FAIL TRUE)
+        set(checked_footprints ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/Checked.pretty)
+        add_test(NAME qicad_tool_check_footprints COMMAND qicad_tool checkFootprints --colour never ${checked_footprints})
+        set_tests_properties(qicad_tool_check_footprints PROPERTIES PASS_REGULAR_EXPRESSION
+                             "Checked.pretty: error: Touching: \\(0.00, -0.50\\) pad 1 and pad 2 touch on F.Cu\n.*2 footprint.s. checked: 1 error.s., 0 warning.s.")
+        add_test(NAME qicad_tool_check_footprints_fails COMMAND qicad_tool checkFootprints ${checked_footprints})
+        set_tests_properties(qicad_tool_check_footprints_fails PROPERTIES WILL_FAIL TRUE)
+        add_test(NAME qicad_tool_check_footprints_clean COMMAND qicad_tool checkFootprints --kicad 11 ${checked_footprints}/Clean.kicad_mod)
+        add_test(NAME qicad_tool_check_footprints_bad_release COMMAND qicad_tool checkFootprints --kicad 9 ${checked_footprints})
+        set_tests_properties(qicad_tool_check_footprints_bad_release PROPERTIES PASS_REGULAR_EXPRESSION "--kicad takes 10 or 11, not 9")
         set(erc_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/full.kicad_sch)
         add_test(NAME qicad_tool_erc COMMAND qicad_tool erc --colour never ${erc_fixture})
         set_tests_properties(qicad_tool_erc PROPERTIES

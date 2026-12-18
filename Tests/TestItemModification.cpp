@@ -489,3 +489,13 @@ TEST_CASE("Schematic::modifyItems: fields of symbols and labels are items, their
     report = modified(document, "@type == 'LabelField'", "[@text = 'x']");
     REQUIRE(!report);
 }
+
+TEST_CASE("Board::modifyItems turns and fades images") {
+    qicad::Board document = board("(image (at 5 5) (layer \"F.Fab\") (uuid \"" + uuid(77) + "\") (data \"AAAA\"))");
+    REQUIRE_OK(modified(document, "@type == 'Image' && @orientation == 0 && @opacity == 1", "[@orientation = 90, @opacity = 0.5]"));
+    const auto* image = all<qicad::board::ImageItem>(document).at(0);
+    CHECK(near(image->position().angle.degrees(), 90));
+    CHECK(near(image->position().position.x(), 5));
+    CHECK(image->opacity == 0.5);
+    CHECK(!modified(document, "@type == 'Image'", "@opacity = 2"));
+}

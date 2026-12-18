@@ -504,8 +504,11 @@ namespace qicad {
             return false;
         }
 
-        /// The `.AperFunction` of a pad.
-        std::vector<std::string> padFunction(const board::PadItem& pad) {
+        /// The `.AperFunction` of a pad on copper layer `layer`.
+        std::vector<std::string> padFunction(const board::PadItem& pad, const std::string& layer) {
+            const bool nonComponent = pad.type == board::PadType::NonComponent;
+            // A non-component pad can be on inner layers alone, where these do not apply.
+            const bool outer = layer == "F.Cu" || layer == "B.Cu";
             if (pad.type == board::PadType::NonPlatedThroughHole) {
                 return {"WasherPad"};
             }
@@ -520,9 +523,12 @@ namespace qicad {
                     case board::PadProperty::FiducialLocal:
                         return {"FiducialPad", "Local"};
                     case board::PadProperty::Testpoint:
-                        return {"TestPad"};
+                        if (!nonComponent || outer) {
+                            return {"TestPad"};
+                        }
+                        break;
                     case board::PadProperty::Bga:
-                        if (pad.type == board::PadType::Smd) {
+                        if (pad.type == board::PadType::Smd || (nonComponent && outer)) {
                             return {"BGAPad", "CuDef"};
                         }
                         break;
@@ -535,6 +541,8 @@ namespace qicad {
                     return {"SMDPad", "CuDef"};
                 case board::PadType::Connect:
                     return {"ConnectorPad"};
+                case board::PadType::NonComponent:
+                    return {"Conductor"};
                 default:
                     return {"ComponentPad"};
             }
@@ -609,7 +617,7 @@ namespace qicad {
                         const auto visitPart = [&](const auto& value) {
                             using T = std::decay_t<decltype(value)>;
                             if constexpr (std::is_same_v<T, board::PadItem>) {
-                                out.push_back(shapePart(std::move(part.shape), function(padFunction(value)), attributes));
+                                out.push_back(shapePart(std::move(part.shape), function(padFunction(value, layer)), attributes));
                                 done = true;
                             } else if constexpr (std::is_same_v<T, board::ViaItem>) {
                                 out.push_back(shapePart(std::move(part.shape), function({"ViaPad"}), attributes));

@@ -26,6 +26,7 @@ namespace qicad::board {
     struct ImageItem;
     struct ReferencePointItem;
     struct SegmentItem;
+    struct StackupTableItem;
     struct TableItem;
     struct TargetItem;
     struct TextBoxItem;
@@ -46,6 +47,7 @@ namespace qicad::board {
     using ImageItemPtr = Indirect<ImageItem>;
     using ReferencePointItemPtr = Indirect<ReferencePointItem>;
     using SegmentItemPtr = Indirect<SegmentItem>;
+    using StackupTableItemPtr = Indirect<StackupTableItem>;
     using TableItemPtr = Indirect<TableItem>;
     using TargetItemPtr = Indirect<TargetItem>;
     using TextBoxItemPtr = Indirect<TextBoxItem>;

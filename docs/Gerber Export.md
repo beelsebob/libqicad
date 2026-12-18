@@ -324,3 +324,13 @@ Plot dialog and jobset have independent switches for generating it.
 The current multiple-file CLI generates it by default, including when
 `--board-plot-params` is used; that switch selects the layer plot
 preferences but does not override the CLI job-file generation flag.
+
+## Non-component pads in KiCad 11
+
+| Context | Value |
+|---|---|
+| Board or footprint pad type atom | `non_component` |
+| Custom rule property `Pad_Type` | `Non-component` with a capital N and a hyphen |
+| Gerber aperture function on outer or inner copper, ordinary pad with no special fabrication property | `Conductor` |
+
+The rule value is nonempty. The Gerber default is correct for both copper layer classes when aperture attributes are enabled. Explicit fabrication properties can override it. Global and local fiducials, heatsink and castellated properties select their corresponding functions. BGA and test-point overrides apply on outer copper only. The ordinary copper function does not imply that a non-copper plot emits the same attribute.

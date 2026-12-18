@@ -13,7 +13,7 @@ namespace qicad::board {
         /// Newest format this library reads.  Forms of the later milestones are
         /// typed or kept verbatim; those it can identify are refused when writing
         /// (see the milestones below).
-        inline constexpr std::int64_t newestReadable = 20261018;
+        inline constexpr std::int64_t newestReadable = 20261217;
         /// The version of a board without a `version` member (a legacy fallback).
         inline constexpr std::int64_t unversionedBoard = 20201115;
         /// `paper` replaces `page` from this version.
@@ -69,10 +69,17 @@ namespace qicad::board {
         inline constexpr std::int64_t drillCharts = 20260901;            ///< `drill_chart`, `drill_map`
         inline constexpr std::int64_t footprintHeight = 20261017;        ///< footprint `height`
         inline constexpr std::int64_t placementLinks = 20261018;         ///< rule-area zone `link`
+        inline constexpr std::int64_t imageRotation = 20261025;          ///< image `rotate`, `opacity`
+        /// Footprint files alone: the `kicad_footprint_lib` record round a footprint.
+        inline constexpr std::int64_t footprintLibraryHeader = 20261028;
+        inline constexpr std::int64_t stackupTables = 20261030;     ///< `stackup_table`; boards alone
+        inline constexpr std::int64_t nonComponentPads = 20261031;  ///< pad type `non_component`
+        inline constexpr std::int64_t drillTolerances = 20261217;   ///< `drill_symbol_profile` `tolerance`; boards alone
     }  // namespace versions
 
     /// Format versions of footprint-library files (`*.kicad_mod`).  Footprints
-    /// and boards share one version sequence and its version-gated rules.
+    /// and boards share the version-gated rules of one sequence, though some of its
+    /// versions are of one alone.
     namespace footprintVersions {
         /// The format this library writes.
         inline constexpr std::int64_t current = versions::current;

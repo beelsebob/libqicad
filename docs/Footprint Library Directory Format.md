@@ -43,7 +43,7 @@ candidate. A strict enumeration reports it if it is malformed; best-effort
 enumeration reports the per-file failure while retaining usable members.
 
 The library item name is the file-name stem, not the positional name in the
-file's outer footprint record. For example, the item selected by a reference
+file's footprint record, including one nested under `kicad_footprint_lib` from `20261028`. For example, the item selected by a reference
 whose item part is SOIC-8 is the file SOIC-8.kicad_mod. A reader must use the
 stem as the library item's identity even if the footprint record contains a
 different local name.
@@ -118,7 +118,7 @@ Saving one library item updates only that item's .kicad_mod file. It must
 not rewrite unrelated member files or depend on a generated central index.
 The writer must serialize the footprint in library context, as specified by
 the footprint format: it omits board-instance placement and net assignments,
-and it uses the item name as the canonical outer footprint name.
+and it uses the item name as the canonical footprint record name.
 
 Writers should replace a member atomically using a temporary file in the same
 directory followed by a rename, so a crash cannot leave a partially written

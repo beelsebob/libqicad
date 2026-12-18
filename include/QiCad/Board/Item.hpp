@@ -19,7 +19,7 @@ namespace qicad::board {
     /// Board/Items.hpp defines every item.
     using Item = std::variant<FootprintInstanceItemPtr, ShapeItemPtr, TextItemPtr, TextBoxItemPtr, TableItemPtr, ImageItemPtr, DimensionItemPtr, TargetItemPtr,
                               GeneratedItemPtr, SegmentItemPtr, TrackArcItemPtr, ViaItemPtr, ZoneItemPtr, GroupItemPtr, ReferencePointItemPtr, BarcodeItemPtr,
-                              ConstraintItemPtr, GridItemPtr, DrillChartItemPtr, DrillMapItemPtr, Comment, Unrecognized>;
+                              ConstraintItemPtr, GridItemPtr, DrillChartItemPtr, DrillMapItemPtr, StackupTableItemPtr, Comment, Unrecognized>;
 
     /// The alternatives of Item, in the same order: each value is the index of
     /// its alternative.
@@ -44,6 +44,7 @@ namespace qicad::board {
         Grid,
         DrillChart,
         DrillMap,
+        StackupTable,
         Comment,
         Unrecognized,
     };

@@ -63,6 +63,7 @@
 #include "QiCad/Board/SchematicUpdate.hpp"
 #include "QiCad/Board/TrackItems.hpp"
 #include "QiCad/Board/Setup.hpp"
+#include "QiCad/Board/StackupTableItem.hpp"
 #include "QiCad/Board/Versions.hpp"
 #include "QiCad/Board/ZoneFills.hpp"
 #include "QiCad/Board/ZoneItem.hpp"
@@ -2750,7 +2751,9 @@ namespace qicad {
         /// board, are only flipped in `items`).  Points are reflected and angles turned to
         /// match; front and back layers swap (`F.` and `B.` names), and inner
         /// copper layers are taken in the reverse order of the board's stack.
-        /// Text is mirrored, by toggling its justification's `mirror`.
+        /// Text is mirrored, by toggling its justification's `mirror`, and the
+        /// picture of an image by its pixels, as a PNG from then on; one that
+        /// cannot be decoded is moved and turned but not mirrored.
         /// Conventions chosen by this library, where the format specification
         /// gives none:
         ///  * A footprint's angle stays the one seen from the front, as

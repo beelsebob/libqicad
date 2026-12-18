@@ -12,8 +12,21 @@
 
 namespace qicad::board {
 
-    /// `(image (at X Y) (layer L) [(scale S)] [(locked B)] (data CHUNK...)
-    /// (uuid U))`.  The scale is held with the written format's meaning: for a
+    /// `(image (at X Y) (layer L) [(rotate DEGREES)] [(scale S)] [(opacity N)]
+    /// [(locked B)] (data CHUNK...) (uuid U))`.  It is centred on its position, whose
+    /// angle is `rotate`, anticlockwise, from board::versions::imageRotation.  In a
+    /// footprint the position is in the footprint's frame, as every item's is; the
+    /// file has it, and the angle, in the board's.
+    ///
+    /// The written format has neither angle nor `opacity`.  An image turned on the
+    /// board by a quarter, a half or three quarters is written with its pixels turned,
+    /// as a PNG; any other angle, and an opacity below 1, are refused.  But in a
+    /// footprint, where neither it nor the board is from board::versions::imageRotation
+    /// on, the angle is taken to be what the footprint was turned by since it was read,
+    /// and the picture turns as KiCad 10 turns it, by the nearest number of quarters:
+    /// up to 45° leaves it as it is.  Board::modifyItems() applies that to each change.
+    ///
+    /// The scale is held with the written format's meaning: for a
     /// file from board::versions::imageScale on it is converted on read to
     /// keep the displayed size (see the specification's PPI correction).
     struct ImageItem : PlacedItem, ParentedItem {
@@ -23,6 +36,8 @@ namespace qicad::board {
         {}
 
         std::optional<double> scale;  ///< Absent means 1.
+        /// From 0, transparent, to 1, which is what absent means.
+        std::optional<double> opacity;
         /// Base64 chunks of the encoded image; concatenate before decoding.
         StringList data;
         /// The chunks are delimited by `|` atoms, `(data | CHUNK... |)`, as in
@@ -30,9 +45,8 @@ namespace qicad::board {
         bool dataDelimited = false;
         CustomProperties customProperties;
 
-        /// A copy in board coordinates with no parent(), its scale
-        /// times its footprint's mean scale (our own choice: the format gives
-        /// none).
+        /// A copy in board coordinates with no parent().  A scaled footprint moves
+        /// its images' centres, but leaves their size alone.
         [[nodiscard]] ImageItem toBoardSpace() const;
 
         friend bool operator==(const ImageItem&, const ImageItem&) = default;

@@ -54,9 +54,9 @@ namespace qicad::board {
 
         // --- names -------------------------------------------------------------------
 
-        constexpr std::array<std::string_view, 22> typeNames = {
+        constexpr std::array<std::string_view, 23> typeNames = {
             "FootprintInstance", "Graphic",   "Text",           "TextBox", "Table",      "Image", "Dimension",  "Target",   "Generated", "Segment",      "TrackArc",
-            "Via",               "Zone",      "Group",          "ReferencePoint", "Barcode", "Constraint", "Grid", "DrillChart", "DrillMap", "Comment", "Unrecognized"};
+            "Via",               "Zone",      "Group",          "ReferencePoint", "Barcode", "Constraint", "Grid", "DrillChart", "DrillMap", "StackupTable", "Comment", "Unrecognized"};
         static_assert(typeNames.size() == std::variant_size_v<Item>);
 
         /// FillType's names, in its order.
@@ -425,6 +425,23 @@ namespace qicad::board {
                         return failure("@scale must be more than 0");
                     }
                     image.scale = numberOf(value);
+                    return {};
+                }));
+            out.push_back(both<ImageItem, Context>(
+                "orientation", numberKind, [](const ImageItem& image, const Context&) -> Result<Value> { return number(image.position().angle.degrees()); },
+                [](ImageItem& image, const Value& value, Context&) -> Result<void> {
+                    geo::RigidTransform position = image.position();
+                    position.angle = Angled::degrees(numberOf(value));
+                    image.setPosition(position);
+                    return {};
+                }));
+            out.push_back(both<ImageItem, Context>(
+                "opacity", numberKind, [](const ImageItem& image, const Context&) -> Result<Value> { return number(image.opacity.value_or(1.0)); },
+                [](ImageItem& image, const Value& value, Context&) -> Result<void> {
+                    if (numberOf(value) < 0 || numberOf(value) > 1) {
+                        return failure("@opacity must be from 0 to 1");
+                    }
+                    image.opacity = numberOf(value) == 1 ? std::nullopt : std::optional(numberOf(value));
                     return {};
                 }));
             return out;
@@ -1171,6 +1188,7 @@ namespace qicad::board {
                 out.push_back(kindOf("grid", gridTable()));
                 out.push_back(kindOf("drill chart", tableTable<DrillChartItem>()));
                 out.push_back(kindOf("drill map", drillMapTable()));
+                out.push_back(kindOf("stackup table", tableTable<StackupTableItem>()));
                 out.push_back(bareKind("comment"));
                 out.push_back(bareKind("unrecognized item"));
                 return out;
@@ -1288,7 +1306,7 @@ namespace qicad::detail {
                     shift(each);
                 } else if constexpr (std::is_same_v<T, TextBoxItem>) {
                     moveFrame(each, delta);
-                } else if constexpr (std::is_same_v<T, TableItem> || std::is_same_v<T, DrillChartItem>) {
+                } else if constexpr (std::is_base_of_v<TableItem, T>) {
                     for (auto& cell : each.cells) {
                         moveFrame(cell, delta);
                     }

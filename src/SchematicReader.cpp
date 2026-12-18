@@ -15,6 +15,7 @@
 #include "Detail/DocumentAccess.hpp"
 #include "Detail/ImageResolution.hpp"
 #include "Detail/Netlist.hpp"
+#include "Detail/PinNumbers.hpp"
 #include "Detail/SExpressionBind.hpp"
 #include "Detail/Schematic.hpp"
 #include "Detail/Shapes.hpp"
@@ -1649,26 +1650,11 @@ namespace qicad::detail::sch {
         /// escapes: before 20250901 it is one literal number, which becomes a
         /// one-item stacked list with `[`, `]`, `,`, `-` and `\` escaped; before
         /// 20260622 a backslash in it was literal, and is escaped.
-        std::string upgradePinNumber(const Ctx& c, std::string number) {
+        std::string upgradePinNumber(const Ctx& c, const std::string& number) {
             if (c.version >= symbolLibrary::versions::stackedPinEscapes || number.size() < 2 || !number.starts_with('[') || !number.ends_with(']')) {
                 return number;
             }
-            const bool literal = c.version < symbolLibrary::versions::stackedPins;
-            std::string out;
-            out.reserve(number.size() + 4);
-            if (literal) {
-                out += '[';
-            }
-            for (const char ch : number) {
-                if (ch == '\\' || (literal && std::string_view("[],-").find(ch) != std::string_view::npos)) {
-                    out += '\\';
-                }
-                out += ch;
-            }
-            if (literal) {
-                out += ']';
-            }
-            return out;
+            return detail::respelledPinNumber(number, c.version < symbolLibrary::versions::stackedPins);
         }
 
         std::optional<schematic::LibraryPin> libraryPin(Ctx& c, const List& l, const std::string& path) {
@@ -1719,7 +1705,11 @@ namespace qicad::detail::sch {
                 return std::nullopt;
             }
             if (c.library && pin.number) {
-                pin.number->text.text = upgradePinNumber(c, std::move(pin.number->text.text));
+                std::string read = std::move(pin.number->text.text);
+                pin.number->text.text = upgradePinNumber(c, read);
+                if (pin.number->text.text != read) {
+                    pin.originalNumber = std::move(read);
+                }
             }
             return pin;
         }

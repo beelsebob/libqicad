@@ -1,24 +1,32 @@
 // Changing boards through transactions: item identifiers, undo and redo,
 // rollback, and the saved point documentModificationState compares with.
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <concepts>
 #include <filesystem>
+#include <format>
+#include <numbers>
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
+#include "Detail/ImageResolution.hpp"
 #include "QiCad/Board.hpp"
 #include "QiCad/Board/Footprint.hpp"
 #include "QiCad/Board/FootprintInstanceItem.hpp"
 #include "QiCad/Board/Item.hpp"
+#include "QiCad/Board/ItemModification.hpp"
 #include "QiCad/Board/Items.hpp"
 #include "QiCad/Board/Layers.hpp"
 #include "QiCad/Board/PadItem.hpp"
 #include "QiCad/Board/TextItem.hpp"
 #include "QiCad/Board/TrackItems.hpp"
 #include "QiCad/Common.hpp"
+#include "QiCad/Environment.hpp"
 #include "QiCad/Footprint.hpp"
 #include "QiCad/Geometry/RigidTransform.hpp"
 #include "QiCad/Indirect.hpp"
@@ -489,4 +497,207 @@ TEST_CASE("board editing: placeFootprint adds a copy of the definition at the pl
     CHECK(std::abs(placed->transform().angle.degrees() - 90) < 1e-9);
     CHECK_EQ(placed->footprint.items.size(), 1U);
     CHECK(qicad::get<qicad::board::FootprintInstanceItem>(board.items().back()) == *placed);
+}
+
+namespace {
+
+    /// A picture three pixels by two, its upper left one red and the rest white.
+    std::string markedPicture() {
+        qicad::detail::DecodedImage picture{3, 2, std::vector<unsigned char>(3 * 2 * 4, 255)};
+        picture.rgba[1] = picture.rgba[2] = 0;
+        return qicad::detail::encodeBase64(*qicad::detail::encodePng(picture));
+    }
+
+    /// The column and row of the red pixel of a picture, and its size.
+    std::array<std::size_t, 4> markOf(const qicad::board::ImageItem& image) {
+        std::string text;
+        for (const auto& chunk : image.data) {
+            text += chunk;
+        }
+        const auto picture = qicad::detail::decodePixels(*qicad::detail::decodeBase64(text));
+        REQUIRE(picture.has_value());
+        for (std::size_t pixel = 0; pixel < picture->rgba.size() / 4; ++pixel) {
+            if (picture->rgba[pixel * 4 + 1] == 0) {
+                return {pixel % picture->width, pixel / picture->width, picture->width, picture->height};
+            }
+        }
+        return {99, 99, picture->width, picture->height};
+    }
+
+    using Mark = std::array<std::size_t, 4>;
+
+    const std::string imageAt = "(image (at 103 51) (layer \"F.Fab\") (rotate 30) (scale 2) (data \"" + markedPicture() + "\"))";
+    const std::string imageInFootprint = "(footprint \"L:F\" (layer \"F.Cu\") (transform (translate 100 50) (rotate 40) (scale 1 1)) " + imageAt + ")";
+
+    qicad::Board imageBoard(const std::string& body, std::string_view version = "20261217") {
+        auto board = qicad::Board::parse("(kicad_pcb (version " + std::string(version) + ") " + body + ")");
+        REQUIRE_OK(board);
+        return std::move(*board);
+    }
+
+    /// The image of `item`, or of the footprint it is, on the board.
+    qicad::board::ImageItem imageOf(const qicad::board::Item& item) {
+        if (const auto* footprint = qicad::getIf<qicad::board::FootprintInstanceItem>(&item)) {
+            return qicad::get<qicad::board::ImageItem>(footprint->footprint.items.at(0)).toBoardSpace();
+        }
+        return qicad::get<qicad::board::ImageItem>(item);
+    }
+
+    bool isAt(const qicad::board::ImageItem& image, double x, double y, double degrees) {
+        const auto position = image.position();
+        return (position.position - qicad::Point2d{x, y}).magnitude() < 1e-9 && std::abs(position.angle.normalised().degrees() - degrees) < 1e-9;
+    }
+
+}  // namespace
+
+TEST_CASE("board editing: flipItems mirrors the pixels of images, alone and in footprints") {
+    struct Flipped {
+        const std::string& body;
+        bool leftToRight;
+        double x, y, degrees;
+        Mark mark;
+    };
+    // The cases of `docs/Reference Image Transforms.md`, with the footprint turned too.
+    for (const Flipped& each : {Flipped{imageAt, false, 103, 49, 330, {0, 1, 3, 2}}, Flipped{imageAt, true, 97, 51, 330, {2, 0, 3, 2}},
+                                Flipped{imageInFootprint, false, 103, 49, 330, {0, 1, 3, 2}}, Flipped{imageInFootprint, true, 97, 51, 150, {0, 1, 3, 2}}}) {
+        auto board = imageBoard(each.body);
+        std::vector<qicad::board::Item> items{board.items().front()};
+        CHECK(isAt(imageOf(items[0]), 103, 51, 30));
+        const qicad::Axis axis{qicad::Point2d{100, 50}, each.leftToRight ? qicad::Vector2d{0, 1} : qicad::Vector2d{1, 0}};
+        REQUIRE_OK(board.transaction("Flip", [&](auto& m) { m.flipItems(items, axis); }));
+        const auto once = imageOf(items[0]);
+        CHECK(isAt(once, each.x, each.y, each.degrees));
+        CHECK(markOf(once) == each.mark);
+        CHECK_EQ(once.layer(), std::string("B.Fab"));
+        CHECK(once.scale == 2.0);
+        REQUIRE_OK(board.transaction("Flip", [&](auto& m) { m.flipItems(items, axis); }));
+        const auto twice = imageOf(items[0]);
+        CHECK(isAt(twice, 103, 51, 30));
+        CHECK(markOf(twice) == (Mark{0, 0, 3, 2}));
+        CHECK_EQ(twice.layer(), std::string("F.Fab"));
+    }
+}
+
+TEST_CASE("board editing: an image goes with the footprint it is in") {
+    const auto library = qicad::Footprint::parse("(footprint \"F\" (version 20261217) (layer \"F.Cu\") (image (at 3 1) (layer \"F.Fab\") (rotate 20) (data \"" + markedPicture() + "\")))");
+    REQUIRE_OK(library);
+    qicad::Board board;
+    REQUIRE_OK(board.transaction("Place", [&](auto& m) { (void)m.placeFootprint(*library, qicad::geo::RigidTransform{qicad::Point2d{100, 50}, qicad::Angled::degrees(90)}); }));
+    CHECK(isAt(imageOf(board.items().front()), 101, 47, 110));
+
+    // An image of a saved board is where it says, whatever its footprint's turn and scale.
+    const auto upright = imageBoard("(footprint \"L:F\" (layer \"F.Cu\") (transform (translate 100 50) (rotate 90) (scale 2 2)) (image (at 101 47) (layer \"F.Fab\") (scale 3) (data \"" + markedPicture() + "\")))");
+    const auto image = imageOf(upright.items().front());
+    CHECK(isAt(image, 101, 47, 0));
+    CHECK(image.scale == 3.0);
+}
+
+TEST_CASE("board editing: images are written where they are on the board, turned by their pixels") {
+    const std::string in = "(footprint \"L:F\" (layer \"F.Cu\") (at 100 50 37) (image (at 101 47) (layer \"F.Fab\") (data \"" + markedPicture() + "\")))";
+    auto board = imageBoard(in, "20260206");
+    const auto text = board.serialize();
+    REQUIRE_OK(text);
+    CHECK(test::flat(*text).contains("(image (at 101 47)"));
+    CHECK(text->contains(markedPicture().substr(0, 60)));  // as it was
+
+    // Turned by quarters, the written format has the picture turned.
+    const std::array<Mark, 3> marks{Mark{0, 2, 2, 3}, Mark{2, 1, 3, 2}, Mark{1, 0, 2, 3}};
+    for (std::size_t quarters = 1; quarters <= 3; ++quarters) {
+        const auto turned = imageBoard("(image (at 1 2) (layer \"F.Fab\") (rotate " + std::to_string(90 * quarters) + ") (data \"" + markedPicture() + "\"))");
+        const auto written = turned.serialize(qicad::WriteOptions{.allowVersionDowngrade = true});
+        REQUIRE_OK(written);
+        const auto again = qicad::Board::parse(*written);
+        REQUIRE_OK(again);
+        const auto image = imageOf(again->items().front());
+        CHECK(isAt(image, 1, 2, 0));
+        CHECK(markOf(image) == marks[quarters - 1]);
+    }
+    const auto slanted = imageBoard(imageAt).serialize(qicad::WriteOptions{.allowVersionDowngrade = true});
+    CHECK(!slanted && slanted.error().code == qicad::ErrorCode::ConversionRefused);
+
+    // Flipping a footprint left to right gives its image half a turn, which can be written.
+    std::vector<qicad::board::Item> items{board.items().front()};
+    REQUIRE_OK(board.transaction("Flip", [&](auto& m) { m.flipItems(items, qicad::Axis{qicad::Point2d{100, 50}, qicad::Vector2d{0, 1}}); }));
+    const auto flipped = board.serialize();
+    REQUIRE_OK(flipped);
+    const auto again = qicad::Board::parse(*flipped);
+    REQUIRE_OK(again);
+    const auto image = imageOf(again->items().front());
+    CHECK(isAt(image, 99, 47, 0));
+    CHECK(markOf(image) == (Mark{2, 0, 3, 2}));
+}
+
+TEST_CASE("board editing: a mirrored picture keeps its resolution") {
+    // 600 pixels an inch, as a PNG has it: 23622 a metre.
+    const std::string dense = "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAACXBIWXMAAFxGAABcRgEUlENBAAAAEklEQVR4nGP4z8DwHwygFBAAAJCDD/E+EppdAAAAAElFTkSuQmCC";
+    auto board = imageBoard("(image (at 5 5) (layer \"F.Fab\") (data \"" + dense + "\"))", "20260206");
+    std::vector<qicad::board::Item> items{board.items().front()};
+    const auto before = imageOf(items[0]).boundingBox(qicad::Environment{});
+    REQUIRE_OK(before);
+    CHECK(std::abs(before->max().x() - before->min().x() - 3 * 25.4 / 600) < 1e-9);
+    REQUIRE_OK(board.transaction("Flip", [&](auto& m) { m.flipItems(items, qicad::Axis{qicad::Point2d{5, 5}, qicad::Vector2d{0, 1}}); }));
+    CHECK(markOf(imageOf(items[0])) == (Mark{2, 0, 3, 2}));
+    const auto after = imageOf(items[0]).boundingBox(qicad::Environment{});
+    REQUIRE_OK(after);
+    CHECK((after->min() - before->min()).magnitude() < 1e-9 && (after->max() - before->max()).magnitude() < 1e-9);
+}
+
+TEST_CASE("board editing: a KiCad 10 footprint's picture turns by quarters, an edit at a time") {
+    // The cases of `docs/Reference Image Transforms.md`.
+    const std::string body = "(footprint \"L:F\" (layer \"F.Cu\") (at 100 50 10) (image (at 102 50) (layer \"F.Fab\") (data \"" + markedPicture() + "\")))";
+    const auto saved = [](const qicad::Board& board) {
+        const auto text = board.serialize();
+        REQUIRE_OK(text);
+        CHECK(!text->contains("(rotate"));
+        return imageOf(imageBoard(text->substr(text->find("(footprint"), text->rfind(')') - text->find("(footprint")), "20260206").items().front());
+    };
+    const auto turn = [](qicad::Board& board, double degrees) {
+        const auto change = qicad::board::parseItemTransform(std::format("@orientation = @orientation + {}", degrees));
+        REQUIRE_OK(change);
+        const auto all = qicad::board::parseItemPredicate("@type == 'FootprintInstance'");
+        REQUIRE_OK(all);
+        REQUIRE_OK(board.modifyItems({}, *all, *change));
+    };
+    const double diagonal = std::sqrt(2.0);
+    struct Turned {
+        double degrees, x, y;
+        Mark mark;
+    };
+    const Mark upright{0, 0, 3, 2};
+    const Mark anticlockwise{0, 2, 2, 3};
+    const Mark clockwise{1, 0, 2, 3};
+    for (const Turned& each : {Turned{90, 0, -2, anticlockwise}, Turned{45, diagonal, -diagonal, upright}, Turned{-45, diagonal, diagonal, clockwise},
+                               Turned{45.1, 2 * std::cos(45.1 * std::numbers::pi / 180), -2 * std::sin(45.1 * std::numbers::pi / 180), anticlockwise},
+                               Turned{135, -diagonal, -diagonal, anticlockwise}, Turned{180, -2, 0, {2, 1, 3, 2}}, Turned{-30, 2 * std::cos(std::numbers::pi / 6), 1, upright}}) {
+        const auto check = [&](const qicad::Board& board) {
+            const auto image = saved(board);
+            CHECK((image.position().position - qicad::Point2d{100 + each.x, 50 + each.y}).magnitude() < 2e-6);
+            CHECK(image.position().angle == qicad::Angled{});
+            CHECK(markOf(image) == each.mark);
+        };
+        auto modified = imageBoard(body, "20260206");
+        turn(modified, each.degrees);
+        check(modified);
+        // Turned by hand, as one edit when it is saved.
+        auto placed = imageBoard(body, "20260206");
+        auto footprint = qicad::get<qicad::board::FootprintInstanceItem>(placed.items().front());
+        footprint.setPosition({footprint.position().position, qicad::Angled::degrees(10 + each.degrees)});
+        REQUIRE_OK(placed.transaction("Turn", [&](auto& m) { m.setItems({qicad::board::Item(footprint)}); }));
+        check(placed);
+    }
+
+    auto twice = imageBoard(body, "20260206");
+    turn(twice, 45);
+    turn(twice, 45);
+    const auto image = saved(twice);
+    CHECK((image.position().position - qicad::Point2d{100, 48}).magnitude() < 2e-6);
+    CHECK(markOf(image) == upright);
+
+    // An angle of the image's own, from KiCad 11, is not rounded away.
+    const auto newer = qicad::Footprint::parse("(footprint \"F\" (version 20261217) (layer \"F.Cu\") (image (at 3 1) (layer \"F.Fab\") (rotate 20) (data \"" + markedPicture() + "\")))");
+    REQUIRE_OK(newer);
+    auto older = imageBoard("", "20260206");
+    REQUIRE_OK(older.transaction("Place", [&](auto& m) { (void)m.placeFootprint(*newer, qicad::geo::RigidTransform{}); }));
+    const auto refused = older.serialize(qicad::WriteOptions{.allowVersionDowngrade = true});
+    CHECK(!refused && refused.error().code == qicad::ErrorCode::ConversionRefused);
 }

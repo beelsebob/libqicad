@@ -2,6 +2,7 @@
 #include <chrono>
 #include <cmath>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <numbers>
@@ -228,6 +229,27 @@ TEST_CASE("excellon writer: header, tools, hits and slots") {
 }
 
 // --- Board::gerberData ------------------------------------------------------------------
+
+TEST_CASE("board gerber: non-component pads are conductors unless their property says") {
+    const auto plotted = [](std::string_view layer, std::string_view property) {
+        const auto b = qicad::Board::parse(std::format(
+            R"((kicad_pcb (version 20261031) (layers (0 "F.Cu" signal) (4 "In1.Cu" signal) (6 "In2.Cu" signal) (2 "B.Cu" signal))
+              (footprint "L:F" (layer "F.Cu") (transform (translate 5 5) (rotate 0) (scale 1 1)) (pad "1" non_component circle (at 0 0) (size 1 1) {} (layers "{}")))))",
+            property, layer));
+        REQUIRE_OK(b);
+        const auto out = b->gerberData(std::string(layer), environment, nullptr, gerberOptions());
+        REQUIRE_OK(out);
+        const std::size_t start = out->find("%TA.AperFunction,");
+        return start == std::string::npos ? std::string() : out->substr(start + 17, out->find('*', start) - start - 17);
+    };
+    CHECK_EQ(plotted("F.Cu", ""), "Conductor");
+    CHECK_EQ(plotted("In1.Cu", ""), "Conductor");
+    CHECK_EQ(plotted("F.Cu", "(property pad_prop_testpoint)"), "TestPad");
+    CHECK_EQ(plotted("In1.Cu", "(property pad_prop_testpoint)"), "Conductor");
+    CHECK_EQ(plotted("F.Cu", "(property pad_prop_bga)"), "BGAPad,CuDef");
+    CHECK_EQ(plotted("In1.Cu", "(property pad_prop_bga)"), "Conductor");
+    CHECK_EQ(plotted("In1.Cu", "(property pad_prop_heatsink)"), "HeatsinkPad");
+}
 
 TEST_CASE("board gerber: copper, flipped upward, with netlist attributes") {
     const qicad::Board board = fabricationBoard();

@@ -10,6 +10,7 @@
 #include <utility>
 #include <variant>
 
+#include "Detail/BoardImages.hpp"
 #include "Detail/Shapes.hpp"
 #include "QiCad/Board.hpp"
 #include "QiCad/Board/BarcodeItem.hpp"
@@ -28,6 +29,7 @@
 #include "QiCad/Board/PadItem.hpp"
 #include "QiCad/Board/ReferencePointItem.hpp"
 #include "QiCad/Board/ShapeItem.hpp"
+#include "QiCad/Board/StackupTableItem.hpp"
 #include "QiCad/Board/TableItem.hpp"
 #include "QiCad/Board/TargetItem.hpp"
 #include "QiCad/Board/TextItem.hpp"
@@ -283,7 +285,16 @@ namespace qicad {
         }
 
         void flipItem(board::ImageItem& i, const Flip& flip) {
-            i.setPosition(flip.moved(i.position()));
+            // Reversing columns is reversing rows and half a turn: KiCad does the
+            // first for an image of its own, flipped left to right.
+            const bool columns = flip.axis.direction.x() == 0.0;
+            geo::RigidTransform position = flip.reflected(i.position());
+            if (columns) {
+                position.angle = (-i.position().angle).normalised();
+            }
+            i.setPosition(position);
+            // A picture that cannot be decoded stays as it is.
+            (void)detail::changePixels(i, columns ? detail::PixelChange::ReverseColumns : detail::PixelChange::ReverseRows);
             i.layer() = flip.layer(i.layer());
         }
 

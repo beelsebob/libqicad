@@ -794,9 +794,12 @@ namespace qicad {
             return std::unexpected(diagnostics.empty() ? Error{ErrorCode::InvalidValue, "the document is not a footprint"} : diagnostics.front());
         }
         board::FootprintContent file = std::move(*bound);
+        std::size_t leading = 0;
         for (std::size_t i = 0; i < document.size(); ++i) {
             if (document[i].isComment()) {
-                (i < *root ? file.leadingComments : file.trailingComments).push_back(Comment{document[i].comment().text});
+                // Those inside a library file's outer record are in it already.
+                auto& comments = i < *root ? file.leadingComments : file.trailingComments;
+                comments.insert(i < *root ? comments.begin() + static_cast<std::ptrdiff_t>(leading++) : comments.end(), Comment{document[i].comment().text});
             }
         }
         return ReadResult<Footprint>{Footprint(std::move(file)), pc.takeDiagnostics()};
@@ -903,10 +906,11 @@ namespace qicad {
         if (auto error = checkExtension(path, ".kicad_mod")) {
             return std::unexpected(*error);
         }
-        if (auto error =
-                detail::existingSexprVersionProblem(path, "footprint", board::footprintVersions::current, "footprint",
-                                                    options.allowVersionDowngrade || options.release)) {
-            return std::unexpected(*error);
+        for (const std::string_view head : {"footprint", "kicad_footprint_lib"}) {
+            if (auto error = detail::existingSexprVersionProblem(path, head, board::footprintVersions::current, "footprint",
+                                                                 options.allowVersionDowngrade || options.release)) {
+                return std::unexpected(*error);
+            }
         }
         auto text = file.serialize(options);
         if (!text) {

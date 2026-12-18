@@ -49,6 +49,7 @@
 #include "QiCad/Board/ReferencePointItem.hpp"
 #include "QiCad/Board/Setup.hpp"
 #include "QiCad/Board/ShapeItem.hpp"
+#include "QiCad/Board/StackupTableItem.hpp"
 #include "QiCad/Board/TableItem.hpp"
 #include "QiCad/Board/TargetItem.hpp"
 #include "QiCad/Board/TextItem.hpp"
@@ -1241,7 +1242,11 @@ namespace {
         p.section(std::format("Image ({} base64 characters)", chars), [&] {
             p.field("at", img.position().position);
             p.field("layer", img.layer());
+            if (img.position().angle != qicad::Angled{}) {
+                p.field("rotate", img.position().angle);
+            }
             p.field("scale", img.scale);
+            p.field("opacity", img.opacity);
             p.field("locked", img.locked());
             p.field("uuid", img.uuid());
             showCustom(p, img.customProperties);
@@ -1418,7 +1423,7 @@ namespace {
     }
 
     void showPad(Printer& p, const qicad::board::PadItem& pad) {
-        static constexpr std::array<std::string_view, 4> types = {"thru_hole", "smd", "connect", "np_thru_hole"};
+        static constexpr std::array<std::string_view, 5> types = {"thru_hole", "smd", "connect", "np_thru_hole", "non_component"};
         static constexpr std::array<std::string_view, 6> shapes = {"circle", "rect", "oval", "trapezoid", "roundrect", "custom"};
         p.section(std::format("Pad {} ({} {})", fmt(pad.number), nameOf(types, pad.type), nameOf(shapes, pad.shape)), [&] {
             p.field("at", pad.position());
@@ -1889,6 +1894,12 @@ namespace {
                             showPcbTable(p, v);
                         } else if constexpr (std::is_same_v<T, qicad::board::DrillMapItem>) {
                             showDrillMap(p, v);
+                        } else if constexpr (std::is_same_v<T, qicad::board::StackupTableItem>) {
+                            p.line("Stackup table:");
+                            for (const auto& column : v.columns) {
+                                p.line("column " + column.id + (column.hidden ? " (hidden)" : ""));
+                            }
+                            showPcbTable(p, v);
                         } else {
                             p.line("[kept verbatim] " + fmt(v));
                         }

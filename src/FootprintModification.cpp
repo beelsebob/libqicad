@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "Detail/BoardImages.hpp"
 #include "Detail/BoardItemModification.hpp"
 #include "Detail/FootprintReplacement.hpp"
 #include "Detail/FootprintVariables.hpp"
@@ -784,7 +785,17 @@ namespace qicad {
                     if (footprint.unresolvedFrame) {
                         return failure("it holds children read in a legacy frame that cannot be moved, so it cannot be moved, turned or scaled");
                     }
+                    const Angled change = position.angle - footprint.position().angle;
                     footprint.setPosition(position);
+                    if (change != Angled{} && detail::turnsByQuarters(board.version(), content.version)) {
+                        // Each edit turns a picture by quarters, as in KiCad 10: what is over is taken off.
+                        const Angled over = change - Angled::degrees(90.0 * detail::pictureTurn(change));
+                        for (auto& child : content.items) {
+                            if (auto* image = qicad::getIf<ImageItem>(&child)) {
+                                image->setPosition(geo::RigidTransform(image->position().position, (image->position().angle - over).normalised()));
+                            }
+                        }
+                    }
                 }
                 return {};
             }

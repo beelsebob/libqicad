@@ -29,6 +29,7 @@
 #include "QiCad/Board/ReferencePointItem.hpp"
 #include "QiCad/Board/Setup.hpp"
 #include "QiCad/Board/ShapeItem.hpp"
+#include "QiCad/Board/StackupTableItem.hpp"
 #include "QiCad/Board/TableItem.hpp"
 #include "QiCad/Board/TargetItem.hpp"
 #include "QiCad/Board/TextItem.hpp"
@@ -811,6 +812,10 @@ TEST_CASE("board: later milestones are read but not written") {
     expectRefused("(drill_chart (layer \"Dwgs.User\") (cells))", "20260901");
     expectRefused("(drill_map (layer \"Dwgs.User\") (span all))", "20260901");
     expectRefused("(footprint \"L:F\" (height 1.75))", "20261017");
+    expectRefused("(image (at 0 0) (layer \"F.Fab\") (rotate 90) (data \"AAAA\"))", "20261025");
+    expectRefused("(image (at 0 0) (layer \"F.Fab\") (opacity 0.5) (data \"AAAA\"))", "20261025");
+    expectRefused("(stackup_table (layer \"F.Fab\") (cells))", "20261030");
+    expectRefused("(setup (drill_symbol_profile (freeze_assignments yes) (tolerance (plated 0.08 0.04) (drill plated 0.8 0.03 0.03))))", "20261217");
     expectRefused(
         "(footprint \"L:F\" (fp_ellipse (center 0 0) (major_radius 5) (minor_radius 3) "
         "(rotation_angle 0)))",
@@ -883,6 +888,64 @@ TEST_CASE("board: barcodes, constraints, grid items, and drill charts and maps")
     const auto reread = qicad::Board::parse(*text);
     REQUIRE_OK(reread);
     CHECK(all_of<qicad::board::BarcodeItem>(reread->items()) == all_of<qicad::board::BarcodeItem>(current->items()));
+}
+
+TEST_CASE("board: images turn and fade") {
+    // Six pixels by three, at the 300 per inch of one that says nothing.
+    const std::string png = "iVBORw0KGgoAAAANSUhEUgAAAAYAAAADCAAAAACVaiEnAAAAC0lEQVR4nGNgwAIAABUAAapll8QAAAAASUVORK5CYII=";
+    const auto read = [&](const std::string& members) {
+        return qicad::Board::parse(board("(image (at 10 20) (layer \"F.Fab\") " + members + " (data \"" + png + "\"))", "20261025"));
+    };
+    const auto b = read("(rotate 90) (scale 2) (opacity 1.5)");
+    REQUIRE_OK(b);
+    const auto image = all_of<qicad::board::ImageItem>(b->items()).at(0);
+    CHECK_EQ(image.position().angle, qicad::Angled::degrees(90.0));
+    CHECK((image.position().position == qicad::Point2d{10, 20}));
+    CHECK(image.opacity == 1.0);  // clamped
+    const auto box = image.boundingBox(qicad::Environment{});
+    REQUIRE_OK(box);
+    const double pixel = 2 * 25.4 / 300;
+    CHECK(near(box->max().x() - box->min().x(), 3 * pixel));
+    CHECK(near(box->max().y() - box->min().y(), 6 * pixel));
+    // What says nothing new can be written.
+    const auto plain = read("(rotate 0) (opacity 1)");
+    REQUIRE_OK(plain);
+    const auto text = plain->serialize(qicad::WriteOptions{.allowVersionDowngrade = true});
+    REQUIRE_OK(text);
+    CHECK(!text->contains("rotate") && !text->contains("opacity"));
+}
+
+TEST_CASE("board: stackup tables") {
+    const auto table = [](const std::string& members, const std::string& layer = "F.Fab") {
+        return board("(stackup_table (uuid \"s1\") (layer \"" + layer + "\") " + members + " (cells (table_cell \"Layer\" (start 0 0) (end 5 2))))", "20261030");
+    };
+    const auto b = qicad::Board::parse(table("(units mils) (precision 9) (column (id layer) (name \"Copper\") (justify center) (width 5000)) (column (id gizmo))"
+                                             " (column (id color) (hide yes)) (column (id layer)) (row_keys (key 0 \"H\") (key 1 \"L:F.Cu\") (key 1 \"D:F.Cu:0\")) (column_count 1)"));
+    REQUIRE_OK(b);
+    const auto read = all_of<qicad::board::StackupTableItem>(b->items()).at(0);
+    CHECK(read.units == qicad::board::StackupTableUnits::Mils);
+    CHECK_EQ(read.precision, 6);
+    REQUIRE(read.columns.size() == 2);
+    CHECK_EQ(read.columns[0].id, std::string("layer"));
+    CHECK(read.columns[0].name == "Copper");
+    CHECK(read.columns[0].justification == qicad::HorizontalJustification::Center);
+    CHECK_EQ(read.columns[0].width, 1000.0);
+    CHECK(!read.columns[0].hidden && read.columns[1].hidden);
+    CHECK_EQ(read.extra.size(), 2u);  // the unknown column, and the repeated one
+    CHECK_EQ(read.rowKeys.at(1), std::string("D:F.Cu:0"));
+    CHECK_EQ(read.cells.size(), 1u);
+    CHECK(all_of<qicad::board::TableItem>(b->items()).empty());
+
+    const auto plain = qicad::Board::parse(table(""));
+    REQUIRE_OK(plain);
+    CHECK(all_of<qicad::board::StackupTableItem>(plain->items()).at(0).columns.empty());
+    CHECK_EQ(all_of<qicad::board::StackupTableItem>(plain->items()).at(0).precision, 3);
+
+    expectError(table("", "F.Cu"), qicad::ErrorCode::InvalidValue, "documentation layer");
+    expectError(table("(column (id gizmo))"), qicad::ErrorCode::InvalidValue, "none of its columns");
+    expectError(table("(column (id layer) (hide yes))"), qicad::ErrorCode::InvalidValue, "none of its columns");
+    expectError(table("(column_count 0)"), qicad::ErrorCode::InvalidValue, "column_count");
+    expectError(table("(units furlongs)"), qicad::ErrorCode::InvalidValue, "furlongs");
 }
 
 TEST_CASE("board: drill charts and maps belong on documentation layers") {
@@ -1543,7 +1606,7 @@ TEST_CASE("board: uuid and tstamp - the last one wins") {
 }
 
 TEST_CASE("board: format versions") {
-    expectError("(kicad_pcb (version 20261019))", qicad::ErrorCode::UnsupportedVersion, "newer");
+    expectError("(kicad_pcb (version 20261218))", qicad::ErrorCode::UnsupportedVersion, "newer");
     // A board without a version is the legacy 20201115 fallback.
     const auto unversioned = qicad::Board::parse(
         "(kicad_pcb (generator \"x\") (net 1 \"GND\") (segment (start 0 0) "
@@ -1551,7 +1614,7 @@ TEST_CASE("board: format versions") {
     REQUIRE_OK(unversioned);
     CHECK_EQ(unversioned->version(), std::int64_t{20201115});
     CHECK_EQ(all_of<qicad::board::SegmentItem>(unversioned->items()).at(0).net->name, std::string("GND"));  // code resolved
-    CHECK(qicad::Board::parse("(kicad_pcb (version 20261018))").has_value());
+    CHECK(qicad::Board::parse("(kicad_pcb (version 20261217))").has_value());
     expectError("(kicad_pcb (version 2026.1))", qicad::ErrorCode::TypeMismatch, "integer");
     expectError("(not_a_board (version 1))", qicad::ErrorCode::InvalidValue, "kicad_pcb");
 

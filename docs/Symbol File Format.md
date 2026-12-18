@@ -202,6 +202,8 @@ For a declared version before `20210606`, legacy overbar conversion applies to l
 
 Starting at `20250901`, the text in a pin `number` may use stacked-pin notation: `[ITEM,ITEM,...]`. An item is ordinarily a literal pin number or an inclusive range such as `1-4`, `A1-A4`, or `AA1-AA3`; ranges conventionally use matching nonnumeric prefixes. The outer number remains one quoted string in the file. From `20260622`, a literal item escapes the structural characters `[`, `]`, comma, hyphen, and backslash by preceding each with backslash. Pin-number text remains syntactically opaque at file-read time: a reader does not reject empty items, unmatched range prefixes, or other malformed stacked notation. It preserves the string exactly.
 
+For a conversion preserving historical meaning, the following rules apply. Direct KiCad 11 checking instead interprets the loaded number with current escapes at every file date. Keep the original spelling available for that check.
+
 To upgrade a pre-`20250901` literal pin number that resembles stacked syntax, encode that complete literal as one current stacked item and escape each structural character. Thus the old literal `[1,2]` becomes the current spelling `[\[1\,2\]]`, which resolves to the one literal pin number `[1,2]`. Likewise, to preserve a literal backslash inside a `20250901`–`20260621` stacked item, escape that backslash in current output. Therefore an upgrade to a current target need not refuse either case. A writer targeting before `20250901` must not emit bracketed notation, and a writer targeting `20250901` through `20260621` must not emit backslash-escaped stacked items because those targets would interpret them differently.
 
 ## Drawing primitives

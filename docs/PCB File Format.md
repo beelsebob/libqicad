@@ -23,7 +23,7 @@ The document's outer list is `kicad_pcb`. Its `version` is an integer format
 date, not a product version. It is required in current output. A compatibility
 reader accepts a missing board version as the `20201115` legacy fallback. The
 writer documented here emits `20260206`; its reader recognizes declared
-versions through `20261018`. A reader must reject a later date unless it
+versions through `20261217` with the KiCad 11 extensions below. A reader must reject a later date unless it
 deliberately supports that version. `generator` and `generator_version`
 identify the producing application and are informational.
 The `transform` footprint-placement form belongs to the later `20260616`
@@ -743,7 +743,7 @@ non-pad child. The precedence and interaction with net classes, zones,
 custom rules, and the board minimum are defined in [Design Rules File Format
 — Clearance resolution](Design%20Rules%20File%20Format.md#clearance-resolution).
 
-A pad begins with a pad number, one type atom, and one shape atom. The number may be quoted or an unquoted numeric token. The type atoms are `thru_hole`, `smd`, `connect`, and `np_thru_hole`. The shape atoms are `circle`, `rect`, `oval`, `trapezoid`, `roundrect`, and `custom`. Chamfered rectangles are encoded as `roundrect` plus `chamfer_ratio` and a `chamfer` list containing any of `top_left`, `top_right`, `bottom_left`, and `bottom_right`; `round-rect` and `chamfered-rect` are not format atoms.
+A pad begins with a pad number, one type atom, and one shape atom. The number may be quoted or an unquoted numeric token. The type atoms are `thru_hole`, `smd`, `connect`, `np_thru_hole`, and from `20261031` also `non_component`. The shape atoms are `circle`, `rect`, `oval`, `trapezoid`, `roundrect`, and `custom`. Chamfered rectangles are encoded as `roundrect` plus `chamfer_ratio` and a `chamfer` list containing any of `top_left`, `top_right`, `bottom_left`, and `bottom_right`; `round-rect` and `chamfered-rect` are not format atoms.
 
 Pad `at` is X, Y, and optional degrees; `size` is width then height.  X/Y use
 the footprint-local frame, but the optional pad angle is the **absolute board
@@ -2136,7 +2136,7 @@ that refills hatch zones.
 chart; a map does not store its own marker shape.  Its current form is
 `(drill_symbol_profile [(name STRING)] (group_by KEY...) (default_marks
 POLICY) (size LENGTH) (width LENGTH) (freeze_assignments yes|no)
-(assignment (key STRING) (mark shape INDEX|letter STRING|size_text)
+[(tolerance ...)] (assignment (key STRING) (mark shape INDEX|letter STRING|size_text)
 [(descr STRING)])...)`.  `KEY` is one of `size`, `slot`, `plating`, `span`,
 `operation`, `hole_function`, `protection`, or `post_machining`; `POLICY` is
 `shapes`, `letters`, `shapes_then_letters`, or `size_text`.  The normal default
@@ -2494,7 +2494,7 @@ selected field values.  Model visibility is stored on the individual
 
 Footprint children include `fp_text`, `fp_text_box`, `fp_line`, `fp_rect`,
 `fp_circle`, `fp_arc`, `fp_poly`, `fp_curve`, `fp_ellipse`, `fp_ellipse_arc`,
-`fp_image`, `pad`, `zone`, `group`, `dimension`, `barcode`, `table`,
+`image`, `pad`, `zone`, `group`, `dimension`, `barcode`, `table`,
 `constraint`, and 3D `model` forms.  `fp_text` has a role of reference, value,
 or user text.
 Properties supersede the older dedicated reference/value text model but both
@@ -2911,15 +2911,14 @@ lookup and exact-name `kicad-embed://NAME` references.
 ### Reference images
 
 A board or footprint reference image is `(image (at X Y) (layer LAYER)
-[(scale NUMBER)] (data BASE64-CHUNK...) (uuid U) ...)`.  The `at` point is the
+[(rotate DEGREES)] [(scale NUMBER)] [(opacity NUMBER)] (data BASE64-CHUNK...) (uuid U) ...)`.  The `at` point is the
 **centre** of the rendered image, never its upper-left corner.  The displayed
 rectangle is centred on that point.  With displayed width `W` and height `H`,
-its board-space corners are `(X−W/2, Y−H/2)` and `(X+W/2, Y+H/2)`.
+its unrotated board-space corners are `(X−W/2, Y−H/2)` and `(X+W/2, Y+H/2)`.
 
 The board coordinate system has X increasing rightward and Y increasing
 downward.  Image pixel X likewise runs left-to-right, and image pixel Y runs
-top-to-bottom: the image's top-left pixel is the displayed rectangle's
-top-left corner.  The image format has no stored rotation or corner anchor.
+top-to-bottom before rotation. From `20261025`, rotation is about the centre and opacity defaults to one. See the later format changes below.
 
 Let `px_w` and `px_h` be decoded pixel dimensions, `P` the selected horizontal
 pixels-per-inch value, and `S` the stored scale (default 1).  The displayed
@@ -2936,6 +2935,144 @@ default.
 The decoded image bytes determine the PPI; the S-expression does not record it
 separately.  A reader unable to decode the image must retain its bytes and
 stored scale verbatim rather than invent dimensions.
+
+#### Image position and rotation
+
+**In a saved board, an image inside a placed footprint has a board-space centre and a board-space angle.** The child keyword is `image`. The same image layout applies at board level and inside a footprint.
+
+In normal board output the footprint placement precedes its images. Read the image’s `at` as the final centre in millimetres and `rotate` as the final counter-clockwise angle in degrees, with zero for an omitted angle. Do not add the parent angle or transform the centre again. The image has its own scale. The footprint’s scale is not an extra image multiplier.
+
+A standalone library footprint normally faces front at zero rotation. Its image coordinates and angle describe that library drawing. **Placing or editing** a footprint changes the image along with it. Moving the footprint translates the image centre by the same displacement. Turning the footprint rotates the centre around the pivot and adds the turn to the image angle. The next board save already includes both changes.
+
+**Example.** A front library footprint anchored at the origin contains an image centred at (3, 1) mm with a 20° angle. Place the anchor at (100, 50) mm and turn the footprint +90° at unit scale. The offset becomes (1, −3) mm. The board image records (101, 47) mm and 110°. Reopening that board leaves both values unchanged. If the same board record instead omits `rotate`, the image is at 0° even though the footprint is at 90°.
+
+#### Flipping a reference image to the other side
+
+**A flip reflects the centre, mirrors the actual raster and changes the angle.** A paired layer changes to its opposite, for example from front fabrication to back fabrication. Image scale and opacity are unchanged. The mirrored pixels are saved in `data`. There is no additional image mirror flag to apply on read. A back-side layer alone does not request another reflection.
+
+Let θ be the image’s current board angle. The raster columns in the table describe the decoded, unrotated picture. The rotation applies to that picture. Reduce image angles to the interval from 0° inclusive to 360° exclusive. A zero result normally omits `rotate`.
+
+| Object flipped | Direction | Change to decoded raster | Saved image angle |
+|---|---|---|---|
+| Image alone | Top–bottom | Reverse row order | −θ |
+| Image alone | Left–right | Reverse column order | −θ |
+| Whole footprint | Top–bottom | Reverse row order | −θ |
+| Whole footprint | Left–right | Reverse row order | 180° − θ |
+
+For a flip about a point (a, b), a centre (x, y) becomes (x, 2b − y) for top–bottom, or (2a − x, y) for left–right. The whole-footprint formulas use the same pivot as the footprint. Its own angle φ becomes −φ or 180° − φ respectively, modulo a full turn.
+
+A left–right flip has two equivalent visual representations. Reversing the rows and adding a half-turn gives the same displayed reflection as reversing the columns. This explains why flipping the whole footprint and flipping only its image can produce different saved angles and raster data for the same visible result.
+
+#### Reference image conformance cases
+
+Start each case with a front-side image at (103, 51) mm and 30°, and use (100, 50) mm as pivot. For the footprint cases, put the footprint anchor at that pivot. Use a lossless picture with a distinctive mark in the upper-left corner. Inspect the decoded raster before applying its saved rotation.
+
+| Operation | Saved centre (mm) | Saved angle | Mark in decoded raster |
+|---|---|---|---|
+| Flip image top–bottom | (103, 49) | 330° | Lower left |
+| Flip image left–right | (97, 51) | 330° | Upper right |
+| Flip footprint top–bottom | (103, 49) | 330° | Lower left |
+| Flip footprint left–right | (97, 51) | 150° | Lower left |
+
+Repeating the same flip restores the original geometry, layer and pixel orientation. Encoded bytes may differ after re-encoding. Changing only the viewing side leaves the stored image unchanged.
+
+#### Reference image version boundary
+
+The image `rotate` and `opacity` members begin at `20261025`. KiCad 10.0.9 has no stored arbitrary image angle. Its side flips also mirror the bitmap. For a KiCad 10 file, inspect the decoded picture itself rather than expecting a rotation member.
+
+##### KiCad 10.0.9 — turning a placed footprint
+
+A footprint containing an image can be turned by 45° and saved. The image centre follows the full turn about the pivot. The picture itself turns only in quarter turns, applied at edit time. Each edit uses the **change** in footprint orientation, independently of earlier turns. Express that change as a counter-clockwise angle from 0° inclusive to 360° exclusive. At an exact halfway angle the smaller adjacent quarter turn wins in that range.
+
+| Change in footprint angle | Change in picture orientation |
+|---|---|
+| 0° through 45° inclusive | None |
+| Above 45° through 135° inclusive | 90° counter-clockwise |
+| Above 135° through 225° inclusive | 180° |
+| Above 225° through 315° inclusive | 90° clockwise |
+| Above 315° and below 360° | One full turn, visually unchanged |
+
+For example, start with a 60 × 40 pixel image whose centre is 2 mm to the right of the footprint anchor. Rotate about that anchor. Offsets below are in millimetres, with positive Y down.
+
+| Edit | Final centre offset | Final raster |
+|---|---|---|
+| One +90° turn | (0, −2) | 40 × 60, turned 90° counter-clockwise |
+| One +45° turn | (1.414214, −1.414214) | 60 × 40, unchanged |
+| One −45° turn | (1.414214, 1.414214) | 40 × 60, turned 90° clockwise |
+| Two successive +45° turns | Approximately (0, −2) | 60 × 40, unchanged |
+
+A board save records the resulting centre and embedded picture without an image angle. On reload, use them as stored. The final footprint angle alone cannot recover the picture orientation. A non-quarter-turn footprint angle is valid in KiCad 10. This rule describes native edits and does not guarantee lossless conversion of a KiCad 11 image carrying its own arbitrary angle.
+
+## Later format changes through 20261217
+
+The latest supported date in KiCad 11 revision `bed28eb8d8` is **20261217** for both board and footprint-library files. The sequences diverge briefly. Check the root keyword as well as the date.
+
+| Date | Board | Standalone footprint library file |
+|---|---|---|
+| `20261025` | Reference image rotation and opacity | Same image changes inside a footprint |
+| `20261028` | No board revision. Board date remains `20261025`. | New `kicad_footprint_lib` envelope |
+| `20261030` | Live stackup tables and hidden generated-table columns | Header advances. No live stackup tables inside footprints. |
+| `20261031` | Non-component pads inside footprints | Same pad type |
+| `20261217` | Drill tolerance defaults, diameter overrides and drill chart column | Header advances. No footprint-level tolerance profile. |
+
+These are introduction dates for output. The reader can recognise individual features in files with earlier stamps. Keep the existing KiCad 10 writer target separate from the maximum readable date. A reader can stop treating these revisions as future formats once it supports the corresponding forms. Retain the future-version safeguard above that ceiling.
+
+### 20261025 — reference images
+
+In a board or footprint `image`, optional `rotate` carries one decimal angle in degrees. It is separate from `at`, which remains the centre. Zero is the default. A positive quarter turn moves the right-hand side upwards in the Y-down drawing frame. Apply rotation about the centre to the scaled image. The original pixel payload and its resolution remain unchanged.
+
+Optional `opacity` carries one number clamped to 0–1, from transparent to opaque. Absence means 1. Normal output omits zero rotation, unit scale and full opacity. The usual order is `at`, `layer`, `rotate`, `scale`, `opacity`, `locked`, `data`, `uuid`, omitting defaults. These fields belong to the image itself, independently of 3D model opacity and footprint placement.
+
+### 20261028 — footprint library header
+
+A current native library save still uses one `.kicad_mod` per footprint. After any initial comments, its root is `kicad_footprint_lib`. The root carries one integer `version`, informational `generator` and `generator_version` strings, and a nested `footprint` with the ordinary positional library ID and members. The normal generator is `kicad_footprint_editor` and the generator version is the major.minor string. The nested record normally omits these three header members. The wrapper has no positional library name.
+
+- A wrapped file requires exactly one outer version before the first footprint. A missing or repeated version, a footprint before the version, an unknown outer member or a version above the supported ceiling fails normal loading. A wrapper without a footprint gives no usable library item.
+- The grammar can read several nested footprints. Ordinary library loading uses one entry, the first in library-item name order. Keep one per file for interchange. The directory lookup identity is still the file stem.
+- Direct `footprint` and legacy `module` roots remain readable. Bare footprint output may still carry its own header. Board-embedded footprints remain direct children of `kicad_pcb`. Never place a library envelope inside a board.
+- For a nested footprint, use the enclosing date for version-sensitive reading. An explicit local date can raise that date, never lower it. Initial comments belong before the outermost record. Board placement locking is cleared when a footprint is loaded as a library item.
+
+### 20261030 — live stackup tables
+
+A top-level board `stackup_table` is a generated table. It is distinct from the physical stackup under board setup and from a footprint’s custom stackup. Its saved cells and formatting are part of the document. A reader can display the saved table without rebuilding it.
+
+| Member | Meaning |
+|---|---|
+| `uuid`, optional `locked`, `layer` | Ordinary table identity, Boolean lock and documentation layer. Use the same layer restrictions as for drill charts. |
+| `units`, `precision` | Units are `mm`, `inch` or `mils`. Default is `mm`. Decimal precision defaults to 3 and is clamped to 0–6. These govern displayed lengths. Stored geometry remains in mm. |
+| Repeated `column` | In display order, each begins with `id`. Optional `name` is the heading string, `justify` is `left`, `center` or `right`, `width` is a length and `hide` is Boolean. Missing width or zero means automatic. Missing hide means visible. Write the ID before overrides, since a recognised ID supplies the default heading and alignment. |
+| Optional `row_keys` | Repeated `key` entries each hold an integer row index and a string identity. Row zero is the heading. Keys associate saved formatting with data rows across regeneration. A repeated index takes the last value. |
+| Ordinary table body | Preserve `column_count`, `column_widths`, `row_heights`, `border`, `separators` and `cells` including geometry, text and styles. Drill-specific filters, totals and symbol shapes are outside the stackup table. |
+
+The default stackup columns, in order, are `layer`, `type`, `material`, `thickness`, `color`, `epsilon_r` and `loss_tangent`. All seven are visible. Thickness, relative permittivity and loss tangent are right-aligned. The others are left-aligned. Omit default units and precision on write. Hidden columns retain their position and settings even though they occupy no displayed cell column. The `hide` member also applies to drill chart columns from this date.
+
+With no column records the schema defaults apply. An explicit list replaces the defaults. Keep the first occurrence of each recognised ID and discard unknown IDs for display. Clamp each width to 0–1,000 mm. Reject a total above 10,000 mm after clamping, an empty surviving set, no visible columns, a body column count below one or a non-documentation layer. For example, `F.Fab` is valid and `F.Cu` is invalid.
+
+On refresh, the rows follow the board stackup, including one row per dielectric sublayer. Ordinary layer keys use `L:` followed by the canonical layer name, such as `L:F.Cu`. Dielectric keys use `D:`, the canonical copper layer immediately above, another colon and the zero-based sublayer index, such as `D:F.Cu:0`. Display names may change without changing these keys. An unspecified thickness differs from a measured zero.
+
+### 20261031 — non-component pads
+
+The positional type between pad number and shape is `non_component`. The number slot is still present, including when empty. The same spelling applies in both file contexts. The record retains the usual pad shape, dimensions and layers. Its ordinary drill is zero on load. An inner-only pad is supported with a custom footprint stackup. The checker’s mask, paste, layer and drill diagnostics are documented in the footprint checker specification. KiCad 10 has no corresponding native type.
+
+### 20261217 — drill tolerances
+
+Under board `setup`, the existing `drill_symbol_profile` gains an optional `tolerance` list after `freeze_assignments` and before assignments in normal output. Each child has positional values in millimetres.
+
+| Child | Values in order | Scope |
+|---|---|---|
+| `plated` | Plus, minus | Default for plated drills |
+| `non_plated` | Plus, minus | Default for non-plated drills |
+| `drill` | Bare `plated` or `non_plated`, diameter, plus, minus | Exact diameter override within that class |
+
+Both deviations are magnitudes. Input signs are ignored for these two values. The permitted interval is nominal diameter minus the second magnitude through nominal diameter plus the first. A later entry for the same class or override key replaces the earlier one. An exact class-and-diameter override replaces both default deviations. Without a matching override use only the corresponding class default. With neither, tolerance is unspecified. Explicit zero is meaningful. Backdrills have no tolerance from this profile. Omit the tolerance list when there are no defaults or overrides.
+
+The new drill chart column ID is `tolerance`. It is right-aligned and absent from the default visible set. A stated symmetric tolerance uses ±, an asymmetric tolerance displays the positive and negative deviations separately, and an unstated tolerance displays `UNSPECIFIED`. A group with differing values, including a mixture of stated and unstated, displays `VARIES`. The chart uses its own display units and precision.
+
+**Example.** Give plated holes a default of 0.08 mm above and 0.04 mm below nominal. Override the plated 0.8 mm diameter with 0.03 mm in both directions. That drill spans 0.77–0.83 mm. A plated 1 mm drill spans 0.96–1.08 mm. A non-plated 0.8 mm hole remains unspecified.
+
+### Other compatibility details
+
+The reviewed writer also retains a true `locked` on footprint property fields. Keep it independent of text `unlocked`, which controls upright orientation. Secondary and tertiary drill records on pads and vias are emitted only with positive diameter and a defined start layer. These writer corrections have no separate board version date.
 
 ## Compatibility and writer policy
 

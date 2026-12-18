@@ -123,6 +123,8 @@ namespace qicad {
                     return "Edge connector";
                 case board::PadType::NonPlatedThroughHole:
                     return "NPTH, mechanical";
+                case board::PadType::NonComponent:
+                    return "Non-component";
             }
             return "";
         }

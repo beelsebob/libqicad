@@ -415,6 +415,11 @@ TEST_CASE("clearances: display values of pads and vias") {
     CHECK(holds("A.Pad_Type == 'Through-hole' || B.Pad_Type == 'Through-hole'"));
     CHECK(holds("A.Pad_Shape == 'Chamfered rectangle' || B.Pad_Shape == 'Chamfered rectangle'"));
     CHECK(!holds("A.Pad_Type == 'thru_hole' || B.Pad_Type == 'thru_hole'"));
+    // KiCad 11's.
+    const qicad::Board bare = board("(via (at 10 10) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net \"SIG\"))\n"
+                                    "(footprint \"L:F\" (layer \"F.Cu\") (at 15 15) (pad \"1\" non_component rect (at 0 0) (size 1 1) (layers \"F.Cu\") (net \"GND\")))\n");
+    const qicad::CustomRules named = rules("(rule \"r\" (constraint clearance (min 5mm)) (condition \"A.Pad_Type == 'Non-component' || B.Pad_Type == 'Non-component'\"))");
+    CHECK(qicad::ClearanceResolver(bare, qicad::Environment{}, &named).clearance({0, std::nullopt}, {1, 0}, "F.Cu").value().value == 5.0);
 }
 
 TEST_CASE("clearances: a net in several classes, in conditions and as a clearance's source") {

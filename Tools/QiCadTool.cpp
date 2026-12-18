@@ -29,6 +29,11 @@
 //       [--colour auto|always|never]
 //       [--sym-lib-table FILE] [--fp-lib-table FILE] [--var NAME=VALUE]... [--no-libraries]
 //       PROJECT.kicad_pro | SCHEMATIC.kicad_sch [--project PROJECT.kicad_pro]
+//   checkSymbols [--lenient] [--kicad 10|11] [--grid MM] [--json] [--colour auto|always|never]
+//                LIBRARY.kicad_sym|LIBRARY.kicad_symdir...
+//   checkFootprints [--lenient] [--kicad 10|11] [--mask-expansion MM] [--json]
+//                   [--colour auto|always|never]
+//                   FOOTPRINT.kicad_mod|LIBRARY.pretty...
 //   annotate [--lenient] [--dry-run] [--sheet PATH [--no-recurse]]
 //            [--reset [--regroup]] [--sort x|y] [--numbering first-free|sheet-x100|sheet-x1000]
 //            [--after N] [--reuse | --no-reuse]
@@ -92,7 +97,7 @@
 //   installLibrary [--to DIRECTORY] URL
 //
 // Progress, warnings and errors are logged on standard error, a line each
-// giving the time, the level, the component (read, write, zones, export, drc,
+// giving the time, the level, the component (read, write, zones, export, drc, check,
 // annotate, pages, symbols, assign, upgrade or timing) and the message.
 //
 // `--timing`, an option of the tool that comes before the command, logs the
@@ -356,6 +361,21 @@
 // `--rpt-json` in its JSON form (erc::reportJson()), each created at the local time,
 // positioned in `--units` (millimetres unless asked), listing the checks the rules
 // ignore; with `--all`, excluded violations too.  Its exit status is as `drc`'s.
+//
+// `checkSymbols` checks every symbol of each library as KiCad's Symbol Checker
+// does, and `checkFootprints` each footprint as its Footprint Checker does:
+// KiCad 10's, unless `--kicad 11`.  They change nothing.  They write what they
+// find to standard output, a line each with the file's name, its label, the symbol
+// or footprint and what is wrong, a footprint's with its position to 0.01 mm;
+// then a summary.  `--json` writes it all instead, as `{"files": [{"file": PATH,
+// "symbols": [...]}]}` or `"footprints"`, each as symbolChecker::encode() or
+// footprintChecker::encode() gives it, with its `name`.  `--grid` is the Symbol
+// Editor's horizontal grid in millimetres, which no file holds: 1.27 unless given.
+// `--mask-expansion` is the board setting for pads with none of their own, which
+// only KiCad 11's checker looks at: 0 unless given.
+// Their exit status is as `drc`'s: 0 without errors, 1 with any, and 2 if any file
+// could not be read or checked; the others still are.  The Symbol Checker's
+// findings are none of them errors.
 //
 // `erc` compares each placed symbol's embedded definition with its library's
 // (lib_symbol_issues, lib_symbol_mismatch) and checks its variants' symbol
@@ -641,6 +661,7 @@
 #include "QiCad/ElectricalRules.hpp"
 #include "QiCad/Environment.hpp"
 #include "QiCad/Footprint.hpp"
+#include "QiCad/FootprintChecker.hpp"
 #include "QiCad/FootprintLibraries.hpp"
 #include "QiCad/FootprintLibrary.hpp"
 #include "QiCad/Jobset.hpp"
@@ -654,6 +675,7 @@
 #include "QiCad/Schematic.hpp"
 #include "QiCad/Schematic/SheetItem.hpp"
 #include "QiCad/Schematic/SymbolInstanceItem.hpp"
+#include "QiCad/SymbolChecker.hpp"
 #include "QiCad/SymbolLibraries.hpp"
 #include "QiCad/SymbolLibrary.hpp"
 #include "QiCad/Stylesheet.hpp"
@@ -678,6 +700,7 @@ namespace {
     const Logger exportLogger("export");
     const Logger drcLogger("drc");
     const Logger ercLogger("erc");
+    const Logger checkLogger("check");
     const Logger timingLogger("timing");
 
     /// Whether to report how long each stage takes (`--timing`).
@@ -760,6 +783,11 @@ namespace {
         "      [--colour auto|always|never]\n"
         "      [--sym-lib-table FILE] [--fp-lib-table FILE] [--var NAME=VALUE]... [--no-libraries]\n"
         "      PROJECT.kicad_pro | SCHEMATIC.kicad_sch [--project PROJECT.kicad_pro]\n"
+        "  checkSymbols [--lenient] [--kicad 10|11] [--grid MM] [--json] [--colour auto|always|never]\n"
+        "               LIBRARY.kicad_sym|LIBRARY.kicad_symdir...\n"
+        "  checkFootprints [--lenient] [--kicad 10|11] [--mask-expansion MM] [--json]\n"
+        "                  [--colour auto|always|never]\n"
+        "                  FOOTPRINT.kicad_mod|LIBRARY.pretty...\n"
         "  annotate [--lenient] [--dry-run] [--sheet PATH [--no-recurse]]\n"
         "           [--reset [--regroup]] [--sort x|y] [--numbering first-free|sheet-x100|sheet-x1000]\n"
         "           [--after N] [--reuse | --no-reuse]\n"
@@ -2301,6 +2329,196 @@ namespace {
                                      counted.ignored, counted.excluded, checks - report.skipped.size(), checks);
         }
         return erc::totals(report).errors > 0 ? boardHasErrors : boardClean;
+    }
+
+    // --- checking libraries ---------------------------------------------------------------
+
+    /// How `checkSymbols` and `checkFootprints` check and report.
+    struct LibraryCheckOptions {
+        qicad::CheckerRelease release = qicad::CheckerRelease::KiCad10;
+        double gridSpacing = qicad::symbolChecker::Options{}.gridSpacing;
+        double maskExpansion = 0.0;
+        bool json = false;
+        qicad::detail::logging::Colour colour = qicad::detail::logging::Colour::Automatic;
+    };
+
+    /// What checking one symbol or footprint after another comes to.
+    class LibraryCheck {
+    public:
+        explicit LibraryCheck(const LibraryCheckOptions& asked)
+            : asked(asked), _paint(coloured(asked.colour) ? terminalDepth() : ColourDepth::None, nullptr, _stylesheet) {}
+
+        /// Notes that something of what was asked could not be checked.
+        void fail() { _failed = true; }
+
+        void startFile(const fs::path& path, std::string_view kind) {
+            _file = path;
+            _kind = kind;
+            _encoded = qicad::Json::array();
+        }
+
+        /// Notes what was found of the symbol or footprint named `name`.
+        void checked(const std::string& name, const std::vector<qicad::Error>& warnings, const std::function<qicad::Json()>& encoded) {
+            ++_count;
+            for (const auto& warning : warnings) {
+                checkLogger.warning("{}: {}: {}", _file.string(), name, warning.message);
+            }
+            if (asked.json) {
+                qicad::Json one{{"name", name}};
+                one.update(encoded());
+                _encoded.push_back(std::move(one));
+            }
+        }
+
+        /// Writes a finding, whose text is `what`.  `listing` is none for information.
+        void found(const std::string& name, std::optional<Listing> listing, const std::string& what) {
+            (!listing ? _information : *listing == Listing::Error ? _errors : _warnings) += 1;
+            if (!asked.json) {
+                std::cout << directoryName(_file).string() << ": " << (listing ? _paint.label(*listing) : "information") << ": " << name << ": " << what << '\n';
+            }
+        }
+
+        void finishFile() {
+            if (asked.json) {
+                _files.push_back(qicad::Json{{"file", _file.string()}, {_kind, std::move(_encoded)}});
+            }
+        }
+
+        /// Writes the end of the output.  Returns the exit status.
+        [[nodiscard]] int finish() {
+            if (asked.json) {
+                std::cout << qicad::Json{{"files", std::move(_files)}}.dump(2) << '\n';
+            } else {
+                std::cout << std::format("{} {}(s) checked: {} error(s), {} warning(s)", _count, _kind.substr(0, _kind.size() - 1), _errors, _warnings);
+                if (_information > 0) {
+                    std::cout << std::format(", {} for information", _information);
+                }
+                std::cout << '\n';
+            }
+            return _failed ? couldNotCheck : _errors > 0 ? boardHasErrors : boardClean;
+        }
+
+        const LibraryCheckOptions& asked;
+
+    private:
+        static bool coloured(qicad::detail::logging::Colour colour) {
+            namespace logging = qicad::detail::logging;
+            return colour == logging::Colour::Always || (colour == logging::Colour::Automatic && logging::wantsColour(stdout));
+        }
+
+        qicad::Stylesheet _stylesheet;
+        Painter _paint;
+        fs::path _file;
+        std::string _kind;
+        qicad::Json _encoded = qicad::Json::array();
+        qicad::Json _files = qicad::Json::array();
+        std::size_t _count = 0;
+        std::size_t _errors = 0;
+        std::size_t _warnings = 0;
+        std::size_t _information = 0;
+        bool _failed = false;
+    };
+
+    /// Checks the symbols `names` of the library `library`, read from `input`.
+    template <class Library>
+    void checkSymbols(const fs::path& input, const Library& library, const std::vector<std::string>& names, LibraryCheck& out) {
+        namespace symbolChecker = qicad::symbolChecker;
+        const symbolChecker::Options options{out.asked.release, out.asked.gridSpacing};
+        for (const std::string& name : names) {
+            const auto report = symbolChecker::check(name, [&](std::string_view wanted) { return library.find(wanted); }, options);
+            if (!report) {
+                logError(checkLogger, input, report.error());
+                out.fail();
+                continue;
+            }
+            out.checked(name, report->warnings, [&] { return symbolChecker::encode(*report); });
+            for (const auto& finding : report->findings) {
+                out.found(name, finding.level() == symbolChecker::Level::Warning ? std::optional(Listing::Warning) : std::nullopt, symbolChecker::describe(finding));
+            }
+        }
+    }
+
+    /// Checks the symbols of the library at `input`, a file or a directory of them.
+    void checkSymbolLibrary(const fs::path& input, const qicad::ReadOptions& options, LibraryCheck& out) {
+        out.startFile(input, "symbols");
+        std::error_code error;
+        if (fs::is_directory(input, error)) {
+            auto library = timed("read " + input.string(), [&] { return qicad::SymbolLibraryDirectory::read(input, options); });
+            if (!library) {
+                logError(readLogger, input, library.error());
+                out.fail();
+                return;
+            }
+            logDiagnostics(input, *library);
+            for (const auto& failure : library->value.failures()) {
+                logError(readLogger, input / failure.fileName, failure.error);
+                out.fail();
+            }
+            checkSymbols(input, library->value, library->value.symbolNames(), out);
+        } else {
+            auto library = timed("read " + input.string(), [&] { return qicad::SymbolLibrary::read(input, options); });
+            if (!library) {
+                logError(readLogger, input, library.error());
+                out.fail();
+                return;
+            }
+            logDiagnostics(input, *library);
+            std::vector<std::string> names;
+            for (const auto& entry : library->value.symbols()) {
+                if (const auto* symbol = std::get_if<qicad::Symbol>(&entry)) {
+                    names.push_back(symbol->libraryId());
+                }
+            }
+            checkSymbols(input, library->value, names, out);
+        }
+        out.finishFile();
+    }
+
+    void checkFootprint(const std::string& name, const qicad::board::FootprintContent& footprint, const qicad::Environment& environment, LibraryCheck& out) {
+        namespace footprintChecker = qicad::footprintChecker;
+        footprintChecker::Options options;
+        options.release = out.asked.release;
+        options.maskExpansion = out.asked.maskExpansion;
+        const auto report = footprintChecker::check(footprint, environment, options);
+        out.checked(name, report.warnings, [&] { return footprintChecker::encode(report, footprint); });
+        for (const auto& finding : report.findings) {
+            out.found(name, finding.severity == qicad::Severity::Error ? Listing::Error : Listing::Warning,
+                      std::format("({}, {}) {}", shownCoordinate(finding.position.x()), shownCoordinate(finding.position.y()),
+                                  footprintChecker::describe(finding, footprint)));
+        }
+    }
+
+    /// Checks the footprint at `input`, or those of the library there.
+    void checkFootprints(const fs::path& input, const qicad::ReadOptions& options, LibraryCheck& out) {
+        const qicad::Environment environment;
+        out.startFile(input, "footprints");
+        std::error_code error;
+        if (fs::is_directory(input, error)) {
+            auto library = timed("read " + input.string(), [&] { return qicad::FootprintLibrary::read(input, options); });
+            if (!library) {
+                logError(readLogger, input, library.error());
+                out.fail();
+                return;
+            }
+            logDiagnostics(input, *library);
+            for (const auto& failure : library->value.failures()) {
+                logError(readLogger, failure.path, failure.error);
+                out.fail();
+            }
+            for (const auto& item : library->value.items()) {
+                checkFootprint(item.name, item.file, environment, out);
+            }
+        } else {
+            auto footprint = timed("read " + input.string(), [&] { return qicad::Footprint::read(input, options); });
+            if (!footprint) {
+                logError(readLogger, input, footprint.error());
+                out.fail();
+                return;
+            }
+            logDiagnostics(input, *footprint);
+            checkFootprint(input.stem().string(), footprint->value.content(), environment, out);
+        }
+        out.finishFile();
     }
 
     // --- changing the schematics of a project ----------------------------------------------
@@ -5551,6 +5769,61 @@ int main(int argc, char* argv[]) {
             return wrongArguments(command, input.error());
         }
         return checkSchematic(*input, options, asked);
+    }
+    if (command == "checkSymbols" || command == "checkFootprints") {
+        const bool symbols = command == "checkSymbols";
+        LibraryCheckOptions asked;
+        std::vector<std::string_view> files;
+        for (std::size_t i = 0; i < args.size(); ++i) {
+            const bool more = i + 1 < args.size();
+            if (args[i] == "--json") {
+                asked.json = true;
+            } else if (args[i] == "--kicad" && more) {
+                const std::string_view release = args[++i];
+                if (release != "10" && release != "11") {
+                    return wrongArguments(command, std::format("--kicad takes 10 or 11, not {}", release));
+                }
+                asked.release = release == "10" ? qicad::CheckerRelease::KiCad10 : qicad::CheckerRelease::KiCad11;
+            } else if (args[i] == "--grid" && more && symbols) {
+                const auto spacing = decimal(args[++i]);
+                if (!spacing || !(*spacing > 0.0)) {
+                    return wrongArguments(command, std::format("--grid takes a spacing in millimetres, not {}", args[i]));
+                }
+                asked.gridSpacing = *spacing;
+            } else if (args[i] == "--mask-expansion" && more && !symbols) {
+                const auto expansion = decimal(args[++i]);
+                if (!expansion) {
+                    return wrongArguments(command, std::format("--mask-expansion takes a length in millimetres, not {}", args[i]));
+                }
+                asked.maskExpansion = *expansion;
+            } else if (args[i] == "--colour" && more) {
+                namespace logging = qicad::detail::logging;
+                const std::string_view when = args[++i];
+                if (when != "auto" && when != "always" && when != "never") {
+                    return wrongArguments(command, std::format("--colour takes auto, always or never, not {}", when));
+                }
+                asked.colour = when == "auto" ? logging::Colour::Automatic : when == "always" ? logging::Colour::Always : logging::Colour::Never;
+            } else if (args[i] == "--lenient") {
+                options.validation = qicad::Validation::Lenient;
+            } else if (args[i].starts_with("--")) {
+                return wrongArguments(command, unknownOption(args[i], !more));
+            } else {
+                files.push_back(args[i]);
+            }
+        }
+        if (files.empty()) {
+            return wrongArguments(command, symbols ? "give the symbol libraries to check" : "give the footprints or footprint libraries to check");
+        }
+        qicad::detail::logging::setColour(asked.colour);
+        LibraryCheck check(asked);
+        for (const auto file : files) {
+            if (symbols) {
+                checkSymbolLibrary(fs::path(file), options, check);
+            } else {
+                checkFootprints(fs::path(file), options, check);
+            }
+        }
+        return check.finish();
     }
     if (command == "annotate") {
         using Numbering = qicad::schematic::AnnotationNumbering;

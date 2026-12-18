@@ -685,6 +685,7 @@ namespace qicad {
                             return "NPTH pad" + number + net + of;
                         case board::PadType::Smd:
                         case board::PadType::Connect:
+                        case board::PadType::NonComponent:
                             break;
                     }
                     return "Pad" + number + net + of + onLayers(value.layers);

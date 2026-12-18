@@ -1,6 +1,7 @@
 // Reading, writing and validating .kicad_mod footprint-library files.
 #include <cmath>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -617,7 +618,7 @@ TEST_CASE("footprint: versions") {
     // The placement is dropped, and the text keeps its footprint-relative angle.
     CHECK(text->find("(at 1 2 90)") == std::string::npos);
     CHECK(text->find("(at 0 0 30)") != std::string::npos);
-    expectError(footprint("", "20261019"), ErrorCode::UnsupportedVersion, "20261018");
+    expectError(footprint("", "20261218"), ErrorCode::UnsupportedVersion, "20261217");
     // A group in the unversioned baseline, before groups began, is still
     // accepted with `id` as its identity.
     const auto early = qicad::Footprint::parse(R"((footprint "X" (group "g" (id "1") (members))))");
@@ -705,4 +706,91 @@ TEST_CASE("footprint: pads() iterates the footprint's pads") {
         numbers.push_back(pad.number);
     }
     CHECK(numbers == (std::vector<std::string>{"1", "2", "9", ""}));
+}
+
+TEST_CASE("footprint: non-component pads are read, and not written") {
+    const auto text = [](std::string_view version) {
+        return "(footprint \"X\" (version " + std::string(version) + ") (layer \"F.Cu\") (pad \"1\" non_component rect (at 0 0) (size 1 1) (drill 0.5) (layers \"F.Cu\")))";
+    };
+    // The format began with 20261031, but is recognised in a file with an earlier date.
+    for (const std::string_view version : {"20261031", "20261018"}) {
+        const auto read = qicad::Footprint::parse(text(version));
+        REQUIRE_OK(read);
+        const auto* pad = qicad::getIf<qicad::board::PadItem>(&read->items().at(0));
+        REQUIRE(pad != nullptr);
+        CHECK(pad->type == qicad::board::PadType::NonComponent);
+        CHECK(pad->drill && pad->drill->diameter == 0.0);
+        const auto written = read->serialize(qicad::WriteOptions{.allowVersionDowngrade = true});
+        CHECK(!written && written.error().code == qicad::ErrorCode::ConversionRefused);
+        CHECK(!written && written.error().message.contains("non_component"));
+    }
+}
+
+TEST_CASE("footprint: a library file's outer record is taken off") {
+    using qicad::ErrorCode;
+    const std::string pad = "(layer \"F.Cu\") (pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\"))";
+    const auto file = qicad::Footprint::parse("# first\n(kicad_footprint_lib\n# second\n(version 20261028) (generator \"kicad_footprint_editor\") (generator_version \"11.0\") (footprint \"X\" " + pad + "))\n");
+    REQUIRE_OK(file);
+    CHECK(file->version() == 20261028);
+    REQUIRE(file->generator().has_value());
+    CHECK_EQ(file->generator()->name, std::string("kicad_footprint_editor"));
+    CHECK_EQ(file->pads().begin()->number, std::string("1"));
+    REQUIRE(file->leadingComments().size() == 2);
+    CHECK(file->leadingComments()[0].text.contains("first"));
+
+    // It is written as the written format has it.
+    CHECK(!file->serialize());
+    const auto written = file->serialize(qicad::WriteOptions{.allowVersionDowngrade = true});
+    REQUIRE_OK(written);
+    CHECK(!written->contains("kicad_footprint_lib"));
+    CHECK(written->contains("(version 20260206)"));
+
+    // The footprint's own version can only raise the file's.
+    const auto versions = [&](std::string_view outer, std::string_view own) {
+        const auto read = qicad::Footprint::parse(std::format("(kicad_footprint_lib (version {}) (footprint \"X\" (version {}) {}))", outer, own, pad));
+        return read ? read->version().value_or(0) : 0;
+    };
+    CHECK_EQ(versions("20261028", "20261031"), 20261031);
+    CHECK_EQ(versions("20261031", "20200101"), 20261031);
+    expectError("(kicad_footprint_lib (version 20261028) (footprint \"X\" (version 20261218)))", ErrorCode::UnsupportedVersion, "20261217");
+
+    const std::string inner = "(footprint \"X\" " + pad + ")";
+    expectError("(kicad_footprint_lib " + inner + ")", ErrorCode::MissingRequiredField, "version");
+    expectError("(kicad_footprint_lib " + inner + " (version 20261028))", ErrorCode::MissingRequiredField, "version");
+    expectError("(kicad_footprint_lib (version 20261028) (version 20261028) " + inner + ")", ErrorCode::DuplicateEntry, "version");
+    expectError("(kicad_footprint_lib (version 20261218) " + inner + ")", ErrorCode::UnsupportedVersion, "20261217");
+    expectError("(kicad_footprint_lib (version 20261028) (gizmo 1) " + inner + ")", ErrorCode::InvalidValue, "gizmo");
+    expectError("(kicad_footprint_lib (version 20261028))", ErrorCode::MissingRequiredField, "no footprint");
+
+    // Of several, the first by name.
+    const std::string several = "(kicad_footprint_lib (version 20261028) (footprint \"L:B\" " + pad + ") (footprint \"M:A\" " + pad + "))";
+    const auto first = qicad::Footprint::parse(several);
+    REQUIRE_OK(first);
+    CHECK_EQ(first->content().libraryId, std::string("M:A"));
+    const auto told = qicad::Footprint::parse(several, qicad::ReadOptions{.validation = qicad::Validation::Lenient});
+    REQUIRE_OK(told);
+    CHECK(told->diagnostics.size() == 1);
+}
+
+TEST_CASE("footprint: a newer library file is not written over unasked") {
+    const auto directory = std::filesystem::temp_directory_path() / "qicad_footprint_library_header_test";
+    std::filesystem::create_directories(directory);
+    const auto path = directory / "X.kicad_mod";
+    const auto held = [&] {
+        std::ifstream in(path, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(in), {});
+    };
+    const std::string newer = "(kicad_footprint_lib (version 20261028) (footprint \"X\" (layer \"F.Cu\") (descr \"old\")))";
+    std::ofstream(path, std::ios::binary | std::ios::trunc) << newer;
+    const auto file = qicad::Footprint::parse("(footprint \"X\" (version 20260206) (layer \"F.Cu\") (descr \"new\"))");
+    REQUIRE_OK(file);
+    const auto refused = file->write(path);
+    CHECK(!refused && refused.error().code == qicad::ErrorCode::UnsupportedVersion);
+    CHECK_EQ(held(), newer);
+    REQUIRE_OK(file->write(path, qicad::WriteOptions{.allowVersionDowngrade = true}));
+    const auto again = qicad::Footprint::read(path);
+    REQUIRE_OK(again);
+    CHECK(again->version() == 20260206);
+    CHECK(!held().contains("kicad_footprint_lib"));
+    std::filesystem::remove_all(directory);
 }

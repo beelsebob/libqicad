@@ -66,6 +66,12 @@ namespace qicad::schematic {
         std::optional<double> length;
         std::optional<PinText> name;
         std::optional<PinText> number;
+        /// How the file it was read from spells `number`, when that is otherwise: a
+        /// stacked pin's from before its escapes is respelled to stand for the same
+        /// pins.  KiCad 11 reads the file's spelling as a new one, so the symbol
+        /// checker looks at this; it is not written, and means nothing once `number`
+        /// is changed.
+        std::optional<std::string> originalNumber;
         std::optional<bool> hide;
         std::vector<PinAlternate> alternates;
         CustomProperties customProperties;

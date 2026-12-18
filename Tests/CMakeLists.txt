@@ -21,9 +21,11 @@ add_executable(qicad_tests
     TestBoard.cpp
     TestFootprint.cpp
     TestFootprintLibrary.cpp
+    TestFootprintChecker.cpp
     TestLibraryTable.cpp
     TestSchematic.cpp
     TestSymbolLibrary.cpp
+    TestSymbolChecker.cpp
     TestSymbolLibraryDirectory.cpp
     TestSymbolLibraries.cpp
     TestLibraryManager.cpp

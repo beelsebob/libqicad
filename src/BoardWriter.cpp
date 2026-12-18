@@ -9,6 +9,7 @@
 #include <string_view>
 #include <variant>
 
+#include "Detail/BoardImages.hpp"
 #include "Detail/Board.hpp"
 #include "Detail/SExpressionEncode.hpp"
 #include "Detail/Shapes.hpp"
@@ -29,6 +30,7 @@
 #include "QiCad/Board/ReferencePointItem.hpp"
 #include "QiCad/Board/Setup.hpp"
 #include "QiCad/Board/ShapeItem.hpp"
+#include "QiCad/Board/StackupTableItem.hpp"
 #include "QiCad/Board/TableItem.hpp"
 #include "QiCad/Board/TargetItem.hpp"
 #include "QiCad/Board/TextItem.hpp"
@@ -61,7 +63,8 @@ namespace qicad::detail::pcb {
         public:
             /// Zone fills are flattened to within `maxError`, kept within
             /// 0.001 to 1 mm (see WriteOptions::maxError).
-            explicit Encoder(double maxError) : _maxError(std::clamp(maxError, 0.001, 1.0)) {}
+            /// `version` is that of the format the document was read from.
+            Encoder(double maxError, std::int64_t version) : _maxError(std::clamp(maxError, 0.001, 1.0)), _version(version) {}
 
             /// A cached fill as the file holds it: each part of `shape` as one
             /// loop, its holes bridged to it (see geo::BRep::fractured()), and
@@ -277,7 +280,7 @@ namespace qicad::detail::pcb {
             }
 
             List pad(const board::PadItem& p) {
-                static constexpr std::array<std::string_view, 4> types = {"thru_hole", "smd", "connect", "np_thru_hole"};
+                static constexpr std::array<std::string_view, 5> types = {"thru_hole", "smd", "connect", "np_thru_hole", "non_component"};
                 static constexpr std::array<std::string_view, 6> shapes = {"circle", "rect", "oval", "trapezoid", "roundrect", "custom"};
                 List l("pad");
                 l.string(p.number);
@@ -696,8 +699,8 @@ namespace qicad::detail::pcb {
             }
 
             /// A footprint's children mapped from its own frame to the frame of the
-            /// written format's `at` placement: text and pad angles become absolute and zone
-            /// outlines board coordinates.  Records a failure when that is not
+            /// written format's `at` placement: text and pad angles become absolute, and zone
+            /// outlines and images board coordinates.  Records a failure when that is not
             /// possible.
             board::FootprintInstanceItem legacyFrame(board::FootprintInstanceItem instance) {
                 board::FootprintContent& f = instance.footprint;
@@ -757,6 +760,10 @@ namespace qicad::detail::pcb {
                         }
                     } else if (auto* point = qicad::getIf<board::ReferencePointItem>(&item)) {
                         point->setPosition(geo::RigidTransform{boardPoint(point->position().position), point->position().angle});
+                    } else if (auto* image = qicad::getIf<board::ImageItem>(&item)) {
+                        geo::RigidTransform position{boardPoint(image->position().position), image->position().angle};
+                        absolute(position);
+                        image->setPosition(position);
                     } else if (qicad::holdsAlternative<board::TextBoxItem>(item) && !keptFrame) {
                         fail(ErrorCode::ConversionRefused, what + " contains (fp_text_box ...), whose frame under (at ...) placement is not specified");
                     }
@@ -901,7 +908,7 @@ namespace qicad::detail::pcb {
                             } else if constexpr (std::is_same_v<T, board::TableItem>) {
                                 l.add(table(v));
                             } else if constexpr (std::is_same_v<T, board::ImageItem>) {
-                                l.add(image(v));
+                                l.add(image(v, detail::turnsByQuarters(_version, f.version)));
                             } else if constexpr (std::is_same_v<T, board::DimensionItem>) {
                                 l.add(dimension(v));
                             } else if constexpr (std::is_same_v<T, board::ExtrudedBody>) {
@@ -1116,7 +1123,44 @@ namespace qicad::detail::pcb {
                 return l;
             }
 
-            /// The members shared by tables and drill charts.
+            List stackupTable(const board::StackupTableItem& t) {
+                static constexpr std::array<std::string_view, 3> units = {"mm", "inch", "mils"};
+                static constexpr std::array<std::string_view, 3> justifications = {"center", "left", "right"};
+                List l("stackup_table");
+                if (t.units != board::StackupTableUnits::Millimetres) {
+                    l.add(List("units").symbol(pick(units, t.units)));
+                }
+                if (t.precision != 3) {
+                    optInteger(l, "precision", t.precision);
+                }
+                for (const auto& c : t.columns) {
+                    List column("column");
+                    column.add(List("id").symbol(c.id));
+                    optString(column, "name", c.name);
+                    if (c.justification) {
+                        column.add(List("justify").symbol(pick(justifications, *c.justification)));
+                    }
+                    if (c.width != 0.0) {
+                        optNumber(column, "width", c.width);
+                    }
+                    if (c.hidden) {
+                        optBool(column, "hide", true);
+                    }
+                    extra(column, c.extra);
+                    l.add(std::move(column));
+                }
+                if (!t.rowKeys.empty()) {
+                    List keys("row_keys");
+                    for (const auto& [row, key] : t.rowKeys) {
+                        keys.add(List("key").integer(row).string(key));
+                    }
+                    l.add(std::move(keys));
+                }
+                tableMembers(l, t);
+                return l;
+            }
+
+            /// The members shared by tables and generated tables.
             void tableMembers(List& l, const board::TableItem& t) {
                 optInteger(l, "column_count", t.columnCount);
                 optBool(l, "locked", t.locked);
@@ -1153,11 +1197,31 @@ namespace qicad::detail::pcb {
                 extra(l, t.extra);
             }
 
-            List image(const board::ImageItem& img) {
+            /// The written format has no angle for an image: one turned by quarters has
+            /// its picture turned instead, and any other is refused (laterForm()).  With
+            /// `byQuarters` every angle is one a footprint was turned by, and the picture
+            /// follows it as KiCad 10's would.
+            List image(const board::ImageItem& source, bool byQuarters = false) {
+                constexpr double tolerance = 1e-6;  // degrees
+                board::ImageItem img = source;
+                const Angled angle = source.position().angle;
+                const int turn = detail::pictureTurn(angle);
+                if (byQuarters || std::abs((angle - Angled::degrees(90.0 * turn)).normalisedSigned().degrees()) <= tolerance) {
+                    using enum detail::PixelChange;
+                    if (turn == 0 || detail::changePixels(img, std::array{QuarterTurn, HalfTurn, ThreeQuarterTurn}.at(static_cast<std::size_t>(turn) - 1))) {
+                        img.setPosition(geo::RigidTransform(source.position().position));
+                    }
+                }
                 List l("image");
                 l.add(pointForm("at", img.position().position));
                 optString(l, "layer", img.layer());
+                if (img.position().angle != Angled{}) {
+                    l.add(List("rotate").number(img.position().angle.degrees()));
+                }
                 optNumber(l, "scale", img.scale);
+                if (img.opacity && *img.opacity != 1.0) {
+                    optNumber(l, "opacity", img.opacity);
+                }
                 optBool(l, "locked", img.locked());
                 if (!img.data.empty()) {
                     List data("data");
@@ -1434,6 +1498,7 @@ namespace qicad::detail::pcb {
 
         private:
             double _maxError;
+            std::int64_t _version;
         };
 
         /// A form of a milestone after the written format, anywhere in the written
@@ -1456,6 +1521,9 @@ namespace qicad::detail::pcb {
             }
             if ((h == "start_shape" || h == "end_shape") && (parent.starts_with("gr_") || parent.starts_with("fp_"))) {
                 return refuse("a graphic line ending " + form, board::versions::lineEndings);
+            }
+            if (h == "pad" && l.args.size() > 1 && l.args[1].isAtom() && !l.args[1].atom().quoted && l.args[1].atom().value == "non_component") {
+                return refuse("a non_component pad", board::versions::nonComponentPads);
             }
             if (h == "sim_electrical_type" && parent == "pad") {
                 return refuse("pad " + form, board::versions::padSimulation);
@@ -1498,6 +1566,15 @@ namespace qicad::detail::pcb {
             }
             if (h == "drill_chart" || h == "drill_map") {
                 return refuse(form, board::versions::drillCharts);
+            }
+            if ((h == "rotate" || h == "opacity") && parent == "image") {
+                return refuse("image " + form, board::versions::imageRotation);
+            }
+            if (h == "stackup_table") {
+                return refuse(form, board::versions::stackupTables);
+            }
+            if (h == "tolerance" && parent == "drill_symbol_profile") {
+                return refuse("drill " + form, board::versions::drillTolerances);
             }
             if (h == "height" && parent == "footprint") {
                 return refuse("footprint " + form, board::versions::footprintHeight);
@@ -1604,7 +1681,7 @@ namespace qicad::detail::pcb {
         if (!file.footprint.generator) {
             file.footprint.generator = Generator::currentLibQiCad;
         }
-        Encoder e(maxError);
+        Encoder e(maxError, footprint.version.value_or(0));
         List root = e.footprint(file, /*standalone=*/true);
         if (e.error()) {
             return std::unexpected(*e.error());
@@ -1613,7 +1690,7 @@ namespace qicad::detail::pcb {
     }
 
     Result<sexpr::List> encodeBoard(const Board& board, std::int64_t version, double maxError) {
-        Encoder e(maxError);
+        Encoder e(maxError, board.version());
         List root("kicad_pcb");
         {
             List v("version");
@@ -1715,6 +1792,8 @@ namespace qicad::detail::pcb {
                         root.add(e.drillChart(v));
                     } else if constexpr (std::is_same_v<T, board::DrillMapItem>) {
                         root.add(e.drillMap(v));
+                    } else if constexpr (std::is_same_v<T, board::StackupTableItem>) {
+                        root.add(e.stackupTable(v));
                     } else {
                         root.add(nodeOf(v));
                     }

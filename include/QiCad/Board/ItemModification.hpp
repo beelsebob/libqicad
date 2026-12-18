@@ -9,7 +9,7 @@
 // alternative of ItemType: `FootprintInstance`, `Graphic`, `Text`, `TextBox`,
 // `Table`, `Image`, `Dimension`, `Target`, `Generated`, `Segment`,
 // `TrackArc`, `Via`, `Zone`, `Group`, `ReferencePoint`, `Barcode`,
-// `Constraint`, `Grid`, `DrillChart`, `DrillMap`, `Comment` or
+// `Constraint`, `Grid`, `DrillChart`, `DrillMap`, `StackupTable`, `Comment` or
 // `Unrecognized`; or for a footprint's field or text, an item of its own
 // (below), `FootprintField` or `FootprintText`.  Each type has attributes of
 // its own (itemLanguage(ItemType)); an item reads one its type lacks as null,
@@ -57,11 +57,12 @@
 //    (set, a box with no corner points keeps its start, and one with them
 //    cannot be resized); `@lineWidth`, `@lineStyle`, `@border` and
 //    `@knockout`.
-//  * Table and DrillChart: the box of their cells (set, `@startX`,
+//  * Table, DrillChart and StackupTable: the box of their cells (set, `@startX`,
 //    `@startY`, `@centreX` and `@centreY` move them; the others cannot be);
 //    their border's `@lineWidth` and `@lineStyle`; `@rowCount` and
 //    `@columnCount`, which cannot be set.
-//  * Image: its box, as a table's; `@scale`.
+//  * Image: its box, as a table's; `@scale`; `@orientation`, in degrees, and
+//    `@opacity`, from 0 to 1 (KiCad 11's).
 //  * Dimension: `@dimensionType` (`aligned`, `orthogonal`, `leader`,
 //    `center` or `radial`, which cannot be set); `@startX`, `@startY`,
 //    `@endX` and `@endY`, its first two points; `@length`, between them

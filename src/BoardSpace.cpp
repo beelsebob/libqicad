@@ -459,9 +459,6 @@ namespace qicad {
         if (parent()) {
             const Placing placed = placing(detail::footprintPlacement(*parent()), position());
             out.setPosition(placed.position);
-            if (placed.scaled) {
-                out.scale = scale.value_or(1.0) * placed.mean();
-            }
         }
         return out;
     }

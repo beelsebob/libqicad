@@ -12,6 +12,7 @@
 #include "QiCad/Board/Item.hpp"
 #include "QiCad/Board/ReferencePointItem.hpp"
 #include "QiCad/Board/ShapeItem.hpp"
+#include "QiCad/Board/StackupTableItem.hpp"
 #include "QiCad/Board/TableItem.hpp"
 #include "QiCad/Board/TargetItem.hpp"
 #include "QiCad/Board/TextItem.hpp"

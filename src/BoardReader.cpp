@@ -43,6 +43,7 @@
 #include "QiCad/Board/ReferencePointItem.hpp"
 #include "QiCad/Board/Setup.hpp"
 #include "QiCad/Board/ShapeItem.hpp"
+#include "QiCad/Board/StackupTableItem.hpp"
 #include "QiCad/Board/TableItem.hpp"
 #include "QiCad/Board/TargetItem.hpp"
 #include "QiCad/Board/TextItem.hpp"
@@ -706,7 +707,8 @@ namespace qicad::detail::pcb {
                                                       {{"thru_hole", board::PadType::ThroughHole},
                                                        {"smd", board::PadType::Smd},
                                                        {"connect", board::PadType::Connect},
-                                                       {"np_thru_hole", board::PadType::NonPlatedThroughHole}});
+                                                       {"np_thru_hole", board::PadType::NonPlatedThroughHole},
+                                                       {"non_component", board::PadType::NonComponent}});
             const auto shape = padShape(c, l.args[2], path);
             if (!type || !shape) {
                 return std::nullopt;
@@ -723,6 +725,14 @@ namespace qicad::detail::pcb {
             });
             m.on("drill", [&](const List& d, const std::string& at) {
                 p.drill = drill(c, d, at);
+                if (p.drill && p.type == board::PadType::NonComponent) {
+                    // One has no hole, whatever its file says.
+                    for (auto* size : {&p.drill->diameter, &p.drill->width, &p.drill->height}) {
+                        if (*size) {
+                            *size = 0.0;
+                        }
+                    }
+                }
                 return p.drill.has_value();
             });
             m.strings("layers", p.layers);
@@ -2066,7 +2076,7 @@ namespace qicad::detail::pcb {
             return cell;
         }
 
-        /// The members shared by tables and drill charts.
+        /// The members shared by tables and generated tables.
         void tableMembers(Ctx& c, Members& m, board::TableItem& t) {
             m.integer("column_count", t.columnCount);
             m.boolean("locked", t.locked, /*legacy=*/false);
@@ -2142,6 +2152,106 @@ namespace qicad::detail::pcb {
             return t;
         }
 
+        std::optional<board::StackupTableColumn> stackupTableColumn(Ctx& c, const List& l, const std::string& path) {
+            board::StackupTableColumn column;
+            Members m(c, l, path);
+            m.string("id", column.id);
+            m.string("name", column.name);
+            m.on("justify", [&](const List& v, const std::string& at) {
+                if (!arity(c, v, at, 1, 1)) {
+                    return false;
+                }
+                column.justification = keyword<HorizontalJustification>(
+                    c, v.args[0], at, {{"left", HorizontalJustification::Left}, {"center", HorizontalJustification::Center}, {"right", HorizontalJustification::Right}});
+                return column.justification.has_value();
+            });
+            m.number("width", column.width);
+            m.boolean("hide", column.hidden, /*legacy=*/false);
+            m.run(0, column.extra);
+            m.require("id");
+            if (!m.valid()) {
+                return std::nullopt;
+            }
+            column.width = std::clamp(column.width, 0.0, 1000.0);
+            return column;
+        }
+
+        std::optional<board::StackupTableItem> stackupTable(Ctx& c, const List& l, const std::string& path) {
+            static constexpr std::array<std::string_view, 7> ids = {"layer", "type", "material", "thickness", "color", "epsilon_r", "loss_tangent"};
+            constexpr double widest = 10'000.0;
+            board::StackupTableItem t;
+            Extra unused;
+            bool listed = false;
+            Members m(c, l, path);
+            tableMembers(c, m, t);
+            m.on("units", [&](const List& v, const std::string& at) {
+                using enum board::StackupTableUnits;
+                return arity(c, v, at, 1, 1) && assign(t.units, keyword<board::StackupTableUnits>(c, v.args[0], at, {{"mm", Millimetres}, {"inch", Inches}, {"mils", Mils}}));
+            });
+            m.on("precision", [&](const List& v, const std::string& at) {
+                if (!assign(t.precision, singleInteger(c, v, at))) {
+                    return false;
+                }
+                t.precision = std::clamp<std::int64_t>(t.precision, 0, 6);
+                return true;
+            });
+            m.on(
+                "column",
+                [&](const List& v, const std::string& at) {
+                    auto column = stackupTableColumn(c, v, at);
+                    if (!column) {
+                        return false;
+                    }
+                    listed = true;
+                    if (std::ranges::find(ids, column->id) == ids.end() || std::ranges::find(t.columns, column->id, &board::StackupTableColumn::id) != t.columns.end()) {
+                        unused.push_back(keptAs<ExtraItem>(Node(v)));
+                    } else {
+                        t.columns.push_back(std::move(*column));
+                    }
+                    return true;
+                },
+                /*repeatable=*/true);
+            m.on("row_keys", [&](const List& v, const std::string& at) {
+                for (const auto& n : v.args) {
+                    if (!n.isList() || n.list().head != "key") {
+                        c.pc.report(ErrorCode::InvalidValue, where(at, n.position()), "(row_keys ...) contains key records, found " + describe(n));
+                        return false;
+                    }
+                    if (!arity(c, n.list(), at + "/key", 2, 2)) {
+                        return false;
+                    }
+                    const auto row = integer(c, n.list().args[0], at + "/key");
+                    if (!row) {
+                        return false;
+                    }
+                    t.rowKeys.insert_or_assign(*row, n.list().args[1].atom().value);
+                }
+                return true;
+            });
+            m.run(0, t.extra);
+            m.require("cells");
+            if (!m.valid()) {
+                return std::nullopt;
+            }
+            std::ranges::move(unused, std::back_inserter(t.extra));
+            documentationLayer(c, t.layer, l.head, path);
+            const auto wrong = [&](const std::string& what) { c.pc.report(ErrorCode::InvalidValue, where(path, l.position), "(stackup_table ...) " + what); };
+            if (listed && std::ranges::all_of(t.columns, &board::StackupTableColumn::hidden)) {
+                wrong("shows none of its columns");
+            }
+            double width = 0.0;
+            for (const auto& column : t.columns) {
+                width += column.width;
+            }
+            if (width > widest) {
+                wrong("has columns wider than 10000 mm together");
+            }
+            if (t.columnCount && *t.columnCount < 1) {
+                wrong("must have a column_count of at least 1");
+            }
+            return t;
+        }
+
         /// `(data [|] CHUNK... [|])`: base64 chunks, optionally between `|` atoms.
         bool imageData(Ctx& c, const List& l, const std::string& path, board::ImageItem& out) {
             std::vector<std::string> tokens;
@@ -2169,14 +2279,17 @@ namespace qicad::detail::pcb {
 
         std::optional<board::ImageItem> image(Ctx& c, const List& l, const std::string& path) {
             board::ImageItem img;
+            geo::RigidTransform position;
             Members m(c, l, path);
-            m.on("at", [&c, &img](const List& v, const std::string& at) {
-                const auto p = point(c, v, at);
-                if (p) {
-                    img.setPosition(geo::RigidTransform(*p));
+            m.on("at", [&](const List& v, const std::string& at) { return assign(position.position, point(c, v, at)); });
+            m.on("rotate", [&](const List& v, const std::string& at) {
+                const auto degrees = singleNumber(c, v, at);
+                if (degrees) {
+                    position.angle = Angled::degrees(*degrees);
                 }
-                return p.has_value();
+                return degrees.has_value();
             });
+            m.number("opacity", img.opacity);
             m.string("layer", img.layer());
             m.number("scale", img.scale);
             m.boolean("locked", img.locked(), /*legacy=*/true);
@@ -2186,6 +2299,10 @@ namespace qicad::detail::pcb {
             m.run(0, img.extra);
             if (!m.valid()) {
                 return std::nullopt;
+            }
+            img.setPosition(position);
+            if (img.opacity) {
+                img.opacity = std::clamp(*img.opacity, 0.0, 1.0);
             }
             return img;
         }
@@ -3523,6 +3640,36 @@ namespace qicad::detail::pcb {
             return true;
         }
 
+        /// Takes an image in a footprint from the board's frame into that of the
+        /// footprint, placed by `t`.  False when its placement cannot be read.
+        bool mapImage(Ctx& c, List& image, const geo::SimilarityTransform& t, const std::string& path) {
+            if (const auto ai = childIndex(image, "at")) {
+                List& at = qicad::get<List>(image.args[*ai].value);
+                const auto p = point(c, at, path + "/at");
+                if (!p) {
+                    return false;
+                }
+                at = pointList("at", transformPoint(t.inverseMatrix(), *p), at.position);
+            }
+            if (t.angle == Angled{}) {
+                return true;
+            }
+            const auto ri = childIndex(image, "rotate");
+            const auto turned = ri ? singleNumber(c, image.args[*ri].list(), path + "/rotate") : std::optional(0.0);
+            if (!turned) {
+                return false;
+            }
+            List rotate("rotate");
+            rotate.position = ri ? image.args[*ri].position() : image.position;
+            rotate.number(*turned - t.angle.degrees());
+            if (ri) {
+                image.args[*ri] = Node(std::move(rotate));
+            } else {
+                image.args.push_back(Node(std::move(rotate)));
+            }
+            return true;
+        }
+
         /// How a footprint's placement was read.
         struct Placed {
             /// Children that cannot be mapped (text boxes, whose legacy frame is
@@ -3649,6 +3796,15 @@ namespace qicad::detail::pcb {
                         padAt = List("at");
                         padAt.position = position;
                         padAt.number(p->position.x()).number(p->position.y()).number((p->angle - t->angle).degrees());
+                    }
+                }
+            }
+            // An image's centre and angle are the board's, at every version.
+            if (*t != geo::SimilarityTransform{}) {
+                for (auto& child : f.args) {
+                    if (child.isList() && child.list().head == "image" &&
+                        !mapImage(c, qicad::get<List>(child.value), *t, path + "/image")) {
+                        return;
                     }
                 }
             }
@@ -4061,6 +4217,10 @@ namespace qicad::detail::pcb {
                 bindItem<board::Item, board::DrillChartItem>(c, board.items, n, [&] { return drillChart(c, l, at); });
                 continue;
             }
+            if (l.head == "stackup_table") {
+                bindItem<board::Item, board::StackupTableItem>(c, board.items, n, [&] { return stackupTable(c, l, at); });
+                continue;
+            }
             if (l.head == "drill_map") {
                 bindItem<board::Item, board::DrillMapItem>(c, board.items, n, [&] { return drillMap(c, l, at); });
                 continue;
@@ -4108,8 +4268,97 @@ namespace qicad::detail::pcb {
         return board;
     }
 
-    std::optional<board::FootprintContent> bindFootprintFile(Ctx& c, const List& root) {
+    namespace {
+
+        /// The footprint of a `(kicad_footprint_lib (version N) (generator S)
+        /// (generator_version S) (footprint ...))` record, with that header as its own:
+        /// its version is the later of the two.  Comments go to `comments`.
+        std::optional<List> unwrapFootprint(Ctx& c, const List& root, std::vector<Comment>& comments) {
+            const std::string path = root.head;
+            std::optional<std::int64_t> version;
+            std::map<std::string, const Node*> generator;
+            std::vector<const Node*> footprints;
+            for (const auto& n : root.args) {
+                if (n.isComment()) {
+                    comments.push_back(Comment{n.comment().text});
+                    continue;
+                }
+                const std::string head = n.isList() ? n.list().head : std::string();
+                if (head == "version") {
+                    if (version) {
+                        c.pc.report(ErrorCode::DuplicateEntry, where(path + "/version", n.position()), "(version ...) may appear only once");
+                    } else {
+                        version = singleInteger(c, n.list(), path + "/version");
+                    }
+                } else if (head == "generator" || head == "generator_version") {
+                    if (!generator.emplace(head, &n).second) {
+                        c.pc.report(ErrorCode::DuplicateEntry, where(path + "/" + head, n.position()), "(" + head + " ...) may appear only once");
+                    }
+                } else if (head == "footprint") {
+                    if (!version) {
+                        c.pc.report(ErrorCode::MissingRequiredField, where(path, n.position()), "(version ...) must come before the footprint");
+                    }
+                    footprints.push_back(&n);
+                } else {
+                    c.pc.report(ErrorCode::InvalidValue, where(path, n.position()),
+                                "a footprint library file holds a header and a footprint; " + describe(n) + " was left out");
+                }
+                if (c.pc.failed()) {
+                    return std::nullopt;
+                }
+            }
+            if (footprints.empty()) {
+                c.pc.refuse(ErrorCode::MissingRequiredField, where(path, root.position), "the file holds no footprint");
+                return std::nullopt;
+            }
+            // Of several, KiCad's library has the first by name.
+            const auto name = [](const Node* n) {
+                const List& l = n->list();
+                const std::string id = !l.args.empty() && l.args[0].isAtom() ? l.args[0].atom().value : std::string();
+                return id.substr(id.find(':') + 1);  // all of it, without one
+            };
+            const Node* chosen = *std::ranges::min_element(footprints, {}, name);
+            if (footprints.size() > 1 && c.pc.lenient()) {
+                c.pc.report(ErrorCode::InvalidValue, where(path, root.position),
+                            "the file holds " + std::to_string(footprints.size()) + " footprints; only " + name(chosen) + " was read");
+            }
+            List out = chosen->list();
+            for (const auto& [head, node] : generator) {
+                if (!childIndex(out, head)) {
+                    out.args.push_back(*node);
+                }
+            }
+            const std::int64_t outer = version.value_or(board::versions::footprintLibraryHeader);
+            List header("version");
+            header.position = root.position;
+            header.integer(outer);
+            if (const auto i = childIndex(out, "version")) {
+                const auto own = singleInteger(c, out.args[*i].list(), path + "/footprint/version");
+                if (c.pc.failed()) {
+                    return std::nullopt;
+                }
+                if (own.value_or(0) < outer) {
+                    out.args[*i] = Node(std::move(header));
+                }
+            } else {
+                out.args.push_back(Node(std::move(header)));
+            }
+            return out;
+        }
+
+    }  // namespace
+
+    std::optional<board::FootprintContent> bindFootprintFile(Ctx& c, const List& document) {
         c.library = true;
+        std::vector<Comment> comments;
+        std::optional<List> unwrapped;
+        if (document.head == "kicad_footprint_lib") {
+            unwrapped = unwrapFootprint(c, document, comments);
+            if (!unwrapped) {
+                return std::nullopt;
+            }
+        }
+        const List& root = unwrapped ? *unwrapped : document;
         if (root.head != "footprint" && root.head != "module") {
             c.pc.report(ErrorCode::InvalidValue, where(root.head, root.position), "the document must be a (footprint ...) list, found (" + root.head + " ...)");
             return std::nullopt;
@@ -4208,6 +4457,7 @@ namespace qicad::detail::pcb {
         if (c.pc.failed()) {
             return std::nullopt;
         }
+        instance->footprint.leadingComments = std::move(comments);
         return std::move(instance->footprint);
     }
 

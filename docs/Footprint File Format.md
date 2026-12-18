@@ -11,24 +11,16 @@ identifies the members that are meaningful only on a board instance.
 Shared terminology for strict reading, lossless preservation, versions, UUIDs,
 and text markup is defined in [KiCad File-Format Conventions](KiCad%20File-Format%20Conventions.md).
 
-The version is a format date, not a KiCad release number. Footprints and
-boards use the same date-based version sequence and the same version-gated
-compatibility rules. A footprint has its own `version` member; when it is
-embedded in a board, the effective version is the greater of the board version
-and the footprint's own version.
+A format date identifies the file grammar. The KiCad 10 baseline writer uses `20260206`. The reviewed KiCad 11 reader and native library writer reach `20261217`. The footprint header has its own version sequence from `20261028`. Footprint bodies share the board grammar. Use the greater of the enclosing version and any explicit local version. A bare legacy standalone record without a version uses the unversioned baseline, before the `20201116` version member. The board fallback of `20201115` does not apply to that record.
 
-The `version` member was introduced for footprint files at `20201116`.
-Absence is valid legacy input, not a read error. In the standalone-footprint
-reader, absence leaves the effective format at the unversioned legacy baseline
-(before all date gates); it must not be rejected or silently promoted to a
-modern version. The `20201115` fallback used by the board-header reader is a
-board-file convention, not a substitute standalone-footprint version. The
-current writer in the documented source emits `20260206` for a standalone
-footprint. Its reader accepts the shared sequence through `20261018`;
-`20260616` is only one of several later reader milestones and introduces
-affine footprint transforms. A reader should retain an older declared version
-and read its compatible forms; a writer should emit the current spelling and
-current version unless explicitly writing a historical format.
+A current native library save still uses one `.kicad_mod` per footprint. After any initial comments, its root is `kicad_footprint_lib`. The root carries one integer `version`, informational `generator` and `generator_version` strings, and a nested `footprint` with the ordinary positional library ID and members. The normal generator is `kicad_footprint_editor` and the generator version is the major.minor string. The nested record normally omits these three header members. The wrapper has no positional library name.
+
+- A wrapped file requires exactly one outer version before the first footprint. A missing or repeated version, a footprint before the version, an unknown outer member or a version above the supported ceiling fails normal loading. A wrapper without a footprint gives no usable library item.
+- The grammar can read several nested footprints. Ordinary library loading uses one entry, the first in library-item name order. Keep one per file for interchange. The directory lookup identity is still the file stem.
+- Direct `footprint` and legacy `module` roots remain readable. Bare footprint output may still carry its own header. Board-embedded footprints remain direct children of `kicad_pcb`. Never place a library envelope inside a board.
+- For a nested footprint, use the enclosing date for version-sensitive reading. An explicit local date can raise that date, never lower it. Initial comments belong before the outermost record. Board placement locking is cleared when a footprint is loaded as a library item.
+
+From `20261025`, images can carry `rotate` and `opacity`. The `20261030` live board stackup table and `20261217` board drill tolerance profile do not appear inside footprints. See the later format changes in [PCB File Format](PCB%20File%20Format.md).
 
 Version gates that apply to equivalent board objects also apply to objects
 inside a footprint. In particular, legacy centre/start/angle arcs apply through
@@ -88,7 +80,9 @@ The following notation is data grammar: brackets mean optional material and an
 ellipsis means repetition.  Child lists may occur in any order unless a form
 below says otherwise.
 
-`footprint-file = footprint-record`
+`footprint-file = footprint-record | wrapped-library-item`
+
+A wrapped library item has a `kicad_footprint_lib` root with the header and footprint described above.
 
 `footprint-record = ( footprint LIBRARY-ID footprint-member... )`
 
@@ -104,7 +98,7 @@ The usual initial members are:
 
 | Member | Layout and meaning |
 | --- | --- |
-| `version` | `(version INTEGER)`. Required in current output; absent legacy input uses the unversioned legacy baseline. |
+| `version` | `(version INTEGER)`. Written in the header for wrapped output. A bare legacy file can omit it. |
 | `generator` | `(generator STRING)`; producer identity only. |
 | `generator_version` | `(generator_version STRING)`; producer version only. |
 | `layer` | `(layer LAYER-NAME)`.  A footprint is on `F.Cu` or `B.Cu`. |
@@ -339,10 +333,17 @@ Format — Points, graphics, stroke, and fill](PCB%20File%20Format.md#points-gra
 construction and sweep rule.
 
 An `image` child uses the board reference-image layout.  Its `at` point is the
-image centre in the footprint's local coordinate frame; it is not a corner.
+image centre. In a standalone library drawing it uses the drawing coordinates.
+In a placed footprint on a saved board, both `at` and `rotate` are already in
+board coordinates. Applying the parent placement again moves and turns the
+picture twice. An omitted image angle is zero. A side flip mirrors the saved
+raster as well as changing the angle. A left–right footprint flip reverses
+the raster rows and gives 180° minus the old image angle. A left–right flip
+of the image alone reverses columns and negates the angle. A top–bottom
+flip of either reverses rows and negates the angle.
 Its pixels run rightward and downward, and its displayed size is determined by
 the decoded horizontal PPI and stored scale, with 300 PPI as the fallback.
-See [PCB File Format — Reference images](PCB%20File%20Format.md#reference-images) for the exact sizing rule.
+See [PCB File Format — Reference images](PCB%20File%20Format.md#reference-images) for sizing, placement and flip examples.
 
 Every ordinary graphic has `(layer LAYER-NAME)`, an identity member, and a
 stroke; closed primitives may also have fill.  Stroke is:
@@ -361,7 +362,7 @@ A pad begins with three positional values followed by child members:
 
 `(pad NUMBER TYPE SHAPE pad-member...)`
 
-`TYPE` is `thru_hole`, `smd`, `connect`, or `np_thru_hole`.  `SHAPE` is
+`TYPE` is `thru_hole`, `smd`, `connect`, `np_thru_hole`, or from `20261031` also `non_component`.  `SHAPE` is
 `circle`, `rect`, `oval`, `trapezoid`, `roundrect`, or `custom`.  There are no
 `round-rect` or `chamfered-rect` shape atoms.  A chamfered rounded rectangle is
 `roundrect` plus `roundrect_rratio`, `chamfer_ratio`, and a `chamfer` list whose

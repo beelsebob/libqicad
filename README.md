@@ -10,8 +10,8 @@ Supported formats (the only ones currently specified):
 | --- | --- | --- |
 | `*.kicad_pro` (portable project settings, JSON) | `qicad::Project` | schema 4 |
 | `*.kicad_prl` (per-user local state, JSON) | `qicad::LocalState` | schema 7 |
-| `*.kicad_pcb` (board, S-expression) | `qicad::Board` | writes 20260206, reads ≤ 20261018 |
-| `*.kicad_mod` (footprint library item, S-expression) | `qicad::Footprint` | writes 20260206, reads ≤ 20261018 |
+| `*.kicad_pcb` (board, S-expression) | `qicad::Board` | writes 20260206, reads ≤ 20261217 |
+| `*.kicad_mod` (footprint library item, S-expression) | `qicad::Footprint` | writes 20260206, reads ≤ 20261217 |
 | `*.pretty` (footprint library directory of `.kicad_mod` items) | `qicad::FootprintLibrary` | none (each item has its own) |
 | `*.kicad_sch` (schematic, S-expression) | `qicad::Schematic` | reads ≤ 20261015 |
 | `*.kicad_sym` (symbol library, S-expression) | `qicad::SymbolLibrary` | writes 20261015, reads ≤ 20261015 |
@@ -281,6 +281,23 @@ The other top-level sheets are read from where the project has them. Names and p
 start with each one's name, as in KiCad: the net `/Logic/Timing/CLK`, where the only
 top-level sheet's would be `/Timing/CLK`. `Schematic::hierarchy()` and `forEachSheet()` are
 still of the one schematic and what is below it.
+
+### Checking symbols and footprints
+
+`symbolChecker::check()` and `footprintChecker::check()` look at one library symbol or
+footprint as KiCad's checkers do, with KiCad 10's rules or KiCad 11's, as `docs/Symbol
+Checker.md` and `docs/Footprint Checker.md` describe them: duplicate pin numbers, power
+symbols, pins off the grid; courtyards, pads, holes, net ties, and silkscreen over the
+mask's openings. `QiCad/SymbolChecker.hpp` and `QiCad/FootprintChecker.hpp` list what is
+done where those are silent.
+
+```cpp
+const auto report = qicad::footprintChecker::check(footprint->content(), environment,
+                                                   {.release = qicad::CheckerRelease::KiCad11});
+for (const auto& finding : report.findings) {
+    std::println("{}: {}", to_string(finding.severity), describe(finding, footprint->content()));
+}
+```
 
 ### Checking electrical rules
 
@@ -918,6 +935,19 @@ project's, with KiCad's path variables, the project's text variables and any
 
 ```bash
 ./build/release/qicad erc path/to/root.kicad_sch
+```
+
+`qicad checkSymbols` and `qicad checkFootprints` check libraries as KiCad's Symbol Checker
+and Footprint Checker do, as KiCad 10 unless `--kicad 11`. They take library files,
+directories or single footprints, list what is wrong with each symbol or footprint (or
+write it all with `--json`), and change nothing. The symbol editor's grid, which no file
+holds, is 1.27 mm unless `--grid` says otherwise, and the board setting KiCad 11 grows mask
+openings by is 0 unless `--mask-expansion` does. Their exit status is as `drc`'s; nothing
+the Symbol Checker finds is an error:
+
+```bash
+./build/release/qicad checkSymbols path/to/library.kicad_sym
+./build/release/qicad checkFootprints --kicad 11 path/to/library.pretty
 ```
 
 `qicad annotate` gives a project's symbols their references, in all its top-level sheets

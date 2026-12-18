@@ -85,10 +85,6 @@ namespace qicad::detail {
             return out;
         }
 
-        /// What a footprint's pads say it is: through-hole if any is plated through-hole, else
-        /// surface-mount if any is a surface pad on copper, else nothing.  Connector pads, holes
-        /// with no plating and pads made for something special (fiducials, heatsinks, castellated
-        /// and mechanical pads) say nothing.
         /// Whether a pad with `property` is made for something special, and says nothing of its
         /// footprint's type.
         bool special(board::PadProperty property) {
@@ -102,29 +98,6 @@ namespace qicad::detail {
                 default:
                     return false;
             }
-        }
-
-        enum class ImpliedType : char {
-            None,
-            Surface,
-            Through,
-        };
-
-        ImpliedType impliedTypeOf(const board::FootprintInstanceItem& footprint) {
-            ImpliedType out = ImpliedType::None;
-            for (const auto& child : footprint.footprint.items) {
-                const auto* pad = qicad::getIf<board::PadItem>(&child);
-                if (!pad || (pad->property && special(*pad->property))) {
-                    continue;
-                }
-                if (pad->type == board::PadType::ThroughHole) {
-                    return ImpliedType::Through;
-                }
-                if (pad->type == board::PadType::Smd && std::ranges::any_of(pad->layers, [](const std::string& name) { return name == "*.Cu" || name == "F&B.Cu" || copperName(name); })) {
-                    out = ImpliedType::Surface;
-                }
-            }
-            return out;
         }
 
         bool hasPads(const board::FootprintInstanceItem& footprint) {
@@ -196,6 +169,23 @@ namespace qicad::detail {
 
     }  // namespace
 
+    ImpliedType impliedTypeOf(const board::FootprintContent& footprint) {
+        ImpliedType out = ImpliedType::None;
+        for (const auto& child : footprint.items) {
+            const auto* pad = qicad::getIf<board::PadItem>(&child);
+            if (!pad || (pad->property && special(*pad->property))) {
+                continue;
+            }
+            if (pad->type == board::PadType::ThroughHole) {
+                return ImpliedType::Through;
+            }
+            if (pad->type == board::PadType::Smd && std::ranges::any_of(pad->layers, [](const std::string& name) { return name == "*.Cu" || name == "F&B.Cu" || copperName(name); })) {
+                out = ImpliedType::Surface;
+            }
+        }
+        return out;
+    }
+
     std::optional<std::string> principalLayer(const board::PadItem& pad, const Board& board) {
         // A layer with no canonical ID comes after all that have one.
         const auto order = [](const std::string& name) { return canonicalId(name).value_or(std::numeric_limits<int>::max()); };
@@ -237,7 +227,7 @@ namespace qicad::detail {
                 const auto& attributes = footprint.footprint.attributes;
                 const bool surface = std::ranges::find(attributes, "smd") != attributes.end();
                 const bool through = std::ranges::find(attributes, "through_hole") != attributes.end();
-                const ImpliedType pads = impliedTypeOf(footprint);
+                const ImpliedType pads = impliedTypeOf(footprint.footprint);
                 if (surface != through && pads != ImpliedType::None && (pads == ImpliedType::Through) != through) {
                     report(Check::FootprintTypeMismatch, reference, footprint.layer(), found);
                 }

@@ -91,6 +91,9 @@ namespace qicad {
     /// file unless WriteOptions::keepBoardInstanceData is set.
     ///
     /// `(footprint LIB-ID MEMBER ...)`; `module` is accepted as the legacy name.
+    /// From board::versions::footprintLibraryHeader a file has it in a
+    /// `(kicad_footprint_lib (version N) ... (footprint ...))` record, which is taken
+    /// off when read.  Of several footprints in one the first by name is read.
     ///
     /// The comments outside the record (leadingComments(), trailingComments())
     /// belong to a footprint file; they are not written in a board.

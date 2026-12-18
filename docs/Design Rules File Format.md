@@ -236,7 +236,7 @@ The exact canonical values of the common type properties are:
 | Property | Values |
 | --- | --- |
 | `Type` | `Footprint`, `Pad`, `Graphic`, `Reference Image`, `Generator`, `Text`, `Text Box`, `Table`, `Drill Chart`, `Drill Map`, `Table Cell`, `Track`, `Via`, `Dimension`, `Leader`, `Target`, `Point`, `Zone`, `Group`, `Barcode`, `Grid`, `3D Body`, plus internal diagnostic values where relevant. Routed arcs have type `Track`, not `Arc`. |
-| `Pad_Type` | `Through-hole`, `SMD`, `Edge connector`, `NPTH, mechanical` |
+| `Pad_Type` | `Through-hole`, `SMD`, `Edge connector`, `NPTH, mechanical`, and in KiCad 11 `Non-component` |
 | `Pad_Shape` | `Circle`, `Rectangle`, `Oval`, `Trapezoid`, `Rounded rectangle`, `Chamfered rectangle`, `Custom` |
 | `Via_Type` | `Through`, `Blind`, `Buried`, `Micro` |
 

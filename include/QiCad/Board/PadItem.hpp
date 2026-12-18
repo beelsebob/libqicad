@@ -21,7 +21,10 @@ namespace qicad::board {
         ThroughHole,
         Smd,
         Connect,
-        NonPlatedThroughHole
+        NonPlatedThroughHole,
+        /// `non_component`, from board::versions::nonComponentPads (refused by the
+        /// written format).
+        NonComponent
     };
     enum class PadShape {
         Circle,

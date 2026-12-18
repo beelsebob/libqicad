@@ -95,6 +95,18 @@ namespace qicad {
             return text.empty() || text == "00000000-0000-0000-0000-000000000000";
         }
 
+        /// What a footprint's pads say it is.
+        enum class ImpliedType : char {
+            None,
+            Surface,
+            Through,
+        };
+
+        /// Through-hole if any of `footprint`'s pads is plated through-hole, else surface-mount if any
+        /// is a surface pad on copper, else nothing.  Connector pads, holes with no plating and pads
+        /// made for something special (fiducials, heatsinks, castellated and mechanical pads) say nothing.
+        [[nodiscard]] ImpliedType impliedTypeOf(const board::FootprintContent& footprint);
+
         /// The pad numbers of each of `footprint`'s net-tie groups.
         [[nodiscard]] std::vector<std::vector<std::string>> netTieGroups(const board::FootprintInstanceItem& footprint);
 
