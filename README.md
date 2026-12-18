@@ -922,33 +922,51 @@ not the findings. Its output and exit status are as `upgrade`'s:
 ./build/release/qicad downgrade --to 10 path/to/board.kicad_pcb path/to/root.kicad_sch
 ```
 
-`qicad erc` checks the electrical rules of a project's top-level sheets and those below
-them. It takes the project, or a top-level sheet, whose project is then the one beside it
-(or the one `--project` names); `qicad exportPdf` finds a schematic's project in the same
-way. It lists errors and then warnings by sheet; `--json` writes the whole report, and
-`--rpt` or `--rpt-json` a report file in KiCad's text or JSON form (positions in
+`qicad check` checks any of these, and changes nothing:
+
+| Given | It checks |
+|---|---|
+| `SCHEMATIC.kicad_sch` | The electrical rules |
+| `BOARD.kicad_pcb` | The design rules |
+| `LIBRARY.kicad_sym`, `LIBRARY.kicad_symdir` | Each symbol, as KiCad's Symbol Checker does, or only those `--symbol NAME` names |
+| `FOOTPRINT.kicad_mod`, `LIBRARY.pretty` | Each footprint, as KiCad's Footprint Checker does |
+| `PROJECT.kicad_pro` | All four: its schematics, its board, the symbols its sheets use, and the footprints on its board or named by its symbols |
+
+```bash
+./build/release/qicad check path/to/project.kicad_pro
+./build/release/qicad check path/to/board.kicad_pcb path/to/library.pretty
+```
+
+It exits with 0 if there are no errors, 1 if there are any, and 2 if any file could not be
+read or checked; the others still are. `--json` writes whole reports for programs: one
+file's own, or several as `{"files": [...]}`. An option that none of the files use is
+refused.
+
+Of a schematic, it checks the project's top-level sheets and those below them. The project
+is the one beside it (or the one `--project` names); `qicad exportPdf` finds a schematic's
+project in the same way. It lists errors and then warnings by sheet; `--rpt` or
+`--rpt-json` writes a report file in KiCad's text or JSON form (positions in
 `--units mm|in|mils`). It compares placed symbols with
 their libraries through KiCad's global symbol library table (in its settings directory,
 `KICAD_CONFIG_HOME/10.0` when that is set; or the table `--sym-lib-table` names) and the
 project's, with KiCad's path variables, the project's text variables and any
-`--var NAME=VALUE`; `--no-libraries` leaves them out. Its exit status is as `drc`'s:
+`--var NAME=VALUE`; `--no-libraries` leaves them out.
 
-```bash
-./build/release/qicad erc path/to/root.kicad_sch
+Symbols and footprints are checked as KiCad 10 does unless `--kicad 11`. The symbol editor's
+grid, which no file holds, is 1.27 mm unless `--grid` says otherwise, and the board setting
+KiCad 11 grows mask openings by is the project's board's, or 0 for a library, unless
+`--mask-expansion` is given. Nothing the Symbol Checker finds is an error.
+
+A project gets one report of every issue: all the errors, wherever they are, then all the
+warnings, then one summary. The placed footprints in which the same is found share a line:
+
+```
+project.kicad_pro: error: (22.86, 25.40) on /: Pin not connected: pin 1 of R1
+board.kicad_pcb: error: Lib:R_0603 (R1, R2, R3 and 5 more): (0.00, -0.50) pad 1 and pad 2 touch on F.Cu
 ```
 
-`qicad checkSymbols` and `qicad checkFootprints` check libraries as KiCad's Symbol Checker
-and Footprint Checker do, as KiCad 10 unless `--kicad 11`. They take library files,
-directories or single footprints, list what is wrong with each symbol or footprint (or
-write it all with `--json`), and change nothing. The symbol editor's grid, which no file
-holds, is 1.27 mm unless `--grid` says otherwise, and the board setting KiCad 11 grows mask
-openings by is 0 unless `--mask-expansion` does. Their exit status is as `drc`'s; nothing
-the Symbol Checker finds is an error:
-
-```bash
-./build/release/qicad checkSymbols path/to/library.kicad_sym
-./build/release/qicad checkFootprints --kicad 11 path/to/library.pretty
-```
+With `--json` its `issues` are one list too, in the same order, each with the `file` and the
+kind of thing it was `found_in`: `schematic`, `board`, `symbol` or `footprint`.
 
 `qicad annotate` gives a project's symbols their references, in all its top-level sheets
 and those below them, and writes the files that change in place: the schematics and the
@@ -995,7 +1013,7 @@ other fields and net names come from the board (each but `--no-...`), net change
 explained by swapping units and, with `--allow-pin-swaps`, pins where they can. Each takes
 a project (every sheet of it), a schematic or a board, or a board and its project, and
 finds the other by the project's name. Both write the files that change in place, as
-`modifyItems` does, list warnings as `erc` and `drc` do, at the footprint each is about
+`modifyItems` does, list warnings as `check` does, at the footprint each is about
 (`board.kicad_pcb: warning: (148.50, 105.00) R1: ...`), print a count of the changes (and
 list each with `--verbose`), take `--dry-run`, and exit with 0, or 2 if it could
 not be done:
@@ -1074,7 +1092,7 @@ The row still shows the Value as written:
   it), and Return on a header shows that section alone, until Esc. Every other section's
   header, and every other row of a section, is shaded a little off the background (or off
   the green), to tell them apart.
-- Return on a row opens the footprint picker: the footprint libraries (as `erc` finds them, with
+- Return on a row opens the footprint picker: the footprint libraries (as `check` finds them, with
   `--fp-lib-table` and `--var` as for it) in a column on the left, `All` first and the
   rest by name, beside the footprints of the one chosen. Up, Down, PageUp, PageDown, Home
   and End choose in the column in use; Right (or Tab, or Return) goes to the footprints
@@ -1161,12 +1179,11 @@ and a download's as a progress bar:
 ./build/release/qicad installLibrary https://github.com/example/kicad-libraries.git
 ```
 
-`qicad drc` checks a board's design rules, under the project and custom rules
-beside it (or those named by `--project` and `--rules`), and exits with 0 if it has no
-errors, 1 if it has, and 2 if it could not be checked:
+`qicad check` checks a board's design rules under the project and custom rules
+beside it (or those named by `--project` and `--rules`):
 
 ```bash
-./build/release/qicad drc path/to/board.kicad_pcb
+./build/release/qicad check path/to/board.kicad_pcb
 ```
 
 It lists errors, then warnings, and ends with a summary saying how many of the checks
@@ -1210,7 +1227,7 @@ KiCad writes one (`drc::reportFile()`), for what reads those; `--all` adds the i
 and excluded violations there too:
 
 ```bash
-./build/release/qicad drc --rpt path/to/board.kicad_pcb > board.rpt
+./build/release/qicad check --rpt path/to/board.kicad_pcb > board.rpt
 ```
 
 ```

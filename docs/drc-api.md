@@ -100,7 +100,7 @@ in `Report::skipped` as `NotImplemented`.
 - **`checkDesignRulesAndWait()`** is a blocking form of the request, as anything
   wanting the report at once otherwise needed a promise round the completion.
 - **`totals()`** counts a report's violations, and **`encode(report, board)`** gives
-  it as JSON, so `qicad drc` and any other program report them alike.
+  it as JSON, so `qicad check` and any other program report them alike.
 - **`ViolationGroup`**, from **`groupViolations()`**, gathers violations of one check
   between the same nets, as two tracks run too close report a violation for each pair
   of their segments. To let it work from a report alone, **`ViolationItem::net`** gives

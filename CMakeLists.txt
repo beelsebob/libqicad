@@ -1224,76 +1224,111 @@ if(QICAD_BUILD_TESTS)
         add_test(NAME qicad_tool_downgrade_bad_release COMMAND qicad_tool downgrade --to 9 ${downgrade_fixture}/new.kicad_pcb)
         set_tests_properties(qicad_tool_downgrade_bad_release PROPERTIES FIXTURES_REQUIRED downgrade RESOURCE_LOCK downgrade
                              WILL_FAIL TRUE)
-        add_test(NAME qicad_tool_check_symbols COMMAND qicad_tool checkSymbols --colour never ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/full.kicad_sym)
+        add_test(NAME qicad_tool_check_symbols COMMAND qicad_tool check --colour never ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/full.kicad_sym)
         set_tests_properties(qicad_tool_check_symbols PROPERTIES PASS_REGULAR_EXPRESSION
                              "full.kicad_sym: warning: R_Small: the reference is empty\n.*full.kicad_sym: warning: VCC_LOCAL: a power symbol should have one pin, not 0\n4 symbol.s. checked: 0 error.s., 2 warning.s., 1 for information")
-        add_test(NAME qicad_tool_check_symbols_json COMMAND qicad_tool checkSymbols --kicad 11 --json ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/full.kicad_symdir)
+        add_test(NAME qicad_tool_check_symbols_json COMMAND qicad_tool check --kicad 11 --json ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/full.kicad_symdir)
         set_tests_properties(qicad_tool_check_symbols_json PROPERTIES PASS_REGULAR_EXPRESSION "\"check\": \"power_pins\"")
-        add_test(NAME qicad_tool_check_symbols_missing COMMAND qicad_tool checkSymbols ${CMAKE_CURRENT_BINARY_DIR}/no-such.kicad_sym)
+        add_test(NAME qicad_tool_check_symbols_missing COMMAND qicad_tool check ${CMAKE_CURRENT_BINARY_DIR}/no-such.kicad_sym)
         set_tests_properties(qicad_tool_check_symbols_missing PROPERTIES WILL_FAIL TRUE)
         set(checked_footprints ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/Checked.pretty)
-        add_test(NAME qicad_tool_check_footprints COMMAND qicad_tool checkFootprints --colour never ${checked_footprints})
+        add_test(NAME qicad_tool_check_footprints COMMAND qicad_tool check --colour never ${checked_footprints})
         set_tests_properties(qicad_tool_check_footprints PROPERTIES PASS_REGULAR_EXPRESSION
                              "Checked.pretty: error: Touching: \\(0.00, -0.50\\) pad 1 and pad 2 touch on F.Cu\n.*2 footprint.s. checked: 1 error.s., 0 warning.s.")
-        add_test(NAME qicad_tool_check_footprints_fails COMMAND qicad_tool checkFootprints ${checked_footprints})
+        add_test(NAME qicad_tool_check_footprints_fails COMMAND qicad_tool check ${checked_footprints})
         set_tests_properties(qicad_tool_check_footprints_fails PROPERTIES WILL_FAIL TRUE)
-        add_test(NAME qicad_tool_check_footprints_clean COMMAND qicad_tool checkFootprints --kicad 11 ${checked_footprints}/Clean.kicad_mod)
-        add_test(NAME qicad_tool_check_footprints_bad_release COMMAND qicad_tool checkFootprints --kicad 9 ${checked_footprints})
+        add_test(NAME qicad_tool_check_footprints_clean COMMAND qicad_tool check --kicad 11 ${checked_footprints}/Clean.kicad_mod)
+        add_test(NAME qicad_tool_check_footprints_bad_release COMMAND qicad_tool check --kicad 9 ${checked_footprints})
         set_tests_properties(qicad_tool_check_footprints_bad_release PROPERTIES PASS_REGULAR_EXPRESSION "--kicad takes 10 or 11, not 9")
+        # A symbol by its name, and by its file, which extends one in another of its directory.
+        add_test(NAME qicad_tool_check_symbol COMMAND qicad_tool check --colour never --symbol R_Small ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/full.kicad_sym)
+        set_tests_properties(qicad_tool_check_symbol PROPERTIES PASS_REGULAR_EXPRESSION
+                             "full.kicad_sym: warning: R_Small: the reference is empty\n1 symbol.s. checked: 0 error.s., 1 warning.s.\n")
+        add_test(NAME qicad_tool_check_symbol_file COMMAND qicad_tool check --colour never
+                 ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/full.kicad_symdir/R_Small.kicad_sym)
+        set_tests_properties(qicad_tool_check_symbol_file PROPERTIES PASS_REGULAR_EXPRESSION
+                             "R_Small.kicad_sym: warning: R_Small: the reference is empty\n1 symbol.s. checked: 0 error.s., 1 warning.s.\n")
+        add_test(NAME qicad_tool_check_symbol_unknown COMMAND qicad_tool check --symbol Nowhere ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/full.kicad_sym)
+        set_tests_properties(qicad_tool_check_symbol_unknown PROPERTIES PASS_REGULAR_EXPRESSION "it has no symbol named Nowhere")
+        # A project: its schematic, its board, and what each uses.  R3 is on the back, R2 turned, and R5's footprint not on the board.
+        set(checked_project ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/CheckedProject/used.kicad_pro)
+        # One report, of the errors of all of it, then the warnings, then one summary.
+        add_test(NAME qicad_tool_check_project COMMAND qicad_tool check --colour never ${checked_project})
+        set_tests_properties(qicad_tool_check_project PROPERTIES PASS_REGULAR_EXPRESSION
+                             "^used.kicad_pro: error: [^\n]*: Pin not connected: pin 1 of R1\n.*\nused.kicad_pcb: error: Checked:Touching .R1, R2, R3 and 1 more.: .0.00, -0.50. pad 1 and pad 2 touch on F.Cu\n\nused.kicad_pcb: error: Invalid board outline:\n.*\n\nused.kicad_pro: warning: .*\nused.kicad_sch: warning: L:R: the reference is empty\n\nused.kicad_pcb: warning: Text not mirrored[^\n]*\n[^\n]*\n\nused.kicad_pro: 10 error.s., 4 warning.s., 0 ignored, 0 excluded. [0-9]+ of [0-9]+ rule checks run, and 1 symbol.s. and 2 footprint.s. checked. measured the zone fills stored in the board\n$")
+        add_test(NAME qicad_tool_check_project_json COMMAND qicad_tool check --json ${checked_project})
+        set_tests_properties(qicad_tool_check_project_json PROPERTIES PASS_REGULAR_EXPRESSION
+                             "\n  \"checked\": {.*\n  \"complete\": true,\n  \"issues\": .*\"found_in\": \"schematic\".*\"found_in\": \"board\".*\"references\": \\[[^]]*\"R4\"[^]]*\\].*\"found_in\": \"symbol\".*\n  \"project\": .*\n  \"totals\": {\n    \"errors\": 10,")
+        add_test(NAME qicad_tool_check_project_without_libraries COMMAND qicad_tool check --no-libraries ${checked_project})
+        set_tests_properties(qicad_tool_check_project_without_libraries PROPERTIES PASS_REGULAR_EXPRESSION " and 1 symbol.s. and 1 footprint.s. checked")
+        # Several files at once, of different kinds.
+        add_test(NAME qicad_tool_check_several COMMAND qicad_tool check --colour never ${checked_footprints}
+                 ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/full.kicad_sym ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/drc_clean.kicad_pcb)
+        set_tests_properties(qicad_tool_check_several PROPERTIES PASS_REGULAR_EXPRESSION
+                             "drc_clean.kicad_pcb: 0 error.*\n4 symbol.s. checked: .*\n2 footprint.s. checked: 1 error")
+        add_test(NAME qicad_tool_check_unknown_kind COMMAND qicad_tool check ${CMAKE_CURRENT_SOURCE_DIR}/README.md)
+        set_tests_properties(qicad_tool_check_unknown_kind PROPERTIES PASS_REGULAR_EXPRESSION
+                             "README.md is not a schematic, board, symbol, footprint, library or project\nusage: qicad")
+        add_test(NAME qicad_tool_check_useless_option COMMAND qicad_tool check --grid 1 ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/drc_clean.kicad_pcb)
+        set_tests_properties(qicad_tool_check_useless_option PROPERTIES PASS_REGULAR_EXPRESSION "--grid does nothing for what is to be checked")
+        add_test(NAME qicad_tool_check_project_rpt COMMAND qicad_tool check --rpt ${checked_project})
+        set_tests_properties(qicad_tool_check_project_rpt PROPERTIES PASS_REGULAR_EXPRESSION "--rpt writes a report on one schematic or board")
+        set_tests_properties(qicad_tool_check_project qicad_tool_check_project_json qicad_tool_check_project_without_libraries
+                             PROPERTIES ENVIRONMENT "KICAD_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/no-kicad-settings")
         set(erc_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/full.kicad_sch)
-        add_test(NAME qicad_tool_erc COMMAND qicad_tool erc --colour never ${erc_fixture})
+        add_test(NAME qicad_tool_erc COMMAND qicad_tool check --colour never ${erc_fixture})
         set_tests_properties(qicad_tool_erc PROPERTIES
                              PASS_REGULAR_EXPRESSION "full.kicad_sch: error: \\(103.81, 60.00\\) on /: Pin not connected: pin 1 \\(~\\) of R1.*8 error\\(s\\), 8 warning\\(s\\), 1 ignored, 0 excluded. 59 of [0-9]+ checks run")
         # The fixture's project table names its own library, whose R differs from the copy in the schematic.
         # All of a project's top-level sheets, from its file or from one of them.
         set(top_level_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/Annotation/TopLevel)
         set(checked_pair "on /Power/: Symbol not annotated: symbol R.\n.*on /Logic/Timing/: Pin not connected: pin 1 of R.\n.*on /Logic/: Pin not connected: pin 1 of R1\n.*: 5 error\\(s\\), 0 warning\\(s\\)")
-        add_test(NAME qicad_tool_erc_project COMMAND qicad_tool erc --colour never --no-libraries ${top_level_fixture}/pair.kicad_pro)
-        add_test(NAME qicad_tool_erc_top_level COMMAND qicad_tool erc --colour never --no-libraries ${top_level_fixture}/power.kicad_sch)
-        add_test(NAME qicad_tool_erc_other_top_level COMMAND qicad_tool erc --colour never --no-libraries
+        add_test(NAME qicad_tool_erc_project COMMAND qicad_tool check --colour never --no-libraries ${top_level_fixture}/pair.kicad_pro)
+        add_test(NAME qicad_tool_erc_top_level COMMAND qicad_tool check --colour never --no-libraries ${top_level_fixture}/power.kicad_sch)
+        add_test(NAME qicad_tool_erc_other_top_level COMMAND qicad_tool check --colour never --no-libraries
                  --project ${top_level_fixture}/pair.kicad_pro ${top_level_fixture}/logic/logic.kicad_sch)
-        add_test(NAME qicad_tool_erc_project_option COMMAND qicad_tool erc --colour never --no-libraries --project ${top_level_fixture}/pair.kicad_pro)
+        add_test(NAME qicad_tool_erc_project_option COMMAND qicad_tool check --colour never --no-libraries --project ${top_level_fixture}/pair.kicad_pro)
         set_tests_properties(qicad_tool_erc_project qicad_tool_erc_top_level qicad_tool_erc_other_top_level qicad_tool_erc_project_option
                              PROPERTIES PASS_REGULAR_EXPRESSION "${checked_pair}")
-        add_test(NAME qicad_tool_erc_project_rpt_json COMMAND qicad_tool erc --rpt-json --no-libraries ${top_level_fixture}/pair.kicad_pro)
+        add_test(NAME qicad_tool_erc_project_rpt_json COMMAND qicad_tool check --rpt-json --no-libraries ${top_level_fixture}/power.kicad_sch)
         set_tests_properties(qicad_tool_erc_project_rpt_json PROPERTIES PASS_REGULAR_EXPRESSION
                              "\"source\": \"power.kicad_sch\",.*\"path\": \"/Power/\",.*\"path\": \"/Logic/\",.*\"path\": \"/Logic/Timing/\",")
         add_test(NAME qicad_tool_export_pdf_top_level COMMAND qicad_tool exportPdf ${top_level_fixture}/power.kicad_sch
                  ${CMAKE_CURRENT_BINARY_DIR}/top_level_sheets.pdf)
         set_tests_properties(qicad_tool_export_pdf_top_level PROPERTIES PASS_REGULAR_EXPRESSION
                              "power.kicad_sch: a top-level sheet of .*pair.kicad_pro\n.*power.kicad_sch -> .*top_level_sheets.pdf")
-        add_test(NAME qicad_tool_erc_library_mismatch COMMAND qicad_tool erc --colour never ${erc_fixture})
+        add_test(NAME qicad_tool_erc_library_mismatch COMMAND qicad_tool check --colour never ${erc_fixture})
         set_tests_properties(qicad_tool_erc_library_mismatch PROPERTIES PASS_REGULAR_EXPRESSION
                              "full.kicad_sch: warning: \\(100.00, 60.00\\) on /: Symbol differs from its library's \\(\"R\" in library \"Device\"\\): symbol R1\n")
-        add_test(NAME qicad_tool_erc_library_mismatch_rpt COMMAND qicad_tool erc --rpt ${erc_fixture})
+        add_test(NAME qicad_tool_erc_library_mismatch_rpt COMMAND qicad_tool check --rpt ${erc_fixture})
         set_tests_properties(qicad_tool_erc_library_mismatch_rpt PROPERTIES PASS_REGULAR_EXPRESSION
                              "\n\\[lib_symbol_mismatch\\]: Symbol 'R' doesn't match copy in library 'Device'\n    . warning\n    @\\(100\\.00 mm, 60\\.00 mm\\): Symbol R1 \\[R\\]\n")
         # `--var` wins over the project's directory, so the library is not found.
-        add_test(NAME qicad_tool_erc_library_unreadable COMMAND qicad_tool erc --colour never --var KIPRJMOD=${CMAKE_CURRENT_BINARY_DIR}/no-such-project ${erc_fixture})
+        add_test(NAME qicad_tool_erc_library_unreadable COMMAND qicad_tool check --colour never --var KIPRJMOD=${CMAKE_CURRENT_BINARY_DIR}/no-such-project ${erc_fixture})
         set_tests_properties(qicad_tool_erc_library_unreadable PROPERTIES PASS_REGULAR_EXPRESSION
                              "warning: \\(100.00, 60.00\\) on /: Symbol's library or symbol not found \\(\"R\" in library \"Device\": the library \"Device\" could not be read: .*8 error\\(s\\), 8 warning\\(s\\), 1 ignored, 0 excluded. 59 of")
-        add_test(NAME qicad_tool_erc_library_unreadable_rpt COMMAND qicad_tool erc --rpt --var KIPRJMOD=/no-such-project ${erc_fixture})
+        add_test(NAME qicad_tool_erc_library_unreadable_rpt COMMAND qicad_tool check --rpt --var KIPRJMOD=/no-such-project ${erc_fixture})
         set_tests_properties(qicad_tool_erc_library_unreadable_rpt PROPERTIES PASS_REGULAR_EXPRESSION
                              "\n\\[lib_symbol_issues\\]: The symbol library 'Device' was not found at '/no-such-project/full.kicad_sym'\n    . warning\n")
-        add_test(NAME qicad_tool_erc_no_libraries COMMAND qicad_tool erc --colour never --no-libraries ${erc_fixture})
+        add_test(NAME qicad_tool_erc_no_libraries COMMAND qicad_tool check --colour never --no-libraries ${erc_fixture})
         set_tests_properties(qicad_tool_erc_no_libraries PROPERTIES PASS_REGULAR_EXPRESSION
                              "8 error\\(s\\), 7 warning\\(s\\), 1 ignored, 0 excluded. 52 of [0-9]+ checks run")
-        add_test(NAME qicad_tool_erc_bad_var COMMAND qicad_tool erc --var NOVALUE ${erc_fixture})
+        add_test(NAME qicad_tool_erc_bad_var COMMAND qicad_tool check --var NOVALUE ${erc_fixture})
         set_tests_properties(qicad_tool_erc_bad_var PROPERTIES PASS_REGULAR_EXPRESSION "usage: qicad")
-        add_test(NAME qicad_tool_erc_json COMMAND qicad_tool erc --json ${erc_fixture})
+        add_test(NAME qicad_tool_erc_json COMMAND qicad_tool check --json ${erc_fixture})
         set_tests_properties(qicad_tool_erc_json PROPERTIES PASS_REGULAR_EXPRESSION "\"check\": \"pin_not_connected\"")
         # `;` would split a pattern, so `.` stands for it.  The read's warnings come first.
-        add_test(NAME qicad_tool_erc_rpt COMMAND qicad_tool erc --rpt ${erc_fixture})
+        add_test(NAME qicad_tool_erc_rpt COMMAND qicad_tool check --rpt ${erc_fixture})
         set_tests_properties(qicad_tool_erc_rpt PROPERTIES PASS_REGULAR_EXPRESSION
                              "\nERC report \\([0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9], Encoding UTF8\\)\nReport includes: Errors, Warnings\n\n\\*\\*\\*\\*\\* Sheet /\n\\[pin_not_connected\\]: Pin not connected\n    . error\n    @\\(103\\.81 mm, 60\\.00 mm\\): Symbol R1 Pin 1 \\[~, Passive, Line\\]\n.*\n \\*\\* ERC messages: 16  Errors 8  Warnings 8\n\n \\*\\* Ignored checks:\n    - Four or more connections at one point\n")
-        add_test(NAME qicad_tool_erc_rpt_json COMMAND qicad_tool erc --rpt-json --units mils ${erc_fixture})
+        add_test(NAME qicad_tool_erc_rpt_json COMMAND qicad_tool check --rpt-json --units mils ${erc_fixture})
         set_tests_properties(qicad_tool_erc_rpt_json PROPERTIES PASS_REGULAR_EXPRESSION
                              "\n{\n    \"\\$schema\": \"https://schemas.kicad.org/erc.v1.json\",\n    \"source\": \"full.kicad_sch\",.*\"coordinate_units\": \"mils\",.*\"type\": \"pin_not_connected\",.*\"ignored_checks\": \\[")
-        add_test(NAME qicad_tool_erc_two_formats COMMAND qicad_tool erc --rpt --rpt-json ${erc_fixture})
+        add_test(NAME qicad_tool_erc_two_formats COMMAND qicad_tool check --rpt --rpt-json ${erc_fixture})
         set_tests_properties(qicad_tool_erc_two_formats PROPERTIES PASS_REGULAR_EXPRESSION
-                             "qicad erc: give only one of --json, --rpt and --rpt-json\nusage: qicad")
+                             "qicad check: give only one of --json, --rpt and --rpt-json\nusage: qicad")
         # The project's fp-lib-table has Local, with R_0603, and not Elsewhere.
-        add_test(NAME qicad_tool_erc_footprints COMMAND qicad_tool erc --rpt ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/erc_footprints/footprints.kicad_sch)
+        add_test(NAME qicad_tool_erc_footprints COMMAND qicad_tool check --rpt ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/erc_footprints/footprints.kicad_sch)
         set_tests_properties(qicad_tool_erc_footprints PROPERTIES PASS_REGULAR_EXPRESSION
                              "\\*\\*\\*\\*\\* Sheet /\n\\[footprint_link_issues\\]: The current configuration does not include the footprint library 'Elsewhere'\n    . warning\n    @\\(76\\.20 mm, 50\\.80 mm\\): Symbol R2 \\[R\\]\n\n \\*\\* ERC messages: 1  Errors 0  Warnings 1\n")
         # Never the settings of whoever runs the tests: a settings directory with nothing in it.
@@ -1317,168 +1352,168 @@ if(QICAD_BUILD_TESTS)
         set(drc_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/drc.kicad_pcb)
         set(drc_clean_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/drc_clean.kicad_pcb)
         string(ASCII 27 esc)
-        add_test(NAME qicad_tool_drc COMMAND qicad_tool drc ${drc_fixture})
+        add_test(NAME qicad_tool_drc COMMAND qicad_tool check ${drc_fixture})
         set_tests_properties(qicad_tool_drc PROPERTIES
                              PASS_REGULAR_EXPRESSION "28 error\\(s\\), 31 warning\\(s\\), 1 ignored, 1 excluded. 61 of [0-9]+ checks run. measured the zone fills"
                              FAIL_REGULAR_EXPRESSION "${esc}")
-        add_test(NAME qicad_tool_drc_groups COMMAND qicad_tool drc ${drc_fixture})
+        add_test(NAME qicad_tool_drc_groups COMMAND qicad_tool check ${drc_fixture})
         set_tests_properties(qicad_tool_drc_groups PROPERTIES PASS_REGULAR_EXPRESSION
                              "drc\\.kicad_pcb: error: Clearance violations in GND and VCC:\n    \\(  0\\.00,   0\\.10\\) GND track and VCC track on F\\.Cu\n                     \\(clearance: 0\\.1mm, required: 0\\.2mm\\)\n                     Required by net class Default\n    \\(  0\\.00,  80\\.10\\) GND track and VCC track on F\\.Cu\n                     \\(clearance: 0\\.1mm, required: 0\\.2mm\\)\n                     Required by net class Default\n\n")
-        add_test(NAME qicad_tool_drc_group_names COMMAND qicad_tool drc ${drc_fixture})
+        add_test(NAME qicad_tool_drc_group_names COMMAND qicad_tool check ${drc_fixture})
         set_tests_properties(qicad_tool_drc_group_names PROPERTIES PASS_REGULAR_EXPRESSION
                              "error: Clearance violations in /USB/Port 1/\\{D\\+, D-\\}:\n    \\(  0\\.00, 100\\.10\\) D\\+ track and D- track on F\\.Cu")
-        add_test(NAME qicad_tool_drc_single COMMAND qicad_tool drc ${drc_fixture})
+        add_test(NAME qicad_tool_drc_single COMMAND qicad_tool check ${drc_fixture})
         set_tests_properties(qicad_tool_drc_single PROPERTIES PASS_REGULAR_EXPRESSION
                              "drc\\.kicad_pcb: error: Short in GND and SIG:\n    \\( 39\\.50,  -0\\.10\\) GND pad 1 of R1 and SIG track on F\\.Cu\n\n")
-        add_test(NAME qicad_tool_drc_tight COMMAND qicad_tool drc ${drc_fixture})
+        add_test(NAME qicad_tool_drc_tight COMMAND qicad_tool check ${drc_fixture})
         set_tests_properties(qicad_tool_drc_tight PROPERTIES PASS_REGULAR_EXPRESSION
                              "error: Clearance violation in TIGHT1 and TIGHT2:\n    \\(  0\\.00, 140\\.10\\) TIGHT1 track and TIGHT2 track on F\\.Cu\n                     \\(clearance: 0\\.195mm, required: 0\\.2mm\\)\n")
-        add_test(NAME qicad_tool_drc_bracketed_slash COMMAND qicad_tool drc ${drc_fixture})
+        add_test(NAME qicad_tool_drc_bracketed_slash COMMAND qicad_tool check ${drc_fixture})
         set_tests_properties(qicad_tool_drc_bracketed_slash PROPERTIES PASS_REGULAR_EXPRESSION
                              "error: Clearance violation in /MCU/~\\{PSU/En\\} and GND:\n    \\(  0\\.00, 124\\.10\\) ~\\{PSU/En\\} track and GND track on F\\.Cu\n")
-        add_test(NAME qicad_tool_drc_line_order COMMAND qicad_tool drc ${drc_fixture})
+        add_test(NAME qicad_tool_drc_line_order COMMAND qicad_tool check ${drc_fixture})
         set_tests_properties(qicad_tool_drc_line_order PROPERTIES PASS_REGULAR_EXPRESSION
                              "Clearance violations in ORDER1 and ORDER2:\n    \\( 20\\.00, 152\\.10\\) [^\n]* on F\\.Cu\n.*\\( 20\\.00, 154\\.10\\) [^\n]* on F\\.Cu\n.*\\( 30\\.00, 150\\.10\\) [^\n]* on F\\.Cu\n.*\\(  5\\.00, 150\\.10\\) [^\n]* on B\\.Cu\n")
         set(drc_holes_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/drc_holes.kicad_pcb)
-        add_test(NAME qicad_tool_drc_holes COMMAND qicad_tool drc ${drc_holes_fixture})
+        add_test(NAME qicad_tool_drc_holes COMMAND qicad_tool check ${drc_holes_fixture})
         set_tests_properties(qicad_tool_drc_holes PROPERTIES PASS_REGULAR_EXPRESSION
                              "11 error\\(s\\), 12 warning\\(s\\), 0 ignored, 0 excluded. 61 of [0-9]+ checks run")
-        add_test(NAME qicad_tool_drc_hole_clearance COMMAND qicad_tool drc ${drc_holes_fixture})
+        add_test(NAME qicad_tool_drc_hole_clearance COMMAND qicad_tool check ${drc_holes_fixture})
         set_tests_properties(qicad_tool_drc_hole_clearance PROPERTIES PASS_REGULAR_EXPRESSION
                              "error: Hole clearance violation in GND and VCC:\n    \\( 0\\.00,  0\\.15\\) GND via hole and VCC track on In1\\.Cu\n +\\(clearance: 0\\.1mm, required: 0\\.25mm\\)\n +Required by the default\n")
-        add_test(NAME qicad_tool_drc_hole_figures COMMAND qicad_tool drc ${drc_holes_fixture})
+        add_test(NAME qicad_tool_drc_hole_figures COMMAND qicad_tool check ${drc_holes_fixture})
         set_tests_properties(qicad_tool_drc_hole_figures PROPERTIES PASS_REGULAR_EXPRESSION
                              "error: Hole aspect ratio too high in GND:\n    \\( 0\\.00, 30\\.00\\) GND via hole\n +\\(measured: 10\\.67, at most: 8\\)\n")
         set(drc_edges_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/drc_edges.kicad_pcb)
-        add_test(NAME qicad_tool_drc_edges COMMAND qicad_tool drc ${drc_edges_fixture})
+        add_test(NAME qicad_tool_drc_edges COMMAND qicad_tool check ${drc_edges_fixture})
         set_tests_properties(qicad_tool_drc_edges PROPERTIES PASS_REGULAR_EXPRESSION
                              "3 error\\(s\\), 3 warning\\(s\\), 1 ignored, 0 excluded. 61 of [0-9]+ checks run")
-        add_test(NAME qicad_tool_drc_edge_clearance COMMAND qicad_tool drc ${drc_edges_fixture})
+        add_test(NAME qicad_tool_drc_edge_clearance COMMAND qicad_tool check ${drc_edges_fixture})
         set_tests_properties(qicad_tool_drc_edge_clearance PROPERTIES PASS_REGULAR_EXPRESSION
                              "error: Board edge clearance violation in GND:\n    \\( 5\\.00,  0\\.00\\) board edge and GND track on F\\.Cu\n +\\(clearance: 0\\.3mm, required: 0\\.5mm\\)\n +Required by the default\n")
-        add_test(NAME qicad_tool_drc_physical COMMAND qicad_tool drc ${drc_edges_fixture})
+        add_test(NAME qicad_tool_drc_physical COMMAND qicad_tool check ${drc_edges_fixture})
         set_tests_properties(qicad_tool_drc_physical PROPERTIES PASS_REGULAR_EXPRESSION
                              "error: Physical clearance violation in \\(no net\\):\n    \\(10\\.00, 10\\.10\\) graphic and graphic on F\\.Silkscreen\n +\\(clearance: 0\\.1mm, required: 0\\.3mm\\)\n +Required by rule \"silk apart\"\n")
-        add_test(NAME qicad_tool_drc_outside COMMAND qicad_tool drc ${drc_edges_fixture})
+        add_test(NAME qicad_tool_drc_outside COMMAND qicad_tool check ${drc_edges_fixture})
         set_tests_properties(qicad_tool_drc_outside PROPERTIES PASS_REGULAR_EXPRESSION
                              "warning: Copper outside the board in VCC:\n    \\( 5\\.00, -5\\.00\\) VCC track on \"Bottom Copper\"\n")
-        add_test(NAME qicad_tool_drc_text_on_edge COMMAND qicad_tool drc ${drc_edges_fixture})
+        add_test(NAME qicad_tool_drc_text_on_edge COMMAND qicad_tool check ${drc_edges_fixture})
         set_tests_properties(qicad_tool_drc_text_on_edge PROPERTIES PASS_REGULAR_EXPRESSION
                              "error: Text on the board edge layer:\n    \\(20\\.00, 30\\.00\\) text \"rev A\" on Edge\\.Cuts\n")
         set(drc_items_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/drc_items.kicad_pcb)
-        add_test(NAME qicad_tool_drc_items COMMAND qicad_tool drc ${drc_items_fixture})
+        add_test(NAME qicad_tool_drc_items COMMAND qicad_tool check ${drc_items_fixture})
         set_tests_properties(qicad_tool_drc_items PROPERTIES PASS_REGULAR_EXPRESSION
                              "8 error\\(s\\), 8 warning\\(s\\), 1 ignored, 0 excluded. 61 of [0-9]+ checks run")
-        add_test(NAME qicad_tool_drc_track_angle COMMAND qicad_tool drc ${drc_items_fixture})
+        add_test(NAME qicad_tool_drc_track_angle COMMAND qicad_tool check ${drc_items_fixture})
         set_tests_properties(qicad_tool_drc_track_angle PROPERTIES PASS_REGULAR_EXPRESSION
                              "error: Track angle out of range in GND:\n    \\(25\\.00,  5\\.00\\) GND track and GND track on F\\.Cu\n +\\(measured: 90°, required: 135°\\)\n +Required by rule \"gentle\"\n")
-        add_test(NAME qicad_tool_drc_keepout COMMAND qicad_tool drc ${drc_items_fixture})
+        add_test(NAME qicad_tool_drc_keepout COMMAND qicad_tool check ${drc_items_fixture})
         set_tests_properties(qicad_tool_drc_keepout PROPERTIES PASS_REGULAR_EXPRESSION
                              "error: Item not allowed in GND:\n    \\(19\\.70, 20\\.00\\) zone no copper and GND via on F\\.Cu\n +\\(via not allowed\\)\n")
-        add_test(NAME qicad_tool_drc_assertion COMMAND qicad_tool drc ${drc_items_fixture})
+        add_test(NAME qicad_tool_drc_assertion COMMAND qicad_tool check ${drc_items_fixture})
         set_tests_properties(qicad_tool_drc_assertion PROPERTIES PASS_REGULAR_EXPRESSION
                              "error: Assertion failed:\n    \\(10\\.00, 34\\.00\\) footprint J1 on F\\.Cu\n +\\(A\\.Reference == 'U1'\\)\n")
-        add_test(NAME qicad_tool_drc_dangling COMMAND qicad_tool drc ${drc_items_fixture})
+        add_test(NAME qicad_tool_drc_dangling COMMAND qicad_tool check ${drc_items_fixture})
         set_tests_properties(qicad_tool_drc_dangling PROPERTIES PASS_REGULAR_EXPRESSION
                              "warning: Dangling via in VCC:\n    \\(10\\.00, 20\\.00\\) VCC via\n")
-        add_test(NAME qicad_tool_drc_connection COMMAND qicad_tool drc ${drc_items_fixture})
+        add_test(NAME qicad_tool_drc_connection COMMAND qicad_tool check ${drc_items_fixture})
         set_tests_properties(qicad_tool_drc_connection PROPERTIES PASS_REGULAR_EXPRESSION
                              "warning: Connection too narrow in VCC:\n    \\( 8\\.00, 33\\.90\\) VCC zone on F\\.Cu\n +\\(measured: 0\\.2mm, required: 0\\.3mm\\)\n")
         set(drc_connectivity_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/drc_connectivity.kicad_pcb)
-        add_test(NAME qicad_tool_drc_connectivity COMMAND qicad_tool drc ${drc_connectivity_fixture})
+        add_test(NAME qicad_tool_drc_connectivity COMMAND qicad_tool check ${drc_connectivity_fixture})
         set_tests_properties(qicad_tool_drc_connectivity PROPERTIES PASS_REGULAR_EXPRESSION
                              "3 error\\(s\\), 2 warning\\(s\\), 2 ignored, 0 excluded. 61 of [0-9]+ checks run")
-        add_test(NAME qicad_tool_drc_unconnected COMMAND qicad_tool drc ${drc_connectivity_fixture})
+        add_test(NAME qicad_tool_drc_unconnected COMMAND qicad_tool check ${drc_connectivity_fixture})
         set_tests_properties(qicad_tool_drc_unconnected PROPERTIES PASS_REGULAR_EXPRESSION
                              "error: Missing connections in GND:\n    \\(10\\.00, 10\\.00\\) GND pad 1 of R1 and GND zone\n    \\(40\\.00, 10\\.00\\) GND pad 1 of R2 and GND zone\n")
-        add_test(NAME qicad_tool_drc_starved COMMAND qicad_tool drc ${drc_connectivity_fixture})
+        add_test(NAME qicad_tool_drc_starved COMMAND qicad_tool check ${drc_connectivity_fixture})
         set_tests_properties(qicad_tool_drc_starved PROPERTIES PASS_REGULAR_EXPRESSION
                              "error: Starved thermal relief in GND:\n    \\(10\\.00, 10\\.00\\) GND zone and GND pad 1 of R1 on F\\.Cu\n +\\(measured: 1, required: 2\\)\n")
-        add_test(NAME qicad_tool_drc_isolated COMMAND qicad_tool drc ${drc_connectivity_fixture})
+        add_test(NAME qicad_tool_drc_isolated COMMAND qicad_tool check ${drc_connectivity_fixture})
         set_tests_properties(qicad_tool_drc_isolated PROPERTIES PASS_REGULAR_EXPRESSION
                              "warning: Isolated copper in GND:\n    \\(25\\.00,  0\\.00\\) GND zone on F\\.Cu\n")
-        add_test(NAME qicad_tool_drc_dangling_track COMMAND qicad_tool drc ${drc_connectivity_fixture})
+        add_test(NAME qicad_tool_drc_dangling_track COMMAND qicad_tool check ${drc_connectivity_fixture})
         set_tests_properties(qicad_tool_drc_dangling_track PROPERTIES PASS_REGULAR_EXPRESSION
                              "warning: Dangling track in GND:\n    \\(45\\.00, 10\\.00\\) GND end of track on F\\.Cu\n")
         set(drc_footprints_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/drc_footprints.kicad_pcb)
-        add_test(NAME qicad_tool_drc_footprints COMMAND qicad_tool drc ${drc_footprints_fixture})
+        add_test(NAME qicad_tool_drc_footprints COMMAND qicad_tool check ${drc_footprints_fixture})
         set_tests_properties(qicad_tool_drc_footprints PROPERTIES PASS_REGULAR_EXPRESSION
                              "2 error\\(s\\), 2 warning\\(s\\), 0 ignored, 0 excluded. 61 of [0-9]+ checks run")
-        add_test(NAME qicad_tool_drc_courtyards COMMAND qicad_tool drc ${drc_footprints_fixture})
+        add_test(NAME qicad_tool_drc_courtyards COMMAND qicad_tool check ${drc_footprints_fixture})
         set_tests_properties(qicad_tool_drc_courtyards PROPERTIES PASS_REGULAR_EXPRESSION
                              "error: Overlapping courtyards:\n    \\(11\\.80,  9\\.00\\) footprint R1 and footprint J1 on F\\.CrtYd\n\n.*error: Plated hole in a courtyard:\n    \\(11\\.30, 10\\.00\\) hole of pad 1 of J2 and footprint R1 on F\\.CrtYd\n")
-        add_test(NAME qicad_tool_drc_silkscreen COMMAND qicad_tool drc ${drc_footprints_fixture})
+        add_test(NAME qicad_tool_drc_silkscreen COMMAND qicad_tool check ${drc_footprints_fixture})
         set_tests_properties(qicad_tool_drc_silkscreen PROPERTIES PASS_REGULAR_EXPRESSION
                              "warning: Silkscreen clipped by solder mask:\n    \\( 8\\.94, 10\\.00\\) graphic of R1 and GND pad 1 of R1 on F\\.SilkS\n\ndrc_footprints\\.kicad_pcb: warning: Silkscreen too near the board edge:\n    \\(30\\.00,  4\\.37\\) board edge and text \"EDGE\" on F\\.SilkS\n")
         set(drc_mask_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/drc_mask.kicad_pcb)
-        add_test(NAME qicad_tool_drc_mask COMMAND qicad_tool drc ${drc_mask_fixture})
+        add_test(NAME qicad_tool_drc_mask COMMAND qicad_tool check ${drc_mask_fixture})
         set_tests_properties(qicad_tool_drc_mask PROPERTIES PASS_REGULAR_EXPRESSION
                              "2 error\\(s\\), 0 warning\\(s\\), 0 ignored, 0 excluded. 61 of [0-9]+ checks run")
-        add_test(NAME qicad_tool_drc_mask_bridge COMMAND qicad_tool drc ${drc_mask_fixture})
+        add_test(NAME qicad_tool_drc_mask_bridge COMMAND qicad_tool check ${drc_mask_fixture})
         set_tests_properties(qicad_tool_drc_mask_bridge PROPERTIES PASS_REGULAR_EXPRESSION
                              "error: Solder mask bridges in GND and VCC:\n    \\(10\\.00,  9\\.50\\) GND pad 1 of C1 and VCC pad 2 of C1 on F\\.Mask\n    \\(20\\.00,  9\\.50\\) GND pad 1 of C2 and VCC pad 2 of C2 on F\\.Mask\n\n")
         set(drc_lengths_fixture ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/drc_lengths.kicad_pcb)
-        add_test(NAME qicad_tool_drc_lengths COMMAND qicad_tool drc ${drc_lengths_fixture})
+        add_test(NAME qicad_tool_drc_lengths COMMAND qicad_tool check ${drc_lengths_fixture})
         set_tests_properties(qicad_tool_drc_lengths PROPERTIES PASS_REGULAR_EXPRESSION
                              "5 error\\(s\\), 0 warning\\(s\\), 0 ignored, 0 excluded. 61 of [0-9]+ checks run")
-        add_test(NAME qicad_tool_drc_pairs COMMAND qicad_tool drc ${drc_lengths_fixture})
+        add_test(NAME qicad_tool_drc_pairs COMMAND qicad_tool check ${drc_lengths_fixture})
         set_tests_properties(qicad_tool_drc_pairs PROPERTIES PASS_REGULAR_EXPRESSION
                              "error: diff pair gap out of range in /USB/\\{D\\+, D-\\}:\n    \\(32\\.50,  9\\.85\\) D\\+ track and D- track on F\\.Cu\n                   \\(measured: 2\\.2mm, at most: 0\\.25mm\\)\n.*error: diff pair uncoupled length too long in /USB/\\{D\\+, D-\\}:\n    \\( 5\\.00,  9\\.85\\) D\\+ track, D\\+ track, D- track, D- track and D- track\n                   \\(measured: 7\\.83mm, at most: 4mm\\)\n")
-        add_test(NAME qicad_tool_drc_no_outline COMMAND qicad_tool drc ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/legacy.kicad_pcb)
+        add_test(NAME qicad_tool_drc_no_outline COMMAND qicad_tool check ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/legacy.kicad_pcb)
         set_tests_properties(qicad_tool_drc_no_outline PROPERTIES PASS_REGULAR_EXPRESSION
                              "error: Invalid board outline:\n    \\( 5\\.94, 10\\.44\\) the board on Edge\\.Cuts\n")
-        add_test(NAME qicad_tool_drc_outline COMMAND qicad_tool drc ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/drc_outline.kicad_pcb)
+        add_test(NAME qicad_tool_drc_outline COMMAND qicad_tool check ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/drc_outline.kicad_pcb)
         set_tests_properties(qicad_tool_drc_outline PROPERTIES PASS_REGULAR_EXPRESSION
                              "error: Invalid board outline:\n    \\(0\\.00,  0\\.00\\) board edge and board edge on Edge\\.Cuts\n +\\(not a closed shape\\)\n\n.*1 error\\(s\\), 1 warning\\(s\\)")
-        add_test(NAME qicad_tool_drc_colour_never COMMAND qicad_tool drc --colour never ${drc_fixture})
+        add_test(NAME qicad_tool_drc_colour_never COMMAND qicad_tool check --colour never ${drc_fixture})
         set_tests_properties(qicad_tool_drc_colour_never PROPERTIES PASS_REGULAR_EXPRESSION "28 error" FAIL_REGULAR_EXPRESSION "${esc}")
-        add_test(NAME qicad_tool_drc_colour_unknown COMMAND qicad_tool drc --colour sometimes ${drc_fixture})
+        add_test(NAME qicad_tool_drc_colour_unknown COMMAND qicad_tool check --colour sometimes ${drc_fixture})
         set_tests_properties(qicad_tool_drc_colour_unknown PROPERTIES PASS_REGULAR_EXPRESSION "usage: qicad")
-        add_test(NAME qicad_tool_drc_colour_full COMMAND qicad_tool drc --colour always ${drc_fixture})
+        add_test(NAME qicad_tool_drc_colour_full COMMAND qicad_tool check --colour always ${drc_fixture})
         set_tests_properties(qicad_tool_drc_colour_full PROPERTIES ENVIRONMENT "COLORTERM=truecolor" PASS_REGULAR_EXPRESSION
                              "${esc}\\[1;31merror${esc}\\[0m: Clearance violations in ${esc}\\[1;38;2;255;255;255;48;2;0;120;200mGND${esc}\\[0m and ${esc}\\[1;38;2;255;255;255;48;2;200;0;0mVCC${esc}\\[0m:\n")
-        add_test(NAME qicad_tool_drc_colour_layer COMMAND qicad_tool drc --colour always ${drc_fixture})
+        add_test(NAME qicad_tool_drc_colour_layer COMMAND qicad_tool check --colour always ${drc_fixture})
         set_tests_properties(qicad_tool_drc_colour_layer PROPERTIES ENVIRONMENT "COLORTERM=truecolor" PASS_REGULAR_EXPRESSION
                              " on ${esc}\\[1;38;2;0;0;0;48;2;230;70;60mF\\.Cu${esc}\\[0m\n")
-        add_test(NAME qicad_tool_drc_colour_layer_name COMMAND qicad_tool drc --colour always ${drc_edges_fixture})
+        add_test(NAME qicad_tool_drc_colour_layer_name COMMAND qicad_tool check --colour always ${drc_edges_fixture})
         set_tests_properties(qicad_tool_drc_colour_layer_name PROPERTIES ENVIRONMENT "COLORTERM=truecolor" PASS_REGULAR_EXPRESSION
                              " on ${esc}\\[1;38;2;0;0;0;48;2;240;240;220mF\\.Silkscreen${esc}\\[0m\n")
-        add_test(NAME qicad_tool_drc_colour_palette COMMAND qicad_tool drc --colour always ${drc_fixture})
+        add_test(NAME qicad_tool_drc_colour_palette COMMAND qicad_tool check --colour always ${drc_fixture})
         set_tests_properties(qicad_tool_drc_colour_palette PROPERTIES ENVIRONMENT "TERM=xterm-256color" ENVIRONMENT_MODIFICATION "COLORTERM=unset:" PASS_REGULAR_EXPRESSION
                              "in ${esc}\\[1;38;5;16;48;5;32mGND${esc}\\[0m and ${esc}\\[1;38;5;231;48;5;160mVCC${esc}\\[0m:\n")
-        add_test(NAME qicad_tool_drc_colour_basic COMMAND qicad_tool drc --colour always ${drc_fixture})
+        add_test(NAME qicad_tool_drc_colour_basic COMMAND qicad_tool check --colour always ${drc_fixture})
         set_tests_properties(qicad_tool_drc_colour_basic PROPERTIES ENVIRONMENT "TERM=xterm" ENVIRONMENT_MODIFICATION "COLORTERM=unset:" PASS_REGULAR_EXPRESSION
                              "in ${esc}\\[1;30;46mGND${esc}\\[0m and ${esc}\\[1;97;41mVCC${esc}\\[0m:\n")
-        add_test(NAME qicad_tool_drc_colour_warning COMMAND qicad_tool drc --colour always ${drc_fixture})
+        add_test(NAME qicad_tool_drc_colour_warning COMMAND qicad_tool check --colour always ${drc_fixture})
         set_tests_properties(qicad_tool_drc_colour_warning PROPERTIES PASS_REGULAR_EXPRESSION
                              "${esc}\\[1;33mwarning${esc}\\[0m: Clearance violation in ${esc}\\[1mWIDE1${esc}\\[0m and ${esc}\\[1mWIDE2${esc}\\[0m:\n")
-        add_test(NAME qicad_tool_drc_all COMMAND qicad_tool drc --all ${drc_fixture})
+        add_test(NAME qicad_tool_drc_all COMMAND qicad_tool check --all ${drc_fixture})
         set_tests_properties(qicad_tool_drc_all PROPERTIES PASS_REGULAR_EXPRESSION
                              "drc\\.kicad_pcb: excluded: Clearance violation in GND and NEAR:\n    \\(  0\\.00,  40\\.10\\) GND track and NEAR track on F\\.Cu \\(excluded: reviewed\\)\n                     \\(clearance: 0\\.1mm, required: 0\\.2mm\\)\n.*not run: creepage \\(needs_generated_data\\)")
-        add_test(NAME qicad_tool_drc_json COMMAND qicad_tool drc --json ${drc_fixture})
+        add_test(NAME qicad_tool_drc_json COMMAND qicad_tool check --json ${drc_fixture})
         set_tests_properties(qicad_tool_drc_json PROPERTIES PASS_REGULAR_EXPRESSION "\"error_type\": \"DRCET_SHORTING_ITEMS\"")
         # `;` would split a pattern, so `.` stands for it.
-        add_test(NAME qicad_tool_drc_rpt COMMAND qicad_tool drc --rpt ${drc_fixture})
+        add_test(NAME qicad_tool_drc_rpt COMMAND qicad_tool check --rpt ${drc_fixture})
         set_tests_properties(qicad_tool_drc_rpt PROPERTIES
                              PASS_REGULAR_EXPRESSION "^\\*\\* Drc report for drc\\.kicad_pcb \\*\\*\n\\*\\* Created on [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9] \\*\\*\n\\*\\* Report includes: Errors, Warnings \\*\\*\n\n\\*\\* Found 44 DRC violations \\*\\*\n\\[clearance\\]: Clearance violation \\(netclass 'Default' clearance 0\\.2000 mm. actual 0\\.1000 mm\\)\n    Rule: netclass 'Default'. error\n    @\\(0\\.0000 mm, 0\\.0000 mm\\): Track \\[GND\\] on F\\.Cu, length 10\\.0000 mm\n    @\\(0\\.0000 mm, 0\\.3000 mm\\): Track \\[VCC\\] on F\\.Cu, length 10\\.0000 mm\n.*\n\\[shorting_items\\]: Items shorting two nets \\(nets GND and SIG\\)\n    Local override. error\n    @\\(40\\.0000 mm, 0\\.0000 mm\\): Pad 1 \\[GND\\] of R1 on F\\.Cu\n    @\\(35\\.0000 mm, 0\\.0000 mm\\): Track \\[SIG\\] on F\\.Cu, length 10\\.0000 mm\n"
                              FAIL_REGULAR_EXPRESSION "${esc}")
-        add_test(NAME qicad_tool_drc_rpt_end COMMAND qicad_tool drc --rpt ${drc_fixture})
+        add_test(NAME qicad_tool_drc_rpt_end COMMAND qicad_tool check --rpt ${drc_fixture})
         set_tests_properties(qicad_tool_drc_rpt_end PROPERTIES PASS_REGULAR_EXPRESSION
                              "\n\\*\\* Found 15 unconnected pads \\*\\*\n\\[unconnected_items\\]: .*\\[unconnected_items\\]: Missing connection between items\n    Local override. error\n    @\\(0\\.0000 mm, 40\\.3000 mm\\): Track \\[GND\\] on F\\.Cu, length 10\\.0000 mm\n    @\\(0\\.0000 mm, 80\\.0000 mm\\): Track \\[GND\\] on F\\.Cu, length 10\\.0000 mm\n\n\\*\\* Found 0 Footprint errors \\*\\*\n\n\\*\\* Ignored checks \\*\\*\n    - Footprint has no courtyard defined\n    - Track endpoint not centered on via\n    - Tuning profile track geometries\n    - Footprint doesn't match symbol's footprint filters\n    - Footprint component type doesn't match footprint pads\n\n\\*\\* End of Report \\*\\*\n$")
-        add_test(NAME qicad_tool_drc_rpt_all COMMAND qicad_tool drc --rpt --all ${drc_fixture})
+        add_test(NAME qicad_tool_drc_rpt_all COMMAND qicad_tool check --rpt --all ${drc_fixture})
         set_tests_properties(qicad_tool_drc_rpt_all PROPERTIES PASS_REGULAR_EXPRESSION
                              "Report includes: Errors, Warnings, Ignored, Exclusions \\*\\*\n\n\\*\\* Found 46 DRC violations \\*\\*\n.*\\[missing_courtyard\\]: Footprint has no courtyard defined\n    Local override. ignore\n.*\\[clearance\\]: Clearance violation \\(netclass 'Default' clearance 0\\.2000 mm. actual 0\\.1000 mm\\)\n    Rule: netclass 'Default'. excluded \\(reviewed\\)\n    @\\(0\\.0000 mm, 40\\.0000 mm\\): Track \\[NEAR\\]")
-        add_test(NAME qicad_tool_drc_rpt_outline COMMAND qicad_tool drc --rpt ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/drc_outline.kicad_pcb)
+        add_test(NAME qicad_tool_drc_rpt_outline COMMAND qicad_tool check --rpt ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/drc_outline.kicad_pcb)
         set_tests_properties(qicad_tool_drc_rpt_outline PROPERTIES PASS_REGULAR_EXPRESSION
                              "\\[invalid_outline\\]: Board has malformed outline \\(not a closed shape\\)\n    Local override. error\n    @\\(0\\.0000 mm, 0\\.0000 mm\\): Segment on Edge\\.Cuts\n")
-        add_test(NAME qicad_tool_drc_rpt_mask COMMAND qicad_tool drc --rpt ${drc_mask_fixture})
+        add_test(NAME qicad_tool_drc_rpt_mask COMMAND qicad_tool check --rpt ${drc_mask_fixture})
         set_tests_properties(qicad_tool_drc_rpt_mask PROPERTIES PASS_REGULAR_EXPRESSION
                              "\\[solder_mask_bridge\\]: Front solder mask aperture bridges items with different nets\n    Rule: board setup solder mask min width. error\n    @\\(9\\.4000 mm, 10\\.0000 mm\\): Pad 1 \\[GND\\] of C1 on F\\.Cu\n")
-        add_test(NAME qicad_tool_drc_rpt_or_json COMMAND qicad_tool drc --rpt --json ${drc_fixture})
+        add_test(NAME qicad_tool_drc_rpt_or_json COMMAND qicad_tool check --rpt --json ${drc_fixture})
         set_tests_properties(qicad_tool_drc_rpt_or_json PROPERTIES PASS_REGULAR_EXPRESSION "usage: qicad")
-        add_test(NAME qicad_tool_drc_refill COMMAND qicad_tool drc --refill-zones ${drc_clean_fixture})
+        add_test(NAME qicad_tool_drc_refill COMMAND qicad_tool check --refill-zones ${drc_clean_fixture})
         set_tests_properties(qicad_tool_drc_refill PROPERTIES PASS_REGULAR_EXPRESSION "0 error\\(s\\).*filled the zones first")
-        add_test(NAME qicad_tool_drc_named_files COMMAND qicad_tool drc
+        add_test(NAME qicad_tool_drc_named_files COMMAND qicad_tool check
                  --project ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/drc.kicad_pro
                  --rules ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/drc.kicad_dru ${drc_clean_fixture})
         set_tests_properties(qicad_tool_drc_named_files PROPERTIES PASS_REGULAR_EXPRESSION "0 error\\(s\\)")
