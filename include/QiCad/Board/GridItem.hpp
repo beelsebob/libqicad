@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <optional>
 
+#include "QiCad/Board/ParentedItem.hpp"
 #include "QiCad/Common.hpp"
 #include "QiCad/Drawing.hpp"
 #include "QiCad/PlacedItem.hpp"
@@ -32,7 +33,7 @@ namespace qicad::board {
     /// the sector with its apex at `at`, of radius `extent.x()`, sweeping
     /// positively from angle zero through `extent.y()` degrees.  Either is
     /// then turned about `at` by `angle`.
-    struct GridItem : public PlacedItem {
+    struct GridItem : public PlacedItem, ParentedItem {
     public:
         explicit GridItem(const geo::RigidTransform& position = {}, const std::string& layer = {})
         : PlacedItem(position, layer)
@@ -50,6 +51,10 @@ namespace qicad::board {
         std::optional<GridAffects> affects;
         CustomProperties customProperties;
         
+        /// A copy in board coordinates with no parent(): itself, as it is
+        /// only ever a top-level item.
+        [[nodiscard]] GridItem toBoardSpace() const { return *this; }
+
         friend bool operator==(const GridItem&, const GridItem&) = default;
 
     private:

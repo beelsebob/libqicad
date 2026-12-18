@@ -4,6 +4,7 @@
 #include <optional>
 #include <string>
 
+#include "QiCad/Board/ParentedItem.hpp"
 #include "QiCad/Common.hpp"
 #include "QiCad/Drawing.hpp"
 #include "QiCad/PlacedItem.hpp"
@@ -17,7 +18,7 @@ namespace qicad::board {
 
     /// `(target plus|x (at X Y) (size S) (width W) (layer L) (uuid U))`: a
     /// layer-alignment target, a construction aid that is not copper.
-    struct TargetItem : PlacedItem {
+    struct TargetItem : PlacedItem, ParentedItem {
     public:
         explicit TargetItem(const geo::RigidTransform& position = {}, const std::string& layer = {})
         : PlacedItem(position, layer)
@@ -26,6 +27,10 @@ namespace qicad::board {
         TargetShape shape = TargetShape::Plus;
         std::optional<double> size;
         std::optional<double> width;
+
+        /// A copy in board coordinates with no parent(): itself, as it is
+        /// only ever a top-level item.
+        [[nodiscard]] TargetItem toBoardSpace() const { return *this; }
 
         friend bool operator==(const TargetItem&, const TargetItem&) = default;
     private:

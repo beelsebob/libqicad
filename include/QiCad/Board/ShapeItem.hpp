@@ -6,6 +6,7 @@
 #include <string>
 #include <variant>
 
+#include "QiCad/Board/ParentedItem.hpp"
 #include "QiCad/Common.hpp"
 #include "QiCad/Drawing.hpp"
 #include "QiCad/Geometry/Arc.hpp"
@@ -54,7 +55,7 @@ namespace qicad::board {
                                       geo::Bezier2d, geo::Ellipse2d, geo::EllipseArc2d>;
 
     /// A graphic primitive.
-    struct ShapeItem : PlacedItem {
+    struct ShapeItem : PlacedItem, ParentedItem {
     public:
         explicit ShapeItem(const geo::RigidTransform& position = {}, const std::string& layer = {})
         : PlacedItem(position, layer)
@@ -73,6 +74,14 @@ namespace qicad::board {
         std::optional<std::string> maskLayer;
         /// `(solder_mask_margin LENGTH)`: how far its opening in the mask grows beyond its copper.
         std::optional<double> solderMaskMargin;
+
+        /// A copy in board coordinates with no parent(), its stroke
+        /// width times its footprint's mean scale, to the nanometre.  Scaled
+        /// unevenly a circle becomes an ellipse, an arc an elliptical arc, and
+        /// a rectangle or rounded rectangle stays one only if it stays
+        /// square-cornered or circular-cornered, and else becomes a polygon.
+        /// (A dashed circle's dashes then start from the ellipse's own start.)
+        [[nodiscard]] ShapeItem toBoardSpace() const;
 
         friend bool operator==(const ShapeItem&, const ShapeItem&) = default;
 

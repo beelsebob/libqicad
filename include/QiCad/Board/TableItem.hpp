@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "QiCad/Board/ParentedItem.hpp"
 #include "QiCad/Common.hpp"
 #include "QiCad/Drawing.hpp"
 #include "QiCad/PlacedItem.hpp"
@@ -43,7 +44,7 @@ namespace qicad::board {
 
     /// `(table (column_count N) (layer L) [(border ...)] [(separators ...)]
     /// [(column_widths W...)] [(row_heights H...)] (cells (table_cell ...)...))`
-    struct TableItem : qicad::Item {
+    struct TableItem : qicad::Item, ParentedItem {
         std::optional<std::int64_t> columnCount;
         std::optional<bool> locked;
         std::optional<std::string> layer;
@@ -62,6 +63,10 @@ namespace qicad::board {
         /// The bounding box, unturned.
         [[nodiscard]] Result<geo::OrientedBox2d> orientedBoundingBox(const Environment& environment) const override;
         [[nodiscard]] bool hitTest(const Environment& environment, const Point3d& point) const override;
+
+        /// A copy in board coordinates with no parent(), its cells,
+        /// columns and rows scaled by the rules of Board::copperShapes().
+        [[nodiscard]] TableItem toBoardSpace() const;
 
         friend bool operator==(const TableItem&, const TableItem&) = default;
     };

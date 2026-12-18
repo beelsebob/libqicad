@@ -590,6 +590,36 @@ rules set the openings; give the same ones to `GerberOptions::rules` and `StepOp
 `exportStep` and `exportGltf` use the `.kicad_dru` file beside the board. A default stackup
 leaves permittivity and loss tangent unset.
 
+### Finding items and where they are
+
+`items<type>()` looks at the board's own items; `allItems` at those inside footprints too, in
+board order. An item knows the footprint it is in, and can be copied out of it into board
+coordinates, with the footprint's placement and scale worked into its sizes:
+
+```cpp
+for (const board::ShapeItem& shape : board->allItems<board::ItemType::Graphic>()) {
+    const board::FootprintInstanceItem* footprint = shape.parent();  // null on the board itself
+    qicad::Matrix3x3d placement = shape.parentTransform();           // the footprint's, as it is now
+    board::ShapeItem placed = shape.toBoardSpace();                  // has no parent
+}
+for (const board::ItemView& item : board->allItems({board::ItemType::Graphic, board::ItemType::Via})) {}
+
+for (const board::SegmentItem& track : board->items<board::ItemType::Segment>()) {
+    track.startPoint(), track.endPoint(), track.centreline();        // on the board; arcs have them too
+}
+for (const board::DrilledHole& hole : board->drilledHoles()) {}      // vias' and pads', with their layers
+
+for (const auto& [symbol, sheet] : schematic->allItems<schematic::ItemType::SymbolInstance>(environment)) {
+    std::println("{}", sheet.path);                                  // a sheet used twice gives its items twice
+}
+```
+
+A copied item has no parent, and `==` takes no notice of it. `allItems<ItemType::Text>()` leaves
+out footprints' texts and properties, which are types of their own (`FootprintText`,
+`FootprintProperty`); pads are found with `pads()`, and table cells through their table.
+`drilledHoles()` leaves out backdrills. A shape that can't stay its own kind where a footprint is
+scaled unevenly becomes one that can: a circle an ellipse, a turned rectangle a polygon.
+
 ### Exporting the BoM and placement file for assembly
 
 The bill of materials and placement (pick-and-place) file an assembler wants with the

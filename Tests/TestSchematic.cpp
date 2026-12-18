@@ -1244,6 +1244,34 @@ TEST_CASE("schematic: nets of the whole hierarchy") {
     const std::vector<qicad::NetName> expected = {{"/SDA"}, {"VBUS"}, {"/A/SDA"}, {"/A/CLK"}, {"GND"}, {"/A/VREF"}, {"/B{slash}2/SDA"}, {"/B{slash}2/CLK"}, {"/B{slash}2/VREF"}};  // a slash in a sheet name escaped
     CHECK((root.nets(environment) == expected));
 
+    // allItems: a sheet used twice gives its items twice, each with its own path.
+    {
+        using qicad::schematic::ItemType;
+        std::vector<std::string> symbolPaths;
+        std::vector<const qicad::schematic::SymbolInstanceItem*> symbols;
+        for (const auto& [symbol, sheet] : root.allItems<ItemType::SymbolInstance>(environment)) {
+            symbolPaths.push_back(sheet.path);
+            symbols.push_back(&symbol);
+        }
+        const std::size_t each = symbols.size() / 2;
+        REQUIRE(each > 0 && symbols.size() == 2 * each);
+        for (std::size_t i = 0; i < each; ++i) {
+            CHECK(symbolPaths[i] == "/r/a1");
+            CHECK(symbolPaths[each + i] == "/r/a2");
+            CHECK(symbols[i] == symbols[each + i]);
+        }
+        // The root's own are this document's, and the result keeps the rest.
+        const auto sheets = root.allItems<ItemType::Sheet>(environment);
+        CHECK(sheets.size() == 3 && sheets[0].sheet.path == "/r" && &sheets[0].item == &*root.items<ItemType::Sheet>().begin());
+        const auto labels = root.allItems<ItemType::Text>(environment);
+        environment.schematicCache->clear();
+        std::size_t onSheets = 0;
+        for (const auto& [item, sheet] : labels) {
+            onSheets += sheet.schematic && !item.text.text.empty() ? 1 : 0;
+        }
+        CHECK(onSheets > 0 && labels.size() == 2 + onSheets);
+    }
+
     fs::remove_all(directory);
 }
 

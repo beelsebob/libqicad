@@ -168,6 +168,7 @@ namespace qicad {
             held.zoneFills.clear();
             for (std::size_t i = 0; i < held.items.size(); ++i) {
                 if (auto* footprint = qicad::getIf<board::FootprintInstanceItem>(&held.items[i])) {
+                    footprint->adoptChildren();
                     for (auto& fill : footprint->footprint.zoneFills) {
                         if (fill.item < footprint->footprint.items.size() && qicad::holdsAlternative<board::ZoneItem>(footprint->footprint.items[fill.item])) {
                             take(fill, ids[i], fill.item);

@@ -6,6 +6,7 @@
 #include <optional>
 #include <vector>
 
+#include "QiCad/Board/ParentedItem.hpp"
 #include "QiCad/Common.hpp"
 #include "QiCad/Drawing.hpp"
 #include "QiCad/Item.hpp"
@@ -61,7 +62,7 @@ namespace qicad::board {
     /// board::versions::constraints: an editing relationship between features
     /// of other items, with no geometry of its own.  In a footprint its members
     /// are that footprint's own children.  Member order is kept.
-    struct ConstraintItem : qicad::Item {
+    struct ConstraintItem : qicad::Item, ParentedItem {
         ConstraintType type = ConstraintType::Undefined;
         std::optional<Uuid> uuid = std::nullopt;
         std::vector<ConstraintMember> members;
@@ -76,6 +77,10 @@ namespace qicad::board {
         [[nodiscard]] Result<geo::OrientedBox2d> orientedBoundingBox(const Environment& environment) const override;
         /// False: a constraint has no geometry.
         [[nodiscard]] bool hitTest(const Environment& environment, const Point3d& point) const override;
+
+        /// A copy in board coordinates with no parent().  It has no
+        /// geometry, so nothing else changes, its `value` included.
+        [[nodiscard]] ConstraintItem toBoardSpace() const;
 
         friend bool operator==(const ConstraintItem&, const ConstraintItem&) = default;
     };

@@ -12,6 +12,7 @@
 #include <utility>
 
 #include "Detail/Board.hpp"
+#include "Detail/BoardSpace.hpp"
 #include "Detail/Compatibility.hpp"
 #include "Detail/CustomRules.hpp"
 #include "Detail/DocumentAccess.hpp"
@@ -158,6 +159,11 @@ namespace qicad {
         }
         result.projectPath = _path;
         return result;
+    }
+
+    Footprint::Footprint(board::FootprintContent content) : Document(std::move(content)) {
+        numberItems(&board::FootprintContent::items);
+        finishContent([](board::FootprintContent& held) { detail::ParentAccess::setParent(held, nullptr); });
     }
 
     Footprint::Footprint(std::string name)

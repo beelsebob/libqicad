@@ -4,9 +4,13 @@
 #include <optional>
 #include <string>
 
+#include "QiCad/Board/ParentedItem.hpp"
 #include "QiCad/Board/TableItem.hpp"
+#include "QiCad/Clearances.hpp"
 #include "QiCad/Common.hpp"
 #include "QiCad/Drawing.hpp"
+#include "QiCad/Geometry/Angle.hpp"
+#include "QiCad/Nets.hpp"
 #include "QiCad/PlacedItem.hpp"
 
 namespace qicad::board {
@@ -18,7 +22,32 @@ namespace qicad::board {
     /// `precision`, `column`, `row_keys`, `filter`, `totals`, `row_shapes`),
     /// whose layouts the specification does not give, are kept in `extra`.
     struct DrillChartItem : TableItem {
+        /// A copy in board coordinates with no parent(): itself, as it is
+        /// only ever a top-level item.
+        [[nodiscard]] DrillChartItem toBoardSpace() const { return *this; }
+
         friend bool operator==(const DrillChartItem&, const DrillChartItem&) = default;
+    };
+
+    /// One hole drilled through a board, from Board::drilledHoles().
+    struct DrilledHole {
+        /// The via or pad.
+        ItemReference reference;
+        /// In board coordinates.
+        Point2d centre;
+        /// How long and wide it is, along its own axes: equal for a round hole,
+        /// else a slot with round ends.
+        Vector2d size;
+        /// How a slot is turned on the board, as a position's angle.
+        Angled angle;
+        bool plated = true;
+        /// The outermost copper layers it goes through, the one nearer the
+        /// front first.
+        std::string startLayer;
+        std::string endLayer;
+        std::optional<NetName> net;
+
+        friend bool operator==(const DrilledHole&, const DrilledHole&) = default;
     };
 
     /// `(span all|START END [backdrill] [npth])`
@@ -40,7 +69,7 @@ namespace qicad::board {
     /// Board::drillMapBoundingBox() and Board::drillMapHitTest().
     ///
     /// `offset` is held as the item's position.
-    struct DrillMapItem : public PlacedItem {
+    struct DrillMapItem : public PlacedItem, ParentedItem {
     public:
         explicit DrillMapItem(const geo::RigidTransform& position = {}, const std::string& layer = {})
         : PlacedItem(position, layer)
@@ -50,6 +79,10 @@ namespace qicad::board {
         DrillMapSpan span;
         std::optional<bool> outlineSlots;
         std::optional<bool> guideCross;
+
+        /// A copy in board coordinates with no parent(): itself, as it is
+        /// only ever a top-level item.
+        [[nodiscard]] DrillMapItem toBoardSpace() const { return *this; }
 
         friend bool operator==(const DrillMapItem&, const DrillMapItem&) = default;
     private:

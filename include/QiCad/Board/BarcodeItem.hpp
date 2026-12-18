@@ -4,6 +4,7 @@
 #include <optional>
 #include <string>
 
+#include "QiCad/Board/ParentedItem.hpp"
 #include "QiCad/Common.hpp"
 #include "QiCad/Drawing.hpp"
 #include "QiCad/Geometry/RigidTransform.hpp"
@@ -32,7 +33,7 @@ namespace qicad::board {
     /// [(margins X Y)] (uuid U) ...)`: an encoded mark, on a board or (in its
     /// local frame) in a footprint, its symbol rectangle of `size` centred on
     /// `at` and turned by its angle.
-    struct BarcodeItem : PlacedItem {
+    struct BarcodeItem : PlacedItem, ParentedItem {
     public:
         explicit BarcodeItem(const geo::RigidTransform& position = {}, const std::string& layer = {})
         : PlacedItem(position, layer)
@@ -48,6 +49,12 @@ namespace qicad::board {
         std::optional<Vector2d> margins;
         CustomProperties customProperties;
         
+        /// A copy in board coordinates with no parent(), moved and
+        /// turned but keeping its size, its text height times its footprint's
+        /// y scale.  (It has no text width, so text scaled unevenly keeps its
+        /// proportions here.)
+        [[nodiscard]] BarcodeItem toBoardSpace() const;
+
         friend bool operator==(const BarcodeItem&, const BarcodeItem&) = default;
 
     private:

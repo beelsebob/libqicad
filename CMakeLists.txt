@@ -244,6 +244,8 @@ add_library(qicad
     src/BoardDrill.cpp
     src/BoardGerber.cpp
     src/BoardLayerShapes.cpp
+    src/BoardAllItems.cpp
+    src/BoardSpace.cpp
     src/BoardStep.cpp
     src/BoardStepModels.cpp
     src/Excellon.cpp

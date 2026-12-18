@@ -7,6 +7,7 @@
 #include <variant>
 #include <vector>
 
+#include "QiCad/Board/ParentedItem.hpp"
 #include "QiCad/Board/ShapeItem.hpp"
 #include "QiCad/Common.hpp"
 #include "QiCad/Drawing.hpp"
@@ -168,7 +169,7 @@ namespace qicad::board {
     };
 
     /// `(pad NUMBER TYPE SHAPE MEMBER ...)`
-    struct PadItem : public PositionedItem {
+    struct PadItem : public PositionedItem, ParentedItem {
     public:
         explicit PadItem(const geo::RigidTransform& rigidTransform = {})
         : PositionedItem(rigidTransform)
@@ -216,6 +217,13 @@ namespace qicad::board {
 
         /// Kept only for older files; the leading underscore marks it as legacy.
         PadLegacy _legacy;
+
+        /// A copy in board coordinates with no parent(), its size,
+        /// drill, offsets, primitives and padstack scaled by the rules of
+        /// Board::copperShapes() (backdrills and post-machining by the mean
+        /// scale, as a round drill).  What it inherits from its footprint
+        /// (clearance, margins, zone connection) is not filled in.
+        [[nodiscard]] PadItem toBoardSpace() const;
 
         friend bool operator==(const PadItem&, const PadItem&) = default;
     private:

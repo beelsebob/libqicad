@@ -47,7 +47,9 @@
 #include <utility>
 #include <vector>
 
+#include "QiCad/Board/AllItems.hpp"
 #include "QiCad/Board/Assembly.hpp"
+#include "QiCad/Board/DrillItems.hpp"
 #include "QiCad/Board/BoardMetadata.hpp"
 #include "QiCad/Board/Fabrication.hpp"
 #include "QiCad/Board/Footprint.hpp"
@@ -286,6 +288,23 @@ namespace qicad {
         [[nodiscard]] ItemIterator<board::Item, board::ItemOfType<type>, itemFilter::OfType<board::Item, static_cast<std::size_t>(type)>> items() const {
             return {content().items, {}};
         }
+
+        /// The items of type `type`, those inside footprints included, in board
+        /// order: a footprint's follow the footprint.  An item's parent() is the
+        /// footprint it is in, and its toBoardSpace() a copy of it placed on the
+        /// board.  Items inside other items are not items of their own: a
+        /// table's cells, a dimension's text, a pad's primitives.  Nor are
+        /// footprint text records and properties, so ItemType::Text finds only
+        /// the board's own text; and pads, which have no ItemType, come from
+        /// pads().
+        template <board::ItemType type>
+        [[nodiscard]] board::AllItemsOfTypeIterator<type> allItems() const {
+            return board::AllItemsOfTypeIterator<type>(content().items);
+        }
+
+        /// The items whose type is one of `types`, those inside footprints
+        /// included, in the same order, each as a board::ItemView.
+        [[nodiscard]] board::AllItemsIterator allItems(const std::vector<board::ItemType>& types) const;
 
         /// The nets the items are on (tracks, vias, zones, graphics, and the pads
         /// and zones of footprints), in order of first use, without the
@@ -607,6 +626,16 @@ namespace qicad {
         /// them.  Fails with ErrorCode::InvalidArgument when `layer` is no
         /// copper layer of the board.
         [[nodiscard]] Result<geo::BRep2d> holeShape(const board::Item& item, const std::string& layer) const;
+
+        /// Every hole drilled through the board, in board order, as holeShape()
+        /// draws them: a via's on the layers it spans, and a pad's, plated or
+        /// not, through the whole board, centred on the pad whatever the
+        /// drill's offset and scaled as copperShapes() scales it.  Left out, as
+        /// there, are vias naming a layer the board does not have, and drills
+        /// of no size (exportDrill() gives such a via its net class's).
+        /// Backdrills, tertiary drills and post-machining are not among them:
+        /// they are the via's or pad's own members.
+        [[nodiscard]] std::vector<board::DrilledHole> drilledHoles() const;
 
         // --- the board as made -------------------------------------------------------
 

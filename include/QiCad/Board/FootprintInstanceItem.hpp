@@ -5,6 +5,7 @@
 #include <string>
 
 #include "QiCad/Board/Footprint.hpp"
+#include "QiCad/Board/ParentedItem.hpp"
 #include "QiCad/Common.hpp"
 #include "QiCad/Footprint.hpp"
 #include "QiCad/Geometry/SimilarityTransform.hpp"
@@ -23,12 +24,25 @@ namespace qicad::board {
     /// read from the legacy `(at X Y [ANGLE])` placement, and written in that
     /// form.  The layer is the side of the board, "F.Cu" or "B.Cu"; a flipped
     /// footprint's contents are on the back layers too.
-    struct FootprintInstanceItem : PlacedItem {
+    struct FootprintInstanceItem : PlacedItem, ParentedItem {
     public:
         explicit FootprintInstanceItem(const geo::SimilarityTransform& transform = {}, const std::string& layer = {})
         : PlacedItem(geo::RigidTransform(transform.position, transform.angle), layer)
         , scale(transform.scale)
         {}
+
+        // Copies, moves and assignments adopt the children they bring.
+        FootprintInstanceItem(const FootprintInstanceItem& other);
+        FootprintInstanceItem(FootprintInstanceItem&& other) noexcept;
+        FootprintInstanceItem& operator=(const FootprintInstanceItem& other);
+        FootprintInstanceItem& operator=(FootprintInstanceItem&& other) noexcept;
+        ~FootprintInstanceItem() override = default;
+
+        /// Make this the parent() of everything in `footprint.items`.  Needed
+        /// only after changing those of a footprint held by hand, for its own
+        /// children to know it: copies of it, and documents it is put in, see
+        /// to their own.
+        void adoptChildren() noexcept;
 
         /// The placement, scale included.
         [[nodiscard]] geo::SimilarityTransform transform() const {
@@ -53,6 +67,10 @@ namespace qicad::board {
         /// footprint can then only be written with this same placement, not
         /// moved.
         std::optional<geo::SimilarityTransform> unresolvedFrame;
+
+        /// A copy in board coordinates with no parent().  A placed
+        /// footprint is only ever a top-level item, so this is a copy as it is.
+        [[nodiscard]] FootprintInstanceItem toBoardSpace() const { return *this; }
 
         friend bool operator==(const FootprintInstanceItem&, const FootprintInstanceItem&) = default;
 

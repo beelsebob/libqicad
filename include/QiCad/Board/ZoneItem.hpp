@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "QiCad/Board/ParentedItem.hpp"
 #include "QiCad/Common.hpp"
 #include "QiCad/Drawing.hpp"
 #include "QiCad/Geometry/BRep.hpp"
@@ -256,7 +257,7 @@ namespace qicad::board {
         friend bool operator==(const ZoneAttributes&, const ZoneAttributes&) = default;
     };
 
-    struct ZoneItem : PositionedItem {
+    struct ZoneItem : PositionedItem, ParentedItem {
     public:
         explicit ZoneItem(const geo::RigidTransform& transform = {})
         : PositionedItem(transform)
@@ -286,6 +287,11 @@ namespace qicad::board {
         /// The net the zone fills and connects as: none for a thieving zone,
         /// whatever `net` says, else `net`.
         [[nodiscard]] std::optional<NetName> effectiveNet() const { return isThieving() ? std::nullopt : net; }
+
+        /// A copy in board coordinates with no parent(), its outline
+        /// scaled and its lengths kept.  Its fill is the board's, not its own
+        /// (see Board::zoneFills()).
+        [[nodiscard]] ZoneItem toBoardSpace() const;
 
         friend bool operator==(const ZoneItem&, const ZoneItem&) = default;
     private:

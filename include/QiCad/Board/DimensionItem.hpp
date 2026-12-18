@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "QiCad/Board/ParentedItem.hpp"
 #include "QiCad/Board/TextItem.hpp"
 #include "QiCad/Common.hpp"
 #include "QiCad/Drawing.hpp"
@@ -63,7 +64,7 @@ namespace qicad::board {
     /// `(dimension (type TYPE) (layer L) (uuid U) (pts (xy X Y)...) ...)`.  A
     /// dimension in the format before typed dimensions (a measured value as its
     /// first argument) is kept as an Unrecognized form.
-    struct DimensionItem : qicad::Item {
+    struct DimensionItem : qicad::Item, ParentedItem {
         DimensionType type = DimensionType::Aligned;
         bool locked = false;
         std::string layer;
@@ -84,6 +85,18 @@ namespace qicad::board {
         [[nodiscard]] Result<geo::OrientedBox2d> orientedBoundingBox(const Environment& environment) const override;
         /// Whether `point` lies in the bounding box.
         [[nodiscard]] bool hitTest(const Environment& environment, const Point3d& point) const override;
+
+        /// A copy in board coordinates with no parent(), its points
+        /// moved and its text moved and scaled by the rules of
+        /// Board::copperShapes().  An orthogonal dimension in an unscaled
+        /// footprint keeps its direction: turned by quarter turns its
+        /// `orientation` changes, and turned otherwise it becomes an aligned one
+        /// between the first point and the second's place along it.  (A scaled
+        /// footprint's is drawn along the board's axes, so keeps its
+        /// `orientation`.)  Text placed by the construction reads upright on
+        /// the board, so may lie on the other side from where a turned
+        /// footprint shows it.
+        [[nodiscard]] DimensionItem toBoardSpace() const;
 
         friend bool operator==(const DimensionItem&, const DimensionItem&) = default;
     };

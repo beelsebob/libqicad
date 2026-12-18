@@ -154,6 +154,42 @@ namespace qicad {
         friend bool operator==(const SchematicSheet&, const SchematicSheet&) = default;
     };
 
+    namespace schematic {
+
+        /// An item of type T on one use of a sheet (see Schematic::allItems()).
+        template <class T>
+        struct ItemOnSheet {
+            const T& item;
+            /// Where it is: `sheet.path` is the sheet's instance path.
+            const SchematicSheet& sheet;
+        };
+
+        /// The items Schematic::allItems() found, in order.  It keeps the
+        /// documents of the sheets it read, but the schematic it came from must
+        /// outlive it; changing that invalidates it.
+        template <class T>
+        class AllItems {
+        public:
+            AllItems(std::shared_ptr<const std::vector<SchematicSheet>> sheets, std::vector<ItemOnSheet<T>> items)
+                : _sheets(std::move(sheets)), _items(std::move(items)) {}
+
+            [[nodiscard]] auto begin() const noexcept { return _items.begin(); }
+
+            [[nodiscard]] auto end() const noexcept { return _items.end(); }
+
+            [[nodiscard]] bool empty() const noexcept { return _items.empty(); }
+
+            [[nodiscard]] std::size_t size() const noexcept { return _items.size(); }
+
+            [[nodiscard]] const ItemOnSheet<T>& operator[](std::size_t index) const { return _items[index]; }
+
+        private:
+            std::shared_ptr<const std::vector<SchematicSheet>> _sheets;
+            std::vector<ItemOnSheet<T>> _items;
+        };
+
+    }  // namespace schematic
+
     /// A sheet in the hierarchy of a schematic (Schematic::hierarchy), with the
     /// sheets placed in it.
     struct SchematicTree {
@@ -326,6 +362,27 @@ namespace qicad {
         [[nodiscard]] ItemIterator<schematic::Item, schematic::ItemOfType<type>, itemFilter::OfType<schematic::Item, static_cast<std::size_t>(type)>> items()
             const {
             return {content().items, {}};
+        }
+
+        /// The items of type `type` on every sheet of the hierarchy with this
+        /// schematic as its root, sheet by sheet in forEachSheet()'s order and in
+        /// document order on each: `for (const auto& [item, sheet] :
+        /// schematic.allItems<schematic::ItemType::SymbolInstance>(environment))`.
+        /// A sheet used several times gives its items once for each use, each
+        /// with that use's `sheet.path`.  Sheets that cannot be read are skipped
+        /// (forEachSheet() can report them).
+        template <schematic::ItemType type>
+        [[nodiscard]] schematic::AllItems<schematic::ItemOfType<type>> allItems(const Environment& environment) const {
+            auto sheets = std::make_shared<std::vector<SchematicSheet>>();
+            forEachSheet(environment, [&](const Schematic&, const SchematicSheet& sheet) { sheets->push_back(sheet); });
+            std::vector<schematic::ItemOnSheet<schematic::ItemOfType<type>>> found;
+            for (const SchematicSheet& sheet : *sheets) {
+                const Schematic& document = sheet.schematic ? *sheet.schematic : *this;
+                for (const auto& item : document.template items<type>()) {
+                    found.push_back({item, sheet});
+                }
+            }
+            return {std::move(sheets), std::move(found)};
         }
 
         /// Root sheet instances.  In files before 20221110 these held the whole

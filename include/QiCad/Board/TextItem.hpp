@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "QiCad/Board/ParentedItem.hpp"
 #include "QiCad/Common.hpp"
 #include "QiCad/Drawing.hpp"
 #include "QiCad/Geometry/BRep.hpp"
@@ -17,7 +18,7 @@ namespace qicad::board {
     /// holds the text, its placement (an omitted `at` is (0 0) and is written)
     /// and its effects (see qicad::Text; `hidden` is unused).  A cached
     /// rendering (`render_cache`) is kept in `extra`.
-    struct TextItem : public PlacedItem {
+    struct TextItem : public PlacedItem, ParentedItem {
     public:
         explicit TextItem(const geo::RigidTransform& position = {}, const std::string& layer = {})
         : PlacedItem(position, layer)
@@ -39,6 +40,10 @@ namespace qicad::board {
         /// loops, the fonts looked up in `environment` and the errors).
         [[nodiscard]] Result<geo::BRep2d> brep(const Environment& environment) const;
         
+        /// A copy in board coordinates with no parent(): itself, as it is
+        /// only ever a top-level item.
+        [[nodiscard]] TextItem toBoardSpace() const { return *this; }
+
         friend bool operator==(const TextItem&, const TextItem&) = default;
     private:
         /// The smallest axis-aligned box containing the text as placed, from
@@ -54,7 +59,7 @@ namespace qicad::board {
     /// `text` holds the text and its effects (see qicad::Text; `hidden` is
     /// unused); its placement is the box's start and `(angle A)`.  The start is
     /// written when there are no corner points.
-    struct TextBoxItem : PlacedItem {
+    struct TextBoxItem : PlacedItem, ParentedItem {
     public:
         explicit TextBoxItem(const geo::RigidTransform& position = {}, const std::string& layer = {})
         : PlacedItem(position, layer)
@@ -86,6 +91,10 @@ namespace qicad::board {
         /// qicad::Text::brep).
         [[nodiscard]] Result<geo::BRep2d> brep(const Environment& environment) const;
         
+        /// A copy in board coordinates with no parent(), its text
+        /// and box scaled by the rules of Board::copperShapes().
+        [[nodiscard]] TextBoxItem toBoardSpace() const;
+
         friend bool operator==(const TextBoxItem&, const TextBoxItem&) = default;
     private:
         /// The smallest axis-aligned box containing the box's frame: its corner

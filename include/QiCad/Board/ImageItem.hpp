@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 
+#include "QiCad/Board/ParentedItem.hpp"
 #include "QiCad/Common.hpp"
 #include "QiCad/Drawing.hpp"
 #include "QiCad/PlacedItem.hpp"
@@ -15,7 +16,7 @@ namespace qicad::board {
     /// (uuid U))`.  The scale is held with the written format's meaning: for a
     /// file from board::versions::imageScale on it is converted on read to
     /// keep the displayed size (see the specification's PPI correction).
-    struct ImageItem : PlacedItem {
+    struct ImageItem : PlacedItem, ParentedItem {
     public:
         explicit ImageItem(const geo::RigidTransform& position = {}, const std::string& layer = {})
         : PlacedItem(position, layer)
@@ -28,6 +29,11 @@ namespace qicad::board {
         /// embedded files.
         bool dataDelimited = false;
         CustomProperties customProperties;
+
+        /// A copy in board coordinates with no parent(), its scale
+        /// times its footprint's mean scale (our own choice: the format gives
+        /// none).
+        [[nodiscard]] ImageItem toBoardSpace() const;
 
         friend bool operator==(const ImageItem&, const ImageItem&) = default;
     private:

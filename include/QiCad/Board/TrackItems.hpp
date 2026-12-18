@@ -7,10 +7,12 @@
 #include <vector>
 
 #include "QiCad/Board/PadItem.hpp"
+#include "QiCad/Board/ParentedItem.hpp"
 #include "QiCad/Board/Setup.hpp"
 #include "QiCad/Common.hpp"
 #include "QiCad/Drawing.hpp"
 #include "QiCad/Geometry/Arc.hpp"
+#include "QiCad/Geometry/BRep.hpp"
 #include "QiCad/PlacedItem.hpp"
 #include "QiCad/Nets.hpp"
 
@@ -18,7 +20,7 @@ namespace qicad::board {
 
     /// `segment`: a straight track.  Its start is its position, and `end` is
     /// held relative to it.
-    struct SegmentItem : PlacedItem {
+    struct SegmentItem : PlacedItem, ParentedItem {
     public:
         explicit SegmentItem(const geo::RigidTransform& position = {}, const std::string& layer = {})
         : PlacedItem(position, layer)
@@ -33,6 +35,22 @@ namespace qicad::board {
         /// `(solder_mask_margin LENGTH)`: how far its opening in the mask grows beyond its copper.
         std::optional<double> solderMaskMargin;
 
+        /// Where the track starts, in the frame that holds it: its position.
+        [[nodiscard]] Point2d startPoint() const;
+        /// Where it ends.  An end within a thousandth of a nanometre of a whole
+        /// one, as files give them, is taken as that, so that tracks and vias
+        /// that meet have equal points.
+        [[nodiscard]] Point2d endPoint() const;
+        /// Its centre line from start to end, in the frame that holds it: one
+        /// open edge, a line from startPoint() to endPoint().
+        /// `track.centreline().flattened(tolerance)` gives it as lines, its
+        /// ends unmoved.
+        [[nodiscard]] geo::BRep2d centreline() const;
+
+        /// A copy in board coordinates with no parent(): itself, as it is
+        /// only ever a top-level item.
+        [[nodiscard]] SegmentItem toBoardSpace() const { return *this; }
+
         friend bool operator==(const SegmentItem&, const SegmentItem&) = default;
 
     private:
@@ -45,7 +63,7 @@ namespace qicad::board {
     /// `arc`: a routed arc, written as its start, mid and end points.  Its mid
     /// point is its position, and `arc`, which passes through the local
     /// origin, is held relative to it.
-    struct TrackArcItem : PlacedItem {
+    struct TrackArcItem : PlacedItem, ParentedItem {
     public:
         explicit TrackArcItem(const geo::RigidTransform& position = {}, const geo::Arc2d& a = {}, const std::string& layer = {})
         : PlacedItem(position, layer)
@@ -60,6 +78,23 @@ namespace qicad::board {
         std::optional<std::string> maskLayer;
         /// `(solder_mask_margin LENGTH)`: how far its opening in the mask grows beyond its copper.
         std::optional<double> solderMaskMargin;
+
+        /// Where the track starts, in the frame that holds it.  An end within a
+        /// thousandth of a nanometre of a whole one, as files give them, is
+        /// taken as that, so that tracks and vias that meet have equal points.
+        [[nodiscard]] Point2d startPoint() const;
+        /// Where it ends, as startPoint().
+        [[nodiscard]] Point2d endPoint() const;
+        /// Its centre line from start to end, in the frame that holds it: one
+        /// open edge, a circular arc, whose own ends are startPoint() and
+        /// endPoint() to within rounding.
+        /// `track.centreline().flattened(tolerance)` gives it as lines, its
+        /// ends unmoved.
+        [[nodiscard]] geo::BRep2d centreline() const;
+
+        /// A copy in board coordinates with no parent(): itself, as it is
+        /// only ever a top-level item.
+        [[nodiscard]] TrackArcItem toBoardSpace() const { return *this; }
 
         friend bool operator==(const TrackArcItem&, const TrackArcItem&) = default;
 
@@ -107,7 +142,7 @@ namespace qicad::board {
     };
 
     /// `(via [blind|buried|micro] MEMBER ...)`
-    struct ViaItem : public PositionedItem {
+    struct ViaItem : public PositionedItem, ParentedItem {
     public:
         explicit ViaItem(const geo::RigidTransform& position = {})
         : PositionedItem(position)
@@ -140,6 +175,10 @@ namespace qicad::board {
         /// Copper layers whose land is kept under `remove_unused_layers`,
         /// for a zone to connect.
         StringList zoneLayerConnections;
+
+        /// A copy in board coordinates with no parent(): itself, as it is
+        /// only ever a top-level item.
+        [[nodiscard]] ViaItem toBoardSpace() const { return *this; }
 
         /// The diameter on copper layer `layer` (`F.Cu`, `B.Cu` or `InN.Cu`),
         /// from the padstack, or `size` when it has none for that layer.  This

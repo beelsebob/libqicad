@@ -97,7 +97,8 @@ namespace qicad {
     class Footprint : public Document<Footprint, board::FootprintContent> {
     public:
         /// A document holding `content`, with no undo history and no file.
-        explicit Footprint(board::FootprintContent content) : Document(std::move(content)) { numberItems(&board::FootprintContent::items); }
+        /// Its items have no parent(), whatever footprint they came from.
+        explicit Footprint(board::FootprintContent content);
 
         Footprint() = default;
 
