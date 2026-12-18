@@ -98,6 +98,16 @@ namespace {
         return std::move(out.value);
     }
 
+    /// What findNewestUnsaved() finds, there being nothing it could not read.
+    std::vector<Autosave> newest(const Directory& directory, const fs::path& project) {
+        auto out = qicad::autosave::findNewestUnsaved(project, {directory.settings});
+        REQUIRE_OK(out);
+        for (const auto& warning : out->diagnostics) {
+            test::fail(__FILE__, __LINE__, warning.message);
+        }
+        return std::move(out->value);
+    }
+
     std::vector<fs::path> sourcesOf(const std::vector<Autosave>& autosaves) {
         std::vector<fs::path> out;
         for (const auto& each : autosaves) {
@@ -388,6 +398,104 @@ TEST_CASE("autosave: another project's are left out") {
     CHECK(!unsure.diagnostics.empty());
 }
 
+TEST_CASE("autosave: files that only the history remembers are not the newest in use") {
+    const Directory directory;
+    directory.pair(directory.project);
+    const fs::path project = directory.project / "pair.kicad_pro";
+    const std::string empty = "(kicad_sch (version 20250114) (generator \"eeschema\") (uuid \"e0000000-0000-4000-8000-000000000001\") (paper \"A4\"))";
+    // The project's namesake, which is not among the sheets it lists, and a
+    // sheet since renamed.
+    std::map<std::string, std::string> files = {{"pair.kicad_sch", empty}, {"logic/old.kicad_sch", empty}};
+    History history(directory.project / ".history");
+    history.commit(files, 60s);
+    CHECK_EQ(found(directory, project).size(), std::size_t{2});
+    CHECK(newest(directory, project).empty());
+
+    files["logic/timing.kicad_sch"] = edited(textOf(directory.project / "logic/timing.kicad_sch"));
+    files["pair.kicad_pcb"] = edited(textOf(directory.project / "pair.kicad_pcb"));
+    history.commit(files, 120s);
+    CHECK(sourcesOf(newest(directory, project)) == (Paths{directory.project / "logic/timing.kicad_sch", directory.project / "pair.kicad_pcb"}));
+
+    // Nothing can be below a sheet that is not there.
+    fs::remove(directory.project / "logic/logic.kicad_sch");
+    CHECK(sourcesOf(newest(directory, project)) == Paths{directory.project / "pair.kicad_pcb"});
+    directory.write(directory.project / "power.kicad_sch",
+                    edited(empty).replace(edited(empty).rfind(')'), 1,
+                                          "(sheet (at 10 10) (size 10 10) (uuid \"e0000000-0000-4000-8000-000000000002\") "
+                                          "(property \"Sheetname\" \"Gone\" (at 0 0 0)) "
+                                          "(property \"Sheetfile\" \"gone.kicad_sch\" (at 0 0 0))))"));
+    CHECK(sourcesOf(newest(directory, project)) == Paths{directory.project / "pair.kicad_pcb"});
+}
+
+TEST_CASE("autosave: the sheets in use are those of the unsaved work") {
+    const Directory directory;
+    directory.pair(directory.project);
+    const fs::path project = directory.project / "pair.kicad_pro";
+    const fs::path logic = directory.project / "logic";
+    const std::string timing = textOf(logic / "timing.kicad_sch");
+    // timing.kicad_sch is replaced by new.kicad_sch, which was never saved.
+    std::string parent = textOf(logic / "logic.kicad_sch");
+    parent.replace(parent.find("timing.kicad_sch"), 16, "new.kicad_sch");
+    directory.write(logic / "_autosave-logic.kicad_sch", parent, 60s);
+    directory.write(logic / "_autosave-new.kicad_sch", timing, 60s);
+    directory.write(logic / "_autosave-timing.kicad_sch", edited(timing), 60s);
+    CHECK_EQ(found(directory, project).size(), std::size_t{3});
+    CHECK(sourcesOf(newest(directory, project)) == (Paths{logic / "logic.kicad_sch", logic / "new.kicad_sch"}));
+
+    // An older version of the parent does not bring its sheet back.
+    directory.write(directory.settings / "autosave" / qicad::detail::autosaveKey(project) / "logic/logic.kicad_sch", edited(textOf(logic / "logic.kicad_sch")),
+                    30s);
+    CHECK(sourcesOf(newest(directory, project)) == (Paths{logic / "logic.kicad_sch", logic / "new.kicad_sch"}));
+
+    // Nor does the project as saved, if the unsaved one lists other sheets.
+    std::string settings = textOf(project);
+    settings.replace(settings.find("logic/logic.kicad_sch"), 21, "logic/timing.kicad_sch");
+    History(directory.project / ".history").commit({{"pair.kicad_pro", settings}}, 60s);
+    CHECK(sourcesOf(newest(directory, project)) == (Paths{logic / "timing.kicad_sch", project}));
+}
+
+TEST_CASE("autosave: the newest of a file's versions is one, wherever it is") {
+    const Directory directory;
+    directory.pair(directory.project);
+    const fs::path project = directory.project / "pair.kicad_pro";
+    const std::string timing = textOf(directory.project / "logic/timing.kicad_sch");
+    const std::string second = edited(edited(timing));
+    directory.write(directory.project / "logic/_autosave-timing.kicad_sch", edited(timing), 60s);
+    const bool ignoresCase = fs::exists(directory.project / "LOGIC");
+    // On a disk that ignores case, history can spell it as it once was.
+    History(directory.project / ".history").commit({{ignoresCase ? "Logic/Timing.kicad_sch" : "logic/timing.kicad_sch", second}}, 120s);
+    CHECK_EQ(found(directory, project).size(), std::size_t{2});
+    auto only = newest(directory, project);
+    REQUIRE(only.size() == 1);
+    CHECK(only[0].storage == Storage::History);
+    CHECK(only[0].contents && *only[0].contents == second);
+
+    directory.write(directory.project / "logic/_autosave-timing.kicad_sch", edited(timing), 180s);
+    only = newest(directory, project);
+    REQUIRE(only.size() == 1);
+    CHECK(only[0].storage == Storage::File);
+}
+
+TEST_CASE("autosave: what may be in use is kept, with a warning") {
+    const Directory directory;
+    directory.pair(directory.project);
+    const fs::path project = directory.project / "pair.kicad_pro";
+    const std::string sheet = textOf(directory.project / "logic/timing.kicad_sch");
+    directory.write(directory.project / "_autosave-stray.kicad_sch", sheet, 60s);
+    directory.write(directory.project / "_autosave-pair.kicad_pcb", edited(textOf(directory.project / "pair.kicad_pcb")), 60s);
+    CHECK(sourcesOf(newest(directory, project)) == Paths{directory.project / "pair.kicad_pcb"});
+
+    // A sheet below the top level, then one at it.
+    for (const char* broken : {"logic/timing.kicad_sch", "power.kicad_sch"}) {
+        directory.write(directory.project / broken, "(nonsense");
+        const auto unsure = qicad::autosave::findNewestUnsaved(project, {directory.settings});
+        REQUIRE_OK(unsure);
+        CHECK(sourcesOf(unsure->value) == (Paths{directory.project / "pair.kicad_pcb", directory.project / "stray.kicad_sch"}));
+        REQUIRE(unsure->diagnostics.size() == 1);
+        CHECK(unsure->diagnostics[0].message.find("stray.kicad_sch") != std::string::npos);
+    }
+}
+
 TEST_CASE("autosave: a project is opened with what was found, and nothing is written") {
     const Directory directory;
     directory.pair(directory.project);
@@ -409,7 +517,7 @@ TEST_CASE("autosave: a project is opened with what was found, and nothing is wri
     const auto before = everything();
 
     qicad::ProjectContextOptions options;
-    for (const auto& each : found(directory, project)) {
+    for (const auto& each : newest(directory, project)) {
         options.substitutes[each.source] = each.substitute();
     }
     const auto opened = qicad::ProjectContext::open(project, options);
@@ -426,4 +534,6 @@ TEST_CASE("autosave: a project that cannot be looked for is an error") {
     CHECK(!qicad::autosave::findUnsaved(directory.project / "a.kicad_pcb", {directory.settings}).has_value());
     CHECK(!qicad::autosave::findUnsaved(directory.path / "none/a.kicad_pro", {directory.settings}).has_value());
     CHECK(found(directory, directory.project / "a.kicad_pro").empty());
+    CHECK(!qicad::autosave::findNewestUnsaved(directory.project / "a.kicad_pcb", {directory.settings}).has_value());
+    CHECK(newest(directory, directory.project / "a.kicad_pro").empty());
 }

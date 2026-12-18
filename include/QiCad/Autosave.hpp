@@ -1,7 +1,7 @@
 // Finding what KiCad holds of a project that has not been saved, as
 // `docs/Autosave Files.md` describes it.
 //
-//     auto unsaved = qicad::autosave::findUnsaved("Keyboard Hub.kicad_pro");
+//     auto unsaved = qicad::autosave::findNewestUnsaved("Keyboard Hub.kicad_pro");
 //     ProjectContextOptions options;
 //     for (const auto& each : unsaved->value) {
 //         options.substitutes[each.source] = each.substitute();
@@ -79,5 +79,21 @@ namespace qicad::autosave {
     /// diagnostic naming it: only without any does an empty result mean that
     /// nothing unsaved was found.  Nothing is written, locked or removed.
     [[nodiscard]] Result<ReadResult<std::vector<Autosave>>> findUnsaved(const std::filesystem::path& projectPath, const FindOptions& options = {});
+
+    /// What to open the project at `projectPath` with to have its unsaved work:
+    /// of what findUnsaved() finds, the newest for each source, and only for
+    /// those the project uses.  They are sorted by source.
+    ///
+    ///  * The project and its board are always used.  A schematic is if it is
+    ///    in the hierarchy as it is with all of the unsaved work: so a sheet
+    ///    only just added counts, and one only just removed does not, nor does
+    ///    one that KiCad's history still has from before it was renamed.
+    ///  * If the project cannot be read, or a sheet that is there cannot, what
+    ///    is below it is not known.  Schematics not found to be used are then
+    ///    kept, each with a diagnostic, rather than work being lost.
+    ///
+    /// All else is as for findUnsaved().  It reads the project's sheets, so
+    /// takes longer if any schematic has unsaved work.
+    [[nodiscard]] Result<ReadResult<std::vector<Autosave>>> findNewestUnsaved(const std::filesystem::path& projectPath, const FindOptions& options = {});
 
 }  // namespace qicad::autosave

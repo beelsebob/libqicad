@@ -198,20 +198,22 @@ the project, board, custom rules and schematics, with the sheets below them, eve
 there yet. A substitute that cannot be read is an error, never replaced by the saved file, and
 `changedFiles()` watches both.
 
-`autosave::findUnsaved()` finds what KiCad 10 holds of a project that its files do not, in
-autosaves and in the history it keeps, without changing either:
+`autosave::findNewestUnsaved()` finds what KiCad 10 holds of a project that its files do not, in
+autosaves and in the history it keeps, without changing either. It gives the newest version of each
+file the project uses, leaving out those that only KiCad's history still remembers:
 
 ```cpp
-auto unsaved = autosave::findUnsaved("Keyboard Hub.kicad_pro");
+auto unsaved = autosave::findNewestUnsaved("Keyboard Hub.kicad_pro");
 ProjectContextOptions options;
-for (const auto& each : unsaved->value) {                          // the newest of a file's last
+for (const auto& each : unsaved->value) {
     options.substitutes[each.source] = each.substitute();
 }
 auto newer = ProjectContext::open("Keyboard Hub.kicad_pro", options);
 ```
 
 `unsaved->diagnostics` says what could not be looked in: only when it is empty too does finding
-nothing mean that there was nothing to find.
+nothing mean that there was nothing to find. `autosave::findUnsaved()` gives every version of every
+file instead, for a program that lets its user choose.
 
 ### Checking design rules
 

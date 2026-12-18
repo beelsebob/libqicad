@@ -95,8 +95,18 @@ namespace qicad {
 
                 void lookInHistory(const fs::path& directory, bool besideSources);
 
-                ReadResult<std::vector<Autosave>> take() {
-                    settleOwners();
+                /// Those found; with `newestInUse`, only the newest of each
+                /// source's, and only of the sources the project uses.
+                ReadResult<std::vector<Autosave>> take(bool newestInUse) {
+                    if (newestInUse) {
+                        _found = newest();
+                        for (const Autosave& each : _found) {
+                            if (documentAt(each.source) == Document::Schematic) {
+                                _unsettled.insert(each.source);
+                            }
+                        }
+                    }
+                    settleUse(newestInUse ? "its unsaved version may be of a file the project does not use" : "its autosave may be another project's");
                     std::ranges::stable_sort(_found, {}, [](const Autosave& each) { return std::tie(each.source, each.modified); });
                     return {std::move(_found), std::move(_warnings)};
                 }
@@ -267,15 +277,31 @@ namespace qicad {
                     return known->second;
                 }
 
-                /// Drops the schematics that may be another project's, and are
-                /// not in this one's hierarchy.
-                void settleOwners();
+                /// The newest of each source's, however the source is spelled.
+                [[nodiscard]] std::vector<Autosave> newest() const {
+                    std::vector<Autosave> out;
+                    for (const Autosave& each : _found) {
+                        const auto other = std::ranges::find_if(out, [&](const Autosave& kept) { return detail::sameFile(kept.source, each.source); });
+                        if (other == out.end()) {
+                            out.push_back(each);
+                        } else if (each.modified >= other->modified) {
+                            *other = each;
+                        }
+                    }
+                    return out;
+                }
+
+                /// Drops those of the `_unsettled` schematics that are not in
+                /// the project's hierarchy, as it is with the newest of
+                /// everything.  If that cannot be told, they are kept, with
+                /// `doubt` as a warning.
+                void settleUse(const std::string& doubt);
 
                 fs::path _project;
                 fs::path _directory;
                 std::vector<Autosave> _found;
                 std::vector<Error> _warnings;
-                std::set<fs::path> _unsettled;
+                std::set<fs::path> _unsettled;  ///< Schematics that count only if the project uses them.
                 std::map<fs::path, bool> _besideOther;
             };
 
@@ -387,71 +413,87 @@ namespace qicad {
                     besideSources);
             }
 
-            void Finder::settleOwners() {
+            void Finder::settleUse(const std::string& doubt) {
                 if (_unsettled.empty()) {
                     return;
                 }
                 ProjectContextOptions options;
                 options.board = options.libraries = false;
                 options.read.validation = Validation::Lenient;
-                std::ranges::stable_sort(_found, {}, &Autosave::modified);
-                for (const Autosave& each : _found) {
+                for (const Autosave& each : newest()) {
                     options.substitutes[each.source] = each.substitute();
                 }
                 const auto context = ProjectContext::open(_project, options);
-                std::string problem = context ? "" : context.error().message;
+                // Why sheets could not be read: what is below those is not known.
+                std::set<std::string> problems;
                 if (context) {
                     for (std::size_t i = 0; i < context->schematics.size(); ++i) {
                         context->schematics[i].schematic->forEachSheet(
                             context->schematicEnvironment(i), [](const Schematic&, const SchematicSheet&) {},
-                            [&](const std::string&, const Error& error) { problem = error.message; });
+                            [&](const std::string&, const Error& error) { problems.insert(error.message); });
                     }
                     for (const auto& file : context->files()) {
                         std::erase_if(_unsettled, [&](const fs::path& source) { return detail::sameFile(source, file.path); });
+                        // Nothing is below a sheet that is not there.
+                        if (file.kind == ProjectContext::File::Kind::Schematic && !file.found && !file.substitute) {
+                            if (const auto missing = context->environment.schematicCache->get(file.path); !missing) {
+                                problems.erase(missing.error().message);
+                            }
+                        }
                     }
+                } else {
+                    problems.insert(context.error().message);
                 }
                 if (_unsettled.empty()) {
                     return;
                 }
-                if (problem.empty()) {
+                if (problems.empty()) {
                     std::erase_if(_found, [&](const Autosave& each) { return _unsettled.contains(each.source); });
                     return;
                 }
                 // Too many rather than too few.
                 for (const fs::path& source : _unsettled) {
-                    warn(source, "its autosave may be another project's, as not all of this one's sheets could be read: " + problem);
+                    warn(source, doubt + ", as not all of the project's sheets could be read: " + *problems.begin());
                 }
+            }
+
+            Result<ReadResult<std::vector<Autosave>>> find(const fs::path& projectPath, const FindOptions& options, bool newestInUse) {
+                if (projectPath.extension() != ".kicad_pro") {
+                    return std::unexpected(Error{ErrorCode::InvalidFileName, detail::quoted(projectPath) + ": file name must end in \".kicad_pro\""});
+                }
+                std::error_code error;
+                fs::path project = fs::absolute(projectPath, error).lexically_normal();
+                if (error) {
+                    return std::unexpected(Error{ErrorCode::IoError, detail::quoted(projectPath) + ": " + error.message()});
+                }
+                const fs::path directory = project.parent_path();
+                if (auto problem = detail::checkDirectory(directory)) {
+                    return std::unexpected(std::move(*problem));
+                }
+                Finder finder(project);
+                finder.lookInFiles(directory, true);
+                finder.lookInHistory(directory / ".history", true);
+                if (const auto settings = options.settingsDirectory ? options.settingsDirectory : libraryPaths::userSettingsDirectory()) {
+                    std::set<std::string> keys{detail::autosaveKey(project)};
+                    if (const fs::path canonical = fs::weakly_canonical(project, error); !error) {
+                        keys.insert(detail::autosaveKey(canonical));
+                    }
+                    for (const std::string& key : keys) {
+                        finder.lookInFiles(*settings / "autosave" / detail::fromUtf8(key), false);
+                        finder.lookInHistory(*settings / "local_history" / detail::fromUtf8(key), false);
+                    }
+                }
+                return finder.take(newestInUse);
             }
 
         }  // namespace
 
         Result<ReadResult<std::vector<Autosave>>> findUnsaved(const fs::path& projectPath, const FindOptions& options) {
-            if (projectPath.extension() != ".kicad_pro") {
-                return std::unexpected(Error{ErrorCode::InvalidFileName, detail::quoted(projectPath) + ": file name must end in \".kicad_pro\""});
-            }
-            std::error_code error;
-            fs::path project = fs::absolute(projectPath, error).lexically_normal();
-            if (error) {
-                return std::unexpected(Error{ErrorCode::IoError, detail::quoted(projectPath) + ": " + error.message()});
-            }
-            const fs::path directory = project.parent_path();
-            if (auto problem = detail::checkDirectory(directory)) {
-                return std::unexpected(std::move(*problem));
-            }
-            Finder finder(project);
-            finder.lookInFiles(directory, true);
-            finder.lookInHistory(directory / ".history", true);
-            if (const auto settings = options.settingsDirectory ? options.settingsDirectory : libraryPaths::userSettingsDirectory()) {
-                std::set<std::string> keys{detail::autosaveKey(project)};
-                if (const fs::path canonical = fs::weakly_canonical(project, error); !error) {
-                    keys.insert(detail::autosaveKey(canonical));
-                }
-                for (const std::string& key : keys) {
-                    finder.lookInFiles(*settings / "autosave" / detail::fromUtf8(key), false);
-                    finder.lookInHistory(*settings / "local_history" / detail::fromUtf8(key), false);
-                }
-            }
-            return finder.take();
+            return find(projectPath, options, false);
+        }
+
+        Result<ReadResult<std::vector<Autosave>>> findNewestUnsaved(const fs::path& projectPath, const FindOptions& options) {
+            return find(projectPath, options, true);
         }
 
     }  // namespace autosave

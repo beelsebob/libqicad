@@ -41,7 +41,7 @@ namespace qicad {
         /// What files are read from in place of themselves: from a file of the
         /// project's to the one holding the contents it is to be taken to have,
         /// or to the contents, such as an autosave (see
-        /// autosave::findUnsaved()) or what an editor has not saved.
+        /// autosave::findNewestUnsaved()) or what an editor has not saved.
         ///
         ///  * The project, board, custom rules and schematics can have one,
         ///    with the sheets read later through `environment.schematicCache`.
