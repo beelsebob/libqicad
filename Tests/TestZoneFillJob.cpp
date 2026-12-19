@@ -140,7 +140,7 @@ namespace {
     /// Runs the job, requiring what it leaves to be what filling the whole board
     /// would have made, whatever it did or did not fill.
     void fillAndCheck(qicad::Board& b, const qicad::Environment& under = environment, const qicad::CustomRules* rules = nullptr) {
-        b.ensureJob(JobKind::ZoneFill);
+        b.startJob<JobKind::ZoneFill>();
         b.waitForJobs();
         REQUIRE(b.jobCurrent(JobKind::ZoneFill));
         REQUIRE(!b.jobError(JobKind::ZoneFill).has_value());

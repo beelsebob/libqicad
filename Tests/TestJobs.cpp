@@ -224,6 +224,61 @@ TEST_CASE("jobs: a result reaches its slot only on commit") {
     CHECK(!owner.engine.pending());
 }
 
+TEST_CASE("jobs: a job starts once the last it needs finishes, the owner doing nothing") {
+    control.reset();
+    Owner owner;
+    std::mutex mutex;
+    std::condition_variable changed;
+    int finished = 0;
+    owner.engine.setReadyHandler([&] {
+        const std::scoped_lock lock(mutex);
+        ++finished;
+        changed.notify_all();
+    });
+    owner.engine.want(Fake::Summed);
+    owner.pump();
+    {
+        std::unique_lock lock(mutex);
+        REQUIRE(changed.wait_for(lock, std::chrono::seconds(30), [&] { return finished == 3; }));
+    }
+    CHECK(!owner.engine.current<Fake::Summed>());
+    CHECK(owner.engine.pending());
+    owner.pump();
+    CHECK(valueOf(owner.engine.slot<Fake::Summed>().value) == 31);
+    CHECK(!owner.engine.pending());
+}
+
+TEST_CASE("jobs: a result finished but not yet shown is made again after a change") {
+    control.reset();
+    Owner owner;
+    owner.engine.want(Fake::Doubled);
+    owner.pump();
+    owner.engine.waitForFinished();
+    owner.advance(50);
+    REQUIRE(owner.settle());
+    CHECK(owner.engine.current<Fake::Doubled>());
+    CHECK(valueOf(owner.engine.slot<Fake::Doubled>().value) == 100);
+}
+
+TEST_CASE("jobs: changes at any moment leave every result from the last document") {
+    control.reset();
+    Owner owner;
+    for (int i = 1; i <= 2000; ++i) {
+        owner.advance(i);
+        owner.engine.want(Fake::Summed);
+        owner.pump();
+        // Those it waits for may all have finished by now.
+        if (i % 7 == 0 && owner.engine.pending()) {
+            owner.engine.waitForFinished();
+        }
+        if (i % 50 == 0) {
+            REQUIRE(owner.settle());
+            CHECK(owner.engine.current<Fake::Summed>());
+            CHECK(valueOf(owner.engine.slot<Fake::Summed>().value) == 3 * i + 1);
+        }
+    }
+}
+
 TEST_CASE("jobs: nothing runs again until the document changes") {
     control.reset();
     Owner owner;

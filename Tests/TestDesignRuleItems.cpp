@@ -999,7 +999,7 @@ TEST_CASE("connection width: a span between two loops can be a neck, each of the
     const auto filled = [&](const std::string& body) {
         qicad::Board board = parsed(outline + body);
         board.setStandardInputs(environment, nullptr);
-        board.ensureJob(qicad::board::JobKind::ZoneFill);
+        board.startJob<qicad::board::JobKind::ZoneFill>();
         board.waitForJobs();
         REQUIRE(!board.jobError(qicad::board::JobKind::ZoneFill));
         return board;
@@ -1050,7 +1050,7 @@ TEST_CASE("connection width: curves are measured as the BRep holds them, not as 
     const auto filled = [&](const std::string& body) {
         qicad::Board board = parsed(outline + body);
         board.setStandardInputs(environment, nullptr);
-        board.ensureJob(qicad::board::JobKind::ZoneFill);
+        board.startJob<qicad::board::JobKind::ZoneFill>();
         board.waitForJobs();
         REQUIRE(!board.jobError(qicad::board::JobKind::ZoneFill));
         return board;

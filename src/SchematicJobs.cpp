@@ -1,12 +1,17 @@
 // A Schematic's jobs: a snapshot of its hierarchy, and what is derived from it.
 #include "Detail/SchematicJobs.hpp"
 
+#include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
+#include "Detail/Continuations.hpp"
+#include "Detail/EventLoop.hpp"
 #include "QiCad/Environment.hpp"
 #include "QiCad/Indirect.hpp"
 #include "QiCad/Schematic.hpp"
@@ -154,11 +159,65 @@ namespace qicad {
 
     void Schematic::setStandardInputs(const Environment& environment) { _jobs.ensure().setInputs(environment); }
 
-    void Schematic::ensureJob(schematic::JobKind kind) {
+    std::uint64_t Schematic::startJobOf(schematic::JobKind kind) {
         auto& jobs = _jobs.ensure();
         jobs.engine.want(kind);
         jobs.pump(*this, revision());
+        return jobs.engine.id();
     }
+
+    Result<bool> Schematic::jobFinished(schematic::JobKind kind, std::uint64_t jobs, bool wait) {
+        auto* own = _jobs.get();
+        if (!own || own->engine.id() != jobs) {
+            return std::unexpected(Error{ErrorCode::InvalidArgument, "the job is not one of this schematic's"});
+        }
+        for (;;) {
+            own->engine.want(kind);
+            own->pump(*this, revision());
+            if (own->engine.isCurrent(kind)) {
+                return true;
+            }
+            if (!wait) {
+                return false;
+            }
+            own->engine.waitForFinished();
+        }
+    }
+
+#if QICAD_EVENT_LOOP != QICAD_EVENT_LOOP_NONE
+    void Schematic::whenFinished(std::function<std::function<void()>(Schematic&)> waiting) {
+        auto& jobs = _jobs.ensure();
+        jobs.waiting.push_back(std::move(waiting));
+        const auto ask = [loop = detail::EventLoop::ofThisThread(), where = location()] {
+            loop->post([where] {
+                detail::callFinished(where, [](Schematic& document) -> auto& { return document._jobs.get()->waiting; });
+            });
+        };
+        jobs.engine.setWakeHandler(ask);
+        // The job may have finished already.
+        ask();
+    }
+#endif
+
+    template <schematic::JobKind Kind>
+    schematic::JobOutcome<Kind> Schematic::jobOutcome() const {
+        const auto& held = _jobs.get()->engine.slot<Kind>();
+        if (held.error) {
+            return std::unexpected(*held.error);
+        }
+        if constexpr (std::is_void_v<schematic::JobResult_t<Kind>>) {
+            return {};
+        } else if constexpr (Kind == schematic::JobKind::Connectivity) {
+            // Shared with what holds it, and points into.
+            return std::shared_ptr<const schematic::JobResult_t<Kind>>(held.value, &held.value->connectivity);
+        } else {
+            return held.value;
+        }
+    }
+
+    template schematic::JobOutcome<schematic::JobKind::Snapshot> Schematic::jobOutcome<schematic::JobKind::Snapshot>() const;
+    template schematic::JobOutcome<schematic::JobKind::Connectivity> Schematic::jobOutcome<schematic::JobKind::Connectivity>() const;
+    template schematic::JobOutcome<schematic::JobKind::ElectricalRules> Schematic::jobOutcome<schematic::JobKind::ElectricalRules>() const;
 
     void Schematic::commitJobs() {
         if (auto* jobs = _jobs.get()) {

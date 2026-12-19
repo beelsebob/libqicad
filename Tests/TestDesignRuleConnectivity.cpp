@@ -626,7 +626,7 @@ TEST_CASE("isolated copper: a graphic of its net connects a part for filling as 
                                  ") (fill (island_removal_mode 0)))\n" + padAt(5, 5, "GND", lowUuid) + segment(10, -1, 10, 11, "VCC", otherUuid) + more;
         qicad::Board board = parsed(body);
         board.setStandardInputs(qicad::Environment{}, nullptr);
-        board.ensureJob(qicad::board::JobKind::DesignRules);
+        board.startJob<qicad::board::JobKind::DesignRules>();
         board.waitForJobs();
         REQUIRE(board.designRuleReport() != nullptr);
         CHECK(std::ranges::none_of(board.designRuleReport()->violations, [](const drc::Violation& violation) { return violation.check == Check::IsolatedCopper; }));
@@ -643,7 +643,7 @@ TEST_CASE("isolated copper: what this library's fill keeps as islands, and nothi
                              ") (fill (island_removal_mode 1)))\n" + padAt(5, 5, "GND", lowUuid) + segment(10, -1, 10, 11, "VCC", otherUuid);
     qicad::Board board = parsed(body);
     board.setStandardInputs(qicad::Environment{}, nullptr);
-    board.ensureJob(qicad::board::JobKind::DesignRules);
+    board.startJob<qicad::board::JobKind::DesignRules>();
     board.waitForJobs();
     const auto report = board.designRuleReport();
     REQUIRE(report != nullptr);
@@ -804,7 +804,7 @@ TEST_CASE("starved thermal: spokes this library's fill prunes are not counted") 
                              segment(0, 11.125, 20, 11.125, "VCC", "00000000-0000-0000-0000-000000000013");
     qicad::Board board = parsed(body);
     board.setStandardInputs(qicad::Environment{}, nullptr);
-    board.ensureJob(qicad::board::JobKind::DesignRules);
+    board.startJob<qicad::board::JobKind::DesignRules>();
     board.waitForJobs();
     const auto report = board.designRuleReport();
     REQUIRE(report != nullptr);
@@ -816,7 +816,7 @@ TEST_CASE("starved thermal: spokes this library's fill prunes are not counted") 
     // Without them, all four.
     qicad::Board clear = parsed("(zone (net \"GND\") (layer \"F.Cu\") (uuid \"" + lowUuid + "\") (polygon " + corners(0, 0, 20, 20) + "))\n" + padAt(10, 10, "GND", highUuid));
     clear.setStandardInputs(qicad::Environment{}, nullptr);
-    clear.ensureJob(qicad::board::JobKind::DesignRules);
+    clear.startJob<qicad::board::JobKind::DesignRules>();
     clear.waitForJobs();
     REQUIRE(clear.designRuleReport() != nullptr);
     CHECK(std::ranges::none_of(clear.designRuleReport()->violations, [](const drc::Violation& violation) { return violation.check == Check::StarvedThermal; }));

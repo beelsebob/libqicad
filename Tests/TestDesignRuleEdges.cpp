@@ -186,7 +186,7 @@ namespace {
     /// `board` with its zones filled anew.
     void refill(qicad::Board& board, const qicad::Environment& environment, const qicad::CustomRules* rules = nullptr) {
         board.setStandardInputs(environment, rules);
-        board.ensureJob(qicad::board::JobKind::ZoneFill);
+        board.startJob<qicad::board::JobKind::ZoneFill>();
         board.waitForJobs();
         REQUIRE(!board.jobError(qicad::board::JobKind::ZoneFill));
     }
@@ -806,7 +806,7 @@ TEST_CASE("board edge: the DesignRules job says the same, of its own fills") {
                                 line(5.3, "F.SilkS", "00000000-0000-0000-0000-00000000000f"));
     const qicad::Environment environment;
     board.setStandardInputs(environment, &rules);
-    board.ensureJob(qicad::board::JobKind::DesignRules);
+    board.startJob<qicad::board::JobKind::DesignRules>();
     board.waitForJobs();
     REQUIRE(!board.jobError(qicad::board::JobKind::DesignRules));
     const auto report = board.designRuleReport();

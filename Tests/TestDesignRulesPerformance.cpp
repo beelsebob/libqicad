@@ -118,7 +118,7 @@ TEST_CASE("performance: copper design rules grow in step with the board") {
         // The fills first, as they are no part of what is being timed.
         const auto fillStart = std::chrono::steady_clock::now();
         board.setStandardInputs(environment, nullptr);
-        board.ensureJob(qicad::board::JobKind::ZoneFill);
+        board.startJob<qicad::board::JobKind::ZoneFill>();
         board.waitForJobs();
         REQUIRE(!board.jobError(qicad::board::JobKind::ZoneFill));
         const double fillSeconds = secondsSince(fillStart);
@@ -168,7 +168,7 @@ TEST_CASE("performance: holes under every rule grow in step with the board") {
         REQUIRE_OK(parsed);
         qicad::Board& board = *parsed;
         board.setStandardInputs(environment, &*rules);
-        board.ensureJob(qicad::board::JobKind::ZoneFill);
+        board.startJob<qicad::board::JobKind::ZoneFill>();
         board.waitForJobs();
         REQUIRE(!board.jobError(qicad::board::JobKind::ZoneFill));
 
@@ -208,7 +208,7 @@ TEST_CASE("performance: the board's edge and physical clearance grow in step wit
             REQUIRE_OK(parsed);
             qicad::Board& board = *parsed;
             board.setStandardInputs(environment, &*rules);
-            board.ensureJob(qicad::board::JobKind::ZoneFill);
+            board.startJob<qicad::board::JobKind::ZoneFill>();
             board.waitForJobs();
             REQUIRE(!board.jobError(qicad::board::JobKind::ZoneFill));
 
@@ -261,7 +261,7 @@ TEST_CASE("performance: single items under every rule grow in step with the boar
         REQUIRE_OK(parsed);
         qicad::Board& board = *parsed;
         board.setStandardInputs(environment, &*rules);
-        board.ensureJob(qicad::board::JobKind::ZoneFill);
+        board.startJob<qicad::board::JobKind::ZoneFill>();
         board.waitForJobs();
         REQUIRE(!board.jobError(qicad::board::JobKind::ZoneFill));
 
@@ -396,7 +396,7 @@ TEST_CASE("performance: the solder mask grows in step with the board") {
         REQUIRE_OK(parsed);
         qicad::Board& board = *parsed;
         board.setStandardInputs(environment, nullptr);
-        board.ensureJob(qicad::board::JobKind::ZoneFill);
+        board.startJob<qicad::board::JobKind::ZoneFill>();
         board.waitForJobs();
         REQUIRE(!board.jobError(qicad::board::JobKind::ZoneFill));
 
@@ -497,7 +497,7 @@ TEST_CASE("performance: shorts against a large stale fill") {
     REQUIRE_OK(parsed);
     qicad::Board& board = *parsed;
     board.setStandardInputs(environment, nullptr);
-    board.ensureJob(qicad::board::JobKind::ZoneFill);
+    board.startJob<qicad::board::JobKind::ZoneFill>();
     board.waitForJobs();
     REQUIRE(!board.jobError(qicad::board::JobKind::ZoneFill));
 

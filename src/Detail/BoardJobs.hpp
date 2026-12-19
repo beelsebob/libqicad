@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "Detail/BoardText.hpp"
+#include "Detail/Continuations.hpp"
 #include "Detail/Jobs.hpp"
 #include "QiCad/Board.hpp"
 #include "QiCad/Board/Jobs.hpp"
@@ -153,7 +154,7 @@ namespace qicad::detail {
     public:
         BoardJobs();
 
-        /// Takes `other`'s results and inputs, but none of its running jobs.
+        /// Takes `other`'s results and inputs, but none of its running jobs or continuations.
         void copyFrom(const BoardJobs& other);
 
         /// Moves finished results into their slots, makes a snapshot if one is
@@ -173,6 +174,8 @@ namespace qicad::detail {
         void setFills(board::ZoneFills fills);
 
         JobEngine<board::JobKind> engine;
+        /// The continuations given to Board::startJob() that are yet to be called.
+        std::vector<Waiting<Board>> waiting;
         /// The fills last read or saved.
         std::shared_ptr<const board::ZoneFills> savedFills;
 

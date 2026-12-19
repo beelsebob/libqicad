@@ -628,7 +628,7 @@ TEST_CASE("erc: the ElectricalRules job reports as a direct check does") {
     auto root = schematic(placed("L:R", "R1", 25.4, 25.4));
     const qicad::Environment environment = shown(root);
     root.setStandardInputs(environment);
-    root.ensureJob(qicad::schematic::JobKind::ElectricalRules);
+    root.startJob<qicad::schematic::JobKind::ElectricalRules>();
     root.waitForJobs();
     const auto report = root.electricalRuleReport();
     REQUIRE(report != nullptr);
@@ -763,7 +763,7 @@ TEST_CASE("erc: sheets are in the order of their page numbers, and in the JSON r
 
     // The background job takes them in the same order.
     sheets.root.setStandardInputs(sheets.environment);
-    sheets.root.ensureJob(qicad::schematic::JobKind::ElectricalRules);
+    sheets.root.startJob<qicad::schematic::JobKind::ElectricalRules>();
     sheets.root.waitForJobs();
     const auto job = sheets.root.electricalRuleReport();
     REQUIRE(job != nullptr);

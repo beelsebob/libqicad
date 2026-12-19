@@ -338,7 +338,7 @@ TEST_CASE("schematic connectivity: the job derives it in the background") {
     auto root = schematic(wire(0, 0, 20, 0) + label("label", "A", 0, 0));
     root.setStandardInputs(qicad::Environment{});
     CHECK(root.connectivity() == nullptr);
-    root.ensureJob(qicad::schematic::JobKind::Connectivity);
+    root.startJob<qicad::schematic::JobKind::Connectivity>();
     root.waitForJobs();
     REQUIRE(root.jobCurrent(qicad::schematic::JobKind::Connectivity));
     const auto c = root.connectivity();
@@ -350,7 +350,7 @@ TEST_CASE("schematic connectivity: the job derives it in the background") {
     REQUIRE_OK(root.transaction("Edit", [&](auto& m) { REQUIRE_OK(m.removeItem(labelId)); }));
     CHECK(!root.jobCurrent(qicad::schematic::JobKind::Connectivity));
     CHECK(root.connectivity() == nullptr);
-    root.ensureJob(qicad::schematic::JobKind::Connectivity);
+    root.startJob<qicad::schematic::JobKind::Connectivity>();
     root.waitForJobs();
     REQUIRE(root.connectivity() != nullptr);
     CHECK(root.connectivity()->netOf(root.connectivity()->sheets[0].path, 0)->name.empty());

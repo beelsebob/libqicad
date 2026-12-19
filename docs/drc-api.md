@@ -366,9 +366,8 @@ These are the flexible requests. The authoritative list of violations is the
 
 ```cpp
 board.setStandardInputs(context);   // or (environment, rules)
-board.ensureJob(board::JobKind::DesignRules);   // needs ZoneFill, so fills first
-board.waitForJobs();                            // or commitJobs() from a ready handler
-std::shared_ptr<const drc::Report> report = board.designRuleReport();  // current, or null
+// Needs ZoneFill, so fills first.
+Result<std::shared_ptr<const drc::Report>> report = board.runJob<board::JobKind::DesignRules>();
 ```
 
 ## Reports

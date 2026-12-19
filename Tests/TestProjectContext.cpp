@@ -955,7 +955,7 @@ TEST_CASE("project context: checks, fills and clearances are made under the cont
 
     qicad::Board jobs{board};
     jobs.setStandardInputs(*context);
-    jobs.ensureJob(qicad::board::JobKind::DesignRules);
+    jobs.startJob<qicad::board::JobKind::DesignRules>();
     jobs.waitForJobs();
     REQUIRE(jobs.designRuleReport() != nullptr);
 

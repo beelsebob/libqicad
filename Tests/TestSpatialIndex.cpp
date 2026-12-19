@@ -516,7 +516,7 @@ TEST_CASE("spatial index: it outlives its board, and is unmoved by later edits")
 TEST_CASE("board jobs: the spatial index is made when asked for, for the board as it stands") {
     auto b = board(varied);
     CHECK(b.spatialIndex() == nullptr);
-    b.ensureJob(JobKind::SpatialIndex);
+    b.startJob<JobKind::SpatialIndex>();
     b.waitForJobs();
     CHECK(!b.jobsPending());
     const auto first = b.spatialIndex();
@@ -525,7 +525,7 @@ TEST_CASE("board jobs: the spatial index is made when asked for, for the board a
     CHECK(b.jobCurrent(JobKind::SpatialIndex));
 
     // Asking again makes nothing new.
-    b.ensureJob(JobKind::SpatialIndex);
+    b.startJob<JobKind::SpatialIndex>();
     b.waitForJobs();
     CHECK(b.spatialIndex() == first);
 
@@ -535,7 +535,7 @@ TEST_CASE("board jobs: the spatial index is made when asked for, for the board a
     CHECK(!b.jobCurrent(JobKind::SpatialIndex));
     b.commitJobs();
     CHECK(!b.jobsPending());
-    b.ensureJob(JobKind::SpatialIndex);
+    b.startJob<JobKind::SpatialIndex>();
     b.waitForJobs();
     const auto second = b.spatialIndex();
     REQUIRE(second != nullptr);
@@ -544,7 +544,7 @@ TEST_CASE("board jobs: the spatial index is made when asked for, for the board a
     CHECK(second->treesSharedWith(*first) == first->layers().size() - 1);
     // Undoing is an edit like any other.
     REQUIRE(b.undo());
-    b.ensureJob(JobKind::SpatialIndex);
+    b.startJob<JobKind::SpatialIndex>();
     b.waitForJobs();
     CHECK(sameIndex(*b.spatialIndex(), SpatialIndex(b, environment)));
 }
@@ -591,11 +591,11 @@ TEST_CASE("board jobs: the ZoneFill job fills every zone as a refill does, leavi
     )");
     CHECK(b.filledPolygons(zoneNamed(b, "low")).empty());
     const auto expected = refilled(b);
-    b.ensureJob(JobKind::SpatialIndex);
+    b.startJob<JobKind::SpatialIndex>();
     b.waitForJobs();
     const auto index = b.spatialIndex();
 
-    b.ensureJob(JobKind::ZoneFill);
+    b.startJob<JobKind::ZoneFill>();
     b.waitForJobs();
     CHECK(b.jobCurrent(JobKind::ZoneFill));
     REQUIRE(!b.jobError(JobKind::ZoneFill).has_value());
@@ -621,7 +621,7 @@ TEST_CASE("board jobs: fills are only made again when what they depend on change
         (zone (net "GND") (layer "F.Cu") (name "z") (polygon (pts (xy 1 1) (xy 29 1) (xy 29 29) (xy 1 29))))
     )");
     const qicad::ItemId zone = b.itemIds()[1];
-    b.ensureJob(JobKind::ZoneFill);
+    b.startJob<JobKind::ZoneFill>();
     b.waitForJobs();
     const auto* first = b.zoneFills().find(zone);
     REQUIRE(first != nullptr);
@@ -629,14 +629,14 @@ TEST_CASE("board jobs: fills are only made again when what they depend on change
     // A comment leaves them standing: the very same fill, not one made again.
     REQUIRE_OK(b.transaction("Comment", [&](qicad::Mutable<qicad::Board>& change) { change.addLeadingComment(qicad::Comment{"note"}); }));
     CHECK(!b.jobCurrent(JobKind::ZoneFill));
-    b.ensureJob(JobKind::ZoneFill);
+    b.startJob<JobKind::ZoneFill>();
     b.waitForJobs();
     CHECK(b.jobCurrent(JobKind::ZoneFill));
     CHECK(b.zoneFills().find(zone) == first);
 
     // A track does not.
     REQUIRE_OK(b.transaction("Add", [&](qicad::Mutable<qicad::Board>& change) { change.addItem(track(20, "F.Cu", "VCC")); }));
-    b.ensureJob(JobKind::ZoneFill);
+    b.startJob<JobKind::ZoneFill>();
     b.waitForJobs();
     CHECK(b.zoneFills().find(zone) != first);
     CHECK(b.zoneFills() == refilled(b));
@@ -646,7 +646,7 @@ TEST_CASE("board jobs: an edit while a fill runs gives fills of the board as edi
     auto b = board(R"(
         (zone (net "GND") (layer "F.Cu") (name "z") (polygon (pts (xy 1 1) (xy 29 1) (xy 29 29) (xy 1 29))))
     )");
-    b.ensureJob(JobKind::ZoneFill);
+    b.startJob<JobKind::ZoneFill>();
     REQUIRE_OK(b.transaction("Add", [&](qicad::Mutable<qicad::Board>& change) { change.addItem(track(15, "F.Cu", "VCC")); }));
     b.commitJobs();
     REQUIRE_OK(b.transaction("Add", [&](qicad::Mutable<qicad::Board>& change) { change.addItem(track(25, "F.Cu", "VCC")); }));
@@ -662,10 +662,10 @@ TEST_CASE("board jobs: a board may be destroyed or moved with jobs running") {
     )";
     {
         auto b = board(body);
-        b.ensureJob(JobKind::ZoneFill);
+        b.startJob<JobKind::ZoneFill>();
     }
     auto from = board(body);
-    from.ensureJob(JobKind::ZoneFill);
+    from.startJob<JobKind::ZoneFill>();
     qicad::Board moved = std::move(from);
     moved.waitForJobs();
     CHECK(moved.jobCurrent(JobKind::ZoneFill));
@@ -682,7 +682,7 @@ TEST_CASE("board jobs: the ready handler reports results for the board's thread 
         ++ready;
         changed.notify_all();
     });
-    b.ensureJob(JobKind::SpatialIndex);
+    b.startJob<JobKind::SpatialIndex>();
     while (b.jobsPending()) {
         std::unique_lock lock(mutex);
         REQUIRE(changed.wait_for(lock, std::chrono::seconds(60), [&] { return ready > 0; }));
@@ -707,7 +707,7 @@ TEST_CASE("board jobs: the standard inputs decide what jobs make, and changing t
     qicad::Environment underNarrow;
     underNarrow.project = &narrow;
     b.setStandardInputs(underNarrow, nullptr);
-    b.ensureJob(JobKind::ZoneFill);
+    b.startJob<JobKind::ZoneFill>();
     b.waitForJobs();
     const auto narrowFills = b.zoneFills();
     CHECK(narrowFills == refilled(b, underNarrow));
@@ -726,7 +726,7 @@ TEST_CASE("board jobs: the standard inputs decide what jobs make, and changing t
     b.setStandardInputs(underWide, nullptr);
     CHECK(!b.jobCurrent(JobKind::ZoneFill));
     CHECK(b.zoneFills() == narrowFills);
-    b.ensureJob(JobKind::ZoneFill);
+    b.startJob<JobKind::ZoneFill>();
     b.waitForJobs();
     CHECK(!(b.zoneFills() == narrowFills));
     CHECK(b.zoneFills() == refilled(b, underWide));
@@ -777,7 +777,7 @@ TEST_CASE("board jobs: fills from a file are readable but not authoritative, and
     CHECK(!(*other == *b));
 
     // The job replaces what it fills, and keeps what it does not.
-    b->ensureJob(JobKind::ZoneFill);
+    b->startJob<JobKind::ZoneFill>();
     b->waitForJobs();
     CHECK(b->jobCurrent(JobKind::ZoneFill));
     CHECK(b->zoneFilled(zoneNamed(*b, "unfilled")));
@@ -788,13 +788,13 @@ TEST_CASE("board jobs: a refill's result is the latest fill, but not authoritati
     auto b = board(R"(
         (zone (net "GND") (layer "F.Cu") (name "z") (polygon (pts (xy 1 1) (xy 29 1) (xy 29 29) (xy 1 29))))
     )");
-    b.ensureJob(JobKind::ZoneFill);
+    b.startJob<JobKind::ZoneFill>();
     b.waitForJobs();
     REQUIRE(b.jobCurrent(JobKind::ZoneFill));
     REQUIRE_OK(b.setZoneFill(zoneNamed(b, "z"), {}));
     CHECK(!b.jobCurrent(JobKind::ZoneFill));
     CHECK(b.filledPolygons(zoneNamed(b, "z")).empty());
-    b.ensureJob(JobKind::ZoneFill);
+    b.startJob<JobKind::ZoneFill>();
     b.waitForJobs();
     CHECK(!b.filledPolygons(zoneNamed(b, "z")).empty());
     // A reference to no zone of this board is refused.
@@ -812,7 +812,7 @@ TEST_CASE("board: a board counts as modified when its fills differ from those re
     auto read = qicad::Board::read(path);
     REQUIRE_OK(read);
     CHECK(!read->documentModificationState());
-    read->ensureJob(JobKind::ZoneFill);
+    read->startJob<JobKind::ZoneFill>();
     read->waitForJobs();
     CHECK(read->documentModificationState());
     REQUIRE_OK(read->write(path));

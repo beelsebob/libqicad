@@ -88,7 +88,10 @@ Options: `QICAD_BUILD_TESTS`, `QICAD_BUILD_TOOLS`, `QICAD_WARNINGS_AS_ERRORS`
 (default on), `QICAD_USE_CONDA` (default off: conda environments on PATH are
 not searched for dependencies), `QICAD_FETCH_JSON`, `QICAD_WITH_JPEG` (default on; when off, JPEG images in
 old schematics keep their stored scale), `QICAD_WITH_FONTS` (default on; when
-off, `Font::measureText` fails with `RenderingFailed`). The library installs a CMake package:
+off, `Font::measureText` fails with `RenderingFailed`), and `QICAD_EVENT_LOOP`, the event
+loop that calls the functions given to `startJob()`: `COCOA` (the default on Apple systems),
+`WIN32` (on Windows), `GLIB` (for GTK, and most Qt programs on Linux; it needs GLib, which is
+under the LGPL) or `NONE` (the default elsewhere). The library installs a CMake package:
 `find_package(qicad)` → `qicad::qicad`.
 
 ## Usage

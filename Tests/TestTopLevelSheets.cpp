@@ -264,7 +264,7 @@ TEST_CASE("top-level sheets: nets are named below them, and global labels join t
     qicad::Schematic root(sheets.logic);
     qicad::Environment environment = sheets.fromLogic();
     root.setStandardInputs(environment);
-    root.ensureJob(qicad::schematic::JobKind::Connectivity);
+    root.startJob<qicad::schematic::JobKind::Connectivity>();
     root.waitForJobs();
     REQUIRE(root.connectivity() != nullptr);
     CHECK(names(*root.connectivity()) == expected);
@@ -275,7 +275,7 @@ TEST_CASE("top-level sheets: nets are named below them, and global labels join t
         }
     }));
     environment.schematicCache->set(sheets.directory / "power.kicad_sch", std::make_shared<const qicad::Schematic>(std::move(renamed)));
-    root.ensureJob(qicad::schematic::JobKind::Connectivity);
+    root.startJob<qicad::schematic::JobKind::Connectivity>();
     root.commitJobs();
     root.waitForJobs();
     REQUIRE(root.connectivity() != nullptr);
@@ -290,7 +290,7 @@ TEST_CASE("top-level sheets: nets are named below them, and global labels join t
     REQUIRE_OK(label);
     REQUIRE_OK(crossing.transaction("Add a label", [&](auto& m) { m.addItem(label->items()[0]); }));
     crossing.setStandardInputs(sheets.fromPower());
-    crossing.ensureJob(qicad::schematic::JobKind::Connectivity);
+    crossing.startJob<qicad::schematic::JobKind::Connectivity>();
     crossing.waitForJobs();
     REQUIRE(crossing.connectivity() != nullptr);
     CHECK(crossing.connectivity()->net("/Power/on Timing") != nullptr);
@@ -332,7 +332,7 @@ TEST_CASE("top-level sheets: the electrical rules are checked across them all") 
     CHECK(other->violations == report.violations);
     qicad::Schematic root(sheets.logic);
     root.setStandardInputs(sheets.fromLogic());
-    root.ensureJob(qicad::schematic::JobKind::ElectricalRules);
+    root.startJob<qicad::schematic::JobKind::ElectricalRules>();
     root.waitForJobs();
     REQUIRE(root.electricalRuleReport() != nullptr);
     CHECK(root.electricalRuleReport()->sheets == report.sheets);

@@ -522,7 +522,7 @@ TEST_CASE("design rules: what a fill is compared with") {
     const auto freshly = [&](const std::string& body, const qicad::CustomRules* rules) {
         qicad::Board filled = parsed(plane + body);
         filled.setStandardInputs(environment, rules);
-        filled.ensureJob(qicad::board::JobKind::DesignRules);
+        filled.startJob<qicad::board::JobKind::DesignRules>();
         filled.waitForJobs();
         REQUIRE(filled.designRuleReport() != nullptr);
         // Nothing of the plane's net reaches it, which isolated copper says.
@@ -1008,7 +1008,7 @@ TEST_CASE("design rules: fills this library makes pass") {
 
     // The job asks for fills first, and is labelled as having done so.
     board.setStandardInputs(environment, nullptr);
-    board.ensureJob(qicad::board::JobKind::DesignRules);
+    board.startJob<qicad::board::JobKind::DesignRules>();
     board.waitForJobs();
     REQUIRE(!board.jobError(qicad::board::JobKind::DesignRules));
     const auto report = board.designRuleReport();
@@ -1370,7 +1370,7 @@ TEST_CASE("design rules: the job's report stands until the board changes") {
     environment.project = &p;
     CHECK(board.designRuleReport() == nullptr);
     board.setStandardInputs(environment, nullptr);
-    board.ensureJob(qicad::board::JobKind::DesignRules);
+    board.startJob<qicad::board::JobKind::DesignRules>();
     board.waitForJobs();
     const auto report = board.designRuleReport();
     REQUIRE(report != nullptr);
@@ -1386,7 +1386,7 @@ TEST_CASE("design rules: the job's report stands until the board changes") {
     }));
     CHECK(board.designRuleReport() == nullptr);
     CHECK(!board.isCurrent(*report));
-    board.ensureJob(qicad::board::JobKind::DesignRules);
+    board.startJob<qicad::board::JobKind::DesignRules>();
     board.waitForJobs();
     REQUIRE(board.designRuleReport() != nullptr);
     CHECK(incidentalAside(*board.designRuleReport()).violations.empty());
@@ -1395,7 +1395,7 @@ TEST_CASE("design rules: the job's report stands until the board changes") {
     const qicad::CustomRules rules = rulesOf("(rule \"wide\" (constraint clearance (min 2mm)))");
     board.setStandardInputs(environment, &rules);
     CHECK(board.designRuleReport() == nullptr);
-    board.ensureJob(qicad::board::JobKind::DesignRules);
+    board.startJob<qicad::board::JobKind::DesignRules>();
     board.waitForJobs();
     REQUIRE(board.designRuleReport() != nullptr);
     CHECK(incidentalAside(*board.designRuleReport()).violations.size() == 1);

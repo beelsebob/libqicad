@@ -352,18 +352,18 @@ TEST_CASE("text job: through any edits, what it keeps is what expanding everythi
 
 TEST_CASE("text job: a job on a board, in its place among the others") {
     auto b = parsed(text("${TITLE}") + footprint("R1", "10k"));
-    b.ensureJob(qicad::board::JobKind::TextSubstitution);
+    b.startJob<qicad::board::JobKind::TextSubstitution>();
     b.waitForJobs();
     CHECK(b.jobCurrent(qicad::board::JobKind::TextSubstitution));
     CHECK(!b.jobError(qicad::board::JobKind::TextSubstitution).has_value());
     // What the index shows of it follows the text, though the text's item is not edited.
-    b.ensureJob(qicad::board::JobKind::SpatialIndex);
+    b.startJob<qicad::board::JobKind::SpatialIndex>();
     b.waitForJobs();
     const auto index = b.spatialIndex();
     REQUIRE(index != nullptr);
     const double before = index->entries("F.Cu").front().box.max().x();
     REQUIRE_OK(b.transaction("Title", [](qicad::Mutable<qicad::Board>& to) { to.setTitleBlock(qicad::TitleBlock{.title = "A very long title, much longer than it was"}); }));
-    b.ensureJob(qicad::board::JobKind::SpatialIndex);
+    b.startJob<qicad::board::JobKind::SpatialIndex>();
     b.waitForJobs();
     const auto after = b.spatialIndex();
     REQUIRE(after != nullptr);

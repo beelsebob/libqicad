@@ -1307,7 +1307,7 @@ TEST_CASE("connectedNets reads the connectivity a use is given") {
     REQUIRE_OK(read);
     qicad::Schematic schematic = std::move(*read);
     schematic.setStandardInputs(qicad::Environment{});
-    schematic.ensureJob(JobKind::Connectivity);
+    schematic.startJob<JobKind::Connectivity>();
     schematic.waitForJobs();
     const auto nets = schematic.connectivity();
     REQUIRE(nets != nullptr);

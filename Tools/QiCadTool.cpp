@@ -2679,7 +2679,7 @@ namespace {
         if (asked.refill) {
             const StageTimer checking("fill zones and check design rules");
             board.setStandardInputs(context, asked.kicadQuirks);
-            board.ensureJob(qicad::board::JobKind::DesignRules);
+            board.startJob<qicad::board::JobKind::DesignRules>();
             board.waitForJobs();
             if (const auto failure = board.jobError(qicad::board::JobKind::DesignRules)) {
                 logError(drcLogger, input, *failure);

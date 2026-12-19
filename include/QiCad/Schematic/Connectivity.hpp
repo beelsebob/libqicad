@@ -5,13 +5,21 @@
 
 #include <cstddef>
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
+#include "QiCad/Common.hpp"
+#include "QiCad/JobToken.hpp"
 #include "QiCad/Project/NetSettings.hpp"
+
+namespace qicad::erc {
+    struct Report;
+}  // namespace qicad::erc
 
 namespace qicad::schematic {
 
@@ -116,5 +124,42 @@ namespace qicad::schematic {
 
         friend bool operator==(const Connectivity&, const Connectivity&) = default;
     };
+
+    /// What a job of kind `Kind` makes, as its `Type`: void for one whose result
+    /// only other jobs use.
+    template <JobKind Kind>
+    struct JobResult;
+
+    /// Used by other jobs alone.
+    template <>
+    struct JobResult<JobKind::Snapshot> {
+        using Type = void;  ///< Nothing to give.
+    };
+
+    /// The hierarchy's nets.
+    template <>
+    struct JobResult<JobKind::Connectivity> {
+        using Type = Connectivity;  ///< As Schematic::connectivity().
+    };
+
+    /// What breaks the electrical rules.
+    template <>
+    struct JobResult<JobKind::ElectricalRules> {
+        using Type = erc::Report;  ///< As Schematic::electricalRuleReport().
+    };
+
+    /// What a job of kind `Kind` makes (JobResult).
+    template <JobKind Kind>
+    using JobResult_t = typename JobResult<Kind>::Type;
+
+    /// What a finished job of kind `Kind` gives: its result, never a null
+    /// pointer, or why it failed.  The result stays as it is, however the
+    /// schematic changes, for as long as it is held.
+    template <JobKind Kind>
+    using JobOutcome = Result<std::conditional_t<std::is_void_v<JobResult_t<Kind>>, void, std::shared_ptr<const JobResult_t<Kind>>>>;
+
+    /// A job of kind `Kind` that a schematic was asked for.
+    template <JobKind Kind>
+    using JobToken = qicad::JobToken<Kind>;
 
 }  // namespace qicad::schematic

@@ -153,6 +153,26 @@ option(QICAD_FETCH_JSON "Download nlohmann_json if it is not installed" ON)
 option(QICAD_WITH_JPEG "Read JPEG image resolution with libjpeg (schematic image-scale upgrades)" ON)
 option(QICAD_WITH_FONTS "Measure outline-font text with FreeType, HarfBuzz and Fontconfig" ON)
 
+# What calls the continuations given to startJob() (QiCad/EventLoop.hpp).  The
+# system's own where it has one; elsewhere there is none to assume.
+if(APPLE)
+    set(qicad_default_event_loop COCOA)
+elseif(WIN32)
+    set(qicad_default_event_loop WIN32)
+else()
+    set(qicad_default_event_loop NONE)
+endif()
+set(QICAD_EVENT_LOOP ${qicad_default_event_loop} CACHE STRING
+    "The event loop that calls startJob()'s continuations: NONE, COCOA, WIN32 or GLIB")
+set_property(CACHE QICAD_EVENT_LOOP PROPERTY STRINGS NONE COCOA WIN32 GLIB)
+if(NOT QICAD_EVENT_LOOP MATCHES "^(NONE|COCOA|WIN32|GLIB)$")
+    message(FATAL_ERROR "qicad: QICAD_EVENT_LOOP is ${QICAD_EVENT_LOOP}, not NONE, COCOA, WIN32 or GLIB")
+elseif(QICAD_EVENT_LOOP STREQUAL "COCOA" AND NOT APPLE)
+    message(FATAL_ERROR "qicad: QICAD_EVENT_LOOP=COCOA needs an Apple system")
+elseif(QICAD_EVENT_LOOP STREQUAL "WIN32" AND NOT WIN32)
+    message(FATAL_ERROR "qicad: QICAD_EVENT_LOOP=WIN32 needs Windows")
+endif()
+
 # --- dependencies -------------------------------------------------------------
 
 find_package(nlohmann_json 3.11 QUIET)
@@ -331,6 +351,10 @@ add_library(qicad
     src/Detail/StepMeshing.cpp
     src/Detail/SolderJoints.cpp
     src/Detail/SolderReflow.cpp
+    src/Detail/EventLoop.cpp
+    src/Detail/EventLoopCocoa.cpp
+    src/Detail/EventLoopGlib.cpp
+    src/Detail/EventLoopWin32.cpp
     src/Detail/ThreadPool.cpp
     src/Detail/Unicode.cpp
     src/Detail/Writer.cpp
@@ -423,6 +447,15 @@ if(APPLE)
     target_link_libraries(qicad PRIVATE "-framework CoreFoundation")
 endif()
 target_compile_definitions(qicad PRIVATE QICAD_VERSION="${PROJECT_VERSION}")
+# Public, as what the headers declare depends on it.
+target_compile_definitions(qicad PUBLIC QICAD_EVENT_LOOP=QICAD_EVENT_LOOP_${QICAD_EVENT_LOOP})
+if(QICAD_EVENT_LOOP STREQUAL "GLIB")
+    pkg_check_modules(glib REQUIRED IMPORTED_TARGET glib-2.0>=2.32)
+    qicad_stable_homebrew_paths(PkgConfig::glib)
+    target_link_libraries(qicad PRIVATE PkgConfig::glib)
+elseif(QICAD_EVENT_LOOP STREQUAL "WIN32")
+    target_link_libraries(qicad PRIVATE user32)
+endif()
 if(QICAD_WITH_JPEG)
     target_link_libraries(qicad PRIVATE JPEG::JPEG)
     target_compile_definitions(qicad PRIVATE QICAD_WITH_JPEG=1)

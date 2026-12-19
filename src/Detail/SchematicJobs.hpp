@@ -8,6 +8,7 @@
 #include <optional>
 #include <vector>
 
+#include "Detail/Continuations.hpp"
 #include "Detail/Jobs.hpp"
 #include "Detail/SchematicGraph.hpp"
 #include "Detail/SchematicText.hpp"
@@ -87,7 +88,7 @@ namespace qicad::detail {
     /// A Schematic's jobs, their results, and what they are made under.
     class SchematicJobs {
     public:
-        /// Takes `other`'s results and inputs, but none of its running jobs.
+        /// Takes `other`'s results and inputs, but none of its running jobs or continuations.
         void copyFrom(const SchematicJobs& other);
 
         /// Moves finished results into their slots, makes a snapshot if one
@@ -105,6 +106,8 @@ namespace qicad::detail {
         [[nodiscard]] JobTag tagOf(std::uint64_t revision) const noexcept { return {revision, _generation}; }
 
         JobEngine<schematic::JobKind> engine;
+        /// The continuations given to Schematic::startJob() that are yet to be called.
+        std::vector<Waiting<Schematic>> waiting;
 
     private:
         /// The inputs as given, with the owner's cache, for walking the hierarchy.

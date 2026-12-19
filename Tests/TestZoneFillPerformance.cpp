@@ -281,7 +281,7 @@ TEST_CASE("zone fill performance: an edit costs what it touches, however big the
         return std::move(*parsed);
     };
     const auto oneEdit = [](qicad::Board& board) {
-        board.ensureJob(qicad::board::JobKind::ZoneFill);
+        board.startJob<qicad::board::JobKind::ZoneFill>();
         board.waitForJobs();
         const auto start = std::chrono::steady_clock::now();
         qicad::board::SegmentItem track{qicad::geo::RigidTransform{{3, 17.2}}, "F.Cu"};
@@ -289,7 +289,7 @@ TEST_CASE("zone fill performance: an edit costs what it touches, however big the
         track.width = 0.2;
         track.net = qicad::NetName{"VCC"};
         REQUIRE_OK(board.transaction("Add", [&](qicad::Mutable<qicad::Board>& change) { change.addItem(track); }));
-        board.ensureJob(qicad::board::JobKind::ZoneFill);
+        board.startJob<qicad::board::JobKind::ZoneFill>();
         board.waitForJobs();
         return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     };
@@ -298,7 +298,7 @@ TEST_CASE("zone fill performance: an edit costs what it touches, however big the
     qicad::Board small = zonedBoard(size);
     qicad::Board large = zonedBoard(size * factor);
     const auto wholeStart = std::chrono::steady_clock::now();
-    large.ensureJob(qicad::board::JobKind::ZoneFill);
+    large.startJob<qicad::board::JobKind::ZoneFill>();
     large.waitForJobs();
     const double whole = std::chrono::duration<double>(std::chrono::steady_clock::now() - wholeStart).count();
     const double smallTime = oneEdit(small);

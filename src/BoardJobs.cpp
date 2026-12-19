@@ -1,12 +1,17 @@
 // A Board's jobs, and its zones' fills, which the ZoneFill job makes.
 #include "Detail/BoardJobs.hpp"
 
+#include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
+#include "Detail/Continuations.hpp"
+#include "Detail/EventLoop.hpp"
 #include "QiCad/Board/Items.hpp"
 #include "QiCad/Environment.hpp"
 #include "QiCad/ZoneIterator.hpp"
@@ -286,11 +291,71 @@ namespace qicad {
         _jobs.ensure().setInputs(environment, rules, kicadQuirks);
     }
 
-    void Board::ensureJob(board::JobKind kind) {
+    std::uint64_t Board::startJobOf(board::JobKind kind) {
         auto& jobs = _jobs.ensure();
         jobs.engine.want(kind);
         jobs.pump(*this);
+        return jobs.engine.id();
     }
+
+    Result<bool> Board::jobFinished(board::JobKind kind, std::uint64_t jobs, bool wait) {
+        auto* own = _jobs.get();
+        if (!own || own->engine.id() != jobs) {
+            return std::unexpected(Error{ErrorCode::InvalidArgument, "the job is not one of this board's"});
+        }
+        for (;;) {
+            own->engine.want(kind);
+            own->pump(*this);
+            if (own->engine.isCurrent(kind)) {
+                return true;
+            }
+            if (!wait) {
+                return false;
+            }
+            own->engine.waitForFinished();
+        }
+    }
+
+#if QICAD_EVENT_LOOP != QICAD_EVENT_LOOP_NONE
+    void Board::whenFinished(std::function<std::function<void()>(Board&)> waiting) {
+        auto& jobs = _jobs.ensure();
+        jobs.waiting.push_back(std::move(waiting));
+        const auto ask = [loop = detail::EventLoop::ofThisThread(), where = location()] {
+            loop->post([where] {
+                detail::callFinished(where, [](Board& document) -> auto& { return document._jobs.get()->waiting; });
+            });
+        };
+        jobs.engine.setWakeHandler(ask);
+        // The job may have finished already.
+        ask();
+    }
+#endif
+
+    template <board::JobKind Kind>
+    board::JobOutcome<Kind> Board::jobOutcome() const {
+        const auto& held = _jobs.get()->engine.slot<Kind>();
+        if (held.error) {
+            return std::unexpected(*held.error);
+        }
+        if constexpr (std::is_void_v<board::JobResult_t<Kind>>) {
+            return {};
+        } else if constexpr (Kind == board::JobKind::Clearances) {
+            // Shared with what holds it, and points into.
+            return std::shared_ptr<const board::JobResult_t<Kind>>(held.value, &held.value->resolver);
+        } else if constexpr (Kind == board::JobKind::ZoneFill) {
+            // Shared with what holds it, and points into.
+            return std::shared_ptr<const board::JobResult_t<Kind>>(held.value, &held.value->fills);
+        } else {
+            return held.value;
+        }
+    }
+
+    template board::JobOutcome<board::JobKind::Snapshot> Board::jobOutcome<board::JobKind::Snapshot>() const;
+    template board::JobOutcome<board::JobKind::TextSubstitution> Board::jobOutcome<board::JobKind::TextSubstitution>() const;
+    template board::JobOutcome<board::JobKind::SpatialIndex> Board::jobOutcome<board::JobKind::SpatialIndex>() const;
+    template board::JobOutcome<board::JobKind::Clearances> Board::jobOutcome<board::JobKind::Clearances>() const;
+    template board::JobOutcome<board::JobKind::ZoneFill> Board::jobOutcome<board::JobKind::ZoneFill>() const;
+    template board::JobOutcome<board::JobKind::DesignRules> Board::jobOutcome<board::JobKind::DesignRules>() const;
 
     void Board::commitJobs() {
         if (auto* jobs = _jobs.get()) {

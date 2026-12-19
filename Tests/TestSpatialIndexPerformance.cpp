@@ -139,7 +139,7 @@ TEST_CASE("spatial index performance: text showing variables costs an edit nothi
     // Once only: a job asked for again has nothing to do.
     const auto once = [&] {
         const auto start = std::chrono::steady_clock::now();
-        board.ensureJob(qicad::board::JobKind::SpatialIndex);
+        board.startJob<qicad::board::JobKind::SpatialIndex>();
         board.waitForJobs();
         return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     };

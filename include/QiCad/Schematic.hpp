@@ -30,7 +30,9 @@
 #include "QiCad/Drawing.hpp"
 #include "QiCad/ElectricalRules.hpp"
 #include "QiCad/EmbeddedFiles.hpp"
+#include "QiCad/EventLoop.hpp"
 #include "QiCad/ItemIterator.hpp"
+#include "QiCad/Located.hpp"
 #include "QiCad/Nets.hpp"
 #include "QiCad/Schematic/Annotation.hpp"
 #include "QiCad/Schematic/BoardUpdate.hpp"
@@ -228,7 +230,7 @@ namespace qicad {
     };
 
     /// A `.kicad_sch` document.
-    class Schematic : public Document<Schematic, schematic::Content> {
+    class Schematic : public Document<Schematic, schematic::Content>, private detail::Located<Schematic> {
     public:
         /// A document holding `content`, with no undo history and no file.
         explicit Schematic(schematic::Content content) : Document(std::move(content)) { numberItems(&schematic::Content::items); }
@@ -823,9 +825,7 @@ namespace qicad {
         // documents as the cache holds them, and the standard inputs.
         //
         //     schematic.setStandardInputs(environment);
-        //     schematic.ensureJob(schematic::JobKind::Connectivity);
-        //     schematic.waitForJobs();  // or commitJobs() from a ready handler
-        //     std::shared_ptr<const schematic::Connectivity> nets = schematic.connectivity();
+        //     Result<std::shared_ptr<const schematic::Connectivity>> nets = schematic.runJob<schematic::JobKind::Connectivity>();
         //
         // A result is current for this schematic's content, the standard inputs,
         // and the documents of the hierarchy as it was last walked: each commit
@@ -839,9 +839,75 @@ namespace qicad {
         /// cannot be compared.
         void setStandardInputs(const Environment& environment);
 
-        /// Asks for job `kind`'s result, and through it its dependencies',
-        /// starting what can start (see commitJobs()).
-        void ensureJob(schematic::JobKind kind);
+        /// Starts job `Kind` in the background, unless its result is already
+        /// current (jobCurrent()).  Jobs it depends on run first if theirs are
+        /// not, each starting the next, so nothing more need be called for it to
+        /// finish.  Returns what to ask for its result by, which waitForJobs()
+        /// makes it unnecessary to keep.
+        template <schematic::JobKind Kind>
+        schematic::JobToken<Kind> startJob() {
+            return schematic::JobToken<Kind>(startJobOf(Kind));
+        }
+
+#if QICAD_EVENT_LOOP != QICAD_EVENT_LOOP_NONE
+        /// As startJob(), then has the event loop of the thread calling this, which
+        /// must be the schematic's, call `continuation` with what the job gives:
+        ///
+        ///     schematic.startJob<schematic::JobKind::ElectricalRules>([](Result<std::shared_ptr<const erc::Report>> report) { ... });
+        ///
+        /// It is called once, and never before this returns, with the result for
+        /// the schematic as it then stands: an edit meanwhile has the job run again
+        /// first.  It may do anything to the schematic, even destroy it, but must not
+        /// throw.  It is not called if the schematic is destroyed first, nor by
+        /// waitForJobs(), nor if the thread runs no event loop.  A copy of the schematic
+        /// does not take it; moving the schematic does.
+        template <schematic::JobKind Kind>
+        schematic::JobToken<Kind> startJob(std::function<void(schematic::JobOutcome<Kind>)> continuation) {
+            const auto token = startJob<Kind>();
+            if (continuation) {
+                whenFinished([token, continuation = std::move(continuation)](Schematic& document) mutable -> std::function<void()> {
+                    auto outcome = document.checkForJob(token);
+                    if (!outcome) {
+                        return nullptr;
+                    }
+                    return [continuation = std::move(continuation), outcome = std::move(*outcome)] { continuation(outcome); };
+                });
+            }
+            return token;
+        }
+#endif
+
+        /// On the schematic's thread: waits for the job `token` is for, and those it
+        /// needs, but no others, and gives its result, or why it failed.  The
+        /// result is for the schematic as it now stands: if that has changed since
+        /// the job ran, it runs again.  ErrorCode::InvalidArgument if `token` did
+        /// not come from this schematic.
+        template <schematic::JobKind Kind>
+        [[nodiscard]] schematic::JobOutcome<Kind> waitForJob(const schematic::JobToken<Kind>& token) {
+            if (auto finished = jobFinished(Kind, token._jobs, true); !finished) {
+                return std::unexpected(std::move(finished.error()));
+            }
+            return jobOutcome<Kind>();
+        }
+
+        /// As waitForJob(), but without waiting: none if the job has yet to
+        /// finish.  It need not be called for the job to go on; but a job that an
+        /// edit has overtaken only runs again, on a new copy of the schematic, from
+        /// this or another call to do with jobs.
+        template <schematic::JobKind Kind>
+        [[nodiscard]] std::optional<schematic::JobOutcome<Kind>> checkForJob(const schematic::JobToken<Kind>& token) {
+            const auto finished = jobFinished(Kind, token._jobs, false);
+            if (!finished) {
+                return std::unexpected(finished.error());
+            }
+            return *finished ? std::optional(jobOutcome<Kind>()) : std::nullopt;
+        }
+
+        /// Starts job `Kind` and waits for it: waitForJob(startJob<Kind>()).
+        template <schematic::JobKind Kind>
+        [[nodiscard]] schematic::JobOutcome<Kind> runJob() {
+            return waitForJob(startJob<Kind>());
+        }
 
         /// On the schematic's thread: moves the results of the jobs that have
         /// finished into the schematic, then starts what is asked for and can
@@ -883,9 +949,7 @@ namespace qicad {
         //
         //     // The authoritative list, for the standard inputs:
         //     schematic.setStandardInputs(environment);
-        //     schematic.ensureJob(schematic::JobKind::ElectricalRules);
-        //     schematic.waitForJobs();  // or commitJobs() from a ready handler
-        //     std::shared_ptr<const erc::Report> report = schematic.electricalRuleReport();
+        //     Result<std::shared_ptr<const erc::Report>> report = schematic.runJob<schematic::JobKind::ElectricalRules>();
         //
         //     // Under any rules, its report arriving on another thread:
         //     schematic.checkElectricalRules(environment, [](Result<erc::Report> report) { ... });
@@ -1145,6 +1209,8 @@ namespace qicad {
         friend bool operator==(const Schematic&, const Schematic&) = default;
 
     private:
+        friend class detail::Located<Schematic>;
+
         /// A net this file's labels or power symbols name, before qualification.
         struct SheetNet {
             std::string name;
@@ -1159,10 +1225,34 @@ namespace qicad {
         /// mapSymbols() of `symbols`, which are to be items of this document.
         Result<std::size_t> _mapSymbols(const SymbolMap& transform, const std::vector<const schematic::SymbolInstanceItem*>& symbols);
 
+        /// Starts job `kind`, returning which document's jobs it is one of.
+        std::uint64_t startJobOf(schematic::JobKind kind);
+
+        /// Whether job `kind` has a result, or has failed, for this as it now
+        /// stands, starting it if not; and then waiting for it, if `wait`.
+        /// ErrorCode::InvalidArgument unless `jobs` is which jobs this one's are.
+        [[nodiscard]] Result<bool> jobFinished(schematic::JobKind kind, std::uint64_t jobs, bool wait);
+
+#if QICAD_EVENT_LOOP != QICAD_EVENT_LOOP_NONE
+        /// Has this thread's event loop ask `waiting` whether what it waits for
+        /// has finished, now and as each job does, and call what it returns.
+        void whenFinished(std::function<std::function<void()>(Schematic&)> waiting);
+#endif
+
+        /// What job `Kind`, which has finished, gives.
+        template <schematic::JobKind Kind>
+        [[nodiscard]] schematic::JobOutcome<Kind> jobOutcome() const;
+
         detail::Cache<std::vector<NetName>> _nets;
         detail::Cache<std::vector<SheetNet>> _sheetNets;
         detail::SchematicJobsHolder _jobs;
     };
+
+    /// @cond
+    extern template schematic::JobOutcome<schematic::JobKind::Snapshot> Schematic::jobOutcome<schematic::JobKind::Snapshot>() const;
+    extern template schematic::JobOutcome<schematic::JobKind::Connectivity> Schematic::jobOutcome<schematic::JobKind::Connectivity>() const;
+    extern template schematic::JobOutcome<schematic::JobKind::ElectricalRules> Schematic::jobOutcome<schematic::JobKind::ElectricalRules>() const;
+    /// @endcond
 
     /// Changes a Schematic within Document::transaction, recording each change.
     /// List operations fail with ErrorCode::InvalidArgument when no element has

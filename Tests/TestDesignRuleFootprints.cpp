@@ -791,7 +791,7 @@ TEST_CASE("courtyards: KiCad's inset, reproduced only when asked") {
     qicad::Board board = parsed(first + footprint(3.992, 0, lowUuid, courtyard(2, 1)));
     const auto overlapsFromJob = [&](const std::set<drc::KiCadQuirk>& quirks) {
         board.setStandardInputs(qicad::Environment{}, nullptr, quirks);
-        board.ensureJob(qicad::board::JobKind::DesignRules);
+        board.startJob<qicad::board::JobKind::DesignRules>();
         board.waitForJobs();
         REQUIRE(!board.jobError(qicad::board::JobKind::DesignRules));
         return countOf(*board.designRuleReport(), Check::CourtyardsOverlap);

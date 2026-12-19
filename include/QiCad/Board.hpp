@@ -73,11 +73,13 @@
 #include "QiCad/Document.hpp"
 #include "QiCad/Drawing.hpp"
 #include "QiCad/EmbeddedFiles.hpp"
+#include "QiCad/EventLoop.hpp"
 #include "QiCad/FootprintPadIterator.hpp"
 #include "QiCad/Geometry/Axis.hpp"
 #include "QiCad/Geometry/BRep.hpp"
 #include "QiCad/Geometry/RigidTransform.hpp"
 #include "QiCad/ItemIterator.hpp"
+#include "QiCad/Located.hpp"
 #include "QiCad/Nets.hpp"
 #include "QiCad/Settings.hpp"
 #include "QiCad/Unrecognized.hpp"
@@ -237,7 +239,7 @@ namespace qicad {
     inline constexpr FootprintPopupStyle FootprintPopupStyleFrontAndBack = FootprintPopupStyleFront | FootprintPopupStyleBack;
 
     /// A `.kicad_pcb` document.
-    class Board : public Document<Board, board::Content> {
+    class Board : public Document<Board, board::Content>, private detail::Located<Board> {
     public:
         /// A document holding `content`, with no undo history and no file.  Its
         /// zones' fills become zoneFills().
@@ -1646,12 +1648,16 @@ namespace qicad {
         // Jobs derive results from the board in the background.  Each runs on its
         // own copy of the board, as it stood when the job began, so the board may
         // be read, edited or destroyed meanwhile.  Jobs never change the board,
-        // and a result only reaches it in commitJobs(), on the board's own thread:
+        // and a result only reaches it on the board's own thread, in commitJobs() or
+        // a call that waits or checks for one:
         //
         //     board.setStandardInputs(environment, rules);
-        //     board.ensureJob(board::JobKind::ZoneFill);
-        //     board.setJobsReadyHandler([] { /* get to the board's thread, and */ board.commitJobs(); });
-        //     // or, on the board's thread, simply: board.waitForJobs();
+        //     auto fills = board.runJob<board::JobKind::ZoneFill>();  // and waits for it
+        //
+        //     // or, with other work to do meanwhile:
+        //     auto token = board.startJob<board::JobKind::ZoneFill>();
+        //     ...
+        //     auto fills = board.waitForJob(token);  // or checkForJob(token), now and then
         //
         // A job runs once what it needs has been made for the board as it now
         // stands, and only when asked for, not on every edit.  An edit tells any
@@ -1703,9 +1709,75 @@ namespace qicad {
         /// As setStandardInputs(context.environment, the context's rules, kicadQuirks).
         void setStandardInputs(const ProjectContext& context, const std::set<drc::KiCadQuirk>& kicadQuirks = {});
 
-        /// Asks for job `kind`'s result, and through it its dependencies',
-        /// starting what can start (see commitJobs()).
-        void ensureJob(board::JobKind kind);
+        /// Starts job `Kind` in the background, unless its result is already
+        /// current (jobCurrent()).  Jobs it depends on run first if theirs are
+        /// not, each starting the next, so nothing more need be called for it to
+        /// finish.  Returns what to ask for its result by, which waitForJobs()
+        /// makes it unnecessary to keep.
+        template <board::JobKind Kind>
+        board::JobToken<Kind> startJob() {
+            return board::JobToken<Kind>(startJobOf(Kind));
+        }
+
+#if QICAD_EVENT_LOOP != QICAD_EVENT_LOOP_NONE
+        /// As startJob(), then has the event loop of the thread calling this, which
+        /// must be the board's, call `continuation` with what the job gives:
+        ///
+        ///     board.startJob<board::JobKind::DesignRules>([](Result<std::shared_ptr<const drc::Report>> report) { ... });
+        ///
+        /// It is called once, and never before this returns, with the result for
+        /// the board as it then stands: an edit meanwhile has the job run again
+        /// first.  It may do anything to the board, even destroy it, but must not
+        /// throw.  It is not called if the board is destroyed first, nor by
+        /// waitForJobs(), nor if the thread runs no event loop.  A copy of the board
+        /// does not take it; moving the board does.
+        template <board::JobKind Kind>
+        board::JobToken<Kind> startJob(std::function<void(board::JobOutcome<Kind>)> continuation) {
+            const auto token = startJob<Kind>();
+            if (continuation) {
+                whenFinished([token, continuation = std::move(continuation)](Board& document) mutable -> std::function<void()> {
+                    auto outcome = document.checkForJob(token);
+                    if (!outcome) {
+                        return nullptr;
+                    }
+                    return [continuation = std::move(continuation), outcome = std::move(*outcome)] { continuation(outcome); };
+                });
+            }
+            return token;
+        }
+#endif
+
+        /// On the board's thread: waits for the job `token` is for, and those it
+        /// needs, but no others, and gives its result, or why it failed.  The
+        /// result is for the board as it now stands: if that has changed since
+        /// the job ran, it runs again.  ErrorCode::InvalidArgument if `token` did
+        /// not come from this board.
+        template <board::JobKind Kind>
+        [[nodiscard]] board::JobOutcome<Kind> waitForJob(const board::JobToken<Kind>& token) {
+            if (auto finished = jobFinished(Kind, token._jobs, true); !finished) {
+                return std::unexpected(std::move(finished.error()));
+            }
+            return jobOutcome<Kind>();
+        }
+
+        /// As waitForJob(), but without waiting: none if the job has yet to
+        /// finish.  It need not be called for the job to go on; but a job that an
+        /// edit has overtaken only runs again, on a new copy of the board, from
+        /// this or another call to do with jobs.
+        template <board::JobKind Kind>
+        [[nodiscard]] std::optional<board::JobOutcome<Kind>> checkForJob(const board::JobToken<Kind>& token) {
+            const auto finished = jobFinished(Kind, token._jobs, false);
+            if (!finished) {
+                return std::unexpected(finished.error());
+            }
+            return *finished ? std::optional(jobOutcome<Kind>()) : std::nullopt;
+        }
+
+        /// Starts job `Kind` and waits for it: waitForJob(startJob<Kind>()).
+        template <board::JobKind Kind>
+        [[nodiscard]] board::JobOutcome<Kind> runJob() {
+            return waitForJob(startJob<Kind>());
+        }
 
         /// On the board's thread: moves the results of the jobs that have finished
         /// into the board, then starts what is asked for and can now start.
@@ -1742,9 +1814,7 @@ namespace qicad {
         //     // The authoritative list, made for the board's standard inputs, its
         //     // zones filled first by the ZoneFill job:
         //     board.setStandardInputs(environment, rules);
-        //     board.ensureJob(board::JobKind::DesignRules);
-        //     board.waitForJobs();  // or commitJobs() from a ready handler
-        //     std::shared_ptr<const drc::Report> report = board.designRuleReport();
+        //     Result<std::shared_ptr<const drc::Report>> report = board.runJob<board::JobKind::DesignRules>();
         //
         //     // Under any rules, comparable with KiCad's own check, its report
         //     // arriving on another thread:
@@ -2653,6 +2723,7 @@ namespace qicad {
 
     private:
         friend struct detail::BoardAccess;
+        friend class detail::Located<Board>;
 
         /// Selects the constructor making a job's copy of a board.
         struct ForJob {
@@ -2686,12 +2757,39 @@ namespace qicad {
         /// The top-level item and child index of `zone`, if it is on this board.
         [[nodiscard]] std::optional<std::pair<ItemId, std::optional<std::size_t>>> whereIs(const board::ZoneItem& zone) const;
 
+        /// Starts job `kind`, returning which document's jobs it is one of.
+        std::uint64_t startJobOf(board::JobKind kind);
+
+        /// Whether job `kind` has a result, or has failed, for this as it now
+        /// stands, starting it if not; and then waiting for it, if `wait`.
+        /// ErrorCode::InvalidArgument unless `jobs` is which jobs this one's are.
+        [[nodiscard]] Result<bool> jobFinished(board::JobKind kind, std::uint64_t jobs, bool wait);
+
+#if QICAD_EVENT_LOOP != QICAD_EVENT_LOOP_NONE
+        /// Has this thread's event loop ask `waiting` whether what it waits for
+        /// has finished, now and as each job does, and call what it returns.
+        void whenFinished(std::function<std::function<void()>(Board&)> waiting);
+#endif
+
+        /// What job `Kind`, which has finished, gives.
+        template <board::JobKind Kind>
+        [[nodiscard]] board::JobOutcome<Kind> jobOutcome() const;
+
         detail::Cache<std::vector<NetName>> _nets;
         /// The tracks, vias and pads near each land, for layer removal.
         detail::Cache<std::shared_ptr<const detail::CopperIndex>> _copperIndex;
         detail::BoardJobsHolder _jobs;
         bool _forJob = false;
     };
+
+    /// @cond
+    extern template board::JobOutcome<board::JobKind::Snapshot> Board::jobOutcome<board::JobKind::Snapshot>() const;
+    extern template board::JobOutcome<board::JobKind::TextSubstitution> Board::jobOutcome<board::JobKind::TextSubstitution>() const;
+    extern template board::JobOutcome<board::JobKind::SpatialIndex> Board::jobOutcome<board::JobKind::SpatialIndex>() const;
+    extern template board::JobOutcome<board::JobKind::Clearances> Board::jobOutcome<board::JobKind::Clearances>() const;
+    extern template board::JobOutcome<board::JobKind::ZoneFill> Board::jobOutcome<board::JobKind::ZoneFill>() const;
+    extern template board::JobOutcome<board::JobKind::DesignRules> Board::jobOutcome<board::JobKind::DesignRules>() const;
+    /// @endcond
 
     namespace detail {
         /// `item` without the zones' fills a footprint's content may hold.

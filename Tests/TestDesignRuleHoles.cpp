@@ -428,7 +428,7 @@ TEST_CASE("hole rules: a hole through a fill of another net") {
     const qicad::CustomRules rules = rulesOf("(rule \"far\" (constraint hole_clearance (min 1mm)))");
     qicad::Environment environment;
     fresh.setStandardInputs(environment, &rules);
-    fresh.ensureJob(qicad::board::JobKind::DesignRules);
+    fresh.startJob<qicad::board::JobKind::DesignRules>();
     fresh.waitForJobs();
     REQUIRE(!fresh.jobError(qicad::board::JobKind::DesignRules));
     const auto report = fresh.designRuleReport();
@@ -444,7 +444,7 @@ TEST_CASE("hole rules: a fill keeps clear of a hole as it is on the layer") {
         qicad::Board board = parsed(body, before);
         const qicad::Environment environment;
         board.setStandardInputs(environment, nullptr);
-        board.ensureJob(qicad::board::JobKind::DesignRules);
+        board.startJob<qicad::board::JobKind::DesignRules>();
         board.waitForJobs();
         REQUIRE(!board.jobError(qicad::board::JobKind::DesignRules));
         const auto report = board.designRuleReport();
@@ -470,7 +470,7 @@ TEST_CASE("hole rules: a fill keeps clear of a hole as it is on the layer") {
         qicad::Board board = parsed(body, before);
         const qicad::Environment environment;
         board.setStandardInputs(environment, nullptr);
-        board.ensureJob(qicad::board::JobKind::ZoneFill);
+        board.startJob<qicad::board::JobKind::ZoneFill>();
         board.waitForJobs();
         REQUIRE(!board.jobError(qicad::board::JobKind::ZoneFill));
         auto fill = board.copperShape(board.items()[1], "In1.Cu", environment);
@@ -489,7 +489,7 @@ TEST_CASE("hole rules: a fill keeps clear of a hole as it is on the layer") {
         const qicad::CustomRules rules = rulesOf("(rule \"gap\" (constraint physical_hole_clearance (min 0.5mm)))");
         const qicad::Environment environment;
         board.setStandardInputs(environment, &rules);
-        board.ensureJob(qicad::board::JobKind::ZoneFill);
+        board.startJob<qicad::board::JobKind::ZoneFill>();
         board.waitForJobs();
         REQUIRE(!board.jobError(qicad::board::JobKind::ZoneFill));
         const auto fill = board.copperShape(board.items()[1], "In1.Cu", environment);
@@ -505,7 +505,7 @@ TEST_CASE("hole rules: a fill keeps clear of a hole as it is on the layer") {
     qicad::Board board = parsed(backdrilled + plane);
     const qicad::Environment environment;
     board.setStandardInputs(environment, nullptr);
-    board.ensureJob(qicad::board::JobKind::ZoneFill);
+    board.startJob<qicad::board::JobKind::ZoneFill>();
     board.waitForJobs();
     REQUIRE(!board.jobError(qicad::board::JobKind::ZoneFill));
     const auto fill = board.copperShape(board.items()[1], "In1.Cu", environment);
@@ -734,7 +734,7 @@ TEST_CASE("hole rules: physical hole clearance holds on non-copper layers") {
     const qicad::CustomRules rules = rulesOf(rule);
     const qicad::Environment environment;
     viaJob.setStandardInputs(environment, &rules);
-    viaJob.ensureJob(qicad::board::JobKind::DesignRules);
+    viaJob.startJob<qicad::board::JobKind::DesignRules>();
     viaJob.waitForJobs();
     REQUIRE(!viaJob.jobError(qicad::board::JobKind::DesignRules));
     const auto report = viaJob.designRuleReport();
