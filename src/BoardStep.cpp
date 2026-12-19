@@ -149,7 +149,7 @@ namespace qicad {
                 dielectric.name = layer->name;
                 dielectric.below = lastCopper;
                 awaiting.push_back(out.dielectrics.size());
-                dielectric.prepreg = layer->type && *layer->type == "prepreg";
+                dielectric.prepreg = layer->insulator() == board::InsulatorType::Prepreg;
                 dielectric.colour = layer->properties.color;
                 dielectric.bottom = z;
                 z += std::max(detail::stackupThickness(*layer).value_or(0.0), 0.0);

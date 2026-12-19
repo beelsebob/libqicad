@@ -3945,9 +3945,53 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
         return detail::viaProtection(via, setup(), version());
     }
 
+    std::optional<board::ConductorType> board::StackupLayer::conductor() const {
+        if (name.ends_with(".Cu")) {
+            return ConductorType::Copper;
+        }
+        if (name.ends_with(".Paste")) {
+            return ConductorType::SolderPaste;
+        }
+        if (type == "copper" && !insulator()) {
+            return ConductorType::Copper;
+        }
+        return std::nullopt;
+    }
+
+    std::optional<board::InsulatorType> board::StackupLayer::insulator() const {
+        if (name.ends_with(".Mask")) {
+            return InsulatorType::SolderMask;
+        }
+        if (name.ends_with(".SilkS")) {
+            return InsulatorType::Silkscreen;
+        }
+        if (name.ends_with(".Cu") || name.ends_with(".Paste")) {
+            return std::nullopt;
+        }
+        if (type == "core") {
+            return InsulatorType::Core;
+        }
+        if (type == "prepreg") {
+            return InsulatorType::Prepreg;
+        }
+        return name.starts_with("dielectric") ? std::optional(InsulatorType::Other) : std::nullopt;
+    }
+
+    bool board::StackupLayer::isSubstrate() const {
+        const std::optional<InsulatorType> is = insulator();
+        return is == InsulatorType::Core || is == InsulatorType::Prepreg || is == InsulatorType::Other;
+    }
+
+    std::vector<board::StackupSublayer> board::StackupLayer::sections() const {
+        std::vector<StackupSublayer> out;
+        out.reserve(1 + sublayers.size());
+        out.push_back(properties);
+        out.insert(out.end(), sublayers.begin(), sublayers.end());
+        return out;
+    }
+
     bool detail::stackupBody(const board::StackupLayer& layer) {
-        return layer.name.ends_with(".Cu") || layer.name.starts_with("dielectric") || layer.type == std::optional<std::string>("core") ||
-               layer.type == std::optional<std::string>("prepreg");
+        return layer.conductor() == board::ConductorType::Copper || layer.isSubstrate();
     }
 
     std::optional<double> detail::stackupThickness(const board::StackupLayer& layer) {
@@ -4032,7 +4076,7 @@ std::string detail::dimensionValue(const board::DimensionFormat& format, double 
                 dielectricBefore[next] = dielectric;
                 foil[next] = *thickness;
                 ++next;
-            } else if (!layer.name.ends_with(".Cu")) {
+            } else if (layer.isSubstrate()) {
                 dielectric += *thickness;
             }
         }

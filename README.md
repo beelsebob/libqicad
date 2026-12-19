@@ -670,8 +670,28 @@ margins set the openings, the same in the exports. `GerberOptions::rules` and
 `StepOptions::rules` (`MeshOptions::model.rules` for glTF) override them for one export, with
 null for none. Without a list for `UndrawnItem`s, one text in a font that is not found fails the
 whole layer. With one, only that item or footprint child is left out; the exports and design rule
-checks never leave anything out this way. A default stackup
-leaves permittivity and loss tangent unset.
+checks never leave anything out this way.
+
+A stackup's layers run from the front to the back. Each says what it is and gives its sections as
+one list, so neither its name nor how the file splits a dielectric matters:
+
+```cpp
+for (const board::StackupLayer& layer : stackup.layers) {
+    if (layer.conductor() == board::ConductorType::Copper) {}      // or SolderPaste
+    if (layer.insulator() == board::InsulatorType::SolderMask) {}  // or Core, Prepreg, Silkscreen, Other
+    if (layer.isSubstrate()) {                                     // the board's body: Core, Prepreg or Other
+        for (const board::StackupSublayer& section : layer.sections()) {
+            section.thickness, section.epsilonR, section.lossTangent;  // each unset if not stored
+        }
+    }
+}
+```
+
+`InsulatorType::Other` is a `dielectric ...` layer that does not say whether it is core or prepreg.
+A layer whose name and type say nothing known has neither a conductor nor an insulator type.
+
+A default stackup leaves permittivity and loss tangent unset, and nothing is filled in for what a
+stored one leaves out: which values to take is for the program using it.
 
 ### Finding items and where they are
 

@@ -744,7 +744,7 @@ namespace qicad::detail {
                 if (inside && layer.name == stack[last]) {
                     return false;
                 }
-                if (inside && layer.type == std::optional<std::string>("core")) {
+                if (inside && layer.insulator() == board::InsulatorType::Core) {
                     return true;
                 }
                 inside = inside || layer.name == stack[first];

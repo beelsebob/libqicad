@@ -987,6 +987,90 @@ TEST_CASE("board stackup: a stored one is given as it is") {
     CHECK(board.effectiveStackup().layers.size() == 3);
 }
 
+TEST_CASE("board stackup: each layer says what it is") {
+    using Conductor = qicad::board::ConductorType;
+    using Insulator = qicad::board::InsulatorType;
+    const auto layer = [](std::string name, std::optional<std::string> type) {
+        qicad::board::StackupLayer out;
+        out.name = std::move(name);
+        out.type = std::move(type);
+        return out;
+    };
+    const struct {
+        const char* name;
+        std::optional<std::string> type;
+        std::optional<Conductor> conductor;
+        std::optional<Insulator> insulator;
+        bool substrate;
+    } cases[] = {
+        {"F.Cu", "copper", Conductor::Copper, {}, false},
+        {"In1.Cu", std::nullopt, Conductor::Copper, {}, false},
+        {"dielectric 1", "core", {}, Insulator::Core, true},
+        {"dielectric 2", "prepreg", {}, Insulator::Prepreg, true},
+        {"dielectric 3", std::nullopt, {}, Insulator::Other, true},
+        {"dielectric 4", "Bondply", {}, Insulator::Other, true},
+        // Named by hand: the type alone says.
+        {"Isola", "core", {}, Insulator::Core, true},
+        {"Isola", "prepreg", {}, Insulator::Prepreg, true},
+        {"Foil", "copper", Conductor::Copper, {}, false},
+        {"F.Mask", "Top Solder Mask", {}, Insulator::SolderMask, false},
+        {"B.Mask", std::nullopt, {}, Insulator::SolderMask, false},
+        {"F.Paste", "Top Solder Paste", Conductor::SolderPaste, {}, false},
+        {"B.SilkS", "Bottom Silk Screen", {}, Insulator::Silkscreen, false},
+        // A canonical layer is what its name says, whatever its type.
+        {"B.Cu", "core", Conductor::Copper, {}, false},
+        {"F.Paste", "core", Conductor::SolderPaste, {}, false},
+        {"dielectric 5", "copper", {}, Insulator::Other, true},
+        {"F.Mask", "prepreg", {}, Insulator::SolderMask, false},
+        {"Carrier", "Peelable", {}, {}, false},
+        {"", std::nullopt, {}, {}, false},
+    };
+    for (const auto& one : cases) {
+        CHECK(layer(one.name, one.type).conductor() == one.conductor);
+        CHECK(layer(one.name, one.type).insulator() == one.insulator);
+        CHECK(layer(one.name, one.type).isSubstrate() == one.substrate);
+    }
+}
+
+TEST_CASE("board stackup: a layer's sections are one list") {
+    const qicad::Board board = parsed("", "(stackup (layer \"F.Cu\" (type \"copper\") (thickness 0.035))"
+                                          " (layer \"dielectric 1\" (type \"prepreg\") (thickness 0.1) (epsilon_r 4.5) (loss_tangent 0.02)"
+                                          " addsublayer (thickness 0.2) (epsilon_r 4.6) addsublayer (material \"FR4\"))"
+                                          " (layer \"B.Cu\" (type \"copper\") (thickness 0.035)))");
+    const auto stackup = board.effectiveStackup();
+    REQUIRE(stackup.layers.size() == 3);
+    const auto foil = stackup.layers[0].sections();
+    REQUIRE(foil.size() == 1);
+    CHECK(foil[0].thickness == 0.035);
+    const auto sections = stackup.layers[1].sections();
+    REQUIRE(sections.size() == 3);
+    CHECK(sections[0].thickness == 0.1);
+    CHECK(sections[0].epsilonR == 4.5);
+    CHECK(sections[0].lossTangent == 0.02);
+    CHECK(sections[1].thickness == 0.2);
+    CHECK(sections[1].epsilonR == 4.6);
+    // What the file leaves out is not taken from the section before.
+    CHECK(!sections[1].lossTangent);
+    CHECK(sections[2].material == std::optional<std::string>("FR4"));
+    CHECK(!sections[2].thickness);
+}
+
+TEST_CASE("board stackup: a default one's layers say what they are") {
+    using Insulator = qicad::board::InsulatorType;
+    const auto read = qicad::Board::parse("(kicad_pcb (version 20260206) (layers (0 \"F.Cu\" signal) (4 \"In1.Cu\" signal) (6 \"In2.Cu\" signal)"
+                                          " (2 \"B.Cu\" signal) (1 \"F.Mask\" user) (3 \"B.Mask\" user)))");
+    REQUIRE(read.has_value());
+    std::vector<std::optional<Insulator>> insulators;
+    for (const auto& layer : read->effectiveStackup().layers) {
+        insulators.push_back(layer.insulator());
+        CHECK((layer.conductor() == qicad::board::ConductorType::Copper) == layer.name.ends_with(".Cu"));
+        CHECK(layer.sections().size() == 1);
+    }
+    const std::optional<Insulator> foil;
+    CHECK((insulators == std::vector<std::optional<Insulator>>{Insulator::SolderMask, foil, Insulator::Core, foil, Insulator::Prepreg, foil, Insulator::Core, foil,
+                                                              Insulator::SolderMask}));
+}
+
 TEST_CASE("via protection: a via's own, else the board's, else none") {
     const auto of = [](const std::string& own, const std::string& board) {
         const qicad::Board b = parsed(via(5, own), board);

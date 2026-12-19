@@ -1076,17 +1076,16 @@ namespace qicad {
                     continue;
                 }
                 nlohmann::ordered_json entry;
-                const std::string type = layer.type.value_or("");
-                if (layer.name.ends_with(".Cu")) {
+                if (layer.conductor() == board::ConductorType::Copper) {
                     entry["Type"] = "Copper";
-                } else if (detail::stackupBody(layer)) {
-                    entry["Type"] = "Dielectric";
-                } else if (layer.name.ends_with(".Mask")) {
-                    entry["Type"] = "SolderMask";
-                } else if (layer.name.ends_with(".SilkS")) {
-                    entry["Type"] = "Legend";
-                } else if (layer.name.ends_with(".Paste")) {
+                } else if (layer.conductor() == board::ConductorType::SolderPaste) {
                     entry["Type"] = "SolderPaste";
+                } else if (layer.insulator() == board::InsulatorType::SolderMask) {
+                    entry["Type"] = "SolderMask";
+                } else if (layer.insulator() == board::InsulatorType::Silkscreen) {
+                    entry["Type"] = "Legend";
+                } else if (layer.isSubstrate()) {
+                    entry["Type"] = "Dielectric";
                 } else {
                     continue;
                 }

@@ -37,6 +37,21 @@ namespace qicad::board {
         friend bool operator==(const StackupSublayer&, const StackupSublayer&) = default;
     };
 
+    /// What a conducting layer of a stackup is (see StackupLayer::conductor()).
+    enum class ConductorType {
+        Copper,
+        SolderPaste,  ///< F.Paste or B.Paste.
+    };
+
+    /// What an insulating layer of a stackup is (see StackupLayer::insulator()).
+    enum class InsulatorType {
+        Core,
+        Prepreg,
+        SolderMask,  ///< F.Mask or B.Mask.
+        Silkscreen,  ///< F.SilkS or B.SilkS.
+        Other,       ///< A `dielectric ...` whose type is absent or unknown.
+    };
+
     /// `(layer NAME (type TYPE) MEMBER... [addsublayer MEMBER...]...)` in a
     /// stackup.  NAME is a canonical board layer name, or a dielectric's name
     /// such as `dielectric 1`.  The members before the first `addsublayer` are
@@ -48,6 +63,22 @@ namespace qicad::board {
         std::optional<std::string> type;
         StackupSublayer properties;
         std::vector<StackupSublayer> sublayers;
+
+        /// What the layer is, if it conducts: by `name` if that is a copper,
+        /// mask, paste or silkscreen layer's, else by `type`.  At most one of
+        /// this and insulator() is set, and neither for a layer whose name and
+        /// type do not say.
+        [[nodiscard]] std::optional<ConductorType> conductor() const;
+        /// What the layer is, if it insulates, told as for conductor().
+        [[nodiscard]] std::optional<InsulatorType> insulator() const;
+        /// Whether it is an insulating part of the board's body, which counts
+        /// towards its thickness: Core, Prepreg or Other, not mask or
+        /// silkscreen.
+        [[nodiscard]] bool isSubstrate() const;
+        /// Every section in the order stored, `properties` and then
+        /// `sublayers`: at least one, and more only for a dielectric made of
+        /// several.  Copies; what the file leaves out is unset in them.
+        [[nodiscard]] std::vector<StackupSublayer> sections() const;
 
         friend bool operator==(const StackupLayer&, const StackupLayer&) = default;
     };
