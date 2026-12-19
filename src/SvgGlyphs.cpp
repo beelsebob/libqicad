@@ -1,6 +1,7 @@
-// Reading stroke centre lines from a font's OpenType SVG table: the table's
-// document index, just enough of XML to find a glyph's paths and their
-// presentation attributes, and SVG path data.
+/// @file
+/// Reading stroke centre lines from a font's OpenType SVG table: the table's
+/// document index, just enough of XML to find a glyph's paths and their
+/// presentation attributes, and SVG path data.
 #include "Detail/SvgGlyphs.hpp"
 
 #include <algorithm>

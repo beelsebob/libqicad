@@ -1,7 +1,8 @@
-// Choosing and changing items other than placed symbols and footprints:
-// Schematic::modifyItems() and Board::modifyItems() on wires, junctions,
-// labels, graphics, tracks and groups, `@type`, and the rule that a predicate
-// reading an attribute an item lacks does not choose it.
+/// @file
+/// Choosing and changing items other than placed symbols and footprints:
+/// Schematic::modifyItems() and Board::modifyItems() on wires, junctions,
+/// labels, graphics, tracks and groups, `@type`, and the rule that a predicate
+/// reading an attribute an item lacks does not choose it.
 #include <cmath>
 #include <cstddef>
 #include <cstdio>

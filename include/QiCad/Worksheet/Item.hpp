@@ -1,4 +1,5 @@
-// The items of a worksheet.  The conventions of Worksheet.hpp apply.
+/// @file
+/// The items of a worksheet.  The conventions of Worksheet.hpp apply.
 #pragma once
 
 #include <variant>
@@ -11,7 +12,9 @@ namespace qicad::worksheet {
     struct GeometryItem;
     struct TextItem;
 
+    /// A GeometryItem held by pointer, copied with what holds it.
     using GeometryItemPtr = Indirect<GeometryItem>;
+    /// A TextItem held by pointer, copied with what holds it.
     using TextItemPtr = Indirect<TextItem>;
 
     /// A typed item, or (when read leniently) an unknown root child kept as it

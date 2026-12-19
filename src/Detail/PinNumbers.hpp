@@ -1,4 +1,5 @@
-// Internal: the spelling of stacked pin numbers in symbol libraries.
+/// @file
+/// Internal: the spelling of stacked pin numbers in symbol libraries.
 #pragma once
 
 #include <string>

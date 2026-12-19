@@ -1,5 +1,6 @@
-// detail::drawBoard: a board's layers drawn as pages of painting operations,
-// a page for each layer group, for the PDF, PostScript and SVG writers.
+/// @file
+/// detail::drawBoard: a board's layers drawn as pages of painting operations,
+/// a page for each layer group, for the PDF, PostScript and SVG writers.
 #include <algorithm>
 #include <cmath>
 #include <condition_variable>

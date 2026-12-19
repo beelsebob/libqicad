@@ -1,3 +1,5 @@
+/// @file
+/// Environments, and the text variables they expand.
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>

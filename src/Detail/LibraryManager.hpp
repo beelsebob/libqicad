@@ -1,5 +1,6 @@
-// What LibraryManager keeps: see LibraryManager.hpp.  The pieces of install()
-// are here too, so that they can be tried without a network.
+/// @file
+/// What LibraryManager keeps: see LibraryManager.hpp.  The pieces of install()
+/// are here too, so that they can be tried without a network.
 #pragma once
 
 #include <filesystem>
@@ -19,6 +20,7 @@
 
 namespace qicad::detail {
 
+    /// An installed symbol library, read when it is first asked for.
     struct InstalledSymbolLibraryState {
         std::string name;
         std::filesystem::path path;
@@ -34,9 +36,12 @@ namespace qicad::detail {
         void load() const;
         /// The stored symbol named `name`, once loaded.
         [[nodiscard]] const Symbol* stored(std::string_view name) const;
+        /// The symbol called `name`; null if there is none.
         [[nodiscard]] const InstalledSymbol* find(std::string_view name) const;
     };
 
+    /// An installed footprint library, listed when it is first asked for, its footprints read one by
+    /// one.
     struct InstalledFootprintLibraryState {
         std::string name;
         std::filesystem::path path;
@@ -50,10 +55,13 @@ namespace qicad::detail {
 
         /// Lists the library, once.
         void list() const;
+        /// The footprint called `name`; null if there is none.
         [[nodiscard]] const InstalledFootprint* find(std::string_view name) const;
+        /// The footprint called `name`, read if it has not been.
         [[nodiscard]] Result<std::shared_ptr<const Footprint>> footprint(const std::string& name) const;
     };
 
+    /// What a LibraryManager holds.
     struct LibraryManagerState {
         std::vector<std::filesystem::path> searchPaths;
         std::vector<InstalledSymbolLibrary> symbolLibraries;

@@ -1,7 +1,8 @@
-// The keys and screen of the tool's full-screen menus (the settings menu of
-// SettingsMenu.hpp, the footprint assigner of FootprintAssigner.hpp): keys
-// read from a KeySource and lines drawn on a Screen, so that a menu can be
-// driven by a script as well as by the terminal (MenuTerminal).
+/// @file
+/// The keys and screen of the tool's full-screen menus (the settings menu of
+/// SettingsMenu.hpp, the footprint assigner of FootprintAssigner.hpp): keys
+/// read from a KeySource and lines drawn on a Screen, so that a menu can be
+/// driven by a script as well as by the terminal (MenuTerminal).
 #pragma once
 
 #include <cstddef>
@@ -17,6 +18,7 @@ namespace qicad::tool {
 
     /// A key pressed.
     struct Key {
+        /// Which key it is.
         enum class Kind {
             Text,  ///< A character, in `text`.
             Up,
@@ -66,6 +68,7 @@ namespace qicad::tool {
         virtual int read(int milliseconds) = 0;
 
     private:
+        /// The next byte, waiting at most `milliseconds` for it; below 0 when none comes.
         int byte(int milliseconds);
         std::vector<int> _pending;
     };
@@ -73,6 +76,7 @@ namespace qicad::tool {
     /// Keys from a string of the bytes a terminal would send, for scripts.
     class ScriptedKeys : public ByteKeys {
     public:
+        /// Keys whose bytes are `bytes`, as a terminal sends them.
         explicit ScriptedKeys(std::string bytes) : _bytes(std::move(bytes)) {}
 
     protected:
@@ -115,6 +119,7 @@ namespace qicad::tool {
         /// The line selected in a list (as it is drawn: for scripts).
         bool selected = false;
 
+        /// The text of the line, its spans joined.
         [[nodiscard]] std::string text() const {
             std::string out;
             for (const auto& span : spans) {
@@ -157,7 +162,9 @@ namespace qicad::tool {
 
     private:
         struct State;
+        /// A terminal open as `state`.
         explicit MenuTerminal(std::unique_ptr<State> state);
+        /// Writes `text` to the terminal.
         void write(const std::string& text);
         std::unique_ptr<State> _state;
         std::pair<std::size_t, std::size_t> _drawnSize{};

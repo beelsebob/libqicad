@@ -1,6 +1,7 @@
-// Projects and local state from older schemas, and for older KiCad releases:
-// the numbered migrations of `docs/KiCad File-Format Conventions.md`, "Project
-// and local-state migration", and "Settings conversion to KiCad 10".
+/// @file
+/// Projects and local state from older schemas, and for older KiCad releases:
+/// the numbered migrations of `docs/KiCad File-Format Conventions.md`, "Project
+/// and local-state migration", and "Settings conversion to KiCad 10".
 #include <algorithm>
 #include <array>
 #include <cmath>

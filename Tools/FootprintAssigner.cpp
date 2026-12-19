@@ -1,4 +1,5 @@
-// The footprint assigner of `qicad assignFootprints`: see FootprintAssigner.hpp.
+/// @file
+/// The footprint assigner of `qicad assignFootprints`: see FootprintAssigner.hpp.
 #include "FootprintAssigner.hpp"
 
 #include <algorithm>
@@ -385,6 +386,7 @@ namespace qicad::tool {
             return line;
         }
 
+        /// The assigner as it runs: the rows it shows, and what each key does to them.
         class Assigner {
         public:
             Assigner(const FootprintSource& source, KeySource& keys, Screen& screen, Clock now)
@@ -426,6 +428,7 @@ namespace qicad::tool {
             }
 
         private:
+            /// What keys are taken for.
             enum class Mode {
                 Browse,
                 Split,      ///< Choosing among the references of a row.
@@ -1940,7 +1943,7 @@ namespace qicad::tool {
             return std::nullopt;
         }
 
-        constexpr double slack = 1.0 + 1e-9;  // a rating of exactly 6.3V is in the 6.3V row
+        constexpr double slack = 1.0 + 1e-9;  ///< a rating of exactly 6.3V is in the 6.3V row
 
         /// The smallest size of `family`, by its first row rated `rating` or
         /// more (the first row for no rating), whose most is `value` or more;
@@ -1989,8 +1992,8 @@ namespace qicad::tool {
         constexpr double n = 1e-9;
         constexpr double u = 1e-6;
 
-        // Multilayer ceramic chip capacitors (X5R, X7R; C0G at the small
-        // values), by rated voltage.
+        /// Multilayer ceramic chip capacitors (X5R, X7R; C0G at the small
+        /// values), by rated voltage.
         constexpr std::string_view ceramicChipSizes[] = {
             "Capacitor_SMD:C_0201_0603Metric", "Capacitor_SMD:C_0402_1005Metric", "Capacitor_SMD:C_0603_1608Metric", "Capacitor_SMD:C_0805_2012Metric",
             "Capacitor_SMD:C_1206_3216Metric", "Capacitor_SMD:C_1210_3225Metric", "Capacitor_SMD:C_1812_4532Metric", "Capacitor_SMD:C_2220_5650Metric",
@@ -2009,8 +2012,8 @@ namespace qicad::tool {
             {2000, {0, 0, 0, 0, 1 * n, 4.7 * n, 10 * n, 22 * n}},
         };
 
-        // Leaded ceramic capacitors (radial multilayer and disc), by rated
-        // voltage, by body diameter.
+        /// Leaded ceramic capacitors (radial multilayer and disc), by rated
+        /// voltage, by body diameter.
         constexpr std::string_view ceramicLeadedSizes[] = {
             "Capacitor_THT:C_Disc_D3.0mm_W1.6mm_P2.50mm", "Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm",
             "Capacitor_THT:C_Disc_D7.5mm_W5.0mm_P5.00mm", "Capacitor_THT:C_Disc_D10.0mm_W2.5mm_P5.00mm",
@@ -2025,8 +2028,8 @@ namespace qicad::tool {
             {3000, {0, 0.47 * n, 1 * n, 2.2 * n}},
         };
 
-        // Aluminium electrolytic chip capacitors (vertical cans), by rated
-        // voltage, by can diameter × height.
+        /// Aluminium electrolytic chip capacitors (vertical cans), by rated
+        /// voltage, by can diameter × height.
         constexpr std::string_view electrolyticChipSizes[] = {
             "Capacitor_SMD:CP_Elec_4x5.4",    "Capacitor_SMD:CP_Elec_5x5.4", "Capacitor_SMD:CP_Elec_6.3x5.4",   "Capacitor_SMD:CP_Elec_6.3x7.7",
             "Capacitor_SMD:CP_Elec_8x10",     "Capacitor_SMD:CP_Elec_10x10", "Capacitor_SMD:CP_Elec_12.5x13.5", "Capacitor_SMD:CP_Elec_16x17.5",
@@ -2045,8 +2048,8 @@ namespace qicad::tool {
             {400, {0, 0, 0, 0, 2.2 * u, 4.7 * u, 10 * u, 33 * u}},
         };
 
-        // Aluminium electrolytic radial capacitors, by rated voltage, by can
-        // diameter (in the heights usual for each).
+        /// Aluminium electrolytic radial capacitors, by rated voltage, by can
+        /// diameter (in the heights usual for each).
         constexpr std::string_view electrolyticLeadedSizes[] = {
             "Capacitor_THT:CP_Radial_D5.0mm_P2.00mm",  "Capacitor_THT:CP_Radial_D6.3mm_P2.50mm",  "Capacitor_THT:CP_Radial_D8.0mm_P3.50mm",
             "Capacitor_THT:CP_Radial_D10.0mm_P5.00mm", "Capacitor_THT:CP_Radial_D12.5mm_P5.00mm", "Capacitor_THT:CP_Radial_D16.0mm_P7.50mm",
@@ -2067,8 +2070,8 @@ namespace qicad::tool {
             {450, {0, 0, 1 * u, 4.7 * u, 10 * u, 22 * u, 33 * u}},
         };
 
-        // Solid tantalum chip capacitors (manganese dioxide), by rated voltage,
-        // by EIA case (Kemet's letter).
+        /// Solid tantalum chip capacitors (manganese dioxide), by rated voltage,
+        /// by EIA case (Kemet's letter).
         constexpr std::string_view tantalumChipSizes[] = {
             "Capacitor_Tantalum_SMD:CP_EIA-2012-12_Kemet-R", "Capacitor_Tantalum_SMD:CP_EIA-3216-18_Kemet-A",
             "Capacitor_Tantalum_SMD:CP_EIA-3528-21_Kemet-B", "Capacitor_Tantalum_SMD:CP_EIA-6032-28_Kemet-C",
@@ -2086,7 +2089,7 @@ namespace qicad::tool {
             {50, {0, 0.1 * u, 0.47 * u, 2.2 * u, 4.7 * u, 15 * u}},
         };
 
-        // Dipped tantalum bead capacitors, by rated voltage, by bead diameter.
+        /// Dipped tantalum bead capacitors, by rated voltage, by bead diameter.
         constexpr std::string_view tantalumLeadedSizes[] = {
             "Capacitor_THT:CP_Radial_Tantal_D4.5mm_P2.50mm", "Capacitor_THT:CP_Radial_Tantal_D5.0mm_P2.50mm",
             "Capacitor_THT:CP_Radial_Tantal_D6.0mm_P2.50mm", "Capacitor_THT:CP_Radial_Tantal_D7.0mm_P2.50mm",
@@ -2102,8 +2105,8 @@ namespace qicad::tool {
             {50, {0.47 * u, 1 * u, 2.2 * u, 4.7 * u, 10 * u, 15 * u}},
         };
 
-        // Chip ferrite beads, by rated current: the most impedance (at
-        // 100MHz) plentiful in each size.
+        /// Chip ferrite beads, by rated current: the most impedance (at
+        /// 100MHz) plentiful in each size.
         constexpr std::string_view beadChipSizes[] = {
             "Inductor_SMD:L_0201_0603Metric", "Inductor_SMD:L_0402_1005Metric", "Inductor_SMD:L_0603_1608Metric",
             "Inductor_SMD:L_0805_2012Metric", "Inductor_SMD:L_1206_3216Metric",
@@ -2118,7 +2121,7 @@ namespace qicad::tool {
             {6, {0, 0, 0, 120, 120}},
         };
 
-        // Chip inductors (multilayer and wire-wound), by rated current.
+        /// Chip inductors (multilayer and wire-wound), by rated current.
         constexpr std::string_view inductorChipSizes[] = {
             "Inductor_SMD:L_0201_0603Metric", "Inductor_SMD:L_0402_1005Metric", "Inductor_SMD:L_0603_1608Metric",
             "Inductor_SMD:L_0805_2012Metric", "Inductor_SMD:L_1206_3216Metric", "Inductor_SMD:L_1210_3225Metric",
@@ -2142,10 +2145,10 @@ namespace qicad::tool {
         constexpr Family tantalumLeaded{tantalumLeadedSizes, tantalumLeadedRows};
         constexpr Family beadChip{beadChipSizes, beadChipRows};
 
-        // Resistors: each size's rated power, and the range of resistance
-        // plentiful in it (0Ω jumpers in every size).  Thick-film chips, and
-        // leaded metal and carbon film (the larger wire-wound too, below 1Ω),
-        // lying flat.
+        /// Resistors: each size's rated power, and the range of resistance
+        /// plentiful in it (0Ω jumpers in every size).  Thick-film chips, and
+        /// leaded metal and carbon film (the larger wire-wound too, below 1Ω),
+        /// lying flat.
         struct ResistorSize {
             std::string_view footprint;
             double power;
@@ -2158,7 +2161,7 @@ namespace qicad::tool {
             {"Resistor_SMD:R_1206_3216Metric", 0.25, 0.005, 10e6},   {"Resistor_SMD:R_1210_3225Metric", 0.5, 0.01, 1e6},
             {"Resistor_SMD:R_2010_5025Metric", 0.75, 0.01, 1e6},     {"Resistor_SMD:R_2512_6332Metric", 1, 0.001, 1e6},
         };
-        // DIN 0207 (¼W) before 0204 (⅛W): it is the one with the most parts.
+        /// DIN 0207 (¼W) before 0204 (⅛W): it is the one with the most parts.
         constexpr ResistorSize resistorLeadedSizes[] = {
             {"Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal", 0.25, 1, 10e6},
             {"Resistor_THT:R_Axial_DIN0309_L9.0mm_D3.2mm_P12.70mm_Horizontal", 0.5, 1, 10e6},
@@ -2233,6 +2236,7 @@ namespace qicad::tool {
 
     namespace {
 
+        /// What a capacitor's dielectric is, as far as the choice of footprint goes.
         enum class Dielectric { Ceramic, Electrolytic, Tantalum };
 
         /// likelyFootprint(), through hole if `leaded`, and for a capacitor,

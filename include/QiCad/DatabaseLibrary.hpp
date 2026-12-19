@@ -1,19 +1,20 @@
-// Data model of KiCad database library descriptors (`*.kicad_dbl`).
-//
-// A descriptor is JSON configuration for a database-backed symbol library: an
-// ODBC connection and, for each database table exposed as a sub-library, the
-// columns that supply the row key, symbol and footprint identifiers, intrinsic
-// symbol properties and ordinary fields.  It holds neither the database nor
-// any symbols, and nothing here connects to a database.
-//
-// As in the project model, a scalar member with a documented default is a
-// std::optional: absent means the default and is not written.  `meta.version`
-// is required.  The other members canonical output requires (a table's name,
-// table, key, symbols and footprints columns, a field's column and name) are
-// always written; when absent on reading they are empty.  Unknown members of every object are kept
-// in its `extra`.  An `extra` member that lenient reading rejected (a known
-// member of the wrong JSON type) is written back in place of a typed member
-// still holding its empty or absent value.
+/// @file
+/// Data model of KiCad database library descriptors (`*.kicad_dbl`).
+///
+/// A descriptor is JSON configuration for a database-backed symbol library: an
+/// ODBC connection and, for each database table exposed as a sub-library, the
+/// columns that supply the row key, symbol and footprint identifiers, intrinsic
+/// symbol properties and ordinary fields.  It holds neither the database nor
+/// any symbols, and nothing here connects to a database.
+///
+/// As in the project model, a scalar member with a documented default is a
+/// std::optional: absent means the default and is not written.  `meta.version`
+/// is required.  The other members canonical output requires (a table's name,
+/// table, key, symbols and footprints columns, a field's column and name) are
+/// always written; when absent on reading they are empty.  Unknown members of every object are kept
+/// in its `extra`.  An `extra` member that lenient reading rejected (a known
+/// member of the wrong JSON type) is written back in place of a typed member
+/// still holding its empty or absent value.
 #pragma once
 
 #include <cstdint>
@@ -50,13 +51,13 @@ namespace qicad {
             std::optional<std::string> name;
             /// Default "".
             std::optional<std::string> description;
-            databaseLibrary::Source source;
-            std::vector<databaseLibrary::TableMapping> libraries;
-            databaseLibrary::Cache cache;
+            databaseLibrary::Source source;                        ///< How the database is reached.
+            std::vector<databaseLibrary::TableMapping> libraries;  ///< The tables exposed as sub-libraries, in file order.
+            databaseLibrary::Cache cache;                          ///< How rows read are cached.
             /// Whether a row key alone identifies a symbol across every mapping, so
             /// that keys are not prefixed by the sub-library name.  Default false.
             std::optional<bool> globallyUniqueKeys;
-            Json extra = Json::object();
+            Json extra = Json::object();  ///< Members this library does not type, kept as read.
 
             friend bool operator==(const Content&, const Content&) = default;
         };
@@ -97,16 +98,20 @@ namespace qicad {
         /// Default "".
         [[nodiscard]] const std::optional<std::string>& description() const noexcept { return content().description; }
 
+        /// How the database is reached.
         [[nodiscard]] const databaseLibrary::Source& source() const noexcept { return content().source; }
 
+        /// The tables exposed as sub-libraries, in file order.
         [[nodiscard]] const std::vector<databaseLibrary::TableMapping>& libraries() const noexcept { return content().libraries; }
 
+        /// How rows read are cached.
         [[nodiscard]] const databaseLibrary::Cache& cache() const noexcept { return content().cache; }
 
         /// Whether a row key alone identifies a symbol across every mapping, so
         /// that keys are not prefixed by the sub-library name.  Default false.
         [[nodiscard]] const std::optional<bool>& globallyUniqueKeys() const noexcept { return content().globallyUniqueKeys; }
 
+        /// Members this library does not type, kept as read.
         [[nodiscard]] const Json& extra() const noexcept { return content().extra; }
 
         /// Whether the descriptor declares a schema newer than this library
@@ -120,45 +125,54 @@ namespace qicad {
         /// The identifier of each element of `libraries`, by index.
         [[nodiscard]] const std::vector<ItemId>& libraryIds() const { return idsOf(&databaseLibrary::Content::libraries); }
 
+        /// Where in `libraries` the element `id` identifies is, if there is one.
         [[nodiscard]] std::optional<std::size_t> indexOfLibrary(ItemId id) const { return indexIn(&databaseLibrary::Content::libraries, id); }
 
+        /// The element of `libraries` that `id` identifies; null if there is none.
         [[nodiscard]] const databaseLibrary::TableMapping* findLibrary(ItemId id) const { return findIn(&databaseLibrary::Content::libraries, id); }
 
-        // --- reading and writing --------------------------------------------------
-        //
-        // `//` and `/* */` comments are accepted.  Strict
-        // reading refuses a root that is not an object, a missing `meta` or
-        // `meta.version` (or one that is not a non-negative integer), a `libraries`
-        // that is not an array, a table or field entry that is not an object, a known
-        // member of the wrong JSON type, and two tables sharing a nonempty name
-        // (DuplicateEntry).  Other missing members take their defaults (empty for the
-        // members canonical output requires); databaseMappingProblems() reports
-        // what must still be filled in before a database is used.  Lenient reading
-        // keeps a wrongly typed member in its object's `extra`, keeps duplicate
-        // names, and drops a non-object table or field entry, with diagnostics.  A
-        // version-0 descriptor is upgraded: its `ki_description` and `ki_fp_filters`
-        // field records supply the table properties (the last one wins) and remain
-        // ordinary fields.  A newer version is read and marked (isNewerVersion(),
-        // and a diagnostic in lenient mode).
-        //
-        // Writing produces meta.version databaseLibrary::versions::current, every
-        // table's required members and its properties and fields, and only the
-        // defaulted scalars that are present; tables and fields keep their order, and
-        // no comments are written.  Strict writing refuses what strict reading
-        // refuses, a `/` in a sub-library name and a negative cache value.  A
-        // descriptor read from (or a file declaring) a newer version is refused
-        // unless options allow the downgrade, and even then (ConversionRefused) when
-        // it holds members this library does not interpret.  The stored password is
-        // written unless options omit it.
+        /// @name Reading and writing
+        ///
+        /// C++ comments, of a line or a block, are accepted.  Strict
+        /// reading refuses a root that is not an object, a missing `meta` or
+        /// `meta.version` (or one that is not a non-negative integer), a `libraries`
+        /// that is not an array, a table or field entry that is not an object, a known
+        /// member of the wrong JSON type, and two tables sharing a nonempty name
+        /// (DuplicateEntry).  Other missing members take their defaults (empty for the
+        /// members canonical output requires); databaseMappingProblems() reports
+        /// what must still be filled in before a database is used.  Lenient reading
+        /// keeps a wrongly typed member in its object's `extra`, keeps duplicate
+        /// names, and drops a non-object table or field entry, with diagnostics.  A
+        /// version-0 descriptor is upgraded: its `ki_description` and `ki_fp_filters`
+        /// field records supply the table properties (the last one wins) and remain
+        /// ordinary fields.  A newer version is read and marked (isNewerVersion(),
+        /// and a diagnostic in lenient mode).
+        ///
+        /// Writing produces meta.version databaseLibrary::versions::current, every
+        /// table's required members and its properties and fields, and only the
+        /// defaulted scalars that are present; tables and fields keep their order, and
+        /// no comments are written.  Strict writing refuses what strict reading
+        /// refuses, a `/` in a sub-library name and a negative cache value.  A
+        /// descriptor read from (or a file declaring) a newer version is refused
+        /// unless options allow the downgrade, and even then (ConversionRefused) when
+        /// it holds members this library does not interpret.  The stored password is
+        /// written unless options omit it.
+        /// @{
 
+        /// Read `text`, a whole file's text, strictly.
         [[nodiscard]] static Result<DatabaseLibrary> parse(std::string_view text);
+        /// As parse(text), but as `options` says, with the diagnostics of what was read past.
         [[nodiscard]] static Result<ReadResult<DatabaseLibrary>> parse(std::string_view text, const ReadOptions& options);
+        /// Read a descriptor already parsed as JSON.
         [[nodiscard]] static Result<ReadResult<DatabaseLibrary>> fromJson(const Json& document, const ReadOptions& options = {});
 
         /// Read a file whose name ends in ".kicad_dbl".
         [[nodiscard]] static Result<DatabaseLibrary> read(const std::filesystem::path& path);
+        /// As read(path), but as `options` says, with the diagnostics of what was read past.
         [[nodiscard]] static Result<ReadResult<DatabaseLibrary>> read(const std::filesystem::path& path, const ReadOptions& options);
+        /// The document as JSON, as write() writes it.
         [[nodiscard]] Result<Json> toJson(const WriteOptions& options = {}) const;
+        /// The text write() writes.
         [[nodiscard]] Result<std::string> serialize(const WriteOptions& options = {}) const;
 
         /// Write atomically to a file whose name ends in ".kicad_dbl".  An existing
@@ -170,6 +184,7 @@ namespace qicad {
         [[nodiscard]] std::vector<Error> validate() const;
 
         friend bool operator==(const DatabaseLibrary&, const DatabaseLibrary&) = default;
+        /// @}
     };
 
     /// Changes a DatabaseLibrary within Document::transaction, recording each change.
@@ -180,24 +195,34 @@ namespace qicad {
     public:
         using MutableBase::MutableBase;
 
+        /// Set `version`.
         void setVersion(std::int64_t value) { set(&databaseLibrary::Content::version, std::move(value)); }
 
+        /// Set `filename`.
         void setFilename(std::optional<std::string> value) { set(&databaseLibrary::Content::filename, std::move(value)); }
 
+        /// Set `metadataExtra`.
         void setMetadataExtra(Json value) { set(&databaseLibrary::Content::metadataExtra, std::move(value)); }
 
+        /// Set `name`.
         void setName(std::optional<std::string> value) { set(&databaseLibrary::Content::name, std::move(value)); }
 
+        /// Set `description`.
         void setDescription(std::optional<std::string> value) { set(&databaseLibrary::Content::description, std::move(value)); }
 
+        /// Set `source`.
         void setSource(databaseLibrary::Source value) { set(&databaseLibrary::Content::source, std::move(value)); }
 
+        /// Replace all of `libraries`; every element gets a new identifier.
         void setLibraries(std::vector<databaseLibrary::TableMapping> value) { set(&databaseLibrary::Content::libraries, std::move(value)); }
 
+        /// Set `cache`.
         void setCache(databaseLibrary::Cache value) { set(&databaseLibrary::Content::cache, std::move(value)); }
 
+        /// Set `globallyUniqueKeys`.
         void setGloballyUniqueKeys(std::optional<bool> value) { set(&databaseLibrary::Content::globallyUniqueKeys, std::move(value)); }
 
+        /// Set `extra`.
         void setExtra(Json value) { set(&databaseLibrary::Content::extra, std::move(value)); }
 
         /// Append to `libraries`, returning the new element's identifier.
@@ -208,6 +233,7 @@ namespace qicad {
             return insert(&databaseLibrary::Content::libraries, index, std::move(value));
         }
 
+        /// Remove the element of `libraries` that `id` identifies.
         [[nodiscard]] Result<void> removeLibrary(ItemId id) { return remove(&databaseLibrary::Content::libraries, id); }
 
         /// Replace an element's value; it keeps its identifier and position.
@@ -216,6 +242,7 @@ namespace qicad {
         }
     };
 
+    /// A shared pointer to a DatabaseLibrary.
     using DatabaseLibraryPtr = std::shared_ptr<DatabaseLibrary>;
 
     /// The name, within the descriptor's library-table nickname, of the symbol

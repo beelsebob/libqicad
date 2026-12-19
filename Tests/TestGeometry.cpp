@@ -1,3 +1,5 @@
+/// @file
+/// Lines, boxes, polygons and the shapes made of them.
 #include <cmath>
 #include <cstddef>
 #include <limits>

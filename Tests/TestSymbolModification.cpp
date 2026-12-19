@@ -1,6 +1,7 @@
-// Choosing placed symbols and changing their fields: Schematic::filterSymbols(),
-// mapSymbols() and modifyItems(), the expressions and transforms, their
-// types, and their text forms.
+/// @file
+/// Choosing placed symbols and changing their fields: Schematic::filterSymbols(),
+/// mapSymbols() and modifyItems(), the expressions and transforms, their
+/// types, and their text forms.
 #include <cmath>
 #include <cstddef>
 #include <filesystem>

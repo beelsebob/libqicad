@@ -1,5 +1,6 @@
-// An owning pointer with value semantics, for holding a document's items by
-// pointer so that headers need only declare them (see Board/Item.hpp).
+/// @file
+/// An owning pointer with value semantics, for holding a document's items by
+/// pointer so that headers need only declare them (see Board/Item.hpp).
 #pragma once
 
 #include <functional>
@@ -75,6 +76,7 @@ namespace qicad {
             return *this;
         }
 
+        /// Take the value `other` holds.
         Indirect& operator=(Indirect&& other) noexcept {
             Indirect moved(std::move(other));
             swap(moved);
@@ -87,21 +89,28 @@ namespace qicad {
             }
         }
 
+        /// Exchange values with `other`.
         void swap(Indirect& other) noexcept {
             std::swap(_value, other._value);
             std::swap(_operations, other._operations);
         }
 
+        /// The value held.
         [[nodiscard]] T& operator*() noexcept { return *_value; }
 
+        /// The value held.
         [[nodiscard]] const T& operator*() const noexcept { return *_value; }
 
+        /// The value held.
         [[nodiscard]] T* operator->() noexcept { return _value; }
 
+        /// The value held.
         [[nodiscard]] const T* operator->() const noexcept { return _value; }
 
+        /// The value held, or nullptr once moved from.
         [[nodiscard]] T* get() noexcept { return _value; }
 
+        /// The value held, or nullptr once moved from.
         [[nodiscard]] const T* get() const noexcept { return _value; }
 
         /// Whether it holds a value (false only once moved from).
@@ -211,6 +220,7 @@ namespace qicad {
             std::forward<Variant>(variant));
     }
 
+    /// std::get_if, giving the value an Indirect alternative holds.
     template <class T, class... Alternatives>
     [[nodiscard]] T* getIf(std::variant<Alternatives...>* variant) noexcept {
         if constexpr (detail::holdsDirectly<T, Alternatives...>) {
@@ -221,6 +231,7 @@ namespace qicad {
         }
     }
 
+    /// std::get_if, giving the value an Indirect alternative holds.
     template <class T, class... Alternatives>
     [[nodiscard]] const T* getIf(const std::variant<Alternatives...>* variant) noexcept {
         if constexpr (detail::holdsDirectly<T, Alternatives...>) {
@@ -231,6 +242,7 @@ namespace qicad {
         }
     }
 
+    /// std::holds_alternative, for an alternative held directly or by an Indirect.
     template <class T, class... Alternatives>
     [[nodiscard]] bool holdsAlternative(const std::variant<Alternatives...>& variant) noexcept {
         if constexpr (detail::holdsDirectly<T, Alternatives...>) {
@@ -240,6 +252,7 @@ namespace qicad {
         }
     }
 
+    /// std::get, giving the value an Indirect alternative holds.
     template <class T, class... Alternatives>
     [[nodiscard]] T& get(std::variant<Alternatives...>& variant) {
         if constexpr (detail::holdsDirectly<T, Alternatives...>) {
@@ -249,6 +262,7 @@ namespace qicad {
         }
     }
 
+    /// std::get, giving the value an Indirect alternative holds.
     template <class T, class... Alternatives>
     [[nodiscard]] const T& get(const std::variant<Alternatives...>& variant) {
         if constexpr (detail::holdsDirectly<T, Alternatives...>) {

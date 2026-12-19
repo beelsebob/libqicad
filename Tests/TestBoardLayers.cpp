@@ -1,5 +1,6 @@
-// The board's layer table: wildcards, finding layers by either name, their
-// display order, and what they hold.
+/// @file
+/// The board's layer table: wildcards, finding layers by either name, their
+/// display order, and what they hold.
 #include <string>
 #include <utility>
 #include <vector>

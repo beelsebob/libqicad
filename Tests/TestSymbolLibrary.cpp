@@ -1,4 +1,5 @@
-// Reading, writing and validating .kicad_sym symbol libraries.
+/// @file
+/// Reading, writing and validating .kicad_sym symbol libraries.
 #include <filesystem>
 #include <fstream>
 #include <iterator>

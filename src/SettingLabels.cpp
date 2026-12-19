@@ -1,5 +1,6 @@
-// Friendly names for settings and their groups, for menus to show in place of
-// their keys.  The wording is libqicad's own.
+/// @file
+/// Friendly names for settings and their groups, for menus to show in place of
+/// their keys.  The wording is libqicad's own.
 #include <string_view>
 #include <unordered_map>
 

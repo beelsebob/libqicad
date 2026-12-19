@@ -1,5 +1,6 @@
-// Database library descriptors (.kicad_dbl): model helpers, reading, writing
-// and validation.
+/// @file
+/// Database library descriptors (.kicad_dbl): model helpers, reading, writing
+/// and validation.
 #include <algorithm>
 #include <filesystem>
 #include <iterator>
@@ -298,7 +299,7 @@ namespace qicad {
 
     Result<ReadResult<DatabaseLibrary>> DatabaseLibrary::parse(std::string_view text, const ReadOptions& options) {
         ParseContext ctx(options.validation);
-        // Readers accept // and /* */ comments; the writer never emits them.
+        // Readers accept C++ comments, of a line or a block; the writer never emits them.
         auto document = parseJsonText(text, ctx);
         if (!document) {
             return std::unexpected(document.error());

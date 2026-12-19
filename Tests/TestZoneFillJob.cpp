@@ -1,6 +1,7 @@
-// The ZoneFill job refilling only what an edit affects: the zone edited, zones
-// near what was edited, and zones below those that they could touch.  What it
-// leaves standing must be exactly what filling the whole board would have made.
+/// @file
+/// The ZoneFill job refilling only what an edit affects: the zone edited, zones
+/// near what was edited, and zones below those that they could touch.  What it
+/// leaves standing must be exactly what filling the whole board would have made.
 #include <algorithm>
 #include <array>
 #include <condition_variable>

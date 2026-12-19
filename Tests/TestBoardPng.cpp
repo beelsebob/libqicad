@@ -1,3 +1,5 @@
+/// @file
+/// Boards drawn as PNG.
 #include <cstddef>
 #include <cstdlib>
 #include <cstdint>

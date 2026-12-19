@@ -1,5 +1,6 @@
-// Checking a board's drilled holes: against copper and each other, their sizes,
-// their lands, and stacks of microvias.
+/// @file
+/// Checking a board's drilled holes: against copper and each other, their sizes,
+/// their lands, and stacks of microvias.
 #include <algorithm>
 #include <cmath>
 #include <cstddef>

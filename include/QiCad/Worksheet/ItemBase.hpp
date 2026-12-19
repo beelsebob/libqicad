@@ -1,5 +1,6 @@
-// The members shared by every worksheet item.  The conventions of Worksheet.hpp
-// apply.
+/// @file
+/// The members shared by every worksheet item.  The conventions of Worksheet.hpp
+/// apply.
 #pragma once
 
 #include <cstdint>
@@ -17,6 +18,7 @@ namespace qicad::worksheet {
         AllButFirst,  ///< `notonpage1`
     };
 
+    /// The keyword a file spells it with.
     [[nodiscard]] std::string_view to_string(Pages pages) noexcept;
 
     /// The members shared by every item kind.
@@ -35,7 +37,7 @@ namespace qicad::worksheet {
         /// `(incrx DISTANCE)`, `(incry DISTANCE)`: the offset of each repeated
         /// copy from the one before; absent means 0.
         std::optional<double> incrementX;
-        std::optional<double> incrementY;
+        std::optional<double> incrementY;  ///< How far each copy is below or above the one before; absent means 0.
         /// Members that could not be interpreted (lenient reading only).
         Extra extra;
 

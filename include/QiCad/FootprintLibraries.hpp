@@ -1,9 +1,10 @@
-// The footprint libraries an application sees, and the footprints they hold, as
-// `docs/Library Table File Format.md` describes them: a global and a project
-// `fp-lib-table` combined (LibraryTable::resolve), each footprint read when it
-// is first wanted.
-//
-// See LibraryPaths.hpp for the variables a table's URIs are expanded with.
+/// @file
+/// The footprint libraries an application sees, and the footprints they hold, as
+/// `docs/Library Table File Format.md` describes them: a global and a project
+/// `fp-lib-table` combined (LibraryTable::resolve), each footprint read when it
+/// is first wanted.
+///
+/// See LibraryPaths.hpp for the variables a table's URIs are expanded with.
 #pragma once
 
 #include <expected>
@@ -39,7 +40,7 @@ namespace qicad {
 
         /// Why a footprint cannot be had, and what was found wanting.
         struct Missing {
-            Problem problem = Problem::NoLibrary;
+            Problem problem = Problem::NoLibrary;  ///< Which part of the way to it is wanting.
             /// What was found wanting, in our own words.
             std::string message;
             /// For LibraryUnavailable: the library's URI, its variables
@@ -73,6 +74,7 @@ namespace qicad {
                                                                                                 const std::optional<std::filesystem::path>& projectTable,
                                                                                                 const libraryTable::ResolveOptions& options = {});
 
+        /// The libraries looked in, as the library tables give them.
         [[nodiscard]] const libraryTable::ResolvedLibraries& libraries() const noexcept { return _libraries; }
 
         /// The footprint `libraryId` (`NICKNAME:ITEM`, split at its first colon;

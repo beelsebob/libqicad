@@ -1,4 +1,5 @@
-// The keys and screen of the tool's full-screen menus: see Terminal.hpp.
+/// @file
+/// The keys and screen of the tool's full-screen menus: see Terminal.hpp.
 #include "Terminal.hpp"
 
 #include <algorithm>
@@ -380,6 +381,7 @@ namespace qicad::tool {
 
 #else
 
+    /// The terminal, and how it was set before.
     struct MenuTerminal::State {
         int descriptor = -1;
         termios was{};

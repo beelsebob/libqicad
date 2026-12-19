@@ -1,20 +1,21 @@
-// Internal: version-control-friendly writing.
-//
-// An ordinary save over an existing file keeps that file's layout: the new
-// canonical text is merged with the existing text, node by node.  Both texts
-// are parsed into span trees (which remember where every node lies in its
-// text).  An unchanged node is copied from the existing text byte for byte;
-// a changed scalar is replaced in place; a changed list or object is merged
-// child by child.  A new node is laid out like the nearest existing sibling
-// of the same kind (merged into it, as a changed node would be), or, with no
-// such sibling, copied from the canonical text and re-indented to the
-// surrounding layout, with the file's newline convention.  Children keep the
-// existing file's order, with new ones placed beside their related siblings.
-//
-// A merge never decides what a document means.  Each candidate is read back
-// with the format's own reader and must give exactly the model the canonical
-// text gives; otherwise the next candidate is tried (the same merge in the
-// canonical order), and finally the canonical text itself is written.
+/// @file
+/// Internal: version-control-friendly writing.
+///
+/// An ordinary save over an existing file keeps that file's layout: the new
+/// canonical text is merged with the existing text, node by node.  Both texts
+/// are parsed into span trees (which remember where every node lies in its
+/// text).  An unchanged node is copied from the existing text byte for byte;
+/// a changed scalar is replaced in place; a changed list or object is merged
+/// child by child.  A new node is laid out like the nearest existing sibling
+/// of the same kind (merged into it, as a changed node would be), or, with no
+/// such sibling, copied from the canonical text and re-indented to the
+/// surrounding layout, with the file's newline convention.  Children keep the
+/// existing file's order, with new ones placed beside their related siblings.
+///
+/// A merge never decides what a document means.  Each candidate is read back
+/// with the format's own reader and must give exactly the model the canonical
+/// text gives; otherwise the next candidate is tried (the same merge in the
+/// canonical order), and finally the canonical text itself is written.
 #pragma once
 
 #include <cstddef>
@@ -33,6 +34,7 @@
 
 namespace qicad::detail::layout {
 
+    /// What a SpanNode is.
     enum class Kind {
         Scalar,     ///< An atom, string, number or literal.
         Container,  ///< A list, object, array, object member or whole document.
@@ -65,11 +67,12 @@ namespace qicad::detail::layout {
     /// The library tables' S-expressions have a lexical profile of their own (see
     /// LibraryTable.cpp), so their span trees come from their own lexer.
     enum class Syntax {
-        Sexpr,
-        Json,
-        LibraryTable
+        Sexpr,        ///< S-expressions.
+        Json,         ///< JSON.
+        LibraryTable  ///< Library tables.
     };
 
+    /// How a text is to be parsed into SpanNodes.
     struct LayoutSyntax {
         Syntax syntax = Syntax::Sexpr;
         /// S-expressions: the format's lexical options.
@@ -77,7 +80,7 @@ namespace qicad::detail::layout {
         /// S-expressions: `|` is a token of its own inside unquoted atoms (the
         /// board and footprint rule from format 20240706).
         bool splitBars = false;
-        /// JSON: whether `//` and `/* */` comments are accepted.
+        /// JSON: whether C++ comments, of a line or a block, are accepted.
         bool jsonComments = false;
     };
 
@@ -114,10 +117,12 @@ namespace qicad::detail::layout {
         return LayoutSyntax{.syntax = Syntax::Json, .jsonComments = comments};
     }
 
+    /// The syntax of S-expressions, with `options`.
     inline LayoutSyntax sexprSyntax(const sexpr::ParseOptions& options = {}, bool splitBars = false) {
         return LayoutSyntax{.syntax = Syntax::Sexpr, .sexprOptions = options, .splitBars = splitBars};
     }
 
+    /// The syntax of library tables.
     inline LayoutSyntax libraryTableSyntax() {
         return LayoutSyntax{.syntax = Syntax::LibraryTable};
     }

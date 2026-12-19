@@ -1,4 +1,5 @@
-// Variable expansion in library-table URIs.
+/// @file
+/// Variable expansion in library-table URIs.
 #pragma once
 
 #include <functional>
@@ -12,7 +13,7 @@ namespace qicad::libraryTable {
 
     /// A URI with its variables expanded.
     struct ExpandedUri {
-        std::string text;
+        std::string text;  ///< The text, expanded as far as it could be.
         /// Names of the variables that could not be resolved; they are left in
         /// `text` as written.  A row with any is unusable.
         std::vector<std::string> unresolved;

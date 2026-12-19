@@ -1,23 +1,24 @@
-// Internal: jobs that derive results from a document in the background.
-//
-// A family of jobs is an enum whose last enumerator is `count`.  JobTraits ties
-// each enumerator to its result, the jobs whose results it needs, and how it
-// is run:
-//
-//     template <>
-//     struct JobTraits<Family::Index> {
-//         using Output = Index;
-//         static constexpr std::array needs{Family::Snapshot};
-//         static Result<Index> run(const JobRun<Index>& job, const Snapshot& snapshot);
-//     };
-//
-// A job's `run` is a function of its inputs, which it receives in the order
-// `needs` lists them.  It writes only to its own result, and never touches the
-// document, so what it reads cannot change under it.  A job needs only jobs
-// before it in the enum, so a cycle does not compile.  A job with
-// `fromOwner = true` has no `run`: the owner of the engine stores its results,
-// as a job that must read the document itself does.
-//
+/// @file
+/// Internal: jobs that derive results from a document in the background.
+///
+/// A family of jobs is an enum whose last enumerator is `count`.  JobTraits ties
+/// each enumerator to its result, the jobs whose results it needs, and how it
+/// is run:
+///
+///     template <>
+///     struct JobTraits<Family::Index> {
+///         using Output = Index;
+///         static constexpr std::array needs{Family::Snapshot};
+///         static Result<Index> run(const JobRun<Index>& job, const Snapshot& snapshot);
+///     };
+///
+/// A job's `run` is a function of its inputs, which it receives in the order
+/// `needs` lists them.  It writes only to its own result, and never touches the
+/// document, so what it reads cannot change under it.  A job needs only jobs
+/// before it in the enum, so a cycle does not compile.  A job with
+/// `fromOwner = true` has no `run`: the owner of the engine stores its results,
+/// as a job that must read the document itself does.
+///
 /// The engine belongs to the thread owning the document, and so do the results it
 /// shows.  A job runs on the shared pool, holding a reference to each of its
 /// inputs, so that replacing a result never disturbs a job reading it.  Once it

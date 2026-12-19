@@ -1,4 +1,5 @@
-// Board text and text boxes.  The conventions of Board.hpp apply.
+/// @file
+/// Board text and text boxes.  The conventions of Board.hpp apply.
 #pragma once
 
 #include <optional>
@@ -20,11 +21,12 @@ namespace qicad::board {
     /// rendering (`render_cache`) is kept in `extra`.
     struct TextItem : public PlacedItem, ParentedItem {
     public:
+        /// An empty text at `position`, on `layer`.
         explicit TextItem(const geo::RigidTransform& position = {}, const std::string& layer = {})
         : PlacedItem(position, layer)
         {}
 
-        qicad::Text text;
+        qicad::Text text;  ///< The text and its effects.
         /// Members of `(effects ...)` other than the typed ones.
         Extra effectsExtra;
         /// `knockout` after the layer name: the text is cut out of a filled area.
@@ -61,20 +63,21 @@ namespace qicad::board {
     /// written when there are no corner points.
     struct TextBoxItem : PlacedItem, ParentedItem {
     public:
+        /// An empty text box at `position`, on `layer`.
         explicit TextBoxItem(const geo::RigidTransform& position = {}, const std::string& layer = {})
         : PlacedItem(position, layer)
         {}
 
-        Text text;
+        Text text;  ///< The text in it and its effects.
         /// Members of `(effects ...)` other than the typed ones.
         Extra effectsExtra;
-        std::optional<Point2d> end;
-        std::vector<PathElement> points;
-        std::optional<Margins> margins;
+        std::optional<Point2d> end;       ///< Its corner opposite `position`, when it is not turned.
+        std::vector<PathElement> points;  ///< Its corners, when it is turned.
+        std::optional<Margins> margins;   ///< The space between its edges and its text.
         /// `knockout` after the layer name.
         bool knockout = false;
-        std::optional<bool> border;
-        std::optional<Stroke> stroke;
+        std::optional<bool> border;    ///< Whether its outline is drawn.
+        std::optional<Stroke> stroke;  ///< How its outline is drawn.
 
         /// The outlines of the text's glyphs, set inside the frame: the frame (its
         /// corners turned back by the text's angle about its placement) less

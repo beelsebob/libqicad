@@ -1,5 +1,6 @@
-// The member files of a symbol-library directory.  The conventions of
-// SymbolLibraryDirectory.hpp apply.
+/// @file
+/// The member files of a symbol-library directory.  The conventions of
+/// SymbolLibraryDirectory.hpp apply.
 #pragma once
 
 #include <filesystem>
@@ -15,15 +16,15 @@ namespace qicad::symbolLibraryDirectory {
     struct MemberFile {
         /// The file name, extension included (`passives.kicad_sym`).
         std::string fileName;
-        std::filesystem::path path;
+        std::filesystem::path path;  ///< The file's path.
 
         friend bool operator==(const MemberFile&, const MemberFile&) = default;
     };
 
     /// The file a member was read from, and what was read from it.
     struct MemberSource {
-        std::filesystem::path path;
-        symbolLibrary::Content library;
+        std::filesystem::path path;      ///< The file's path.
+        symbolLibrary::Content library;  ///< What was read from it.
 
         friend bool operator==(const MemberSource&, const MemberSource&) = default;
     };
@@ -33,7 +34,7 @@ namespace qicad::symbolLibraryDirectory {
         /// The file name inside the directory, extension included.  Writing
         /// stores `library` under this name.
         std::string fileName;
-        symbolLibrary::Content library;
+        symbolLibrary::Content library;  ///< The symbol library it holds.
         /// Set when the member was read (a copy of the document as read), unset
         /// for a new one.  Writing leaves a member's file alone while `library`
         /// still equals the source's and the file to write is the source file.
@@ -49,8 +50,8 @@ namespace qicad::symbolLibraryDirectory {
     /// rewritten or deleted by SymbolLibraryDirectory::write, and no other
     /// member may be stored under its name.
     struct MemberFailure {
-        std::string fileName;
-        Error error;
+        std::string fileName;  ///< The file's name, extension included.
+        Error error;           ///< Why it could not be read.
 
         friend bool operator==(const MemberFailure&, const MemberFailure&) = default;
     };

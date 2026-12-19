@@ -1,5 +1,6 @@
-// LibraryManager: where libraries are kept, finding and listing them and their
-// contents, and installing them from archives and repositories.
+/// @file
+/// LibraryManager: where libraries are kept, finding and listing them and their
+/// contents, and installing them from archives and repositories.
 #include <archive.h>
 #include <archive_entry.h>
 #include <git2.h>

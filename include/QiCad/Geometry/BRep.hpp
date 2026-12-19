@@ -1,6 +1,7 @@
-// A boundary representation of a shape in the plane: closed loops of lines,
-// circular arcs, elliptical arcs, cubic Béziers and offsets of the last two,
-// templated on the type their points' elements are stored as, like Vector.
+/// @file
+/// A boundary representation of a shape in the plane: closed loops of lines,
+/// circular arcs, elliptical arcs, cubic Béziers and offsets of the last two,
+/// templated on the type their points' elements are stored as, like Vector.
 #pragma once
 
 #include <algorithm>
@@ -45,7 +46,7 @@ namespace qicad::geo {
     struct BRep {
         using value_type = T;
 
-        static constexpr std::size_t dimensions = 2;
+        static constexpr std::size_t dimensions = 2;  ///< How many dimensions it has.
 
         /// One piece of a loop's boundary.  Offsets of elliptical arcs and
         /// Béziers, which no other kind of edge can follow exactly, are the
@@ -55,7 +56,7 @@ namespace qicad::geo {
 
         /// A closed run of edges.
         struct Loop {
-            std::vector<Edge> edges;
+            std::vector<Edge> edges;  ///< Its edges, each starting where the one before ends.
 
             /// The area enclosed, positive when the loop turns from the x axis
             /// toward the y axis and negative the other way, as
@@ -117,7 +118,7 @@ namespace qicad::geo {
             friend bool operator==(const Loop&, const Loop&) = default;
         };
 
-        std::vector<Loop> loops;
+        std::vector<Loop> loops;  ///< Its loops: outer boundaries, and the holes in them.
 
         /// Where `edge` starts.
         [[nodiscard]] static Vector<2, T> startPoint(const Edge& edge) noexcept {
@@ -1155,9 +1156,9 @@ namespace qicad::geo {
 
         /// A point on the boundary of each of two shapes, and how far apart they are.
         struct Approach {
-            Vector<2, T> here;
-            Vector<2, T> there;
-            T distance{};
+            Vector<2, T> here;   ///< The point on this shape.
+            Vector<2, T> there;  ///< The point on the other.
+            T distance{};        ///< The distance between them.
         };
 
         /// A shape made ready to measure others against, finding the edges near
@@ -1167,6 +1168,7 @@ namespace qicad::geo {
         /// used from several threads at once.
         class Measure {
         public:
+            /// `shape`, made ready.
             explicit Measure(const BRep& shape) : _shape(&shape), _tolerance(shape.defaultTolerance()) {
                 std::vector<Box<2, T>> boxes;
                 boxes.reserve(edgeCount(shape));
@@ -1697,7 +1699,7 @@ namespace qicad::geo {
             return out;
         }
 
-        // A tolerance in proportion to the shape's size.
+        /// A tolerance in proportion to the shape's size.
         [[nodiscard]] T defaultTolerance() const noexcept {
             const Box<2, T> box = boundingBox();
             T extent{};
@@ -1709,19 +1711,19 @@ namespace qicad::geo {
 
     private:
 
-        // Whether `edge` stays at one point.
+        /// Whether `edge` stays at one point.
         [[nodiscard]] static bool pointLike(const Edge& edge) noexcept {
             const Box<2, T> box = std::visit([](const auto& e) { return Box<2, T>{e.boundingBox()}; }, edge);
             return box.min() == box.max();
         }
 
-        // Which way `edge` runs, as a unit vector, at `s` along it, or
-        // `arriving` at its end there (see heading()).
+        /// Which way `edge` runs, as a unit vector, at `s` along it, or
+        /// `arriving` at its end there (see heading()).
         [[nodiscard]] static Vector<2, T> headingAt(const Edge& edge, T s, bool arriving) noexcept {
             return unit(heading(jetOf(edge, s), arriving));
         }
 
-        // A loop through `points` in order, back to the first, as lines.
+        /// A loop through `points` in order, back to the first, as lines.
         [[nodiscard]] static BRep polygon(std::initializer_list<Vector<2, T>> points) {
             const std::vector<Vector<2, T>> at(points);
             Loop loop;
@@ -1731,11 +1733,11 @@ namespace qicad::geo {
             return {{std::move(loop)}};
         }
 
-        // The region the line 2h long square across `edge`, centred on it,
-        // sweeps along it, added to `parts`: a rectangle about a line, a
-        // piece of an annulus about a circular arc (or sectors, where it
-        // reaches the centre), and for other edges the region between
-        // their offsets either side (see curveBody()).
+        /// The region the line 2h long square across `edge`, centred on it,
+        /// sweeps along it, added to `parts`: a rectangle about a line, a
+        /// piece of an annulus about a circular arc (or sectors, where it
+        /// reaches the centre), and for other edges the region between
+        /// their offsets either side (see curveBody()).
         static void bodyOf(const Edge& edge, T h, std::vector<BRep>& parts) {
             const T pi = std::numbers::pi_v<T>;
             const auto line = [&](const Line<2, T>& l) {
@@ -1801,9 +1803,9 @@ namespace qicad::geo {
                 edge);
         }
 
-        // The join at `corner`, arriving heading `in` and leaving heading
-        // `out` (unit vectors), on the outside of the turn, added to `parts`
-        // (see strokedRun()).
+        /// The join at `corner`, arriving heading `in` and leaving heading
+        /// `out` (unit vectors), on the outside of the turn, added to `parts`
+        /// (see strokedRun()).
         static void joinOf(const Vector<2, T>& corner, const Vector<2, T>& in, const Vector<2, T>& out, T h, const StrokeStyle<T>& style, T tolerance,
                            std::vector<BRep>& parts) {
             using Style = StrokeStyle<T>;
@@ -1826,8 +1828,8 @@ namespace qicad::geo {
             }
         }
 
-        // The cap at `end` of a run heading `outward` (a unit vector) away
-        // from it, added to `parts`.
+        /// The cap at `end` of a run heading `outward` (a unit vector) away
+        /// from it, added to `parts`.
         static void capOf(const Vector<2, T>& end, const Vector<2, T>& outward, T h, typename StrokeStyle<T>::Cap kind, std::vector<BRep>& parts) {
             using Cap = typename StrokeStyle<T>::Cap;
             const Vector<2, T> n = leftOf(outward) * h;
@@ -1839,7 +1841,7 @@ namespace qicad::geo {
             }
         }
 
-        // A dash of no length at `point`, heading `heading`: its two caps.
+        /// A dash of no length at `point`, heading `heading`: its two caps.
         [[nodiscard]] static BRep dot(const Vector<2, T>& point, const Vector<2, T>& heading, T h, typename StrokeStyle<T>::Cap kind) {
             using Cap = typename StrokeStyle<T>::Cap;
             if (kind == Cap::round) {
@@ -1853,10 +1855,10 @@ namespace qicad::geo {
             return {};
         }
 
-        // The bodies of the run of `edges`, none of which stays at one point,
-        // and a disk of radius `h` about each of its ends and corners, added
-        // to `parts`: with the bodies, its round joins and (unless `closed`)
-        // caps.
+        /// The bodies of the run of `edges`, none of which stays at one point,
+        /// and a disk of radius `h` about each of its ends and corners, added
+        /// to `parts`: with the bodies, its round joins and (unless `closed`)
+        /// caps.
         static void roundParts(const std::vector<Edge>& edges, bool closed, T h, std::vector<BRep>& parts) {
             for (const Edge& edge : edges) {
                 bodyOf(edge, h, parts);
@@ -1867,8 +1869,8 @@ namespace qicad::geo {
             }
         }
 
-        // The bodies, joins and (unless `closed`) caps of the run of
-        // `edges`, none of which stays at one point, added to `parts`.
+        /// The bodies, joins and (unless `closed`) caps of the run of
+        /// `edges`, none of which stays at one point, added to `parts`.
         static void runParts(const std::vector<Edge>& edges, bool closed, T h, const StrokeStyle<T>& style, T tolerance, std::vector<BRep>& parts) {
             for (const Edge& edge : edges) {
                 bodyOf(edge, h, parts);
@@ -1884,9 +1886,9 @@ namespace qicad::geo {
             }
         }
 
-        // How long `edge` is from its start to `s` along it: exactly for a
-        // line or circular arc, and otherwise by Gauss-Legendre quadrature
-        // over 32 pieces, far closer than any tolerance a shape is taken to.
+        /// How long `edge` is from its start to `s` along it: exactly for a
+        /// line or circular arc, and otherwise by Gauss-Legendre quadrature
+        /// over 32 pieces, far closer than any tolerance a shape is taken to.
         [[nodiscard]] static T lengthTo(const Edge& edge, T s) noexcept {
             if (const auto* line = std::get_if<Line<2, T>>(&edge)) {
                 return static_cast<T>(line->direction().magnitude()) * s;
@@ -1910,7 +1912,7 @@ namespace qicad::geo {
             return out * step / 2;
         }
 
-        // Where along `edge`, `whole` long, it is `length` from its start.
+        /// Where along `edge`, `whole` long, it is `length` from its start.
         [[nodiscard]] static T placeAtLength(const Edge& edge, T length, T whole) noexcept {
             if (std::holds_alternative<Line<2, T>>(edge) || std::holds_alternative<Arc<T>>(edge)) {
                 return std::clamp(length / whole, T{}, T{1});
@@ -1923,16 +1925,16 @@ namespace qicad::geo {
             return (lo + hi) / 2;
         }
 
-        // One dash: its edges, or where it is and which way the run heads
-        // there when it has no length.
+        /// One dash: its edges, or where it is and which way the run heads
+        /// there when it has no length.
         struct Dash {
             std::vector<Edge> edges;
             Vector<2, T> point;
             Vector<2, T> direction;
         };
 
-        // The dashes `style` breaks the run of `edges` into, none of which
-        // stays at one point, starting at `start`.
+        /// The dashes `style` breaks the run of `edges` into, none of which
+        /// stays at one point, starting at `start`.
         [[nodiscard]] static std::vector<Dash> dashesOf(const std::vector<Edge>& edges, const Vector<2, T>& start, const StrokeStyle<T>& style) {
             std::vector<T> pattern;
             for (const T d : style.dashes) {
@@ -1989,14 +1991,15 @@ namespace qicad::geo {
             return out;
         }
 
+        /// What two shapes are put together by.
         enum class Operation {
-            unite,
-            intersect,
-            subtract
+            unite,      ///< What is in either.
+            intersect,  ///< What is in both.
+            subtract    ///< What is in the first alone.
         };
 
-        // Each shape split where it meets the other, keeping the pieces of
-        // its boundary that bound the result.
+        /// Each shape split where it meets the other, keeping the pieces of
+        /// its boundary that bound the result.
         [[nodiscard]] BRep combined(const BRep& other, Operation operation, T tolerance) const {
             if (tolerance <= T{}) {
                 tolerance = std::max(defaultTolerance(), other.defaultTolerance());
@@ -2068,8 +2071,8 @@ namespace qicad::geo {
             return out;
         }
 
-        // A curve's point and its first, second and third derivatives at a
-        // parameter.
+        /// A curve's point and its first, second and third derivatives at a
+        /// parameter.
         struct Jet {
             Vector<2, T> point;
             Vector<2, T> first;
@@ -2095,11 +2098,11 @@ namespace qicad::geo {
             return {curve.pointAt(t), derivativeAt(curve, t), second, third};
         }
 
-        // Which way the curve a jet describes is heading: along its first
-        // derivative, or where that vanishes, along the first that doesn't.
-        // Where the curve stops with its second derivative not vanishing,
-        // that's the way it sets off again, so a curve `arriving` at its end
-        // there is heading the other way.
+        /// Which way the curve a jet describes is heading: along its first
+        /// derivative, or where that vanishes, along the first that doesn't.
+        /// Where the curve stops with its second derivative not vanishing,
+        /// that's the way it sets off again, so a curve `arriving` at its end
+        /// there is heading the other way.
         [[nodiscard]] static Vector<2, T> heading(const Jet& j, bool arriving) noexcept {
             if (j.first != Vector<2, T>{}) {
                 return j.first;
@@ -2115,8 +2118,8 @@ namespace qicad::geo {
             return length > T{} ? v * (T{1} / length) : Vector<2, T>{};
         }
 
-        // The unit vector a quarter turn from the x axis toward the y axis
-        // from the direction of `v`.
+        /// The unit vector a quarter turn from the x axis toward the y axis
+        /// from the direction of `v`.
         [[nodiscard]] static Vector<2, T> leftOf(const Vector<2, T>& v) noexcept {
             const Vector<2, T> d = unit(v);
             return {-d.y(), d.x()};
@@ -2124,8 +2127,8 @@ namespace qicad::geo {
 
         [[nodiscard]] static Angle<T> direction(const Vector<2, T>& v) noexcept { return Angle<T>::radians(std::atan2(v.y(), v.x())); }
 
-        // The half turn of radius `h` about `center` from the side `from`
-        // points to, turning from the x axis toward the y axis.
+        /// The half turn of radius `h` about `center` from the side `from`
+        /// points to, turning from the x axis toward the y axis.
         [[nodiscard]] static Arc<T> cap(const Vector<2, T>& center, const Vector<2, T>& from, T h) noexcept {
             return {center, h, direction(from), Angle<T>::degrees(T{180})};
         }
@@ -2134,11 +2137,11 @@ namespace qicad::geo {
             return {{Loop{{Arc<T>{center, radius, Angle<T>::degrees(T{}), Angle<T>::degrees(T{360})}}}}};
         }
 
-        // The stretch of line a Bézier whose points all lie along one covers,
-        // if they do to within rounding: from as far as the curve goes one
-        // way along it to as far as it goes the other.  Such a curve can stop
-        // and turn back, which way its offsets turn there lost to rounding,
-        // as where the default font draws a dot back and forth.
+        /// The stretch of line a Bézier whose points all lie along one covers,
+        /// if they do to within rounding: from as far as the curve goes one
+        /// way along it to as far as it goes the other.  Such a curve can stop
+        /// and turn back, which way its offsets turn there lost to rounding,
+        /// as where the default font draws a dot back and forth.
         [[nodiscard]] static std::optional<Line<2, T>> straightened(const Bezier<2, T>& curve) noexcept {
             const std::array points{curve.start, curve.control1, curve.control2, curve.end};
             // The line through the two points furthest apart.
@@ -2171,8 +2174,8 @@ namespace qicad::geo {
             return Line<2, T>{from + along * reach.start.x(), from + along * reach.end.x()};
         }
 
-        // A capsule: the right side forward, round the end, the left side
-        // back and round the start.
+        /// A capsule: the right side forward, round the end, the left side
+        /// back and round the start.
         [[nodiscard]] static BRep strokeLine(const Line<2, T>& line, T h) {
             if (line.start == line.end) {
                 return disk(line.start, h);
@@ -2282,9 +2285,9 @@ namespace qicad::geo {
 
         [[nodiscard]] static Offset asOffset(const Bezier<2, T>& e) noexcept { return {e, T{}, T{}, T{1}}; }
 
-        // Which side of its base the left of `curve`, as it runs, is: 1 for
-        // the base's left, where it runs the way its base does and is not
-        // folded back, and -1 otherwise.  `curve` should have no cusps.
+        /// Which side of its base the left of `curve`, as it runs, is: 1 for
+        /// the base's left, where it runs the way its base does and is not
+        /// folded back, and -1 otherwise.  `curve` should have no cusps.
         [[nodiscard]] static T orientation(const Offset& curve) noexcept {
             for (const T s : {T{0.5}, T{0.25}, T{0.75}, T{0.125}, T{0.875}, T{}, T{1}}) {
                 const T dot = curve.derivativeAt(s).dot(curve.baseJet(curve.baseParameter(s)).first);
@@ -2295,19 +2298,19 @@ namespace qicad::geo {
             return curve.to >= curve.from ? T{1} : T{-1};
         }
 
-        // `curve`, which has no cusps between its ends, moved `h` to its
-        // left as it runs: another offset of the same base.
+        /// `curve`, which has no cusps between its ends, moved `h` to its
+        /// left as it runs: another offset of the same base.
         [[nodiscard]] static Offset beside(const Offset& curve, T h) noexcept {
             return {curve.base, curve.distance + orientation(curve) * h, curve.from, curve.to};
         }
 
-        // Whether `curve` is a whole ellipse moved along its normal, a loop.
+        /// Whether `curve` is a whole ellipse moved along its normal, a loop.
         [[nodiscard]] static bool wholeLoop(const Offset& curve) noexcept {
             const auto* arc = std::get_if<EllipseArc<T>>(&curve.base);
             return arc != nullptr && std::abs(arc->sweep.radians() * (curve.to - curve.from)) >= 2 * std::numbers::pi_v<T> * (1 - T{1} / 1048576);
         }
 
-        // How far `curve` turns from its start to its end, summed along it.
+        /// How far `curve` turns from its start to its end, summed along it.
         [[nodiscard]] static T turning(const Offset& curve) noexcept {
             const std::size_t count = std::max<std::size_t>(16, curve.steps());
             T out{};
@@ -2324,10 +2327,10 @@ namespace qicad::geo {
             return out;
         }
 
-        // Where `curve` between `lo1` and `hi1` crosses itself between `lo2`
-        // and `hi2` (lo1 < hi1 <= lo2 < hi2), the crossing nearest `hi1`
-        // when there's more than one: where polylines through the two
-        // stretches cross, settled by Newton's method to full precision.
+        /// Where `curve` between `lo1` and `hi1` crosses itself between `lo2`
+        /// and `hi2` (lo1 < hi1 <= lo2 < hi2), the crossing nearest `hi1`
+        /// when there's more than one: where polylines through the two
+        /// stretches cross, settled by Newton's method to full precision.
         [[nodiscard]] static std::optional<std::pair<T, T>> selfCrossing(const Offset& curve, T lo1, T hi1, T lo2, T hi2) {
             if (!(hi1 > lo1) || !(hi2 > lo2)) {
                 return std::nullopt;
@@ -2391,10 +2394,10 @@ namespace qicad::geo {
             return best;
         }
 
-        // A side of a stroke or a body: the stretches of it kept once its
-        // folds are trimmed, in order, and where it runs backward up to its
-        // start or end, the cusp that fold begins at (to which the stretch
-        // beside it is kept).  `whole` when it runs backward all along.
+        /// A side of a stroke or a body: the stretches of it kept once its
+        /// folds are trimmed, in order, and where it runs backward up to its
+        /// start or end, the cusp that fold begins at (to which the stretch
+        /// beside it is kept).  `whole` when it runs backward all along.
         struct Trim {
             std::vector<std::pair<T, T>> keep;
             std::optional<T> startFold;
@@ -2402,11 +2405,11 @@ namespace qicad::geo {
             bool whole = false;
         };
 
-        // The stretches of `side`, an offset beside `centre`, kept once each
-        // fold is trimmed: wherever it runs backward against `centre`, it's
-        // kept only up to where it crosses itself before the fold and from
-        // where it crosses back after it.  None if such a crossing isn't
-        // found, as where two folds run into each other.
+        /// The stretches of `side`, an offset beside `centre`, kept once each
+        /// fold is trimmed: wherever it runs backward against `centre`, it's
+        /// kept only up to where it crosses itself before the fold and from
+        /// where it crosses back after it.  None if such a crossing isn't
+        /// found, as where two folds run into each other.
         [[nodiscard]] static std::optional<Trim> trimmed(const Offset& side, const Offset& centre) {
             std::vector<T> cuts{T{}};
             for (const T s : side.cusps()) {
@@ -2451,10 +2454,10 @@ namespace qicad::geo {
             return out;
         }
 
-        // Where `side`, going from `from` toward `toward`, first leaves the
-        // circle of radius `r` about `center`: `from` itself if it starts
-        // outside, and none if it never leaves.  Found among even steps and
-        // narrowed by bisection.
+        /// Where `side`, going from `from` toward `toward`, first leaves the
+        /// circle of radius `r` about `center`: `from` itself if it starts
+        /// outside, and none if it never leaves.  Found among even steps and
+        /// narrowed by bisection.
         [[nodiscard]] static std::optional<T> leavingCircle(const Offset& side, T from, T toward, const Vector<2, T>& center, T r) {
             const auto outside = [&](T s) { return (side.pointAt(s) - center).magnitude() > r; };
             if (outside(from)) {
@@ -2476,9 +2479,9 @@ namespace qicad::geo {
             return std::nullopt;
         }
 
-        // The edges round `center` from `from` to `to`, turning from the x
-        // axis toward the y axis, at radius `r`: an arc, with lines to and
-        // from it where either point isn't on its circle.
+        /// The edges round `center` from `from` to `to`, turning from the x
+        /// axis toward the y axis, at radius `r`: an arc, with lines to and
+        /// from it where either point isn't on its circle.
         static void capEdges(const Vector<2, T>& center, const Vector<2, T>& from, const Vector<2, T>& to, T r, std::vector<Edge>& out) {
             const T pi = std::numbers::pi_v<T>;
             const Vector<2, T> a = center + unit(from - center) * r;
@@ -2498,9 +2501,9 @@ namespace qicad::geo {
             }
         }
 
-        // The region between `centre` and `side`, an offset beside it, either
-        // to its right (`right`) or to its left, joined by lines across its
-        // ends, turning from the x axis toward the y axis.
+        /// The region between `centre` and `side`, an offset beside it, either
+        /// to its right (`right`) or to its left, joined by lines across its
+        /// ends, turning from the x axis toward the y axis.
         [[nodiscard]] static BRep halfBody(const Offset& centre, const Offset& side, bool right) {
             Loop loop;
             if (right) {
@@ -2517,7 +2520,7 @@ namespace qicad::geo {
             return {{std::move(loop)}};
         }
 
-        // The pieces of `curve` between its cusps, each with none.
+        /// The pieces of `curve` between its cusps, each with none.
         [[nodiscard]] static std::vector<Offset> cuspFree(const Offset& curve) {
             std::vector<Offset> out;
             T from{};
@@ -2529,19 +2532,19 @@ namespace qicad::geo {
             return out;
         }
 
-        // How deep stroking and bodies halve a curve whose folds they can't
-        // trim, before they leave the folds in.
+        /// How deep stroking and bodies halve a curve whose folds they can't
+        /// trim, before they leave the folds in.
         static constexpr int halvings = 6;
 
-        // The region within `h` of `curve`, an open curve: its right side
-        // forward, a cap round its end, its left side back and a cap round
-        // its start, the sides' folds trimmed (see above).  A curve with
-        // cusps is stroked between them.  Where folds can't be trimmed, the
-        // curve is halved and its halves stroked, so that each fold runs up
-        // to an end; where a side runs backward all along, the stroke is
-        // the half body on the other side and the circles about its ends,
-        // which, the curve bending tighter than `h` toward that side and
-        // turning no more than a quarter turn, cover the rest.
+        /// The region within `h` of `curve`, an open curve: its right side
+        /// forward, a cap round its end, its left side back and a cap round
+        /// its start, the sides' folds trimmed (see above).  A curve with
+        /// cusps is stroked between them.  Where folds can't be trimmed, the
+        /// curve is halved and its halves stroked, so that each fold runs up
+        /// to an end; where a side runs backward all along, the stroke is
+        /// the half body on the other side and the circles about its ends,
+        /// which, the curve bending tighter than `h` toward that side and
+        /// turning no more than a quarter turn, cover the rest.
         [[nodiscard]] static BRep strokeCurve(const Offset& curve, T h, int depth = 0) {
             const std::vector<Offset> pieces = cuspFree(curve);
             if (pieces.size() > 1) {
@@ -2607,12 +2610,12 @@ namespace qicad::geo {
             return BRep{{std::move(loop)}}.simplified();
         }
 
-        // The region within `h` of `curve`, a whole ellipse or an offset of
-        // one: its sides as two loops, the outer turning from the x axis
-        // toward the y axis and the inner, its folds trimmed, the other way,
-        // or none once the folds meet, or it would turn the wrong way.  The
-        // ellipse is taken from where it bends least, so that its folds are
-        // between its ends.
+        /// The region within `h` of `curve`, a whole ellipse or an offset of
+        /// one: its sides as two loops, the outer turning from the x axis
+        /// toward the y axis and the inner, its folds trimmed, the other way,
+        /// or none once the folds meet, or it would turn the wrong way.  The
+        /// ellipse is taken from where it bends least, so that its folds are
+        /// between its ends.
         [[nodiscard]] static BRep strokeClosed(const Offset& curve, T h) {
             EllipseArc<T> arc = std::get<EllipseArc<T>>(curve.base);
             const T pi = std::numbers::pi_v<T>;
@@ -2659,12 +2662,12 @@ namespace qicad::geo {
             return out.simplified();
         }
 
-        // The region the line 2h long square across `curve` (an open curve)
-        // sweeps along it, its sides' folds trimmed as strokeCurve() trims
-        // them, added to `parts`.  Where a fold runs up to an end, the side
-        // is kept up to its cusp, and joined to the curve's end there by a
-        // line: the part of the body swept past the centres of curvature
-        // is left out, as it lies within any cap or join there.
+        /// The region the line 2h long square across `curve` (an open curve)
+        /// sweeps along it, its sides' folds trimmed as strokeCurve() trims
+        /// them, added to `parts`.  Where a fold runs up to an end, the side
+        /// is kept up to its cusp, and joined to the curve's end there by a
+        /// line: the part of the body swept past the centres of curvature
+        /// is left out, as it lies within any cap or join there.
         static void curveBody(const Offset& curve, T h, std::vector<BRep>& parts, int depth = 0) {
             const std::vector<Offset> pieces = cuspFree(curve);
             if (pieces.size() > 1) {
@@ -2720,10 +2723,10 @@ namespace qicad::geo {
             parts.push_back({{std::move(loop)}});
         }
 
-        // Where `curve` stops between its ends, its derivative vanishing, as
-        // it does where it comes to a point and turns back: there its
-        // offsets jump from one side to the other, so it's stroked in pieces
-        // either side.
+        /// Where `curve` stops between its ends, its derivative vanishing, as
+        /// it does where it comes to a point and turns back: there its
+        /// offsets jump from one side to the other, so it's stroked in pieces
+        /// either side.
         [[nodiscard]] static std::vector<T> stops(const Bezier<2, T>& curve) {
             const Vector<2, T> a = curve.control1 - curve.start;
             const Vector<2, T> b = curve.control2 - curve.control1;
@@ -2763,7 +2766,7 @@ namespace qicad::geo {
             return out;
         }
 
-        // `curve` as pieces between where it stops (see stops()).
+        /// `curve` as pieces between where it stops (see stops()).
         [[nodiscard]] static std::vector<Offset> unstopped(const Bezier<2, T>& curve) {
             std::vector<Offset> out;
             T from{};
@@ -2775,17 +2778,17 @@ namespace qicad::geo {
             return out;
         }
 
-        // The polyline sampleCount() divides an edge into, evenly in its parameter, with each
-        // segment's box grown to take in the slack crossings() allows and a box round all of
-        // those.
+        /// The polyline sampleCount() divides an edge into, evenly in its parameter, with each
+        /// segment's box grown to take in the slack crossings() allows and a box round all of
+        /// those.
         struct Polyline {
             std::vector<Vector<2, T>> points;
             std::vector<Box<2, T>> segments;
             Box<2, T> reach;
         };
 
-        // The parameters, from 0 to 1 in order, between which an edge runs only one way in y or x:
-        // a handful for any edge but an arc sweeping round many times, so held in place.
+        /// The parameters, from 0 to 1 in order, between which an edge runs only one way in y or x:
+        /// a handful for any edge but an arc sweeping round many times, so held in place.
         class Turns {
         public:
             void push_back(T s) {
@@ -2804,7 +2807,7 @@ namespace qicad::geo {
             [[nodiscard]] const T* end() const noexcept { return begin() + size(); }
             [[nodiscard]] std::size_t size() const noexcept { return _many.empty() ? _count : _many.size(); }
             [[nodiscard]] T operator[](std::size_t i) const noexcept { return begin()[i]; }
-            // Keeps those `keep` passes.
+            /// Keeps those `keep` passes.
             template <class F>
             void retain(F&& keep) {
                 if (_many.empty()) {
@@ -2820,18 +2823,18 @@ namespace qicad::geo {
             std::vector<T> _many;
         };
 
-        // An edge with what splitting it and sorting its pieces look up
-        // again and again: its ends and box, how many pieces sampleCount()
-        // divides it into, and their polyline for a curve other than a line
-        // or circular arc (whose crossings and nearest points are found
-        // exactly), the parameters between which it runs only one way in y,
-        // the most x moves for a unit of parameter along it, and the height
-        // its start is counted at
-        // when counting how its loop winds round a point.  That's the height
-        // the edge before it in its loop ends at, where they meet within the
-        // tolerance, so that a ray level with where they meet sees the two
-        // at the same height, as it must to count them once between them,
-        // even where rounding leaves their ends a hair apart.
+        /// An edge with what splitting it and sorting its pieces look up
+        /// again and again: its ends and box, how many pieces sampleCount()
+        /// divides it into, and their polyline for a curve other than a line
+        /// or circular arc (whose crossings and nearest points are found
+        /// exactly), the parameters between which it runs only one way in y,
+        /// the most x moves for a unit of parameter along it, and the height
+        /// its start is counted at
+        /// when counting how its loop winds round a point.  That's the height
+        /// the edge before it in its loop ends at, where they meet within the
+        /// tolerance, so that a ray level with where they meet sees the two
+        /// at the same height, as it must to count them once between them,
+        /// even where rounding leaves their ends a hair apart.
         struct Prepared {
             Edge edge;
             Vector<2, T> first;
@@ -2840,8 +2843,8 @@ namespace qicad::geo {
             std::size_t pieces;
             Polyline polyline;
             Turns turns;
-            // The most x moves for a unit of parameter along the edge (see
-            // xSpeedOf()), or less than nothing until it is needed.
+            /// The most x moves for a unit of parameter along the edge (see
+            /// xSpeedOf()), or less than nothing until it is needed.
             mutable T xSpeed;
             T startHeight;
         };
@@ -2858,7 +2861,7 @@ namespace qicad::geo {
             return out;
         }
 
-        // The polyline `edge` is divided into, in `pieces` evenly in its parameter.
+        /// The polyline `edge` is divided into, in `pieces` evenly in its parameter.
         [[nodiscard]] static Polyline polylineOf(const Edge& edge, std::size_t pieces) {
             Polyline out;
             out.points.reserve(pieces + 1);
@@ -2902,8 +2905,8 @@ namespace qicad::geo {
             return out;
         }
 
-        // The polyline of `prepared`, as prepare() keeps it, or made in `scratch` for a line or
-        // circular arc.
+        /// The polyline of `prepared`, as prepare() keeps it, or made in `scratch` for a line or
+        /// circular arc.
         [[nodiscard]] static const Polyline& polylineOf(const Prepared& prepared, Polyline& scratch) {
             if (!prepared.polyline.points.empty()) {
                 return prepared.polyline;
@@ -2920,9 +2923,9 @@ namespace qicad::geo {
             return out;
         }
 
-        // Every edge of `shape` prepared, loop by loop, each counted as
-        // starting at the height the edge before it ends where they meet
-        // within `tolerance`.
+        /// Every edge of `shape` prepared, loop by loop, each counted as
+        /// starting at the height the edge before it ends where they meet
+        /// within `tolerance`.
         [[nodiscard]] static std::vector<Prepared> prepare(const BRep& shape, T tolerance) {
             std::vector<Prepared> out;
             out.reserve(edgeCount(shape));
@@ -2941,7 +2944,7 @@ namespace qicad::geo {
             return out;
         }
 
-        // The box round `edge` and the height its start is counted at.
+        /// The box round `edge` and the height its start is counted at.
         [[nodiscard]] static Box<2, T> countedBox(const Prepared& edge) noexcept {
             Box<2, T> out = edge.box;
             out.start[1] = std::min(out.start[1], edge.startHeight);
@@ -2949,26 +2952,26 @@ namespace qicad::geo {
             return out;
         }
 
-        // A shape's edges, prepared, and perhaps a tree of their boxes, each
-        // taking in the height its start is counted at (see countedBox())
-        // and grown by `tolerance`, so that those near a point or another
-        // edge are found without looking at the rest.  Regions looked for
-        // near a point or edge are grown by the tolerance too, so that
-        // between them they take in every edge the exact test of the boxes
-        // passes, however the sums round, and a few more for that test to
-        // turn away.
+        /// A shape's edges, prepared, and perhaps a tree of their boxes, each
+        /// taking in the height its start is counted at (see countedBox())
+        /// and grown by `tolerance`, so that those near a point or another
+        /// edge are found without looking at the rest.  Regions looked for
+        /// near a point or edge are grown by the tolerance too, so that
+        /// between them they take in every edge the exact test of the boxes
+        /// passes, however the sums round, and a few more for that test to
+        /// turn away.
         struct Indexed {
             std::vector<Prepared> edges;
             T tolerance{};
             std::optional<BoxTree<2, T>> tree;
         };
 
-        // The edges of `shape`, prepared, with a tree of their boxes where it
-        // saves more time than it takes to build: where there are more edges
-        // than fill one of its leaves, and more than a few edges of the other
-        // shape, `others`, to look for near them.  A pad's clearance taken
-        // from a zone is quicker looked through edge by edge, and so is the
-        // zone, for the clearance's few edges.
+        /// The edges of `shape`, prepared, with a tree of their boxes where it
+        /// saves more time than it takes to build: where there are more edges
+        /// than fill one of its leaves, and more than a few edges of the other
+        /// shape, `others`, to look for near them.  A pad's clearance taken
+        /// from a zone is quicker looked through edge by edge, and so is the
+        /// zone, for the clearance's few edges.
         [[nodiscard]] static Indexed indexed(const BRep& shape, std::size_t others, T tolerance) {
             return indexed(prepare(shape, tolerance), others, tolerance);
         }
@@ -2987,9 +2990,9 @@ namespace qicad::geo {
             return out;
         }
 
-        // Calls `visit` with the index of each edge of `shape` whose
-        // countedBox(), grown by its tolerance, overlaps `region`, in no
-        // particular order.
+        /// Calls `visit` with the index of each edge of `shape` whose
+        /// countedBox(), grown by its tolerance, overlaps `region`, in no
+        /// particular order.
         template <class F>
         static void visitNear(const Indexed& shape, const Box<2, T>& region, F&& visit) {
             if (!shape.tree) {
@@ -3006,7 +3009,7 @@ namespace qicad::geo {
             });
         }
 
-        // The ordered `box` grown by `amount` on every side.
+        /// The ordered `box` grown by `amount` on every side.
         [[nodiscard]] static Box<2, T> grown(const Box<2, T>& box, T amount) noexcept { return {box.start - amount, box.end + amount}; }
 
         // Each edge is followed by a parameter s from 0 at its start to 1 at
@@ -3014,7 +3017,7 @@ namespace qicad::geo {
 
         [[nodiscard]] static T theta(const EllipseArc<T>& arc, T s) noexcept { return arc.start.radians() + arc.sweep.radians() * s; }
 
-        // An ellipse arc's point at angle θ is c + u cos θ + v sin θ.
+        /// An ellipse arc's point at angle θ is c + u cos θ + v sin θ.
         [[nodiscard]] static Vector<2, T> axisU(const EllipseArc<T>& arc) noexcept { return arc.pointAt(Angle<T>::radians(T{})) - arc.center; }
 
         [[nodiscard]] static Vector<2, T> axisV(const EllipseArc<T>& arc) noexcept {
@@ -3067,8 +3070,8 @@ namespace qicad::geo {
                 edge);
         }
 
-        // The most x moves for a unit of parameter along the edge `prepared`,
-        // found the first time it is asked for.
+        /// The most x moves for a unit of parameter along the edge `prepared`,
+        /// found the first time it is asked for.
         [[nodiscard]] static T xSpeedOf(const Prepared& prepared) noexcept {
             if (prepared.xSpeed < T{}) {
                 prepared.xSpeed = xSpeed(prepared.edge);
@@ -3076,7 +3079,7 @@ namespace qicad::geo {
             return prepared.xSpeed;
         }
 
-        // The most x moves for a unit of parameter along `edge`.
+        /// The most x moves for a unit of parameter along `edge`.
         [[nodiscard]] static T xSpeed(const Edge& edge) noexcept {
             return std::visit(
                 [](const auto& e) -> T {
@@ -3100,7 +3103,7 @@ namespace qicad::geo {
                 edge);
         }
 
-        // The part of `edge` from s0 to s1, as the same kind of edge.
+        /// The part of `edge` from s0 to s1, as the same kind of edge.
         [[nodiscard]] static Edge piece(const Edge& edge, T s0, T s1) noexcept {
             return std::visit(
                 [&](const auto& e) -> Edge {
@@ -3121,8 +3124,8 @@ namespace qicad::geo {
                 edge);
         }
 
-        // Parameters dividing `edge` into a polyline close enough to start
-        // Newton's method from.
+        /// Parameters dividing `edge` into a polyline close enough to start
+        /// Newton's method from.
         [[nodiscard]] static std::size_t sampleCount(const Edge& edge) {
             return std::visit(
                 [](const auto& e) -> std::size_t {
@@ -3156,10 +3159,10 @@ namespace qicad::geo {
             return true;
         }
 
-        // The parameter on the edge `prepared` nearest `point`, and its
-        // distance: found directly on a line or circular arc, and on other
-        // curves by Newton's method from the nearest point of the polyline
-        // sampleCount() divides them into.
+        /// The parameter on the edge `prepared` nearest `point`, and its
+        /// distance: found directly on a line or circular arc, and on other
+        /// curves by Newton's method from the nearest point of the polyline
+        /// sampleCount() divides them into.
         [[nodiscard]] static std::pair<T, T> nearest(const Prepared& prepared, const Vector<2, T>& point) {
             if (lineOrArc(prepared.edge)) {
                 return nearestOnLineOrArc(prepared, point);
@@ -3168,7 +3171,7 @@ namespace qicad::geo {
             return {s, distance};
         }
 
-        // nearest() on a line or circular arc.
+        /// nearest() on a line or circular arc.
         [[nodiscard]] static std::pair<T, T> nearestOnLineOrArc(const Prepared& prepared, const Vector<2, T>& point) {
             const Edge& edge = prepared.edge;
             if (const auto* line = std::get_if<Line<2, T>>(&edge)) {
@@ -3195,19 +3198,19 @@ namespace qicad::geo {
             return {s, distance};
         }
 
-        // The parameter on the curve `prepared` nearest `point`, its distance
-        // and the curve's jet there.
+        /// The parameter on the curve `prepared` nearest `point`, its distance
+        /// and the curve's jet there.
         struct Nearest {
             T s;
             T distance;
             Jet jet;
         };
 
-        // nearest() on any edge, with the jet there: from the nearest point
-        // of its polyline, by Newton's method on the square of the distance,
-        // stepping by its first two derivatives where it curves upward and
-        // by the first alone where it doesn't, until the step is within
-        // rounding of nothing.
+        /// nearest() on any edge, with the jet there: from the nearest point
+        /// of its polyline, by Newton's method on the square of the distance,
+        /// stepping by its first two derivatives where it curves upward and
+        /// by the first alone where it doesn't, until the step is within
+        /// rounding of nothing.
         [[nodiscard]] static Nearest nearestOnCurve(const Prepared& prepared, const Vector<2, T>& point) {
             const Edge& edge = prepared.edge;
             Polyline scratch;
@@ -3250,9 +3253,9 @@ namespace qicad::geo {
             return {best, static_cast<T>((jet.point - point).magnitude()), jet};
         }
 
-        // The parameter on the line or circular arc `edge` nearest to
-        // `point`, which lies on its line or circle: beyond an end when the
-        // point is off the edge, past whichever end is nearer.
+        /// The parameter on the line or circular arc `edge` nearest to
+        /// `point`, which lies on its line or circle: beyond an end when the
+        /// point is off the edge, past whichever end is nearer.
         [[nodiscard]] static T parameterOf(const Edge& edge, const Vector<2, T>& point) noexcept {
             if (const auto* line = std::get_if<Line<2, T>>(&edge)) {
                 const Vector<2, T> d = line->direction();
@@ -3272,10 +3275,10 @@ namespace qicad::geo {
             return s - 1 <= -before ? s : before;
         }
 
-        // Where the edges `a` and `b` cross, as pairs of parameters, found
-        // exactly when both are lines or circular arcs: where their lines
-        // and circles meet, or where they pass within `tolerance` of
-        // meeting; none if either is another kind of curve.
+        /// Where the edges `a` and `b` cross, as pairs of parameters, found
+        /// exactly when both are lines or circular arcs: where their lines
+        /// and circles meet, or where they pass within `tolerance` of
+        /// meeting; none if either is another kind of curve.
         [[nodiscard]] static std::optional<std::vector<std::pair<T, T>>> exactCrossings(const Edge& a, const Edge& b, T tolerance) {
             const auto simple = [](const Edge& e) { return std::holds_alternative<Line<2, T>>(e) || std::holds_alternative<Arc<T>>(e); };
             if (!simple(a) || !simple(b)) {
@@ -3338,15 +3341,15 @@ namespace qicad::geo {
             return out;
         }
 
-        // Where the edges `a` and `b` cross, as pairs of parameters.
-        // How close the edges `a` and `b` come, when each is a line or a
-        // circular arc; none if either is another kind of curve.  Where two
-        // such edges don't cross, they come closest at an end of one, or
-        // between points on both where the line joining them is square to
-        // both: along the line through two arcs' centres, or for a line and
-        // an arc, from the foot of the centre on the line out along the
-        // radius through it.  (Concentric arcs keep the difference of their
-        // radii apart wherever both run.)
+        /// Where the edges `a` and `b` cross, as pairs of parameters.
+        /// How close the edges `a` and `b` come, when each is a line or a
+        /// circular arc; none if either is another kind of curve.  Where two
+        /// such edges don't cross, they come closest at an end of one, or
+        /// between points on both where the line joining them is square to
+        /// both: along the line through two arcs' centres, or for a line and
+        /// an arc, from the foot of the centre on the line out along the
+        /// radius through it.  (Concentric arcs keep the difference of their
+        /// radii apart wherever both run.)
         [[nodiscard]] static std::optional<T> closestApproach(const Prepared& a, const Prepared& b) {
             if (!lineOrArc(a.edge) || !lineOrArc(b.edge)) {
                 return std::nullopt;
@@ -3356,15 +3359,15 @@ namespace qicad::geo {
             return best;
         }
 
-        // Whether `edge` is a line or a true circular arc, for which how close it
-        // comes is found directly.
+        /// Whether `edge` is a line or a true circular arc, for which how close it
+        /// comes is found directly.
         [[nodiscard]] static bool lineOrArc(const Edge& edge) noexcept {
             const auto* arc = std::get_if<Arc<T>>(&edge);
             return std::holds_alternative<Line<2, T>>(edge) || (arc != nullptr && arc->radius > T{} && arc->sweep.radians() != T{});
         }
 
-        // Calls `visit` with the points on the lines or arcs `a` and `b` where the
-        // line joining them is square to both: see closestApproach().
+        /// Calls `visit` with the points on the lines or arcs `a` and `b` where the
+        /// line joining them is square to both: see closestApproach().
         template <class Visit>
         static void squareApproaches(const Prepared& a, const Prepared& b, Visit&& visit) {
             // The point of `arc` the unit `direction` from its centre, if it
@@ -3425,10 +3428,10 @@ namespace qicad::geo {
             }
         }
 
-        // Calls `visit` with an Approach for each place the edges `a` and `b` come
-        // closest: where they cross, from each end of either to its nearest point
-        // on the other, where the line between them is square to both, and, on
-        // other curves, at each least distance found along `a` as meets() finds it.
+        /// Calls `visit` with an Approach for each place the edges `a` and `b` come
+        /// closest: where they cross, from each end of either to its nearest point
+        /// on the other, where the line between them is square to both, and, on
+        /// other curves, at each least distance found along `a` as meets() finds it.
         template <class Visit>
         static void approaches(const Prepared& a, const Prepared& b, T tolerance, Visit&& visit) {
             const auto found = [&](const Vector<2, T>& onA, const Vector<2, T>& onB) { visit(Approach{onA, onB, static_cast<T>((onA - onB).magnitude())}); };
@@ -3471,13 +3474,13 @@ namespace qicad::geo {
             }
         }
 
-        // How the edge `k` of `loop` adds to how the loops wind round `point`.
-        // As winding() counts it over every edge prepared, but preparing the edge
-        // only when its box reaches the ray from the point: an edge whose box,
-        // taking in the height its start is counted at (see countedBox()), ends
-        // left of the point, or lies wholly above or below it, cannot cross the
-        // ray.  That height is within the tolerance of the edge's start, so the
-        // box alone, grown by twice that, turns most edges away first.
+        /// How the edge `k` of `loop` adds to how the loops wind round `point`.
+        /// As winding() counts it over every edge prepared, but preparing the edge
+        /// only when its box reaches the ray from the point: an edge whose box,
+        /// taking in the height its start is counted at (see countedBox()), ends
+        /// left of the point, or lies wholly above or below it, cannot cross the
+        /// ray.  That height is within the tolerance of the edge's start, so the
+        /// box alone, grown by twice that, turns most edges away first.
         [[nodiscard]] static int windingOfEdge(const Loop& loop, std::size_t k, const Vector<2, T>& point, T tolerance) {
             const Edge& edge = loop.edges[k];
             const Box<2, T> box = edgeBox(edge);
@@ -3496,13 +3499,13 @@ namespace qicad::geo {
             return rayCrossings(prepared, point);
         }
 
-        // Where the edges `a` and `b` cross, as pairs of parameters.  Where
-        // they lie along each other (see alongside()), they meet at the ends
-        // of that stretch and nowhere within it.  The polylines of two such
-        // curves meet at every corner, and how far one lies to the left of
-        // the other changes sign wherever rounding takes it, so the searches
-        // below would find crossings all along it, cutting both into pieces
-        // that a later boolean cuts again where its own polylines meet.
+        /// Where the edges `a` and `b` cross, as pairs of parameters.  Where
+        /// they lie along each other (see alongside()), they meet at the ends
+        /// of that stretch and nowhere within it.  The polylines of two such
+        /// curves meet at every corner, and how far one lies to the left of
+        /// the other changes sign wherever rounding takes it, so the searches
+        /// below would find crossings all along it, cutting both into pieces
+        /// that a later boolean cuts again where its own polylines meet.
         [[nodiscard]] static std::vector<std::pair<T, T>> crossings(const Prepared& a, const Prepared& b, T tolerance) {
             if (auto exact = exactCrossings(a.edge, b.edge, tolerance)) {
                 return std::move(*exact);
@@ -3533,12 +3536,12 @@ namespace qicad::geo {
             return out;
         }
 
-        // Where the curve of `edge` crosses itself, each as the parameters of its two passes
-        // there, the smaller first.  A line or an arc doesn't, nor does a curve whose polyline
-        // turns through less than a right angle all along, as it can't come back across its own
-        // path.  Any other is cut where its polyline has turned through a right angle since the
-        // last cut, into stretches that can't cross themselves either, and those are crossed
-        // with each other as different edges are, leaving out where one runs into the next.
+        /// Where the curve of `edge` crosses itself, each as the parameters of its two passes
+        /// there, the smaller first.  A line or an arc doesn't, nor does a curve whose polyline
+        /// turns through less than a right angle all along, as it can't come back across its own
+        /// path.  Any other is cut where its polyline has turned through a right angle since the
+        /// last cut, into stretches that can't cross themselves either, and those are crossed
+        /// with each other as different edges are, leaving out where one runs into the next.
         [[nodiscard]] static std::vector<std::pair<T, T>> selfCrossings(const Prepared& edge, T tolerance) {
             if (!std::holds_alternative<Bezier<2, T>>(edge.edge) && !std::holds_alternative<OffsetCurve<T>>(edge.edge)) {
                 return {};
@@ -3608,13 +3611,13 @@ namespace qicad::geo {
             return out;
         }
 
-        // Whether `a` at `s` is where it crosses `b` only as far as the tolerance can tell: an end
-        // of `a` lies on `b`, and from `s` to that end `a` stays within the tolerance of `b`.  So
-        // two curves that touch where one ends, leaving it tangent, are split there and not a
-        // little way off, where finding where they meet settles slowly and stops short, though
-        // they are no further apart there than rounding.  A crossing at an angle stays within
-        // the tolerance of the other no further than the tolerance from it, where it's taken to
-        // be at the end anyway.
+        /// Whether `a` at `s` is where it crosses `b` only as far as the tolerance can tell: an end
+        /// of `a` lies on `b`, and from `s` to that end `a` stays within the tolerance of `b`.  So
+        /// two curves that touch where one ends, leaving it tangent, are split there and not a
+        /// little way off, where finding where they meet settles slowly and stops short, though
+        /// they are no further apart there than rounding.  A crossing at an angle stays within
+        /// the tolerance of the other no further than the tolerance from it, where it's taken to
+        /// be at the end anyway.
         [[nodiscard]] static bool touchingEnd(const Prepared& a, const Prepared& b, T s, T tolerance) {
             for (const T end : {T{}, T{1}}) {
                 if (s == end || !passing(b, end == T{} ? a.first : a.last, tolerance)) {
@@ -3632,9 +3635,9 @@ namespace qicad::geo {
             return false;
         }
 
-        // A stretch of `a`, from `s0` to `s1` along it, that lies along `b`
-        // from `t0` to `t1` (either way round), and whether it is all of
-        // either.
+        /// A stretch of `a`, from `s0` to `s1` along it, that lies along `b`
+        /// from `t0` to `t1` (either way round), and whether it is all of
+        /// either.
         struct Alongside {
             T s0;
             T s1;
@@ -3643,15 +3646,15 @@ namespace qicad::geo {
             bool wholly;
         };
 
-        // The stretches where the curves `a` and `b` lie along each other,
-        // within `tolerance`: the same curve, or pieces of one, as where a
-        // shape is combined with one that shares its boundary.  Two pieces of
-        // one curve part only where one of them ends, so each such stretch
-        // runs between ends of `a` and places where `b`'s ends lie on `a`; it
-        // is taken to lie along `b` where `a` passes within the tolerance of
-        // `b` at evenly spaced places through it.  Stretches no longer than
-        // twice the tolerance (the shortest piece a boolean keeps) are left
-        // out, as are their places: an end of `a` and `b`'s end beside it.
+        /// The stretches where the curves `a` and `b` lie along each other,
+        /// within `tolerance`: the same curve, or pieces of one, as where a
+        /// shape is combined with one that shares its boundary.  Two pieces of
+        /// one curve part only where one of them ends, so each such stretch
+        /// runs between ends of `a` and places where `b`'s ends lie on `a`; it
+        /// is taken to lie along `b` where `a` passes within the tolerance of
+        /// `b` at evenly spaced places through it.  Stretches no longer than
+        /// twice the tolerance (the shortest piece a boolean keeps) are left
+        /// out, as are their places: an end of `a` and `b`'s end beside it.
         [[nodiscard]] static std::vector<Alongside> alongside(const Prepared& a, const Prepared& b, T tolerance) {
             std::vector<T> places;
             if (passing(b, a.first, tolerance)) {
@@ -3711,10 +3714,10 @@ namespace qicad::geo {
             return out;
         }
 
-        // Where `a` crosses `b` at so shallow an angle that their polylines may not: where how far
-        // `a` is to the left of `b` changes sign along `a`, between samples, or within a dip
-        // toward `b` that turns back before the next sample.  Each is found by bisection and
-        // added to `out` unless a crossing already there is within `tolerance` of it.
+        /// Where `a` crosses `b` at so shallow an angle that their polylines may not: where how far
+        /// `a` is to the left of `b` changes sign along `a`, between samples, or within a dip
+        /// toward `b` that turns back before the next sample.  Each is found by bisection and
+        /// added to `out` unless a crossing already there is within `tolerance` of it.
         static void shallowCrossings(const Prepared& a, const Prepared& b, T tolerance, std::vector<std::pair<T, T>>& out) {
             // How far left of `b` the point of `a` at `s` lies, and where on `b`; none past its ends.
             const auto side = [&](T s) -> std::optional<std::pair<T, T>> {
@@ -3868,8 +3871,8 @@ namespace qicad::geo {
             }
         }
 
-        // Where the polylines of `a` and `b` cross, each crossing settled onto the curves by
-        // Newton's method.
+        /// Where the polylines of `a` and `b` cross, each crossing settled onto the curves by
+        /// Newton's method.
         [[nodiscard]] static std::vector<std::pair<T, T>> polylineCrossings(const Prepared& a, const Prepared& b, T tolerance) {
             std::vector<std::pair<T, T>> out;
             Polyline scratchA;
@@ -3931,8 +3934,8 @@ namespace qicad::geo {
             return out;
         }
 
-        // The parameter at which `edge` passes within `tolerance` of
-        // `point`, if it does.
+        /// The parameter at which `edge` passes within `tolerance` of
+        /// `point`, if it does.
         [[nodiscard]] static std::optional<T> passing(const Prepared& edge, const Vector<2, T>& point, T tolerance) {
             if (!overlap(Box<2, T>{point, point}, edge.box, tolerance) || clearOf(edge.edge, point, tolerance)) {
                 return std::nullopt;
@@ -3943,19 +3946,19 @@ namespace qicad::geo {
             return std::nullopt;
         }
 
-        // Whether `edge` is a line so far from `point`, across it, that
-        // nearest() can't find it within `tolerance`.  Lines' boxes overlap
-        // where the lines don't, so many reach a point that only one passes.
+        /// Whether `edge` is a line so far from `point`, across it, that
+        /// nearest() can't find it within `tolerance`.  Lines' boxes overlap
+        /// where the lines don't, so many reach a point that only one passes.
         [[nodiscard]] static bool clearOf(const Edge& edge, const Vector<2, T>& point, T tolerance) noexcept {
             const auto* line = std::get_if<Line<2, T>>(&edge);
             return line != nullptr && across(*line, point, tolerance);
         }
 
-        // How far `point` is to the left of `line`, turning from its
-        // direction toward the x axis's quarter turn, times the line's
-        // length, if it's further either way than `slack` by more than
-        // rounding here or there could account for: a few units in the last
-        // place of the largest coordinate.
+        /// How far `point` is to the left of `line`, turning from its
+        /// direction toward the x axis's quarter turn, times the line's
+        /// length, if it's further either way than `slack` by more than
+        /// rounding here or there could account for: a few units in the last
+        /// place of the largest coordinate.
         [[nodiscard]] static std::optional<T> across(const Line<2, T>& line, const Vector<2, T>& point, T slack) noexcept {
             const Vector<2, T> d = line.direction();
             const T length = static_cast<T>(d.magnitude());
@@ -3970,15 +3973,15 @@ namespace qicad::geo {
             return out;
         }
 
-        // How many times the loops of `shape` wind round `point`, counted
-        // where they cross the ray from it toward +x: over the edges whose
-        // boxes reach the ray, in no particular order since only the total
-        // counts.
+        /// How many times the loops of `shape` wind round `point`, counted
+        /// where they cross the ray from it toward +x: over the edges whose
+        /// boxes reach the ray, in no particular order since only the total
+        /// counts.
         [[nodiscard]] static int winding(const Indexed& shape, const Vector<2, T>& point) {
             return winding(shape, point, [](std::size_t) { return true; });
         }
 
-        // As winding(), counting only the edges `counted` says to.
+        /// As winding(), counting only the edges `counted` says to.
         template <class Counted>
         [[nodiscard]] static int winding(const Indexed& shape, const Vector<2, T>& point, const Counted& counted) {
             int out = 0;
@@ -3991,19 +3994,19 @@ namespace qicad::geo {
             return out;
         }
 
-        // How many times the loops of `shape` wind round each of `points`,
-        // as winding() counts it, found for them all together.  An edge
-        // wholly to the right of a point crosses its ray or not by height
-        // alone, so those edges are counted for every point in one sweep
-        // from right to left, and only the edges whose boxes reach a point
-        // are looked at for it alone.  Without a tree the shape is small
-        // enough to look through for each point, as it is too when a
-        // coordinate isn't a number, so can't be sorted.
+        /// How many times the loops of `shape` wind round each of `points`,
+        /// as winding() counts it, found for them all together.  An edge
+        /// wholly to the right of a point crosses its ray or not by height
+        /// alone, so those edges are counted for every point in one sweep
+        /// from right to left, and only the edges whose boxes reach a point
+        /// are looked at for it alone.  Without a tree the shape is small
+        /// enough to look through for each point, as it is too when a
+        /// coordinate isn't a number, so can't be sorted.
         [[nodiscard]] static std::vector<int> windings(const Indexed& shape, const std::vector<Vector<2, T>>& points) {
             return windings(shape, points, [](std::size_t) { return true; });
         }
 
-        // As windings(), counting only the edges `counted` says to.
+        /// As windings(), counting only the edges `counted` says to.
         template <class Counted>
         [[nodiscard]] static std::vector<int> windings(const Indexed& shape, const std::vector<Vector<2, T>>& points, const Counted& counted) {
             std::vector<int> out(points.size());
@@ -4119,8 +4122,8 @@ namespace qicad::geo {
             return out;
         }
 
-        // How many times `prepared` crosses the ray from `point` toward +x,
-        // each crossing upward counting one and each downward minus one.
+        /// How many times `prepared` crosses the ray from `point` toward +x,
+        /// each crossing upward counting one and each downward minus one.
         [[nodiscard]] static int rayCrossings(const Prepared& prepared, const Vector<2, T>& point) {
             const Box<2, T> box = countedBox(prepared);
             if (box.end.x() < point.x() || box.start.y() > point.y() || box.end.y() < point.y()) {
@@ -4200,12 +4203,12 @@ namespace qicad::geo {
             return out;
         }
 
-        // The parameters, from 0 to 1, between which `edge` runs only one
-        // way in y.
+        /// The parameters, from 0 to 1, between which `edge` runs only one
+        /// way in y.
         [[nodiscard]] static Turns yTurns(const Edge& edge) { return turnsIn(edge, 1); }
 
-        // The parameters, from 0 to 1, between which `edge` runs only one
-        // way in the coordinate `axis` (0 for x, 1 for y).
+        /// The parameters, from 0 to 1, between which `edge` runs only one
+        /// way in the coordinate `axis` (0 for x, 1 for y).
         [[nodiscard]] static Turns turnsIn(const Edge& edge, std::size_t axis) {
             Turns out;
             out.push_back(T{});
@@ -4268,8 +4271,8 @@ namespace qicad::geo {
             return out;
         }
 
-        // Join `edges` end to start into loops, an end meeting a start no
-        // more than `tolerance` away.
+        /// Join `edges` end to start into loops, an end meeting a start no
+        /// more than `tolerance` away.
         [[nodiscard]] static BRep stitch(std::vector<Edge> edges, T tolerance) {
             const T reachable = tolerance;
             BRep out;
@@ -4349,10 +4352,10 @@ namespace qicad::geo {
             }
             return out;
         }
-        // Makes `loop`, a run of edges end to start (and from its last to its first where
-        // `closed`), fit to be a loop: pieces of one line, circle or offset joined, lines and curves
-        // moved to start where the edge before ends, and gaps between arcs, which can't move,
-        // bridged by lines where wider than the finer of `tolerance` and `fine`.
+        /// Makes `loop`, a run of edges end to start (and from its last to its first where
+        /// `closed`), fit to be a loop: pieces of one line, circle or offset joined, lines and curves
+        /// moved to start where the edge before ends, and gaps between arcs, which can't move,
+        /// bridged by lines where wider than the finer of `tolerance` and `fine`.
         static void finishLoop(Loop& loop, bool closed, T tolerance, T fine) {
             rejoin(loop, closed, tolerance);
             // Close the small gaps left where pieces meet, so that lines
@@ -4411,7 +4414,7 @@ namespace qicad::geo {
         // curve, however short a piece, and the pieces kept meet end to start at their vertices
         // by construction.
 
-        // Joins the sets `a` and `b` are in.
+        /// Joins the sets `a` and `b` are in.
         struct Sets {
             std::vector<std::size_t> parent;
 
@@ -4437,7 +4440,7 @@ namespace qicad::geo {
             }
         };
 
-        // A curve's point and first two derivatives at `s` along `edge`.
+        /// A curve's point and first two derivatives at `s` along `edge`.
         [[nodiscard]] static Jet jetOf(const Edge& edge, T s) noexcept {
             return std::visit(
                 [&](const auto& e) -> Jet {
@@ -4458,8 +4461,8 @@ namespace qicad::geo {
                 edge);
         }
 
-        // How long `edge` is between `s0` and `s1`: exactly for a line or a circular arc, and
-        // otherwise by the chords of 16 pieces.
+        /// How long `edge` is between `s0` and `s1`: exactly for a line or a circular arc, and
+        /// otherwise by the chords of 16 pieces.
         [[nodiscard]] static T lengthBetween(const Edge& edge, T s0, T s1) noexcept {
             if (const auto* line = std::get_if<Line<2, T>>(&edge)) {
                 return static_cast<T>(line->direction().magnitude()) * std::abs(s1 - s0);
@@ -4477,8 +4480,8 @@ namespace qicad::geo {
             return out;
         }
 
-        // The area between `edge` and the chord across its ends, measured from its start so that
-        // it is no less exact far from the origin: none for a line, a segment's for an arc.
+        /// The area between `edge` and the chord across its ends, measured from its start so that
+        /// it is no less exact far from the origin: none for a line, a segment's for an arc.
         [[nodiscard]] static T enclosedBy(const Edge& edge) noexcept {
             if (std::holds_alternative<Line<2, T>>(edge)) {
                 return T{};
@@ -4498,8 +4501,8 @@ namespace qicad::geo {
             return std::abs(twice) / 2;
         }
 
-        // The point of `edge` furthest toward negative x: at an end, or where it turns in x,
-        // found exactly, so that nothing of it lies further left by more than rounding.
+        /// The point of `edge` furthest toward negative x: at an end, or where it turns in x,
+        /// found exactly, so that nothing of it lies further left by more than rounding.
         [[nodiscard]] static Vector<2, T> leftmostOf(const Edge& edge) {
             Vector<2, T> best = startPoint(edge);
             const auto consider = [&](const Vector<2, T>& point) {
@@ -4530,8 +4533,8 @@ namespace qicad::geo {
             return best;
         }
 
-        // Which of the operands' insides make the result's: one operand's alone, or two
-        // combined by `operation`.
+        /// Which of the operands' insides make the result's: one operand's alone, or two
+        /// combined by `operation`.
         struct Rule {
             std::size_t operands = 1;
             Operation operation = Operation::unite;
@@ -5210,8 +5213,8 @@ namespace qicad::geo {
             return out;
         }
 
-        // `a` and the edge `b` following it as one edge, if they're pieces
-        // of the same line, circle or offset running on the same way.
+        /// `a` and the edge `b` following it as one edge, if they're pieces
+        /// of the same line, circle or offset running on the same way.
         [[nodiscard]] static std::optional<Edge> joined(const Edge& a, const Edge& b, T tolerance) {
             if (const auto* first = std::get_if<Line<2, T>>(&a)) {
                 const auto* second = std::get_if<Line<2, T>>(&b);
@@ -5254,9 +5257,9 @@ namespace qicad::geo {
             return std::nullopt;
         }
 
-        // Join each run of pieces of the same line, circle or offset in
-        // `loop` into one edge, the last edge running on into the first when the loop
-        // is `closed`.
+        /// Join each run of pieces of the same line, circle or offset in
+        /// `loop` into one edge, the last edge running on into the first when the loop
+        /// is `closed`.
         static void rejoin(Loop& loop, bool closed, T tolerance) {
             std::vector<Edge> out;
             out.reserve(loop.edges.size());
@@ -5288,14 +5291,14 @@ namespace qicad::geo {
 
         [[nodiscard]] static T twiceSweptArea(const Arc<T>& arc) noexcept { return twiceSweptArea(arc.ellipseArc()); }
 
-        // With the point at q(θ) about the centre c, p × p' = c × q' + q × q',
-        // and q × q' is the constant product of the radii.
+        /// With the point at q(θ) about the centre c, p × p' = c × q' + q × q',
+        /// and q × q' is the constant product of the radii.
         [[nodiscard]] static T twiceSweptArea(const EllipseArc<T>& arc) noexcept {
             return cross(arc.center, arc.endPoint() - arc.startPoint()) + arc.radii.x() * arc.radii.y() * arc.sweep.radians();
         }
 
-        // p × p' is a polynomial of degree five in t, which three-point
-        // Gauss–Legendre quadrature integrates exactly.
+        /// p × p' is a polynomial of degree five in t, which three-point
+        /// Gauss–Legendre quadrature integrates exactly.
         [[nodiscard]] static T twiceSweptArea(const OffsetCurve<T>& curve) noexcept { return curve.twiceSweptArea(); }
 
         [[nodiscard]] static T twiceSweptArea(const Bezier<2, T>& curve) noexcept {
@@ -5310,7 +5313,9 @@ namespace qicad::geo {
         }
     };
 
+    /// A BRep of floats, in 2 dimensions.
     using BRep2f = BRep<float>;
+    /// A BRep of doubles, in 2 dimensions.
     using BRep2d = BRep<double>;
 
 }  // namespace qicad::geo

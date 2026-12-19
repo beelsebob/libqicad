@@ -1,0 +1,71 @@
+# Settings shared by the two references; see PublicAPI.doxyfile and
+# WholeProject.doxyfile.  Paths are relative to the top of the checkout, which
+# is where Doxygen is to be run from (the `docs` build target does so).
+
+PROJECT_NAME            = qicad
+PROJECT_NUMBER          = $(QICAD_VERSION)
+PROJECT_LOGO            = images/icon-trimmed.png
+PROJECT_ICON            = images/icon-trimmed.png
+
+# --- how comments are read ----------------------------------------------------
+
+MARKDOWN_SUPPORT        = YES
+AUTOLINK_SUPPORT        = YES
+# Words that start a sentence, or mean no more than they say, but name a class too.
+AUTOLINK_IGNORE_WORDS   = Text Content Item Value Legacy Real Setting Names Check Kind Origin \
+                          Number Result Job Join Edge Approach Extent Column Row Format Units \
+                          Types Type Receiver Unit Cap Font Storage Subject Metadata Shape Line \
+                          Attributes Source Generator Pattern Entry Tool Base Worksheet Comment \
+                          Symbol Footprint Angle Error Shared
+# The first sentence of a comment is its summary.
+JAVADOC_AUTOBRIEF       = YES
+TAB_SIZE                = 4
+
+# --- how C++ is read ----------------------------------------------------------
+
+FILE_PATTERNS           = *.hpp *.cpp
+EXTENSION_MAPPING       = inc=C++
+BUILTIN_STL_SUPPORT     = YES
+STRIP_FROM_PATH         = .
+STRIP_FROM_INC_PATH     = include src Tools
+# Where the programs the pages quote are.
+EXAMPLE_PATH            = docs/doxygen
+EXAMPLE_PATTERNS        = *.cpp
+INCLUDE_PATH            = include src Tools
+ENABLE_PREPROCESSING    = YES
+MACRO_EXPANSION         = NO
+# With any event loop there are continuations to show.
+PREDEFINED              = QICAD_EVENT_LOOP=1 QICAD_EVENT_LOOP_NONE=0
+
+# --- what the pages show ------------------------------------------------------
+
+# Members in the order they are declared, which is the order that explains them.
+SORT_MEMBER_DOCS        = NO
+SORT_BRIEF_DOCS         = NO
+INLINE_INHERITED_MEMB   = NO
+SHOW_USED_FILES         = YES
+SHOW_GROUPED_MEMB_INC   = NO
+REPEAT_BRIEF            = YES
+WARN_NO_PARAMDOC        = NO
+WARN_IF_DOC_ERROR       = YES
+QUIET                   = YES
+NUM_PROC_THREADS        = 0
+
+# --- output -------------------------------------------------------------------
+
+GENERATE_HTML           = YES
+HTML_OUTPUT             = .
+HTML_COLORSTYLE         = TOGGLE
+GENERATE_TREEVIEW       = YES
+DISABLE_INDEX           = NO
+FULL_SIDEBAR            = NO
+SEARCHENGINE            = YES
+SERVER_BASED_SEARCH     = NO
+GENERATE_LATEX          = NO
+# Graphviz is not needed: Doxygen draws the inheritance diagrams itself.
+HAVE_DOT                = NO
+# The same sources give the same pages, whenever and wherever they are made.
+TIMESTAMP               = NO
+
+# How members are laid out, then the colours and type.
+HTML_EXTRA_STYLESHEET   = docs/doxygen/Style.css docs/doxygen/Theme.css

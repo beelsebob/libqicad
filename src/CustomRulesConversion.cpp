@@ -1,7 +1,8 @@
-// Design rules for older KiCad releases, as `docs/KiCad File-Format
-// Conventions.md` describes under "Custom rules in KiCad 10".  The version
-// a design-rules file declares says nothing of what its rules need, so it is
-// what is in them that decides.
+/// @file
+/// Design rules for older KiCad releases, as `docs/KiCad File-Format
+/// Conventions.md` describes under "Custom rules in KiCad 10".  The version
+/// a design-rules file declares says nothing of what its rules need, so it is
+/// what is in them that decides.
 #include <algorithm>
 #include <array>
 #include <cctype>

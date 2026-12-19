@@ -1,4 +1,5 @@
-// Reading, writing and validating .kicad_dbl documents.
+/// @file
+/// Reading, writing and validating .kicad_dbl documents.
 #include <algorithm>
 #include <filesystem>
 #include <fstream>

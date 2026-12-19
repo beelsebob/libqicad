@@ -1,4 +1,5 @@
-// Finding and reading a project's files: see ProjectContext.hpp.
+/// @file
+/// Finding and reading a project's files: see ProjectContext.hpp.
 #include "QiCad/ProjectContext.hpp"
 
 #include <algorithm>
@@ -78,6 +79,7 @@ namespace qicad {
             return error;
         }
 
+        /// A top-level sheet a project lists.
         struct ListedSheet {
             std::string name;
             fs::path path;

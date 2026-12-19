@@ -1,4 +1,5 @@
-// A board's text as it is drawn, expanded only where something it read has changed.
+/// @file
+/// A board's text as it is drawn, expanded only where something it read has changed.
 #include "Detail/BoardText.hpp"
 
 #include <algorithm>

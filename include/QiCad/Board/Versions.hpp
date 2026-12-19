@@ -1,5 +1,6 @@
-// Format versions of board files (`*.kicad_pcb`) and footprint files
-// (`*.kicad_mod`).
+/// @file
+/// Format versions of board files (`*.kicad_pcb`) and footprint files
+/// (`*.kicad_mod`).
 #pragma once
 
 #include <cstdint>
@@ -29,7 +30,7 @@ namespace qicad::board {
         /// Groups begin at this version, with `id` as the former UUID member in
         /// [from, before).
         inline constexpr std::int64_t groupIdFrom = 20200811;
-        inline constexpr std::int64_t groupIdBefore = 20231215;
+        inline constexpr std::int64_t groupIdBefore = 20231215;  ///< The format in which groups' `id` became `uuid`.
         /// From this version `|` may not appear in an unquoted atom.
         inline constexpr std::int64_t barDelimitsAtoms = 20240706;
         /// From this version object net references are name-only; before it,

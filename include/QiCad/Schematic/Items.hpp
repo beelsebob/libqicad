@@ -1,4 +1,5 @@
-// Every item a schematic or symbol holds, defined.
+/// @file
+/// Every item a schematic or symbol holds, defined.
 #pragma once
 
 #include "QiCad/Drawing.hpp"

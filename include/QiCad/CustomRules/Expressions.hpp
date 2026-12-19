@@ -1,5 +1,6 @@
-// Checking and analysing design-rule condition, assertion and value
-// expressions.
+/// @file
+/// Checking and analysing design-rule condition, assertion and value
+/// expressions.
 #pragma once
 
 #include <optional>
@@ -41,6 +42,7 @@ namespace qicad::customRules {
     /// expression is valid (unconditional).
     [[nodiscard]] Result<ExpressionInfo> checkExpression(std::string_view expression);
 
+    /// What a value measures.
     enum class Dimension {
         None,    ///< A plain number.
         Length,  ///< Millimetres (mm, mil, in).
@@ -63,7 +65,7 @@ namespace qicad::customRules {
         std::optional<double> value;
         /// Some number carries a unit; some carries a time unit (fs, ps).
         bool usesUnits = false;
-        bool usesTimeUnits = false;
+        bool usesTimeUnits = false;  ///< Whether some number carries a time unit (fs, ps).
         /// A bare number is added to or subtracted from a quantity with units,
         /// so the evaluator infers its unit (not reliably).
         bool infersUnits = false;

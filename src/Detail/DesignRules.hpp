@@ -1,5 +1,6 @@
-// Internal: the core of design rule checking, which a request and the DesignRules
-// job share, and what its families of checks share.
+/// @file
+/// Internal: the core of design rule checking, which a request and the DesignRules
+/// job share, and what its families of checks share.
 #pragma once
 
 #include <algorithm>
@@ -160,7 +161,8 @@ namespace qicad {
         /// longer numbers, is left out, and `warnings`, if given, says so.
         [[nodiscard]] std::vector<NetChain> netChainsOf(const Board& board, std::vector<Error>* warnings = nullptr);
 
-        // --- what the families of checks share ----------------------------------------
+        /// @name What the families of checks share
+        /// @{
 
         /// A nanometre, the board's grid, in millimetres.
         inline constexpr double nanometre = 1e-6;
@@ -176,6 +178,7 @@ namespace qicad {
         /// How many edges make a shape worth keeping a Measure of.
         inline constexpr std::size_t manyEdges = 32;
 
+        /// `value`, in millimetres, as whole nanometres.
         [[nodiscard]] inline std::int64_t onGrid(double value) {
             return static_cast<std::int64_t>(std::llround(value / nanometre));
         }
@@ -326,6 +329,7 @@ namespace qicad {
             std::optional<customRules::Severity> severity{};
         };
 
+        /// `bound` as a requirement of a report.
         [[nodiscard]] inline Requirement requirementOf(const board::RuleBound& bound) {
             return {bound.value, {drc::RequirementSource::Kind::Rule, bound.rule}, bound.severity};
         }
@@ -427,8 +431,10 @@ namespace qicad {
         /// on being told to stop.
         [[nodiscard]] bool inBatches(const DrcInputs& inputs, drc::Report& report, std::size_t count,
                                      const std::function<void(std::size_t, std::vector<drc::Violation>&)>& visit, const Advanced& advanced);
+        /// @}
 
-        // --- openings in the solder mask, which the mask's and the silkscreen's checks share ---
+        /// @name Openings in the solder mask, which the mask's and the silkscreen's checks share
+        /// @{
 
         /// The mask's default expansion: the board's `pad_to_mask_clearance`, else 0.  A legacy project's
         /// `rules.solder_mask_clearance` is migrated into it on import, and is no fallback here.
@@ -807,6 +813,7 @@ namespace qicad {
             struct Data;
             std::unique_ptr<Data> _data;
         };
+        /// @}
 
     }  // namespace detail
 

@@ -1,48 +1,49 @@
-// Choosing placed symbols by their fields and attributes, and changing those,
-// or replacing the symbols: the language of placed symbols (symbolLanguage()),
-// of the expression language of QiCad/Modification.hpp, which
-// Schematic::modifyItems() reads them in (as Schematic/ItemModification.hpp
-// says), what it reads (SymbolUse), and the text forms of that language.  The
-// conventions of Schematic.hpp apply.
-//
-// A placed symbol is looked at on each use of its sheet, as the same symbol
-// can read differently on each: a field's value is its property's text (the
-// first property of that name) with its text variables expanded as that use
-// shows them (Environment::shownText() in its scope), and a field the symbol
-// does not have reads as the empty string.  Each use's `Reference` is the
-// reference recorded for it, which the `Reference` property only caches for
-// the first.  `$$(...)` and the literal comparisons read the text as stored
-// instead, variables unexpanded (and `Reference` still the use's own).
-// Design variants' field values are neither read nor changed.
-//
-// The language of placed symbols gives the attributes SymbolAttribute lists,
-// and the function `connectedNets`:
-//
-//  * `connectedNets` takes nothing, and gives the names of the nets the
-//    symbol's pins are on, on its use (SymbolUse::connectivity): those of
-//    its own unit's pins as it is placed, each once, in the order of its
-//    pins.  A pin alone on its net is on one too, named so
-//    (`unconnected-(R1-Pad1)`), as the netlist has it.  It fails for a
-//    use given no connectivity, or one with no sheet of its path.
-//
-// Every expression is evaluated against the symbol as it was, before anything
-// is set; a transform's statements do as follows.
-//
-// `FIELD = VALUE` sets the field to the value, text or a number (written as
-// `string` writes it), adding the field when the symbol has none by that
-// name.  A new field is hidden, at the symbol's
-// position, unrotated, in the default font (1.27 mm), and follows the
-// others.
-//
-// `FIELD = null` resets the field from the symbol's definition (the new one,
-// when the transform replaces the symbol): its text, effects and
-// visibility become the definition's field's, and its position the
-// definition's, placed as the symbol is (see symbolAttribute()); a field
-// the definition does not have is removed.  `Reference` and `Value` may
-// not be reset, and a symbol with no definition cannot be.
-//
-// Every field but `Reference` is one for every use of the symbol's sheet.
-// `Reference` sets the reference recorded for the use (see transformed()).
+/// @file
+/// Choosing placed symbols by their fields and attributes, and changing those,
+/// or replacing the symbols: the language of placed symbols (symbolLanguage()),
+/// of the expression language of QiCad/Modification.hpp, which
+/// Schematic::modifyItems() reads them in (as Schematic/ItemModification.hpp
+/// says), what it reads (SymbolUse), and the text forms of that language.  The
+/// conventions of Schematic.hpp apply.
+///
+/// A placed symbol is looked at on each use of its sheet, as the same symbol
+/// can read differently on each: a field's value is its property's text (the
+/// first property of that name) with its text variables expanded as that use
+/// shows them (Environment::shownText() in its scope), and a field the symbol
+/// does not have reads as the empty string.  Each use's `Reference` is the
+/// reference recorded for it, which the `Reference` property only caches for
+/// the first.  `$$(...)` and the literal comparisons read the text as stored
+/// instead, variables unexpanded (and `Reference` still the use's own).
+/// Design variants' field values are neither read nor changed.
+///
+/// The language of placed symbols gives the attributes SymbolAttribute lists,
+/// and the function `connectedNets`:
+///
+///  * `connectedNets` takes nothing, and gives the names of the nets the
+///    symbol's pins are on, on its use (SymbolUse::connectivity): those of
+///    its own unit's pins as it is placed, each once, in the order of its
+///    pins.  A pin alone on its net is on one too, named so
+///    (`unconnected-(R1-Pad1)`), as the netlist has it.  It fails for a
+///    use given no connectivity, or one with no sheet of its path.
+///
+/// Every expression is evaluated against the symbol as it was, before anything
+/// is set; a transform's statements do as follows.
+///
+/// `FIELD = VALUE` sets the field to the value, text or a number (written as
+/// `string` writes it), adding the field when the symbol has none by that
+/// name.  A new field is hidden, at the symbol's
+/// position, unrotated, in the default font (1.27 mm), and follows the
+/// others.
+///
+/// `FIELD = null` resets the field from the symbol's definition (the new one,
+/// when the transform replaces the symbol): its text, effects and
+/// visibility become the definition's field's, and its position the
+/// definition's, placed as the symbol is (see symbolAttribute()); a field
+/// the definition does not have is removed.  `Reference` and `Value` may
+/// not be reset, and a symbol with no definition cannot be.
+///
+/// Every field but `Reference` is one for every use of the symbol's sheet.
+/// `Reference` sets the reference recorded for the use (see transformed()).
 #pragma once
 
 #include <cstddef>
@@ -69,15 +70,21 @@ namespace qicad::schematic {
 
     struct Connectivity;
 
-    // --- the language ----------------------------------------------------------------
-    //
-    // Its names, from QiCad/Modification.hpp, as they were before it was shared.
+    /// @name The language
+    ///
+    /// Its names, from QiCad/Modification.hpp, as they were before it was shared.
+    /// @{
 
+    /// See modification::ValueType.
     using SymbolValueType = modification::ValueType;
     using modification::Number;
+    /// See modification::NullValue.
     using SymbolNull = modification::NullValue;
+    /// See modification::ArrayValue.
     using SymbolArray = modification::ArrayValue;
+    /// See modification::FunctionValue.
     using SymbolFunction = modification::FunctionValue;
+    /// See modification::Value.
     using SymbolValue = modification::Value;
     using modification::ArrayExpression;
     using modification::AttributeValueExpression;
@@ -86,15 +93,20 @@ namespace qicad::schematic {
     using modification::FunctionApplicationExpression;
     using modification::FunctionExpression;
     using modification::ParameterExpression;
+    /// See modification::Expression.
     using SymbolExpression = modification::Expression;
+    /// See modification::Predicate.
     using SymbolPredicate = modification::Predicate;
     using modification::AttributeTransform;
     using modification::FieldTransform;
     using modification::MultiTransform;
+    /// See modification::Transform.
     using SymbolTransform = modification::Transform;
     using modification::AttributeAssignment;
     using modification::FieldAssignment;
+    /// See modification::Assignments.
     using SymbolAssignments = modification::Assignments;
+    /// See modification::Attribute.
     using SymbolAttribute = modification::Attribute;
     using modification::inferredUnit;
     using modification::numberString;
@@ -112,18 +124,21 @@ namespace qicad::schematic {
     /// `Reference` and `Value` required, and `@symbol`, `@library` and
     /// `@name` set one at a time, as each replaces the symbol.
     [[nodiscard]] const modification::Language& symbolLanguage();
+    /// @}
 
-    // --- what is read ----------------------------------------------------------------
+    /// @name What is read
+    /// @{
 
     /// A placed symbol on one use of its sheet: what predicates and expressions
     /// read.
     struct SymbolUse : modification::Subject {
         SymbolUse() = default;
 
+        /// `symbol` as a subject, on the use of its sheet at `sheetPath`, as `project` records it.
         explicit SymbolUse(const SymbolInstanceItem& symbol, std::string sheetPath = {}, std::string project = {}, const Environment* environment = nullptr)
             : symbol(&symbol), sheetPath(std::move(sheetPath)), project(std::move(project)), environment(environment) {}
 
-        const SymbolInstanceItem* symbol = nullptr;
+        const SymbolInstanceItem* symbol = nullptr;  ///< The symbol looked at.
         /// The use's instance path (SchematicSheet::path): the reference the
         /// symbol records for it is its `Reference`.  Empty, or with none
         /// recorded, the `Reference` property's own text is.
@@ -141,7 +156,7 @@ namespace qicad::schematic {
         /// Schematic::modifyItems() gives them when an expression calls
         /// `connectedNets`.  Null for none, when `connectedNets` fails.
         const Connectivity* connectivity = nullptr;
-        std::size_t item = 0;
+        std::size_t item = 0;  ///< The symbol's index among its document's items; see `connectivity`.
         /// The definition the symbol uses (Schematic::librarySymbol()), which
         /// the attributes `@showsPinNumbers`, `@showsPinNames` and
         /// `@pinNamePositionOffset` read, and `null` resets fields and flags
@@ -159,11 +174,13 @@ namespace qicad::schematic {
         /// The language of placed symbols (symbolLanguage()).
         [[nodiscard]] const modification::Language* language() const override;
     };
+    /// @}
 
-    // --- using them ------------------------------------------------------------------
-    //
-    // These read and change placed symbols in the language of placed symbols
-    // (symbolLanguage()), as those of QiCad/Modification.hpp do.
+    /// @name Using them
+    ///
+    /// These read and change placed symbols in the language of placed symbols
+    /// (symbolLanguage()), as those of QiCad/Modification.hpp do.
+    /// @{
 
     /// Attribute `attribute` (named without its `@`) of a placed symbol: its
     /// type, whether it can be set, and whether to null; none for an attribute
@@ -249,8 +266,8 @@ namespace qicad::schematic {
     /// The definition's library ID is the symbol's; where it is cached, and
     /// under what name (`lib_name`), Schematic::modifyItems() decides.
     struct TransformedSymbol {
-        SymbolInstanceItem symbol;
-        std::shared_ptr<const Symbol> definition;
+        SymbolInstanceItem symbol;                 ///< The symbol.
+        std::shared_ptr<const Symbol> definition;  ///< The definition it is to use; null for the one it used.
     };
 
     /// The symbol of `use` with `transform`'s assignments() made.  (Not
@@ -290,5 +307,6 @@ namespace qicad::schematic {
     /// Reads a transform's text form.  Fails as parseSymbolPredicate() does, and
     /// with ErrorCode::InvalidArgument for a field set twice.
     [[nodiscard]] Result<SymbolTransform> parseSymbolTransform(std::string_view text);
+    /// @}
 
 }  // namespace qicad::schematic

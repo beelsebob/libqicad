@@ -1,5 +1,6 @@
-// An item with a position of its own: its geometry is held in a local frame
-// that the position places on the document.
+/// @file
+/// An item with a position of its own: its geometry is held in a local frame
+/// that the position places on the document.
 #pragma once
 
 #include <optional>
@@ -31,20 +32,26 @@ namespace qicad {
             return _localHitTest(environment, _inverseTransform * point);
         }
 
+        /// Whether it is locked, to change.
         [[nodiscard]] bool& locked() { return _locked; }
 
+        /// Whether it is locked.
         [[nodiscard]] bool locked() const { return _locked; }
 
+        /// Where it is, and how it is turned.
         [[nodiscard]] const geo::RigidTransform& position() const { return _position; }
 
+        /// Move and turn it to `newPosition`.
         void setPosition(const geo::RigidTransform& newPosition) {
             _position = newPosition;
             _transform = _position.matrix();
             _inverseTransform = _position.inverseMatrix();
         }
 
+        /// Its UUID, if it has one, to change.
         [[nodiscard]] std::optional<Uuid>& uuid() { return _uuid; }
 
+        /// Its UUID, if it has one.
         [[nodiscard]] const std::optional<Uuid>& uuid() const { return _uuid; }
 
         /// The cached matrices follow the position, so are not compared.
@@ -54,6 +61,7 @@ namespace qicad {
         }
 
     protected:
+        /// An item at `position`, unlocked and with no UUID.
         explicit PositionedItem(const geo::RigidTransform& position = {})
         : _position(position)
         , _transform(position.matrix())
@@ -67,11 +75,11 @@ namespace qicad {
         /// lies on the item.
         [[nodiscard]] virtual bool _localHitTest(const Environment& environment, const Point3d& point) const = 0;
 
-        bool _locked = false;
-        geo::RigidTransform _position;
-        geo::Matrix3x3d _transform;
-        geo::Matrix3x3d _inverseTransform;
-        std::optional<Uuid> _uuid = std::nullopt;
+        bool _locked = false;                      ///< Whether it is locked.
+        geo::RigidTransform _position;             ///< Where it is, and how it is turned.
+        geo::Matrix3x3d _transform;                ///< The matrix of `_position`.
+        geo::Matrix3x3d _inverseTransform;         ///< The matrix of the inverse of `_position`.
+        std::optional<Uuid> _uuid = std::nullopt;  ///< Its UUID, if it has one.
     };
 
 }  // namespace qicad

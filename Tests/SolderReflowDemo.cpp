@@ -1,9 +1,10 @@
-// A prototype's demonstration (docs/SolderReflow.md): solder reflowed on a
-// lone pad, on a chip resistor's ends and round a through-hole pin, found by
-// SolderReflow.hpp, checked, and written as a glTF scene with the pads, board
-// and parts it stands on.
-//
-//     qicad_solder_reflow [out.glb]
+/// @file
+/// A prototype's demonstration (docs/SolderReflow.md): solder reflowed on a
+/// lone pad, on a chip resistor's ends and round a through-hole pin, found by
+/// SolderReflow.hpp, checked, and written as a glTF scene with the pads, board
+/// and parts it stands on.
+///
+///     qicad_solder_reflow [out.glb]
 
 #include <array>
 #include <chrono>

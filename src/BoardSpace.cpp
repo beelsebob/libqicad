@@ -1,5 +1,6 @@
-// Where a board's items are on it: their footprints, their placement, and
-// copies of them in board coordinates.
+/// @file
+/// Where a board's items are on it: their footprints, their placement, and
+/// copies of them in board coordinates.
 #include "Detail/BoardSpace.hpp"
 
 #include <algorithm>

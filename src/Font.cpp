@@ -1,13 +1,14 @@
-// Measuring and outlining text in outline fonts: finding a face by name (in
-// given paths, then through Fontconfig), laying text out in it with FreeType
-// and HarfBuzz, and tracing its glyphs' outlines, flattened into polygons or
-// kept as curves.  KiCad's stroke font names are set in the default font
-// compiled into the library (FontR4), or an installed KiCadFont; FontR4 and
-// Inductance, the other font compiled in, can also be named.  Their glyphs
-// are stroked along the centre lines in their SVG tables, when they have
-// them, at the text's thickness.  Characters a face lacks are taken from the
-// fonts compiled in (FontR4, then Inductance), else from the installed face
-// Fontconfig picks for them, else drawn as the face's missing-glyph glyph.
+/// @file
+/// Measuring and outlining text in outline fonts: finding a face by name (in
+/// given paths, then through Fontconfig), laying text out in it with FreeType
+/// and HarfBuzz, and tracing its glyphs' outlines, flattened into polygons or
+/// kept as curves.  KiCad's stroke font names are set in the default font
+/// compiled into the library (FontR4), or an installed KiCadFont; FontR4 and
+/// Inductance, the other font compiled in, can also be named.  Their glyphs
+/// are stroked along the centre lines in their SVG tables, when they have
+/// them, at the text's thickness.  Characters a face lacks are taken from the
+/// fonts compiled in (FontR4, then Inductance), else from the installed face
+/// Fontconfig picks for them, else drawn as the face's missing-glyph glyph.
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -115,6 +116,7 @@ namespace qicad {
         /// curves flattened within `tolerance` (a fraction of the em), or
         /// loops of lines and cubic Béziers that follow them exactly.
         struct Outlines {
+            /// What the outlines of glyphs are wanted as.
             enum class Kind {
                 None,
                 Polygons,
@@ -151,6 +153,7 @@ namespace qicad {
             Script script;
         };
 
+        /// A line of text, its glyphs in place.
         struct LaidOutLine {
             double width = 0.0;
             std::vector<LaidOutRun> runs;

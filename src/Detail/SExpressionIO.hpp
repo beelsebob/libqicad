@@ -1,5 +1,6 @@
-// Internal: the S-expression stage of reading and writing the S-expression
-// formats, between the text and the model.
+/// @file
+/// Internal: the S-expression stage of reading and writing the S-expression
+/// formats, between the text and the model.
 #pragma once
 
 #include <vector>

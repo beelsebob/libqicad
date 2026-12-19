@@ -1,9 +1,10 @@
-// The fields of placed symbols, labels and sheets, items of their own to the
-// expressions of Schematic/ItemModification.hpp: their attributes and
-// languages, and changing them as Schematic::modifyItems() does.
-//
-// None of this is in the format documents: the attribute names and the
-// conventions are the library's own (see `docs/modify-items-design.md`).
+/// @file
+/// The fields of placed symbols, labels and sheets, items of their own to the
+/// expressions of Schematic/ItemModification.hpp: their attributes and
+/// languages, and changing them as Schematic::modifyItems() does.
+///
+/// None of this is in the format documents: the attribute names and the
+/// conventions are the library's own (see `docs/modify-items-design.md`).
 
 #include <algorithm>
 #include <cstddef>
@@ -24,6 +25,7 @@ namespace qicad::schematic {
 
         using namespace detail::itemAttributes;
 
+        /// What the attributes of a field are read in.
         struct Context {
             const FieldUse* use = nullptr;
         };

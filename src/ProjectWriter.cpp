@@ -1,4 +1,5 @@
-// Project -> JSON.
+/// @file
+/// Project -> JSON.
 #include <algorithm>
 #include <cmath>
 #include <cstddef>

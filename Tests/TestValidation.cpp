@@ -1,4 +1,5 @@
-// Strict-mode errors, lenient-mode diagnostics and write-time validation.
+/// @file
+/// Strict-mode errors, lenient-mode diagnostics and write-time validation.
 #include <cmath>
 #include <limits>
 #include <string>

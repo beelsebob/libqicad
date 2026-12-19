@@ -1,5 +1,6 @@
-// The database connection and cache policy of a database library descriptor.
-// The conventions of DatabaseLibrary.hpp apply.
+/// @file
+/// The database connection and cache policy of a database library descriptor.
+/// The conventions of DatabaseLibrary.hpp apply.
 #pragma once
 
 #include <cstdint>
@@ -26,10 +27,12 @@ namespace qicad::databaseLibrary {
         std::optional<std::string> password;
         std::optional<std::string> connectionString;  ///< Driver-specific; default "".
         std::optional<std::int64_t> timeoutSeconds;   ///< Default 2.
-        Json extra = Json::object();
+        Json extra = Json::object();                  ///< Members this library does not type, kept as read.
 
+        /// Its `type`, or `odbc` when it gives none.
         [[nodiscard]] std::string typeOrDefault() const { return type.value_or("odbc"); }
 
+        /// Its `timeout_seconds`, or 2 when it gives none.
         [[nodiscard]] std::int64_t timeoutOrDefault() const noexcept { return timeoutSeconds.value_or(2); }
 
         /// Whether the connection string (rather than the DSN data) is used.
@@ -49,10 +52,12 @@ namespace qicad::databaseLibrary {
     struct Cache {
         std::optional<std::int64_t> maxSize;  ///< Cached table result sets; default 256.
         std::optional<std::int64_t> maxAge;   ///< Seconds; default 60.
-        Json extra = Json::object();
+        Json extra = Json::object();          ///< Members this library does not type, kept as read.
 
+        /// Its `max_size`, or 256 when it gives none.
         [[nodiscard]] std::int64_t maxSizeOrDefault() const noexcept { return maxSize.value_or(256); }
 
+        /// Its `max_age`, or 60 when it gives none.
         [[nodiscard]] std::int64_t maxAgeOrDefault() const noexcept { return maxAge.value_or(60); }
 
         friend bool operator==(const Cache&, const Cache&) = default;

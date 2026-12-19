@@ -1,4 +1,5 @@
-// Minimal self-contained unit-test harness.
+/// @file
+/// Minimal self-contained unit-test harness.
 #pragma once
 
 #include <functional>

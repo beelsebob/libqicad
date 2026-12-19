@@ -1,5 +1,6 @@
-// The environment in which items look up the resources they need to be
-// measured or drawn (fonts, the stylesheet, text variables, ...).
+/// @file
+/// The environment in which items look up the resources they need to be
+/// measured or drawn (fonts, the stylesheet, text variables, ...).
 #pragma once
 
 #include <cstdint>
@@ -235,31 +236,48 @@ namespace qicad {
         /// `projectPath`).  The result is normal.
         [[nodiscard]] std::filesystem::path resolvePath(std::string_view path) const;
 
-        // Each loader reads, strictly, the file resolvePath(path) names with
-        // the class's `read`.  A schematic is read with the stem of
-        // `projectPath` as its ReadOptions::projectName.
+        /// @name Loading files
+        ///
+        /// Each loader reads, strictly, the file resolvePath(path) names with
+        /// the class's `read`.  A schematic is read with the stem of
+        /// `projectPath` as its ReadOptions::projectName.
+        /// @{
 
+        /// Read the board at `path`.
         [[nodiscard]] Result<Board> loadBoard(std::string_view path) const;
         /// This environment for showing `shown`, read from `path`: its
         /// `board`, and its `boardPath` resolvePath(path), as loadBoard
         /// reads it.  `shown` must outlive the result's use.
         [[nodiscard]] Environment forBoard(const Board& shown, std::string_view path) const;
+        /// Read the schematic at `path`, one sheet's file.
         [[nodiscard]] Result<Schematic> loadSchematic(std::string_view path) const;
         /// This environment for showing `shown`, the root of a hierarchy read
         /// from `path`: its `schematic`, and its `schematicPath`
         /// resolvePath(path).  `shown` must outlive the result's use.
         [[nodiscard]] Environment forSchematic(const Schematic& shown, std::string_view path) const;
+        /// Read the footprint at `path`.
         [[nodiscard]] Result<Footprint> loadFootprint(std::string_view path) const;
+        /// Read the footprint library, a directory, at `path`.
         [[nodiscard]] Result<FootprintLibrary> loadFootprintLibrary(std::string_view path) const;
+        /// Read the symbol library at `path`.
         [[nodiscard]] Result<SymbolLibrary> loadSymbolLibrary(std::string_view path) const;
+        /// Read the symbol library, a directory, at `path`.
         [[nodiscard]] Result<SymbolLibraryDirectory> loadSymbolLibraryDirectory(std::string_view path) const;
+        /// Read the design block, a directory, at `path`.
         [[nodiscard]] Result<designBlockLibrary::Item> loadDesignBlock(std::string_view path) const;
+        /// Read the design block library, a directory, at `path`.
         [[nodiscard]] Result<DesignBlockLibrary> loadDesignBlockLibrary(std::string_view path) const;
+        /// Read the database library at `path`.
         [[nodiscard]] Result<DatabaseLibrary> loadDatabaseLibrary(std::string_view path) const;
+        /// Read the library table at `path`, which lists libraries of kind `kind`.
         [[nodiscard]] Result<LibraryTable> loadLibraryTable(std::string_view path, libraryTable::Kind kind) const;
+        /// Read the custom design rules at `path`.
         [[nodiscard]] Result<CustomRules> loadCustomRules(std::string_view path) const;
+        /// Read the local state at `path`.
         [[nodiscard]] Result<LocalState> loadLocalState(std::string_view path) const;
+        /// Read the worksheet at `path`.
         [[nodiscard]] Result<Worksheet> loadWorksheet(std::string_view path) const;
+        /// Read the jobset at `path`.
         [[nodiscard]] Result<Jobset> loadJobset(std::string_view path) const;
 
         /// The bytes of the image file resolvePath(path) names, which must be
@@ -267,6 +285,7 @@ namespace qicad {
         /// completely (ErrorCode::InvalidValue otherwise), as a worksheet
         /// bitmap holds them.
         [[nodiscard]] Result<std::vector<std::uint8_t>> loadImage(std::string_view path) const;
+        /// @}
     };
 
 }  // namespace qicad

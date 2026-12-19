@@ -1,6 +1,7 @@
-// Board::pngData and Board::exportPng: one page of the board's drawing
-// painted into pixels by this library (see detail::drawingPixels) and
-// written as a PNG.
+/// @file
+/// Board::pngData and Board::exportPng: one page of the board's drawing
+/// painted into pixels by this library (see detail::drawingPixels) and
+/// written as a PNG.
 #include <csetjmp>
 #include <cstdint>
 #include <string>

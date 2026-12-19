@@ -1,6 +1,7 @@
-// A project with several top-level sheets, as plots, connectivity, the
-// electrical rules and netlists take it: as one design, the same from any of
-// them.  Annotation and page numbers have tests of their own.
+/// @file
+/// A project with several top-level sheets, as plots, connectivity, the
+/// electrical rules and netlists take it: as one design, the same from any of
+/// them.  Annotation and page numbers have tests of their own.
 #include <algorithm>
 #include <filesystem>
 #include <memory>

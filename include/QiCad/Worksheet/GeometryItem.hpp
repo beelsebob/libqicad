@@ -1,5 +1,6 @@
-// Worksheet lines, rectangles, polygons and bitmaps.  The conventions of
-// Worksheet.hpp apply.
+/// @file
+/// Worksheet lines, rectangles, polygons and bitmaps.  The conventions of
+/// Worksheet.hpp apply.
 #pragma once
 
 #include <variant>
@@ -34,7 +35,7 @@ namespace qicad::worksheet {
     ///    position and scale.  An omitted scale means 1.  A bitmap `linewidth`
     ///    is historical input with no effect: it is accepted and dropped.
     struct GeometryItem : ItemBase {
-        Geometry geometry;
+        Geometry geometry;  ///< What is drawn, its positions measured from `anchor` and `endAnchor`.
         /// The anchor of a line's or rectangle's start, or of a polygon's or
         /// bitmap's position.
         Anchor anchor = Anchor::RightBottom;

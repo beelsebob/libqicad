@@ -1,11 +1,12 @@
-// Choosing placed symbols by their fields, and changing those fields: the
-// expressions and transforms of Schematic/SymbolModification.hpp,
-// their text forms, and the Schematic members that use them.
-//
-// None of this is in the format documents: it is the library's own, and so
-// are its conventions (missing fields read as empty, new fields hidden at the
-// symbol's position, a use's reference read and recorded as annotation does,
-// numbers as below).
+/// @file
+/// Choosing placed symbols by their fields, and changing those fields: the
+/// expressions and transforms of Schematic/SymbolModification.hpp,
+/// their text forms, and the Schematic members that use them.
+///
+/// None of this is in the format documents: it is the library's own, and so
+/// are its conventions (missing fields read as empty, new fields hidden at the
+/// symbol's position, a use's reference read and recorded as annotation does,
+/// numbers as below).
 #include "QiCad/Schematic/SymbolModification.hpp"
 
 #include "QiCad/Schematic/Connectivity.hpp"
@@ -135,6 +136,7 @@ namespace qicad {
 
             // --- attributes --------------------------------------------------------
 
+            /// An attribute and its name.
             struct AttributeEntry {
                 std::string_view name;
                 SymbolAttribute attribute;

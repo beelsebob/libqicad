@@ -1,3 +1,5 @@
+/// @file
+/// Boards exported as STEP, and STEP files read.
 #include <algorithm>
 #include <array>
 #include <chrono>

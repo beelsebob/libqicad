@@ -1,3 +1,5 @@
+/// @file
+/// Vectors.
 #include <cmath>
 #include <cstdint>
 #include <numbers>

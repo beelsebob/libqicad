@@ -1,3 +1,5 @@
+/// @file
+/// Circles, arcs, ellipses and Bézier curves.
 #include <algorithm>
 #include <cmath>
 #include <filesystem>

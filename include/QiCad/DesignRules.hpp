@@ -1,30 +1,31 @@
-// Design rule checking: what to check and to what limits, and what was found.
-// Board::checkDesignRules() and the DesignRules job (see Board.hpp) do the
-// checking.  Lengths are millimetres.
-//
-// Checked so far: copper clearance and shorts, which are `clearance`,
-// `shorting_items` and `tracks_crossing`; holes, which are `hole_clearance`,
-// `physical_hole_clearance`, `hole_to_hole`, `holes_co_located`, `drill_out_of_range`,
-// `microvia_drill_out_of_range`, `hole_aspect_ratio`, `annular_width`, `via_diameter`,
-// `microvia_stack_depth`, `microvia_stack_not_filled`, `malformed_microvia_stack_span`,
-// `microvia_crosses_core`, `through_hole_pad_without_hole`, `padstack` and
-// `padstack_invalid`; the board's edge and physical clearance, which are
-// `copper_edge_clearance`, `copper_outside_board`, `invalid_outline`, `text_on_edge_cuts`
-// and `physical_clearance`; and items one at a time, which are `track_width`,
-// `track_segment_length`, `track_angle`, `text_height`, `text_thickness`,
-// `items_not_allowed`, `assertion_failure`, `via_dangling` and `connection_width`; how
-// copper connects, which are `unconnected_items`, `track_dangling`, `isolated_copper` and
-// `starved_thermal`; copper's shape, which is `copper_sliver`; footprints' courtyards, which are `courtyards_overlap`,
-// `malformed_courtyard`, `missing_courtyard`, `pth_inside_courtyard` and
-// `npth_inside_courtyard`; the silkscreen, which is `silk_overlap`, `silk_over_copper` and
-// `silk_edge_clearance`; footprints, text and layers an item at a
-// time, which are `footprint`, `footprint_type_mismatch`, `footprint_scaled_with_pads`,
-// `mirrored_text_on_front_layer`, `nonmirrored_text_on_back_layer` and `item_on_disabled_layer`;
-// the solder mask, which is `solder_mask_bridge`; and routes, net chains and tuning profiles, which are
-// `length_out_of_range`, `too_many_vias`, `skew_out_of_range`, `diff_pair_gap_out_of_range`,
-// `diff_pair_uncoupled_length_too_long`, `net_chain_stub_length`, `net_chain_return_path` and
-// `missing_tuning_profile`.
-// The others are listed in Report::skipped.
+/// @file
+/// Design rule checking: what to check and to what limits, and what was found.
+/// Board::checkDesignRules() and the DesignRules job (see Board.hpp) do the
+/// checking.  Lengths are millimetres.
+///
+/// Checked so far: copper clearance and shorts, which are `clearance`,
+/// `shorting_items` and `tracks_crossing`; holes, which are `hole_clearance`,
+/// `physical_hole_clearance`, `hole_to_hole`, `holes_co_located`, `drill_out_of_range`,
+/// `microvia_drill_out_of_range`, `hole_aspect_ratio`, `annular_width`, `via_diameter`,
+/// `microvia_stack_depth`, `microvia_stack_not_filled`, `malformed_microvia_stack_span`,
+/// `microvia_crosses_core`, `through_hole_pad_without_hole`, `padstack` and
+/// `padstack_invalid`; the board's edge and physical clearance, which are
+/// `copper_edge_clearance`, `copper_outside_board`, `invalid_outline`, `text_on_edge_cuts`
+/// and `physical_clearance`; and items one at a time, which are `track_width`,
+/// `track_segment_length`, `track_angle`, `text_height`, `text_thickness`,
+/// `items_not_allowed`, `assertion_failure`, `via_dangling` and `connection_width`; how
+/// copper connects, which are `unconnected_items`, `track_dangling`, `isolated_copper` and
+/// `starved_thermal`; copper's shape, which is `copper_sliver`; footprints' courtyards, which are `courtyards_overlap`,
+/// `malformed_courtyard`, `missing_courtyard`, `pth_inside_courtyard` and
+/// `npth_inside_courtyard`; the silkscreen, which is `silk_overlap`, `silk_over_copper` and
+/// `silk_edge_clearance`; footprints, text and layers an item at a
+/// time, which are `footprint`, `footprint_type_mismatch`, `footprint_scaled_with_pads`,
+/// `mirrored_text_on_front_layer`, `nonmirrored_text_on_back_layer` and `item_on_disabled_layer`;
+/// the solder mask, which is `solder_mask_bridge`; and routes, net chains and tuning profiles, which are
+/// `length_out_of_range`, `too_many_vias`, `skew_out_of_range`, `diff_pair_gap_out_of_range`,
+/// `diff_pair_uncoupled_length_too_long`, `net_chain_stub_length`, `net_chain_return_path` and
+/// `missing_tuning_profile`.
+/// The others are listed in Report::skipped.
 #pragma once
 
 #include <array>
@@ -70,93 +71,97 @@ namespace qicad {
         /// `solder_mask_sliver`, `tuning_profile_implicit_rules`) parse to the check
         /// they stand for; obsolete identifiers (`zones_intersect`) to none.
         enum class Check {
-            UnconnectedItems,
-            ShortingItems,
-            TracksCrossing,
-            ItemsNotAllowed,
-            TextOnEdgeCuts,
-            Clearance,
-            HoleClearance,
-            CopperEdgeClearance,
-            Creepage,
-            CopperOutsideBoard,
-            IsolatedCopper,
-            CopperSliver,
-            StarvedThermal,
-            ViaDangling,
-            TrackDangling,
-            HoleToHole,
-            HolesCoLocated,
-            TrackWidth,
-            TrackAngle,
-            TrackSegmentLength,
-            AnnularWidth,
-            DrillOutOfRange,
-            MicroviaDrillOutOfRange,
-            ViaDiameter,
-            HoleAspectRatio,
-            ConnectionWidth,
-            Padstack,
-            PadstackInvalid,
-            ThroughHolePadWithoutHole,
+            UnconnectedItems,           ///< `unconnected_items`: items of one net that are not joined.
+            ShortingItems,              ///< `shorting_items`: items of different nets that touch.
+            TracksCrossing,             ///< `tracks_crossing`: tracks of different nets that cross.
+            ItemsNotAllowed,            ///< `items_not_allowed`: an item where a rule or a rule area forbids it.
+            TextOnEdgeCuts,             ///< `text_on_edge_cuts`: text on the layer of the board's outline.
+            Clearance,                  ///< `clearance`: copper of different nets too close together.
+            HoleClearance,              ///< `hole_clearance`: copper too close to a hole.
+            CopperEdgeClearance,        ///< `copper_edge_clearance`: copper too close to the board's edge.
+            Creepage,                   ///< `creepage`: too short a way along the surface between nets.
+            CopperOutsideBoard,         ///< `copper_outside_board`: copper outside the board's outline.
+            IsolatedCopper,             ///< `isolated_copper`: an island of a zone's fill that joins nothing.
+            CopperSliver,               ///< `copper_sliver`: a narrow point of copper.
+            StarvedThermal,             ///< `starved_thermal`: a pad with too few spokes to a zone.
+            ViaDangling,                ///< `via_dangling`: a via that joins fewer than two layers.
+            TrackDangling,              ///< `track_dangling`: a track with an end that joins nothing.
+            HoleToHole,                 ///< `hole_to_hole`: holes too close together.
+            HolesCoLocated,             ///< `holes_co_located`: holes in one place.
+            TrackWidth,                 ///< `track_width`: a track too narrow or too wide.
+            TrackAngle,                 ///< `track_angle`: tracks that meet at an angle out of range.
+            TrackSegmentLength,         ///< `track_segment_length`: a track segment too short or too long.
+            AnnularWidth,               ///< `annular_width`: too little copper, or too much, around a hole.
+            DrillOutOfRange,            ///< `drill_out_of_range`: a hole too small or too large.
+            MicroviaDrillOutOfRange,    ///< `microvia_drill_out_of_range`: a microvia's hole too small or too large.
+            ViaDiameter,                ///< `via_diameter`: a via too small or too large.
+            HoleAspectRatio,            ///< `hole_aspect_ratio`: a hole too deep for its diameter.
+            ConnectionWidth,            ///< `connection_width`: copper that is joined too narrowly.
+            Padstack,                   ///< `padstack`: a pad or via that is questionably made.
+            PadstackInvalid,            ///< `padstack_invalid`: a pad or via that cannot be made.
+            ThroughHolePadWithoutHole,  ///< `through_hole_pad_without_hole`: a through-hole pad with no drill.
+            /// `malformed_microvia_stack_span`: a generated stack of microvias that does not span the layers it says.
             MalformedMicroviaStackSpan,
-            MicroviaStackDepth,
-            MicroviaStackNotFilled,
-            MicroviaCrossesCore,
-            CourtyardsOverlap,
-            MalformedCourtyard,
-            PthInsideCourtyard,
-            NpthInsideCourtyard,
-            MissingCourtyard,
-            ItemOnDisabledLayer,
-            InvalidOutline,
-            SilkscreenOverlap,
-            SilkscreenOverCopper,
-            SilkscreenEdgeClearance,
-            TextHeight,
-            TextThickness,
-            SolderMaskBridge,
-            LengthOutOfRange,
-            NetChainStubLength,
-            NetChainReturnPath,
-            NetChainTuningProfiles,
-            SkewOutOfRange,
-            TooManyVias,
-            DifferentialPairGapOutOfRange,
-            DifferentialPairUncoupledLengthTooLong,
-            MirroredTextOnFrontLayer,
-            NonmirroredTextOnBackLayer,
-            Footprint,
-            FootprintTypeMismatch,
-            FootprintScaledWithPads,
-            DuplicateFootprints,
-            MissingFootprint,
-            ExtraFootprint,
-            NetConflict,
-            FootprintSymbolMismatch,
-            FootprintSymbolFieldMismatch,
-            FootprintFiltersMismatch,
-            TuningProfileTrackGeometries,
-            TrackNotCenteredOnVia,
-            LibraryFootprintIssues,
-            LibraryFootprintMismatch,
-            UnresolvedVariable,
-            AssertionFailure,
-            GenericWarning,
-            GenericError,
-            MissingTuningProfile,
-            TrackOnPostMachinedLayer,
-            ViaStitchOverlap,
+            MicroviaStackDepth,                      ///< `microvia_stack_depth`: too many microvias stacked.
+            MicroviaStackNotFilled,                  ///< `microvia_stack_not_filled`: a microvia of a stack that is not filled.
+            MicroviaCrossesCore,                     ///< `microvia_crosses_core`: a microvia through a core.
+            CourtyardsOverlap,                       ///< `courtyards_overlap`: footprints whose courtyards overlap.
+            MalformedCourtyard,                      ///< `malformed_courtyard`: a courtyard that is not a closed outline.
+            PthInsideCourtyard,                      ///< `pth_inside_courtyard`: a plated hole in another footprint's courtyard.
+            NpthInsideCourtyard,                     ///< `npth_inside_courtyard`: a hole that is not plated in another footprint's courtyard.
+            MissingCourtyard,                        ///< `missing_courtyard`: a footprint with no courtyard.
+            ItemOnDisabledLayer,                     ///< `item_on_disabled_layer`: an item on a layer the board has not.
+            InvalidOutline,                          ///< `invalid_outline`: a board outline that is not closed, or crosses itself.
+            SilkscreenOverlap,                       ///< `silk_overlap`: silkscreen too close to other silkscreen.
+            SilkscreenOverCopper,                    ///< `silk_over_copper`: silkscreen over an opening in the solder mask.
+            SilkscreenEdgeClearance,                 ///< `silk_edge_clearance`: silkscreen too close to the board's edge.
+            TextHeight,                              ///< `text_height`: text too low or too high.
+            TextThickness,                           ///< `text_thickness`: text too thin or too thick.
+            SolderMaskBridge,                        ///< `solder_mask_bridge`: one opening in the solder mask over copper of different nets.
+            LengthOutOfRange,                        ///< `length_out_of_range`: a net routed too short or too long.
+            NetChainStubLength,                      ///< `net_chain_stub_length`: a branch off a net chain's trunk too short or too long.
+            NetChainReturnPath,                      ///< `net_chain_return_path`: a part of a net chain's route with no zone on its reference layer.
+            NetChainTuningProfiles,                  ///< `net_chain_tuning_profiles`: the tuning profiles of a net chain's nets.
+            SkewOutOfRange,                          ///< `skew_out_of_range`: nets whose lengths differ too much.
+            TooManyVias,                             ///< `too_many_vias`: a net with too many vias, or too few.
+            DifferentialPairGapOutOfRange,           ///< `diff_pair_gap_out_of_range`: a differential pair too close together or too far apart.
+            DifferentialPairUncoupledLengthTooLong,  ///< `diff_pair_uncoupled_length_too_long`: a differential pair uncoupled for too long.
+            MirroredTextOnFrontLayer,                ///< `mirrored_text_on_front_layer`: mirrored text on the front.
+            NonmirroredTextOnBackLayer,              ///< `nonmirrored_text_on_back_layer`: text on the back that is not mirrored.
+            Footprint,                               ///< `footprint`: a net tie that is malformed.
+            FootprintTypeMismatch,                   ///< `footprint_type_mismatch`: a footprint whose pads are not of its declared type.
+            FootprintScaledWithPads,                 ///< `footprint_scaled_with_pads`: a scaled footprint that has pads.
+            DuplicateFootprints,                     ///< `duplicate_footprints`: footprints that share a reference.
+            MissingFootprint,                        ///< `missing_footprint`: a symbol with no footprint on the board.
+            ExtraFootprint,                          ///< `extra_footprint`: a footprint with no symbol in the schematic.
+            NetConflict,                             ///< `net_conflict`: a pad on another net than the schematic gives it.
+            FootprintSymbolMismatch,                 ///< `footprint_symbol_mismatch`: a footprint other than the one its symbol names.
+            FootprintSymbolFieldMismatch,            ///< `footprint_symbol_field_mismatch`: a footprint whose fields differ from its symbol's.
+            FootprintFiltersMismatch,                ///< `footprint_filters_mismatch`: a footprint that fits none of its symbol's filters.
+            TuningProfileTrackGeometries,            ///< `tuning_profile_track_geometries`: tracks that differ from their tuning profile.
+            TrackNotCenteredOnVia,                   ///< `track_not_centered_on_via`: a track that ends off a via's centre.
+            LibraryFootprintIssues,                  ///< `lib_footprint_issues`: a footprint or library that is not found.
+            LibraryFootprintMismatch,                ///< `lib_footprint_mismatch`: a footprint that differs from its library's.
+            UnresolvedVariable,                      ///< `unresolved_variable`: text with a variable that has no value.
+            AssertionFailure,                        ///< `assertion_failure`: a custom rule's assertion that does not hold.
+            GenericWarning,                          ///< `generic_warning`: a warning that text on the board gives.
+            GenericError,                            ///< `generic_error`: an error that text on the board gives.
+            MissingTuningProfile,                    ///< `missing_tuning_profile`: a net class whose tuning profile is not found.
+            TrackOnPostMachinedLayer,                ///< `track_on_post_machined_layer`: a track to a pad or via on a layer machined away.
+            ViaStitchOverlap,                        ///< `via_stitch_overlap`: generated areas of stitching vias that overlap.
             // Reported apart, but with no `rule_severities` key: `clearance` and
             // `hole_clearance` set their severities.
-            PhysicalClearance,
-            PhysicalHoleClearance,
+            PhysicalClearance,      ///< `physical_clearance`: items too close together, whatever their nets.
+            PhysicalHoleClearance,  ///< `physical_hole_clearance`: items too close to a hole, whatever their nets.
         };
 
         /// Every check, in the order of Check.
         [[nodiscard]] std::span<const Check> allChecks() noexcept;
+        /// Its `rule_severities` key.
         [[nodiscard]] std::string_view to_string(Check check) noexcept;
+        /// The check a `rule_severities` key names, if it names one.
         [[nodiscard]] std::optional<Check> check(std::string_view identifier) noexcept;
+        /// The severity a project that does not say gives `check`.
         [[nodiscard]] Severity defaultSeverity(Check check) noexcept;
         /// The constraint types `check` enforces; empty for checks with none.
         [[nodiscard]] std::span<const customRules::ConstraintType> constraintTypes(Check check) noexcept;
@@ -176,92 +181,95 @@ namespace qicad {
         [[nodiscard]] std::span<const KiCadQuirk> allKiCadQuirks() noexcept;
         /// Its name, as the tool takes it: `courtyard-inset`.
         [[nodiscard]] std::string_view to_string(KiCadQuirk quirk) noexcept;
+        /// The defect that to_string() calls `name`, if any.
         [[nodiscard]] std::optional<KiCadQuirk> kicadQuirk(std::string_view name) noexcept;
 
         /// A persisted error identifier (`DRCET_CLEARANCE`, ...).  Several checks
         /// share one (clearance and physical_clearance); the compatibility one
         /// (zones_intersect) is here so that it decodes.
         enum class MarkerType {
-            UnconnectedItems,
-            ShortingItems,
-            AllowedItems,
-            TextOnEdgeCuts,
-            Clearance,
-            Creepage,
-            TracksCrossing,
-            EdgeClearance,
-            ZonesIntersect,
-            IsolatedCopper,
-            StarvedThermal,
-            DanglingVia,
-            DanglingTrack,
-            DrilledHolesTooClose,
-            DrilledHolesCoLocated,
-            HoleClearance,
-            ConnectionWidth,
-            TrackWidth,
-            TrackAngle,
-            TrackSegmentLength,
-            AnnularWidth,
-            DrillOutOfRange,
-            ViaDiameter,
-            Padstack,
-            PadstackInvalid,
-            MicroviaDrillOutOfRange,
-            OverlappingFootprints,
-            MissingCourtyard,
-            MalformedCourtyard,
-            PthInCourtyard,
-            NpthInCourtyard,
-            DisabledLayerItem,
-            InvalidOutline,
-            MissingFootprint,
-            DuplicateFootprint,
-            NetConflict,
-            ExtraFootprint,
-            SchematicParity,
-            SchematicFieldsParity,
-            FootprintFilters,
-            LibraryFootprintIssues,
-            LibraryFootprintMismatch,
-            UnresolvedVariable,
-            AssertionFailure,
-            GenericWarning,
-            GenericError,
-            CopperSliver,
-            SilkscreenClearance,
-            SilkscreenMaskClearance,
-            SilkscreenEdgeClearance,
-            SolderMaskBridge,
-            TextHeight,
-            TextThickness,
-            LengthOutOfRange,
-            SkewOutOfRange,
-            ViaCountOutOfRange,
-            DifferentialPairGapOutOfRange,
-            DifferentialPairUncoupledLengthTooLong,
-            Footprint,
-            FootprintTypeMismatch,
-            ThroughHolePadWithNoHole,
-            MirroredTextOnFrontLayer,
-            NonmirroredTextOnBackLayer,
-            MissingTuningProfile,
-            TuningProfileImplicitRules,
-            TrackOnPostMachinedLayer,
-            TrackNotCenteredOnVia,
-            FootprintScaledWithPads,
-            NetChainStubTooLong,
-            NetChainReturnPathBreak,
-            NetChainTuningProfiles,
-            MalformedMicroviaStackSpan,
-            MicroviaStackNotFilled,
-            MicroviaStackDepth,
-            HoleAspectRatio,
-            MicroviaCrossesCore,
-            CopperOutsideBoard,
+            UnconnectedItems,                        ///< `DRCET_UNCONNECTED_ITEMS`.
+            ShortingItems,                           ///< `DRCET_SHORTING_ITEMS`.
+            AllowedItems,                            ///< `DRCET_ALLOWED_ITEMS`.
+            TextOnEdgeCuts,                          ///< `DRCET_TEXT_ON_EDGECUTS`.
+            Clearance,                               ///< `DRCET_CLEARANCE`.
+            Creepage,                                ///< `DRCET_CREEPAGE`.
+            TracksCrossing,                          ///< `DRCET_TRACKS_CROSSING`.
+            EdgeClearance,                           ///< `DRCET_EDGE_CLEARANCE`.
+            ZonesIntersect,                          ///< `DRCET_ZONES_INTERSECT`.
+            IsolatedCopper,                          ///< `DRCET_ISOLATED_COPPER`.
+            StarvedThermal,                          ///< `DRCET_STARVED_THERMAL`.
+            DanglingVia,                             ///< `DRCET_DANGLING_VIA`.
+            DanglingTrack,                           ///< `DRCET_DANGLING_TRACK`.
+            DrilledHolesTooClose,                    ///< `DRCET_DRILLED_HOLES_TOO_CLOSE`.
+            DrilledHolesCoLocated,                   ///< `DRCET_DRILLED_HOLES_COLOCATED`.
+            HoleClearance,                           ///< `DRCET_HOLE_CLEARANCE`.
+            ConnectionWidth,                         ///< `DRCET_CONNECTION_WIDTH`.
+            TrackWidth,                              ///< `DRCET_TRACK_WIDTH`.
+            TrackAngle,                              ///< `DRCET_TRACK_ANGLE`.
+            TrackSegmentLength,                      ///< `DRCET_TRACK_SEGMENT_LENGTH`.
+            AnnularWidth,                            ///< `DRCET_ANNULAR_WIDTH`.
+            DrillOutOfRange,                         ///< `DRCET_DRILL_OUT_OF_RANGE`.
+            ViaDiameter,                             ///< `DRCET_VIA_DIAMETER`.
+            Padstack,                                ///< `DRCET_PADSTACK`.
+            PadstackInvalid,                         ///< `DRCET_PADSTACK_INVALID`.
+            MicroviaDrillOutOfRange,                 ///< `DRCET_MICROVIA_DRILL_OUT_OF_RANGE`.
+            OverlappingFootprints,                   ///< `DRCET_OVERLAPPING_FOOTPRINTS`.
+            MissingCourtyard,                        ///< `DRCET_MISSING_COURTYARD`.
+            MalformedCourtyard,                      ///< `DRCET_MALFORMED_COURTYARD`.
+            PthInCourtyard,                          ///< `DRCET_PTH_IN_COURTYARD`.
+            NpthInCourtyard,                         ///< `DRCET_NPTH_IN_COURTYARD`.
+            DisabledLayerItem,                       ///< `DRCET_DISABLED_LAYER_ITEM`.
+            InvalidOutline,                          ///< `DRCET_INVALID_OUTLINE`.
+            MissingFootprint,                        ///< `DRCET_MISSING_FOOTPRINT`.
+            DuplicateFootprint,                      ///< `DRCET_DUPLICATE_FOOTPRINT`.
+            NetConflict,                             ///< `DRCET_NET_CONFLICT`.
+            ExtraFootprint,                          ///< `DRCET_EXTRA_FOOTPRINT`.
+            SchematicParity,                         ///< `DRCET_SCHEMATIC_PARITY`.
+            SchematicFieldsParity,                   ///< `DRCET_SCHEMATIC_FIELDS_PARITY`.
+            FootprintFilters,                        ///< `DRCET_FOOTPRINT_FILTERS`.
+            LibraryFootprintIssues,                  ///< `DRCET_LIB_FOOTPRINT_ISSUES`.
+            LibraryFootprintMismatch,                ///< `DRCET_LIB_FOOTPRINT_MISMATCH`.
+            UnresolvedVariable,                      ///< `DRCET_UNRESOLVED_VARIABLE`.
+            AssertionFailure,                        ///< `DRCET_ASSERTION_FAILURE`.
+            GenericWarning,                          ///< `DRCET_GENERIC_WARNING`.
+            GenericError,                            ///< `DRCET_GENERIC_ERROR`.
+            CopperSliver,                            ///< `DRCET_COPPER_SLIVER`.
+            SilkscreenClearance,                     ///< `DRCET_SILK_CLEARANCE`.
+            SilkscreenMaskClearance,                 ///< `DRCET_SILK_MASK_CLEARANCE`.
+            SilkscreenEdgeClearance,                 ///< `DRCET_SILK_EDGE_CLEARANCE`.
+            SolderMaskBridge,                        ///< `DRCET_SOLDERMASK_BRIDGE`.
+            TextHeight,                              ///< `DRCET_TEXT_HEIGHT`.
+            TextThickness,                           ///< `DRCET_TEXT_THICKNESS`.
+            LengthOutOfRange,                        ///< `DRCET_LENGTH_OUT_OF_RANGE`.
+            SkewOutOfRange,                          ///< `DRCET_SKEW_OUT_OF_RANGE`.
+            ViaCountOutOfRange,                      ///< `DRCET_VIA_COUNT_OUT_OF_RANGE`.
+            DifferentialPairGapOutOfRange,           ///< `DRCET_DIFF_PAIR_GAP_OUT_OF_RANGE`.
+            DifferentialPairUncoupledLengthTooLong,  ///< `DRCET_DIFF_PAIR_UNCOUPLED_LENGTH_TOO_LONG`.
+            Footprint,                               ///< `DRCET_FOOTPRINT`.
+            FootprintTypeMismatch,                   ///< `DRCET_FOOTPRINT_TYPE_MISMATCH`.
+            ThroughHolePadWithNoHole,                ///< `DRCET_PAD_TH_WITH_NO_HOLE`.
+            MirroredTextOnFrontLayer,                ///< `DRCET_MIRRORED_TEXT_ON_FRONT_LAYER`.
+            NonmirroredTextOnBackLayer,              ///< `DRCET_NONMIRRORED_TEXT_ON_BACK_LAYER`.
+            MissingTuningProfile,                    ///< `DRCET_MISSING_TUNING_PROFILE`.
+            TuningProfileImplicitRules,              ///< `DRCET_TUNING_PROFILE_IMPLICIT_RULES`.
+            TrackOnPostMachinedLayer,                ///< `DRCET_TRACK_ON_POST_MACHINED_LAYER`.
+            TrackNotCenteredOnVia,                   ///< `DRCET_TRACK_NOT_CENTERED_ON_VIA`.
+            FootprintScaledWithPads,                 ///< `DRCET_FOOTPRINT_SCALED_WITH_PADS`.
+            NetChainStubTooLong,                     ///< `DRCET_NET_CHAIN_STUB_TOO_LONG`.
+            NetChainReturnPathBreak,                 ///< `DRCET_NET_CHAIN_RETURN_PATH_BREAK`.
+            NetChainTuningProfiles,                  ///< `DRCET_NET_CHAIN_TUNING_PROFILES`.
+            MalformedMicroviaStackSpan,              ///< `DRCET_MALFORMED_MICROVIA_STACK_SPAN`.
+            MicroviaStackNotFilled,                  ///< `DRCET_MICROVIA_STACK_NOT_FILLED`.
+            MicroviaStackDepth,                      ///< `DRCET_MICROVIA_STACK_DEPTH`.
+            HoleAspectRatio,                         ///< `DRCET_HOLE_ASPECT_RATIO`.
+            MicroviaCrossesCore,                     ///< `DRCET_MICROVIA_CROSSES_CORE`.
+            CopperOutsideBoard,                      ///< `DRCET_COPPER_OUTSIDE_BOARD`.
         };
 
+        /// The identifier an exclusion gives it.
         [[nodiscard]] std::string_view to_string(MarkerType type) noexcept;
+        /// The marker type an exclusion's identifier names, if it names one.
         [[nodiscard]] std::optional<MarkerType> markerType(std::string_view identifier) noexcept;
         /// The marker type `check` persists as; none for via_stitch_overlap.
         [[nodiscard]] std::optional<MarkerType> markerType(Check check) noexcept;
@@ -291,7 +299,7 @@ namespace qicad {
         /// Exclusions read from a project keep their markers verbatim and are only
         /// ever compared, never rebuilt.
         struct Marker {
-            MarkerType type{};
+            MarkerType type{};             ///< What kind of violation it marks.
             std::int64_t xNanometres = 0;  ///< `position.x_nm`: the exact report point.
             std::int64_t yNanometres = 0;  ///< `position.y_nm`
             /// At most four, in the specification's marker order.  An item with no
@@ -309,7 +317,7 @@ namespace qicad {
 
         /// One `drc_exclusions` entry.
         struct Exclusion {
-            Marker marker;
+            Marker marker;                       ///< The violation it excludes.
             std::optional<std::string> comment;  ///< Not part of matching.
 
             friend bool operator==(const Exclusion&, const Exclusion&) = default;
@@ -326,6 +334,7 @@ namespace qicad {
         /// the specification's `BoardLayer` vocabulary, decodes to none, and should be
         /// left in the project as it is.
         [[nodiscard]] std::optional<Exclusion> decodeExclusion(const Json& entry);
+        /// `exclusion` as an entry of `drc_exclusions`.
         [[nodiscard]] Json encode(const Exclusion& exclusion);
 
         /// The limits that apply where no custom rule does: the fallback column of
@@ -352,7 +361,7 @@ namespace qicad {
             std::map<Check, Severity> checks;
             /// Custom rules, applied in order as the rules file specifies.
             std::optional<CustomRules> customRules;
-            Fallbacks fallbacks;
+            Fallbacks fallbacks;  ///< The limits that apply where no custom rule does.
             /// Decoded `drc_exclusions` entries; matching violations are marked.
             std::vector<Exclusion> exclusions;
             /// What could not be taken from the files, such as an exclusion that
@@ -382,21 +391,21 @@ namespace qicad {
         /// Report::measured): an index into its `filled_polygon`s (the part a
         /// clearance or short was measured on).
         struct FillPart {
-            std::size_t filledPolygon = 0;
+            std::size_t filledPolygon = 0;  ///< Its index.
 
             friend auto operator<=>(const FillPart&, const FillPart&) = default;
         };
 
         /// One end of a track or arc (a dangling end).
         struct TrackEnd {
-            bool end = false;
+            bool end = false;  ///< Whether it is the end, rather than the start.
 
             friend auto operator<=>(const TrackEnd&, const TrackEnd&) = default;
         };
 
         /// One primitive of a custom pad, an index into its `primitives`.
         struct PadPrimitive {
-            std::size_t primitive = 0;
+            std::size_t primitive = 0;  ///< Its index.
 
             friend auto operator<=>(const PadPrimitive&, const PadPrimitive&) = default;
         };
@@ -408,18 +417,20 @@ namespace qicad {
 
         /// One vertex or segment of an outline (Edge.Cuts, courtyard, zone).
         struct OutlineSegment {
-            std::size_t index = 0;
+            std::size_t index = 0;  ///< Its index along the outline.
 
             friend auto operator<=>(const OutlineSegment&, const OutlineSegment&) = default;
         };
 
+        /// What part of an item a violation concerns.
         using ItemPart = std::variant<WholeItem, FillPart, TrackEnd, PadPrimitive, Hole, OutlineSegment>;
 
+        /// An item a violation implicates.
         struct ViolationItem {
             board::ItemReference reference;  ///< On the board the report was made from.
             Uuid uuid;                       ///< Identity across edits; empty for an item with none.
-            ItemPart part;
-            std::string net;  ///< Its net's name, as the board holds it; empty for an item with none.
+            ItemPart part;                   ///< The part of it at fault.
+            std::string net;                 ///< Its net's name, as the board holds it; empty for an item with none.
             /// What text, a text box, a field or a table's cell showed as it was checked, its
             /// text variables expanded; empty for any other item.
             std::string text{};
@@ -433,7 +444,7 @@ namespace qicad {
         struct Location {
             /// Index into the violation's `items` this location is on, if any.
             std::optional<std::size_t> item;
-            Point2d point;
+            Point2d point;  ///< The point itself, in board coordinates.
             /// The layer; for `via_diameter` or `annular_width`, the record of a padstack,
             /// which may be the pseudo-layer `Inner`, no marker keeping that, and none for a
             /// padstack's one record for all layers.
@@ -447,40 +458,41 @@ namespace qicad {
 
         /// What set a requirement.  Generalises board::ClearanceSource.
         struct RequirementSource {
+            /// The kinds of thing that set a requirement.
             enum class Kind {
-                Rule,
-                NetClass,
-                Pad,
-                Footprint,
-                Zone,
-                Project,
-                BuiltIn,
-                NetTie,
+                Rule,       ///< A custom rule.
+                NetClass,   ///< A net class.
+                Pad,        ///< A pad's own setting.
+                Footprint,  ///< A footprint's own setting.
+                Zone,       ///< A zone's own setting.
+                Project,    ///< The project's design settings.
+                BuiltIn,    ///< A limit that always applies.
+                NetTie,     ///< A net tie.
             };
 
-            Kind kind = Kind::BuiltIn;
-            std::string name;  ///< The rule's or net class's name; empty otherwise.
+            Kind kind = Kind::BuiltIn;  ///< What set it.
+            std::string name;           ///< The rule's or net class's name; empty otherwise.
 
             friend auto operator<=>(const RequirementSource&, const RequirementSource&) = default;
         };
 
         /// The specification's result-value units.
         enum class Unit {
-            Millimetres,
-            Picoseconds,
-            Degrees,
-            Count,
-            Ratio,
+            Millimetres,  ///< Millimetres.
+            Picoseconds,  ///< Picoseconds.
+            Degrees,      ///< Degrees.
+            Count,        ///< A number of things.
+            Ratio,        ///< A ratio, with no unit.
         };
 
         /// A measured value and the bound it broke.  Checks with no scalar
         /// measurement have none, rather than a made-up zero.
         struct Measurement {
-            double measured = 0.0;
-            double required = 0.0;  ///< The bound that failed, not the optimum.
-            bool maximum = false;   ///< Whether `required` is a max rather than a min.
-            Unit unit = Unit::Millimetres;
-            RequirementSource source;
+            double measured = 0.0;          ///< The value measured.
+            double required = 0.0;          ///< The bound that failed, not the optimum.
+            bool maximum = false;           ///< Whether `required` is a max rather than a min.
+            Unit unit = Unit::Millimetres;  ///< The unit of both values.
+            RequirementSource source;       ///< What set the requirement.
             /// The rule selected for the item, where it is not what set `required`: the implicit
             /// net-class rule of a sizing check (track width, via diameter and drill, microvia
             /// diameter and drill, a differential pair's gap), which carries the board's minimum
@@ -497,21 +509,21 @@ namespace qicad {
 
         /// items_not_allowed
         struct DisallowedKind {
-            customRules::ItemKind kind{};
+            customRules::ItemKind kind{};  ///< The kind of item not allowed.
 
             friend bool operator==(const DisallowedKind&, const DisallowedKind&) = default;
         };
 
         /// assertion_failure
         struct FailedAssertion {
-            std::string expression;
+            std::string expression;  ///< The assertion, as the rule gives it.
 
             friend bool operator==(const FailedAssertion&, const FailedAssertion&) = default;
         };
 
         /// unresolved_variable
         struct UnresolvedVariable {
-            std::string name;
+            std::string name;  ///< The variable's name.
 
             friend bool operator==(const UnresolvedVariable&, const UnresolvedVariable&) = default;
         };
@@ -519,8 +531,8 @@ namespace qicad {
         /// shorting_items: the nets of the two items, in the order of their
         /// marker; net_conflict: the net the schematic gives, and the board's.
         struct NetMismatch {
-            std::string expected;
-            std::string actual;
+            std::string expected;  ///< The net the first item is on, or that the schematic gives.
+            std::string actual;    ///< The net the second item is on, or that the board gives.
 
             friend bool operator==(const NetMismatch&, const NetMismatch&) = default;
         };
@@ -528,33 +540,34 @@ namespace qicad {
         /// What is wrong with how a pad is made, each its own violation of its check.
         enum class PadCondition {
             // padstack_invalid
-            NonPositiveLand,
-            DrillTooSmall,
-            DrillOnSurfacePad,
-            NegativeRatio,
-            ExcessiveChamfer,
-            TrapezoidDeltaTooLarge,
-            CustomPadNotOnePolygon,
+            NonPositiveLand,         ///< A width or height that is not above 0 (Check::PadstackInvalid, as those down to CustomPadNotOnePolygon).
+            DrillTooSmall,           ///< A drill too narrow to make.
+            DrillOnSurfacePad,       ///< A drill in a pad of a type with no hole.
+            NegativeRatio,           ///< A corner radius or chamfer ratio below 0.
+            ExcessiveChamfer,        ///< A chamfer ratio above 50%.
+            TrapezoidDeltaTooLarge,  ///< A trapezoid delta larger than the pad.
+            CustomPadNotOnePolygon,  ///< A custom pad whose shapes do not make one.
             // padstack
-            NoOuterCopper,
-            DrillLeavesNoCopper,
-            NonPlatedDrillOffLand,
-            NegativeClearance,
-            MaskMarginTooNegative,
-            NoPasteLeft,
-            ExcessiveRadius,
-            SmdOnBothSides,
-            SmdWithWrongSideLayers,
-            SmdOnlyOnInnerLayers,
-            ConnectorWithPaste,
-            PropertyDoesNotFit,
+            NoOuterCopper,           ///< A hole with copper on no outer layer (Check::Padstack, as all those after).
+            DrillLeavesNoCopper,     ///< A hole as large as its land.
+            NonPlatedDrillOffLand,   ///< A hole that is not plated, its centre off its land.
+            NegativeClearance,       ///< A clearance below 0.
+            MaskMarginTooNegative,   ///< A solder mask margin that closes the opening.
+            NoPasteLeft,             ///< A solder paste margin that leaves no paste.
+            ExcessiveRadius,         ///< A corner radius ratio above 50%.
+            SmdOnBothSides,          ///< A surface-mount pad with copper on both sides.
+            SmdWithWrongSideLayers,  ///< A surface-mount pad whose mask or paste is on the other side.
+            SmdOnlyOnInnerLayers,    ///< A surface-mount pad with copper on inner layers alone.
+            ConnectorWithPaste,      ///< An edge connector's pad with solder paste.
+            PropertyDoesNotFit,      ///< A fabrication property that does not suit the pad's type or hole.
         };
 
+        /// What is wrong, as a person reads it.
         [[nodiscard]] std::string_view to_string(PadCondition condition) noexcept;
 
         /// padstack and padstack_invalid
         struct PadProblem {
-            PadCondition condition{};
+            PadCondition condition{};  ///< What is wrong.
 
             friend bool operator==(const PadProblem&, const PadProblem&) = default;
         };
@@ -563,7 +576,7 @@ namespace qicad {
         /// for the second time.
         struct NetTieFault {
             std::size_t group = 0;  ///< Its position among `net_tie_pad_groups`.
-            std::string number;
+            std::string number;     ///< The pad number.
             bool repeated = false;  ///< Named again, rather than of no pad.
 
             friend auto operator<=>(const NetTieFault&, const NetTieFault&) = default;
@@ -575,15 +588,15 @@ namespace qicad {
 
         /// invalid_outline and malformed_courtyard
         struct OutlineProblem {
-            OutlineCondition condition{};
+            OutlineCondition condition{};  ///< What is wrong.
 
             friend bool operator==(const OutlineProblem&, const OutlineProblem&) = default;
         };
 
         /// missing_tuning_profile: a net class naming a tuning profile the project has not got.
         struct MissingProfile {
-            std::string netClass;
-            std::string profile;
+            std::string netClass;  ///< The net class.
+            std::string profile;   ///< The profile it names.
 
             friend bool operator==(const MissingProfile&, const MissingProfile&) = default;
         };
@@ -595,6 +608,7 @@ namespace qicad {
             geo::BRep2d::Edge centreLine;
             double halfWidth = 0.0;  ///< Of the track's copper.
 
+            /// The length of the centre line, in mm.
             [[nodiscard]] double length() const;
 
             friend bool operator==(const TrackPiece&, const TrackPiece&) = default;
@@ -603,10 +617,13 @@ namespace qicad {
         /// A continuous stretch of a run of track: tracks and routed arcs of one net on one layer
         /// joined end to end, two at a joint, with no via or pad on it.  Its pieces join end to end.
         struct TrackStretch {
-            std::vector<TrackPiece> pieces;
+            std::vector<TrackPiece> pieces;  ///< Its pieces, from its start to its end.
 
+            /// Where its centre line starts.
             [[nodiscard]] Point2d start() const;
+            /// Where its centre line ends.
             [[nodiscard]] Point2d end() const;
+            /// The length of its centre line, in mm.
             [[nodiscard]] double length() const;
             /// The point on its centre line `along` from its start, held to the stretch.
             [[nodiscard]] Point2d pointAt(double along) const;
@@ -642,12 +659,14 @@ namespace qicad {
             friend bool operator==(const ClearanceStretches&, const ClearanceStretches&) = default;
         };
 
+        /// What a violation has beyond items, locations and a measurement.
         using Detail = std::variant<NoDetail, DisallowedKind, FailedAssertion, UnresolvedVariable, NetMismatch, PadProblem, NetTieFault, OutlineProblem, MissingProfile,
                                     ClearanceStretches>;
 
+        /// Something wrong with a board.
         struct Violation {
-            Check check{};
-            Severity severity = Severity::Error;
+            Check check{};                        ///< The check that found it.
+            Severity severity = Severity::Error;  ///< How much it matters, by the rules it was checked under.
             /// Every item implicated, in the order most useful to read (route order
             /// for a length violation, source then target for unconnected items).
             /// Not the exclusion identity: that is `marker`, whose items may be fewer
@@ -667,13 +686,13 @@ namespace qicad {
             /// The `drc_exclusions` entry that matched it, comment and all, or for a
             /// custom rule of `(severity exclusion)` one with no comment.
             std::optional<Exclusion> exclusion;
-            std::optional<Measurement> measurement;
+            std::optional<Measurement> measurement;  ///< What was measured, and the bound it broke; none for a check that measures nothing.
             /// What set the bound broken, for a violation with no measurement to say so: the
             /// custom rule that disallows an item, the minimum thickness a face of outlines falls
             /// short of, the clearance of nothing that silk or a courtyard reaches.  None with a
             /// measurement, and where no rule or setting does: a short, a dangling track.
             std::optional<RequirementSource> source;
-            Detail detail;
+            Detail detail;  ///< The facts its check has beyond these.
 
             friend bool operator==(const Violation&, const Violation&) = default;
         };
@@ -686,21 +705,23 @@ namespace qicad {
         /// missing tuning profile's net class and name.  Regions and measurements do not
         /// take part, so two reports of one root cause are one entry.
         struct ViolationOrder {
+            /// Whether `a` comes before `b`.
             [[nodiscard]] bool operator()(const Violation& a, const Violation& b) const noexcept;
         };
 
         /// Why a check was not run.
         enum class Unavailability {
-            NeedsSchematic,
-            NeedsLibraries,
-            NeedsStackup,
-            NeedsGeneratedData,
-            NotImplemented,
+            NeedsSchematic,      ///< It needs the schematic, which was not given.
+            NeedsLibraries,      ///< It needs the footprint libraries, which were not given.
+            NeedsStackup,        ///< It needs a stackup, which the board has not.
+            NeedsGeneratedData,  ///< It needs what only a generator knows.
+            NotImplemented,      ///< This library does not make it.
         };
 
+        /// A check that was not run, and why.
         struct SkippedCheck {
-            Check check{};
-            Unavailability reason{};
+            Check check{};            ///< The check.
+            Unavailability reason{};  ///< Why it was not run.
 
             friend auto operator<=>(const SkippedCheck&, const SkippedCheck&) = default;
         };
@@ -713,10 +734,11 @@ namespace qicad {
             Authoritative,  ///< The DesignRules job: the ZoneFill job's, made for this board.
         };
 
+        /// What a check of a board found.
         struct Report {
-            MeasuredFills measured = MeasuredFills::Latest;
-            std::flat_set<Violation, ViolationOrder> violations;
-            std::flat_set<SkippedCheck> skipped;
+            MeasuredFills measured = MeasuredFills::Latest;       ///< The zone fills it measured.
+            std::flat_set<Violation, ViolationOrder> violations;  ///< The violations, in order.
+            std::flat_set<SkippedCheck> skipped;                  ///< The checks it could not run.
             /// Rules that could not be taken into account, items that could not be
             /// measured, and the like.
             std::vector<Error> warnings;
@@ -728,7 +750,7 @@ namespace qicad {
         /// which one change may well clear together: a track run too close to two pads, or
         /// two runs of track too close in several places.
         struct ViolationGroup {
-            Check check{};
+            Check check{};  ///< The check that found them.
             /// The nets of the violations' items, by name as the board holds them, each
             /// once, in order; "" among them for an item with none, other than the board's
             /// edge beside an item with one.  None for what is wrong with the edge itself,
@@ -751,8 +773,10 @@ namespace qicad {
             friend bool operator==(const Totals&, const Totals&) = default;
         };
 
+        /// The violations of `report`, counted.
         [[nodiscard]] Totals totals(const Report& report) noexcept;
 
+        /// Why, as a person reads it.
         [[nodiscard]] std::string_view to_string(Unavailability reason) noexcept;
 
         /// How far a check has got.  `checked` and `total` count rule/item
@@ -760,8 +784,8 @@ namespace qicad {
         /// `total` is known once candidate pairs have been found and does not change
         /// after; until then it is 0.
         struct Progress {
-            std::size_t checked = 0;
-            std::size_t total = 0;
+            std::size_t checked = 0;  ///< How many combinations are done.
+            std::size_t total = 0;    ///< How many there are; 0 until that is known.
             /// The violations and skipped checks found so far.  Valid only during
             /// the call; copy what is needed.
             const Report& report;
@@ -793,6 +817,7 @@ namespace qicad {
             std::vector<std::string> names;  ///< What is left of each, in order; empty for "".
         };
 
+        /// `nets`, shortened as ShortenedNets says.
         [[nodiscard]] ShortenedNets shortenNets(std::span<const std::string> nets);
 
         /// Nets as text, shortened: `/USB/{D+, D-}` for what they share and the rest,
@@ -830,11 +855,12 @@ namespace qicad {
             /// two places, or as many more as tell them apart, to a millionth, without
             /// the zeros after them.
             std::string measured;
-            std::string required;
+            std::string required;  ///< The bound, as `measured`.
             /// What set the requirement, such as `net class Default` or `rule "wide"`.
             std::string source;
         };
 
+        /// `measurement` as text.
         [[nodiscard]] MeasurementText measurementText(const Measurement& measurement);
 
         /// `report`, made from `board`, as JSON for programs:

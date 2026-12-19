@@ -1,5 +1,6 @@
-// Internal: checking a schematic hierarchy's electrical rules, from the
-// connection graph its connectivity was derived from.
+/// @file
+/// Internal: checking a schematic hierarchy's electrical rules, from the
+/// connection graph its connectivity was derived from.
 #pragma once
 
 #include <atomic>

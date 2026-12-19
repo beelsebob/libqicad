@@ -1,3 +1,5 @@
+/// @file
+/// Walking the pads of footprints: see FootprintPadIterator.hpp.
 #include "QiCad/FootprintPadIterator.hpp"
 #include "QiCad/Board.hpp"
 #include "QiCad/Board/FootprintInstanceItem.hpp"

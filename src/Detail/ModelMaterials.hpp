@@ -1,5 +1,6 @@
-// Internal: what a 3D model's surface is likely made of, guessed from its
-// colour, for the glTF export's --estimate-materials (Gltf.hpp).
+/// @file
+/// Internal: what a 3D model's surface is likely made of, guessed from its
+/// colour, for the glTF export's --estimate-materials (Gltf.hpp).
 #pragma once
 
 #include <optional>

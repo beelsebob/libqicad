@@ -1,7 +1,8 @@
-// The connectivity of a schematic hierarchy, as `docs/Schematic
-// Connectivity.md` derives it: each sheet instance's geometric islands, joined
-// by name and through the hierarchy, named by their strongest driver, with
-// their buses' members and their net classes.
+/// @file
+/// The connectivity of a schematic hierarchy, as `docs/Schematic
+/// Connectivity.md` derives it: each sheet instance's geometric islands, joined
+/// by name and through the hierarchy, named by their strongest driver, with
+/// their buses' members and their net classes.
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -155,6 +156,7 @@ namespace qicad::detail {
 
         // --- union-find -----------------------------------------------------------
 
+        /// Disjoint sets, joined two at a time.
         class Sets {
         public:
             std::size_t add() {

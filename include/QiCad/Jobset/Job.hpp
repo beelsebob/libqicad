@@ -1,5 +1,6 @@
-// Jobset jobs and the registered job types.  The conventions of Jobset.hpp
-// apply.
+/// @file
+/// Jobset jobs and the registered job types.  The conventions of Jobset.hpp
+/// apply.
 #pragma once
 
 #include <span>
@@ -36,7 +37,7 @@ namespace qicad::jobset {
         /// conventionally writes `description` (normally empty) and either
         /// `output_filename` or `output_dir`; they are not required.
         Json settings = Json::object();
-        Json extra = Json::object();
+        Json extra = Json::object();  ///< Members this library does not type, kept as read.
 
         /// Whether the type is one of registeredJobTypes().
         [[nodiscard]] bool isRegistered() const noexcept { return isRegisteredJobType(type); }

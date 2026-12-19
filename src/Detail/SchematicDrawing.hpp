@@ -1,5 +1,6 @@
-// A schematic drawn as pages of painting operations: its items, each as the
-// format documents describe what it means, in shapes of this library's own.
+/// @file
+/// A schematic drawn as pages of painting operations: its items, each as the
+/// format documents describe what it means, in shapes of this library's own.
 #pragma once
 
 #include <cstdint>

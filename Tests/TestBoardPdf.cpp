@@ -1,3 +1,5 @@
+/// @file
+/// Boards plotted as PDF.
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>

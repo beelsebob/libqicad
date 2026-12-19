@@ -1,14 +1,15 @@
-// Meshing the faces of boundary representations.  Each edge is divided once,
-// along its curve, so that both faces it bounds share its points.  Each face's
-// loops are laid on its surface's parameters (u, v): a seam edge (used twice)
-// at either end of the period, an edge through a pole (where u means nothing)
-// taking u from its neighbours, and a face that winds round a periodic surface
-// cut open from loop to loop (or to a pole).  The region the loops bound there
-// is triangulated, points added inside it until no edge's middle or
-// triangle's centre strays more than the allowed distance from the surface,
-// and the triangles taken back onto the surface.  A face on a sphere is an
-// icosphere instead (sphereFace()), where triangles in the parameters would
-// crowd toward the poles.
+/// @file
+/// Meshing the faces of boundary representations.  Each edge is divided once,
+/// along its curve, so that both faces it bounds share its points.  Each face's
+/// loops are laid on its surface's parameters (u, v): a seam edge (used twice)
+/// at either end of the period, an edge through a pole (where u means nothing)
+/// taking u from its neighbours, and a face that winds round a periodic surface
+/// cut open from loop to loop (or to a pole).  The region the loops bound there
+/// is triangulated, points added inside it until no edge's middle or
+/// triangle's centre strays more than the allowed distance from the surface,
+/// and the triangles taken back onto the surface.  A face on a sphere is an
+/// icosphere instead (sphereFace()), where triangles in the parameters would
+/// crowd toward the poles.
 #include "Detail/StepMeshing.hpp"
 
 #include <algorithm>

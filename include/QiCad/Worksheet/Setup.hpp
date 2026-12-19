@@ -1,5 +1,6 @@
-// Worksheet setup: defaults and page margins.  The conventions of Worksheet.hpp
-// apply.
+/// @file
+/// Worksheet setup: defaults and page margins.  The conventions of Worksheet.hpp
+/// apply.
 #pragma once
 
 #include <cstdint>
@@ -15,11 +16,11 @@ namespace qicad::worksheet {
         Vector2d textSize{1.5, 1.5};  ///< `(textsize WIDTH HEIGHT)`
         double lineWidth = 0.0;       ///< `(linewidth W)`: lines and rectangles
         double textLineWidth = 0.0;   ///< `(textlinewidth W)`: text strokes
-        double leftMargin = 10.0;
-        double rightMargin = 10.0;
-        double topMargin = 10.0;
-        double bottomMargin = 10.0;
-        Extra extra;
+        double leftMargin = 10.0;     ///< The page's left margin, in mm.
+        double rightMargin = 10.0;    ///< The page's right margin, in mm.
+        double topMargin = 10.0;      ///< The page's top margin, in mm.
+        double bottomMargin = 10.0;   ///< The page's bottom margin, in mm.
+        Extra extra;                  ///< What else it holds: comments, and members this library does not type.
 
         friend bool operator==(const Setup&, const Setup&) = default;
     };

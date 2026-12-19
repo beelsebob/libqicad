@@ -1,4 +1,5 @@
-// Internal: the board-wide drill counts its text can show.
+/// @file
+/// Internal: the board-wide drill counts its text can show.
 #pragma once
 
 #include <cstddef>
@@ -16,6 +17,7 @@ namespace qicad::detail {
         std::size_t groups = 0;
     };
 
+    /// The totals of `board`.
     [[nodiscard]] DrillTotals drillTotals(const board::Content& board);
 
 }  // namespace qicad::detail

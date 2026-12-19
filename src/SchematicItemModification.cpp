@@ -1,9 +1,10 @@
-// The items of a schematic other than placed symbols, as the expressions of
-// Schematic/ItemModification.hpp read and change them: their attributes,
-// fields and languages, and what Schematic::modifyItems() does with them.
-//
-// None of this is in the format documents: the attribute names and the
-// conventions are the library's own (see `docs/modify-items-design.md`).
+/// @file
+/// The items of a schematic other than placed symbols, as the expressions of
+/// Schematic/ItemModification.hpp read and change them: their attributes,
+/// fields and languages, and what Schematic::modifyItems() does with them.
+///
+/// None of this is in the format documents: the attribute names and the
+/// conventions are the library's own (see `docs/modify-items-design.md`).
 
 #include "Detail/SchematicItemModification.hpp"
 

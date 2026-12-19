@@ -1,5 +1,6 @@
-// Graphic shapes of schematics and library symbols, and their fills and line
-// endings.  The conventions of Schematic.hpp apply.
+/// @file
+/// Graphic shapes of schematics and library symbols, and their fills and line
+/// endings.  The conventions of Schematic.hpp apply.
 #pragma once
 
 #include <optional>
@@ -19,21 +20,22 @@
 
 namespace qicad::schematic {
 
+    /// How a shape is filled.
     enum class FillType {
-        None,
-        Outline,
-        Background,
-        Color,
-        Hatch,
-        ReverseHatch,
-        CrossHatch
+        None,          ///< `none`.
+        Outline,       ///< `outline`: in the outline's colour.
+        Background,    ///< `background`: in the colour of symbols' bodies.
+        Color,         ///< `color`: in the fill's own colour.
+        Hatch,         ///< `hatch`: lines one way.
+        ReverseHatch,  ///< `reverse_hatch`: lines the other way.
+        CrossHatch     ///< `cross_hatch`: lines both ways.
     };
 
     /// `(fill [(type TYPE)] [(color R G B A)])`.  A missing type means none.
     struct Fill {
-        std::optional<FillType> type;
-        std::optional<Color4f> color;
-        Extra extra;
+        std::optional<FillType> type;  ///< How it is filled.
+        std::optional<Color4f> color;  ///< The colour it is filled with.
+        Extra extra;                   ///< What else it holds: comments, and members this library does not type.
 
         friend bool operator==(const Fill&, const Fill&) = default;
     };
@@ -54,18 +56,19 @@ namespace qicad::schematic {
     /// read places at the origin.
     struct ShapeItem : qicad::PositionedItem {
     public:
+        /// An empty shape at `position`.
         explicit ShapeItem(const geo::RigidTransform& position = {})
         : PositionedItem(position)
         {}
 
-        GraphicShape shape;
+        GraphicShape shape;  ///< What it is: a line, an arc, a polygon and so on, in its own frame.
         /// `(SHAPE private ...)`: library-internal artwork (symbol libraries).
         bool isPrivate = false;
-        std::optional<Stroke> stroke;
-        std::optional<Fill> fill;
-        std::optional<LineEnding> startShape;
-        std::optional<LineEnding> endShape;
-        CustomProperties customProperties;
+        std::optional<Stroke> stroke;          ///< How its outline is drawn.
+        std::optional<Fill> fill;              ///< How it is filled.
+        std::optional<LineEnding> startShape;  ///< What its start is drawn with.
+        std::optional<LineEnding> endShape;    ///< What its end is drawn with.
+        CustomProperties customProperties;     ///< Its `custom_property` records.
 
         friend bool operator==(const ShapeItem&, const ShapeItem&) = default;
 

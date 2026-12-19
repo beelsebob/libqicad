@@ -1,8 +1,9 @@
-// Internal: an ISO 10303-21 (STEP) file read to be copied into another one:
-// its data section's entity instances, each kept as written (less comments
-// and the spaces between tokens) with its references to other instances
-// marked, and the few facts about it that placing a copy needs: the products
-// at the top of its assembly and their shapes, and its length units.
+/// @file
+/// Internal: an ISO 10303-21 (STEP) file read to be copied into another one:
+/// its data section's entity instances, each kept as written (less comments
+/// and the spaces between tokens) with its references to other instances
+/// marked, and the few facts about it that placing a copy needs: the products
+/// at the top of its assembly and their shapes, and its length units.
 #pragma once
 
 #include <cstddef>
@@ -20,6 +21,7 @@ namespace qicad::detail::step {
     /// A parameter of an entity instance (ISO 10303-21 §12.2), its `text` the
     /// whole of it as written.
     struct Value {
+        /// What a value is.
         enum class Kind {
             /// `#N`.
             Reference,
@@ -53,6 +55,7 @@ namespace qicad::detail::step {
     /// complex one.
     [[nodiscard]] std::string_view typeOf(std::string_view text);
 
+    /// A STEP file taken apart into its entities.
     class Source {
     public:
         /// An entity instance `#id=text;`.
@@ -92,8 +95,11 @@ namespace qicad::detail::step {
         /// it represents.
         [[nodiscard]] static Result<Source> parse(std::string_view text);
 
+        /// The file's entities, in file order.
         [[nodiscard]] const std::vector<Entity>& entities() const noexcept { return _entities; }
+        /// The products at the top of the file's assembly.
         [[nodiscard]] const std::vector<Root>& roots() const noexcept { return _roots; }
+        /// The representation contexts of the file.
         [[nodiscard]] const std::vector<Context>& contexts() const noexcept { return _contexts; }
 
         /// The position in entities() of the instance `#id`, if defined.
@@ -103,6 +109,7 @@ namespace qicad::detail::step {
         [[nodiscard]] static std::size_t referenceAt(const Entity& entity, std::uint32_t at);
 
     private:
+        /// Finds the references, the roots and the contexts.
         Result<void> analyse();
         /// The length unit `#unit` in millimetres, if this can tell.
         std::optional<double> millimetres(std::size_t unit, int depth) const;

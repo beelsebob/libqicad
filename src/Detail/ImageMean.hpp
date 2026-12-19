@@ -1,6 +1,7 @@
-// Internal: the mean colour or value of an image file, for formats that can
-// hold only one colour where a material gives a texture; and image files read
-// and written whole, for formats that hold the texture itself.
+/// @file
+/// Internal: the mean colour or value of an image file, for formats that can
+/// hold only one colour where a material gives a texture; and image files read
+/// and written whole, for formats that hold the texture itself.
 #pragma once
 
 #include <array>

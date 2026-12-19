@@ -1,4 +1,5 @@
-// Schema versions of database library descriptors (`*.kicad_dbl`).
+/// @file
+/// Schema versions of database library descriptors (`*.kicad_dbl`).
 #pragma once
 
 #include <cstdint>

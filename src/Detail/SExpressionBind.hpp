@@ -1,5 +1,6 @@
-// Internal: binding helpers shared by the S-expression formats (boards and
-// schematics) - value readers, member dispatch, and common forms.
+/// @file
+/// Internal: binding helpers shared by the S-expression formats (boards and
+/// schematics) - value readers, member dispatch, and common forms.
 #pragma once
 
 #include <algorithm>
@@ -30,6 +31,7 @@ namespace qicad::detail::sx {
 
     /// State shared while binding one document.
     struct BindContext {
+        /// A context that reports to `context`.
         explicit BindContext(ParseContext& context) : pc(context) {}
 
         ParseContext& pc;
@@ -39,8 +41,10 @@ namespace qicad::detail::sx {
         bool tstampIsUuid = true;
     };
 
-    // --- locations and descriptions ------------------------------------------------
+    /// @name Locations and descriptions
+    /// @{
 
+    /// `path`, with the line and column `p` after it.
     inline std::string where(const std::string& path, sexpr::Position p) {
         if (p.line == 0) {
             return path;
@@ -48,6 +52,7 @@ namespace qicad::detail::sx {
         return path + " (line " + std::to_string(p.line) + ", column " + std::to_string(p.column) + ")";
     }
 
+    /// What `n` is, as an error names it.
     inline std::string describe(const Node& n) {
         if (n.isComment()) {
             return "a comment";
@@ -70,9 +75,12 @@ namespace qicad::detail::sx {
         }
         return std::nullopt;
     }
+    /// @}
 
-    // --- value readers -------------------------------------------------------------
+    /// @name Value readers
+    /// @{
 
+    /// `n` as a number; none, and reported, when it is none.
     inline std::optional<double> number(BindContext& c, const Node& n, const std::string& path) {
         if (!n.isAtom() || n.atom().quoted || !sexpr::isNumber(n.atom().value)) {
             c.pc.report(ErrorCode::TypeMismatch, where(path, n.position()), "expected a number, found " + describe(n));
@@ -95,6 +103,7 @@ namespace qicad::detail::sx {
         return value;
     }
 
+    /// `n` as an integer; none, and reported, when it is none.
     inline std::optional<std::int64_t> integer(BindContext& c, const Node& n, const std::string& path) {
         if (!n.isAtom() || n.atom().quoted || !sexpr::is_integer(n.atom().value)) {
             c.pc.report(ErrorCode::TypeMismatch, where(path, n.position()), "expected an integer, found " + describe(n));
@@ -159,6 +168,7 @@ namespace qicad::detail::sx {
         return true;
     }
 
+    /// The one number `l` holds; none, and reported, when it holds anything else.
     inline std::optional<double> singleNumber(BindContext& c, const List& l, const std::string& path) {
         if (!arity(c, l, path, 1, 1)) {
             return std::nullopt;
@@ -166,6 +176,7 @@ namespace qicad::detail::sx {
         return number(c, l.args[0], path);
     }
 
+    /// The one integer `l` holds; none, and reported, when it holds anything else.
     inline std::optional<std::int64_t> singleInteger(BindContext& c, const List& l, const std::string& path) {
         if (!arity(c, l, path, 1, 1)) {
             return std::nullopt;
@@ -173,6 +184,7 @@ namespace qicad::detail::sx {
         return integer(c, l.args[0], path);
     }
 
+    /// The one string `l` holds; none, and reported, when it holds anything else.
     inline std::optional<std::string> singleString(BindContext& c, const List& l, const std::string& path) {
         if (!arity(c, l, path, 1, 1)) {
             return std::nullopt;
@@ -180,6 +192,7 @@ namespace qicad::detail::sx {
         return string(c, l.args[0], path);
     }
 
+    /// The strings `l` holds; none, and reported, when it holds anything else.
     inline std::optional<StringList> stringList(BindContext& c, const List& l, const std::string& path) {
         if (!arity(c, l, path, 0, l.args.size())) {
             return std::nullopt;
@@ -191,6 +204,7 @@ namespace qicad::detail::sx {
         return out;
     }
 
+    /// The one UUID `l` holds; none, and reported, when it holds anything else.
     inline std::optional<Uuid> singleUuid(BindContext& c, const List& l, const std::string& path) {
         auto text = singleString(c, l, path);
         if (!text) {
@@ -199,6 +213,7 @@ namespace qicad::detail::sx {
         return Uuid(std::move(*text));
     }
 
+    /// The UUIDs `l` holds; none, and reported, when it holds anything else.
     inline std::optional<UuidList> uuidList(BindContext& c, const List& l, const std::string& path) {
         auto texts = stringList(c, l, path);
         if (!texts) {
@@ -212,6 +227,7 @@ namespace qicad::detail::sx {
         return out;
     }
 
+    /// `l` as a point, `(HEAD X Y)`; none, and reported, when it is none.
     inline std::optional<Point2d> point(BindContext& c, const List& l, const std::string& path) {
         if (!arity(c, l, path, 2, 2)) {
             return std::nullopt;
@@ -245,6 +261,7 @@ namespace qicad::detail::sx {
         return geo::RigidTransform{{*x, *y}, angle};
     }
 
+    /// `l` as a colour, `(color R G B A)`; none, and reported, when it is none.
     inline std::optional<Color4f> color(BindContext& c, const List& l, const std::string& path) {
         if (!arity(c, l, path, 4, 4)) {
             return std::nullopt;
@@ -283,8 +300,10 @@ namespace qicad::detail::sx {
         c.pc.report(ErrorCode::InvalidValue, where(path, l.args[0].position()), "\"" + v + "\" is not a boolean (expected yes or no)");
         return std::nullopt;
     }
+    /// @}
 
-    // --- member dispatch -----------------------------------------------------------
+    /// @name Member dispatch
+    /// @{
 
     using ListHandler = std::function<bool(const List&, const std::string&)>;
 
@@ -310,13 +329,16 @@ namespace qicad::detail::sx {
         return true;
     }
 
+    /// Reads the members of a list, each by what was set for its head.
     class Members {
     public:
+        /// A reader of the members of `list`, found at `path`.
         Members(BindContext& c, const List& list, std::string path) : _c(c), _list(list), _path(std::move(path)) {}
 
         Members(const Members&) = delete;
         Members& operator=(const Members&) = delete;
 
+        /// Sets what reads the lists whose head is `head`, which may occur twice only if `repeatable`.
         void on(std::string head, ListHandler handler, bool repeatable = false) {
             _lists.push_back(ListEntry{std::move(head), std::move(handler), repeatable, 0});
         }
@@ -352,6 +374,7 @@ namespace qicad::detail::sx {
             }
         }
 
+        /// Reads the member `(name NUMBER)` into `out`.
         void number(std::string name, std::optional<double>& out) {
             on(std::move(name), [this, &out](const List& l, const std::string& path) {
                 out = singleNumber(_c, l, path);
@@ -381,6 +404,7 @@ namespace qicad::detail::sx {
             });
         }
 
+        /// Reads the member `(name INTEGER)` into `out`.
         void integer(std::string name, std::optional<std::int64_t>& out) {
             on(std::move(name), [this, &out](const List& l, const std::string& path) {
                 out = singleInteger(_c, l, path);
@@ -388,6 +412,7 @@ namespace qicad::detail::sx {
             });
         }
 
+        /// Reads the member `(name STRING)` into `out`.
         void string(std::string name, std::optional<std::string>& out) {
             on(std::move(name), [this, &out](const List& l, const std::string& path) {
                 out = singleString(_c, l, path);
@@ -406,6 +431,7 @@ namespace qicad::detail::sx {
             });
         }
 
+        /// Reads the member `(name STRING ...)` into `out`.
         void strings(std::string name, std::optional<StringList>& out) {
             on(std::move(name), [this, &out](const List& l, const std::string& path) {
                 out = stringList(_c, l, path);
@@ -426,6 +452,7 @@ namespace qicad::detail::sx {
             }
         }
 
+        /// Reads the member `(name STRING ...)` into `out`.
         void strings(std::string name, StringList& out) {
             on(std::move(name), [this, &out](const List& l, const std::string& path) { return assign(out, stringList(_c, l, path)); });
         }
@@ -446,6 +473,7 @@ namespace qicad::detail::sx {
             }
         }
 
+        /// Reads the members from the one at `first` on, keeping in `extra` those nothing was set for.
         void run(std::size_t first, Extra& extra) {
             run(first, [&extra](const Node& node) { extra.push_back(keep(node)); });
         }
@@ -517,13 +545,17 @@ namespace qicad::detail::sx {
             return node.isAtom() && !node.atom().quoted && std::ranges::any_of(_atoms, [&](const AtomEntry& e) { return e.text == node.atom().value; });
         }
 
+        /// Whether the list can be kept as what it was read as.
         [[nodiscard]] bool valid() const noexcept { return _valid && !_c.pc.failed(); }
 
+        /// Makes the list one that could not be read.
         void invalidate() noexcept { _valid = false; }
 
+        /// Where the list is.
         [[nodiscard]] const std::string& path() const noexcept { return _path; }
 
     private:
+        /// What reads the lists with one head.
         struct ListEntry {
             std::string head;
             ListHandler handler;
@@ -531,6 +563,7 @@ namespace qicad::detail::sx {
             std::size_t count;
         };
 
+        /// What to do for an atom.
         struct AtomEntry {
             std::string text;
             std::function<void()> action;
@@ -599,6 +632,7 @@ namespace qicad::detail::sx {
         return PathArc{*start, *mid, *end};
     }
 
+    /// `l` as a path, `(pts ...)`; none, and reported, when it is none.
     inline std::optional<std::vector<PathElement>> points(BindContext& c, const List& l, const std::string& path) {
         std::vector<PathElement> out;
         std::size_t index = 0;
@@ -622,6 +656,7 @@ namespace qicad::detail::sx {
         return out;
     }
 
+    /// `l` as a Stroke; none, and reported, when it is none.
     inline std::optional<Stroke> stroke(BindContext& c, const List& l, const std::string& path) {
         Stroke s;
         Members m(c, l, path);
@@ -650,6 +685,7 @@ namespace qicad::detail::sx {
         return s;
     }
 
+    /// `l` as a Font; none, and reported, when it is none.
     inline std::optional<Font> font(BindContext& c, const List& l, const std::string& path) {
         Font f;
         Members m(c, l, path);
@@ -677,6 +713,7 @@ namespace qicad::detail::sx {
         return f;
     }
 
+    /// `l` as a Justification; none, and reported, when it is none.
     inline std::optional<Justification> justify(BindContext& c, const List& l, const std::string& path) {
         if (!arity(c, l, path, 0, l.args.size())) {
             return std::nullopt;
@@ -845,6 +882,7 @@ namespace qicad::detail::sx {
             /*repeatable=*/true);
     }
 
+    /// `l` as a PageSetup; none, and reported, when it is none.
     inline std::optional<PageSetup> pageSetup(BindContext& c, const List& l, const std::string& path) {
         if (!arity(c, l, path, 1, 4)) {
             return std::nullopt;
@@ -877,6 +915,7 @@ namespace qicad::detail::sx {
         return p;
     }
 
+    /// `l` as a TitleBlock; none, and reported, when it is none.
     inline std::optional<TitleBlock> titleBlock(BindContext& c, const List& l, const std::string& path) {
         TitleBlock t;
         Members m(c, l, path);
@@ -911,8 +950,10 @@ namespace qicad::detail::sx {
         }
         return t;
     }
+    /// @}
 
-    // --- shared forms of text boxes and tables -------------------------------------
+    /// @name Shared forms of text boxes and tables
+    /// @{
 
     /// `(margins LEFT TOP RIGHT BOTTOM)`
     inline std::optional<Margins> margins(BindContext& c, const List& l, const std::string& path) {
@@ -956,6 +997,7 @@ namespace qicad::detail::sx {
         return values;
     }
 
+    /// `l` as a TableBorder; none, and reported, when it is none.
     inline std::optional<TableBorder> tableBorder(BindContext& c, const List& l, const std::string& path) {
         TableBorder b;
         Members m(c, l, path);
@@ -972,6 +1014,7 @@ namespace qicad::detail::sx {
         return b;
     }
 
+    /// `l` as TableSeparators; none, and reported, when it is none.
     inline std::optional<TableSeparators> tableSeparators(BindContext& c, const List& l, const std::string& path) {
         TableSeparators s;
         Members m(c, l, path);
@@ -987,15 +1030,19 @@ namespace qicad::detail::sx {
         }
         return s;
     }
+    /// @}
 
-    // --- embedded files --------------------------------------------------------------
+    /// @name Embedded files
+    /// @{
 
+    /// Whether `text` is base64.
     inline bool isBase64(std::string_view text) {
         return !text.empty() && std::ranges::all_of(text, [](char ch) {
             return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '+' || ch == '/' || ch == '=';
         });
     }
 
+    /// The type of embedded file `text` names, if it names one.
     inline std::optional<EmbeddedFileType> embeddedFileType(std::string_view text) {
         if (text == "datasheet")
             return EmbeddedFileType::Datasheet;
@@ -1062,6 +1109,7 @@ namespace qicad::detail::sx {
         return chunks;
     }
 
+    /// `l` as an EmbeddedFile; none, and reported, when it is none.
     inline std::optional<EmbeddedFile> embeddedFile(BindContext& c, const List& l, const std::string& path) {
         EmbeddedFile f;
         Members m(c, l, path);
@@ -1189,6 +1237,7 @@ namespace qicad::detail::sx {
         }
     }
 
+    /// The list `(HEAD X Y)` for `p`, as if read at `position`.
     inline List pointList(std::string head, const Point2d& p, sexpr::Position position) {
         List l(std::move(head));
         l.number(p.x());
@@ -1196,5 +1245,6 @@ namespace qicad::detail::sx {
         l.position = position;
         return l;
     }
+    /// @}
 
 }  // namespace qicad::detail::sx

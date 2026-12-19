@@ -1,4 +1,5 @@
-// Umbrella header for qicad.
+/// @file
+/// Umbrella header for qicad.
 #pragma once
 
 #include "QiCad/Autosave.hpp"

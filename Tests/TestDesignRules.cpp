@@ -1,5 +1,6 @@
-// Checking a board's design rules: the rule set, how a check is asked for and what
-// it reports, and comparing copper.
+/// @file
+/// Checking a board's design rules: the rule set, how a check is asked for and what
+/// it reports, and comparing copper.
 #include <algorithm>
 #include <cmath>
 #include <cstddef>

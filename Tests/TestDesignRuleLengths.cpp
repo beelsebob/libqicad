@@ -1,7 +1,8 @@
-// Checking routes: the lengths of the routes rules select, in space and in time, their vias, the skew
-// between nets, and how differential pairs run together: length_out_of_range, too_many_vias,
-// skew_out_of_range, diff_pair_gap_out_of_range and diff_pair_uncoupled_length_too_long.  And what of
-// routes is not checked.
+/// @file
+/// Checking routes: the lengths of the routes rules select, in space and in time, their vias, the skew
+/// between nets, and how differential pairs run together: length_out_of_range, too_many_vias,
+/// skew_out_of_range, diff_pair_gap_out_of_range and diff_pair_uncoupled_length_too_long.  And what of
+/// routes is not checked.
 #include <algorithm>
 #include <cmath>
 #include <cstddef>

@@ -1,8 +1,9 @@
-// Internal: the curves and surfaces of a STEP file's shapes (StepGeometry.hpp)
-// evaluated: where each is at a parameter and how it moves there, the
-// parameters of a point on it, its periods and the points where its
-// parameters fail (a sphere's poles, a cone's apex), and how finely to divide
-// it so that straight pieces stay within a distance of it.
+/// @file
+/// Internal: the curves and surfaces of a STEP file's shapes (StepGeometry.hpp)
+/// evaluated: where each is at a parameter and how it moves there, the
+/// parameters of a point on it, its periods and the points where its
+/// parameters fail (a sphere's poles, a cone's apex), and how finely to divide
+/// it so that straight pieces stay within a distance of it.
 #pragma once
 
 #include <optional>
@@ -65,17 +66,23 @@ namespace qicad::detail::step {
             Vector3d point;
         };
 
+        /// `surface`, ready to be evaluated.
         explicit Parametric(const Surface& surface);
 
+        /// The point of the surface at (`u`, `v`).
         [[nodiscard]] SurfacePoint at(double u, double v) const;
         /// The parameters of the point of the surface nearest `point`, from
         /// `seed` when given.  Periodic parameters are taken nearest the
         /// seed's, else within their first period.
         [[nodiscard]] Point2d parametersOf(const Vector3d& point, std::optional<Point2d> seed = std::nullopt) const;
 
+        /// After how far in u the surface repeats, if it does.
         [[nodiscard]] std::optional<double> uPeriod() const { return _uPeriod; }
+        /// After how far in v the surface repeats, if it does.
         [[nodiscard]] std::optional<double> vPeriod() const { return _vPeriod; }
+        /// The places where the surface comes to a point.
         [[nodiscard]] const std::vector<Pole>& poles() const { return _poles; }
+        /// Whether the surface is a plane.
         [[nodiscard]] bool plane() const { return std::holds_alternative<surface::Plane>(_surface); }
 
         /// Where a grid across the parameters needs lines, from `low` to `high`
@@ -85,7 +92,9 @@ namespace qicad::detail::step {
         [[nodiscard]] std::vector<double> gridLines(bool alongV, double low, double high, double maxError) const;
 
     private:
+        /// The parameters of `point` on a spline surface, sought from `seed`.
         Point2d splineParameters(const Vector3d& point, std::optional<Point2d> seed) const;
+        /// The parameters of `point` on a surface swept by a curve, sought from `seed`.
         Point2d sweptParameters(const Vector3d& point, std::optional<Point2d> seed) const;
 
         Surface _surface;

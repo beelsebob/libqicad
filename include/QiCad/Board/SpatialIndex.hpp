@@ -1,5 +1,6 @@
-// Where a board's items are, by layer, for finding those near a place without
-// looking at the rest.
+/// @file
+/// Where a board's items are, by layer, for finding those near a place without
+/// looking at the rest.
 #pragma once
 
 #include <cstddef>
@@ -55,7 +56,7 @@ namespace qicad {
         public:
             /// One item on one layer.
             struct Entry {
-                ItemReference reference;
+                ItemReference reference;  ///< The item.
                 /// In board coordinates; NaN for an item that could be anywhere.
                 geo::Box2d box;
                 /// The item's net, as an index for netName(); items on one net
@@ -106,8 +107,8 @@ namespace qicad {
             struct Placement {
                 /// The layer; null for a drilled hole, which is on any it goes through.
                 const std::string* layer = nullptr;
-                std::optional<std::size_t> child;
-                geo::Box2d box;
+                std::optional<std::size_t> child;  ///< The footprint's child, when it is one.
+                geo::Box2d box;                    ///< The box around it, in board coordinates.
             };
 
             /// Where the item with identifier `id` was on this index's board;

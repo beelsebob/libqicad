@@ -1,4 +1,5 @@
-// Symbol library directories (.kicad_symdir).
+/// @file
+/// Symbol library directories (.kicad_symdir).
 #include <algorithm>
 #include <filesystem>
 #include <fstream>

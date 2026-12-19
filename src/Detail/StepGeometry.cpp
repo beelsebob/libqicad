@@ -1,13 +1,14 @@
-// Reading the shapes of ISO 10303-21 exchange structures: the product
-// structure of ISO 10303-44 (PRODUCT_DEFINITION, NEXT_ASSEMBLY_USAGE_OCCURRENCE)
-// and the shape representations of ISO 10303-41 and -43 that place one
-// product's shape in another's (CONTEXT_DEPENDENT_SHAPE_REPRESENTATION,
-// REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION, MAPPED_ITEM); the geometry
-// and topology of ISO 10303-42 that boundary representations are made of
-// (MANIFOLD_SOLID_BREP, BREP_WITH_VOIDS, SHELL_BASED_SURFACE_MODEL, their
-// shells, faces, loops, edges and vertices, and the curves and surfaces under
-// them); the colours of ISO 10303-46 (STYLED_ITEM and its styles); and the
-// units of ISO 10303-41.
+/// @file
+/// Reading the shapes of ISO 10303-21 exchange structures: the product
+/// structure of ISO 10303-44 (PRODUCT_DEFINITION, NEXT_ASSEMBLY_USAGE_OCCURRENCE)
+/// and the shape representations of ISO 10303-41 and -43 that place one
+/// product's shape in another's (CONTEXT_DEPENDENT_SHAPE_REPRESENTATION,
+/// REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION, MAPPED_ITEM); the geometry
+/// and topology of ISO 10303-42 that boundary representations are made of
+/// (MANIFOLD_SOLID_BREP, BREP_WITH_VOIDS, SHELL_BASED_SURFACE_MODEL, their
+/// shells, faces, loops, edges and vertices, and the curves and surfaces under
+/// them); the colours of ISO 10303-46 (STYLED_ITEM and its styles); and the
+/// units of ISO 10303-41.
 #include "Detail/StepGeometry.hpp"
 
 #include "Detail/Unicode.hpp"
@@ -70,7 +71,7 @@ namespace qicad::detail::step {
             return std::nullopt;
         }
 
-        /// A string parameter's text, as UTF-8: its quotes taken off, doubled
+        /// A string parameter's text, as UTF-8.  Its quotes are taken off, doubled
         /// quotes and backslashes made single, and ISO 10303-21's escapes
         /// decoded (`\X2\` UTF-16 and `\X4\` UCS-4 to `\X0\`, `\X\hh` and
         /// `\S\c` ISO 8859-1, `\P?\` passed over; others kept as written).
@@ -204,6 +205,7 @@ namespace qicad::detail::step {
             return std::nullopt;
         }
 
+        /// Makes the geometry of a file's entities.
         class Reader {
         public:
             explicit Reader(const Source& source) : _source(source), _parsed(source.entities().size()) {}
@@ -515,6 +517,7 @@ namespace qicad::detail::step {
 
             // --- units ------------------------------------------------------------------
 
+            /// The units of a file's lengths and angles, in millimetres and radians.
             struct Units {
                 double length = 1.0;
                 double angle = 1.0;

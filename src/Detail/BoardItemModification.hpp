@@ -1,5 +1,6 @@
-// What Board::modifyItems() needs of the items other than placed footprints:
-// changing one as a transform says, moving one, and telling what changed.
+/// @file
+/// What Board::modifyItems() needs of the items other than placed footprints:
+/// changing one as a transform says, moving one, and telling what changed.
 #pragma once
 
 #include <functional>

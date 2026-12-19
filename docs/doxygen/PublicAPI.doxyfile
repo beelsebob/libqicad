@@ -1,0 +1,26 @@
+# The reference for programs that use the library: what include/ declares, and
+# nothing that is the library's own business.  Made in docs/api by the `docs`
+# build target, or from the top of the checkout by
+# `doxygen docs/doxygen/PublicAPI.doxyfile`.
+
+@INCLUDE                = docs/doxygen/Common.doxyfile
+
+PROJECT_BRIEF           = "Reading, checking and writing KiCad files: the public API"
+OUTPUT_DIRECTORY        = docs/api
+
+INPUT                   = include docs/doxygen/PublicAPI.md docs/doxygen/Namespaces.dox
+FILE_PATTERNS          += *.md *.dox
+USE_MDFILE_AS_MAINPAGE  = docs/doxygen/PublicAPI.md
+RECURSIVE               = YES
+
+# What headers must declare but programs are not to use.
+EXCLUDE_SYMBOLS         = qicad::detail qicad::*::detail detail
+HIDE_UNDOC_CLASSES      = YES
+HIDE_UNDOC_MEMBERS      = YES
+EXTRACT_PRIVATE         = NO
+
+# Said once on the main page, not warned of: copies, moves and comparisons of
+# values, and the types the standard library asks iterators to name.  To list
+# what has no description, these included, set it to YES and the two HIDE_UNDOC
+# settings above to NO: what is hidden is not warned of.
+WARN_IF_UNDOCUMENTED    = NO

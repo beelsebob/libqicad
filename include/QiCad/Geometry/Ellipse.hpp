@@ -1,5 +1,6 @@
-// An ellipse in the plane, templated on the type its centre's elements and
-// radii are stored as, like Vector.
+/// @file
+/// An ellipse in the plane, templated on the type its centre's elements and
+/// radii are stored as, like Vector.
 #pragma once
 
 #include <cmath>
@@ -56,11 +57,11 @@ namespace qicad::geo {
         /// The type lengths are computed in (see Vector).
         using Real = typename Vector<2, T>::Real;
 
-        static constexpr std::size_t dimensions = 2;
+        static constexpr std::size_t dimensions = 2;  ///< How many dimensions it has.
 
-        Vector<2, T> center;
-        Vector<2, T> radii;
-        Angle<T> rotation;
+        Vector<2, T> center;  ///< Its centre.
+        Vector<2, T> radii;   ///< Its radii, along `rotation` and across it.
+        Angle<T> rotation;    ///< The direction of its first radius.
 
         /// The point at parameter `angle`: the point at that direction on the
         /// unit circle, scaled by the radii, turned by the rotation and moved
@@ -151,7 +152,9 @@ namespace qicad::geo {
         friend constexpr bool operator==(const Ellipse&, const Ellipse&) noexcept = default;
     };
 
+    /// A Ellipse of floats, in 2 dimensions.
     using Ellipse2f = Ellipse<float>;
+    /// A Ellipse of doubles, in 2 dimensions.
     using Ellipse2d = Ellipse<double>;
 
 }  // namespace qicad::geo

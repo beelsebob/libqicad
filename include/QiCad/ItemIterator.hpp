@@ -1,4 +1,5 @@
-// Iteration over the items of a document that pass a filter.
+/// @file
+/// Iteration over the items of a document that pass a filter.
 #pragma once
 
 #include <bitset>
@@ -47,16 +48,20 @@ namespace qicad {
             return *this;
         }
 
+        /// The item it is at.
         [[nodiscard]] reference operator*() const { return *_current; }
 
+        /// The item it is at.
         [[nodiscard]] pointer operator->() const { return _current; }
 
+        /// Move to the next element.
         ItemIterator& operator++() {
             ++_index;
             _settle();
             return *this;
         }
 
+        /// Move to the next element, returning where it was.
         ItemIterator operator++(int) {
             auto previous = *this;
             ++*this;
@@ -69,6 +74,7 @@ namespace qicad {
         /// `for (const auto& via : board.items<board::ItemType::via>())`.
         [[nodiscard]] ItemIterator begin() const { return *this; }
 
+        /// Past the last item.
         [[nodiscard]] ItemIterator end() const { return {}; }
 
         /// Whether no item passes the filter.
@@ -113,8 +119,10 @@ namespace qicad {
         /// alternative (the value it points to, for an Indirect).
         template <class Item, std::size_t index>
         struct OfType {
+            /// The type of the alternative, or of what it points to.
             using Value = Unwrapped<std::variant_alternative_t<index, Item>>;
 
+            /// The alternative `item` holds, or nullptr if it holds another.
             [[nodiscard]] const Value* operator()(const Item& item) const noexcept {
                 const auto* alternative = std::get_if<index>(&item);
                 if constexpr (detail::isIndirect<std::variant_alternative_t<index, Item>>) {
@@ -128,8 +136,9 @@ namespace qicad {
         /// Accepts the items holding any of a set of alternatives.
         template <class Item>
         struct OfTypes {
-            std::bitset<std::variant_size_v<Item>> types;
+            std::bitset<std::variant_size_v<Item>> types;  ///< The alternatives accepted, by index.
 
+            /// `item`, or nullptr if it holds none of them.
             [[nodiscard]] const Item* operator()(const Item& item) const noexcept { return types.test(item.index()) ? &item : nullptr; }
         };
 
@@ -137,10 +146,12 @@ namespace qicad {
         /// returns true for, yielding that value (as OfType does).
         template <class Item, std::size_t index, class UnaryPredicate>
         struct OfTypeIf {
+            /// The type of the alternative, or of what it points to.
             using Value = typename OfType<Item, index>::Value;
 
-            UnaryPredicate predicate;
+            UnaryPredicate predicate;  ///< What says which values are accepted.
 
+            /// The alternative `item` holds if the predicate accepts it, else nullptr.
             [[nodiscard]] const Value* operator()(const Item& item) const {
                 const Value* value = OfType<Item, index>{}(item);
                 return value && predicate(*value) ? value : nullptr;
@@ -150,8 +161,9 @@ namespace qicad {
         /// Accepts the items for which `predicate` returns true.
         template <class Item, class UnaryPredicate>
         struct If {
-            UnaryPredicate predicate;
+            UnaryPredicate predicate;  ///< What says which items are accepted.
 
+            /// `item` if the predicate accepts it, else nullptr.
             [[nodiscard]] const Item* operator()(const Item& item) const { return predicate(item) ? &item : nullptr; }
         };
 

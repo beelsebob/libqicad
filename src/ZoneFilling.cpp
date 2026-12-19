@@ -1,5 +1,6 @@
-// Refilling a board's zones: the refill on a worker thread, and the fill of
-// one zone (see Board.hpp).
+/// @file
+/// Refilling a board's zones: the refill on a worker thread, and the fill of
+/// one zone (see Board.hpp).
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -758,6 +759,7 @@ namespace qicad {
 
         /// What an edit changed, for the ZoneFill job to refill around.
         struct ChangedParts {
+            /// A part of an item, on one layer.
             struct Part {
                 /// The layer it is on; none for a hole, on any it goes through.
                 std::optional<std::string> layer;

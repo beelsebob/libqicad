@@ -1,8 +1,9 @@
-// qicad: a board's 3D model as triangles in memory (Board::scene3d()): the
-// parts of its STEP model and its footprints' 3D models, meshed and placed,
-// shaped as a glTF scene is (shared meshes, materials and placed instances),
-// with the facts about the board that its consumers need stated outright.
-// The glTF export (Board::gltfData()) writes this scene.
+/// @file
+/// qicad: a board's 3D model as triangles in memory (Board::scene3d()): the
+/// parts of its STEP model and its footprints' 3D models, meshed and placed,
+/// shaped as a glTF scene is (shared meshes, materials and placed instances),
+/// with the facts about the board that its consumers need stated outright.
+/// The glTF export (Board::gltfData()) writes this scene.
 #pragma once
 
 #include <cstdint>
@@ -36,7 +37,7 @@ namespace qicad::board {
         /// side's outer face moved 0.05 mm outward (docs/STEP Export.md), as
         /// the model's offset adds to.
         double backMountZ = 0.0;
-        double frontMountZ = 0.0;
+        double frontMountZ = 0.0;  ///< The height of the plane on which models on the front are mounted.
         /// frontCopperOuterZ − backCopperOuterZ.
         double boardThickness = 0.0;
     };
@@ -44,8 +45,8 @@ namespace qicad::board {
     /// An image a material maps onto its meshes (by their texture
     /// coordinates), as a file's bytes.
     struct SceneTexture {
-        std::string mimeType;  ///< `image/png` or `image/jpeg`
-        std::vector<std::uint8_t> bytes;
+        std::string mimeType;             ///< `image/png` or `image/jpeg`
+        std::vector<std::uint8_t> bytes;  ///< The image file's bytes.
     };
 
     /// How some triangles look, as a metallic, rough surface (glTF's
@@ -64,7 +65,7 @@ namespace qicad::board {
         /// (`metallicInTexture`, `roughnessInTexture`), the material's own
         /// value that the image strays about.
         double metallic = 0.0;
-        double roughness = 0.5;
+        double roughness = 0.5;  ///< How rough it is, from 0 to 1; see `metallic`.
         /// True where a model's body is not closed, so is seen from both sides.
         bool doubleSided = false;
         /// The physical material, where known: from the stylesheet for board
@@ -79,11 +80,12 @@ namespace qicad::board {
         /// normal map (+x across and +y up the image); and the specular
         /// colour (KHR_materials_specular).
         std::optional<std::uint32_t> baseColourTexture;
+        /// The image of its roughness, in green, and of how metallic it is, in blue.
         std::optional<std::uint32_t> metallicRoughnessTexture;
-        std::optional<std::uint32_t> normalTexture;
-        std::optional<std::uint32_t> specularTexture;
-        bool roughnessInTexture = false;
-        bool metallicInTexture = false;
+        std::optional<std::uint32_t> normalTexture;    ///< Its normal map.
+        std::optional<std::uint32_t> specularTexture;  ///< The image of its specular colour.
+        bool roughnessInTexture = false;               ///< Whether the image gives its roughness.
+        bool metallicInTexture = false;                ///< Whether the image gives how metallic it is.
     };
 
     /// One mesh, in its own frame (millimetres), shared by every instance
@@ -91,7 +93,7 @@ namespace qicad::board {
     struct SceneMesh {
         /// As the glTF mesh is named: the part's, or the model's body's.
         std::string name;
-        std::vector<Point3f> positions;
+        std::vector<Point3f> positions;  ///< The corners of its triangles.
         /// One for each position, of unit length.
         std::vector<Vector3f> normals;
         /// One for each position where any of its materials maps images (in
@@ -102,11 +104,11 @@ namespace qicad::board {
         /// Runs of triangles sharing a material: triangles [first, first +
         /// count), that is `indices` [3 first, 3 (first + count)).
         struct Primitive {
-            std::uint32_t firstTriangle = 0;
-            std::uint32_t triangleCount = 0;
-            std::uint32_t material = 0;  ///< by place in Scene3d::materials
+            std::uint32_t firstTriangle = 0;  ///< The run's first triangle.
+            std::uint32_t triangleCount = 0;  ///< How many triangles the run has.
+            std::uint32_t material = 0;       ///< by place in Scene3d::materials
         };
-        std::vector<Primitive> primitives;
+        std::vector<Primitive> primitives;  ///< Its triangles, by material.
         /// Whether the triangles bound closed solids, so that inside is well
         /// defined: each edge, its corners taken by where they are (a point
         /// is repeated where its normals or texture coordinates differ),
@@ -130,7 +132,7 @@ namespace qicad::board {
         /// The footprint, which its reference cannot always tell apart (one
         /// may repeat, be empty or be `REF**`).
         ItemId footprint;
-        std::string reference;
+        std::string reference;  ///< The footprint's reference.
         /// The model's path as the footprint gives it.
         std::string modelPath;
         /// The file read: the path found, after variables are expanded and
@@ -161,7 +163,7 @@ namespace qicad::board {
         /// Its physical material and density (g/cm³), where the stylesheet
         /// gives them.
         std::optional<std::string> physicalMaterial;
-        std::optional<double> density;
+        std::optional<double> density;  ///< Its density, in g/cm³.
         /// Its meshes, in the scene's frame (one, at present, untransformed).
         std::vector<MeshInstance> meshes;
     };
@@ -170,27 +172,29 @@ namespace qicad::board {
     struct Scene3d {
         /// The model's name: `options.model.name`, else `board`.
         std::string name;
-        SceneFrame frame;
-        std::vector<SceneMesh> meshes;
-        std::vector<SceneMaterial> materials;
-        std::vector<SceneTexture> textures;
-        std::vector<ComponentModel> components;
-        std::vector<BoardPart> boardParts;
+        SceneFrame frame;                        ///< Where the scene's origin and mounting planes are.
+        std::vector<SceneMesh> meshes;           ///< Every mesh, each once however often it is placed.
+        std::vector<SceneMaterial> materials;    ///< Every material.
+        std::vector<SceneTexture> textures;      ///< Every image the materials use.
+        std::vector<ComponentModel> components;  ///< The footprints' models.
+        std::vector<BoardPart> boardParts;       ///< The parts of the board itself.
     };
 
     /// A triangle in the scene's frame, and its material (by place in
     /// Scene3d::materials).
     struct PlacedTriangle {
-        Point3f a;
-        Point3f b;
-        Point3f c;
-        std::uint32_t material = 0;
+        Point3f a;                   ///< Its first corner.
+        Point3f b;                   ///< Its second corner.
+        Point3f c;                   ///< Its third corner.
+        std::uint32_t material = 0;  ///< Its material.
     };
 
     /// Each triangle of `component`, of `part`, or of the whole scene
     /// (board parts, then components), placed in the scene's frame.
     void forEachTriangle(const Scene3d& scene, const ComponentModel& component, const std::function<void(const PlacedTriangle&)>& visit);
+    /// As above, for each triangle of `part`.
     void forEachTriangle(const Scene3d& scene, const BoardPart& part, const std::function<void(const PlacedTriangle&)>& visit);
+    /// As above, for each triangle of the whole scene.
     void forEachTriangle(const Scene3d& scene, const std::function<void(const PlacedTriangle&)>& visit);
 
 }  // namespace qicad::board

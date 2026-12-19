@@ -1,5 +1,6 @@
-// Copper geometry shared between the board's copper shapes and its zone
-// fills.
+/// @file
+/// Copper geometry shared between the board's copper shapes and its zone
+/// fills.
 #pragma once
 
 #include <cstddef>
@@ -101,6 +102,7 @@ namespace qicad::detail {
         friend bool operator==(const LayerDepths&, const LayerDepths&) = default;
     };
 
+    /// How deep each copper layer of `stack` is in `board`.
     [[nodiscard]] LayerDepths layerDepths(const Board& board, const std::vector<std::string>& stack);
 
     /// What a backdrill, tertiary drill or post-machining opens a hole up to.

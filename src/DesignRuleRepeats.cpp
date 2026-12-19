@@ -1,7 +1,8 @@
-// Taking out of a finished report what other findings in it already say.  *This library's own:
-// KiCad's checks happen to find fewer of these, as it stops looking from an item at its first
-// finding, where these checks each find all they look for.  It is done once every check is done,
-// reading only what they found, so that no check depends on another's results.
+/// @file
+/// Taking out of a finished report what other findings in it already say.  *This library's own:
+/// KiCad's checks happen to find fewer of these, as it stops looking from an item at its first
+/// finding, where these checks each find all they look for.  It is done once every check is done,
+/// reading only what they found, so that no check depends on another's results.
 #include <algorithm>
 #include <cstddef>
 #include <map>

@@ -1,3 +1,5 @@
+/// @file
+/// Writing values as JSON: see Writer.hpp.
 #include "Detail/Writer.hpp"
 
 #include <cmath>

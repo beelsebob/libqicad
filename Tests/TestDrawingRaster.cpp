@@ -1,3 +1,5 @@
+/// @file
+/// Drawings as pixels.
 #include <cmath>
 #include <cstddef>
 #include <cstdint>

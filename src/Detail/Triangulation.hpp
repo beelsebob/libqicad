@@ -1,5 +1,6 @@
-// Internal: regions of the plane bounded by polygons, as triangles, for formats
-// that hold only triangle meshes (glTF).
+/// @file
+/// Internal: regions of the plane bounded by polygons, as triangles, for formats
+/// that hold only triangle meshes (glTF).
 #pragma once
 
 #include <array>
@@ -101,7 +102,9 @@ namespace qicad::detail {
         /// some measure of the triangulation smaller, so that flipping ends.
         void preferring(std::function<bool(std::uint32_t a, std::uint32_t b, std::uint32_t c, std::uint32_t d)> rule) { _prefers = std::move(rule); }
 
+        /// The points, those added included.
         [[nodiscard]] const std::vector<Point2d>& points() const noexcept { return _points; }
+        /// The triangles.
         [[nodiscard]] const std::vector<Triangle>& triangles() const noexcept { return _triangles; }
 
     private:
@@ -136,7 +139,10 @@ namespace qicad::detail {
         /// lies inside its circle, either is a sliver, or `always`, and the two
         /// make a convex quadrilateral: returns whether it did.
         bool flip(std::size_t t, int side, bool always);
+        /// Turns the edges in `pending`, and those that turning them upsets, until every triangle is
+        /// Delaunay.
         void legalise(std::vector<std::pair<std::size_t, int>> pending);
+        /// The triangle `point` is in, sought from `from`; none when it is in none.
         [[nodiscard]] std::optional<std::size_t> locate(const Point2d& point, std::optional<std::uint32_t> from = std::nullopt) const;
         /// Points `t`'s neighbour across `side` back at `to` (it pointed at `from`).
         void repoint(std::int32_t neighbour, std::size_t from, std::size_t to);

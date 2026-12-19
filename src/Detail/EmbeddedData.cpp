@@ -1,4 +1,5 @@
-// Internal: embedded files' payloads; see EmbeddedData.hpp.
+/// @file
+/// Internal: embedded files' payloads; see EmbeddedData.hpp.
 #include "Detail/EmbeddedData.hpp"
 
 #include <algorithm>

@@ -1,5 +1,6 @@
-// Board::exportDrill: a board's holes as Excellon (or Gerber) drill files,
-// and the drill report.
+/// @file
+/// Board::exportDrill: a board's holes as Excellon (or Gerber) drill files,
+/// and the drill report.
 #include <algorithm>
 #include <chrono>
 #include <cmath>

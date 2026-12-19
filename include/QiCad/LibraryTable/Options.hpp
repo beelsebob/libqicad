@@ -1,4 +1,5 @@
-// Library-table backend option strings.
+/// @file
+/// Library-table backend option strings.
 #pragma once
 
 #include <map>

@@ -1,6 +1,7 @@
-// Symbol library directories (`.kicad_symdir`): listing, reading, checking,
-// writing, packing and unpacking.  Each member is handled as a complete
-// .kicad_sym file; inheritance is resolved across the whole library.
+/// @file
+/// Symbol library directories (`.kicad_symdir`): listing, reading, checking,
+/// writing, packing and unpacking.  Each member is handled as a complete
+/// .kicad_sym file; inheritance is resolved across the whole library.
 #include <algorithm>
 #include <cstddef>
 #include <filesystem>

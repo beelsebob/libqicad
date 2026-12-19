@@ -1,5 +1,6 @@
-// Board::layerShapes() and Board::layerShape(): what each layer is as
-// manufactured, its masks' openings and stencils' apertures included.
+/// @file
+/// Board::layerShapes() and Board::layerShape(): what each layer is as
+/// manufactured, its masks' openings and stencils' apertures included.
 #include "Detail/LayerShapes.hpp"
 
 #include <algorithm>

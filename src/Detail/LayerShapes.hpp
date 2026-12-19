@@ -1,6 +1,7 @@
-// What a board's layers are as manufactured: its masks' openings and its
-// stencils' apertures with their margins, for Board::layerShapes(),
-// Board::layerShape() and the Gerber plots, so that all agree.
+/// @file
+/// What a board's layers are as manufactured: its masks' openings and its
+/// stencils' apertures with their margins, for Board::layerShapes(),
+/// Board::layerShape() and the Gerber plots, so that all agree.
 #pragma once
 
 #include <cstddef>
@@ -51,6 +52,8 @@ namespace qicad::detail {
         [[nodiscard]] Result<void> addOpenings(const board::Item& item, std::size_t index, const std::string& mask, std::vector<LayerPart>& out,
                                                std::vector<board::UndrawnItem>* undrawn) const;
 
+        /// `margin`, or what a rule of type `constraint` gives the item at `reference` on `layer` in
+        /// its place.
         [[nodiscard]] double ruled(customRules::ConstraintType constraint, const board::ItemReference& reference, const std::string& layer, double margin) const;
 
         /// A pad's paste aperture, `land` its shape on the paste layer `layer`.

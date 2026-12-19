@@ -1,5 +1,6 @@
-// Schematic::upgradeInstances(): what an older root holds for its whole
-// project, moved to the files it is for.
+/// @file
+/// Schematic::upgradeInstances(): what an older root holds for its whole
+/// project, moved to the files it is for.
 #include <filesystem>
 #include <memory>
 #include <string>

@@ -1,4 +1,5 @@
-// Design blocks (.kicad_block) and design-block libraries (.kicad_blocks).
+/// @file
+/// Design blocks (.kicad_block) and design-block libraries (.kicad_blocks).
 #include <filesystem>
 #include <fstream>
 #include <iterator>

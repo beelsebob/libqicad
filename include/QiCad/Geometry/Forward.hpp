@@ -1,5 +1,6 @@
-// Declarations of the geometry types that the headers they depend on refer
-// back to, so those headers can name them before they are defined.
+/// @file
+/// Declarations of the geometry types that the headers they depend on refer
+/// back to, so those headers can name them before they are defined.
 #pragma once
 
 #include <concepts>

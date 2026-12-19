@@ -1,11 +1,12 @@
-// Reading ISO 10303-21 exchange structures (STEP files) to copy them: the
-// clear-text encoding of ISO 10303-21 (its tokens, sections and instances),
-// and of the integrated resources only what placing a copied product needs:
-// the product structure of ISO 10303-44 (PRODUCT_DEFINITION,
-// NEXT_ASSEMBLY_USAGE_OCCURRENCE), shape definitions of ISO 10303-41
-// (PRODUCT_DEFINITION_SHAPE, SHAPE_DEFINITION_REPRESENTATION),
-// representations and their contexts of ISO 10303-43, and the units of
-// ISO 10303-41.
+/// @file
+/// Reading ISO 10303-21 exchange structures (STEP files) to copy them: the
+/// clear-text encoding of ISO 10303-21 (its tokens, sections and instances),
+/// and of the integrated resources only what placing a copied product needs:
+/// the product structure of ISO 10303-44 (PRODUCT_DEFINITION,
+/// NEXT_ASSEMBLY_USAGE_OCCURRENCE), shape definitions of ISO 10303-41
+/// (PRODUCT_DEFINITION_SHAPE, SHAPE_DEFINITION_REPRESENTATION),
+/// representations and their contexts of ISO 10303-43, and the units of
+/// ISO 10303-41.
 #include "Detail/StepSource.hpp"
 
 #include <array>

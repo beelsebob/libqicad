@@ -1,3 +1,5 @@
+/// @file
+/// Walking a board's items, those in footprints included: see Board/AllItems.hpp.
 #include "QiCad/Board/AllItems.hpp"
 
 #include <algorithm>

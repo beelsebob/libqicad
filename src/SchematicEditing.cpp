@@ -1,4 +1,5 @@
-// Changing a schematic through Mutable<Schematic>.
+/// @file
+/// Changing a schematic through Mutable<Schematic>.
 #include <algorithm>
 #include <cstdint>
 #include <string>

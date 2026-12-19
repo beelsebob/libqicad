@@ -1,5 +1,6 @@
-// Worksheets (`.kicad_wks`): reading, writing and the geometry and legacy
-// text helpers.
+/// @file
+/// Worksheets (`.kicad_wks`): reading, writing and the geometry and legacy
+/// text helpers.
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -254,6 +255,7 @@ namespace qicad {
             return out;
         }
 
+        /// Makes a worksheet of S-expressions.
         class Binder {
         public:
             explicit Binder(detail::ParseContext& pc) : _pc(pc), _c(pc) {}
@@ -930,6 +932,7 @@ namespace qicad {
         /// Base64 chunk length in written `(data ...)` records.
         constexpr std::size_t base64Chunk = 76;
 
+        /// Makes S-expressions of a worksheet.
         class WorksheetEncoder : public sx::Encoder {
         public:
             explicit WorksheetEncoder(std::vector<Error>& violations) : _violations(violations) {}

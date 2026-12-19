@@ -1,3 +1,5 @@
+/// @file
+/// Walking the zones of a board: see ZoneIterator.hpp.
 #include "QiCad/ZoneIterator.hpp"
 #include "QiCad/Board.hpp"
 #include "QiCad/Board/FootprintInstanceItem.hpp"

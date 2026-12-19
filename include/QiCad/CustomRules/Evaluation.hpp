@@ -1,5 +1,6 @@
-// Evaluating design-rule conditions against the items they test.  The
-// conventions of CustomRules.hpp apply.
+/// @file
+/// Evaluating design-rule conditions against the items they test.  The
+/// conventions of CustomRules.hpp apply.
 #pragma once
 
 #include <memory>
@@ -16,31 +17,38 @@ namespace qicad::customRules {
     /// number's unit: `1mm` is 1e6, `1mil` is 25400), angles degrees and
     /// times picoseconds.  Booleans are the numbers 1 and 0.
     struct Value {
+        /// What kind of value it is.
         enum class Kind {
             Undefined,  ///< A missing or inapplicable property, or an unsupported function.
             Null,       ///< `null`, or an absent optional numeric property.
-            Number,
-            String,
+            Number,     ///< A number.
+            String,     ///< Text.
         };
 
-        Kind kind = Kind::Undefined;
-        double number = 0.0;
-        std::string text;
+        Kind kind = Kind::Undefined;  ///< What kind of value it is.
+        double number = 0.0;          ///< The number, for Kind::Number.
+        std::string text;             ///< The text, for Kind::String.
         /// For text that names several things joined, as a net's effective class does
         /// (`HighSpeed,Power`), each of them: text compared with it for equality equals it
         /// if it equals one of them, as a wildcard where it has `*` or `?`, or the whole.
         std::vector<std::string> parts{};
 
+        /// A value that is missing or does not apply.
         [[nodiscard]] static Value undefined() { return {}; }
 
+        /// The value `null`.
         [[nodiscard]] static Value null() { return {Kind::Null, 0.0, {}}; }
 
+        /// A number.
         [[nodiscard]] static Value of(double number) { return {Kind::Number, number, {}}; }
 
+        /// A Boolean: 1 or 0.
         [[nodiscard]] static Value of(bool truth) { return {Kind::Number, truth ? 1.0 : 0.0, {}}; }
 
+        /// A text.
         [[nodiscard]] static Value of(std::string text) { return {Kind::String, 0.0, std::move(text)}; }
 
+        /// A text that names several things joined, each of them in `parts`.
         [[nodiscard]] static Value of(std::string text, std::vector<std::string> parts) { return {Kind::String, 0.0, std::move(text), std::move(parts)}; }
 
         friend bool operator==(const Value&, const Value&) = default;
@@ -130,11 +138,11 @@ namespace qicad::customRules {
         struct AreaCall {
             /// The item the call is on.
             enum class Receiver {
-                A,
-                B,
+                A,  ///< The first item.
+                B,  ///< The second item.
                 AB  ///< Undefined here, as every `AB.` function is; kept so a check can report the call.
             };
-            Receiver receiver = Receiver::A;
+            Receiver receiver = Receiver::A;  ///< Which of the two items it is called on.
             /// The selector argument's text, when the argument is a plain string
             /// literal.  A pattern's `*` and `?` still match several names.
             std::string selector{};

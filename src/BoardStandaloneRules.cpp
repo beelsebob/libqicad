@@ -1,6 +1,7 @@
-// Checking footprints, text and layers an item at a time: how a footprint declares its net ties
-// and its type, whether it is scaled, which way text reads on each side, and what is placed on
-// a copper layer the board does not have.
+/// @file
+/// Checking footprints, text and layers an item at a time: how a footprint declares its net ties
+/// and its type, whether it is scaled, which way text reads on each side, and what is placed on
+/// a copper layer the board does not have.
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -198,6 +199,7 @@ namespace qicad::detail {
         return principal;
     }
 
+    /// What the checks hold while they run.
     struct StandaloneChecks::Data {
         const DrcInputs& inputs;
         const std::vector<std::string>& stack;

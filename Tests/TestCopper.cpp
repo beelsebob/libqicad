@@ -1,3 +1,5 @@
+/// @file
+/// The shapes of items' copper, and of a board's copper layers.
 #include <algorithm>
 #include <array>
 #include <cmath>

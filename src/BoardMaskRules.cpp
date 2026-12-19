@@ -1,5 +1,6 @@
-// Checking the solder mask: openings in it that join copper of two nets, or come nearer each other than
-// the board's least web of mask; and the openings themselves, which the silkscreen's checks share.
+/// @file
+/// Checking the solder mask: openings in it that join copper of two nets, or come nearer each other than
+/// the board's least web of mask; and the openings themselves, which the silkscreen's checks share.
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -334,6 +335,7 @@ namespace qicad::detail {
 
     }  // namespace
 
+    /// What the checks hold while they run.
     struct MaskChecks::Data {
         const DrcInputs& inputs;
         const std::vector<std::string>& stack;

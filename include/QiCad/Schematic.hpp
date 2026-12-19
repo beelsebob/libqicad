@@ -1,13 +1,14 @@
-// Data model of the KiCad schematic file (`*.kicad_sch`).
-//
-// The conventions of Board.hpp apply: forms with a specified layout are
-// typed, and everything else is kept in place as Unrecognized forms and
-// Comments, so a read/write cycle loses nothing.  `Schematic::items`, `Symbol::items` and
-// `SymbolBody::items` keep their children in document order; other typed
-// objects keep unrecognised members in `extra`.
-//
-// Schematics are always written in the current format (schematic::versions::current)
-// and older files are converted while they are read.
+/// @file
+/// Data model of the KiCad schematic file (`*.kicad_sch`).
+///
+/// The conventions of Board.hpp apply: forms with a specified layout are
+/// typed, and everything else is kept in place as Unrecognized forms and
+/// Comments, so a read/write cycle loses nothing.  `Schematic::items`, `Symbol::items` and
+/// `SymbolBody::items` keep their children in document order; other typed
+/// objects keep unrecognised members in `extra`.
+///
+/// Schematics are always written in the current format (schematic::versions::current)
+/// and older files are converted while they are read.
 #pragma once
 
 #include <algorithm>
@@ -68,18 +69,18 @@ namespace qicad {
             std::optional<Generator> generator;
             /// The root sheet's UUID, the root `(uuid U)`; required in current files.
             std::optional<Uuid> rootSheetId;
-            std::optional<PageSetup> pageSetup;
-            std::optional<TitleBlock> titleBlock;
+            std::optional<PageSetup> pageSetup;    ///< The sheet it is drawn on.
+            std::optional<TitleBlock> titleBlock;  ///< Its title block.
             /// Ids must be unique.
             std::vector<schematic::LibraryEntry> librarySymbols;
-            std::vector<schematic::Item> items;
+            std::vector<schematic::Item> items;  ///< Its items: symbols, wires, labels, sheets and the rest, in file order.
             /// Root sheet instances.  In files before 20221110 these held the whole
             /// hierarchy: entries naming a sheet in this file are moved to that
             /// sheet's `instances` on read (paths before 20221002 are first prefixed
             /// with the root UUID).
             std::vector<schematic::SheetInstance> sheetInstances;
-            std::optional<bool> embeddedFonts;
-            std::vector<EmbeddedFileEntry> embeddedFiles;
+            std::optional<bool> embeddedFonts;             ///< Whether it embeds the fonts it uses.
+            std::vector<EmbeddedFileEntry> embeddedFiles;  ///< The files embedded in it.
             /// Members kept only for older files: read and written back as the
             /// format requires, but not to be created by new code.  The leading
             /// underscore marks them as legacy.
@@ -146,7 +147,7 @@ namespace qicad {
         std::optional<std::string> page;
         /// The `Sheetname` and `Sheetfile` of the sheet symbol; absent for the root.
         std::optional<std::string> name;
-        std::optional<std::string> file;
+        std::optional<std::string> file;  ///< The sheet symbol's `Sheetfile`; absent for the root.
         /// The file read for this sheet; absent for the root.
         std::optional<std::filesystem::path> filePath;
         /// The document read for this sheet; null for the root, which is the
@@ -161,7 +162,7 @@ namespace qicad {
         /// An item of type T on one use of a sheet (see Schematic::allItems()).
         template <class T>
         struct ItemOnSheet {
-            const T& item;
+            const T& item;  ///< The item.
             /// Where it is: `sheet.path` is the sheet's instance path.
             const SchematicSheet& sheet;
         };
@@ -172,17 +173,23 @@ namespace qicad {
         template <class T>
         class AllItems {
         public:
+            /// `items`, found on `sheets`.
             AllItems(std::shared_ptr<const std::vector<SchematicSheet>> sheets, std::vector<ItemOnSheet<T>> items)
                 : _sheets(std::move(sheets)), _items(std::move(items)) {}
 
+            /// The first item.
             [[nodiscard]] auto begin() const noexcept { return _items.begin(); }
 
+            /// Past the last item.
             [[nodiscard]] auto end() const noexcept { return _items.end(); }
 
+            /// Whether there are none.
             [[nodiscard]] bool empty() const noexcept { return _items.empty(); }
 
+            /// How many there are.
             [[nodiscard]] std::size_t size() const noexcept { return _items.size(); }
 
+            /// Item `index`.
             [[nodiscard]] const ItemOnSheet<T>& operator[](std::size_t index) const { return _items[index]; }
 
         private:
@@ -207,7 +214,7 @@ namespace qicad {
         std::optional<std::string> page;
         /// The `Sheetname` and `Sheetfile` of the sheet symbol; absent for the root.
         std::optional<std::string> name;
-        std::optional<std::string> file;
+        std::optional<std::string> file;  ///< The sheet symbol's `Sheetfile`; absent for the root.
         /// The file read for this sheet; absent for the root.
         std::optional<std::filesystem::path> filePath;
         /// The document read for this sheet; null for the root, which is the
@@ -259,8 +266,10 @@ namespace qicad {
         /// The root sheet's UUID, the root `(uuid U)`; required in current files.
         [[nodiscard]] const std::optional<Uuid>& rootSheetId() const noexcept { return content().rootSheetId; }
 
+        /// See schematic::Content::pageSetup.
         [[nodiscard]] const std::optional<PageSetup>& pageSetup() const noexcept { return content().pageSetup; }
 
+        /// See schematic::Content::titleBlock.
         [[nodiscard]] const std::optional<TitleBlock>& titleBlock() const noexcept { return content().titleBlock; }
 
         /// `text` with its text variables (`${NAME}`) expanded, and then, when
@@ -325,6 +334,7 @@ namespace qicad {
         /// `lib_name`, else under its `lib_id`; null when there is none.
         [[nodiscard]] const Symbol* librarySymbol(const schematic::SymbolInstanceItem& symbol) const;
 
+        /// See schematic::Content::items.
         [[nodiscard]] const std::vector<schematic::Item>& items() const noexcept { return content().items; }
 
         /// The nets the labels of this file name (local, global and hierarchical
@@ -393,8 +403,10 @@ namespace qicad {
         /// with the root UUID).
         [[nodiscard]] const std::vector<schematic::SheetInstance>& sheetInstances() const noexcept { return content().sheetInstances; }
 
+        /// See schematic::Content::embeddedFonts.
         [[nodiscard]] const std::optional<bool>& embeddedFonts() const noexcept { return content().embeddedFonts; }
 
+        /// See schematic::Content::embeddedFiles.
         [[nodiscard]] const std::vector<EmbeddedFileEntry>& embeddedFiles() const noexcept { return content().embeddedFiles; }
 
         /// Members kept only for older files: read and written back as the
@@ -411,15 +423,19 @@ namespace qicad {
         /// The identifier of each element of `librarySymbols`, by index.
         [[nodiscard]] const std::vector<ItemId>& librarySymbolIds() const { return idsOf(&schematic::Content::librarySymbols); }
 
+        /// The index in `librarySymbols` of the element with this identifier, if any.
         [[nodiscard]] std::optional<std::size_t> indexOfLibrarySymbol(ItemId id) const { return indexIn(&schematic::Content::librarySymbols, id); }
 
+        /// The element of `librarySymbols` with this identifier, or nullptr.
         [[nodiscard]] const schematic::LibraryEntry* findLibrarySymbol(ItemId id) const { return findIn(&schematic::Content::librarySymbols, id); }
 
         /// The identifier of each element of `items`, by index.
         [[nodiscard]] const std::vector<ItemId>& itemIds() const { return idsOf(&schematic::Content::items); }
 
+        /// The index in `items` of the element with this identifier, if any.
         [[nodiscard]] std::optional<std::size_t> indexOf(ItemId id) const { return indexIn(&schematic::Content::items, id); }
 
+        /// The element of `items` with this identifier, or nullptr.
         [[nodiscard]] const schematic::Item* find(ItemId id) const { return findIn(&schematic::Content::items, id); }
 
         /// The item whose own `uuid` is this one (see Document::findByUuidIn).
@@ -428,52 +444,61 @@ namespace qicad {
         /// The identifier of each element of `sheetInstances`, by index.
         [[nodiscard]] const std::vector<ItemId>& sheetInstanceIds() const { return idsOf(&schematic::Content::sheetInstances); }
 
+        /// The index in `sheetInstances` of the element with this identifier, if any.
         [[nodiscard]] std::optional<std::size_t> indexOfSheetInstance(ItemId id) const { return indexIn(&schematic::Content::sheetInstances, id); }
 
+        /// The element of `sheetInstances` with this identifier, or nullptr.
         [[nodiscard]] const schematic::SheetInstance* findSheetInstance(ItemId id) const { return findIn(&schematic::Content::sheetInstances, id); }
 
         /// The identifier of each element of `embeddedFiles`, by index.
         [[nodiscard]] const std::vector<ItemId>& embeddedFileIds() const { return idsOf(&schematic::Content::embeddedFiles); }
 
+        /// The index in `embeddedFiles` of the element with this identifier, if any.
         [[nodiscard]] std::optional<std::size_t> indexOfEmbeddedFile(ItemId id) const { return indexIn(&schematic::Content::embeddedFiles, id); }
 
+        /// The element of `embeddedFiles` with this identifier, or nullptr.
         [[nodiscard]] const EmbeddedFileEntry* findEmbeddedFile(ItemId id) const { return findIn(&schematic::Content::embeddedFiles, id); }
 
         /// The identifier of each element of `leadingComments`, by index.
         [[nodiscard]] const std::vector<ItemId>& leadingCommentIds() const { return idsOf(&schematic::Content::leadingComments); }
 
+        /// The index in `leadingComments` of the element with this identifier, if any.
         [[nodiscard]] std::optional<std::size_t> indexOfLeadingComment(ItemId id) const { return indexIn(&schematic::Content::leadingComments, id); }
 
+        /// The element of `leadingComments` with this identifier, or nullptr.
         [[nodiscard]] const Comment* findLeadingComment(ItemId id) const { return findIn(&schematic::Content::leadingComments, id); }
 
         /// The identifier of each element of `trailingComments`, by index.
         [[nodiscard]] const std::vector<ItemId>& trailingCommentIds() const { return idsOf(&schematic::Content::trailingComments); }
 
+        /// The index in `trailingComments` of the element with this identifier, if any.
         [[nodiscard]] std::optional<std::size_t> indexOfTrailingComment(ItemId id) const { return indexIn(&schematic::Content::trailingComments, id); }
 
+        /// The element of `trailingComments` with this identifier, or nullptr.
         [[nodiscard]] const Comment* findTrailingComment(ItemId id) const { return findIn(&schematic::Content::trailingComments, id); }
 
-        // --- choosing and changing placed symbols -----------------------------------
-        //
-        // This document's placed symbols are chosen by a test of each, which
-        // gives a range that finds them as it is walked, and changed by a
-        // function of each, in one transaction:
-        //
-        //     Schematic::SymbolRange chosen = schematic.filterSymbols([](const schematic::SymbolInstanceItem& symbol) { ... });
-        //     schematic.mapSymbols([](const schematic::SymbolInstanceItem& symbol) { auto out = symbol; ...; return out; }, chosen);
-        //
-        // These see the symbols as stored.  modifyItems() takes instead the
-        // expressions of Schematic/ItemModification.hpp, as a predicate and in
-        // a transform, which read each item of any type, on each use of its
-        // sheet with its text variables expanded, and works on the sheets of
-        // the project as annotate() does:
-        //
-        //     Result<schematic::ItemModificationReport> report = schematic.modifyItems(environment,
-        //         *schematic::parseItemPredicate("$(Value) == '100nF'"), *schematic::parseItemTransform("Value = '1µF'"));
-        //     for (const schematic::ChangedSheet& sheet : report->sheets) {
-        //         sheet.schematic->write(sheet.path);
-        //     }
-        //     schematic.write("root.kicad_sch");
+        /// @name Choosing and changing placed symbols
+        ///
+        /// This document's placed symbols are chosen by a test of each, which
+        /// gives a range that finds them as it is walked, and changed by a
+        /// function of each, in one transaction:
+        ///
+        ///     Schematic::SymbolRange chosen = schematic.filterSymbols([](const schematic::SymbolInstanceItem& symbol) { ... });
+        ///     schematic.mapSymbols([](const schematic::SymbolInstanceItem& symbol) { auto out = symbol; ...; return out; }, chosen);
+        ///
+        /// These see the symbols as stored.  modifyItems() takes instead the
+        /// expressions of Schematic/ItemModification.hpp, as a predicate and in
+        /// a transform, which read each item of any type, on each use of its
+        /// sheet with its text variables expanded, and works on the sheets of
+        /// the project as annotate() does:
+        ///
+        ///     Result<schematic::ItemModificationReport> report = schematic.modifyItems(environment,
+        ///         *schematic::parseItemPredicate("$(Value) == '100nF'"), *schematic::parseItemTransform("Value = '1µF'"));
+        ///     for (const schematic::ChangedSheet& sheet : report->sheets) {
+        ///         sheet.schematic->write(sheet.path);
+        ///     }
+        ///     schematic.write("root.kicad_sch");
+        /// @{
 
         /// A test of a placed symbol.
         using SymbolFilter = std::function<bool(const schematic::SymbolInstanceItem&)>;
@@ -512,51 +537,55 @@ namespace qicad {
             }
             return _mapSymbols(transform, chosen);
         }
+        /// @}
 
-        // Choosing and changing items across a project, by modifyItems():
-        //
-        // The project's top-level sheets and those below them are all read, this
-        // schematic is changed and the other sheets' documents are copied, as for
-        // annotate(), and nothing is written.  The predicate and every expression
-        // read the items as they were before any changed, on each use, with
-        // the text variables that use shows (detail::inSymbolScope() for a
-        // symbol, detail::inSheetScope() for another).  When an expression
-        // calls `connectedNets` or reads `@net` or `@netClass`, the
-        // hierarchy's connectivity is derived first, from the sheets as they
-        // were read (detail::schematicConnectivity()).
-        //
-        // An item passes when the predicate passes on any of its uses in
-        // scope, and is changed on those uses: its fields and attributes take
-        // the value the transform gives on each (which must agree), and a
-        // symbol's reference and unit recorded for each take what `Reference`
-        // and `@unit` are set to there.  Expressions read the definition each
-        // symbol uses from its document's cache (SymbolUse::definition).
-        // Moving a group (setting `@startX`, `@startY`, `@centreX` or
-        // `@centreY`) moves its members, after every item has been changed.
-        //
-        // A symbol replaced (by `@symbol`, `@library` or `@name`) takes its
-        // new definition from `environment.symbolLibraries`.  A symbol given a
-        // definition, so, or by changing its pin display, has it cached in its
-        // document under its library ID when no other symbol there uses
-        // another under that name; else it shares an equivalent definition
-        // cached under any name, or caches its own under the first free
-        // `NAME_1`, `NAME_2` and on, named in its `lib_name` (as
-        // `docs/Schematic File Format.md` gives).  Definitions no symbol uses
-        // any more are dropped from the cache.
-        //
-        // What may surprise:
-        //
-        //  * Anything but a symbol's reference and unit is shared by every use
-        //    of the sheet, those outside the scope too, and changes there as
-        //    well.
-        //  * When a reference changes, the symbol then records all its uses
-        //    (those with no record were read from its Reference property), and
-        //    its Reference property is that of its first use in page-number
-        //    order, as after annotate().
-        //  * Unlike annotate(), the ends of net chains naming a symbol by a
-        //    reference it no longer has are left as they are.
-        //  * A replaced symbol's wires are not moved: what meets its new pins
-        //    is what they connect to; nor are a moved item's.
+        /// @name Choosing and changing items
+        ///
+        /// Choosing and changing items across a project, by modifyItems():
+        ///
+        /// The project's top-level sheets and those below them are all read, this
+        /// schematic is changed and the other sheets' documents are copied, as for
+        /// annotate(), and nothing is written.  The predicate and every expression
+        /// read the items as they were before any changed, on each use, with
+        /// the text variables that use shows (detail::inSymbolScope() for a
+        /// symbol, detail::inSheetScope() for another).  When an expression
+        /// calls `connectedNets` or reads `@net` or `@netClass`, the
+        /// hierarchy's connectivity is derived first, from the sheets as they
+        /// were read (detail::schematicConnectivity()).
+        ///
+        /// An item passes when the predicate passes on any of its uses in
+        /// scope, and is changed on those uses: its fields and attributes take
+        /// the value the transform gives on each (which must agree), and a
+        /// symbol's reference and unit recorded for each take what `Reference`
+        /// and `@unit` are set to there.  Expressions read the definition each
+        /// symbol uses from its document's cache (SymbolUse::definition).
+        /// Moving a group (setting `@startX`, `@startY`, `@centreX` or
+        /// `@centreY`) moves its members, after every item has been changed.
+        ///
+        /// A symbol replaced (by `@symbol`, `@library` or `@name`) takes its
+        /// new definition from `environment.symbolLibraries`.  A symbol given a
+        /// definition, so, or by changing its pin display, has it cached in its
+        /// document under its library ID when no other symbol there uses
+        /// another under that name; else it shares an equivalent definition
+        /// cached under any name, or caches its own under the first free
+        /// `NAME_1`, `NAME_2` and on, named in its `lib_name` (as
+        /// `docs/Schematic File Format.md` gives).  Definitions no symbol uses
+        /// any more are dropped from the cache.
+        ///
+        /// What may surprise:
+        ///
+        ///  * Anything but a symbol's reference and unit is shared by every use
+        ///    of the sheet, those outside the scope too, and changes there as
+        ///    well.
+        ///  * When a reference changes, the symbol then records all its uses
+        ///    (those with no record were read from its Reference property), and
+        ///    its Reference property is that of its first use in page-number
+        ///    order, as after annotate().
+        ///  * Unlike annotate(), the ends of net chains naming a symbol by a
+        ///    reference it no longer has are left as they are.
+        ///  * A replaced symbol's wires are not moved: what meets its new pins
+        ///    is what they connect to; nor are a moved item's.
+        /// @{
 
         /// Applies `transform` to the items in `scope` that pass `predicate`
         /// on a use of their sheet, as above.  Fails with
@@ -572,69 +601,71 @@ namespace qicad {
         /// When it fails nothing has changed.
         [[nodiscard]] Result<schematic::ItemModificationReport> modifyItems(const Environment& environment, const modification::Predicate& predicate,
                                                                             const modification::Transform& transform, const schematic::ItemScope& scope = {});
+        /// @}
 
-        // --- updating from the board -------------------------------------------------
-        //
-        // Back annotation, as `docs/Schematic and Board Synchronization.md`
-        // describes it.  The project's sheets are read and changed as for
-        // modifyItems(), and nothing is written:
-        //
-        //     Result<schematic::BoardUpdateReport> report = schematic.updateFromBoard(board, environment);
-        //
-        // A footprint (not `board_only`) matches the symbol of the use whose
-        // full path (the sheet path below the top-level sheet, then the
-        // symbol's UUID) is its `path`, or with
-        // BoardUpdateOptions::relinkByReference the component whose reference
-        // is its `Reference`; the change is made to every unit of that
-        // component, the placed symbols sharing its reference.  Of two
-        // footprints matching one component the first is used, and the other
-        // warned of.  Footprints are applied in order of their symbol's sheet
-        // depth, then sheet path, then symbol UUID, so of two uses of a sheet
-        // asking for different values the later wins.
-        //
-        // As the options say: each use takes its footprint's reference (as
-        // annotation records one), the symbol's Reference text and unit
-        // following its first use in the hierarchy; each unit its Value, its
-        // Footprint field (the library ID), its DNP, Exclude from BOM and
-        // Exclude from Position Files, and its other fields by name (all
-        // the footprint's but Reference, Value and its footprint filters), a
-        // field it lacks added hidden at its anchor in the project's default
-        // text size, and a field the footprint lacks removed (never
-        // Reference, Value, Footprint, Datasheet or Description).  A field
-        // whose text holds a text variable (`${`) is not set, but may be
-        // removed.
-        //
-        // Net names: for each pad of a footprint with a numbered pad on a
-        // named net, the pins mapped to it (as the netlist maps pins to pads)
-        // whose connection's local name differs from the net's short name
-        // (after its last `/`, escapes kept) are to take it.  With
-        // preferUnitSwaps, placed units of one component whose nets, pin by
-        // pin in their unit's order, are what the board gives another's, one
-        // to one, take each other's units (the uses' units; the pin records,
-        // and their UUIDs, are kept).  With preferPinSwaps and
-        // allowUnconstrainedPinSwaps, two pins of a symbol (found by the pads'
-        // numbers as they are), neither a power input of a power symbol nor
-        // a hidden one of another, that would each have the other's nonempty
-        // name, exchange places and lengths in its cached definition, if its
-        // stored instances name one sheet path and no other project (any,
-        // with no project name).  The definition is edited where it is if
-        // no other symbol of the file uses it, else cached as an
-        // equivalent `ITEM_N` copy already there, or the first free one, and
-        // named in `lib_name`.  The rest rename, request by request, the item
-        // naming each connection's piece of wire, its strongest driver: a
-        // local, global or hierarchical label, or a sheet pin (not the
-        // child's label).  One a power pin names is warned of.  Where an
-        // ordinary pin or nothing names it, the item naming the whole
-        // connection is renamed if it is a global or local label; if it is a
-        // power input (of a power symbol, or hidden on another), its symbol
-        // is given the name as its Value (unless the Value holds a text
-        // variable); otherwise the pin gets a local label,
-        // in the project's default text size, its text running away from
-        // the symbol.
-        //
-        // The schematic and the other sheets are changed by one transaction
-        // named "Update schematic from PCB" each, unless nothing differs or it
-        // is a dry run.
+        /// @name Updating from the board
+        ///
+        /// Back annotation, as `docs/Schematic and Board Synchronization.md`
+        /// describes it.  The project's sheets are read and changed as for
+        /// modifyItems(), and nothing is written:
+        ///
+        ///     Result<schematic::BoardUpdateReport> report = schematic.updateFromBoard(board, environment);
+        ///
+        /// A footprint (not `board_only`) matches the symbol of the use whose
+        /// full path (the sheet path below the top-level sheet, then the
+        /// symbol's UUID) is its `path`, or with
+        /// BoardUpdateOptions::relinkByReference the component whose reference
+        /// is its `Reference`; the change is made to every unit of that
+        /// component, the placed symbols sharing its reference.  Of two
+        /// footprints matching one component the first is used, and the other
+        /// warned of.  Footprints are applied in order of their symbol's sheet
+        /// depth, then sheet path, then symbol UUID, so of two uses of a sheet
+        /// asking for different values the later wins.
+        ///
+        /// As the options say: each use takes its footprint's reference (as
+        /// annotation records one), the symbol's Reference text and unit
+        /// following its first use in the hierarchy; each unit its Value, its
+        /// Footprint field (the library ID), its DNP, Exclude from BOM and
+        /// Exclude from Position Files, and its other fields by name (all
+        /// the footprint's but Reference, Value and its footprint filters), a
+        /// field it lacks added hidden at its anchor in the project's default
+        /// text size, and a field the footprint lacks removed (never
+        /// Reference, Value, Footprint, Datasheet or Description).  A field
+        /// whose text holds a text variable (`${`) is not set, but may be
+        /// removed.
+        ///
+        /// Net names: for each pad of a footprint with a numbered pad on a
+        /// named net, the pins mapped to it (as the netlist maps pins to pads)
+        /// whose connection's local name differs from the net's short name
+        /// (after its last `/`, escapes kept) are to take it.  With
+        /// preferUnitSwaps, placed units of one component whose nets, pin by
+        /// pin in their unit's order, are what the board gives another's, one
+        /// to one, take each other's units (the uses' units; the pin records,
+        /// and their UUIDs, are kept).  With preferPinSwaps and
+        /// allowUnconstrainedPinSwaps, two pins of a symbol (found by the pads'
+        /// numbers as they are), neither a power input of a power symbol nor
+        /// a hidden one of another, that would each have the other's nonempty
+        /// name, exchange places and lengths in its cached definition, if its
+        /// stored instances name one sheet path and no other project (any,
+        /// with no project name).  The definition is edited where it is if
+        /// no other symbol of the file uses it, else cached as an
+        /// equivalent `ITEM_N` copy already there, or the first free one, and
+        /// named in `lib_name`.  The rest rename, request by request, the item
+        /// naming each connection's piece of wire, its strongest driver: a
+        /// local, global or hierarchical label, or a sheet pin (not the
+        /// child's label).  One a power pin names is warned of.  Where an
+        /// ordinary pin or nothing names it, the item naming the whole
+        /// connection is renamed if it is a global or local label; if it is a
+        /// power input (of a power symbol, or hidden on another), its symbol
+        /// is given the name as its Value (unless the Value holds a text
+        /// variable); otherwise the pin gets a local label,
+        /// in the project's default text size, its text running away from
+        /// the symbol.
+        ///
+        /// The schematic and the other sheets are changed by one transaction
+        /// named "Update schematic from PCB" each, unless nothing differs or it
+        /// is a dry run.
+        /// @{
 
         /// Updates this schematic's project from `board`, as above, under
         /// `environment` (its footprint libraries map pins to pads).  Fails
@@ -652,21 +683,23 @@ namespace qicad {
         /// (BoardUpdateReport::board).
         [[nodiscard]] Result<schematic::BoardUpdateReport> updateFromBoard(Board& board, const Environment& environment,
                                                                            const schematic::BoardUpdateOptions& options = {});
+        /// @}
 
-        // --- settings -----------------------------------------------------------------
-        //
-        // The schematic's settings by name, as QiCad/Settings.hpp describes them: those
-        // its own file holds (`paper` and `title_block.*`) and those of its project it
-        // reads (`schematic.*`, `erc.*`, `net_settings.*` and
-        // `text_variables.*`).  A project setting is read from the project
-        // given, and without one has no value, so its default is in effect:
-        //
-        //     Result<Setting> clearance = schematic.setting("schematic.connection_grid_size", &project);
-        //     schematic.setSetting("title_block.rev", Json("B"));
-        //
-        // Setting a value the schematic's file holds changes the schematic by one
-        // transaction; setting one of the project's changes the project, by one
-        // of its own.  Neither is written.
+        /// @name Settings
+        ///
+        /// The schematic's settings by name, as QiCad/Settings.hpp describes them: those
+        /// its own file holds (`paper` and `title_block.*`) and those of its project it
+        /// reads (`schematic.*`, `erc.*`, `net_settings.*` and
+        /// `text_variables.*`).  A project setting is read from the project
+        /// given, and without one has no value, so its default is in effect:
+        ///
+        ///     Result<Setting> clearance = schematic.setting("schematic.connection_grid_size", &project);
+        ///     schematic.setSetting("title_block.rev", Json("B"));
+        ///
+        /// Setting a value the schematic's file holds changes the schematic by one
+        /// transaction; setting one of the project's changes the project, by one
+        /// of its own.  Neither is written.
+        /// @{
 
         /// Reads from a schematic file only the forms that hold its settings,
         /// `version`, `generator`, `uuid`, `paper` and `title_block`, passing over the rest unread: quick, however large the
@@ -683,8 +716,9 @@ namespace qicad {
         /// schematic then.
         [[nodiscard]] Result<void> writeSettings(const std::filesystem::path& path, const WriteOptions& options = {}) const;
 
-        /// The settings a schematic has: every one its file holds and every one of its
-        /// project's groups known, maps (`text_variables.*`) included.
+        /// The settings a schematic has.  They are every one its file holds and
+        /// every one of its project's groups known, maps (`text_variables.*`)
+        /// included.
         [[nodiscard]] static std::vector<SettingDescription> settingDescriptions();
 
         /// The schematic's settings: those its file holds, then those of `project`
@@ -705,20 +739,26 @@ namespace qicad {
         /// ErrorCode::InvalidArgument for a project setting without a project,
         /// and as reading the schematic or project strictly would with it.
         Result<void> setSetting(std::string_view name, const std::optional<Json>& value = std::nullopt, Project* project = nullptr);
+        /// @}
 
-        // --- reading and writing --------------------------------------------------
-        //
-        // As for boards: versions up to schematic::versions::current are read (older ones
-        // converted where the specification defines a conversion), a newer version
-        // fails strictly and is read with a diagnostic in lenient mode, and writing
-        // always declares schematic::versions::current.
+        /// @name Reading and writing
+        ///
+        /// As for boards: versions up to schematic::versions::current are read (older ones
+        /// converted where the specification defines a conversion), a newer version
+        /// fails strictly and is read with a diagnostic in lenient mode, and writing
+        /// always declares schematic::versions::current.
+        /// @{
 
+        /// Read `text`, a whole file's text, strictly.
         [[nodiscard]] static Result<Schematic> parse(std::string_view text);
+        /// As parse(text), but as `options` says, with the diagnostics of what was read past.
         [[nodiscard]] static Result<ReadResult<Schematic>> parse(std::string_view text, const ReadOptions& options);
 
         /// Read a file whose name ends in ".kicad_sch".
         [[nodiscard]] static Result<Schematic> read(const std::filesystem::path& path);
+        /// As read(path), but as `options` says, with the diagnostics of what was read past.
         [[nodiscard]] static Result<ReadResult<Schematic>> read(const std::filesystem::path& path, const ReadOptions& options);
+        /// The text write() writes.
         [[nodiscard]] Result<std::string> serialize(const WriteOptions& options = {}) const;
 
         /// Write atomically to a file whose name ends in ".kicad_sch".
@@ -729,108 +769,114 @@ namespace qicad {
 
         /// What writing this for `release` (WriteOptions::release) has no place for.
         [[nodiscard]] Compatibility compatibility(KiCadRelease release) const;
+        /// @}
 
-        // --- top-level sheets -------------------------------------------------------
-        //
-        // A project can have several top-level sheets
-        // (project::SchematicSettings::topLevelSheets), each with a hierarchy below
-        // it, which make one design: global labels join their nets, and references
-        // and page numbers are given once among them all.  When
-        // `environment.project` lists this schematic with others, what follows
-        // (drawing, jobs, connectivity, electrical rules, annotation, page numbers
-        // and netlists) is of them all, and is the same whichever of them it is
-        // asked of.
-        //
-        // This one is that whose file is `environment.schematicPath`, or without
-        // one that with this root UUID.  The others are read through
-        // `environment.schematicCache`, from where `environment.projectPath` puts
-        // them.  Each starts the names and paths of what is on it and below it:
-        // `/Logic/`, `/Logic/Timing/`, where the only top-level sheet is `/` and
-        // a sheet on it `/Timing/`.
-        //
-        // Our conventions:
-        //
-        //  * A top-level sheet the project gives no name has its file's, without
-        //    the extension.
-        //  * A schematic the list does not have is by itself, with a warning where
-        //    there is somewhere to give one.
-        //  * Where two sheets with one page number have the same place in the walks
-        //    below their own top-level sheets, as two top-level sheets do, that
-        //    below the one the project lists first is first, and keeps the number.
-        //    Which it is in KiCad can vary between its builds.
+        /// @name Top-level sheets
+        ///
+        /// A project can have several top-level sheets
+        /// (project::SchematicSettings::topLevelSheets), each with a hierarchy below
+        /// it, which make one design: global labels join their nets, and references
+        /// and page numbers are given once among them all.  When
+        /// `environment.project` lists this schematic with others, what follows
+        /// (drawing, jobs, connectivity, electrical rules, annotation, page numbers
+        /// and netlists) is of them all, and is the same whichever of them it is
+        /// asked of.
+        ///
+        /// This one is that whose file is `environment.schematicPath`, or without
+        /// one that with this root UUID.  The others are read through
+        /// `environment.schematicCache`, from where `environment.projectPath` puts
+        /// them.  Each starts the names and paths of what is on it and below it:
+        /// `/Logic/`, `/Logic/Timing/`, where the only top-level sheet is `/` and
+        /// a sheet on it `/Timing/`.
+        ///
+        /// Our conventions:
+        ///
+        ///  * A top-level sheet the project gives no name has its file's, without
+        ///    the extension.
+        ///  * A schematic the list does not have is by itself, with a warning where
+        ///    there is somewhere to give one.
+        ///  * Where two sheets with one page number have the same place in the walks
+        ///    below their own top-level sheets, as two top-level sheets do, that
+        ///    below the one the project lists first is first, and keeps the number.
+        ///    Which it is in KiCad can vary between its builds.
+        /// @{
+        /// @}
 
-        // --- drawing ----------------------------------------------------------------
+        /// @name Drawing
+        /// @{
 
-        // The project's top-level sheets and those below them drawn as a PDF: a
-        // page for each use of a sheet (a sheet used twice gives two), a sheet
-        // before those placed on it, sibling subtrees and the top-level sheets'
-        // by KiCad's page-number order (integer pages before natural-sorted
-        // strings), equal ones by their sheet symbols' X, then Y, then UUID.
-        // Missing and repeated page numbers are replaced first, as
-        // renumberPages() does, but changing nothing.  Sheets are found and read
-        // as for hierarchy().
-        // Each page is its document's paper (its
-        // `paper`, A4 landscape without one; see detail::paperSize for the
-        // named sizes) at full size, schematic millimetres the paper's from
-        // its top-left corner, filled with the stylesheet's schematic
-        // background.  Each page is a named destination, its sheet's instance
-        // path, and titled by its human-readable sheet path (`/`, `/A/`, ...).
-        // The outline nests the sheets as they are placed.
-        //
-        // On each page, in the styles of `environment.stylesheet.schematic`
-        // and mapped by its drawing transform, the items are drawn in the
-        // order and with the geometry the format documents give: images, a
-        // background pass, then sheets, symbols (each its selected units and
-        // body styles with its pins and fields), labels, rule areas, tables,
-        // wires and graphics, bus entries and no-connect flags, and junctions
-        // last.  DNP symbols and sheets are dimmed and crossed.  An item's own
-        // stroke and fill win over its kind's style.  Text is drawn as filled
-        // glyphs with searchable text over it, expanded with its page's,
-        // sheet's and symbol's values (references, units and values as this
-        // use of the sheet records them).  See detail::drawSchematicItems for
-        // the conventions where the format leaves the drawing to its program.
-        // `environment` gives the fonts, text variables, project and the
-        // cache sheets are read through; its schematic is replaced by this
-        // one (its `schematicPath` kept, as the root's file).
-        //
-        // Each page shows the worksheet first (the project's schematic
-        // drawing sheet, none for `empty.kicad_wks`, else the stylesheet's,
-        // when the stylesheet's `drawing.worksheet` is on), its variables the
-        // page's.  Global labels' intersheet references are calculated.  The
-        // first page, for what a worksheet has on it alone or on all others, and
-        // the order of those references are by page number across the whole
-        // project, so a sheet can be before the one placing it, and the
-        // first page need not be a top-level sheet's.
-        //
-        // Wires, buses, bus entries, junctions and label text take their net
-        // class's colour, width and style where they have none of their own
-        // (see connectivity()); the Connectivity job's result is used when it
-        // is current and was made under `environment`, else it is derived
-        // afresh.  Not drawn yet: net highlighting, ERC markers and the grid.
-        //
-        // Fails with the error of reading a sheet (rather than leaving its
-        // pages out), of an unknown paper size, and of a placed symbol whose
-        // definition cannot be resolved (ErrorCode::InvalidValue), an image
-        // that cannot be decoded or text that cannot be laid out; and,
-        // writing, ErrorCode::IoError.
+        /// The project's top-level sheets and those below them drawn as a PDF: a
+        /// page for each use of a sheet (a sheet used twice gives two), a sheet
+        /// before those placed on it, sibling subtrees and the top-level sheets'
+        /// by KiCad's page-number order (integer pages before natural-sorted
+        /// strings), equal ones by their sheet symbols' X, then Y, then UUID.
+        /// Missing and repeated page numbers are replaced first, as
+        /// renumberPages() does, but changing nothing.  Sheets are found and read
+        /// as for hierarchy().
+        /// Each page is its document's paper (its
+        /// `paper`, A4 landscape without one; see detail::paperSize for the
+        /// named sizes) at full size, schematic millimetres the paper's from
+        /// its top-left corner, filled with the stylesheet's schematic
+        /// background.  Each page is a named destination, its sheet's instance
+        /// path, and titled by its human-readable sheet path (`/`, `/A/`, ...).
+        /// The outline nests the sheets as they are placed.
+        ///
+        /// On each page, in the styles of `environment.stylesheet.schematic`
+        /// and mapped by its drawing transform, the items are drawn in the
+        /// order and with the geometry the format documents give: images, a
+        /// background pass, then sheets, symbols (each its selected units and
+        /// body styles with its pins and fields), labels, rule areas, tables,
+        /// wires and graphics, bus entries and no-connect flags, and junctions
+        /// last.  DNP symbols and sheets are dimmed and crossed.  An item's own
+        /// stroke and fill win over its kind's style.  Text is drawn as filled
+        /// glyphs with searchable text over it, expanded with its page's,
+        /// sheet's and symbol's values (references, units and values as this
+        /// use of the sheet records them).  See detail::drawSchematicItems for
+        /// the conventions where the format leaves the drawing to its program.
+        /// `environment` gives the fonts, text variables, project and the
+        /// cache sheets are read through; its schematic is replaced by this
+        /// one (its `schematicPath` kept, as the root's file).
+        ///
+        /// Each page shows the worksheet first (the project's schematic
+        /// drawing sheet, none for `empty.kicad_wks`, else the stylesheet's,
+        /// when the stylesheet's `drawing.worksheet` is on), its variables the
+        /// page's.  Global labels' intersheet references are calculated.  The
+        /// first page, for what a worksheet has on it alone or on all others, and
+        /// the order of those references are by page number across the whole
+        /// project, so a sheet can be before the one placing it, and the
+        /// first page need not be a top-level sheet's.
+        ///
+        /// Wires, buses, bus entries, junctions and label text take their net
+        /// class's colour, width and style where they have none of their own
+        /// (see connectivity()); the Connectivity job's result is used when it
+        /// is current and was made under `environment`, else it is derived
+        /// afresh.  Not drawn yet: net highlighting, ERC markers and the grid.
+        ///
+        /// Fails with the error of reading a sheet (rather than leaving its
+        /// pages out), of an unknown paper size, and of a placed symbol whose
+        /// definition cannot be resolved (ErrorCode::InvalidValue), an image
+        /// that cannot be decoded or text that cannot be laid out; and,
+        /// writing, ErrorCode::IoError.
         [[nodiscard]] Result<std::vector<std::uint8_t>> pdfData(const Environment& environment) const;
         /// Write pdfData() atomically to `outPath`.
         [[nodiscard]] Result<void> exportPdf(const std::filesystem::path& outPath, const Environment& environment) const;
+        /// @}
 
-        // --- jobs ------------------------------------------------------------------
-        //
-        // Jobs derive results from the project's top-level sheets and those below
-        // them in the background, as a Board's do (see Board's `jobs` section).  Each
-        // runs on a snapshot: a copy of this schematic, the other sheets'
-        // documents as the cache holds them, and the standard inputs.
-        //
-        //     schematic.setStandardInputs(environment);
-        //     Result<std::shared_ptr<const schematic::Connectivity>> nets = schematic.runJob<schematic::JobKind::Connectivity>();
-        //
-        // A result is current for this schematic's content, the standard inputs,
-        // and the documents of the hierarchy as it was last walked: each commit
-        // while a job is asked for walks it again through the inputs' cache, and
-        // a sheet read afresh (or a sheet added or removed) makes results stale.
+        /// @name Jobs
+        ///
+        /// Jobs derive results from the project's top-level sheets and those below
+        /// them in the background, as a Board's do (see Board's `jobs` section).  Each
+        /// runs on a snapshot: a copy of this schematic, the other sheets'
+        /// documents as the cache holds them, and the standard inputs.
+        ///
+        ///     schematic.setStandardInputs(environment);
+        ///     Result<std::shared_ptr<const schematic::Connectivity>> nets = schematic.runJob<schematic::JobKind::Connectivity>();
+        ///
+        /// A result is current for this schematic's content, the standard inputs,
+        /// and the documents of the hierarchy as it was last walked: each commit
+        /// while a job is asked for walks it again through the inputs' cache, and
+        /// a sheet read afresh (or a sheet added or removed) makes results stale.
+        /// @{
 
         /// What jobs make their results under: a copy of `environment` (its
         /// schematic replaced by this one) and its project.  Until set, a
@@ -939,51 +985,53 @@ namespace qicad {
         /// leaves a choice).  Null until the job has been asked for and
         /// committed since the schematic last changed.
         [[nodiscard]] std::shared_ptr<const schematic::Connectivity> connectivity() const noexcept;
+        /// @}
 
-        // --- checking electrical rules ------------------------------------------------
-        //
-        // A check looks at the project's top-level sheets and those below them as
-        // they stand, under an erc::RuleSet (see ElectricalRules.hpp), and says what
-        // breaks it, as `docs/Electrical Rule Checking.md` describes.  As for a
-        // board's design rules, there are two ways to ask:
-        //
-        //     // The authoritative list, for the standard inputs:
-        //     schematic.setStandardInputs(environment);
-        //     Result<std::shared_ptr<const erc::Report>> report = schematic.runJob<schematic::JobKind::ElectricalRules>();
-        //
-        //     // Under any rules, its report arriving on another thread:
-        //     schematic.checkElectricalRules(environment, [](Result<erc::Report> report) { ... });
-        //
-        // The hierarchy is walked, and its sheets read, on the calling thread; the
-        // rest is done on another.  Checks are made on the stored geometry: nothing
-        // is cleaned up first.  simulation_model_issue, which needs simulation
-        // models, is listed in Report::skipped; so are the checks needing symbol
-        // libraries (lib_symbol_issues, lib_symbol_mismatch and the variant
-        // checks) when the environment has none (Environment::symbolLibraries),
-        // and those needing footprint libraries (footprint_link_issues,
-        // pin_map_bad_pad, pin_map_unmapped_pin) when it has none of those
-        // (Environment::footprintLibraries).
-        //
-        // Our conventions, where the documents leave a choice open:
-        //
-        //  * A check at Ignore is run, its findings marked so, so that a report can
-        //    show them; the documents run none.  The pin matrix and the assertions
-        //    are the exceptions: an ignored matrix entry is set aside before pairs
-        //    are chosen, and with unresolved_variable ignored no assertion is
-        //    looked for.
-        //  * The pin-map definition checks, whose markers name no sheet instance
-        //    (pin_map_bad_pad among them), run on the first use of each document
-        //    only.
-        //  * footprint_link_issues' preliminary parse of a footprint ID never
-        //    fails (it repairs what it would object to), so its "not a valid
-        //    footprint identifier" message is never given.  A library whose
-        //    location has no directory, whose variables have no value or whose
-        //    backend is not KiCad's is one the configuration does not include;
-        //    a footprint with no file in it is not found.  One whose file exists
-        //    but cannot be read passes footprint_link_issues (KiCad's check only
-        //    asks whether the file exists) and is skipped by the pad checks.
-        //  * A violation's items are described in our own words (erc::describe()),
-        //    in reports too, not in KiCad's.
+        /// @name Checking electrical rules
+        ///
+        /// A check looks at the project's top-level sheets and those below them as
+        /// they stand, under an erc::RuleSet (see ElectricalRules.hpp), and says what
+        /// breaks it, as `docs/Electrical Rule Checking.md` describes.  As for a
+        /// board's design rules, there are two ways to ask:
+        ///
+        ///     // The authoritative list, for the standard inputs:
+        ///     schematic.setStandardInputs(environment);
+        ///     Result<std::shared_ptr<const erc::Report>> report = schematic.runJob<schematic::JobKind::ElectricalRules>();
+        ///
+        ///     // Under any rules, its report arriving on another thread:
+        ///     schematic.checkElectricalRules(environment, [](Result<erc::Report> report) { ... });
+        ///
+        /// The hierarchy is walked, and its sheets read, on the calling thread; the
+        /// rest is done on another.  Checks are made on the stored geometry: nothing
+        /// is cleaned up first.  simulation_model_issue, which needs simulation
+        /// models, is listed in Report::skipped; so are the checks needing symbol
+        /// libraries (lib_symbol_issues, lib_symbol_mismatch and the variant
+        /// checks) when the environment has none (Environment::symbolLibraries),
+        /// and those needing footprint libraries (footprint_link_issues,
+        /// pin_map_bad_pad, pin_map_unmapped_pin) when it has none of those
+        /// (Environment::footprintLibraries).
+        ///
+        /// Our conventions, where the documents leave a choice open:
+        ///
+        ///  * A check at Ignore is run, its findings marked so, so that a report can
+        ///    show them; the documents run none.  The pin matrix and the assertions
+        ///    are the exceptions: an ignored matrix entry is set aside before pairs
+        ///    are chosen, and with unresolved_variable ignored no assertion is
+        ///    looked for.
+        ///  * The pin-map definition checks, whose markers name no sheet instance
+        ///    (pin_map_bad_pad among them), run on the first use of each document
+        ///    only.
+        ///  * footprint_link_issues' preliminary parse of a footprint ID never
+        ///    fails (it repairs what it would object to), so its "not a valid
+        ///    footprint identifier" message is never given.  A library whose
+        ///    location has no directory, whose variables have no value or whose
+        ///    backend is not KiCad's is one the configuration does not include;
+        ///    a footprint with no file in it is not found.  One whose file exists
+        ///    but cannot be read passes footprint_link_issues (KiCad's check only
+        ///    asks whether the file exists) and is skipped by the pad checks.
+        ///  * A violation's items are described in our own words (erc::describe()),
+        ///    in reports too, not in KiCad's.
+        /// @{
 
         /// The rule set the files specify: every check, the annotation checks
         /// included, at its `erc.rule_severities` severity (else its default), and
@@ -1015,23 +1063,25 @@ namespace qicad {
         /// the standard inputs; null until the job has been asked for and committed
         /// since the schematic last changed, or if it failed (see jobError()).
         [[nodiscard]] std::shared_ptr<const erc::Report> electricalRuleReport() const noexcept;
+        /// @}
 
-        // --- upgrading ------------------------------------------------------------------
-        //
-        // An older root schematic holds the references of every symbol of its
-        // project (before format 20221002) and the page numbers of every sheet
-        // (before 20221110), which the current format has in the files those are in.
-        // Reading one moves those of the root sheet itself; the others need the
-        // files below it, and until they are moved the root cannot be written:
-        //
-        //     Result<std::vector<schematic::ChangedSheet>> sheets = schematic.upgradeInstances(environment);
-        //     for (const schematic::ChangedSheet& sheet : *sheets) {
-        //         sheet.schematic->write(sheet.path);
-        //     }
-        //     schematic.write("root.kicad_sch");
-        //
-        // This schematic is changed and the other sheets' documents are copied as
-        // for annotate(), and nothing is written.
+        /// @name Upgrading
+        ///
+        /// An older root schematic holds the references of every symbol of its
+        /// project (before format 20221002) and the page numbers of every sheet
+        /// (before 20221110), which the current format has in the files those are in.
+        /// Reading one moves those of the root sheet itself; the others need the
+        /// files below it, and until they are moved the root cannot be written:
+        ///
+        ///     Result<std::vector<schematic::ChangedSheet>> sheets = schematic.upgradeInstances(environment);
+        ///     for (const schematic::ChangedSheet& sheet : *sheets) {
+        ///         sheet.schematic->write(sheet.path);
+        ///     }
+        ///     schematic.write("root.kicad_sch");
+        ///
+        /// This schematic is changed and the other sheets' documents are copied as
+        /// for annotate(), and nothing is written.
+        /// @{
 
         /// Moves the references, values, footprints and page numbers an older root
         /// holds for its project to the symbols and sheets they are for, under the
@@ -1042,62 +1092,64 @@ namespace qicad {
         /// ErrorCode::ConversionRefused if a symbol on a sheet used more than once
         /// has a different value or footprint in each, as it now has but one.
         [[nodiscard]] Result<std::vector<schematic::ChangedSheet>> upgradeInstances(const Environment& environment);
+        /// @}
 
-        // --- annotating -----------------------------------------------------------------
-        //
-        // Gives the placed symbols of the project this schematic is a top-level
-        // sheet of their reference designators, or clears them, as
-        // `docs/Schematic Annotation.md` describes:
-        //
-        //     Result<schematic::AnnotationReport> report = schematic.annotate(environment);
-        //     for (const schematic::ChangedSheet& sheet : report->sheets) {
-        //         sheet.schematic->write(sheet.path);
-        //     }
-        //     schematic.write("root.kicad_sch");
-        //
-        // The project's top-level sheets and those below them are all read (see
-        // "top-level sheets"), so that no reference is given twice.
-        //
-        // This schematic is changed by one transaction (none if nothing in it
-        // changes).  The other sheets' documents are shared and not changed:
-        // each that would be is copied, the copy changed by one transaction of
-        // its own, returned in the report and put in
-        // `environment.schematicCache`, so the hierarchy then read shows it.
-        // Undoing this schematic's change leaves those as they are.  Nothing is
-        // written, the project's settings included (see
-        // AnnotationReport::usedDesignators).  A sheet that cannot be read fails
-        // either with nothing changed, as the references on it are unknown.
-        //
-        // What may surprise, as the document has it:
-        //
-        //  * A symbol whose definition the schematic does not hold is not
-        //    numbered, and does not keep its number from others.  The check
-        //    afterwards finds any two symbols that share one.
-        //  * `R1?` is given the first number free after `R1`, so may become a
-        //    second `R11`, which that check finds too.
-        //  * Numbers can start below 1, after a negative number or page: 0 is
-        //    given like any other, and a symbol whose turn comes at a negative
-        //    one is left as `R?`.
-        //  * A net chain's ends name the symbols they did by their new
-        //    references.  Expressions in text (`${R1:VALUE}`) are left as written.
-        //  * The symbol's Reference field and own unit are those of its first
-        //    use in page-number order.
-        //
-        // Our own conventions:
-        //
-        //  * Where the project has another UUID for a top-level sheet than its
-        //    file, which then starts the paths references are recorded under,
-        //    there is a warning, as those recorded under the file's are lost.
-        //  * References are recorded under the project named by the stem of
-        //    `environment.projectPath` (else where one is already, else under the
-        //    empty name).
-        //  * Of items with one UUID, the first in the order of the files and
-        //    then in its file keeps it.  Groups in the same file follow a UUID
-        //    replaced.  A sheet symbol keeps a repeated one, with a warning,
-        //    though KiCad replaces it, as that would lose the references
-        //    recorded below it.
-        //  * The end of a net chain that does not name just one symbol, by its
-        //    reference and pin, is left with a warning if its reference changed.
+        /// @name Annotating
+        ///
+        /// Gives the placed symbols of the project this schematic is a top-level
+        /// sheet of their reference designators, or clears them, as
+        /// `docs/Schematic Annotation.md` describes:
+        ///
+        ///     Result<schematic::AnnotationReport> report = schematic.annotate(environment);
+        ///     for (const schematic::ChangedSheet& sheet : report->sheets) {
+        ///         sheet.schematic->write(sheet.path);
+        ///     }
+        ///     schematic.write("root.kicad_sch");
+        ///
+        /// The project's top-level sheets and those below them are all read (see
+        /// "top-level sheets"), so that no reference is given twice.
+        ///
+        /// This schematic is changed by one transaction (none if nothing in it
+        /// changes).  The other sheets' documents are shared and not changed:
+        /// each that would be is copied, the copy changed by one transaction of
+        /// its own, returned in the report and put in
+        /// `environment.schematicCache`, so the hierarchy then read shows it.
+        /// Undoing this schematic's change leaves those as they are.  Nothing is
+        /// written, the project's settings included (see
+        /// AnnotationReport::usedDesignators).  A sheet that cannot be read fails
+        /// either with nothing changed, as the references on it are unknown.
+        ///
+        /// What may surprise, as the document has it:
+        ///
+        ///  * A symbol whose definition the schematic does not hold is not
+        ///    numbered, and does not keep its number from others.  The check
+        ///    afterwards finds any two symbols that share one.
+        ///  * `R1?` is given the first number free after `R1`, so may become a
+        ///    second `R11`, which that check finds too.
+        ///  * Numbers can start below 1, after a negative number or page: 0 is
+        ///    given like any other, and a symbol whose turn comes at a negative
+        ///    one is left as `R?`.
+        ///  * A net chain's ends name the symbols they did by their new
+        ///    references.  Expressions in text (`${R1:VALUE}`) are left as written.
+        ///  * The symbol's Reference field and own unit are those of its first
+        ///    use in page-number order.
+        ///
+        /// Our own conventions:
+        ///
+        ///  * Where the project has another UUID for a top-level sheet than its
+        ///    file, which then starts the paths references are recorded under,
+        ///    there is a warning, as those recorded under the file's are lost.
+        ///  * References are recorded under the project named by the stem of
+        ///    `environment.projectPath` (else where one is already, else under the
+        ///    empty name).
+        ///  * Of items with one UUID, the first in the order of the files and
+        ///    then in its file keeps it.  Groups in the same file follow a UUID
+        ///    replaced.  A sheet symbol keeps a repeated one, with a warning,
+        ///    though KiCad replaces it, as that would lose the references
+        ///    recorded below it.
+        ///  * The end of a net chain that does not name just one symbol, by its
+        ///    reference and pin, is left with a warning if its reference changed.
+        /// @{
 
         /// Numbers the placed symbols in `options.scope` that have no number,
         /// or with `options.reset` all of them.  Fails with
@@ -1108,61 +1160,65 @@ namespace qicad {
         /// Replaces the number of every reference in `scope` with `?`, those
         /// starting with `#` included.  Fails as annotate() does.
         [[nodiscard]] Result<schematic::AnnotationReport> clearAnnotation(const Environment& environment, const schematic::AnnotationScope& scope = {});
+        /// @}
 
-        // --- numbering pages ------------------------------------------------------------
-        //
-        // Whenever KiCad loads a schematic it numbers the sheets with no page
-        // number, and numbers again those with one that another has (`docs/Schematic
-        // File Format.md`, "Load-time page number repair").  So do plots, ERC,
-        // netlists and annotation here (see detail::repairedPageNumbers()), which,
-        // like KiCad's command line, save none of it.  This does:
-        //
-        //     Result<schematic::PageNumberReport> report = schematic.renumberPages(environment);
-        //     for (const schematic::ChangedSheet& sheet : report->sheets) {
-        //         sheet.schematic->write(sheet.path);
-        //     }
-        //     schematic.write("root.kicad_sch");
-        //
-        // The project's top-level sheets are all read, this schematic is changed and
-        // the other sheets' documents are copied as for annotate(), and nothing is
-        // written.  A top-level sheet's number is recorded in its own file, any
-        // other's in the sheet symbol placing it.
-        //
-        // Numbers that are neither missing nor repeated are left alone, even if they
-        // have gaps or follow no order, so a second time nothing changes.  The
-        // rest are given theirs in page-number order, as for a netlist: repeated
-        // numbers, lowest first, then sheets with none.
+        /// @name Numbering pages
+        ///
+        /// Whenever KiCad loads a schematic it numbers the sheets with no page
+        /// number, and numbers again those with one that another has (`docs/Schematic
+        /// File Format.md`, "Load-time page number repair").  So do plots, ERC,
+        /// netlists and annotation here (see detail::repairedPageNumbers()), which,
+        /// like KiCad's command line, save none of it.  This does:
+        ///
+        ///     Result<schematic::PageNumberReport> report = schematic.renumberPages(environment);
+        ///     for (const schematic::ChangedSheet& sheet : report->sheets) {
+        ///         sheet.schematic->write(sheet.path);
+        ///     }
+        ///     schematic.write("root.kicad_sch");
+        ///
+        /// The project's top-level sheets are all read, this schematic is changed and
+        /// the other sheets' documents are copied as for annotate(), and nothing is
+        /// written.  A top-level sheet's number is recorded in its own file, any
+        /// other's in the sheet symbol placing it.
+        ///
+        /// Numbers that are neither missing nor repeated are left alone, even if they
+        /// have gaps or follow no order, so a second time nothing changes.  The
+        /// rest are given theirs in page-number order, as for a netlist: repeated
+        /// numbers, lowest first, then sheets with none.
+        /// @{
 
         /// Gives each use of a sheet in the project its own page number.  Fails,
         /// with nothing changed, if a sheet cannot be read.
         [[nodiscard]] Result<schematic::PageNumberReport> renumberPages(const Environment& environment);
+        /// @}
 
-        // --- netlists ------------------------------------------------------------------
-        //
-        // The project's top-level sheets and those below them exported as a
-        // netlist, as `docs/Netlist Export.md` describes it (see
-        // netlist::Format).  They are read through `environment` (its schematic replaced by
-        // this one, its `schematicPath` the root's file and the design's
-        // source); the job's text-variable overrides and the variant exported
-        // (netlist::Options) are applied, and connectivity is derived afresh
-        // under them.  Library URIs come from `environment.symbolLibraries`,
-        // variants' alternate symbols from it too, and footprints' pads, for
-        // mapping pins to pads, from `environment.footprintLibraries`; without
-        // them those parts are left out (no library entries), unchanged (no
-        // alternate fields) or taken as identity (each pin its own pad).
-        //
-        // Its sheets, and their components, are in the order of the sheets'
-        // page numbers across the whole project, missing and repeated ones
-        // replaced as for a plot and equal ones as it has them, so a sheet can be
-        // before the one placing it.  With several top-level sheets, the paths of
-        // each start with its name.
-        //
-        // Annotation (references left unannotated or used twice for one unit)
-        // and duplicate sheet names among siblings are reported as warnings,
-        // and the export goes on.  A sheet that cannot be read fails it.
-        //
-        // Our conventions, where the documents leave a choice open, are
-        // listed in detail::netlistDesign() and the writers.
+        /// @name Netlists
+        ///
+        /// The project's top-level sheets and those below them exported as a
+        /// netlist, as `docs/Netlist Export.md` describes it (see
+        /// netlist::Format).  They are read through `environment` (its schematic replaced by
+        /// this one, its `schematicPath` the root's file and the design's
+        /// source); the job's text-variable overrides and the variant exported
+        /// (netlist::Options) are applied, and connectivity is derived afresh
+        /// under them.  Library URIs come from `environment.symbolLibraries`,
+        /// variants' alternate symbols from it too, and footprints' pads, for
+        /// mapping pins to pads, from `environment.footprintLibraries`; without
+        /// them those parts are left out (no library entries), unchanged (no
+        /// alternate fields) or taken as identity (each pin its own pad).
+        ///
+        /// Its sheets, and their components, are in the order of the sheets'
+        /// page numbers across the whole project, missing and repeated ones
+        /// replaced as for a plot and equal ones as it has them, so a sheet can be
+        /// before the one placing it.  With several top-level sheets, the paths of
+        /// each start with its name.
+        ///
+        /// Annotation (references left unannotated or used twice for one unit)
+        /// and duplicate sheet names among siblings are reported as warnings,
+        /// and the export goes on.  A sheet that cannot be read fails it.
+        ///
+        /// Our conventions, where the documents leave a choice open, are
+        /// listed in detail::netlistDesign() and the writers.
+        /// @{
 
         /// The version-E netlist tree: native (board transfer) for
         /// netlist::Format::KiCad, generic for netlist::Format::Xml.  Fails
@@ -1207,6 +1263,7 @@ namespace qicad {
                                                                                        const simulation::Options& options = {}) const;
 
         friend bool operator==(const Schematic&, const Schematic&) = default;
+        /// @}
 
     private:
         friend class detail::Located<Schematic>;
@@ -1262,30 +1319,43 @@ namespace qicad {
     public:
         using MutableBase::MutableBase;
 
+        /// Set schematic::Content::version.
         void setVersion(std::int64_t value) { set(&schematic::Content::version, std::move(value)); }
 
+        /// Set schematic::Content::generator.
         void setGenerator(std::optional<Generator> value) { set(&schematic::Content::generator, std::move(value)); }
 
+        /// Set schematic::Content::rootSheetId.
         void setRootSheetId(std::optional<Uuid> value) { set(&schematic::Content::rootSheetId, std::move(value)); }
 
+        /// Set schematic::Content::pageSetup.
         void setPageSetup(std::optional<PageSetup> value) { set(&schematic::Content::pageSetup, std::move(value)); }
 
+        /// Set schematic::Content::titleBlock.
         void setTitleBlock(std::optional<TitleBlock> value) { set(&schematic::Content::titleBlock, std::move(value)); }
 
+        /// Replace all of `librarySymbols`; every element gets a new identifier.
         void setLibrarySymbols(std::vector<schematic::LibraryEntry> value) { set(&schematic::Content::librarySymbols, std::move(value)); }
 
+        /// Replace all of `items`; every element gets a new identifier.
         void setItems(std::vector<schematic::Item> value) { set(&schematic::Content::items, std::move(value)); }
 
+        /// Replace all of `sheetInstances`; every element gets a new identifier.
         void setSheetInstances(std::vector<schematic::SheetInstance> value) { set(&schematic::Content::sheetInstances, std::move(value)); }
 
+        /// Set schematic::Content::embeddedFonts.
         void setEmbeddedFonts(std::optional<bool> value) { set(&schematic::Content::embeddedFonts, std::move(value)); }
 
+        /// Replace all of `embeddedFiles`; every element gets a new identifier.
         void setEmbeddedFiles(std::vector<EmbeddedFileEntry> value) { set(&schematic::Content::embeddedFiles, std::move(value)); }
 
+        /// Replace the members kept from older files.
         void _setLegacy(schematic::Legacy value) { set(&schematic::Content::_legacy, std::move(value)); }
 
+        /// Replace all of `leadingComments`; every element gets a new identifier.
         void setLeadingComments(std::vector<Comment> value) { set(&schematic::Content::leadingComments, std::move(value)); }
 
+        /// Replace all of `trailingComments`; every element gets a new identifier.
         void setTrailingComments(std::vector<Comment> value) { set(&schematic::Content::trailingComments, std::move(value)); }
 
         /// Place `symbol` on this sheet at `position`, returning the placed symbol.
@@ -1311,6 +1381,7 @@ namespace qicad {
             return insert(&schematic::Content::librarySymbols, index, std::move(value));
         }
 
+        /// Remove the element of `librarySymbols` with this identifier.
         [[nodiscard]] Result<void> removeLibrarySymbol(ItemId id) { return remove(&schematic::Content::librarySymbols, id); }
 
         /// Replace an element's value; it keeps its identifier and position.
@@ -1326,6 +1397,7 @@ namespace qicad {
             return insert(&schematic::Content::items, index, std::move(value));
         }
 
+        /// Remove the element of `items` with this identifier.
         [[nodiscard]] Result<void> removeItem(ItemId id) { return remove(&schematic::Content::items, id); }
 
         /// Replace an element's value; it keeps its identifier and position.
@@ -1345,6 +1417,7 @@ namespace qicad {
             return insert(&schematic::Content::sheetInstances, index, std::move(value));
         }
 
+        /// Remove the element of `sheetInstances` with this identifier.
         [[nodiscard]] Result<void> removeSheetInstance(ItemId id) { return remove(&schematic::Content::sheetInstances, id); }
 
         /// Replace an element's value; it keeps its identifier and position.
@@ -1360,6 +1433,7 @@ namespace qicad {
             return insert(&schematic::Content::embeddedFiles, index, std::move(value));
         }
 
+        /// Remove the element of `embeddedFiles` with this identifier.
         [[nodiscard]] Result<void> removeEmbeddedFile(ItemId id) { return remove(&schematic::Content::embeddedFiles, id); }
 
         /// Replace an element's value; it keeps its identifier and position.
@@ -1375,6 +1449,7 @@ namespace qicad {
             return insert(&schematic::Content::leadingComments, index, std::move(value));
         }
 
+        /// Remove the element of `leadingComments` with this identifier.
         [[nodiscard]] Result<void> removeLeadingComment(ItemId id) { return remove(&schematic::Content::leadingComments, id); }
 
         /// Replace an element's value; it keeps its identifier and position.
@@ -1390,6 +1465,7 @@ namespace qicad {
             return insert(&schematic::Content::trailingComments, index, std::move(value));
         }
 
+        /// Remove the element of `trailingComments` with this identifier.
         [[nodiscard]] Result<void> removeTrailingComment(ItemId id) { return remove(&schematic::Content::trailingComments, id); }
 
         /// Replace an element's value; it keeps its identifier and position.
@@ -1398,6 +1474,7 @@ namespace qicad {
         }
     };
 
+    /// A shared Schematic.
     using SchematicPtr = std::shared_ptr<Schematic>;
 
 }  // namespace qicad

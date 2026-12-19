@@ -1,4 +1,5 @@
-// Iteration over the zones of a board, including those of its footprints.
+/// @file
+/// Iteration over the zones of a board, including those of its footprints.
 #pragma once
 
 #include <cstddef>
@@ -38,8 +39,10 @@ namespace qicad {
         /// An iterator at the first zone of `footprint`.
         explicit ZoneIterator(const board::FootprintContent& footprint);
 
+        /// The zone it is at.
         [[nodiscard]] reference operator*() const { return *_current; }
 
+        /// The zone it is at.
         [[nodiscard]] pointer operator->() const { return _current; }
 
         /// The footprint holding the current zone, or null for a top-level zone.
@@ -53,8 +56,10 @@ namespace qicad {
         /// for a top-level zone.
         [[nodiscard]] std::optional<std::size_t> childIndex() const noexcept { return _footprint ? std::optional(_child) : std::nullopt; }
 
+        /// Move to the next element.
         ZoneIterator& operator++();
 
+        /// Move to the next element, returning where it was.
         ZoneIterator operator++(int) {
             auto previous = *this;
             ++*this;
@@ -67,6 +72,7 @@ namespace qicad {
         /// `for (const auto& zone : board.zones())`.
         [[nodiscard]] ZoneIterator begin() const { return *this; }
 
+        /// Past the last zone.
         [[nodiscard]] ZoneIterator end() const { return {}; }
 
         /// Whether there is no zone.

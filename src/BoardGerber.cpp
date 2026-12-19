@@ -1,5 +1,6 @@
-// Board::gerberData, exportGerbers and exportGerber: a board's layers as
-// Gerber images, and the Gerber job file that lists them.
+/// @file
+/// Board::gerberData, exportGerbers and exportGerber: a board's layers as
+/// Gerber images, and the Gerber job file that lists them.
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -203,8 +204,8 @@ namespace qicad {
             return "gbr";
         }
 
-        /// `suffix` as a file name may hold it: trimmed, and the characters
-        /// Windows forbids, `%` and `.` made `_`.
+        /// `suffix` as a file name may hold it.  It is trimmed, and the characters
+        /// Windows forbids, `%` and `.` are made `_`.
         std::string fileSafe(std::string suffix) {
             const auto first = suffix.find_first_not_of(" \t");
             const auto last = suffix.find_last_not_of(" \t");
@@ -264,6 +265,7 @@ namespace qicad {
 
         /// One object of a layer's image, in board coordinates.
         struct Part {
+            /// How it is drawn: an aperture flashed, an area, or an aperture moved along a path.
             enum class Kind {
                 Flash,
                 Region,

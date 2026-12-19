@@ -1,5 +1,6 @@
-// Legacy project-manager entries of the project file (`sheets`, `boards`).  The
-// conventions of Project.hpp apply.
+/// @file
+/// Legacy project-manager entries of the project file (`sheets`, `boards`).  The
+/// conventions of Project.hpp apply.
 #pragma once
 
 #include <string>
@@ -10,8 +11,8 @@ namespace qicad::project {
 
     /// Legacy project-manager entry (`sheets[]`, `boards[]`): `[uuid, name]`.
     struct LegacyEntry {
-        Uuid uuid;
-        std::string name;
+        Uuid uuid;         ///< The UUID it has.
+        std::string name;  ///< The name it is shown by.
 
         friend bool operator==(const LegacyEntry&, const LegacyEntry&) = default;
     };

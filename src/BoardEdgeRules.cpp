@@ -1,5 +1,6 @@
-// Checking a board's edge: whether its outline is one, how near copper comes to it and to
-// what is drawn on Margin, what lies wholly outside it, and text placed on it.
+/// @file
+/// Checking a board's edge: whether its outline is one, how near copper comes to it and to
+/// what is drawn on Margin, what lies wholly outside it, and text placed on it.
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -232,6 +233,7 @@ namespace qicad::detail {
         return std::nullopt;
     }
 
+    /// What the checks hold while they run.
     struct EdgeChecks::Data {
         const DrcInputs& inputs;
         const std::vector<std::string>& stack;

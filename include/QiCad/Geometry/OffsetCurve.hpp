@@ -1,6 +1,7 @@
-// The offset of an elliptical arc or a cubic Bézier: every point of the curve
-// moved a fixed distance along its normal, templated on the type its points'
-// elements are stored as, like Vector.
+/// @file
+/// The offset of an elliptical arc or a cubic Bézier: every point of the curve
+/// moved a fixed distance along its normal, templated on the type its points'
+/// elements are stored as, like Vector.
 #pragma once
 
 #include <algorithm>
@@ -49,22 +50,22 @@ namespace qicad::geo {
     struct OffsetCurve {
         using value_type = T;
 
-        static constexpr std::size_t dimensions = 2;
+        static constexpr std::size_t dimensions = 2;  ///< How many dimensions it has.
 
         /// The kinds of curve an offset can be taken of.
         using Base = std::variant<EllipseArc<T>, Bezier<2, T>>;
 
-        Base base;
-        T distance{};
-        T from{};
-        T to{1};
+        Base base;     ///< The curve it is offset from.
+        T distance{};  ///< How far it is to the base's left; negative for the right.
+        T from{};      ///< The parameter of the base it starts at.
+        T to{1};       ///< The parameter of the base it ends at.
 
         /// The base's point and its first three derivatives in u.
         struct Jet {
-            Vector<2, T> point;
-            Vector<2, T> first;
-            Vector<2, T> second;
-            Vector<2, T> third;
+            Vector<2, T> point;   ///< The point.
+            Vector<2, T> first;   ///< The first derivative.
+            Vector<2, T> second;  ///< The second derivative.
+            Vector<2, T> third;   ///< The third derivative.
         };
 
         /// The base's jet at `u`.
@@ -128,7 +129,7 @@ namespace qicad::geo {
         }
 
     private:
-        // The unit normal at `u` from the base's jet there, `j` (see normalAt()).
+        /// The unit normal at `u` from the base's jet there, `j` (see normalAt()).
         [[nodiscard]] static Vector<2, T> normalOf(const Jet& j, T u) noexcept {
             Vector<2, T> d = j.first;
             if (stoppedAt(j)) {
@@ -179,8 +180,10 @@ namespace qicad::geo {
             return {point, j.first * ((1 - distance * kappa) * scale), (j.second * (1 - distance * kappa) - j.first * (distance * change)) * (scale * scale), {}};
         }
 
+        /// The point it starts at.
         [[nodiscard]] Vector<2, T> startPoint() const noexcept { return pointAtBase(from); }
 
+        /// The point it ends at.
         [[nodiscard]] Vector<2, T> endPoint() const noexcept { return pointAtBase(to); }
 
         /// This offset run the other way, from its end to its start.
@@ -445,26 +448,27 @@ namespace qicad::geo {
 
         friend constexpr bool operator==(const OffsetCurve&, const OffsetCurve&) noexcept = default;
 
+        /// The z of the cross product of `a` and `b`: positive where `b` is to the left of `a`.
         [[nodiscard]] static T cross(const Vector<2, T>& a, const Vector<2, T>& b) noexcept { return a.x() * b.y() - b.x() * a.y(); }
 
     private:
         [[nodiscard]] static T magnitudeOf(const Vector<2, T>& v) noexcept { return std::sqrt(v.x() * v.x() + v.y() * v.y()); }
 
-        // An elliptical arc's axes: from its centre to its points at
-        // parameters zero and a quarter turn.
+        /// An elliptical arc's axes: from its centre to its points at
+        /// parameters zero and a quarter turn.
         [[nodiscard]] static std::pair<Vector<2, T>, Vector<2, T>> axesOf(const EllipseArc<T>& arc) noexcept {
             const T c = arc.rotation.cos();
             const T s = arc.rotation.sin();
             return {Vector<2, T>{c, s} * arc.radii.x(), Vector<2, T>{-s, c} * arc.radii.y()};
         }
 
-        // The cusps of the offset of the elliptical arc `arc`, found
-        // exactly.  With the base at angle θ the point u cos θ + v sin θ of
-        // axes u and v (at right angles), the fold measure is |w|³ times
-        // g^(3/2) - D, w the sweep, g = |v|² + (|u|² - |v|²) sin² θ and
-        // D = d sgn(w) |u| |v|, so it changes sign only where sin² θ passes
-        // k = (D^(2/3) - |v|²) / (|u|² - |v|²), strictly between 0 and 1:
-        // at θ = ±asin √k plus any multiple of a half turn.
+        /// The cusps of the offset of the elliptical arc `arc`, found
+        /// exactly.  With the base at angle θ the point u cos θ + v sin θ of
+        /// axes u and v (at right angles), the fold measure is |w|³ times
+        /// g^(3/2) - D, w the sweep, g = |v|² + (|u|² - |v|²) sin² θ and
+        /// D = d sgn(w) |u| |v|, so it changes sign only where sin² θ passes
+        /// k = (D^(2/3) - |v|²) / (|u|² - |v|²), strictly between 0 and 1:
+        /// at θ = ±asin √k plus any multiple of a half turn.
         [[nodiscard]] std::vector<T> ellipseCusps(const EllipseArc<T>& arc) const {
             std::vector<T> out;
             const T w = arc.sweep.radians();
@@ -496,14 +500,14 @@ namespace qicad::geo {
             return out;
         }
 
-        // Whether the offset of the Bézier base between the parameters `lo`
-        // and `hi` (lo < hi) surely runs forward all the way, with no cusp:
-        // there the most the distance times c' × c'' reaches, from the
-        // control points of that stretch's c' × c'' as a cubic in Bernstein
-        // form, is below the least |c'|³, from the distance of the
-        // stretch's hodograph's control polygon from the origin (or is no
-        // more than nothing).  Both scale alike with the stretch's
-        // parameter, so the stretch is taken with its own.
+        /// Whether the offset of the Bézier base between the parameters `lo`
+        /// and `hi` (lo < hi) surely runs forward all the way, with no cusp:
+        /// there the most the distance times c' × c'' reaches, from the
+        /// control points of that stretch's c' × c'' as a cubic in Bernstein
+        /// form, is below the least |c'|³, from the distance of the
+        /// stretch's hodograph's control polygon from the origin (or is no
+        /// more than nothing).  Both scale alike with the stretch's
+        /// parameter, so the stretch is taken with its own.
         [[nodiscard]] bool runsForward(T lo, T hi) const noexcept {
             const Bezier<2, T> q = std::get<Bezier<2, T>>(base).piece(lo, hi);
             const Vector<2, T> h0 = (q.control1 - q.start) * T{3};
@@ -536,11 +540,11 @@ namespace qicad::geo {
             return most < least * least * least;
         }
 
-        // The cusps of the offset of the Bézier base between the samples
-        // `first` and `last` of steps(), added to `out` in order: none in
-        // the stretch if it surely runs forward, else those of each half,
-        // until a few samples are left, which are looked through for where
-        // the fold measure changes sign.
+        /// The cusps of the offset of the Bézier base between the samples
+        /// `first` and `last` of steps(), added to `out` in order: none in
+        /// the stretch if it surely runs forward, else those of each half,
+        /// until a few samples are left, which are looked through for where
+        /// the fold measure changes sign.
         void foldsIn(std::size_t first, std::size_t last, std::vector<T>& out) const {
             const std::size_t count = steps();
             const auto at = [&](std::size_t i) { return baseParameter(static_cast<T>(i) / static_cast<T>(count)); };
@@ -575,13 +579,13 @@ namespace qicad::geo {
             }
         }
 
-        // How small a derivative is taken as the base stopping, against the
-        // size of its other derivatives.
+        /// How small a derivative is taken as the base stopping, against the
+        /// size of its other derivatives.
         [[nodiscard]] static constexpr T stopped() noexcept { return T{64} * std::numeric_limits<T>::epsilon(); }
 
-        // Whether the base stops where its jet is `j`: its derivative no
-        // more than stopped() of its other derivatives (or of itself, which
-        // only nothing is).
+        /// Whether the base stops where its jet is `j`: its derivative no
+        /// more than stopped() of its other derivatives (or of itself, which
+        /// only nothing is).
         [[nodiscard]] static bool stoppedAt(const Jet& j) noexcept {
             const T scale = stopped() * std::max({std::abs(j.second.x()), std::abs(j.second.y()), std::abs(j.third.x()), std::abs(j.third.y())});
             return !(j.first.dot(j.first) > scale * scale);
@@ -591,17 +595,17 @@ namespace qicad::geo {
             return transformPoint(matrix, v) - transformPoint(matrix, Vector<2, T>{});
         }
 
-        // |c'|³ - d (c' × c''): positive where the offset runs forward,
-        // negative where it runs backward through a fold.
+        /// |c'|³ - d (c' × c''): positive where the offset runs forward,
+        /// negative where it runs backward through a fold.
         [[nodiscard]] T foldMeasure(T u) const noexcept {
             const Jet j = baseJet(u);
             const T speed = magnitudeOf(j.first);
             return speed * speed * speed - distance * cross(j.first, j.second);
         }
 
-        // Twice the area swept from `origin` along the offset from `a` to
-        // `b`, by five-point Gauss-Legendre quadrature, and the size its terms
-        // are held to, by which rounding in it is measured.
+        /// Twice the area swept from `origin` along the offset from `a` to
+        /// `b`, by five-point Gauss-Legendre quadrature, and the size its terms
+        /// are held to, by which rounding in it is measured.
         struct Swept {
             T value{};
             T scale{};
@@ -626,11 +630,11 @@ namespace qicad::geo {
             return out;
         }
 
-        // sweptOver() from `a` to `b`, `whole` its result, halved until
-        // halving changes it by no more than `tolerance` for each unit of s,
-        // or by no more than rounding in its terms (which a tolerance that
-        // shrinks with the piece would otherwise chase down every halving to
-        // the limit), or for twenty halvings.
+        /// sweptOver() from `a` to `b`, `whole` its result, halved until
+        /// halving changes it by no more than `tolerance` for each unit of s,
+        /// or by no more than rounding in its terms (which a tolerance that
+        /// shrinks with the piece would otherwise chase down every halving to
+        /// the limit), or for twenty halvings.
         [[nodiscard]] T sweptBetween(const Vector<2, T>& origin, T a, T b, Swept whole, T tolerance, int depth) const noexcept {
             const T middle = (a + b) / 2;
             const Swept left = sweptOver(origin, a, middle);
@@ -644,7 +648,9 @@ namespace qicad::geo {
         }
     };
 
+    /// A OffsetCurve of floats, in 2 dimensions.
     using OffsetCurve2f = OffsetCurve<float>;
+    /// A OffsetCurve of doubles, in 2 dimensions.
     using OffsetCurve2d = OffsetCurve<double>;
 
 }  // namespace qicad::geo

@@ -1,5 +1,6 @@
-// The settings menu of `qicad boardSetting interact`, driven by keys from a
-// script and drawn on a screen that keeps what it was given.
+/// @file
+/// The settings menu of `qicad boardSetting interact`, driven by keys from a
+/// script and drawn on a screen that keeps what it was given.
 #include <string>
 #include <utility>
 #include <vector>

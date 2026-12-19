@@ -1,5 +1,6 @@
-// Footprints, on a board or in a footprint file.  The conventions of Board.hpp
-// apply.
+/// @file
+/// Footprints, on a board or in a footprint file.  The conventions of Board.hpp
+/// apply.
 #pragma once
 
 #include <cstdint>
@@ -22,9 +23,9 @@ namespace qicad::board {
 
     /// `(unit (name STRING) (pins PAD-NUMBER ...))`: gate-swap metadata.
     struct FootprintUnit {
-        std::string name;
-        StringList pins;
-        Extra extra;
+        std::string name;  ///< The unit's name.
+        StringList pins;   ///< The numbers of the pads in it.
+        Extra extra;       ///< What else it holds: comments, and members this library does not type.
 
         friend bool operator==(const FootprintUnit&, const FootprintUnit&) = default;
     };

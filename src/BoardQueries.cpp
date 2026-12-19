@@ -1,4 +1,5 @@
-// Finding items on a board.
+/// @file
+/// Finding items on a board.
 #include <algorithm>
 #include <cstdint>
 #include <limits>

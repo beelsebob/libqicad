@@ -1,3 +1,5 @@
+/// @file
+/// Changing placed footprints: see Board/FootprintModification.hpp.
 #include "QiCad/Board/FootprintModification.hpp"
 
 #include <algorithm>
@@ -129,6 +131,7 @@ namespace qicad {
 
             // --- attributes --------------------------------------------------------
 
+            /// An attribute and its name.
             struct AttributeEntry {
                 std::string_view name;
                 Attribute attribute;

@@ -1,6 +1,8 @@
-// Simulation models: the grammar of symbols' `Sim.*` fields and the numbers in
-// them, SPICE model libraries, and the model a component's fields select, as
-// `docs/SPICE Netlist Export.md` describes them.
+/// @file
+/// Simulation models, as `docs/SPICE Netlist Export.md` describes them.
+///
+/// Here are the grammar of symbols' `Sim.*` fields and the numbers in them,
+/// SPICE model libraries, and the model a component's fields select.
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -81,7 +83,7 @@ namespace qicad::detail {
             bool exponent = false;
         };
 
-        // Longer spellings first, so that `Meg` is not read as `M` and `eg`.
+        /// Longer spellings first, so that `Meg` is not read as `M` and `eg`.
         constexpr Prefix prefixes[] = {
             {"Meg", "Meg", 1e6},  {"meg", "Meg", 1e6},  {"MEG", "Meg", 1e6},  {"\xC2\xB5", "u", 1e-6}, {"\xCE\xBC", "u", 1e-6},
             {"a", "e-18", 1e-18, true}, {"f", "f", 1e-15}, {"p", "p", 1e-12}, {"n", "n", 1e-9},  {"u", "u", 1e-6},
@@ -141,6 +143,7 @@ namespace qicad::detail {
             return std::format("{:.17g}", value);
         }
 
+        /// A number with an SI prefix, as it was written and as it is worth.
         struct SiNumber {
             /// Its sign and mantissa as SPICE writes them (`-4.7` for `-4k7`).
             std::string mantissa;
@@ -334,6 +337,7 @@ namespace qicad::detail {
             return out;
         }
 
+        /// A parameter of an ngspice device.
         struct SpiceDeviceParameter {
             std::string_view name;
             /// Its identifier's value, shared by its aliases.
@@ -343,6 +347,7 @@ namespace qicad::detail {
             bool redundant;
         };
 
+        /// An ngspice device, and the parameters of it and of its models.
         struct SpiceDevice {
             std::string_view name;
             std::span<const SpiceDeviceParameter> instance;
@@ -786,6 +791,7 @@ namespace qicad::detail {
             return std::pair{subtype, out};
         }
 
+        /// A component's simulation fields, current or legacy.
         struct Fields {
             std::string device;
             std::string subtype;
@@ -1171,6 +1177,7 @@ namespace qicad::detail {
 
         /// What a unit's legacy fields migrate to.
         struct LegacyPlan {
+            /// Where the model comes from.
             enum class Branch {
                 Library,   ///< The model its library has.
                 Inferred,  ///< Its Value, inferred as a current symbol's.
@@ -1397,8 +1404,8 @@ namespace qicad::detail {
             int exponent = 0;
         };
 
-        /// `text` read in the numeric parameter grammar: `[sign] digits [.
-        /// digits] [e|E [sign] digits] [suffix]`, the suffix one of a f p n u
+        /// `text` read in the numeric parameter grammar.  That is
+        /// `[sign] digits [. digits] [e|E [sign] digits] [suffix]`, the suffix one of a f p n u
         /// m k K M G T P E, and nothing after (no unit, no `Meg`, no `4k7`).
         /// An `E` is first an exponent, so `1E` is no number.
         std::optional<ParameterNumber> parameterNumber(std::string_view text) {
@@ -1983,6 +1990,7 @@ namespace qicad::detail {
             /// The last `}`: a value's `{` before it is braced.
             std::size_t _lastBrace;
 
+            /// A parameter, and where in the text what follows it starts.
             struct Assignment {
                 SimParameter parameter;
                 std::size_t end;

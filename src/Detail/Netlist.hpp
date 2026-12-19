@@ -1,6 +1,7 @@
-// Internal: what a netlist of a schematic hierarchy is made from (its pages,
-// connection graph, placed symbols and nets, under the export's variants and
-// text variables), and the writers of each format.
+/// @file
+/// Internal: what a netlist of a schematic hierarchy is made from (its pages,
+/// connection graph, placed symbols and nets, under the export's variants and
+/// text variables), and the writers of each format.
 #pragma once
 
 #include <cstddef>
@@ -117,6 +118,7 @@ namespace qicad::detail {
 
         /// The document and sheet instance of a page.
         [[nodiscard]] const Schematic& documentOf(std::size_t page) const { return *pages[page].document; }
+        /// The instance path of the use of a sheet at `page`.
         [[nodiscard]] const std::string& pathOf(std::size_t page) const { return pages[page].sheet.path; }
 
         /// The UUID prefix of a page: `/`, then each sheet UUID below its

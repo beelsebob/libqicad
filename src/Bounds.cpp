@@ -1,5 +1,6 @@
-// Bounding boxes of board, schematic and worksheet items, and the outlines
-// of their text.
+/// @file
+/// Bounding boxes of board, schematic and worksheet items, and the outlines
+/// of their text.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -817,7 +818,7 @@ namespace qicad {
 
     }  // namespace
 
-    detail::FramedText detail::framedText(const qicad::Text& text, const Box2d& frame, const geo::RigidTransform& placement,
+    detail::FramedText detail::framedText(const qicad::Text& text, const geo::Box2d& frame, const geo::RigidTransform& placement,
                                           const std::optional<Margins>& margins) {
         PlacedText placed = qicad::framedText(text, frame, placement, margins);
         return {std::move(placed.text), placed.placement};

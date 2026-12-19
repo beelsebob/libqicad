@@ -1,5 +1,6 @@
-// Internal: the members a pad, and each layer of its padstack, shape
-// themselves with, shared by hit testing and copper shapes.
+/// @file
+/// Internal: the members a pad, and each layer of its padstack, shape
+/// themselves with, shared by hit testing and copper shapes.
 #pragma once
 
 #include <cmath>

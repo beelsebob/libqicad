@@ -1,4 +1,5 @@
-// Jobsets (.kicad_jobset): model helpers, reading, writing and validation.
+/// @file
+/// Jobsets (.kicad_jobset): model helpers, reading, writing and validation.
 #include <algorithm>
 #include <array>
 #include <filesystem>
@@ -155,6 +156,7 @@ namespace qicad {
             }
         };
 
+        /// Reads where a job's output goes: to a folder or an archive.
         struct OutputTypeParser {
             std::optional<jobset::OutputType> operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
                 const auto text = anyString(ctx, value, path);

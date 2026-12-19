@@ -1,5 +1,6 @@
-// Assembly profiles and the BoM and placement files they lay out
-// (docs/Assembly Profile Format.md).
+/// @file
+/// Assembly profiles and the BoM and placement files they lay out
+/// (docs/Assembly Profile Format.md).
 
 #include <algorithm>
 #include <cctype>

@@ -1,3 +1,5 @@
+/// @file
+/// The sheets of a schematic, and the uses of each.
 #include <algorithm>
 #include <cstdlib>
 #include <deque>

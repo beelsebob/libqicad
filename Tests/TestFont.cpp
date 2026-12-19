@@ -1,3 +1,5 @@
+/// @file
+/// Fonts, and the text measured and drawn in them.
 #include <algorithm>
 #include <cmath>
 #include <cstddef>

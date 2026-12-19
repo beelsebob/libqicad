@@ -1,0 +1,39 @@
+/// @file
+/// What each internal namespace is for, for the reference to the whole project.
+
+/// @namespace qicad::detail
+/// What the implementation shares.  It is not for programs to use.
+/// @namespace qicad::detail::datamatrix
+/// Data Matrix symbols.
+/// @namespace qicad::detail::dru
+/// Reading and writing custom design rules.
+/// @namespace qicad::detail::gltf
+/// Writing glTF.
+/// @namespace qicad::detail::itemAttributes
+/// The attributes of items that the language of qicad::modification reads and sets.
+/// @namespace qicad::detail::layout
+/// Writing what changed into a text, keeping the rest of its layout.
+/// @namespace qicad::detail::logging
+/// The levels, records and sinks of the library's logging.
+/// @namespace qicad::detail::pcb
+/// Reading and writing boards and footprints.
+/// @namespace qicad::detail::qr
+/// QR and Micro QR codes.
+/// @namespace qicad::detail::reflow
+/// The shape molten solder takes.
+/// @namespace qicad::detail::sch
+/// Reading and writing schematics and symbol libraries.
+/// @namespace qicad::detail::settings
+/// The settings of documents, by name.
+/// @namespace qicad::detail::step
+/// Reading, making and writing STEP files.
+/// @namespace qicad::detail::svg
+/// Writing SVG.
+/// @namespace qicad::detail::sx
+/// Reading and writing what every S-expression format shares.
+/// @namespace qicad::sexpr
+/// S-expressions as text and as nodes.
+/// @namespace qicad::tool
+/// The parts of the `qicad` command-line tool.
+/// @namespace test
+/// What runs the tests, and what they share.

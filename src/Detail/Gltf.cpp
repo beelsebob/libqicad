@@ -1,3 +1,5 @@
+/// @file
+/// Writing a board's 3D model as glTF: see Gltf.hpp.
 #include "Detail/Gltf.hpp"
 
 #include <algorithm>

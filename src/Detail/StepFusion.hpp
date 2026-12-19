@@ -1,12 +1,13 @@
-// Internal: the prisms of a STEP part (see Step.hpp) united into as few solids
-// as hold them.  Every prism is a vertical extrusion, so their union is one
-// too, in slabs between the heights where any begins or ends: each slab's
-// region the union of those over it, found by plane booleans alone.  Pieces
-// of neighbouring slabs that share area are one solid, whose shell is exact:
-// its sides each slab's boundary swept up the slab (one face where an edge
-// runs on through several), its flat faces at each height where the region
-// below differs from the one above, facing up where only the one below has
-// the area and down where only the one above has it.
+/// @file
+/// Internal: the prisms of a STEP part (see Step.hpp) united into as few solids
+/// as hold them.  Every prism is a vertical extrusion, so their union is one
+/// too, in slabs between the heights where any begins or ends: each slab's
+/// region the union of those over it, found by plane booleans alone.  Pieces
+/// of neighbouring slabs that share area are one solid, whose shell is exact:
+/// its sides each slab's boundary swept up the slab (one face where an edge
+/// runs on through several), its flat faces at each height where the region
+/// below differs from the one above, facing up where only the one below has
+/// the area and down where only the one above has it.
 #pragma once
 
 #include <cstddef>
@@ -20,6 +21,7 @@ namespace qicad::detail::step {
 
     /// A closed shell: its vertices, edges and faces.
     struct Shell {
+        /// A vertex, at a height.
         struct Vertex {
             Point2d at;
             double z = 0.0;

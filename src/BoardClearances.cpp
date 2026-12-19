@@ -1,5 +1,6 @@
-// The clearances between a board's copper items, under its project's net
-// classes and its custom design rules.
+/// @file
+/// The clearances between a board's copper items, under its project's net
+/// classes and its custom design rules.
 #include <algorithm>
 #include <bitset>
 #include <cctype>
@@ -65,6 +66,7 @@ namespace qicad {
             return Value::of(mm * 1e6);
         }
 
+        /// What an item of copper is.
         enum class Kind {
             Track,
             Arc,
@@ -273,6 +275,7 @@ namespace qicad {
             std::optional<double> zoneClearance;
         };
 
+        /// A footprint, as rules' expressions read it.
         class FootprintSubject final : public customRules::Subject {
         public:
             FootprintSubject(const ClearanceData& data, std::size_t footprint) : _data(&data), _footprint(footprint) {}
@@ -285,6 +288,7 @@ namespace qicad {
             std::size_t _footprint;
         };
 
+        /// An item of copper, as rules' expressions read it.
         class CopperSubject final : public customRules::Subject {
         public:
             CopperSubject(const ClearanceData& data, std::size_t entry) : _data(&data), _entry(entry) {}
@@ -334,6 +338,7 @@ namespace qicad {
             std::optional<std::string> referenceNet{};
         };
 
+        /// What a ClearanceResolver holds.
         struct ClearanceData {
             const Board* board = nullptr;
             /// Held while a footprint's component classes are found, as

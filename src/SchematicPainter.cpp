@@ -1,11 +1,12 @@
-// The items of one page of a schematic drawn as painting operations: see
-// drawSchematicItems() in Detail/SchematicDrawing.hpp.
-//
-// Where the format documents give the geometry (pin decorations and text,
-// label frames and offsets, directive marks, dashes, hatching, junction sizes,
-// the DNP cross and dimming, the order of drawing) it is followed; the rest
-// (hierarchical and sheet-pin shapes beyond the stylesheet's, line endings,
-// the placement of directive-label text) is this library's own design.
+/// @file
+/// The items of one page of a schematic drawn as painting operations: see
+/// drawSchematicItems() in Detail/SchematicDrawing.hpp.
+///
+/// Where the format documents give the geometry (pin decorations and text,
+/// label frames and offsets, directive marks, dashes, hatching, junction sizes,
+/// the DNP cross and dimming, the order of drawing) it is followed; the rest
+/// (hierarchical and sheet-pin shapes beyond the stylesheet's, line endings,
+/// the placement of directive-label text) is this library's own design.
 #include <algorithm>
 #include <filesystem>
 #include <iterator>
@@ -498,6 +499,7 @@ namespace qicad::detail {
             return out;
         }
 
+        /// Draws a schematic's items.
         class Painter {
         public:
             Painter(const SchematicStyles& styles, const Environment& environment, ImageSet& images)

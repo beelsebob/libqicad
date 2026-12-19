@@ -1,5 +1,6 @@
-// Version-control-friendly writing: an ordinary save over an existing file
-// keeps its layout and changes only what changed.
+/// @file
+/// Version-control-friendly writing: an ordinary save over an existing file
+/// keeps its layout and changes only what changed.
 #include <algorithm>
 #include <filesystem>
 #include <fstream>

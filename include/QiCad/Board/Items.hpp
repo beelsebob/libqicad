@@ -1,4 +1,5 @@
-// Every item a board or footprint holds, defined.
+/// @file
+/// Every item a board or footprint holds, defined.
 #pragma once
 
 #include "QiCad/Board/BarcodeItem.hpp"

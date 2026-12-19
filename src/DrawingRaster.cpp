@@ -1,8 +1,9 @@
-// A page of a Drawing painted into pixels, for Board::pngData: each
-// operation's shape filled by the non-zero winding rule, antialiased by the
-// share of each pixel it covers (exact across, sampled down), and laid over
-// what is there already in its colour and opacity, as a PDF viewer paints
-// the PDF of the same drawing.
+/// @file
+/// A page of a Drawing painted into pixels, for Board::pngData: each
+/// operation's shape filled by the non-zero winding rule, antialiased by the
+/// share of each pixel it covers (exact across, sampled down), and laid over
+/// what is there already in its colour and opacity, as a PDF viewer paints
+/// the PDF of the same drawing.
 #include <algorithm>
 #include <ranges>
 #include <cmath>
@@ -62,6 +63,7 @@ namespace qicad::detail {
         /// or the other round the points to its side, and the box they
         /// span.
         struct Lines {
+            /// A straight piece of an outline, and which way it turns about what it encloses.
             struct Segment {
                 Vector2d from;
                 Vector2d to;
@@ -208,6 +210,7 @@ namespace qicad::detail {
             }
 
         private:
+            /// An edge of an outline, as rows of pixels meet it.
             struct Edge {
                 double top;
                 double bottom;
@@ -218,6 +221,7 @@ namespace qicad::detail {
                 int winding;
             };
 
+            /// Where an edge crosses the row.
             struct Crossing {
                 double x;
                 int winding;

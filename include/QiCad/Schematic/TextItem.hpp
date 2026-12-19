@@ -1,5 +1,6 @@
-// Schematic text, labels and text boxes.  The conventions of Schematic.hpp
-// apply.
+/// @file
+/// Schematic text, labels and text boxes.  The conventions of Schematic.hpp
+/// apply.
 #pragma once
 
 #include <optional>
@@ -14,26 +15,27 @@
 
 namespace qicad::schematic {
 
+    /// What a text item is: plain text, or a label of some kind.
     enum class TextKind {
-        Text,
-        Label,
-        GlobalLabel,
-        HierarchicalLabel,
-        DirectiveLabel
+        Text,               ///< `text`: plain text.
+        Label,              ///< `label`: a label of its own sheet.
+        GlobalLabel,        ///< `global_label`: a label of the whole design.
+        HierarchicalLabel,  ///< `hierarchical_label`: a label joined to a pin of the sheet's symbol.
+        DirectiveLabel      ///< A label that gives a net its settings, not a name.
     };
 
     /// Label and sheet-pin shapes.  Sheet pins use the first five; global,
     /// hierarchical and directive labels also accept Dot..Rectangle.
     enum class LabelShape {
-        Input,
-        Output,
-        Bidirectional,
-        TriState,
-        Passive,
-        Dot,
-        Round,
-        Diamond,
-        Rectangle
+        Input,          ///< `input`.
+        Output,         ///< `output`.
+        Bidirectional,  ///< `bidirectional`.
+        TriState,       ///< `tri_state`.
+        Passive,        ///< `passive`.
+        Dot,            ///< `dot`.
+        Round,          ///< `round`.
+        Diamond,        ///< `diamond`.
+        Rectangle       ///< `rectangle`.
     };
 
     /// `text` and the labels: `(KIND "TEXT" ...)`.  `text` holds the text and
@@ -50,22 +52,23 @@ namespace qicad::schematic {
     /// text and is kept whole, verbatim.
     struct TextItem : qicad::PositionedItem {
     public:
+        /// An empty text at `position`.
         explicit TextItem(const geo::RigidTransform& position = {})
         : PositionedItem(position)
         {}
 
-        TextKind kind = TextKind::Text;
+        TextKind kind = TextKind::Text;  ///< What it is.
         /// `(text private "TEXT" ...)`: library-internal artwork (symbol libraries).
         bool isPrivate = false;
-        qicad::Text text;
+        qicad::Text text;  ///< The text and its effects.
         /// Members of `(effects ...)` other than the typed ones.
         Extra effectsExtra;
-        bool excludeFromSimulation = false;
-        std::optional<LabelShape> shape;  ///< Required for global, hierarchical, directive labels.
-        std::optional<double> length;     ///< Directive labels.
-        std::optional<bool> fieldsAutoplaced;
-        std::vector<Property> properties;  ///< Label fields.
-        CustomProperties customProperties;
+        bool excludeFromSimulation = false;    ///< Whether it is left out of simulation.
+        std::optional<LabelShape> shape;       ///< Required for global, hierarchical, directive labels.
+        std::optional<double> length;          ///< Directive labels.
+        std::optional<bool> fieldsAutoplaced;  ///< Whether its fields were placed automatically.
+        std::vector<Property> properties;      ///< Label fields.
+        CustomProperties customProperties;     ///< Its `custom_property` records.
 
         /// The outlines of the text's glyphs as placed, from
         /// qicad::Text::polygons (which see for the fonts looked up in `environment`
@@ -88,21 +91,22 @@ namespace qicad::schematic {
     /// to `at` (angle 0) and `size` on read.
     struct TextBoxItem : qicad::PositionedItem {
     public:
+        /// An empty text box at `position`.
         explicit TextBoxItem(const geo::RigidTransform& position = {})
         : PositionedItem(position)
         {}
 
         /// `(text_box private "TEXT" ...)`: library-internal artwork (symbol libraries).
         bool isPrivate = false;
-        qicad::Text text;
+        qicad::Text text;  ///< The text in it and its effects.
         /// Members of `(effects ...)` other than the typed ones.
         Extra effectsExtra;
-        bool excludeFromSimulation = false;
-        Vector2d size;
-        std::optional<Margins> margins;
-        std::optional<Stroke> stroke;
-        std::optional<Fill> fill;
-        CustomProperties customProperties;
+        bool excludeFromSimulation = false;  ///< Whether it is left out of simulation.
+        Vector2d size;                       ///< Its width and height.
+        std::optional<Margins> margins;      ///< The space between its edges and its text.
+        std::optional<Stroke> stroke;        ///< How its outline is drawn.
+        std::optional<Fill> fill;            ///< How it is filled.
+        CustomProperties customProperties;   ///< Its `custom_property` records.
 
         /// The outlines of the text's glyphs, set inside the box: the box less
         /// its margins (none when absent), with the text placed at the edge or

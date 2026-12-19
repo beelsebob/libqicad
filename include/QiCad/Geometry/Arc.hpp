@@ -1,5 +1,6 @@
-// A circular arc in the plane, templated on the type its centre's elements and
-// radius are stored as, like Vector.
+/// @file
+/// A circular arc in the plane, templated on the type its centre's elements and
+/// radius are stored as, like Vector.
 #pragma once
 
 #include <algorithm>
@@ -29,12 +30,12 @@ namespace qicad::geo {
         /// The type lengths are computed in (see Vector).
         using Real = typename Vector<2, T>::Real;
 
-        static constexpr std::size_t dimensions = 2;
+        static constexpr std::size_t dimensions = 2;  ///< How many dimensions it has.
 
-        Vector<2, T> center;
-        T radius{};
-        Angle<T> start;
-        Angle<T> sweep;
+        Vector<2, T> center;  ///< The centre of its circle.
+        T radius{};           ///< The radius of its circle.
+        Angle<T> start;       ///< The direction from the centre it starts at.
+        Angle<T> sweep;       ///< How far round it goes, and which way.
 
         /// The whole circle the arc is part of.
         [[nodiscard]] constexpr Circle<T> circle() const noexcept { return {center, radius}; }
@@ -46,11 +47,13 @@ namespace qicad::geo {
         /// not.
         [[nodiscard]] Vector<2, T> pointAt(const Angle<T>& angle) const noexcept { return circle().pointAt(angle); }
 
+        /// The point it starts at.
         [[nodiscard]] Vector<2, T> startPoint() const noexcept { return pointAt(start); }
 
         /// The point halfway along the arc.
         [[nodiscard]] Vector<2, T> midPoint() const noexcept { return pointAt(start + sweep / T{2}); }
 
+        /// The point it ends at.
         [[nodiscard]] Vector<2, T> endPoint() const noexcept { return pointAt(end()); }
 
         /// The distance along the arc.
@@ -111,7 +114,9 @@ namespace qicad::geo {
         friend constexpr bool operator==(const Arc&, const Arc&) noexcept = default;
     };
 
+    /// A Arc of floats, in 2 dimensions.
     using Arc2f = Arc<float>;
+    /// A Arc of doubles, in 2 dimensions.
     using Arc2d = Arc<double>;
 
 }  // namespace qicad::geo

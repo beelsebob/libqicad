@@ -1,5 +1,6 @@
-// Internal: footprints' 3D models as components of a board's STEP assembly
-// (Board::stepData), as docs/STEP Export.md describes them.
+/// @file
+/// Internal: footprints' 3D models as components of a board's STEP assembly
+/// (Board::stepData), as docs/STEP Export.md describes them.
 #pragma once
 
 #include <string_view>

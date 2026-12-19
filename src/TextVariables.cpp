@@ -1,3 +1,5 @@
+/// @file
+/// Expanding the variables in text.
 #include "Detail/BoardText.hpp"
 #include "Detail/Calculator.hpp"
 #include "Detail/DrillTotals.hpp"
@@ -162,8 +164,8 @@ namespace qicad {
             return commonBuiltIn(environment, name);
         }
 
-        // A run of text-pass output; literal runs came from `\${...}` or
-        // `\@{...}` and are not environment-expanded.
+        /// A run of text-pass output; literal runs came from `\${...}` or
+        /// `\@{...}` and are not environment-expanded.
         struct Piece {
             std::string text;
             bool literal = false;
@@ -180,8 +182,8 @@ namespace qicad {
             }
         }
 
-        // The index of the `}` matching the `{` just before `start`, counting
-        // nested braces, or npos.
+        /// The index of the `}` matching the `{` just before `start`, counting
+        /// nested braces, or npos.
         std::size_t matchingBrace(std::string_view text, std::size_t start) {
             int depth = 1;
             for (std::size_t i = start; i < text.size(); ++i) {
@@ -194,7 +196,7 @@ namespace qicad {
             return std::string_view::npos;
         }
 
-        // The text-variable sources, searched in order: resolvers, or maps.
+        /// The text-variable sources, searched in order: resolvers, or maps.
         using Source = std::variant<const TextResolver*, const StringMap*>;
         using Sources = std::vector<Source>;
 

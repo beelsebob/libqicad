@@ -1,40 +1,41 @@
-// Internal: a board's solder paste melted, for the glTF export
-// (docs/SolderReflow.md).  Each deposit of paste is the exposed metal it
-// lies on and the solder it holds; the components' metal standing on that
-// metal is found among their models' triangles; and the shape the molten
-// solder takes is found (SolderReflow.hpp), once for each distinct joint.
-//
-// A deposit is solved in its own frame: its metal's face the plane z = 0,
-// the solder above it, on either side of the board alike (gravity pulling
-// it onto the pad).  A component's metal is in pieces, each a solid of its
-// model (a lead, a case); a piece is taken over a pad only if it comes down
-// near its footprint's lowest metal on its pads.  The metal there is taken as
-// terminations standing on the pad: vertical rays cast up through the metal's
-// triangles give where each stands (where it comes down to within 0.1 mm of
-// the lowest, side by side, its outline followed closely, so that a
-// castellation's half-hole stays open), how high above the pad it starts
-// (the gap beneath it, which the solder fills first, as a film) and how high
-// each side of it rises (where a ray just inside that side leaves the metal,
-// or where a ray finds the metal open above, the highest metal beside it).
-// Where more than one piece of metal stands on a pad, each little of which
-// lies over it is told of.  The solder climbs the terminations' sides as
-// walls, each to its own height (joint()); failing that, their outlines'
-// convex hulls, as high as most of the metal rises.  Where they lie across
-// the pad, the pieces they leave bare are one liquid, joined through the
-// film beneath them, solved together at one pressure.  With no metal low
-// enough for the solder to reach, the solder is a dome on its pad.
-//
-// Solder on a plated through-hole pad's far side (StepOptions::
-// solderThroughHole) is a deposit with a hole: the pin standing in it is
-// found by slicing the metal's triangles just past the pad's face, and the
-// solder fills the barrel round it and climbs the part of it that pokes
-// through, as a wall standing on the pad's ring (joint()).  Its volume is
-// found then, from the pin (filletVolume()).  With no pin there, it fills the
-// barrel and domes over the pad.
-//
-// Joints alike but for where they are, or for a quarter turn, are found
-// once: each deposit's pad and metal are turned and moved into a frame
-// chosen from its pad's shape alone, and compared there to 10 nm.
+/// @file
+/// Internal: a board's solder paste melted, for the glTF export
+/// (docs/SolderReflow.md).  Each deposit of paste is the exposed metal it
+/// lies on and the solder it holds; the components' metal standing on that
+/// metal is found among their models' triangles; and the shape the molten
+/// solder takes is found (SolderReflow.hpp), once for each distinct joint.
+///
+/// A deposit is solved in its own frame: its metal's face the plane z = 0,
+/// the solder above it, on either side of the board alike (gravity pulling
+/// it onto the pad).  A component's metal is in pieces, each a solid of its
+/// model (a lead, a case); a piece is taken over a pad only if it comes down
+/// near its footprint's lowest metal on its pads.  The metal there is taken as
+/// terminations standing on the pad: vertical rays cast up through the metal's
+/// triangles give where each stands (where it comes down to within 0.1 mm of
+/// the lowest, side by side, its outline followed closely, so that a
+/// castellation's half-hole stays open), how high above the pad it starts
+/// (the gap beneath it, which the solder fills first, as a film) and how high
+/// each side of it rises (where a ray just inside that side leaves the metal,
+/// or where a ray finds the metal open above, the highest metal beside it).
+/// Where more than one piece of metal stands on a pad, each little of which
+/// lies over it is told of.  The solder climbs the terminations' sides as
+/// walls, each to its own height (joint()); failing that, their outlines'
+/// convex hulls, as high as most of the metal rises.  Where they lie across
+/// the pad, the pieces they leave bare are one liquid, joined through the
+/// film beneath them, solved together at one pressure.  With no metal low
+/// enough for the solder to reach, the solder is a dome on its pad.
+///
+/// Solder on a plated through-hole pad's far side (StepOptions::
+/// solderThroughHole) is a deposit with a hole: the pin standing in it is
+/// found by slicing the metal's triangles just past the pad's face, and the
+/// solder fills the barrel round it and climbs the part of it that pokes
+/// through, as a wall standing on the pad's ring (joint()).  Its volume is
+/// found then, from the pin (filletVolume()).  With no pin there, it fills the
+/// barrel and domes over the pad.
+///
+/// Joints alike but for where they are, or for a quarter turn, are found
+/// once: each deposit's pad and metal are turned and moved into a frame
+/// chosen from its pad's shape alone, and compared there to 10 nm.
 #pragma once
 
 #include <array>
@@ -140,12 +141,14 @@ namespace qicad::detail::reflow {
     /// the far end of its barrel to 3 mm past its face.
     class Neighbourhoods {
     public:
+        /// The neighbourhoods of `deposits`.
         explicit Neighbourhoods(const std::vector<Deposit>& deposits);
 
         /// The deposits (by place) `facet` comes near, added to `out`.
         void near(const Facet& facet, std::vector<std::size_t>& out) const;
 
     private:
+        /// The space near a deposit.
         struct Zone {
             Point2d low;
             Point2d high;

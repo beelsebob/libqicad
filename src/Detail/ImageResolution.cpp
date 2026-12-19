@@ -1,6 +1,7 @@
-// Image resolution through libpng and libjpeg.  Only the image header is
-// read; the libraries report errors by longjmp, so the functions that call
-// them hold only trivially destructible locals.
+/// @file
+/// Image resolution through libpng and libjpeg.  Only the image header is
+/// read; the libraries report errors by longjmp, so the functions that call
+/// them hold only trivially destructible locals.
 #include "Detail/ImageResolution.hpp"
 
 #include <algorithm>
@@ -89,6 +90,7 @@ namespace qicad::detail {
 
         // --- PNG -------------------------------------------------------------------------
 
+        /// A PNG file in memory, and how far it has been read.
         struct PngInput {
             const unsigned char* data;
             std::size_t size;
@@ -289,13 +291,13 @@ namespace qicad::detail {
 
     namespace {
 
-        // A BMP's pixels, read as Microsoft's BMP documentation lays them
-        // out: an OS/2 core header or a BITMAPINFOHEADER (or a later, longer
-        // one); 1, 4 and 8 bit palettes, uncompressed or (8 and 4 bit) run-
-        // length encoded; 16 and 32 bit pixels, their channels at 5-5-5 and
-        // 8-8-8 or where bit masks put them; and 24 bit pixels.  Rows run
-        // bottom up unless the height is negative.  Alpha is taken only from
-        // an alpha mask; without one every pixel is opaque.
+        /// A BMP's pixels, read as Microsoft's BMP documentation lays them
+        /// out: an OS/2 core header or a BITMAPINFOHEADER (or a later, longer
+        /// one); 1, 4 and 8 bit palettes, uncompressed or (8 and 4 bit) run-
+        /// length encoded; 16 and 32 bit pixels, their channels at 5-5-5 and
+        /// 8-8-8 or where bit masks put them; and 24 bit pixels.  Rows run
+        /// bottom up unless the height is negative.  Alpha is taken only from
+        /// an alpha mask; without one every pixel is opaque.
         bool bmpPixels(std::span<const unsigned char> bytes, DecodedImage& out) {
             constexpr std::size_t fileHeader = 14;
             if (bytes.size() < fileHeader + 12 || bytes[0] != 'B' || bytes[1] != 'M') {

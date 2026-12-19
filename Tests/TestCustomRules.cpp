@@ -1,4 +1,5 @@
-// Reading, writing and validating .kicad_dru custom design rules.
+/// @file
+/// Reading, writing and validating .kicad_dru custom design rules.
 #include <cmath>
 #include <filesystem>
 #include <fstream>

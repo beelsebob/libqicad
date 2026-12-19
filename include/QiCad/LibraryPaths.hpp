@@ -1,13 +1,14 @@
-// Where KiCad's libraries are, as `docs/Library Table File Format.md`
-// describes it: the user's settings directory (which holds the global library
-// tables and `kicad_common.json`), the user's documents directory, the
-// installation's stock libraries, and the path variables library-table URIs
-// are expanded with.
-//
-// Nothing here is consulted implicitly: an application that wants KiCad's own
-// libraries asks for these and passes them on (to LibraryTable::resolve, or
-// SymbolLibraries::open), with historicalAlias as the resolution's
-// `fallbackName`.
+/// @file
+/// Where KiCad's libraries are, as `docs/Library Table File Format.md`
+/// describes it: the user's settings directory (which holds the global library
+/// tables and `kicad_common.json`), the user's documents directory, the
+/// installation's stock libraries, and the path variables library-table URIs
+/// are expanded with.
+///
+/// Nothing here is consulted implicitly: an application that wants KiCad's own
+/// libraries asks for these and passes them on (to LibraryTable::resolve, or
+/// SymbolLibraries::open), with historicalAlias as the resolution's
+/// `fallbackName`.
 #pragma once
 
 #include <filesystem>
@@ -23,7 +24,7 @@ namespace qicad::libraryPaths {
     /// The KiCad version whose settings and path variables these are: the
     /// directory `10.0`, and `KICAD10_SYMBOL_DIR` and its kin.
     inline constexpr std::string_view settingsVersion = "10.0";
-    inline constexpr std::string_view variablePrefix = "KICAD10_";
+    inline constexpr std::string_view variablePrefix = "KICAD10_";  ///< What the names of that version's path variables start with.
 
     /// KiCad's versioned user settings directory, which holds the global
     /// `sym-lib-table` and `fp-lib-table` and `kicad_common.json`:

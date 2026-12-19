@@ -1,5 +1,6 @@
-// How a stroke is drawn beyond its width: how its ends are finished, how its
-// corners are joined, and how it is broken into dashes.
+/// @file
+/// How a stroke is drawn beyond its width: how its ends are finished, how its
+/// corners are joined, and how it is broken into dashes.
 #pragma once
 
 #include <algorithm>
@@ -33,8 +34,8 @@ namespace qicad::geo {
             bevel,
         };
 
-        Cap cap = Cap::butt;
-        Join join = Join::mitre;
+        Cap cap = Cap::butt;      ///< How its ends are drawn.
+        Join join = Join::mitre;  ///< How its corners are drawn.
         /// The longest a mitre may be, as a multiple of the width (the
         /// distance between its tip and inner corner over the width): at
         /// least 1.

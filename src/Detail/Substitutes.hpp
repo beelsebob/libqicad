@@ -1,5 +1,6 @@
-// Internal: reading a project's files from their substitutes (see
-// ProjectContextOptions::substitutes).
+/// @file
+/// Internal: reading a project's files from their substitutes (see
+/// ProjectContextOptions::substitutes).
 #pragma once
 
 #include <filesystem>

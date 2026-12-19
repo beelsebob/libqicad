@@ -1,5 +1,6 @@
-// A straight line segment, templated on its dimensionality and the type its
-// points' elements are stored as, like Vector.
+/// @file
+/// A straight line segment, templated on its dimensionality and the type its
+/// points' elements are stored as, like Vector.
 #pragma once
 
 #include <concepts>
@@ -23,10 +24,10 @@ namespace qicad::geo {
         /// The type lengths are computed in (see Vector).
         using Real = typename Vector<N, T>::Real;
 
-        static constexpr std::size_t dimensions = N;
+        static constexpr std::size_t dimensions = N;  ///< How many dimensions it has.
 
-        Vector<N, T> start;
-        Vector<N, T> end;
+        Vector<N, T> start;  ///< The point it starts at.
+        Vector<N, T> end;    ///< The point it ends at.
 
         /// `end - start`.
         [[nodiscard]] constexpr Vector<N, T> direction() const noexcept { return end - start; }
@@ -77,9 +78,13 @@ namespace qicad::geo {
         friend constexpr bool operator==(const Line&, const Line&) noexcept = default;
     };
 
+    /// A Line of floats, in 2 dimensions.
     using Line2f = Line<2, float>;
+    /// A Line of doubles, in 2 dimensions.
     using Line2d = Line<2, double>;
+    /// A Line of floats, in 3 dimensions.
     using Line3f = Line<3, float>;
+    /// A Line of doubles, in 3 dimensions.
     using Line3d = Line<3, double>;
 
 }  // namespace qicad::geo

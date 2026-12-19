@@ -1,6 +1,7 @@
-// Board and schematic settings by name: the values, the shared page settings,
-// and the project's settings, known (as `docs/Project File Format.md` and the
-// documents it refers to describe them) or merely stored.
+/// @file
+/// Board and schematic settings by name: the values, the shared page settings,
+/// and the project's settings, known (as `docs/Project File Format.md` and the
+/// documents it refers to describe them) or merely stored.
 #include "Detail/Settings.hpp"
 
 #include <algorithm>
@@ -1029,8 +1030,8 @@ namespace qicad::detail::settings {
             });
         }
 
-        /// The path of a value `node` holds at `rest` of a name, matching its
-        /// keys, which may hold `.`, against it.
+        /// The path of a value `node` holds at `rest` of a name.  Its keys, which
+        /// may hold `.`, are matched against it.
         bool locate(const Json& node, std::string_view rest, std::vector<std::string>& path) {
             for (const std::string& key : keysOf(node)) {
                 if (rest == key) {

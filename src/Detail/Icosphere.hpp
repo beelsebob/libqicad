@@ -1,5 +1,6 @@
-// Internal: geodesic spheres made from an icosahedron, for meshing spheres
-// with triangles of about one size everywhere (StepMeshing.hpp).
+/// @file
+/// Internal: geodesic spheres made from an icosahedron, for meshing spheres
+/// with triangles of about one size everywhere (StepMeshing.hpp).
 #pragma once
 
 #include <array>

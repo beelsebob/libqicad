@@ -1,4 +1,5 @@
-// Parts of symbol definitions (qicad::Symbol).  The conventions of Schematic.hpp apply.
+/// @file
+/// Parts of symbol definitions (qicad::Symbol).  The conventions of Schematic.hpp apply.
 #pragma once
 
 #include <cstdint>
@@ -30,41 +31,42 @@ namespace qicad::schematic {
     /// common to all units; style 1 is normal, style 2 the De Morgan alternate
     /// when `body_styles` declares it, and later styles the declared names.
     struct SymbolBody {
-        std::string name;
+        std::string name;  ///< The body's name, which gives its unit and body style.
         /// `(unit_name NAME)`: the unit's display name (typed in symbol
         /// libraries; kept in `items` in a schematic's cache).
         std::optional<std::string> unitName;
-        std::vector<SymbolBodyItem> items;
+        std::vector<SymbolBodyItem> items;  ///< Its artwork and pins, in file order.
 
         friend bool operator==(const SymbolBody&, const SymbolBody&) = default;
     };
 
+    /// How far the net a power symbol names reaches.
     enum class PowerKind {
-        Global,
-        Local
+        Global,  ///< To the whole design.
+        Local    ///< No further than the sheet it is on.
     };
 
     /// `(pin_names [(offset LENGTH)] [(hide yes|no)])`
     struct PinNames {
-        std::optional<double> offset;
-        std::optional<bool> hide;
-        Extra extra;
+        std::optional<double> offset;  ///< How far a pin's name is from the pin.
+        std::optional<bool> hide;      ///< Whether it is hidden.
+        Extra extra;                   ///< What else it holds: comments, and members this library does not type.
 
         friend bool operator==(const PinNames&, const PinNames&) = default;
     };
 
     /// `(pin_numbers [(hide yes|no)])`
     struct PinNumbers {
-        std::optional<bool> hide;
-        Extra extra;
+        std::optional<bool> hide;  ///< Whether it is hidden.
+        Extra extra;               ///< What else it holds: comments, and members this library does not type.
 
         friend bool operator==(const PinNumbers&, const PinNumbers&) = default;
     };
 
     /// `(body_styles [demorgan] [STYLE-NAME ...])`
     struct BodyStyles {
-        bool demorgan = false;
-        StringList names;
+        bool demorgan = false;  ///< Whether its second style is the De Morgan alternative.
+        StringList names;       ///< The names of the styles.
 
         friend bool operator==(const BodyStyles&, const BodyStyles&) = default;
     };

@@ -1,5 +1,6 @@
-// Library-table kinds, backend types and nicknames.  The conventions of
-// LibraryTable.hpp apply.
+/// @file
+/// Library-table kinds, backend types and nicknames.  The conventions of
+/// LibraryTable.hpp apply.
 #pragma once
 
 #include <filesystem>
@@ -9,6 +10,7 @@
 
 namespace qicad::libraryTable {
 
+    /// What kind of library a table lists.
     enum class Kind {
         Footprint,  ///< `fp-lib-table`, root record `fp_lib_table`
         Symbol,     ///< `sym-lib-table`, root record `sym_lib_table`

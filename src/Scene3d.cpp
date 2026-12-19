@@ -1,3 +1,5 @@
+/// @file
+/// A board as a scene of meshes: see Board/Scene3d.hpp.
 #include "QiCad/Board/Scene3d.hpp"
 
 namespace qicad::board {

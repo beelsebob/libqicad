@@ -1,5 +1,6 @@
-// The text variables a schematic's text is shown with: those of the page (one
-// use of a sheet) it is drawn on, and those of the symbol it belongs to.
+/// @file
+/// The text variables a schematic's text is shown with: those of the page (one
+/// use of a sheet) it is drawn on, and those of the symbol it belongs to.
 #pragma once
 
 #include <cstddef>

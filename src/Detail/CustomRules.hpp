@@ -1,4 +1,5 @@
-// Internal: binding between S-expression documents and the CustomRules model.
+/// @file
+/// Internal: binding between S-expression documents and the CustomRules model.
 #pragma once
 
 #include <map>

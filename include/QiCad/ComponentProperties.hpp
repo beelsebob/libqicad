@@ -1,5 +1,6 @@
-// What a component is, electrically: its resistance, rated voltage, tolerance,
-// part number and so on, read from a placed symbol's or footprint's fields.
+/// @file
+/// What a component is, electrically: its resistance, rated voltage, tolerance,
+/// part number and so on, read from a placed symbol's or footprint's fields.
 #pragma once
 
 #include <map>
@@ -13,87 +14,88 @@ namespace qicad {
 
     /// What a component is.
     enum class ComponentType {
-        Assembly,
-        Attenuator,
-        Isolator,
-        BridgeRectifier,
-        Battery,
-        BatteryHolder,
-        Capacitor,
-        CircuitBreaker,
-        CapacitorNetwork,
-        Diode,
-        Thyristor,
-        DelayLine,
-        DiodeNetwork,
-        Display,
-        Fuse,
-        FerriteBead,
-        Fiducial,
-        Filter,
-        Generator,
-        Oscillator,
-        Hardware,
-        Circulator,
-        DirectionalCoupler,
-        InfraredDiode,
-        Jack,
-        Jumper,
-        Relay,
-        Contactor,
-        Inductor,
-        Coil,
-        LED,
-        Loudspeaker,
-        Buzzer,
-        Motor,
-        Microphone,
-        MechanicalPart,
-        OptoIsolator,
-        Plug,
-        Photodiode,
-        Transistor,
-        Resistor,
-        ResistorNetwork,
-        Thermistor,
-        Varistor,
-        VariableResistor,
-        Switch,
-        SparkArrestor,
-        Thermocouple,
-        TestPoint,
-        Transformer,
-        Tuner,
-        IntegratedCircuit,
-        VacuumTube,
-        VoltageRegulator,
-        Crystal,
-        CeramicResonator,
-        PoweredOscillator,
-        ZenerDiode,
+        Assembly,            ///< An assembly.
+        Attenuator,          ///< An attenuator.
+        Isolator,            ///< An isolator.
+        BridgeRectifier,     ///< A bridge rectifier.
+        Battery,             ///< A battery.
+        BatteryHolder,       ///< A battery holder.
+        Capacitor,           ///< A capacitor.
+        CircuitBreaker,      ///< A circuit breaker.
+        CapacitorNetwork,    ///< A capacitor network.
+        Diode,               ///< A diode.
+        Thyristor,           ///< A thyristor.
+        DelayLine,           ///< A delay line.
+        DiodeNetwork,        ///< A diode network.
+        Display,             ///< A display.
+        Fuse,                ///< A fuse.
+        FerriteBead,         ///< A ferrite bead.
+        Fiducial,            ///< A fiducial.
+        Filter,              ///< A filter.
+        Generator,           ///< A generator.
+        Oscillator,          ///< An oscillator.
+        Hardware,            ///< Hardware: screws, standoffs and the like.
+        Circulator,          ///< A circulator.
+        DirectionalCoupler,  ///< A directional coupler.
+        InfraredDiode,       ///< An infrared diode.
+        Jack,                ///< A jack.
+        Jumper,              ///< A jumper.
+        Relay,               ///< A relay.
+        Contactor,           ///< A contactor.
+        Inductor,            ///< An inductor.
+        Coil,                ///< A coil.
+        LED,                 ///< A light-emitting diode.
+        Loudspeaker,         ///< A loudspeaker.
+        Buzzer,              ///< A buzzer.
+        Motor,               ///< A motor.
+        Microphone,          ///< A microphone.
+        MechanicalPart,      ///< A mechanical part.
+        OptoIsolator,        ///< An opto-isolator.
+        Plug,                ///< A plug.
+        Photodiode,          ///< A photodiode.
+        Transistor,          ///< A transistor.
+        Resistor,            ///< A resistor.
+        ResistorNetwork,     ///< A resistor network.
+        Thermistor,          ///< A thermistor.
+        Varistor,            ///< A varistor.
+        VariableResistor,    ///< A variable resistor.
+        Switch,              ///< A switch.
+        SparkArrestor,       ///< A spark arrestor.
+        Thermocouple,        ///< A thermocouple.
+        TestPoint,           ///< A test point.
+        Transformer,         ///< A transformer.
+        Tuner,               ///< A tuner.
+        IntegratedCircuit,   ///< An integrated circuit.
+        VacuumTube,          ///< A vacuum tube.
+        VoltageRegulator,    ///< A voltage regulator.
+        Crystal,             ///< A crystal.
+        CeramicResonator,    ///< A ceramic resonator.
+        PoweredOscillator,   ///< A powered oscillator.
+        ZenerDiode,          ///< A zener diode.
     };
 
     /// The type's name as it is here, `BridgeRectifier`, which a `ComponentType`
     /// field may hold.
     [[nodiscard]] std::string_view to_string(ComponentType type) noexcept;
 
+    /// The properties this library gives a meaning to.
     enum class ComponentProperty {
-        Resistance,
-        Capacitance,
-        Inductance,
-        Frequency,
-        RatedVoltage,
-        RatedCurrent,
-        SaturationCurrent,
-        PowerDissipation,
-        Tolerance,
-        DcResistance,
-        EquivalentSeriesResistance,
-        LoadCapacitance,
-        TemperatureCoefficient,
-        Type,
-        Composition,
-        ManufacturerPartNumber,
+        Resistance,                  ///< In ohms.
+        Capacitance,                 ///< In farads.
+        Inductance,                  ///< In henries.
+        Frequency,                   ///< In hertz.
+        RatedVoltage,                ///< The most voltage it takes, in volts.
+        RatedCurrent,                ///< The most current it takes, in amperes.
+        SaturationCurrent,           ///< The current at which an inductor's core saturates, in amperes.
+        PowerDissipation,            ///< The most power it gives off, in watts.
+        Tolerance,                   ///< How far its value may be from the one marked, in percent.
+        DcResistance,                ///< An inductor's resistance to direct current, in ohms.
+        EquivalentSeriesResistance,  ///< The resistance a capacitor or a crystal acts as if it had in series, in ohms.
+        LoadCapacitance,             ///< The capacitance a crystal is made to work with, in farads.
+        TemperatureCoefficient,      ///< How its value changes with temperature, as text: `X7R`, say.
+        Type,                        ///< Which type of its kind it is, as text.
+        Composition,                 ///< What it is made of, as text.
+        ManufacturerPartNumber,      ///< The manufacturer's part number, as text.
     };
 
     /// The field a property is best kept in: `Rated Voltage` for RatedVoltage.
@@ -151,8 +153,10 @@ namespace qicad {
         /// name, as they are shown.
         ComponentProperties(std::string reference, StringMap fields);
 
+        /// The component's reference.
         [[nodiscard]] const std::string& reference() const noexcept { return _reference; }
 
+        /// Its fields, by name, as they were given.
         [[nodiscard]] const StringMap& fields() const noexcept { return _fields; }
 
         /// The field called exactly `name`.
@@ -208,8 +212,11 @@ namespace qicad {
         [[nodiscard]] Result<std::optional<double>> loadCapacitance() const { return quantity(ComponentProperty::LoadCapacitance); }  ///< Farads.
         /// `X7R`, `C0G`, `100ppm/°C`.
         [[nodiscard]] std::optional<std::string> temperatureCoefficient() const { return text(ComponentProperty::TemperatureCoefficient); }
+        /// ComponentProperty::Type, as text.
         [[nodiscard]] std::optional<std::string> type() const { return text(ComponentProperty::Type); }
+        /// ComponentProperty::Composition, as text.
         [[nodiscard]] std::optional<std::string> composition() const { return text(ComponentProperty::Composition); }
+        /// ComponentProperty::ManufacturerPartNumber, as text.
         [[nodiscard]] std::optional<std::string> mpn() const { return text(ComponentProperty::ManufacturerPartNumber); }
 
         friend bool operator==(const ComponentProperties&, const ComponentProperties&) = default;

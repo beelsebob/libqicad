@@ -1,9 +1,10 @@
-// The attributes of items of every kind that Schematic::modifyItems() and
-// Board::modifyItems() read and set, shared by the two: tables of attributes,
-// the names enumerations are read and written by, and the attributes of
-// strokes, text and graphic shapes.  None of this is in the format documents:
-// the names and conventions are the library's own (see
-// `docs/modify-items-design.md`).
+/// @file
+/// The attributes of items of every kind that Schematic::modifyItems() and
+/// Board::modifyItems() read and set, shared by the two: tables of attributes,
+/// the names enumerations are read and written by, and the attributes of
+/// strokes, text and graphic shapes.  None of this is in the format documents:
+/// the names and conventions are the library's own (see
+/// `docs/modify-items-design.md`).
 #pragma once
 
 #include <algorithm>
@@ -57,11 +58,13 @@ namespace qicad::detail::itemAttributes {
     using modification::Value;
     using modification::ValueType;
 
+    /// An Error of ErrorCode::InvalidArgument saying `message`, to return.
     inline std::unexpected<Error> failure(std::string message) {
         return std::unexpected(Error{ErrorCode::InvalidArgument, std::move(message)});
     }
 
-    // --- tables ----------------------------------------------------------------------
+    /// @name Tables
+    /// @{
 
     /// An attribute of items of type `T`, read and set in context `C`: its
     /// value, and setting it (none when it cannot be set).
@@ -94,11 +97,13 @@ namespace qicad::detail::itemAttributes {
         return kind;
     }
 
+    /// A property that is read and cannot be set.
     template <class T, class C, class Get>
     Property<T, C> fixed(std::string name, Attribute kind, Get get) {
         return {std::move(name), settable(kind, false), std::move(get), {}};
     }
 
+    /// A property that is read and set.
     template <class T, class C, class Get, class Set>
     Property<T, C> both(std::string name, Attribute kind, Get get, Set set) {
         return {std::move(name), settable(kind, true), std::move(get), std::move(set)};
@@ -118,46 +123,58 @@ namespace qicad::detail::itemAttributes {
         return out;
     }
 
+    /// The property called `name`; null if there is none.
     template <class T, class C>
     const Property<T, C>* find(const Properties<T, C>& properties, std::string_view name) {
         const auto found = std::ranges::find(properties, name, &Property<T, C>::name);
         return found == properties.end() ? nullptr : &*found;
     }
+    /// @}
 
-    // --- values ----------------------------------------------------------------------
+    /// @name Values
+    /// @{
 
+    /// `value` as a modification::Value.
     inline Value number(double value) {
         return Value(Number::of(value));
     }
 
+    /// The null value.
     inline Value null() {
         return Value(NullValue{});
     }
 
+    /// Whether `value` is null.
     inline bool isNull(const Value& value) {
         return std::holds_alternative<NullValue>(value);
     }
 
+    /// The number `value` holds.
     inline double numberOf(const Value& value) {
         return std::get<Number>(value).value;
     }
 
+    /// The text `value` holds.
     inline const std::string& textValue(const Value& value) {
         return std::get<std::string>(value);
     }
 
+    /// The truth `value` holds.
     inline bool flagOf(const Value& value) {
         return std::get<bool>(value);
     }
 
+    /// `value` as a modification::Value, null for none.
     inline Value optionalNumber(const std::optional<double>& value) {
         return value ? number(*value) : null();
     }
 
+    /// `value` as a modification::Value, null for none.
     inline Value optionalText(const std::optional<std::string>& value) {
         return value ? Value(*value) : null();
     }
 
+    /// `elements` as an array of text.
     inline Value texts(const std::vector<std::string>& elements) {
         ArrayValue out;
         for (const auto& element : elements) {
@@ -166,6 +183,7 @@ namespace qicad::detail::itemAttributes {
         return Value(Indirect<ArrayValue>(std::move(out)));
     }
 
+    /// The text of each element of the array `value`.
     inline std::vector<std::string> textsOf(const Value& value) {
         std::vector<std::string> out;
         for (const auto& element : qicad::get<ArrayValue>(value).elements) {
@@ -182,8 +200,10 @@ namespace qicad::detail::itemAttributes {
         }
         return static_cast<std::int64_t>(v);
     }
+    /// @}
 
-    // --- enumerations ----------------------------------------------------------------
+    /// @name Enumerations
+    /// @{
 
     /// The name of `value`, an enumerator of `names`' order.
     template <class E, std::size_t N>
@@ -212,8 +232,10 @@ namespace qicad::detail::itemAttributes {
     /// HorizontalJustification's and VerticalJustification's.
     constexpr std::array<std::string_view, 3> horizontalJustifications = {"center", "left", "right"};
     constexpr std::array<std::string_view, 3> verticalJustifications = {"center", "top", "bottom"};
+    /// @}
 
-    // --- colours ---------------------------------------------------------------------
+    /// @name Colours
+    /// @{
 
     /// `colour` (red, green and blue 0 to 255, alpha 0 to 1) as `#RRGGBBAA`.
     inline std::string colourText(const Color4f& colour) {
@@ -223,6 +245,7 @@ namespace qicad::detail::itemAttributes {
         return std::format("#{:02X}{:02X}{:02X}{:02X}", byte(colour.r()), byte(colour.g()), byte(colour.b()), byte(colour.a() * 255.0));
     }
 
+    /// `colour` as text, null for none.
     inline Value optionalColour(const std::optional<Color4f>& colour) {
         return colour ? Value(colourText(*colour)) : null();
     }
@@ -264,8 +287,10 @@ namespace qicad::detail::itemAttributes {
         colour = *made;
         return {};
     }
+    /// @}
 
-    // --- strokes ---------------------------------------------------------------------
+    /// @name Strokes
+    /// @{
 
     /// The names a kind of item gives its stroke's attributes; an empty one
     /// it does not have.
@@ -343,8 +368,10 @@ namespace qicad::detail::itemAttributes {
                 [write, name = names.colour](T& item, const Value& value, C&) -> Result<void> { return setColour(write(item).color, value, name); }));
         }
     }
+    /// @}
 
-    // --- text ------------------------------------------------------------------------
+    /// @name Text
+    /// @{
 
     /// What a kind of item's text has besides what every text has.
     struct TextOptions {
@@ -475,8 +502,10 @@ namespace qicad::detail::itemAttributes {
                 }));
         }
     }
+    /// @}
 
-    // --- placement -------------------------------------------------------------------
+    /// @name Placement
+    /// @{
 
     /// Adds `@positionX` and `@positionY` (millimetres, y down), and when
     /// `orientation` `@orientation` (degrees), of a PositionedItem's
@@ -506,8 +535,10 @@ namespace qicad::detail::itemAttributes {
                 }));
         }
     }
+    /// @}
 
-    // --- boxes -----------------------------------------------------------------------
+    /// @name Boxes
+    /// @{
 
     /// The box attributes of an item: `@startX`, `@startY`, `@endX`,
     /// `@endY`, `@centreX`, `@centreY`, `@width` and `@height`, from the
@@ -524,6 +555,7 @@ namespace qicad::detail::itemAttributes {
         std::function<Result<void>(T&, const Point2d&, C&)> resize;
     };
 
+    /// Adds the properties of a box, reached by `access`: its place and its size.
     template <class T, class C>
     void addBox(Properties<T, C>& out, BoxAccess<T, C> access) {
         const auto box = access.box;
@@ -622,11 +654,13 @@ namespace qicad::detail::itemAttributes {
         }
         return out;
     }
+    /// @}
 
-    // --- shapes ----------------------------------------------------------------------
-    //
-    // The geometry of graphic shapes, schematic and board (whose variants hold
-    // alike types), in their own frames.
+    /// @name Shapes
+    ///
+    /// The geometry of graphic shapes, schematic and board (whose variants hold
+    /// alike types), in their own frames.
+    /// @{
 
     /// The length of `curve`, to within about a millionth of it: its chords
     /// summed, halved until they agree.
@@ -659,6 +693,7 @@ namespace qicad::detail::itemAttributes {
         return {shape.center - half, shape.center + half};
     }
 
+    /// The smallest box containing `shape`.
     inline geo::Box2d ellipseArcBox(const geo::EllipseArc2d& shape) {
         constexpr int samples = 720;
         std::optional<geo::Box2d> out;
@@ -680,6 +715,7 @@ namespace qicad::detail::itemAttributes {
     /// Line2d, or a BRep2d of one line and no more.
     template <class Shape>
     struct Shapes {
+        /// The line `shape` is; null if it is none.
         static const geo::Line2d* line(const Shape& shape) {
             if constexpr (IsAlternative<geo::Line2d, Shape>::value) {
                 if (const auto* line = std::get_if<geo::Line2d>(&shape)) {
@@ -692,16 +728,21 @@ namespace qicad::detail::itemAttributes {
             return nullptr;
         }
 
+        /// As above, to change.
         static geo::Line2d* line(Shape& shape) { return const_cast<geo::Line2d*>(line(std::as_const(shape))); }
 
+        /// Whether `shape` is a rectangle.
         static bool isRectangle(const Shape& shape) {
             return std::holds_alternative<geo::Box2d>(shape) || std::holds_alternative<geo::RoundBox2d>(shape);
         }
 
+        /// Whether `shape` is a circle.
         static bool isCircle(const Shape& shape) { return std::holds_alternative<geo::Circle2d>(shape); }
 
+        /// Whether `shape` is an arc.
         static bool isArc(const Shape& shape) { return std::holds_alternative<geo::Arc2d>(shape); }
 
+        /// Whether `shape` is a Bézier curve.
         static bool isBezier(const Shape& shape) { return std::holds_alternative<geo::Bezier2d>(shape); }
 
         /// The box the shape lies in, its own start and end where it has them.
@@ -905,6 +946,7 @@ namespace qicad::detail::itemAttributes {
             return std::nullopt;
         }
     };
+    /// @}
 
 
 /// Adds the geometry of a graphic shape, the one `access` gives of an

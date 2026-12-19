@@ -1,3 +1,5 @@
+/// @file
+/// Matrices.
 #include <cmath>
 #include <cstdint>
 #include <string>

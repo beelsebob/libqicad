@@ -1,6 +1,7 @@
-// Validation of design-rule expressions: the condition/assertion language
-// and constraint value expressions, which use the same numeric expression
-// language.
+/// @file
+/// Validation of design-rule expressions: the condition/assertion language
+/// and constraint value expressions, which use the same numeric expression
+/// language.
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -26,6 +27,7 @@ namespace qicad {
 
         // --- tokens --------------------------------------------------------------------
 
+        /// What a Token is.
         enum class Tok {
             End,
             Number,
@@ -34,6 +36,7 @@ namespace qicad {
             Op
         };
 
+        /// A word, number or sign of an expression.
         struct Token {
             Tok kind = Tok::End;
             std::string text;
@@ -178,6 +181,7 @@ namespace qicad {
 
         // --- units and types -----------------------------------------------------------
 
+        /// A unit a number may be written in.
         struct Unit {
             std::string_view name;
             customRules::Dimension dimension;
@@ -258,6 +262,7 @@ namespace qicad {
 
         /// The static type of a subexpression.
         struct Term {
+            /// What the term gives.
             enum class Kind {
                 Number,
                 String,
@@ -273,6 +278,7 @@ namespace qicad {
 
         // --- the parser ----------------------------------------------------------------
 
+        /// What an argument names.
         enum class Argument {
             Name,
             Footprint,
@@ -280,6 +286,7 @@ namespace qicad {
             Pad
         };
 
+        /// A function expressions may call, and what it takes.
         struct Function {
             std::string_view name;     ///< Lower case.
             std::string_view current;  ///< Current spelling of a deprecated alias.
@@ -328,6 +335,7 @@ namespace qicad {
             return table;
         }
 
+        /// Parses an expression to check it: its names, its types and its units.
         class Parser {
         public:
             explicit Parser(std::vector<Token> tokens) : _tokens(std::move(tokens)) {}
@@ -719,6 +727,7 @@ namespace qicad {
 
     /// A compiled subexpression.
     struct customRules::Condition::Node {
+        /// What a node does with its children.
         enum class Op {
             Constant,
             Layer,     ///< `L`, `L.Layer`
@@ -741,6 +750,7 @@ namespace qicad {
             GreaterOrEqual,
         };
 
+        /// The item a name is asked of.
         enum class Object {
             A,
             B,
@@ -1014,6 +1024,7 @@ namespace qicad {
             return n && *n != 0.0;
         }
 
+        /// Works out an expression for two items on a layer.
         struct Evaluator {
             const customRules::Subject& a;
             const customRules::Subject* b;

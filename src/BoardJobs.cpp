@@ -1,4 +1,5 @@
-// A Board's jobs, and its zones' fills, which the ZoneFill job makes.
+/// @file
+/// A Board's jobs, and its zones' fills, which the ZoneFill job makes.
 #include "Detail/BoardJobs.hpp"
 
 #include <cstdint>

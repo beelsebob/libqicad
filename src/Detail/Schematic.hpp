@@ -1,4 +1,5 @@
-// Internal: binding between S-expression trees and the Schematic model.
+/// @file
+/// Internal: binding between S-expression trees and the Schematic model.
 #pragma once
 
 #include <cstdint>
@@ -19,6 +20,7 @@ namespace qicad::detail::sch {
 
     /// State shared while binding one schematic.
     struct Ctx : sx::BindContext {
+        /// A context for reading a schematic as `project` uses it.
         explicit Ctx(ParseContext& context, std::string project = {}) : sx::BindContext(context), projectName(std::move(project)) {
             version = schematic::versions::current;
             tstampIsUuid = false;  // schematics have no `tstamp` spelling

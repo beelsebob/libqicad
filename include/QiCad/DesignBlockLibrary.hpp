@@ -1,14 +1,15 @@
-// Data model of KiCad design-block libraries (conventionally
-// `LIBRARY.kicad_blocks`): directories of design blocks (see DesignBlock.hpp).
-//
-// A library is a directory whose immediate child directories (or links to
-// them) named `NAME.kicad_block`, with exactly that suffix, are its blocks.
-// Only those children are looked at: nothing is searched recursively.  The
-// block name is the directory name with the final suffix removed once, and is
-// compared exactly, byte for byte, with no case folding or Unicode
-// normalization, so two entries never share a name.  Names that differ only
-// in case or normalization are distinct blocks, with a portability warning.
-// The library-table nickname is not stored anywhere in the library.
+/// @file
+/// Data model of KiCad design-block libraries (conventionally
+/// `LIBRARY.kicad_blocks`): directories of design blocks (see DesignBlock.hpp).
+///
+/// A library is a directory whose immediate child directories (or links to
+/// them) named `NAME.kicad_block`, with exactly that suffix, are its blocks.
+/// Only those children are looked at: nothing is searched recursively.  The
+/// block name is the directory name with the final suffix removed once, and is
+/// compared exactly, byte for byte, with no case folding or Unicode
+/// normalization, so two entries never share a name.  Names that differ only
+/// in case or normalization are distinct blocks, with a portability warning.
+/// The library-table nickname is not stored anywhere in the library.
 #pragma once
 
 #include <filesystem>
@@ -88,27 +89,34 @@ namespace qicad {
         /// The identifier of each element of `items`, by index.
         [[nodiscard]] const std::vector<ItemId>& itemIds() const { return idsOf(&designBlockLibrary::Content::items); }
 
+        /// The index in `items` of the element with this identifier, if any.
         [[nodiscard]] std::optional<std::size_t> indexOf(ItemId id) const { return indexIn(&designBlockLibrary::Content::items, id); }
 
+        /// The element of `items` with this identifier, or nullptr.
         [[nodiscard]] const designBlockLibrary::Item* find(ItemId id) const { return findIn(&designBlockLibrary::Content::items, id); }
 
         /// The identifier of each element of `failures`, by index.
         [[nodiscard]] const std::vector<ItemId>& failureIds() const { return idsOf(&designBlockLibrary::Content::failures); }
 
+        /// The index in `failures` of the element with this identifier, if any.
         [[nodiscard]] std::optional<std::size_t> indexOfFailure(ItemId id) const { return indexIn(&designBlockLibrary::Content::failures, id); }
 
+        /// The element of `failures` with this identifier, or nullptr.
         [[nodiscard]] const designBlockLibrary::Failure* findFailure(ItemId id) const { return findIn(&designBlockLibrary::Content::failures, id); }
 
         /// The identifier of each element of `portabilityWarnings`, by index.
         [[nodiscard]] const std::vector<ItemId>& portabilityWarningIds() const { return idsOf(&designBlockLibrary::Content::portabilityWarnings); }
 
+        /// The index in `portabilityWarnings` of the element with this identifier, if any.
         [[nodiscard]] std::optional<std::size_t> indexOfPortabilityWarning(ItemId id) const {
             return indexIn(&designBlockLibrary::Content::portabilityWarnings, id);
         }
 
+        /// The element of `portabilityWarnings` with this identifier, or nullptr.
         [[nodiscard]] const Error* findPortabilityWarning(ItemId id) const { return findIn(&designBlockLibrary::Content::portabilityWarnings, id); }
 
-        // --- reading and writing --------------------------------------------------
+        /// @name Reading and writing
+        /// @{
 
         /// Create an empty library directory (and any missing parents).  The name
         /// must end in ".kicad_blocks".  An existing directory is accepted as it is.
@@ -126,6 +134,7 @@ namespace qicad {
         /// normalization are distinct blocks, reported in
         /// DesignBlockLibrary::portabilityWarnings.
         [[nodiscard]] static Result<DesignBlockLibrary> read(const std::filesystem::path& directory);
+        /// As read(), but as `options` says, with the diagnostics of what was read past.
         [[nodiscard]] static Result<ReadResult<DesignBlockLibrary>> read(const std::filesystem::path& directory, const ReadOptions& options,
                                                                          designBlock::Parts parts = {});
 
@@ -133,6 +142,7 @@ namespace qicad {
         /// ErrorCode::IoError; a name that cannot denote a child directory (empty or
         /// containing a path separator or NUL) is an ErrorCode::InvalidArgument.
         [[nodiscard]] static Result<designBlockLibrary::Item> readItem(const std::filesystem::path& directory, std::string_view name);
+        /// As readItem(), but as `options` says, with the diagnostics of what was read past.
         [[nodiscard]] static Result<ReadResult<designBlockLibrary::Item>> readItem(const std::filesystem::path& directory, std::string_view name,
                                                                                    const ReadOptions& options, designBlock::Parts parts = {});
 
@@ -144,6 +154,7 @@ namespace qicad {
         [[nodiscard]] static Result<void> deleteItem(const std::filesystem::path& directory, std::string_view name, bool removeUnrelated = false);
 
         friend bool operator==(const DesignBlockLibrary&, const DesignBlockLibrary&) = default;
+        /// @}
     };
 
     /// Changes a DesignBlockLibrary within Document::transaction, recording each change.
@@ -154,10 +165,13 @@ namespace qicad {
     public:
         using MutableBase::MutableBase;
 
+        /// Replace all of `items`; every element gets a new identifier.
         void setItems(std::vector<designBlockLibrary::Item> value) { set(&designBlockLibrary::Content::items, std::move(value)); }
 
+        /// Replace all of `failures`; every element gets a new identifier.
         void setFailures(std::vector<designBlockLibrary::Failure> value) { set(&designBlockLibrary::Content::failures, std::move(value)); }
 
+        /// Replace all of `portabilityWarnings`; every element gets a new identifier.
         void setPortabilityWarnings(std::vector<Error> value) { set(&designBlockLibrary::Content::portabilityWarnings, std::move(value)); }
 
         /// Append to `items`, returning the new element's identifier.
@@ -168,6 +182,7 @@ namespace qicad {
             return insert(&designBlockLibrary::Content::items, index, std::move(value));
         }
 
+        /// Remove the element of `items` with this identifier.
         [[nodiscard]] Result<void> removeItem(ItemId id) { return remove(&designBlockLibrary::Content::items, id); }
 
         /// Replace an element's value; it keeps its identifier and position.
@@ -183,6 +198,7 @@ namespace qicad {
             return insert(&designBlockLibrary::Content::failures, index, std::move(value));
         }
 
+        /// Remove the element of `failures` with this identifier.
         [[nodiscard]] Result<void> removeFailure(ItemId id) { return remove(&designBlockLibrary::Content::failures, id); }
 
         /// Replace an element's value; it keeps its identifier and position.
@@ -198,6 +214,7 @@ namespace qicad {
             return insert(&designBlockLibrary::Content::portabilityWarnings, index, std::move(value));
         }
 
+        /// Remove the element of `portabilityWarnings` with this identifier.
         [[nodiscard]] Result<void> removePortabilityWarning(ItemId id) { return remove(&designBlockLibrary::Content::portabilityWarnings, id); }
 
         /// Replace an element's value; it keeps its identifier and position.
@@ -206,6 +223,7 @@ namespace qicad {
         }
     };
 
+    /// A shared DesignBlockLibrary.
     using DesignBlockLibraryPtr = std::shared_ptr<DesignBlockLibrary>;
 
 }  // namespace qicad

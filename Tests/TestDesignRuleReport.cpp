@@ -1,4 +1,5 @@
-// Design rule reports in the form KiCad writes them to a file: drc::reportFile().
+/// @file
+/// Design rule reports in the form KiCad writes them to a file: drc::reportFile().
 #include <cstddef>
 #include <cstdint>
 #include <iostream>

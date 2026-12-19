@@ -1,6 +1,7 @@
-// What Board::modifyItems() does to a placed footprint that others reuse:
-// replacing its content from a library definition, setting and removing its
-// fields, and flipping it.  Board::updateFromNetlist() builds on them.
+/// @file
+/// What Board::modifyItems() does to a placed footprint that others reuse:
+/// replacing its content from a library definition, setting and removing its
+/// fields, and flipping it.  Board::updateFromNetlist() builds on them.
 #pragma once
 
 #include <string>

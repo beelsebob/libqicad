@@ -1,28 +1,29 @@
-// Data model of a KiCad unpacked symbol library: a directory (conventionally
-// `NAME.kicad_symdir`) of complete `.kicad_sym` documents that together form
-// one library.
-//
-// The directory is not a document: it has no header, manifest, index,
-// library-wide version or UUID, and its name is not the library nickname.
-// Its members are the immediate regular files whose names end in exactly
-// lower-case `.kicad_sym`, dot-prefixed ones included; subdirectories are not
-// searched, and other files are never parsed and are left in place.  Each
-// member is a complete symbol library (see SymbolLibrary.hpp) with its own
-// header and version, holding one symbol or several.
-//
-// Symbol identity comes only from the symbol names inside the members, never
-// from member file names, and is exact: names are compared byte for byte,
-// without case folding.  The members' symbols form one namespace, in which
-// inheritance may cross member boundaries: a derived symbol's parent may be
-// in another member, but where both are in the same member the parent comes
-// first.
-//
-// Duplicate definitions across members are ambiguous.  Strict reading fails
-// on them; lenient reading keeps every definition in its member (so writing
-// back loses none) and resolves the name to the definition in the member
-// whose file name sorts last by Unicode scalar values (UTF-8 byte order),
-// without case folding or normalization, as the historical load order
-// replaced earlier definitions with later ones.
+/// @file
+/// Data model of a KiCad unpacked symbol library: a directory (conventionally
+/// `NAME.kicad_symdir`) of complete `.kicad_sym` documents that together form
+/// one library.
+///
+/// The directory is not a document: it has no header, manifest, index,
+/// library-wide version or UUID, and its name is not the library nickname.
+/// Its members are the immediate regular files whose names end in exactly
+/// lower-case `.kicad_sym`, dot-prefixed ones included; subdirectories are not
+/// searched, and other files are never parsed and are left in place.  Each
+/// member is a complete symbol library (see SymbolLibrary.hpp) with its own
+/// header and version, holding one symbol or several.
+///
+/// Symbol identity comes only from the symbol names inside the members, never
+/// from member file names, and is exact: names are compared byte for byte,
+/// without case folding.  The members' symbols form one namespace, in which
+/// inheritance may cross member boundaries: a derived symbol's parent may be
+/// in another member, but where both are in the same member the parent comes
+/// first.
+///
+/// Duplicate definitions across members are ambiguous.  Strict reading fails
+/// on them; lenient reading keeps every definition in its member (so writing
+/// back loses none) and resolves the name to the definition in the member
+/// whose file name sorts last by Unicode scalar values (UTF-8 byte order),
+/// without case folding or normalization, as the historical load order
+/// replaced earlier definitions with later ones.
 #pragma once
 
 #include <filesystem>
@@ -122,15 +123,19 @@ namespace qicad {
         /// The identifier of each element of `members`, by index.
         [[nodiscard]] const std::vector<ItemId>& memberIds() const { return idsOf(&symbolLibraryDirectory::Content::members); }
 
+        /// The index in `members` of the element with this identifier, if any.
         [[nodiscard]] std::optional<std::size_t> indexOfMember(ItemId id) const { return indexIn(&symbolLibraryDirectory::Content::members, id); }
 
+        /// The element of `members` with this identifier, or nullptr.
         [[nodiscard]] const symbolLibraryDirectory::Member* findMember(ItemId id) const { return findIn(&symbolLibraryDirectory::Content::members, id); }
 
         /// The identifier of each element of `failures`, by index.
         [[nodiscard]] const std::vector<ItemId>& failureIds() const { return idsOf(&symbolLibraryDirectory::Content::failures); }
 
+        /// The index in `failures` of the element with this identifier, if any.
         [[nodiscard]] std::optional<std::size_t> indexOfFailure(ItemId id) const { return indexIn(&symbolLibraryDirectory::Content::failures, id); }
 
+        /// The element of `failures` with this identifier, or nullptr.
         [[nodiscard]] const symbolLibraryDirectory::MemberFailure* findFailure(ItemId id) const {
             return findIn(&symbolLibraryDirectory::Content::failures, id);
         }
@@ -138,21 +143,24 @@ namespace qicad {
         /// The identifier of each element of `removedMembers`, by index.
         [[nodiscard]] const std::vector<ItemId>& removedMemberIds() const { return idsOf(&symbolLibraryDirectory::Content::removedMembers); }
 
+        /// The index in `removedMembers` of the element with this identifier, if any.
         [[nodiscard]] std::optional<std::size_t> indexOfRemovedMember(ItemId id) const { return indexIn(&symbolLibraryDirectory::Content::removedMembers, id); }
 
+        /// The element of `removedMembers` with this identifier, or nullptr.
         [[nodiscard]] const std::string* findRemovedMember(ItemId id) const { return findIn(&symbolLibraryDirectory::Content::removedMembers, id); }
 
-        // --- reading and writing --------------------------------------------------
-        //
-        // Every member is read and written as a
-        // complete .kicad_sym file with the rules of SymbolLibrary, except that a derived
-        // symbol's parent is looked up in the whole library rather than in its
-        // member.  Across the library, every parent must be defined, a parent in
-        // the same member must precede the symbols extending it, inheritance must
-        // not form a cycle, and a symbol name must be defined in one member only:
-        // strict reading and writing fail on the first violation (DuplicateEntry for
-        // duplicates, InvalidValue otherwise), lenient reading reports each one as a
-        // diagnostic, and lenient writing does not check them.
+        /// @name Reading and writing
+        ///
+        /// Every member is read and written as a
+        /// complete .kicad_sym file with the rules of SymbolLibrary, except that a derived
+        /// symbol's parent is looked up in the whole library rather than in its
+        /// member.  Across the library, every parent must be defined, a parent in
+        /// the same member must precede the symbols extending it, inheritance must
+        /// not form a cycle, and a symbol name must be defined in one member only:
+        /// strict reading and writing fail on the first violation (DuplicateEntry for
+        /// duplicates, InvalidValue otherwise), lenient reading reports each one as a
+        /// diagnostic, and lenient writing does not check them.
+        /// @{
 
         /// Create an empty library directory (and any missing parents).  The name
         /// must end in ".kicad_symdir".  An existing directory is accepted as it is.
@@ -170,6 +178,7 @@ namespace qicad {
         /// hold those of the members read, each naming its file, followed by the
         /// library-wide ones.  An empty directory is an empty library.
         [[nodiscard]] static Result<SymbolLibraryDirectory> read(const std::filesystem::path& directory);
+        /// As read(directory), but as `options` says, with the diagnostics of what was read past.
         [[nodiscard]] static Result<ReadResult<SymbolLibraryDirectory>> read(const std::filesystem::path& directory, const ReadOptions& options);
 
         /// Save a library into an existing directory.  Each member is written
@@ -213,6 +222,7 @@ namespace qicad {
         [[nodiscard]] Result<SymbolLibrary> pack() const;
 
         friend bool operator==(const SymbolLibraryDirectory&, const SymbolLibraryDirectory&) = default;
+        /// @}
     };
 
     /// Changes a SymbolLibraryDirectory within Document::transaction, recording each change.
@@ -243,10 +253,13 @@ namespace qicad {
         /// unchanged.
         [[nodiscard]] Result<bool> removeSymbol(std::string_view name);
 
+        /// Replace all of `members`; every element gets a new identifier.
         void setMembers(std::vector<symbolLibraryDirectory::Member> value) { set(&symbolLibraryDirectory::Content::members, std::move(value)); }
 
+        /// Replace all of `failures`; every element gets a new identifier.
         void setFailures(std::vector<symbolLibraryDirectory::MemberFailure> value) { set(&symbolLibraryDirectory::Content::failures, std::move(value)); }
 
+        /// Replace all of `removedMembers`; every element gets a new identifier.
         void setRemovedMembers(std::vector<std::string> value) { set(&symbolLibraryDirectory::Content::removedMembers, std::move(value)); }
 
         /// Append to `members`, returning the new element's identifier.
@@ -257,6 +270,7 @@ namespace qicad {
             return insert(&symbolLibraryDirectory::Content::members, index, std::move(value));
         }
 
+        /// Remove the element of `members` with this identifier.
         [[nodiscard]] Result<void> removeMember(ItemId id) { return remove(&symbolLibraryDirectory::Content::members, id); }
 
         /// Replace an element's value; it keeps its identifier and position.
@@ -272,6 +286,7 @@ namespace qicad {
             return insert(&symbolLibraryDirectory::Content::failures, index, std::move(value));
         }
 
+        /// Remove the element of `failures` with this identifier.
         [[nodiscard]] Result<void> removeFailure(ItemId id) { return remove(&symbolLibraryDirectory::Content::failures, id); }
 
         /// Replace an element's value; it keeps its identifier and position.
@@ -287,6 +302,7 @@ namespace qicad {
             return insert(&symbolLibraryDirectory::Content::removedMembers, index, std::move(value));
         }
 
+        /// Remove the element of `removedMembers` with this identifier.
         [[nodiscard]] Result<void> removeRemovedMember(ItemId id) { return remove(&symbolLibraryDirectory::Content::removedMembers, id); }
 
         /// Replace an element's value; it keeps its identifier and position.
@@ -295,6 +311,7 @@ namespace qicad {
         }
     };
 
+    /// A shared SymbolLibraryDirectory.
     using SymbolLibraryDirectoryPtr = std::shared_ptr<SymbolLibraryDirectory>;
 
 }  // namespace qicad

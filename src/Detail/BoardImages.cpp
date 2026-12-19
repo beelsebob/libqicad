@@ -1,3 +1,5 @@
+/// @file
+/// Rearranging the pixels of reference images: see BoardImages.hpp.
 #include "Detail/BoardImages.hpp"
 
 #include <algorithm>

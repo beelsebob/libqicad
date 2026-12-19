@@ -1,6 +1,7 @@
-// The connectivity of a schematic hierarchy, as Schematic::connectivity()
-// gives it: its nets, and which of each sheet instance's items are on which.
-// It is derived, never stored: see `docs/Schematic Connectivity.md`.
+/// @file
+/// The connectivity of a schematic hierarchy, as Schematic::connectivity()
+/// gives it: its nets, and which of each sheet instance's items are on which.
+/// It is derived, never stored: see `docs/Schematic Connectivity.md`.
 #pragma once
 
 #include <cstddef>
@@ -26,10 +27,10 @@ namespace qicad::schematic {
     /// A job a schematic can run (see Schematic's `jobs` section), in an
     /// order in which each needs only those before it.
     enum class JobKind : std::size_t {
-        Snapshot,      ///< The hierarchy as it stood, and the standard inputs.
-        Connectivity,  ///< Schematic::connectivity(): the hierarchy's nets.
+        Snapshot,         ///< The hierarchy as it stood, and the standard inputs.
+        Connectivity,     ///< Schematic::connectivity(): the hierarchy's nets.
         ElectricalRules,  ///< Schematic::electricalRuleReport(): the rules checked.
-        count,
+        count,            ///< How many kinds there are.
     };
 
     /// A net of the hierarchy: one connected component, every sheet
@@ -52,7 +53,7 @@ namespace qicad::schematic {
         /// and patterns and `assignedClasses`: its name (`Default` for a net
         /// with no name), and its settings.
         std::string netClass = "Default";
-        project::NetClass settings;
+        project::NetClass settings;  ///< The settings of `netClass`.
 
         friend bool operator==(const ConnectedNet&, const ConnectedNet&) = default;
     };
@@ -80,7 +81,9 @@ namespace qicad::schematic {
         /// keeps `PORT` though its net is named `/SDA` by the parent.  Empty
         /// when nothing names the net.
         std::map<std::size_t, std::string> itemLocalNames;
+        /// The local names of sheet pins, as `itemLocalNames`.
         std::map<std::pair<std::size_t, std::size_t>, std::string> sheetPinLocalNames;
+        /// The local names of symbol pins, as `itemLocalNames`.
         std::map<std::pair<std::size_t, std::size_t>, std::string> symbolPinLocalNames;
 
         friend bool operator==(const SheetConnections&, const SheetConnections&) = default;
@@ -88,7 +91,7 @@ namespace qicad::schematic {
 
     /// The nets of a hierarchy, and where they are.
     struct Connectivity {
-        std::vector<ConnectedNet> nets;
+        std::vector<ConnectedNet> nets;  ///< The nets.
         /// One for each use of a sheet; find one by its path with sheet().
         std::vector<SheetConnections> sheets;
 

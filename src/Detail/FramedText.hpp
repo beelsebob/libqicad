@@ -1,4 +1,5 @@
-// Internal: text set inside a frame, as text boxes and table cells set it.
+/// @file
+/// Internal: text set inside a frame, as text boxes and table cells set it.
 #pragma once
 
 #include <optional>

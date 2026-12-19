@@ -1,3 +1,5 @@
+/// @file
+/// Geodesic spheres: see Icosphere.hpp.
 #include "Detail/Icosphere.hpp"
 
 #include <algorithm>

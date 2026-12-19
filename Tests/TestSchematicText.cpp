@@ -1,4 +1,5 @@
-// The text variables of a schematic's pages and symbols.
+/// @file
+/// The text variables of a schematic's pages and symbols.
 #include <cstdint>
 #include <filesystem>
 #include <optional>

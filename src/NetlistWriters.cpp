@@ -1,7 +1,8 @@
-// The netlist formats: the version-E tree as a native S-expression or XML
-// file, and the legacy PCB text formats (OrCAD PCB II, CADSTAR, PADS-PCB and
-// Allegro/Telesis) made from a design, as `docs/Netlist Export.md` lays them
-// out.
+/// @file
+/// The netlist formats: the version-E tree as a native S-expression or XML
+/// file, and the legacy PCB text formats (OrCAD PCB II, CADSTAR, PADS-PCB and
+/// Allegro/Telesis) made from a design, as `docs/Netlist Export.md` lays them
+/// out.
 #include <algorithm>
 #include <cstdint>
 #include <format>

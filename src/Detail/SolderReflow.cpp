@@ -1,3 +1,5 @@
+/// @file
+/// The shape molten solder takes: see SolderReflow.hpp.
 #include "Detail/SolderReflow.hpp"
 
 #include "Detail/Triangulation.hpp"
@@ -57,6 +59,7 @@ namespace qicad::detail::reflow {
         /// vertex's share of the mean area.
         constexpr double firstStep = 0.2;
 
+        /// How a vertex of the surface may move.
         struct Vertex {
             Motion motion = Motion::free;
             int curve = -1;
@@ -515,6 +518,7 @@ namespace qicad::detail::reflow {
                 return g;
             }
 
+            /// The energy of the surface, and its areas.
             struct Measure {
                 double energy = 0.0;
                 double free = 0.0;

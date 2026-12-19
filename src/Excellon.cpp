@@ -1,4 +1,5 @@
-// excellon::Writer: Excellon drill files.
+/// @file
+/// excellon::Writer: Excellon drill files.
 #include "QiCad/Excellon.hpp"
 
 #include <cmath>

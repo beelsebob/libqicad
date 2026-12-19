@@ -1,4 +1,5 @@
-// Encoding the CustomRules model as a .kicad_dru S-expression document.
+/// @file
+/// Encoding the CustomRules model as a .kicad_dru S-expression document.
 #include <array>
 #include <string>
 #include <utility>
@@ -26,6 +27,7 @@ namespace qicad::detail::dru {
             return atom ? Atom::symbol(text) : Atom::string(text);
         }
 
+        /// Makes S-expressions of custom rules.
         class Encoder {
         public:
             explicit Encoder(std::vector<Error>& violations) : _violations(violations) {}

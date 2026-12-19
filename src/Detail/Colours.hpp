@@ -1,4 +1,5 @@
-// Internal: colours written as text in project and board settings.
+/// @file
+/// Internal: colours written as text in project and board settings.
 #pragma once
 
 #include <optional>

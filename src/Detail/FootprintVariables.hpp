@@ -1,5 +1,6 @@
-// Internal: the text variables a board footprint supplies to text in it
-// (see the PCB format's footprint-context text variables).
+/// @file
+/// Internal: the text variables a board footprint supplies to text in it
+/// (see the PCB format's footprint-context text variables).
 #pragma once
 
 #include <functional>

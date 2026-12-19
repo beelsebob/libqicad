@@ -1,4 +1,5 @@
-// The board's layer table: looking layers up, and what they hold.
+/// @file
+/// The board's layer table: looking layers up, and what they hold.
 #include <algorithm>
 #include <array>
 #include <charconv>

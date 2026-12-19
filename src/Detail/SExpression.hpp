@@ -1,15 +1,16 @@
-// Generic, lossless S-expression document model used by the KiCad board
-// format (and suitable for other S-expression KiCad files).
-//
-// Lexical rules (from the format specification):
-//  * A list is `(`, a head atom, zero or more atoms or lists, `)`.
-//  * A quoted string is delimited by `"`, may not contain a raw line break,
-//    and supports the escapes \" \\ \a \b \f \n \r \t \v, one to three octal
-//    digits, and \x followed by one or two hexadecimal digits.
-//  * An atom is a non-empty run of bytes other than space, tab, CR, LF, `(`
-//    and `)` (and, from board format 20240706, `|`; that rule is applied by
-//    the board reader, which knows the declared version).
-//  * A line whose first non-white character is `#` is a comment.
+/// @file
+/// Generic, lossless S-expression document model used by the KiCad board
+/// format (and suitable for other S-expression KiCad files).
+///
+/// Lexical rules (from the format specification):
+///  * A list is `(`, a head atom, zero or more atoms or lists, `)`.
+///  * A quoted string is delimited by `"`, may not contain a raw line break,
+///    and supports the escapes `\"`, `\\`, `\a`, `\b`, `\f`, `\n`, `\r`, `\t` and `\v`,
+///    one to three octal digits, and `\x` followed by one or two hexadecimal digits.
+///  * An atom is a non-empty run of bytes other than space, tab, CR, LF, `(`
+///    and `)` (and, from board format 20240706, `|`; that rule is applied by
+///    the board reader, which knows the declared version).
+///  * A line whose first non-white character is `#` is a comment.
 #pragma once
 
 #include <cstddef>
@@ -37,8 +38,10 @@ namespace qicad::sexpr {
         bool quoted = false;
         Position position{};
 
+        /// An atom with no quotes.
         [[nodiscard]] static Atom symbol(std::string text) { return Atom{std::move(text), false, {}}; }
 
+        /// An atom in quotes.
         [[nodiscard]] static Atom string(std::string text) { return Atom{std::move(text), true, {}}; }
 
         friend bool operator==(const Atom& a, const Atom& b) { return a.value == b.value && a.quoted == b.quoted; }
@@ -61,41 +64,63 @@ namespace qicad::sexpr {
         Position position{};
 
         List() = default;
+        /// A list whose head is `_head`, with nothing after it.
         explicit List(std::string _head);
 
-        // Builders for writing.
+        /// @name Builders for writing
+        ///
+        /// Builders for writing.
+        /// @{
+
+        /// Appends `node`.
         List& add(Node node);
+        /// Appends an atom with no quotes.
         List& symbol(std::string text);
+        /// Appends an atom in quotes.
         List& string(std::string text);
+        /// Appends a number.
         List& number(double value);
+        /// Appends an integer.
         List& integer(std::int64_t value);
 
         friend bool operator==(const List& a, const List& b);
+        /// @}
     };
 
+    /// A node of an S-expression: an atom, a list or a comment.
     struct Node {
         std::variant<Atom, List, Comment> value;
 
         Node() = default;
 
+        /// A node that is `atom`.
         Node(Atom atom) : value(std::move(atom)) {}  // NOLINT(google-explicit-constructor)
 
+        /// A node that is `list`.
         Node(List list) : value(std::move(list)) {}  // NOLINT(google-explicit-constructor)
 
+        /// A node that is `comment`.
         Node(Comment comment) : value(std::move(comment)) {}  // NOLINT(google-explicit-constructor)
 
+        /// Whether it is an atom.
         [[nodiscard]] bool isAtom() const noexcept { return std::holds_alternative<Atom>(value); }
 
+        /// Whether it is a list.
         [[nodiscard]] bool isList() const noexcept { return std::holds_alternative<List>(value); }
 
+        /// Whether it is a comment.
         [[nodiscard]] bool isComment() const noexcept { return std::holds_alternative<Comment>(value); }
 
+        /// The atom it is.  It must be one.
         [[nodiscard]] const Atom& atom() const { return std::get<Atom>(value); }
 
+        /// The list it is.  It must be one.
         [[nodiscard]] const List& list() const { return std::get<List>(value); }
 
+        /// The comment it is.  It must be one.
         [[nodiscard]] const Comment& comment() const { return std::get<Comment>(value); }
 
+        /// Where in the text it starts.
         [[nodiscard]] Position position() const;
 
         friend bool operator==(const Node&, const Node&) = default;

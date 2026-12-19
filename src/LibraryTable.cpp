@@ -1,12 +1,13 @@
-// Library tables (`fp-lib-table`, `sym-lib-table`): reading, writing,
-// options strings, URI variables and the combination of global and project
-// tables.
-//
-// The table grammar has its own lexical rules, different from the other
-// S-expression formats: a quoted string may hold raw line breaks, only
-// \n \r \\ and \" are escapes (any other backslash stays literal, with the
-// character after it), and there are no comments.  It therefore has a small
-// lexer of its own rather than using sexpr::parse.
+/// @file
+/// Library tables (`fp-lib-table`, `sym-lib-table`): reading, writing,
+/// options strings, URI variables and the combination of global and project
+/// tables.
+///
+/// The table grammar has its own lexical rules, different from the other
+/// S-expression formats: a quoted string may hold raw line breaks, only
+/// `\n`, `\r`, `\\` and `\"` are escapes (any other backslash stays literal, with the
+/// character after it), and there are no comments.  It therefore has a small
+/// lexer of its own rather than using sexpr::parse.
 #include <algorithm>
 #include <charconv>
 #include <cstddef>
@@ -239,6 +240,7 @@ namespace qicad {
 
     namespace {
 
+        /// A place in the text.
         struct Position {
             std::size_t line = 1;
             std::size_t column = 1;
@@ -252,7 +254,9 @@ namespace qicad {
             return Error{ErrorCode::InvalidSyntax, location(p) + ": " + std::string(detail)};
         }
 
+        /// A parenthesis or an atom of the text.
         struct Token {
+            /// What a Token is.
             enum class Kind {
                 Open,
                 Close,
@@ -268,6 +272,7 @@ namespace qicad {
             std::size_t end = 0;
         };
 
+        /// Takes the text apart into tokens.
         class Lexer {
         public:
             explicit Lexer(std::string_view text) : _text(text) {}
@@ -394,6 +399,7 @@ namespace qicad {
             return value;
         }
 
+        /// Makes a library table of its text.
         class TableParser {
         public:
             TableParser(std::string_view text, libraryTable::Kind kind) : _lexer(text), _kind(kind) {}
@@ -842,6 +848,7 @@ namespace qicad {
             std::map<std::string, std::size_t, std::less<>> index;
         };
 
+        /// Resolves the rows of tables, those of nested tables included.
         class Resolver {
         public:
             Resolver(libraryTable::Kind kind, const libraryTable::ResolveOptions& options, std::map<std::string, std::string> variables)

@@ -1,8 +1,9 @@
-// The curves and surfaces of ISO 10303-42 evaluated: the analytic ones by their
-// definitions there, B-splines by the Cox–de Boor recurrence for their basis
-// functions (rational ones as the quotient of weighted sums), and the
-// parameters of a point by each surface's own inverse where it has one, else
-// by Gauss–Newton steps from the nearest of a set of samples.
+/// @file
+/// The curves and surfaces of ISO 10303-42 evaluated: the analytic ones by their
+/// definitions there, B-splines by the Cox–de Boor recurrence for their basis
+/// functions (rational ones as the quotient of weighted sums), and the
+/// parameters of a point by each surface's own inverse where it has one, else
+/// by Gauss–Newton steps from the nearest of a set of samples.
 #include "Detail/StepEvaluation.hpp"
 
 #include <algorithm>

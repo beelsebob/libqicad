@@ -1,4 +1,5 @@
-// Hierarchical sheets and their pins.  The conventions of Schematic.hpp apply.
+/// @file
+/// Hierarchical sheets and their pins.  The conventions of Schematic.hpp apply.
 #pragma once
 
 #include <optional>
@@ -20,11 +21,12 @@ namespace qicad::schematic {
     /// position is its placement.
     struct SheetPin : qicad::PositionedItem {
     public:
+        /// A pin at `position`.
         explicit SheetPin(const geo::RigidTransform& position = {})
         : PositionedItem(position)
         {}
 
-        qicad::Text text;
+        qicad::Text text;  ///< The pin's name and its effects.
         /// Members of `(effects ...)` other than the typed ones.
         Extra effectsExtra;
         LabelShape shape = LabelShape::Input;  ///< One of the first five shapes.
@@ -45,25 +47,27 @@ namespace qicad::schematic {
     /// assembly flags, stroke and fill are required, so are always written.
     struct SheetItem : qicad::PositionedItem {
     public:
+        /// An empty sheet symbol whose top left corner is at `position`.
         explicit SheetItem(const geo::RigidTransform& position = {})
         : PositionedItem(position)
         {}
 
-        Vector2d size;
-        bool excludeFromSimulation = false;
-        bool inBom = true;
-        bool onBoard = true;
-        bool doNotPopulate = false;
-        bool fieldsAutoplaced = false;
-        Stroke stroke;
-        Fill fill;
-        std::vector<Property> properties;
-        std::vector<SheetPin> pins;
-        std::vector<InstanceProject<SheetInstance>> instances;
-        CustomProperties customProperties;
+        Vector2d size;                                          ///< Its width and height.
+        bool excludeFromSimulation = false;                     ///< Whether what it holds is left out of simulation.
+        bool inBom = true;                                      ///< Whether what it holds is in the bill of materials.
+        bool onBoard = true;                                    ///< Whether what it holds is on the board.
+        bool doNotPopulate = false;                             ///< Whether what it holds is left unpopulated.
+        bool fieldsAutoplaced = false;                          ///< Whether its fields were placed automatically.
+        Stroke stroke;                                          ///< How its outline is drawn.
+        Fill fill;                                              ///< How it is filled.
+        std::vector<Property> properties;                       ///< Its fields, the sheet's name and file among them.
+        std::vector<SheetPin> pins;                             ///< Its pins.
+        std::vector<InstanceProject<SheetInstance>> instances;  ///< Its page numbers, for each project.
+        CustomProperties customProperties;                      ///< Its `custom_property` records.
 
         /// The `Sheetname` and `Sheetfile` property values, if present.
         [[nodiscard]] std::optional<std::string> sheetName() const;
+        /// The `Sheetfile` property's value, if present.
         [[nodiscard]] std::optional<std::string> sheetFile() const;
 
         friend bool operator==(const SheetItem&, const SheetItem&) = default;

@@ -1,6 +1,7 @@
-// Projects and local state from older schemas (ReadOptions::upgradeSettings),
-// and the KiCad 10 compatibility of projects, local state and jobsets
-// (WriteOptions::release, compatibility()).
+/// @file
+/// Projects and local state from older schemas (ReadOptions::upgradeSettings),
+/// and the KiCad 10 compatibility of projects, local state and jobsets
+/// (WriteOptions::release, compatibility()).
 #include <string>
 #include <utility>
 

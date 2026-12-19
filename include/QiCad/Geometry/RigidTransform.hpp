@@ -1,5 +1,6 @@
-// A rigid transformation of the plane: a rotation followed by a translation,
-// as KiCad files place things with `(at X Y [ANGLE])`.
+/// @file
+/// A rigid transformation of the plane: a rotation followed by a translation,
+/// as KiCad files place things with `(at X Y [ANGLE])`.
 #pragma once
 
 #include <optional>
@@ -22,6 +23,7 @@ namespace qicad::geo {
         : position()
         , angle()
         {}
+        /// A rotation by `a`, then a move to `p`.
         RigidTransform(const Point2d& p, const Angled& a = Angled(0.0, AngleUnit::Degrees))
         : position(p)
         , angle(a)
@@ -33,8 +35,8 @@ namespace qicad::geo {
         RigidTransform& operator=(const RigidTransform& other) = default;
         RigidTransform& operator=(RigidTransform&& other) = default;
         
-        Point2d position;
-        Angled angle;
+        Point2d position;  ///< Where the origin goes.
+        Angled angle;      ///< How far it turns.
 
         /// The transform as a homogeneous matrix (see Transform.hpp).
         [[nodiscard]] Matrix3x3d matrix() const noexcept {

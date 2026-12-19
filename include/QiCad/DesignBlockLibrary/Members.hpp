@@ -1,5 +1,6 @@
-// The members of a design-block library directory.  The conventions of
-// DesignBlockLibrary.hpp apply.
+/// @file
+/// The members of a design-block library directory.  The conventions of
+/// DesignBlockLibrary.hpp apply.
 #pragma once
 
 #include <filesystem>
@@ -21,11 +22,14 @@ namespace qicad::designBlockLibrary {
         /// Whether `NAME.kicad_sch`, `NAME.kicad_pcb` and `NAME.json` are
         /// regular files (or links to them).
         bool hasSchematic = false;
-        bool hasBoard = false;
-        bool hasMetadata = false;
+        bool hasBoard = false;     ///< Whether it has a board.
+        bool hasMetadata = false;  ///< Whether it has a metadata file.
 
+        /// Where its schematic is.
         [[nodiscard]] std::filesystem::path schematicPath() const;
+        /// Where its board is.
         [[nodiscard]] std::filesystem::path boardPath() const;
+        /// Where its metadata file is.
         [[nodiscard]] std::filesystem::path metadataPath() const;
 
         friend bool operator==(const Member&, const Member&) = default;
@@ -33,13 +37,13 @@ namespace qicad::designBlockLibrary {
 
     /// A block that was read.
     struct Item {
-        std::string name;
-        std::filesystem::path path;
+        std::string name;            ///< The design block's name.
+        std::filesystem::path path;  ///< Its directory.
         /// Which payload and metadata files the directory holds (as regular
         /// files), whether or not they were read (or could be).
         bool hasSchematic = false;
-        bool hasBoard = false;
-        bool hasMetadata = false;
+        bool hasBoard = false;     ///< Whether it has a board.
+        bool hasMetadata = false;  ///< Whether it has a metadata file.
         /// What was read.  A payload that was not asked for, or that could not
         /// be read, is absent; metadata that could not be read is the defaults.
         /// The block can be placed in an editor only when its payload is here.
@@ -54,9 +58,9 @@ namespace qicad::designBlockLibrary {
     /// A block directory that could not be read at all (best-effort reading
     /// only): its name is not valid, or its directory cannot be listed.
     struct Failure {
-        std::string name;
-        std::filesystem::path path;
-        Error error;
+        std::string name;            ///< The design block's name.
+        std::filesystem::path path;  ///< Its directory.
+        Error error;                 ///< Why it could not be read.
 
         friend bool operator==(const Failure&, const Failure&) = default;
     };

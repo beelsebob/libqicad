@@ -94,6 +94,19 @@ loop that calls the functions given to `startJob()`: `COCOA` (the default on App
 under the LGPL) or `NONE` (the default elsewhere). The library installs a CMake package:
 `find_package(qicad)` → `qicad::qicad`.
 
+### Reference documentation
+
+With [Doxygen](https://www.doxygen.nl) installed (1.18 is what it is made with), the `docs`
+target makes two references from the comments in the source: `docs/api/index.html`, the public
+API, for programs that use the library, and `docs/project/index.html`, the whole project, with
+what implements it, the tools and the tests.
+
+```bash
+cmake --build --preset release --target docs
+```
+
+They are made, not kept in the repository. `docs/doxygen` has their settings and front pages.
+
 ## Usage
 
 Each file type is represented by a class (`Project`, `Board`, `Schematic`,

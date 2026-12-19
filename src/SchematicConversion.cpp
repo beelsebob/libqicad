@@ -1,6 +1,7 @@
-// Schematics and symbol libraries for older KiCad releases, as `docs/KiCad
-// File-Format Conventions.md` describes under "Schematic and symbol-library
-// conversion to KiCad 10" and "Inverse conversions".
+/// @file
+/// Schematics and symbol libraries for older KiCad releases, as `docs/KiCad
+/// File-Format Conventions.md` describes under "Schematic and symbol-library
+/// conversion to KiCad 10" and "Inverse conversions".
 #include <algorithm>
 #include <cmath>
 #include <cstdint>

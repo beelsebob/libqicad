@@ -1,5 +1,6 @@
-// Internal: the arithmetic of rendered board text's `@{...}` markup (see the
-// conventions document's text-variable substitution).
+/// @file
+/// Internal: the arithmetic of rendered board text's `@{...}` markup (see the
+/// conventions document's text-variable substitution).
 #pragma once
 
 #include <filesystem>

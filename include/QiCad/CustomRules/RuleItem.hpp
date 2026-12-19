@@ -1,5 +1,6 @@
-// Design rules: layer selectors, severities and rules.  The conventions of
-// CustomRules.hpp apply.
+/// @file
+/// Design rules: layer selectors, severities and rules.  The conventions of
+/// CustomRules.hpp apply.
 #pragma once
 
 #include <optional>
@@ -15,6 +16,7 @@
 
 namespace qicad::customRules {
 
+    /// Which copper layers a rule's layer selector is for.
     enum class LayerKind {
         Outer,  ///< `(layer outer)`: the two outer copper layers.
         Inner,  ///< `(layer inner)`: every internal copper layer.
@@ -24,18 +26,20 @@ namespace qicad::customRules {
     /// A rule's `(layer ...)` selector.  `name` is used only by Named.  An
     /// unquoted `outer`/`inner` is the keyword; a quoted one is a layer name.
     struct LayerSelector {
-        LayerKind kind = LayerKind::Named;
-        std::string name;
+        LayerKind kind = LayerKind::Named;  ///< Which layers it is for.
+        std::string name;                   ///< The layer's name, for LayerKind::Named.
 
         friend bool operator==(const LayerSelector&, const LayerSelector&) = default;
     };
 
+    /// How much breaking a rule matters.
     enum class Severity {
-        Error,
-        Warning,
-        Ignore,
-        Exclusion
+        Error,     ///< `error`.
+        Warning,   ///< `warning`.
+        Ignore,    ///< `ignore`: not reported.
+        Exclusion  ///< `exclusion`: reported as excluded.
     };
+    /// The keyword a rule spells it with.
     [[nodiscard]] std::string_view to_string(Severity value) noexcept;
 
     /// `(rule NAME CLAUSE ...)`.  The name is a diagnostic label, not an
@@ -47,13 +51,13 @@ namespace qicad::customRules {
     /// Comments before a constraint belong to that constraint; other comments in
     /// the rule are kept in `extra`.
     struct RuleItem {
-        std::string name;
-        std::optional<std::string> condition;
-        std::optional<LayerSelector> layer;
-        std::optional<Severity> severity;
+        std::string name;                      ///< Its name, which need not be unique.
+        std::optional<std::string> condition;  ///< The items it is for, as an expression.
+        std::optional<LayerSelector> layer;    ///< The layers it applies on.
+        std::optional<Severity> severity;      ///< How much breaking it matters.
         /// At most one constraint of each type.
         std::vector<Constraint> constraints;
-        Extra extra;
+        Extra extra;  ///< What else it holds: comments, and members this library does not type.
 
         friend bool operator==(const RuleItem&, const RuleItem&) = default;
     };
@@ -63,7 +67,7 @@ namespace qicad::customRules {
     /// parses the rules, so the rule cannot be validated without them: it is kept
     /// exactly as written and written back unchanged.
     struct UnexpandedRuleItem {
-        Unrecognized rule;
+        Unrecognized rule;  ///< The rule as it was written.
         /// The variable names, in order of first use.
         std::vector<std::string> variables;
 

@@ -1,13 +1,14 @@
-// Internal: logging in one format everywhere, a line per message, to standard
-// error or to a sink of the program's choosing.
-//
-//   2026-11-01T12:34:56.789Z INFO  [zones]      filled 12 zones
-//
-// Each line gives the time the message was logged (UTC, to the millisecond),
-// its level and the component that logged it, each padded so that the
-// messages line up (unless a component's name is over ten characters long),
-// and the message.  On a terminal the time, level and component are
-// coloured.
+/// @file
+/// Internal: logging in one format everywhere, a line per message, to standard
+/// error or to a sink of the program's choosing.
+///
+///   2026-11-01T12:34:56.789Z INFO  [zones]      filled 12 zones
+///
+/// Each line gives the time the message was logged (UTC, to the millisecond),
+/// its level and the component that logged it, each padded so that the
+/// messages line up (unless a component's name is over ten characters long),
+/// and the message.  On a terminal the time, level and component are
+/// coloured.
 #pragma once
 
 #include <cstdio>
@@ -103,11 +104,13 @@ namespace qicad::detail {
     ///     logger.info("filled {} zones in {:.1f} ms", count, milliseconds);
     class Logger {
     public:
+        /// A logger for the part of the library called `component`.
         explicit Logger(std::string component) : _component(std::move(component)) {}
 
         /// The component named on each line this logs.
         [[nodiscard]] const std::string& component() const noexcept { return _component; }
 
+        /// Records a message at `level`, formatted only if some sink takes it.
         template <class... Args>
         void log(logging::Level level, std::format_string<Args...> format, Args&&... arguments) const {
             if (logging::enabled(level)) {
@@ -115,26 +118,31 @@ namespace qicad::detail {
             }
         }
 
+        /// Records a message at Level::Trace.
         template <class... Args>
         void trace(std::format_string<Args...> format, Args&&... arguments) const {
             log(logging::Level::Trace, format, std::forward<Args>(arguments)...);
         }
 
+        /// Records a message at Level::Debug.
         template <class... Args>
         void debug(std::format_string<Args...> format, Args&&... arguments) const {
             log(logging::Level::Debug, format, std::forward<Args>(arguments)...);
         }
 
+        /// Records a message at Level::Info.
         template <class... Args>
         void info(std::format_string<Args...> format, Args&&... arguments) const {
             log(logging::Level::Info, format, std::forward<Args>(arguments)...);
         }
 
+        /// Records a message at Level::Warning.
         template <class... Args>
         void warning(std::format_string<Args...> format, Args&&... arguments) const {
             log(logging::Level::Warning, format, std::forward<Args>(arguments)...);
         }
 
+        /// Records a message at Level::Error.
         template <class... Args>
         void error(std::format_string<Args...> format, Args&&... arguments) const {
             log(logging::Level::Error, format, std::forward<Args>(arguments)...);

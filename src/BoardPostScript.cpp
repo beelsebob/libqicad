@@ -1,5 +1,6 @@
-// Board::postScriptData and Board::exportPostScript: a board's layers drawn
-// as a DSC-conforming PostScript document, a page for each layer group.
+/// @file
+/// Board::postScriptData and Board::exportPostScript: a board's layers drawn
+/// as a DSC-conforming PostScript document, a page for each layer group.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>

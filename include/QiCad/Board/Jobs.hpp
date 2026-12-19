@@ -1,5 +1,6 @@
-// The jobs that derive results from a board in the background (see Board's
-// `jobs` section).  Unrelated to qicad::Jobset, KiCad's own job files.
+/// @file
+/// The jobs that derive results from a board in the background (see Board's
+/// `jobs` section).  Unrelated to qicad::Jobset, KiCad's own job files.
 #pragma once
 
 #include <cstddef>
@@ -33,7 +34,7 @@ namespace qicad::board {
         Clearances,        ///< The clearances between its copper items.
         ZoneFill,          ///< Board::zoneFills(): every zone filled, in rank order.
         DesignRules,       ///< Board::designRuleReport(): the board checked, its fills as ZoneFill made them.
-        count,
+        count,             ///< How many kinds there are.
     };
 
     /// What a job of kind `Kind` makes, as its `Type`: void for one whose result

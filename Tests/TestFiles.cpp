@@ -1,4 +1,5 @@
-// File-level reading and writing.
+/// @file
+/// File-level reading and writing.
 #include <filesystem>
 #include <fstream>
 #include <iterator>

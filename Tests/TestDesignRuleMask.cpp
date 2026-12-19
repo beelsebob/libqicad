@@ -1,5 +1,6 @@
-// Checking the solder mask: openings in it that reach copper of two nets, and openings that meet or leave
-// less than the board's least web of mask between them, all reported as solder_mask_bridge.
+/// @file
+/// Checking the solder mask: openings in it that reach copper of two nets, and openings that meet or leave
+/// less than the board's least web of mask between them, all reported as solder_mask_bridge.
 #include <algorithm>
 #include <cmath>
 #include <cstddef>

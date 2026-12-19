@@ -1,4 +1,5 @@
-// Reading, writing and validating .kicad_wks worksheets.
+/// @file
+/// Reading, writing and validating .kicad_wks worksheets.
 #include <cstdint>
 #include <filesystem>
 #include <fstream>

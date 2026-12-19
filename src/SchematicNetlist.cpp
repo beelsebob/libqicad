@@ -1,6 +1,7 @@
-// Schematic::netlist, netlistFiles and exportNetlist: a schematic hierarchy's
-// components and the nets joining their pins, selected and gathered as
-// `docs/Netlist Export.md` describes, and the version-E tree made of them.
+/// @file
+/// Schematic::netlist, netlistFiles and exportNetlist: a schematic hierarchy's
+/// components and the nets joining their pins, selected and gathered as
+/// `docs/Netlist Export.md` describes, and the version-E tree made of them.
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -39,6 +40,7 @@ namespace qicad::netlist {
 
     namespace {
 
+        /// A netlist format, its name and its files' extension.
         struct FormatInfo {
             Format format;
             std::string_view name;

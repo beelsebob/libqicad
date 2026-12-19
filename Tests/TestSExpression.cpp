@@ -1,4 +1,5 @@
-// The generic S-expression layer.
+/// @file
+/// The generic S-expression layer.
 #include <string>
 #include <string_view>
 #include <vector>

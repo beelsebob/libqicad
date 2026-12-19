@@ -1,5 +1,6 @@
-// Components' electrical properties: ComponentProperties, and the fields of
-// placed symbols and footprints it is made from.
+/// @file
+/// Components' electrical properties: ComponentProperties, and the fields of
+/// placed symbols and footprints it is made from.
 #include <cmath>
 #include <initializer_list>
 #include <optional>

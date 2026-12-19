@@ -1,5 +1,6 @@
-// Conversions between the point forms files draw shapes with and the geometry
-// types the document holds them as.
+/// @file
+/// Conversions between the point forms files draw shapes with and the geometry
+/// types the document holds them as.
 #pragma once
 
 #include <cmath>

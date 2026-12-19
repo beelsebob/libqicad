@@ -1,4 +1,5 @@
-// Generated drill charts and maps.  The conventions of Board.hpp apply.
+/// @file
+/// Generated drill charts and maps.  The conventions of Board.hpp apply.
 #pragma once
 
 #include <optional>
@@ -40,12 +41,12 @@ namespace qicad::board {
         Vector2d size;
         /// How a slot is turned on the board, as a position's angle.
         Angled angle;
-        bool plated = true;
+        bool plated = true;  ///< Whether it is plated.
         /// The outermost copper layers it goes through, the one nearer the
         /// front first.
         std::string startLayer;
-        std::string endLayer;
-        std::optional<NetName> net;
+        std::string endLayer;        ///< The end of `startLayer`'s span nearer the back.
+        std::optional<NetName> net;  ///< Its net, if any.
 
         friend bool operator==(const DrilledHole&, const DrilledHole&) = default;
     };
@@ -54,9 +55,9 @@ namespace qicad::board {
     struct DrillMapSpan {
         /// Both absent for `all`.
         std::optional<std::string> startLayer;
-        std::optional<std::string> endLayer;
-        bool backdrill = false;
-        bool npth = false;
+        std::optional<std::string> endLayer;  ///< The other end of the span.
+        bool backdrill = false;               ///< Whether it is the backdrills of that span.
+        bool npth = false;                    ///< Whether it is the unplated holes of that span.
 
         friend bool operator==(const DrillMapSpan&, const DrillMapSpan&) = default;
     };
@@ -71,14 +72,15 @@ namespace qicad::board {
     /// `offset` is held as the item's position.
     struct DrillMapItem : public PlacedItem, ParentedItem {
     public:
+        /// A map of the board's holes moved by `position`, on `layer`.
         explicit DrillMapItem(const geo::RigidTransform& position = {}, const std::string& layer = {})
         : PlacedItem(position, layer)
         {}
 
-        double size = 0.0;
-        DrillMapSpan span;
-        std::optional<bool> outlineSlots;
-        std::optional<bool> guideCross;
+        double size = 0.0;                 ///< The size of its symbols.
+        DrillMapSpan span;                 ///< The holes it shows.
+        std::optional<bool> outlineSlots;  ///< Whether slots are drawn by their outlines.
+        std::optional<bool> guideCross;    ///< Whether its symbols have crosses to guide the eye.
 
         /// A copy in board coordinates with no parent(): itself, as it is
         /// only ever a top-level item.

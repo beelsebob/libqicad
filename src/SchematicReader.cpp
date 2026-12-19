@@ -1,4 +1,5 @@
-// S-expression tree -> Schematic, with validation and version upgrades.
+/// @file
+/// S-expression tree -> Schematic, with validation and version upgrades.
 #include <algorithm>
 #include <array>
 #include <charconv>

@@ -1,4 +1,5 @@
-// The copper board items put on each copper layer.
+/// @file
+/// The copper board items put on each copper layer.
 #include <algorithm>
 #include <array>
 #include <cmath>

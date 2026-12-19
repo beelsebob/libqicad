@@ -1,3 +1,5 @@
+/// @file
+/// PDFs read back with PDFium: see PdfReading.hpp.
 #include "PdfReading.hpp"
 
 #include <algorithm>

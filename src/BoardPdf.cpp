@@ -1,5 +1,6 @@
-// Board::pdfData and Board::exportPdf: a board's layers drawn as a PDF, a page
-// for each layer group.
+/// @file
+/// Board::pdfData and Board::exportPdf: a board's layers drawn as a PDF, a page
+/// for each layer group.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -246,9 +247,9 @@ namespace qicad {
         /// nothing, are not searched by every viewer: Apple's PDFKit ignores
         /// their text.)
         struct TextFonts {
-            using Glyph = std::pair<char32_t, unsigned>;   // character, width
-            std::map<Glyph, std::pair<std::size_t, unsigned>> codes;  // font, code
-            std::vector<std::vector<Glyph>> fonts;                    // each font's glyphs, by code
+            using Glyph = std::pair<char32_t, unsigned>;              ///< character, width
+            std::map<Glyph, std::pair<std::size_t, unsigned>> codes;  ///< font, code
+            std::vector<std::vector<Glyph>> fonts;                    ///< each font's glyphs, by code
 
             /// Each of `text`'s characters' share of its line: `advances`
             /// where it gives one for each, else even shares but a quarter

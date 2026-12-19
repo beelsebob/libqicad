@@ -1,10 +1,11 @@
-// Checking routes: how long the route a rule selects of each net or net chain is, in space or in time,
-// how many vias it has, how far the lengths of the nets a rule selects differ, how a chain's stubs branch
-// off its trunk and where it runs off its return path, and how the two nets of a differential pair run
-// together: the gap between them where they do, and how much of each runs apart.  And which net classes
-// name tuning profiles the project has not got.  Lengths are exact: a routed arc is measured along its
-// curve, the part of a track inside a land is found by where its centre line crosses the land's edge,
-// and where two arcs run together the gap is that of the arcs.
+/// @file
+/// Checking routes: how long the route a rule selects of each net or net chain is, in space or in time,
+/// how many vias it has, how far the lengths of the nets a rule selects differ, how a chain's stubs branch
+/// off its trunk and where it runs off its return path, and how the two nets of a differential pair run
+/// together: the gap between them where they do, and how much of each runs apart.  And which net classes
+/// name tuning profiles the project has not got.  Lengths are exact: a routed arc is measured along its
+/// curve, the part of a track inside a land is found by where its centre line crosses the land's edge,
+/// and where two arcs run together the gap is that of the arcs.
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -181,6 +182,7 @@ namespace qicad::detail {
             return run ? out + run->second - run->first : out;
         }
 
+        /// What a Piece is.
         enum class PieceKind : char {
             Track,
             Arc,
@@ -447,6 +449,7 @@ namespace qicad::detail {
         /// A chain's route as a graph: places on layers, pads and vias' layers, joined where route or a bridge
         /// runs between them.
         struct Topology {
+            /// A stretch of the route, from one node to another.
             struct Edge {
                 std::size_t a = 0;
                 std::size_t b = 0;
@@ -454,6 +457,7 @@ namespace qicad::detail {
                 std::vector<std::size_t> items;  ///< Into Data::pieces.
             };
 
+            /// A place where stretches of the route meet, on one layer.
             struct Node {
                 Point2d point;
                 std::size_t layer = 0;
@@ -496,6 +500,7 @@ namespace qicad::detail {
 
     }  // namespace
 
+    /// What the checks hold while they run.
     struct LengthChecks::Data {
         const DrcInputs& inputs;
         const std::vector<std::string>& stack;
@@ -950,6 +955,7 @@ namespace qicad::detail {
         /// What a chain's topology gives: its trunk's length and pieces, and each stub's, with where it
         /// branches off.
         struct Trunk {
+            /// A branch off the trunk.
             struct Stub {
                 double length = 0.0;
                 std::vector<std::size_t> items;

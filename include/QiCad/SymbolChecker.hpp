@@ -1,14 +1,15 @@
-// Checking library symbols as KiCad's Symbol Checker does, as
-// `docs/Symbol Checker.md` describes it: suspect references, pins with one
-// number, power symbols that are not one power pin, hidden power inputs, pins
-// off the grid and shapes with no size.  It looks at the symbol alone, and
-// changes nothing.  Lengths are millimetres, and y is positive upwards, as in a
-// symbol library.
-//
-//     const Symbol* symbol = library.find("LM358");
-//     for (const auto& finding : symbolChecker::check(*symbol).findings) {
-//         std::println("{}", symbolChecker::describe(finding));
-//     }
+/// @file
+/// Checking library symbols as KiCad's Symbol Checker does, as
+/// `docs/Symbol Checker.md` describes it: suspect references, pins with one
+/// number, power symbols that are not one power pin, hidden power inputs, pins
+/// off the grid and shapes with no size.  It looks at the symbol alone, and
+/// changes nothing.  Lengths are millimetres, and y is positive upwards, as in a
+/// symbol library.
+///
+///     const Symbol* symbol = library.find("LM358");
+///     for (const auto& finding : symbolChecker::check(*symbol).findings) {
+///         std::println("{}", symbolChecker::describe(finding));
+///     }
 #pragma once
 
 #include <cstddef>
@@ -28,20 +29,21 @@
 
 namespace qicad::symbolChecker {
 
+    /// What is checked of a symbol.
     enum class Check {
-        EmptyReference,       ///< The reference is empty.
-        NumberedReference,    ///< The reference ends in a digit or `?`.
-        DuplicatePin,         ///< Two pins have a number in common.
-        PowerUnits,           ///< A power symbol has other than one unit.
-        PowerPins,            ///< A power symbol has other than one pin.
-        PowerPinType,         ///< A power symbol's first pin is no power input or output.
-        HiddenPowerPin,       ///< A power symbol's first pin is a power input hidden with no need.
-        HiddenPowerInput,     ///< A hidden power input, whose name names the net it is on.
-        PinOffGrid,
-        EmptyRectangle,       ///< A rectangle's corners are one point.
-        EmptyCircle,
-        EmptyEllipse,         ///< An ellipse or elliptical arc with a radius of nothing (KiCad 11).
-        EmptyEllipseArc,      ///< An elliptical arc that ends at the angle it starts at (KiCad 11).
+        EmptyReference,     ///< The reference is empty.
+        NumberedReference,  ///< The reference ends in a digit or `?`.
+        DuplicatePin,       ///< Two pins have a number in common.
+        PowerUnits,         ///< A power symbol has other than one unit.
+        PowerPins,          ///< A power symbol has other than one pin.
+        PowerPinType,       ///< A power symbol's first pin is no power input or output.
+        HiddenPowerPin,     ///< A power symbol's first pin is a power input hidden with no need.
+        HiddenPowerInput,   ///< A hidden power input, whose name names the net it is on.
+        PinOffGrid,         ///< A pin off the connection grid.
+        EmptyRectangle,     ///< A rectangle's corners are one point.
+        EmptyCircle,        ///< A circle with a radius of nothing.
+        EmptyEllipse,       ///< An ellipse or elliptical arc with a radius of nothing (KiCad 11).
+        EmptyEllipseArc,    ///< An elliptical arc that ends at the angle it starts at (KiCad 11).
     };
 
     /// Every check, in the order of Check.
@@ -53,11 +55,13 @@ namespace qicad::symbolChecker {
     /// How much a finding matters.  KiCad lists both alike, and neither is an
     /// error.
     enum class Level {
-        Warning,
+        Warning,      ///< Every other check.
         Information,  ///< HiddenPowerPin and HiddenPowerInput.
     };
 
+    /// The level's name: `warning` or `information`.
     [[nodiscard]] std::string_view to_string(Level level) noexcept;
+    /// How much what `check` finds matters.
     [[nodiscard]] Level level(Check check) noexcept;
 
     /// A pin or shape a finding is about.
@@ -79,8 +83,9 @@ namespace qicad::symbolChecker {
         friend bool operator==(const Subject&, const Subject&) = default;
     };
 
+    /// Something wrong with a symbol.
     struct Finding {
-        Check check{};
+        Check check{};  ///< The check that found it.
         /// The pins at fault, two for DuplicatePin, or the shape; none for what is
         /// wrong with the symbol as a whole.
         std::vector<Subject> subjects;
@@ -90,13 +95,15 @@ namespace qicad::symbolChecker {
         /// PowerUnits and PowerPins: how many there are.
         std::size_t count = 0;
 
+        /// How much it matters.
         [[nodiscard]] Level level() const noexcept { return symbolChecker::level(check); }
 
         friend bool operator==(const Finding&, const Finding&) = default;
     };
 
+    /// How a symbol is checked.
     struct Options {
-        CheckerRelease release = CheckerRelease::KiCad10;
+        CheckerRelease release = CheckerRelease::KiCad10;  ///< The release of KiCad whose checks are made.
         /// The editor's horizontal grid spacing.  No file holds it: this is 50 mil.
         /// Pins must be on multiples of it, or of 25 mil if that is more, on both
         /// axes.
@@ -105,6 +112,7 @@ namespace qicad::symbolChecker {
         friend bool operator==(const Options&, const Options&) = default;
     };
 
+    /// What a check of a symbol found.
     struct Report {
         /// In KiCad's order: the reference, duplicate pins, the power symbol, each
         /// pin, and the shapes.
@@ -146,9 +154,11 @@ namespace qicad::symbolChecker {
     /// in millimetres.
     [[nodiscard]] std::string describe(const Finding& finding);
 
-    /// `{"findings": [{"check": ID, "level": LEVEL, "message": TEXT, "number": NUMBER?,
-    ///  "items": [{"unit": N, "style": N, "x": X, "y": Y, "number": NUMBER?, "name": NAME?}]}],
-    ///  "warnings": [TEXT]}`
+    /// `report` as JSON:
+    ///
+    ///     {"findings": [{"check": ID, "level": LEVEL, "message": TEXT, "number": NUMBER?,
+    ///                    "items": [{"unit": N, "style": N, "x": X, "y": Y, "number": NUMBER?, "name": NAME?}]}],
+    ///      "warnings": [TEXT]}
     [[nodiscard]] Json encode(const Report& report);
 
 }  // namespace qicad::symbolChecker

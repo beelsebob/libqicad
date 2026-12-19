@@ -1,5 +1,6 @@
-// Internal: converting documents for older KiCad releases, and settings from
-// older schemas, as `docs/KiCad File-Format Conventions.md` describes.
+/// @file
+/// Internal: converting documents for older KiCad releases, and settings from
+/// older schemas, as `docs/KiCad File-Format Conventions.md` describes.
 #pragma once
 
 #include <cstdint>

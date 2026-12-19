@@ -1,3 +1,5 @@
+/// @file
+/// Generating surfaces' fine detail: see SurfaceTextures.hpp.
 #include "Detail/SurfaceTextures.hpp"
 
 #include <algorithm>

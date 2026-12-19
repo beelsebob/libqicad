@@ -1,0 +1,507 @@
+/* Colours and type.  The colours are the icon's: the navy of its outlines for the
+   header and headings, the green behind it for links, the gold of its arrows as an
+   accent, and the teal, purple and orange of its tiles for code.  They are darkened
+   on white and lightened on navy until text in them is easy to read; what is read
+   most, the prose, is close to black on white, or white on black.
+   Doxygen's own variables are set here, for its light and its dark pages. */
+
+html {
+    --qicad-header-top: #0E2747;
+    --qicad-header-bottom: #071628;
+    --qicad-gold: #C1A900;
+
+    --page-background-color: #FFFFFF;
+    --page-foreground-color: #17212E;
+    --page-link-color: #0A670A;
+    --page-visited-link-color: #0A670A;
+    --page-external-link-color: #00665A;
+
+    --index-odd-item-bg-color: #F5F8F5;
+    --index-even-item-bg-color: #FFFFFF;
+    --index-header-color: #01337F;
+    --index-separator-color: #8A95A3;
+
+    --header-background-color: #FFFFFF;
+    --header-separator-color: #D5DCE4;
+    --group-header-separator-color: #D5DCE4;
+    --group-header-color: #01337F;
+    --footer-foreground-color: #52606F;
+    --citation-label-color: #01337F;
+    --glow-color: #EAD64A;
+    --title-background-color: #FFFFFF;
+    --title-separator-color: #D5DCE4;
+    --blockquote-background-color: #F5F8F5;
+    --blockquote-border-color: #057201;
+    --scrollbar-thumb-color: #B9C3CE;
+    --scrollbar-background-color: #F5F7FA;
+
+    --icon-background-color: #057201;
+    --icon-foreground-color: #FFFFFF;
+    --icon-folder-open-fill-color: #A5CCFB;
+    --icon-folder-fill-color: #D3E5FC;
+    --icon-folder-border-color: #01337F;
+    --icon-doc-fill-color: #FFFFFF;
+    --icon-doc-border-color: #01337F;
+
+    --memdecl-background-color: #F5F7FA;
+    --memdecl-foreground-color: #3B4756;
+    --memdecl-template-color: #6B27B5;
+    --memdecl-border-color: #DCE2E9;
+    --memdef-border-color: #CBD4DE;
+    --memdef-title-background-color: #EAEFF5;
+    --memdef-proto-background-color: #EEF2F7;
+    --memdef-proto-text-color: #17212E;
+    --memdef-param-name-color: #9C4100;
+    --memdef-template-color: #6B27B5;
+
+    --table-cell-border-color: #D5DCE4;
+    --table-header-background-color: #01337F;
+    --table-header-foreground-color: #FFFFFF;
+
+    --label-background-color: #E4F2E3;
+    --label-left-top-border-color: #B5D8B3;
+    --label-right-bottom-border-color: #B5D8B3;
+    --label-foreground-color: #0A5A0A;
+
+    --nav-background-color: #F5F7FA;
+    --nav-foreground-color: #17212E;
+    --nav-border-color: #D5DCE4;
+    --nav-breadcrumb-separator-color: #D5DCE4;
+    --nav-breadcrumb-active-bg: #E4F2E3;
+    --nav-breadcrumb-color: #26374B;
+    --nav-splitbar-bg-color: #D5DCE4;
+    --nav-splitbar-handle-color: #8A95A3;
+    --nav-text-normal-color: #26374B;
+    --nav-menu-button-color: #26374B;
+    --nav-menu-background-color: #FFFFFF;
+    --nav-menu-foreground-color: #26374B;
+    --nav-menu-active-bg: #E4F2E3;
+    --nav-menu-active-color: #0A670A;
+    --nav-arrow-color: #7C8A99;
+    --nav-arrow-selected-color: #057201;
+    --sync-icon-border-color: #D5DCE4;
+    --sync-icon-background-color: #F5F7FA;
+    --sync-icon-selected-background-color: #E4F2E3;
+    --sync-icon-color: #8A95A3;
+    --sync-icon-selected-color: #057201;
+    --toc-background-color: #F5F7FA;
+    --toc-border-color: #D5DCE4;
+    --toc-header-color: #01337F;
+
+    --search-foreground-color: #5F6C7A;
+    --search-active-color: #17212E;
+    --search-filter-background-color: #FFFFFF;
+    --search-filter-foreground-color: #17212E;
+    --search-filter-highlight-bg-color: #0A670A;
+    --search-results-foreground-color: #0A670A;
+    --search-results-background-color: #FFFFFF;
+    --search-box-border-color: #B9C3CE;
+
+    --code-keyword-color: #6B27B5;
+    --code-type-keyword-color: #00665A;
+    --code-flow-keyword-color: #6B27B5;
+    --code-comment-color: #596675;
+    --code-preprocessor-color: #6E6000;
+    --code-string-literal-color: #9C4100;
+    --code-char-literal-color: #9C4100;
+    --fragment-foreground-color: #17212E;
+    --fragment-background-color: #F5F7FA;
+    --fragment-border-color: #DCE2E9;
+    --fragment-lineno-border-color: #C1A900;
+    --fragment-lineno-background-color: #EAEFF5;
+    --fragment-lineno-foreground-color: #596675;
+    --fragment-lineno-link-fg-color: #0A670A;
+    --fragment-lineno-link-bg-color: #EAEFF5;
+    --fragment-lineno-link-hover-fg-color: #0A670A;
+    --fragment-lineno-link-hover-bg-color: #D3E5FC;
+    --tooltip-background-color: #FFFFFF;
+    --tooltip-declaration-color: #00665A;
+    --tooltip-doc-color: #52606F;
+    --tooltip-link-color: #0A670A;
+}
+
+html.dark-mode {
+    --qicad-header-top: #102B4D;
+    --qicad-header-bottom: #0A1B31;
+
+    --page-background-color: #10161E;
+    --page-foreground-color: #D8DFE7;
+    --page-link-color: #74CB72;
+    --page-visited-link-color: #74CB72;
+    --page-external-link-color: #52C7B5;
+
+    --index-odd-item-bg-color: #161E28;
+    --index-even-item-bg-color: #10161E;
+    --index-header-color: #A5CCFB;
+    --index-separator-color: #5F6E7F;
+
+    --header-background-color: #10161E;
+    --header-separator-color: #2A3543;
+    --group-header-separator-color: #2A3543;
+    --group-header-color: #A5CCFB;
+    --footer-foreground-color: #93A1B0;
+    --citation-label-color: #A5CCFB;
+    --glow-color: #8A7900;
+    --title-background-color: #10161E;
+    --title-separator-color: #2A3543;
+    --blockquote-background-color: #161E28;
+    --blockquote-border-color: #3E9A3B;
+    --scrollbar-thumb-color: #3B4958;
+    --scrollbar-background-color: #161E28;
+
+    --icon-background-color: #1F7A1C;
+    --icon-foreground-color: #FFFFFF;
+    --icon-folder-open-fill-color: #01337F;
+    --icon-folder-fill-color: #1D4C94;
+    --icon-folder-border-color: #A5CCFB;
+    --icon-doc-fill-color: #1D2836;
+    --icon-doc-border-color: #A5CCFB;
+
+    --memdecl-background-color: #18212C;
+    --memdecl-foreground-color: #BAC5D0;
+    --memdecl-template-color: #C6A5F2;
+    --memdecl-border-color: #2A3543;
+    --memdef-border-color: #344152;
+    --memdef-title-background-color: #1D2836;
+    --memdef-proto-background-color: #1D2836;
+    --memdef-proto-text-color: #D8DFE7;
+    --memdef-param-name-color: #FFA566;
+    --memdef-template-color: #C6A5F2;
+
+    --table-cell-border-color: #2A3543;
+    --table-header-background-color: #183B6B;
+    --table-header-foreground-color: #FFFFFF;
+
+    --label-background-color: #173A1A;
+    --label-left-top-border-color: #2B5F2D;
+    --label-right-bottom-border-color: #2B5F2D;
+    --label-foreground-color: #A6E0A3;
+
+    --nav-background-color: #141B24;
+    --nav-foreground-color: #D8DFE7;
+    --nav-border-color: #2A3543;
+    --nav-breadcrumb-separator-color: #2A3543;
+    --nav-breadcrumb-active-bg: #1A3320;
+    --nav-breadcrumb-color: #BAC5D0;
+    --nav-splitbar-bg-color: #2A3543;
+    --nav-splitbar-handle-color: #6B7B8C;
+    --nav-text-normal-color: #C3CDD8;
+    --nav-menu-button-color: #C3CDD8;
+    --nav-menu-background-color: #10161E;
+    --nav-menu-foreground-color: #C3CDD8;
+    --nav-menu-active-bg: #1A3320;
+    --nav-menu-active-color: #74CB72;
+    --nav-arrow-color: #6B7B8C;
+    --nav-arrow-selected-color: #74CB72;
+    --sync-icon-border-color: #2A3543;
+    --sync-icon-background-color: #141B24;
+    --sync-icon-selected-background-color: #1A3320;
+    --sync-icon-color: #6B7B8C;
+    --sync-icon-selected-color: #74CB72;
+    --toc-background-color: #141B24;
+    --toc-border-color: #2A3543;
+    --toc-header-color: #A5CCFB;
+
+    --search-background-color: #18212C;
+    --search-foreground-color: #A3B0BD;
+    --search-active-color: #FFFFFF;
+    --search-filter-background-color: #18212C;
+    --search-filter-foreground-color: #D8DFE7;
+    --search-filter-border-color: #3B4958;
+    --search-filter-highlight-text-color: #FFFFFF;
+    --search-filter-highlight-bg-color: #1F6E1D;
+    --search-results-background-color: #18212C;
+    --search-results-foreground-color: #74CB72;
+    --search-results-border-color: #3B4958;
+    --search-box-border-color: #3B4958;
+
+    --code-keyword-color: #C6A5F2;
+    --code-type-keyword-color: #52C7B5;
+    --code-flow-keyword-color: #C6A5F2;
+    --code-comment-color: #93A1B0;
+    --code-preprocessor-color: #D9C43A;
+    --code-string-literal-color: #FFA566;
+    --code-char-literal-color: #FFA566;
+    --fragment-foreground-color: #D8DFE7;
+    --fragment-background-color: #18212C;
+    --fragment-border-color: #2A3543;
+    --fragment-lineno-border-color: #8A7900;
+    --fragment-lineno-background-color: #141B24;
+    --fragment-lineno-foreground-color: #93A1B0;
+    --fragment-lineno-link-fg-color: #74CB72;
+    --fragment-lineno-link-bg-color: #141B24;
+    --fragment-lineno-link-hover-fg-color: #74CB72;
+    --fragment-lineno-link-hover-bg-color: #1D2836;
+    --tooltip-foreground-color: #D8DFE7;
+    --tooltip-background-color: #1D2836;
+    --tooltip-arrow-background-color: #1D2836;
+    --tooltip-border-color: #3B4958;
+    --tooltip-doc-color: #BAC5D0;
+    --tooltip-declaration-color: #52C7B5;
+    --tooltip-link-color: #74CB72;
+}
+
+/* One family for everything but code: the system's own. */
+html, html.dark-mode {
+    --font-family-normal: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", Helvetica, Arial, sans-serif;
+    --font-family-nav: var(--font-family-normal);
+    --font-family-title: var(--font-family-normal);
+    --font-family-toc: var(--font-family-normal);
+    --font-family-search: var(--font-family-normal);
+    --font-family-tooltip: var(--font-family-normal);
+    --font-family-monospace: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, "Ubuntu Mono", monospace;
+}
+
+/* --- the header: navy, with the gold of the arrows under it ------------------ */
+
+#titlearea {
+    background: linear-gradient(var(--qicad-header-top), var(--qicad-header-bottom));
+    border-bottom: 3px solid var(--qicad-gold);
+    padding: 4px 8px;
+    box-sizing: border-box;
+}
+/* The icon has a margin of a tenth of its size, which the header does without. */
+#projectlogo {
+    padding: 0;
+    vertical-align: middle;
+}
+#projectlogo img {
+    display: block;
+    width: 64px;
+    height: 64px;
+    margin: -4px 4px -4px -4px;
+}
+#projectalign {
+    padding: 0;
+    vertical-align: middle;
+}
+#projectname {
+    color: #FFFFFF;
+    font-size: 24px;
+    font-weight: 600;
+    line-height: 28px;
+    padding: 0;
+}
+#projectnumber {
+    color: #E3D25A;
+    font-size: 14px;
+    font-weight: 400;
+}
+#projectbrief {
+    color: #C9D8EA;
+    font-size: 13px;
+    line-height: 18px;
+    padding: 0;
+}
+.sm-dox a.current {
+    color: var(--page-link-color);
+}
+
+/* Doxygen's light and dark toggle, as a switch at the right of the header: a sun
+   and a moon, with the gold behind the one in use.  Doxygen puts it by the search
+   box and puts it back there when the window is resized, so it is placed from
+   here; the header does not scroll, so neither need the switch. */
+#titlearea {
+    padding-right: 92px;
+}
+dark-mode-toggle, #searchBoxPos1 dark-mode-toggle {
+    position: fixed;
+    top: 17px;
+    right: 16px;
+    box-sizing: border-box;
+    width: 60px;
+    height: 30px;
+    margin: 0;
+    padding: 0;
+    border: 1px solid #6F87A3;
+    border-radius: 15px;
+    background: #071628;
+    cursor: pointer;
+}
+dark-mode-toggle > svg {
+    display: none;
+}
+dark-mode-toggle::before {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: #E3D25A;
+    transition: transform 0.15s;
+}
+html.dark-mode dark-mode-toggle::before {
+    transform: translateX(30px);
+}
+dark-mode-toggle::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image:
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23071628' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='4.5'/%3E%3Cpath d='M12 1.5v2.5M12 20v2.5M1.5 12h2.5M20 12h2.5M4.6 4.6l1.7 1.7M17.7 17.7l1.7 1.7M4.6 19.4l1.7-1.7M17.7 6.3l1.7-1.7'/%3E%3C/svg%3E"),
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23C9D8EA'%3E%3Cpath d='M20.5 14.5A9 9 0 0 1 9.5 3.5a9 9 0 1 0 11 11z'/%3E%3C/svg%3E");
+    background-position: 6px 6px, 36px 6px;
+    background-repeat: no-repeat;
+    background-size: 16px 16px;
+}
+html.dark-mode dark-mode-toggle::after {
+    background-image:
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23C9D8EA' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='4.5'/%3E%3Cpath d='M12 1.5v2.5M12 20v2.5M1.5 12h2.5M20 12h2.5M4.6 4.6l1.7 1.7M17.7 17.7l1.7 1.7M4.6 19.4l1.7-1.7M17.7 6.3l1.7-1.7'/%3E%3C/svg%3E"),
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23071628'%3E%3Cpath d='M20.5 14.5A9 9 0 0 1 9.5 3.5a9 9 0 1 0 11 11z'/%3E%3C/svg%3E");
+}
+dark-mode-toggle:hover {
+    border-color: #E3D25A;
+}
+dark-mode-toggle:focus-visible {
+    outline: 2px solid #E3D25A;
+    outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+    dark-mode-toggle::before {
+        transition: none;
+    }
+}
+
+/* --- reading ----------------------------------------------------------------- */
+
+div.contents, .contents div, .contents p, .contents dl, .contents table, .contents li {
+    font-size: 15px;
+    line-height: 1.6;
+}
+div.contents {
+    margin: 16px 20px 48px;
+    max-width: 1200px;
+}
+/* Lines no longer than the eye follows back. */
+.textblock > p, .textblock > ul, .textblock > ol, .memdoc > p, .memdoc > ul, .memdoc > ol {
+    max-width: 48em;
+}
+.title {
+    color: var(--page-foreground-color);
+    font-size: 24px;
+    font-weight: 600;
+    line-height: 32px;
+    margin: 8px 10px;
+}
+.contents h1, .contents h2, .contents h3 {
+    line-height: 1.3;
+}
+.textblock h1, .textblock h2.doxsection, .textblock h3 {
+    color: var(--group-header-color);
+}
+.textblock h1 {
+    font-size: 22px;
+    margin: 1.6em 0 0.5em;
+}
+.textblock h2 {
+    font-size: 18px;
+    margin: 1.4em 0 0.4em;
+}
+h2.groupheader, td h2.groupheader {
+    border-bottom: 1px solid var(--group-header-separator-color);
+    box-shadow: none;
+    margin-right: 0;
+    font-size: 20px;
+    font-weight: 600;
+}
+.contents .textblock a:hover, .contents .memdoc a:hover, .contents .mdescRight a:hover, .contents .memItemRight a:hover {
+    text-decoration: underline;
+}
+a:focus-visible, input:focus-visible {
+    outline: 2px solid var(--nav-arrow-selected-color);
+    outline-offset: 1px;
+}
+
+/* Members: what stands out is the name, not the types around it. */
+.contents .memberdecls tr[class^='memitem'] td {
+    font-size: 13.5px;
+    padding-top: 5px;
+    padding-bottom: 5px;
+}
+.memItemLeft a.el, .memproto a.el {
+    font-weight: 400;
+}
+a.el {
+    font-weight: 600;
+}
+.contents .mdescRight {
+    font-size: 14.5px;
+    padding-top: 3px;
+    padding-bottom: 8px;
+}
+.contents .memname, .contents .memname td {
+    font-size: 13px;
+}
+.contents .memtitle {
+    font-size: 16px;
+    font-weight: 600;
+}
+.memdoc {
+    padding: 8px 14px 6px;
+}
+span.mlabel {
+    font-size: 11px;
+    padding: 2px 6px;
+}
+
+/* Inheritance diagrams are pictures, drawn in black on white whatever the page is.
+   On a dark page they are inverted, which makes the boxes dark and the text light;
+   the rest keeps the boxes a blue grey, and the arrows bright enough to follow. */
+html.dark-mode div.dyncontent img[src$=".png"] {
+    filter: invert(0.9) sepia(0.7) hue-rotate(180deg) brightness(1.4);
+}
+
+/* Code, in lines and in prose. */
+span.tt {
+    font-size: 0.92em;
+}
+.contents div.fragment {
+    border-radius: 4px;
+    padding: 8px 10px;
+}
+.contents div.line {
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+table.markdownTable td, table.markdownTable th {
+    padding: 6px 12px;
+}
+th.markdownTableHeadLeft, th.markdownTableHeadRight, th.markdownTableHeadCenter, th.markdownTableHeadNone {
+    font-size: 100%;
+    text-align: left;
+}
+table.markdownTable tr:nth-child(even) td {
+    background-color: var(--index-odd-item-bg-color);
+}
+
+/* Navigation: green is for where the reader is. */
+#nav-tree a, ul.page-outline a {
+    color: var(--nav-text-normal-color);
+}
+#nav-tree .selected a {
+    color: var(--page-link-color);
+}
+#nav-tree .label, ul.page-outline div.item {
+    font-size: 13px;
+}
+#nav-tree .selected {
+    box-shadow: inset 3px 0 var(--qicad-gold);
+}
+#nav-tree .selected .label a {
+    font-weight: 600;
+}
+
+@media print {
+    dark-mode-toggle {
+        display: none;
+    }
+    #titlearea {
+        background: none;
+    }
+    #projectname, #projectnumber, #projectbrief {
+        color: #000000;
+    }
+}

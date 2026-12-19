@@ -1,4 +1,5 @@
-// A box moved by a transform, keeping its orientation, templated like Box.
+/// @file
+/// A box moved by a transform, keeping its orientation, templated like Box.
 #pragma once
 
 #include <algorithm>
@@ -21,10 +22,10 @@ namespace qicad::geo {
     struct OrientedBox {
         using value_type = T;
 
-        static constexpr std::size_t dimensions = N;
+        static constexpr std::size_t dimensions = N;  ///< How many dimensions it has.
 
-        Box<N, T> box;
-        Matrix<N + 1, N + 1, T> matrix = Matrix<N + 1, N + 1, T>::identity();
+        Box<N, T> box;                                                         ///< The box, before it is placed.
+        Matrix<N + 1, N + 1, T> matrix = Matrix<N + 1, N + 1, T>::identity();  ///< What places it.
 
         /// The corner of `box` taking, for each axis `i`, `box.end[i]` when bit
         /// `i` of `index` is set and `box.start[i]` otherwise, as placed.
@@ -85,9 +86,13 @@ namespace qicad::geo {
         return {*this, matrix};
     }
 
+    /// A OrientedBox of floats, in 2 dimensions.
     using OrientedBox2f = OrientedBox<2, float>;
+    /// A OrientedBox of doubles, in 2 dimensions.
     using OrientedBox2d = OrientedBox<2, double>;
+    /// A OrientedBox of floats, in 3 dimensions.
     using OrientedBox3f = OrientedBox<3, float>;
+    /// A OrientedBox of doubles, in 3 dimensions.
     using OrientedBox3d = OrientedBox<3, double>;
 
 }  // namespace qicad::geo

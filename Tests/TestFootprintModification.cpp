@@ -1,4 +1,5 @@
-// Board::modifyItems() and the language of placed footprints.
+/// @file
+/// Board::modifyItems() and the language of placed footprints.
 #include <cmath>
 #include <filesystem>
 #include <fstream>

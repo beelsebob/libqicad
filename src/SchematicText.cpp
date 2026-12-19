@@ -1,4 +1,5 @@
-// The text variables of a schematic's pages and symbols.
+/// @file
+/// The text variables of a schematic's pages and symbols.
 #include "Detail/SchematicText.hpp"
 #include "Detail/ProjectSheets.hpp"
 #include "Detail/SchematicDrawing.hpp"

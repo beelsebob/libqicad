@@ -1,9 +1,10 @@
-// Uniting a STEP part's prisms (see StepFusion.hpp).  The slabs' regions and
-// the flat faces between them come from plane booleans, whose results meet
-// only to within their tolerance: here points within the file's uncertainty
-// of one another are made one, so that no edge is shorter than that, and each
-// edge is cut where another's end lies on it, so that every face meets its
-// neighbours along the same edges, each used once each way.
+/// @file
+/// Uniting a STEP part's prisms (see StepFusion.hpp).  The slabs' regions and
+/// the flat faces between them come from plane booleans, whose results meet
+/// only to within their tolerance: here points within the file's uncertainty
+/// of one another are made one, so that no edge is shorter than that, and each
+/// edge is cut where another's end lies on it, so that every face meets its
+/// neighbours along the same edges, each used once each way.
 #include "Detail/StepFusion.hpp"
 
 #include <algorithm>
@@ -382,6 +383,7 @@ namespace qicad::detail::step {
                 Kind kind = Kind::Up;
             };
 
+            /// A face of the solid fused: a side, or a flat top or bottom.
             struct Face {
                 std::optional<Curve> side;
                 double bottom = 0.0;

@@ -1,14 +1,15 @@
-// Checking footprints as KiCad's Footprint Checker does, as
-// `docs/Footprint Checker.md` describes it: courtyards, the declared mounting
-// type, how pads are made, holes and pads too near one another, net ties, and
-// silkscreen over openings in the mask.  It looks at the footprint alone, and
-// changes nothing: for clearances on a board, see Board::checkDesignRules().
-// Lengths are millimetres, in the footprint's own frame.
-//
-//     const auto footprint = Footprint::read("R_0603.kicad_mod");
-//     for (const auto& finding : footprintChecker::check(footprint->content(), environment).findings) {
-//         std::println("{}", footprintChecker::describe(finding, footprint->content()));
-//     }
+/// @file
+/// Checking footprints as KiCad's Footprint Checker does, as
+/// `docs/Footprint Checker.md` describes it: courtyards, the declared mounting
+/// type, how pads are made, holes and pads too near one another, net ties, and
+/// silkscreen over openings in the mask.  It looks at the footprint alone, and
+/// changes nothing: for clearances on a board, see Board::checkDesignRules().
+/// Lengths are millimetres, in the footprint's own frame.
+///
+///     const auto footprint = Footprint::read("R_0603.kicad_mod");
+///     for (const auto& finding : footprintChecker::check(footprint->content(), environment).findings) {
+///         std::println("{}", footprintChecker::describe(finding, footprint->content()));
+///     }
 #pragma once
 
 #include <cstddef>
@@ -34,49 +35,49 @@ namespace qicad::footprintChecker {
         OpenCourtyard,       ///< A run of shapes that does not close.
         CrossingCourtyard,   ///< One that crosses itself or another, or is drawn twice.
         // missing_courtyard
-        MissingCourtyard,
+        MissingCourtyard,  ///< No courtyard, on either side.
         // footprint_type_mismatch
         WrongMountingType,   ///< The pads are not of the type the footprint declares.
         // padstack_invalid
-        NoSize,
-        SeparateCustomShapes,    ///< A custom pad's shapes do not make one.
-        ExcessiveTrapezoidDelta,
-        NegativeRatio,           ///< A corner radius or chamfer ratio.
-        ExcessiveChamfer,
-        DrillOnSurfacePad,
-        DrillTooSmall,
-        NonComponentPadWithoutCopper,
-        InnerPadWithMaskOrPaste,  ///< A non-component pad on no outer copper.
+        NoSize,                        ///< A width or height that is not above 0.
+        SeparateCustomShapes,          ///< A custom pad's shapes do not make one.
+        ExcessiveTrapezoidDelta,       ///< A trapezoid delta larger than the pad.
+        NegativeRatio,                 ///< A corner radius or chamfer ratio.
+        ExcessiveChamfer,              ///< A chamfer ratio that is too large.
+        DrillOnSurfacePad,             ///< A drill in a pad of a type with no hole.
+        DrillTooSmall,                 ///< A drill too narrow to make.
+        NonComponentPadWithoutCopper,  ///< A non-component pad on no copper layer.
+        InnerPadWithMaskOrPaste,       ///< A non-component pad on no outer copper.
         // through_hole_pad_without_hole
-        NoHole,
+        NoHole,  ///< A through-hole pad with no drill.
         // padstack
-        ExcessiveRadius,
-        HoleLeavesNoCopper,
-        HoleOutsidePad,
-        HoleWithoutOuterCopper,
-        ConnectorWithPaste,
+        ExcessiveRadius,         ///< A corner radius ratio that is too large.
+        HoleLeavesNoCopper,      ///< A hole that takes all of its pad's copper.
+        HoleOutsidePad,          ///< A hole that is not inside its pad.
+        HoleWithoutOuterCopper,  ///< A hole with copper on no outer layer.
+        ConnectorWithPaste,      ///< An edge connector's pad with solder paste.
         BothOuterCopperLayers,   ///< KiCad 10.
         SeveralCopperLayers,     ///< KiCad 11.
-        OnlyInnerCopper,
-        WrongSideMask,
-        WrongSidePaste,
+        OnlyInnerCopper,         ///< A surface pad with copper on inner layers alone.
+        WrongSideMask,           ///< A surface pad whose solder mask opening is on the other side.
+        WrongSidePaste,          ///< A surface pad whose solder paste is on the other side.
         PropertyDoesNotFit,      ///< The fabrication property, with the pad's type or hole.
-        NegativeClearance,
-        MaskMarginTooNegative,
-        NoPasteLeft,
+        NegativeClearance,       ///< A clearance below 0.
+        MaskMarginTooNegative,   ///< A solder mask margin that closes the opening.
+        NoPasteLeft,             ///< A solder paste margin that leaves no paste.
         InnerPadWithoutStackup,  ///< A non-component pad's, of a footprint that takes a board's inner layers.
         // holes_co_located
-        HolesCoLocated,
+        HolesCoLocated,  ///< Two holes in one place.
         // hole_to_hole
-        HoleCentreInHole,
+        HoleCentreInHole,  ///< A hole whose centre is in another.
         // shorting_items
-        PadsTouch,
-        CopperBridgesPads,       ///< In a net tie, between pads it does not tie.
+        PadsTouch,          ///< Pads of different numbers that touch.
+        CopperBridgesPads,  ///< In a net tie, between pads it does not tie.
         // footprint
         UnknownNetTiePad,        ///< A net tie names a number no pad has.
         PadInSeveralNetTies,     ///< KiCad 11.
         // silk_over_copper
-        SilkscreenOverMaskOpening,
+        SilkscreenOverMaskOpening,  ///< Silkscreen over an opening in the solder mask.
     };
 
     /// The check a problem is reported under, whose identifier is
@@ -85,10 +86,11 @@ namespace qicad::footprintChecker {
     /// What is wrong, as a person reads it: `the hole leaves no copper`.
     [[nodiscard]] std::string_view to_string(Problem problem) noexcept;
 
+    /// Something wrong with a footprint.
     struct Finding {
-        Problem problem{};
-        Severity severity = Severity::Error;
-        Point2d position;
+        Problem problem{};                    ///< What is wrong.
+        Severity severity = Severity::Error;  ///< How much it matters.
+        Point2d position;                     ///< Where it is, in the footprint's frame.
         /// The items at fault, as indices into the footprint's `items`; none for
         /// what is wrong with the footprint as a whole.  Of two pads, the earlier
         /// first; of a bridge, the two pads and then the copper; of silkscreen, the
@@ -100,13 +102,15 @@ namespace qicad::footprintChecker {
         /// UnknownNetTiePad and PadInSeveralNetTies: the pad number.
         std::string number;
 
+        /// The check it is reported under.
         [[nodiscard]] drc::Check check() const noexcept { return checkOf(problem); }
 
         friend bool operator==(const Finding&, const Finding&) = default;
     };
 
+    /// How a footprint is checked.
     struct Options {
-        CheckerRelease release = CheckerRelease::KiCad10;
+        CheckerRelease release = CheckerRelease::KiCad10;  ///< The release of KiCad whose checks are made.
         /// Whether the footprint is a board's copy rather than a library's, which
         /// makes a missing courtyard a warning.
         bool onBoard = false;
@@ -125,6 +129,7 @@ namespace qicad::footprintChecker {
     /// as it is reset.
     [[nodiscard]] Severity defaultSeverity(drc::Check check, bool onBoard = false) noexcept;
 
+    /// What a check of a footprint found.
     struct Report {
         /// Courtyards, mounting type, each pad, pairs of pads, net ties and then
         /// silkscreen.
@@ -166,8 +171,11 @@ namespace qicad::footprintChecker {
     /// library's own words: `pad 1 and pad 2 touch`.
     [[nodiscard]] std::string describe(const Finding& finding, const board::FootprintContent& footprint);
 
-    /// `{"findings": [{"check": ID, "severity": SEVERITY, "message": TEXT, "x": X, "y": Y,
-    ///  "layer": LAYER?, "items": [{"index": N, "description": TEXT, "uuid": UUID?}]}], "warnings": [TEXT]}`
+    /// `report`, of `footprint`, as JSON:
+    ///
+    ///     {"findings": [{"check": ID, "severity": SEVERITY, "message": TEXT, "x": X, "y": Y,
+    ///                    "layer": LAYER?, "items": [{"index": N, "description": TEXT, "uuid": UUID?}]}],
+    ///      "warnings": [TEXT]}
     [[nodiscard]] Json encode(const Report& report, const board::FootprintContent& footprint);
 
 }  // namespace qicad::footprintChecker

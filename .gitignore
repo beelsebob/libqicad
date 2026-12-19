@@ -3,3 +3,6 @@ build/
 !ThirdParty/PdfiumBuild/build/
 .DS_Store
 __pycache__/
+# The reference documentation, made by the docs target.
+/docs/api/
+/docs/project/

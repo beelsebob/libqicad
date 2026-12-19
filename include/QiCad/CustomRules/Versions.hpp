@@ -1,4 +1,5 @@
-// Format versions of the custom design-rules file (`*.kicad_dru`).
+/// @file
+/// Format versions of the custom design-rules file (`*.kicad_dru`).
 #pragma once
 
 #include <cstdint>

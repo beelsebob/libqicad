@@ -1,9 +1,10 @@
-// How long finding an item's copper takes: layer removal deciding whether
-// lands are connected, and a footprint's pads, and how that grows with the
-// number of items on the board.  Each case checks its
-// results, a time limit at its largest size and how fast the time grows, and
-// prints what it measured.  The limits are for an optimised library on a
-// desktop machine; an unoptimised one gets `slowdown` times as long.
+/// @file
+/// How long finding an item's copper takes: layer removal deciding whether
+/// lands are connected, and a footprint's pads, and how that grows with the
+/// number of items on the board.  Each case checks its
+/// results, a time limit at its largest size and how fast the time grows, and
+/// prints what it measured.  The limits are for an optimised library on a
+/// desktop machine; an unoptimised one gets `slowdown` times as long.
 #include <chrono>
 #include <cmath>
 #include <cstddef>

@@ -1,3 +1,5 @@
+/// @file
+/// What components are, read from their fields: see ComponentProperties.hpp.
 #include "QiCad/ComponentProperties.hpp"
 
 #include <algorithm>
@@ -19,9 +21,10 @@ namespace qicad {
 
     namespace {
 
-        constexpr std::string_view omega = "\u03A9";      // GREEK CAPITAL LETTER OMEGA, as parseQuantity() gives ohms
-        constexpr std::string_view plusMinus = "\u00B1";  // PLUS-MINUS SIGN
+        constexpr std::string_view omega = "\u03A9";      ///< GREEK CAPITAL LETTER OMEGA, as parseQuantity() gives ohms
+        constexpr std::string_view plusMinus = "\u00B1";  ///< PLUS-MINUS SIGN
 
+        /// How a property is kept in fields.
         struct PropertyEntry {
             ComponentProperty property;
             /// Its unit; empty for text.

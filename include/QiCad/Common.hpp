@@ -1,6 +1,7 @@
-// Common vocabulary types shared by every KiCad file format handled by
-// qicad: errors, validation modes, read/write options and small value
-// types that appear in more than one document.
+/// @file
+/// Common vocabulary types shared by every KiCad file format handled by
+/// qicad: errors, validation modes, read/write options and small value
+/// types that appear in more than one document.
 #pragma once
 
 #include <cstddef>
@@ -27,15 +28,15 @@ namespace qicad {
     /// list, and are given in order: a list's elements are numbered from 1 when
     /// it is first used, and each element added later takes the next number.
     struct ItemId {
-        std::uint64_t value = 0;
+        std::uint64_t value = 0;  ///< The number itself; 0 for none.
 
         friend auto operator<=>(const ItemId&, const ItemId&) = default;
     };
 
     /// A side of the board.
     enum class BoardSide {
-        Front = 0,
-        Back = 1,
+        Front = 0,  ///< The front, or top.
+        Back = 1,   ///< The back, or bottom.
     };
 
     /// JSON value type used for preserved (unknown or uninterpreted) data.
@@ -85,8 +86,8 @@ namespace qicad {
 
     /// An error: what kind of problem occurred and a detailed description.
     struct Error {
-        ErrorCode code{};
-        std::string message;
+        ErrorCode code{};     ///< What kind of problem it is.
+        std::string message;  ///< What went wrong, for a person to read.
 
         friend bool operator==(const Error&, const Error&) = default;
     };
@@ -101,7 +102,7 @@ namespace qicad {
     /// A release of KiCad whose formats, older than the newest this library
     /// writes, a document can be written in.
     enum class KiCadRelease {
-        V10 = 10,
+        V10 = 10,  ///< KiCad 10.
     };
 
     /// How strictly a document is checked.
@@ -116,8 +117,9 @@ namespace qicad {
         Lenient,
     };
 
+    /// How a document is read.
     struct ReadOptions {
-        Validation validation = Validation::Strict;
+        Validation validation = Validation::Strict;  ///< How strictly it is checked.
         /// Schematics only: the name of the project that contains the schematic.
         /// Instance data converted from legacy root stores is filed under this
         /// project name (empty when there is no project context).
@@ -142,6 +144,7 @@ namespace qicad {
         bool upgradeSettings = false;
     };
 
+    /// How a document is written.
     struct WriteOptions {
         /// Strict: the serialized document is re-validated and any invalid value
         /// (including invalid values preserved in `extra`) fails the write.
@@ -211,11 +214,13 @@ namespace qicad {
     /// lenient mode (always empty in strict mode).
     template <class T>
     struct ReadResult {
-        T value;
-        std::vector<Error> diagnostics;
+        T value;                         ///< The document read.
+        std::vector<Error> diagnostics;  ///< What was read past, or could not be done.
     };
 
+    /// Any number of strings, in order.
     using StringList = std::vector<std::string>;
+    /// Strings by name, in order of name.
     using StringMap = std::map<std::string, std::string>;
 
     /// Whether `id` is a canonical UUID: 36 characters, lower-case hexadecimal
@@ -230,11 +235,13 @@ namespace qicad {
     public:
         Uuid() = default;
 
+        /// The UUID that `text` is, whatever it is.
         explicit Uuid(std::string text) noexcept : _text(std::move(text)) {}
 
         /// The text exactly as read or given.
         [[nodiscard]] const std::string& str() const noexcept { return _text; }
 
+        /// Whether it is none: no text at all.
         [[nodiscard]] bool empty() const noexcept { return _text.empty(); }
 
         /// Whether the text is canonical (isCanonicalUuid).
@@ -247,6 +254,7 @@ namespace qicad {
         std::string _text;
     };
 
+    /// Any number of UUIDs, in order.
     using UuidList = std::vector<Uuid>;
 
     /// A new random (version 4) UUID in canonical 8-4-4-4-12 form.
@@ -264,13 +272,14 @@ namespace qicad {
         Error,    ///< "error"
     };
 
+    /// The text given beside each severity above: `"error"` and so on.
     [[nodiscard]] std::string_view to_string(Severity severity) noexcept;
 
     /// The program that produced an S-expression document: `(generator NAME)`
     /// and, in formats that have it, `(generator_version VERSION)`.
     struct Generator {
-        std::string name;
-        std::optional<std::string> version;
+        std::string name;                    ///< The program's name.
+        std::optional<std::string> version;  ///< The program's version.
 
         /// This library, "qicad" with its version: what a new document names,
         /// and what a writer that must identify itself writes.
@@ -281,7 +290,9 @@ namespace qicad {
 
 }  // namespace qicad
 
+/// Hashes a UUID by its text.
 template <>
 struct std::hash<qicad::Uuid> {
+    /// The hash of `id`'s text.
     std::size_t operator()(const qicad::Uuid& id) const noexcept { return std::hash<std::string>{}(id.str()); }
 };

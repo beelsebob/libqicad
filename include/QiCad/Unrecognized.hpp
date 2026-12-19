@@ -1,7 +1,8 @@
-// Material of the S-expression formats that this library keeps but does not
-// interpret: comment lines, and forms it does not type (members of a newer
-// format, say).  Both are written back as they were read, so that a
-// read/write cycle loses nothing.
+/// @file
+/// Material of the S-expression formats that this library keeps but does not
+/// interpret: comment lines, and forms it does not type (members of a newer
+/// format, say).  Both are written back as they were read, so that a
+/// read/write cycle loses nothing.
 #pragma once
 
 #include <memory>
@@ -16,7 +17,7 @@ namespace qicad {
 
     /// A whole-line `#` comment.  `text` is everything after the `#`.
     struct Comment {
-        std::string text;
+        std::string text;  ///< The comment's text.
 
         friend bool operator==(const Comment&, const Comment&) = default;
     };

@@ -1,5 +1,6 @@
-// Files embedded in a document (`embedded_files`): in boards, footprints,
-// schematics and library symbols.
+/// @file
+/// Files embedded in a document (`embedded_files`): in boards, footprints,
+/// schematics and library symbols.
 #pragma once
 
 #include <optional>
@@ -12,12 +13,13 @@
 
 namespace qicad {
 
+    /// What an embedded file is.
     enum class EmbeddedFileType {
-        Datasheet,
-        Font,
-        Model,
-        Worksheet,
-        Other
+        Datasheet,  ///< A datasheet.
+        Font,       ///< A font.
+        Model,      ///< A 3D model.
+        Worksheet,  ///< A worksheet.
+        Other       ///< Anything else.
     };
 
     /// `(file (name N) (type TYPE) [(data | CHUNK... |)] (checksum C))` in
@@ -25,11 +27,11 @@ namespace qicad {
     /// atoms; concatenated and decoded they are the compressed payload.  The
     /// checksum applies to the decoded file and is never recomputed.
     struct EmbeddedFile {
-        std::string name;
-        EmbeddedFileType type = EmbeddedFileType::Other;
-        std::optional<StringList> data;
-        std::optional<std::string> checksum;
-        Extra extra;
+        std::string name;                                 ///< The file's name.
+        EmbeddedFileType type = EmbeddedFileType::Other;  ///< What it is.
+        std::optional<StringList> data;                   ///< Its content, compressed and encoded as base64, in chunks.
+        std::optional<std::string> checksum;              ///< The checksum of the file itself.
+        Extra extra;                                      ///< What else it holds: comments, and members this library does not type.
 
         friend bool operator==(const EmbeddedFile&, const EmbeddedFile&) = default;
     };

@@ -1,13 +1,14 @@
-// What every document has in common: its content, held read-only, changed
-// only through transactions that are recorded for undo and redo, and the
-// identifiers of the elements of its lists.
-//
-// Each document class (Board, Schematic, ...) derives from Document over a
-// plain content struct (board::Content, schematic::Content, ...) and
-// specializes Mutable, whose named operations are the only way to change it.
-// A content struct is an ordinary value: readers fill one, other documents
-// embed one (a footprint in a board, a board in a design block), and a
-// document is made from one.
+/// @file
+/// What every document has in common: its content, held read-only, changed
+/// only through transactions that are recorded for undo and redo, and the
+/// identifiers of the elements of its lists.
+///
+/// Each document class (Board, Schematic, ...) derives from Document over a
+/// plain content struct (board::Content, schematic::Content, ...) and
+/// specializes Mutable, whose named operations are the only way to change it.
+/// A content struct is an ordinary value: readers fill one, other documents
+/// embed one (a footprint in a board, a board in a design block), and a
+/// document is made from one.
 #pragma once
 
 #include <cstddef>
@@ -115,6 +116,7 @@ namespace qicad {
     template <class D, class C>
     class Document {
     public:
+        /// The plain value the document holds.
         using Content = C;
 
         /// The content as it stands.
@@ -135,8 +137,10 @@ namespace qicad {
         template <class F>
         Result<void> transaction(std::string name, F&& change);
 
+        /// Whether undo() has anything to undo.
         [[nodiscard]] bool canUndo() const noexcept { return _position > 0; }
 
+        /// Whether redo() has anything to redo.
         [[nodiscard]] bool canRedo() const noexcept { return _position < _transactions.size(); }
 
         /// The name of the transaction undo() would undo, if any.
@@ -195,6 +199,7 @@ namespace qicad {
     protected:
         Document() = default;
 
+        /// A document of `content`, with nothing to undo.
         explicit Document(C content) : _content(std::move(content)) {}
 
         /// Selects the constructor copying a document without its history.

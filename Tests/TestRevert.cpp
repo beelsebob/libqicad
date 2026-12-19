@@ -1,5 +1,6 @@
-// documentModificationState and revert, which compare a document with, and
-// return it to, the point in its undo history where it was read or saved.
+/// @file
+/// documentModificationState and revert, which compare a document with, and
+/// return it to, the point in its undo history where it was read or saved.
 #include <filesystem>
 #include <fstream>
 #include <iterator>

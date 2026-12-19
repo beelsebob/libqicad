@@ -1,5 +1,6 @@
-// Generated objects: a generator's identity, settings and the objects it
-// made.  The conventions of Board.hpp apply.
+/// @file
+/// Generated objects: a generator's identity, settings and the objects it
+/// made.  The conventions of Board.hpp apply.
 #pragma once
 
 #include <optional>
@@ -18,13 +19,13 @@ namespace qicad::board {
     /// `via_stack` belong to later milestones and are refused by the written
     /// format.
     struct GeneratedItem {
-        std::optional<Uuid> uuid = std::nullopt;
-        std::string type;
-        std::optional<std::string> name;
-        std::string layer;
-        bool locked = false;
-        UuidList members;
-        Extra extra;
+        std::optional<Uuid> uuid = std::nullopt;  ///< Its UUID, if it has one.
+        std::string type;                         ///< What generates it, such as `tuning_pattern`.
+        std::optional<std::string> name;          ///< Its name.
+        std::string layer;                        ///< The layer it is on.
+        bool locked = false;                      ///< Whether it is locked.
+        UuidList members;                         ///< The UUIDs of the items it made.
+        Extra extra;                              ///< What else it holds: comments, and members this library does not type.
 
         friend bool operator==(const GeneratedItem&, const GeneratedItem&) = default;
     };

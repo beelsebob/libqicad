@@ -1,5 +1,6 @@
-// Internal: what rendered text reports of the Git repository holding a
-// project.
+/// @file
+/// Internal: what rendered text reports of the Git repository holding a
+/// project.
 #pragma once
 
 #include <cstddef>
@@ -60,6 +61,7 @@ namespace qicad::detail {
 
     private:
         struct Handle;
+        /// A repository open as `handle`.
         explicit Repository(Handle* handle);
         Handle* _handle;
     };

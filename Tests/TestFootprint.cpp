@@ -1,4 +1,5 @@
-// Reading, writing and validating .kicad_mod footprint-library files.
+/// @file
+/// Reading, writing and validating .kicad_mod footprint-library files.
 #include <cmath>
 #include <filesystem>
 #include <format>

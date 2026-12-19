@@ -1,7 +1,8 @@
-// Internal: ISO 10303-21 (STEP) files of the AP242 schema (ISO 10303-242):
-// an assembly of parts, each a set of solids extruded from regions of the
-// plane, kept exact, with their appearance (ISO 10303-46) and material; and
-// of components, other STEP files' products copied in and placed.
+/// @file
+/// Internal: ISO 10303-21 (STEP) files of the AP242 schema (ISO 10303-242):
+/// an assembly of parts, each a set of solids extruded from regions of the
+/// plane, kept exact, with their appearance (ISO 10303-46) and material; and
+/// of components, other STEP files' products copied in and placed.
 #pragma once
 
 #include <filesystem>
@@ -183,12 +184,12 @@ namespace qicad::detail::step {
     /// cannot cut (StepCuts.hpp).
     [[nodiscard]] std::string write(const Model& model, std::vector<std::size_t>* uncut = nullptr);
 
-    /// `value` as an ISO 10303-21 real: the shortest decimal that reads back
-    /// as it, always with a decimal point (`1.`, `0.5`, `1.E-07`).
+    /// `value` as an ISO 10303-21 real.  It is the shortest decimal that reads
+    /// back as it, always with a decimal point (`1.`, `0.5`, `1.E-07`).
     [[nodiscard]] std::string real(double value);
 
-    /// `text` (UTF-8) as an ISO 10303-21 string: quoted, `'` and `\` doubled,
-    /// and anything beyond printable ASCII as `\X2\`-encoded UTF-16.
+    /// `text` (UTF-8) as an ISO 10303-21 string.  It is quoted, `'` and `\`
+    /// doubled, and anything beyond printable ASCII is `\X2\`-encoded UTF-16.
     [[nodiscard]] std::string string(std::string_view text);
 
 }  // namespace qicad::detail::step

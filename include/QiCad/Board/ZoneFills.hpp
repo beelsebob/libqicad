@@ -1,6 +1,7 @@
-// The fills of a board's zones.  A zone's fill is derived from the board, so a
-// Board holds its zones' fills apart from its items: changing them is no edit,
-// and takes no part in undo.
+/// @file
+/// The fills of a board's zones.  A zone's fill is derived from the board, so a
+/// Board holds its zones' fills apart from its items: changing them is no edit,
+/// and takes no part in undo.
 #pragma once
 
 #include <cstddef>
@@ -24,7 +25,7 @@ namespace qicad::board {
         struct Zone {
             /// Whether the zone counts as filled (`fill yes`).
             bool filled = false;
-            std::vector<FilledPolygon> polygons;
+            std::vector<FilledPolygon> polygons;  ///< The parts of its fill.
 
             friend bool operator==(const Zone&, const Zone&) = default;
         };
@@ -35,6 +36,7 @@ namespace qicad::board {
             return found == _zones.end() ? nullptr : found->second.get();
         }
 
+        /// Make `zone` the fill of the zone `item`, or of child `child` of the footprint `item`.
         void set(ItemId item, std::optional<std::size_t> child, Zone zone) { _zones.insert_or_assign(Key{item, child}, std::make_shared<const Zone>(std::move(zone))); }
 
         /// Takes the fill `other` holds for a zone, if any.
@@ -44,6 +46,7 @@ namespace qicad::board {
             }
         }
 
+        /// How many zones have a fill here.
         [[nodiscard]] std::size_t size() const noexcept { return _zones.size(); }
 
         /// Whether each zone's fill is the same in both.

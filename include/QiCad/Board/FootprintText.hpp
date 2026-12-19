@@ -1,5 +1,6 @@
-// Footprint text records and footprint properties.  The conventions of
-// Board.hpp apply.
+/// @file
+/// Footprint text records and footprint properties.  The conventions of
+/// Board.hpp apply.
 #pragma once
 
 #include <cmath>
@@ -17,14 +18,14 @@ namespace qicad::board {
     /// `hidden`, the sibling `hide` (see qicad::Text); the placement is the
     /// owner's `position`.
     struct TextAttributes {
-        qicad::Text text;
+        qicad::Text text;  ///< The text and its effects.
         /// Members of `(effects ...)` other than the typed ones.
         Extra effectsExtra;
-        std::optional<std::string> layer;
+        std::optional<std::string> layer;  ///< The layer it is drawn on.
         /// `knockout` after the layer name: the text is cut out of a filled area.
         bool knockout = false;
-        std::optional<Uuid> uuid;
-        std::optional<bool> locked;
+        std::optional<Uuid> uuid;      ///< Its UUID, if it has one.
+        std::optional<bool> locked;    ///< Whether it is locked.
         std::optional<bool> unlocked;  ///< Keep-upright control; not the inverse of `locked`.
 
         friend bool operator==(const TextAttributes&, const TextAttributes&) = default;
@@ -49,30 +50,31 @@ namespace qicad::board {
         return {position.position, Angled::degrees(position.angle.degrees() + 180.0)};
     }
 
+    /// What a footprint's text stands for.
     enum class TextRole {
-        Reference,
-        Value,
-        User
+        Reference,  ///< The footprint's reference designator.
+        Value,      ///< The footprint's value.
+        User        ///< Text of its own.
     };
 
     /// `(fp_text ROLE TEXT MEMBER ...)`
     struct FootprintText {
-        TextRole role = TextRole::User;
+        TextRole role = TextRole::User;  ///< What it stands for.
         /// `(at X Y [ANGLE])`: an omitted `at` is (0 0) and is written.
         geo::RigidTransform position;
-        TextAttributes attributes;
-        Extra extra;
+        TextAttributes attributes;  ///< How it is drawn and where.
+        Extra extra;                ///< What else it holds: comments, and members this library does not type.
 
         friend bool operator==(const FootprintText&, const FootprintText&) = default;
     };
 
     /// `(property NAME VALUE TEXT-MEMBER ...)` inside a footprint.
     struct FootprintProperty {
-        std::string name;
+        std::string name;  ///< The field's name.
         /// `(at X Y [ANGLE])`: an omitted `at` is (0 0) and is written.
         geo::RigidTransform position;
-        TextAttributes attributes;
-        Extra extra;
+        TextAttributes attributes;  ///< How it is drawn and where.
+        Extra extra;                ///< What else it holds: comments, and members this library does not type.
 
         /// Whether the property is drawn at all, as a field is: not the
         /// reserved footprint filters, `ki_fp_filters`, which are the

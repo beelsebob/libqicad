@@ -1,6 +1,7 @@
-// Schematic::updateFromBoard(): back annotation, as `docs/Schematic and Board
-// Synchronization.md` describes it, with the conventions Schematic.hpp gives
-// where it leaves the choice.
+/// @file
+/// Schematic::updateFromBoard(): back annotation, as `docs/Schematic and Board
+/// Synchronization.md` describes it, with the conventions Schematic.hpp gives
+/// where it leaves the choice.
 #include <algorithm>
 #include <cmath>
 #include <cstddef>

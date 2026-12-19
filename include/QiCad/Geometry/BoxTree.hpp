@@ -1,5 +1,6 @@
-// A tree of axis-aligned boxes, for finding those that overlap a region
-// without looking at the rest, templated like Box.
+/// @file
+/// A tree of axis-aligned boxes, for finding those that overlap a region
+/// without looking at the rest, templated like Box.
 #pragma once
 
 #include <algorithm>
@@ -31,11 +32,12 @@ namespace qicad::geo {
     public:
         using value_type = T;
 
-        static constexpr std::size_t dimensions = N;
+        static constexpr std::size_t dimensions = N;  ///< How many dimensions it has.
 
         /// The tree of no boxes.
         BoxTree() = default;
 
+        /// A tree of `boxes`, each known by its index there.
         explicit BoxTree(std::span<const Box<N, T>> boxes) {
             std::vector<Entry> entries;
             entries.reserve(boxes.size());
@@ -65,6 +67,7 @@ namespace qicad::geo {
         /// The number of boxes.
         [[nodiscard]] std::size_t size() const noexcept { return _indices.size() + _anywhere.size(); }
 
+        /// Whether it holds no boxes.
         [[nodiscard]] bool empty() const noexcept { return size() == 0; }
 
         /// Whether `predicate`, called with the index of each box overlapping
@@ -212,9 +215,13 @@ namespace qicad::geo {
         std::vector<std::size_t> _anywhere;
     };
 
+    /// A BoxTree of floats, in 2 dimensions.
     using BoxTree2f = BoxTree<2, float>;
+    /// A BoxTree of doubles, in 2 dimensions.
     using BoxTree2d = BoxTree<2, double>;
+    /// A BoxTree of floats, in 3 dimensions.
     using BoxTree3f = BoxTree<3, float>;
+    /// A BoxTree of doubles, in 3 dimensions.
     using BoxTree3d = BoxTree<3, double>;
 
 }  // namespace qicad::geo

@@ -1,4 +1,5 @@
-// S-expression tree -> Board, with validation.
+/// @file
+/// S-expression tree -> Board, with validation.
 #include <algorithm>
 #include <array>
 #include <charconv>

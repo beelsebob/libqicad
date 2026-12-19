@@ -1,3 +1,5 @@
+/// @file
+/// Paths and strokes, and the boards drawn of them.
 #include <cstdint>
 #include <string>
 #include <vector>

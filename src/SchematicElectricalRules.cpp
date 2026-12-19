@@ -1,9 +1,10 @@
-// Electrical rule checking of a schematic hierarchy, as `docs/Electrical Rule
-// Checking.md` describes it, on the connection graph its connectivity was
-// derived from (Detail/SchematicGraph.hpp); and Schematic's API for it.
-//
-// Where the documents leave a choice open, our conventions are listed with
-// Schematic's API for it (Schematic.hpp).
+/// @file
+/// Electrical rule checking of a schematic hierarchy, as `docs/Electrical Rule
+/// Checking.md` describes it, on the connection graph its connectivity was
+/// derived from (Detail/SchematicGraph.hpp); and Schematic's API for it.
+///
+/// Where the documents leave a choice open, our conventions are listed with
+/// Schematic's API for it (Schematic.hpp).
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -521,6 +522,7 @@ namespace qicad {
                 friend auto operator<=>(const PinAt&, const PinAt&) = default;
             };
 
+            /// Checks a hierarchy against the electrical rules.
             class Checker {
             public:
                 explicit Checker(const ErcInputs& inputs) : _in(inputs), _graph(inputs.graph), _pages(inputs.pages) {}
@@ -1172,6 +1174,7 @@ namespace qicad {
 
                 // --- annotation -----------------------------------------------------------
 
+                /// A symbol on one use of its sheet.
                 struct Use {
                     std::size_t page = 0;
                     std::size_t item = 0;

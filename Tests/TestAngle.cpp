@@ -1,3 +1,5 @@
+/// @file
+/// Angles, and the units they hold.
 #include <cmath>
 #include <numbers>
 #include <string>

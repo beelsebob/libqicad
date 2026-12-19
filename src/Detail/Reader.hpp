@@ -1,10 +1,11 @@
-// Internal: composable, validating JSON-to-model readers.
-//
-// A *parser* is a callable `(ParseContext&, const Json&, const std::string&
-// path) -> std::optional<T>`.  It returns std::nullopt only after reporting
-// the problem through the context.  In strict mode the first report is
-// fatal and parsing unwinds; in lenient mode reports are collected and
-// parsing continues.
+/// @file
+/// Internal: composable, validating JSON-to-model readers.
+///
+/// A *parser* is a callable `(ParseContext&, const Json&, const std::string&
+/// path) -> std::optional<T>`.  It returns std::nullopt only after reporting
+/// the problem through the context.  In strict mode the first report is
+/// fatal and parsing unwinds; in lenient mode reports are collected and
+/// parsing continues.
 #pragma once
 
 #include <cstddef>
@@ -25,7 +26,8 @@
 
 namespace qicad::detail {
 
-    // --- paths and descriptions -------------------------------------------------
+    /// @name Paths and descriptions
+    /// @{
 
     /// JSON Pointer of member `key` inside `parent`.
     std::string childPath(std::string_view parent, std::string_view key);
@@ -38,24 +40,34 @@ namespace qicad::detail {
 
     bool isValidUtf8(std::string_view text) noexcept;
     bool isDecimalDigits(std::string_view text) noexcept;
+    /// @}
 
-    // --- context ----------------------------------------------------------------
+    /// @name Context
+    /// @{
 
+    /// How a document is being read: strictly or leniently, and what was found wrong so far.
     class ParseContext {
     public:
+        /// A context that reads as `validation` says.
         explicit ParseContext(Validation validation) : _validation(validation) {}
 
+        /// Whether reading goes on past what is wrong.
         [[nodiscard]] bool lenient() const noexcept { return _validation == Validation::Lenient; }
 
+        /// Whether reading has failed, so is to stop.
         [[nodiscard]] bool failed() const noexcept { return _fatal.has_value(); }
 
+        /// Records what is wrong at `path`: a diagnostic when lenient, and the failure otherwise.
         void report(ErrorCode code, std::string_view path, std::string_view detail);
         /// A problem that makes the read fail in either mode.
         void refuse(ErrorCode code, std::string_view path, std::string_view detail);
+        /// Records that the value at `path` is not what is expected.
         void typeMismatch(std::string_view path, std::string_view expected, const Json& found);
 
+        /// The error reading failed with, if it did.
         [[nodiscard]] const std::optional<Error>& fatal() const noexcept { return _fatal; }
 
+        /// Takes the diagnostics recorded so far.
         [[nodiscard]] std::vector<Error> takeDiagnostics() { return std::move(_diagnostics); }
 
     private:
@@ -66,16 +78,22 @@ namespace qicad::detail {
 
     template <class P>
     using parsedT = typename std::invoke_result_t<const P&, ParseContext&, const Json&, const std::string&>::value_type;
+    /// @}
 
-    // --- primitive parsers -------------------------------------------------------
+    /// @name Primitive parsers
+    /// @{
 
+    /// Reads a boolean.
     struct BoolParser {
+        /// `value` as a boolean; none, and reported, when it is none.
         std::optional<bool> operator()(ParseContext& ctx, const Json& value, const std::string& path) const;
     };
 
+    /// Reads an integer, from `min` to `max` where they are given.
     struct IntegerParser {
         std::optional<std::int64_t> min;
         std::optional<std::int64_t> max;
+        /// `value` as an integer; none, and reported, when it is none or out of range.
         std::optional<std::int64_t> operator()(ParseContext& ctx, const Json& value, const std::string& path) const;
     };
 
@@ -83,56 +101,72 @@ namespace qicad::detail {
     struct RealParser {
         std::optional<double> min;
         std::optional<double> max;
+        /// `value` as a number; none, and reported, when it is none or out of range.
         std::optional<double> operator()(ParseContext& ctx, const Json& value, const std::string& path) const;
     };
 
     /// A number of degrees, as an angle.
     struct DegreesParser {
+        /// `value` as an angle; none, and reported, when it is no number.
         std::optional<Angled> operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
             const auto v = RealParser{}(ctx, value, path);
             return v ? std::optional<Angled>(Angled::degrees(*v)) : std::nullopt;
         }
     };
 
+    /// Which strings are accepted.
     enum class StringFormat {
-        Any,
-        NonEmpty
+        Any,      ///< Any string.
+        NonEmpty  ///< Any but the empty one.
     };
 
+    /// Reads a string.
     struct StringParser {
         StringFormat format = StringFormat::Any;
+        /// `value` as a string; none, and reported, when it is none or not of `format`.
         std::optional<std::string> operator()(ParseContext& ctx, const Json& value, const std::string& path) const;
     };
 
     /// Any string, kept as opaque UUID text.
     struct UuidParser {
+        /// `value` as a UUID; none, and reported, when it is no string.
         std::optional<Uuid> operator()(ParseContext& ctx, const Json& value, const std::string& path) const;
     };
 
     /// Any JSON value, retained verbatim.
     struct AnyParser {
+        /// `value` itself.
         std::optional<Json> operator()(ParseContext&, const Json& value, const std::string&) const { return value; }
     };
 
     /// Any JSON object, retained verbatim.
     struct AnyObjectParser {
+        /// `value` itself; none, and reported, when it is not of the type wanted.
         std::optional<Json> operator()(ParseContext& ctx, const Json& value, const std::string& path) const;
     };
 
+    /// Reads a check's severity.
     struct SeverityParser {
+        /// `value` as a severity; none, and reported, when it is none.
         std::optional<Severity> operator()(ParseContext& ctx, const Json& value, const std::string& path) const;
     };
 
+    /// Reads a file's `meta`.
     struct MetadataParser {
+        /// `value` as metadata; none, and reported, when it is none.
         std::optional<Metadata> operator()(ParseContext& ctx, const Json& value, const std::string& path) const;
     };
+    /// @}
 
-    // --- composite parsers -------------------------------------------------------
+    /// @name Composite parsers
+    /// @{
 
+    /// Reads an array, each element with `element`.
     template <class P>
     struct ArrayParser {
         P element;
 
+        /// `value` as an array; none, and reported, when it is none.
         std::optional<std::vector<parsedT<P>>> operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
             if (!value.is_array()) {
                 ctx.typeMismatch(path, "an array", value);
@@ -153,21 +187,25 @@ namespace qicad::detail {
         }
     };
 
+    /// A parser of arrays of what `element` reads.
     template <class P>
     ArrayParser<P> arrayOf(P element) {
         return ArrayParser<P>{std::move(element)};
     }
 
+    /// Which keys a map may have.
     enum class MapKeys {
-        Any,
-        NonEmpty
+        Any,      ///< Any string.
+        NonEmpty  ///< Any but the empty one.
     };
 
+    /// Reads an object whose keys are data, each value with `valueParser`.
     template <class P>
     struct MapParser {
         P valueParser;
         MapKeys keys = MapKeys::Any;
 
+        /// `value` as a map; none, and reported, when it is no object.
         std::optional<std::map<std::string, parsedT<P>>> operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
             if (!value.is_object()) {
                 ctx.typeMismatch(path, "an object", value);
@@ -195,32 +233,40 @@ namespace qicad::detail {
         }
     };
 
+    /// A parser of maps to what `valueParser` reads.
     template <class P>
     MapParser<P> mapOf(P valueParser, MapKeys keys = MapKeys::Any) {
         return MapParser<P>{std::move(valueParser), keys};
     }
+    /// @}
 
-    // --- objects -----------------------------------------------------------------
+    /// @name Objects
+    /// @{
 
     /// Reads the members of one JSON object.  Members that are never claimed,
     /// and claimed members whose values are invalid (lenient mode), are returned
     /// by finish() so they can be preserved in the model's `extra`.
     class ObjectReader {
     public:
+        /// A reader of the members of `object`, found at `path`.
         ObjectReader(ParseContext& ctx, const Json& object, std::string path) : _ctx(ctx), _object(object), _path(std::move(path)) {}
 
         ObjectReader(const ObjectReader&) = delete;
         ObjectReader& operator=(const ObjectReader&) = delete;
 
+        /// How the document is being read.
         [[nodiscard]] ParseContext& context() noexcept { return _ctx; }
 
+        /// Where the object is.
         [[nodiscard]] const std::string& path() const noexcept { return _path; }
 
         /// False once a required member was missing or invalid.
         [[nodiscard]] bool valid() const noexcept { return _valid; }
 
+        /// Makes the object one that could not be read.
         void invalidate() noexcept { _valid = false; }
 
+        /// Reads the member `key` with `parser` into `out`, if it is there.
         template <class T, class P>
         void optional(std::string_view key, std::optional<T>& out, const P& parser) {
             const auto it = _object.find(std::string(key));
@@ -246,6 +292,7 @@ namespace qicad::detail {
             }
         }
 
+        /// Reads the member `key` with `parser` into `out`, reporting it when it is not there.
         template <class T, class P>
         void required(std::string_view key, T& out, const P& parser) {
             if (_ctx.failed()) {
@@ -319,6 +366,7 @@ namespace qicad::detail {
     struct ObjectParser {
         F fill;
 
+        /// `value` as a `T`; none, and reported, when it is no object or could not be read.
         std::optional<T> operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
             if (!value.is_object()) {
                 ctx.typeMismatch(path, "an object", value);
@@ -339,12 +387,15 @@ namespace qicad::detail {
         }
     };
 
+    /// A parser of objects, whose members `fill` reads.
     template <class T, class F>
     ObjectParser<T, F> objectOf(F fill) {
         return ObjectParser<T, F>{std::move(fill)};
     }
+    /// @}
 
-    // --- whole documents ---------------------------------------------------------
+    /// @name Whole documents
+    /// @{
 
     /// Parse JSON text (comments allowed unless `allowComments` is false).
     /// Syntax errors are returned as an Error; duplicate member names are
@@ -353,5 +404,6 @@ namespace qicad::detail {
 
     /// As parseJsonText, keeping member order.
     Result<OrderedJson> parseOrderedJsonText(std::string_view text, ParseContext& ctx, bool allowComments = true);
+    /// @}
 
 }  // namespace qicad::detail

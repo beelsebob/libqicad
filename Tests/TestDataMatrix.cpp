@@ -1,3 +1,5 @@
+/// @file
+/// Data Matrix symbols.
 #include <cstdint>
 #include <initializer_list>
 #include <string>

@@ -1,9 +1,10 @@
-// Runs the test cases, all or those whose names contain the argument, printing
-// each as it starts and how long it took, then the slowest.
-//
-// Built with QICAD_TEST_LONGEST_SECONDS and QICAD_TEST_AVERAGE_SECONDS, it also
-// fails when any one case takes longer than the first, or a whole run's cases
-// longer than the second on average.
+/// @file
+/// Runs the test cases, all or those whose names contain the argument, printing
+/// each as it starts and how long it took, then the slowest.
+///
+/// Built with QICAD_TEST_LONGEST_SECONDS and QICAD_TEST_AVERAGE_SECONDS, it also
+/// fails when any one case takes longer than the first, or a whole run's cases
+/// longer than the second on average.
 #include <algorithm>
 #include <chrono>
 #include <cstddef>

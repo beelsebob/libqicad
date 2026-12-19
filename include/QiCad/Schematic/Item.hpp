@@ -1,4 +1,5 @@
-// The top-level objects of a schematic.  The conventions of Schematic.hpp apply.
+/// @file
+/// The top-level objects of a schematic.  The conventions of Schematic.hpp apply.
 #pragma once
 
 #include <cstddef>
@@ -20,23 +21,23 @@ namespace qicad::schematic {
     /// The alternatives of Item, in the same order: each value is the index of
     /// its alternative.
     enum class ItemType : std::size_t {
-        SymbolInstance,
-        Wire,
-        Graphic,
-        Junction,
-        NoConnect,
-        BusEntry,
-        Text,
-        TextBox,
-        Table,
-        Image,
-        RuleArea,
-        Sheet,
-        Group,
-        BusAlias,
-        NetChain,
-        Comment,
-        Unrecognized,
+        SymbolInstance,  ///< A SymbolInstanceItem.
+        Wire,            ///< A wire or a bus.
+        Graphic,         ///< A ShapeItem.
+        Junction,        ///< A junction.
+        NoConnect,       ///< A no-connect flag.
+        BusEntry,        ///< A bus entry.
+        Text,            ///< A TextItem: text, or a label of any kind.
+        TextBox,         ///< A TextBoxItem.
+        Table,           ///< A TableItem.
+        Image,           ///< An ImageItem.
+        RuleArea,        ///< A RuleAreaItem.
+        Sheet,           ///< A SheetItem.
+        Group,           ///< A group.
+        BusAlias,        ///< A BusAliasItem.
+        NetChain,        ///< A NetChainItem.
+        Comment,         ///< A Comment.
+        Unrecognized,    ///< An Unrecognized record.
     };
 
     static_assert(static_cast<std::size_t>(ItemType::Unrecognized) + 1 == std::variant_size_v<Item>, "ItemType must name every alternative of Item");

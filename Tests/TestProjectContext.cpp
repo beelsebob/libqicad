@@ -1,5 +1,6 @@
-// Opening a project as one: finding its files, telling when they change, and
-// the calls that take its rules.
+/// @file
+/// Opening a project as one: finding its files, telling when they change, and
+/// the calls that take its rules.
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>

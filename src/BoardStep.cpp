@@ -1,10 +1,11 @@
-// A board as a STEP model (Board::stepData, Board::exportStep), as
-// docs/STEP Export.md describes it, with this library's differences: every
-// layer a solid of real thickness, curves kept exact, each part's touching
-// bodies united (Detail/StepFusion.cpp), and each part's material from the
-// stylesheet.  The layers' shapes are worked out here in board coordinates
-// as exact plane regions; BoardStepModels.cpp finds the footprints' models;
-// Detail/Step.cpp writes them all.
+/// @file
+/// A board as a STEP model (Board::stepData, Board::exportStep), as
+/// docs/STEP Export.md describes it, with this library's differences: every
+/// layer a solid of real thickness, curves kept exact, each part's touching
+/// bodies united (Detail/StepFusion.cpp), and each part's material from the
+/// stylesheet.  The layers' shapes are worked out here in board coordinates
+/// as exact plane regions; BoardStepModels.cpp finds the footprints' models;
+/// Detail/Step.cpp writes them all.
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -788,6 +789,7 @@ namespace qicad {
             [[nodiscard]] bool cappedAt(std::size_t k) const { return (k == first && cappedFirst) || (k == last && cappedLast); }
         };
 
+        /// Builds the model of a board: its parts, and where they are.
         class Builder {
         public:
             Builder(const Board& board, const Environment& environment, const board::StepOptions& options, std::vector<board::StepWarning>* warnings)

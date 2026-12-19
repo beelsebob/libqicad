@@ -1,10 +1,11 @@
-// The symbol libraries an application sees, and the definitions they hold, as
-// `docs/Library Table File Format.md` and `docs/Symbol File Format.md`
-// describe them: a global and a project `sym-lib-table` combined
-// (LibraryTable::resolve), each library read when a symbol is first wanted from
-// it, and a derived symbol flattened into its effective definition.
-//
-// See LibraryPaths.hpp for the variables a table's URIs are expanded with.
+/// @file
+/// The symbol libraries an application sees, and the definitions they hold, as
+/// `docs/Library Table File Format.md` and `docs/Symbol File Format.md`
+/// describe them: a global and a project `sym-lib-table` combined
+/// (LibraryTable::resolve), each library read when a symbol is first wanted from
+/// it, and a derived symbol flattened into its effective definition.
+///
+/// See LibraryPaths.hpp for the variables a table's URIs are expanded with.
 #pragma once
 
 #include <expected>
@@ -39,7 +40,7 @@ namespace qicad {
 
         /// Why a symbol cannot be had, and what was found wanting.
         struct Missing {
-            Problem problem = Problem::NoLibrary;
+            Problem problem = Problem::NoLibrary;  ///< Which part of the way to it is wanting.
             /// What was found wanting, in our own words.
             std::string message;
             /// For LibraryUnavailable: the library's URI, its variables
@@ -55,12 +56,13 @@ namespace qicad {
         /// A library identifier, `NICKNAME:ITEM`, split at its first colon (all of
         /// it the item when it has none).
         struct LibraryId {
-            std::string nickname;
-            std::string item;
+            std::string nickname;  ///< The library's nickname; empty when the identifier has none.
+            std::string item;      ///< The symbol's name.
 
             friend bool operator==(const LibraryId&, const LibraryId&) = default;
         };
 
+        /// `id`, split into its library and its symbol.
         [[nodiscard]] LibraryId splitLibraryId(std::string_view id);
 
     }  // namespace symbolLibraries
@@ -107,6 +109,7 @@ namespace qicad {
                                                                                              const std::optional<std::filesystem::path>& projectTable,
                                                                                              const libraryTable::ResolveOptions& options = {});
 
+        /// The libraries looked in, as the library tables give them.
         [[nodiscard]] const libraryTable::ResolvedLibraries& libraries() const noexcept { return _libraries; }
 
         /// The effective definition `libraryId` (`NICKNAME:ITEM`) names, or why

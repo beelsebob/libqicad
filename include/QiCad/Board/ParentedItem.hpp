@@ -1,4 +1,5 @@
-// The footprint a board's item is in.
+/// @file
+/// The footprint a board's item is in.
 #pragma once
 
 #include "QiCad/Geometry/Matrix.hpp"

@@ -1,21 +1,22 @@
-// kicad_show: read a KiCad project (.kicad_pro), board (.kicad_pcb),
-// footprint (.kicad_mod), schematic (.kicad_sch), symbol library
-// (.kicad_sym), custom design-rules (.kicad_dru), worksheet (.kicad_wks),
-// jobset (.kicad_jobset) or database library (.kicad_dbl) file, a library table (fp-lib-table, sym-lib-table), a footprint
-// (.pretty) or symbol (.kicad_symdir) library directory, or a design block
-// (.kicad_block) or design-block library (.kicad_blocks) directory, and
-// display its contents.
-//
-//   kicad_show [--lenient] [--normalized] FILE|DIRECTORY
-//
-// The default output is an indented, human-readable listing of every value
-// present in the file, with units and enumeration names.  Members the
-// library does not interpret are listed as "[unknown]" (projects) or shown
-// as compact S-expressions marked "kept verbatim" (boards).  --normalized
-// (or --json for projects) prints the validated document as the library
-// writes it instead.  Warnings and errors are logged on standard error, a
-// line each giving the time, the level, the component (read or write) and
-// the message.
+/// @file
+/// kicad_show: read a KiCad project (.kicad_pro), board (.kicad_pcb),
+/// footprint (.kicad_mod), schematic (.kicad_sch), symbol library
+/// (.kicad_sym), custom design-rules (.kicad_dru), worksheet (.kicad_wks),
+/// jobset (.kicad_jobset) or database library (.kicad_dbl) file, a library table (fp-lib-table, sym-lib-table), a footprint
+/// (.pretty) or symbol (.kicad_symdir) library directory, or a design block
+/// (.kicad_block) or design-block library (.kicad_blocks) directory, and
+/// display its contents.
+///
+///   kicad_show [--lenient] [--normalized] FILE|DIRECTORY
+///
+/// The default output is an indented, human-readable listing of every value
+/// present in the file, with units and enumeration names.  Members the
+/// library does not interpret are listed as "[unknown]" (projects) or shown
+/// as compact S-expressions marked "kept verbatim" (boards).  --normalized
+/// (or --json for projects) prints the validated document as the library
+/// writes it instead.  Warnings and errors are logged on standard error, a
+/// line each giving the time, the level, the component (read or write) and
+/// the message.
 #include <array>
 #include <cstddef>
 #include <cstdlib>
@@ -285,6 +286,7 @@ namespace {
 
     // --- indented output ---------------------------------------------------------
 
+    /// Prints indented lines, in sections.
     class Printer {
     public:
         explicit Printer(std::ostream& out) : _out(out) {}

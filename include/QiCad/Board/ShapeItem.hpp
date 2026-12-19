@@ -1,5 +1,6 @@
-// Graphic primitives of boards (`gr_*`) and footprints (`fp_*`).  The
-// conventions of Board.hpp apply.
+/// @file
+/// Graphic primitives of boards (`gr_*`) and footprints (`fp_*`).  The
+/// conventions of Board.hpp apply.
 #pragma once
 
 #include <optional>
@@ -23,18 +24,19 @@
 
 namespace qicad::board {
 
+    /// How a shape is filled.
     enum class FillType {
-        Solid,
-        None,
-        Hatch,
-        ReverseHatch,
-        CrossHatch,
+        Solid,         ///< `yes`.
+        None,          ///< `no`.
+        Hatch,         ///< `hatch`: lines one way.
+        ReverseHatch,  ///< `reverse_hatch`: lines the other way.
+        CrossHatch,    ///< `cross_hatch`: lines both ways.
     };
 
     /// `(fill TYPE ...)`.  Newer fill settings are kept in `extra`.
     struct Fill {
-        std::optional<FillType> type;
-        Extra extra;
+        std::optional<FillType> type;  ///< How it is filled.
+        Extra extra;                   ///< What else it holds: comments, and members this library does not type.
 
         friend bool operator==(const Fill&, const Fill&) = default;
     };
@@ -57,18 +59,19 @@ namespace qicad::board {
     /// A graphic primitive.
     struct ShapeItem : PlacedItem, ParentedItem {
     public:
+        /// An empty shape at `position`, on `layer`.
         explicit ShapeItem(const geo::RigidTransform& position = {}, const std::string& layer = {})
         : PlacedItem(position, layer)
         {}
 
-        GraphicShape shape;
-        std::optional<Stroke> stroke;
-        std::optional<Fill> fill;
+        GraphicShape shape;            ///< What it is: a line, an arc, a polygon and so on, in its own frame.
+        std::optional<Stroke> stroke;  ///< How its outline is drawn.
+        std::optional<Fill> fill;      ///< How it is filled.
         /// `start_shape`, `end_shape`: line endings, from board::versions::lineEndings
         /// (refused by the written format).
         std::optional<LineEnding> startShape;
-        std::optional<LineEnding> endShape;
-        std::optional<NetName> net;
+        std::optional<LineEnding> endShape;  ///< What its end is drawn with, as `startShape`.
+        std::optional<NetName> net;          ///< Its net, if any.
         /// `(layers COPPER MASK)` in place of `(layer COPPER)`: the matching side's mask layer, which
         /// this outer copper shows through.  None for the usual one layer.
         std::optional<std::string> maskLayer;

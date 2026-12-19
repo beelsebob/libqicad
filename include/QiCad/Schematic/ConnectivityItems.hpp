@@ -1,5 +1,6 @@
-// Schematic connectivity: wires, buses, junctions, no-connect markers, bus
-// entries, bus aliases and net chains.  The conventions of Schematic.hpp apply.
+/// @file
+/// Schematic connectivity: wires, buses, junctions, no-connect markers, bus
+/// entries, bus aliases and net chains.  The conventions of Schematic.hpp apply.
 #pragma once
 
 #include <optional>
@@ -15,12 +16,12 @@ namespace qicad::schematic {
     /// `wire` or `bus`.  Canonical forms have exactly two points; more are kept
     /// as one polyline, never split.
     struct WireItem : qicad::Item {
-        bool bus = false;
-        std::vector<PathElement> points;
-        std::optional<Stroke> stroke;
-        std::optional<Uuid> uuid;
-        std::optional<bool> locked;
-        CustomProperties customProperties;
+        bool bus = false;                   ///< Whether it is a bus.
+        std::vector<PathElement> points;    ///< The points it runs through.
+        std::optional<Stroke> stroke;       ///< How it is drawn.
+        std::optional<Uuid> uuid;           ///< Its UUID, if it has one.
+        std::optional<bool> locked;         ///< Whether it is locked.
+        CustomProperties customProperties;  ///< Its `custom_property` records.
 
         /// The smallest axis-aligned box containing the points, widened on
         /// every side by half the stroke width.
@@ -35,13 +36,14 @@ namespace qicad::schematic {
     /// `(junction (at X Y) [(diameter D)] [(color R G B A)] (uuid U) ...)`
     struct JunctionItem : qicad::PositionedItem {
     public:
+        /// A junction at `position`.
         explicit JunctionItem(const geo::RigidTransform& position = {})
         : PositionedItem(position)
         {}
 
-        std::optional<double> diameter;
-        std::optional<Color4f> color;
-        CustomProperties customProperties;
+        std::optional<double> diameter;     ///< How large its dot is.
+        std::optional<Color4f> color;       ///< The colour of its dot.
+        CustomProperties customProperties;  ///< Its `custom_property` records.
 
         friend bool operator==(const JunctionItem&, const JunctionItem&) = default;
 
@@ -55,11 +57,12 @@ namespace qicad::schematic {
     /// `(no_connect (at X Y) (uuid U) ...)`
     struct NoConnectItem : qicad::PositionedItem {
     public:
+        /// A no-connect mark at `position`.
         explicit NoConnectItem(const geo::RigidTransform& position = {})
         : PositionedItem(position)
         {}
 
-        CustomProperties customProperties;
+        CustomProperties customProperties;  ///< Its `custom_property` records.
 
         friend bool operator==(const NoConnectItem&, const NoConnectItem&) = default;
 
@@ -74,13 +77,14 @@ namespace qicad::schematic {
     /// `(bus_entry (at X Y) (size DX DY) ...)`: `size` is a signed displacement.
     struct BusEntryItem : qicad::PositionedItem {
     public:
+        /// A bus entry from `position`.
         explicit BusEntryItem(const geo::RigidTransform& position = {})
         : PositionedItem(position)
         {}
 
-        std::optional<Point2d> size;
-        std::optional<Stroke> stroke;
-        CustomProperties customProperties;
+        std::optional<Point2d> size;        ///< How far its other end is from its position.
+        std::optional<Stroke> stroke;       ///< How it is drawn.
+        CustomProperties customProperties;  ///< Its `custom_property` records.
 
         friend bool operator==(const BusEntryItem&, const BusEntryItem&) = default;
 
@@ -93,30 +97,30 @@ namespace qicad::schematic {
 
     /// `(bus_alias "NAME" (members "MEMBER" ...))`
     struct BusAliasItem {
-        std::string name;
-        StringList members;
-        Extra extra;
+        std::string name;    ///< The alias.
+        StringList members;  ///< The nets and buses it stands for.
+        Extra extra;         ///< What else it holds: comments, and members this library does not type.
 
         friend bool operator==(const BusAliasItem&, const BusAliasItem&) = default;
     };
 
     /// `(from REFERENCE PIN-NUMBER)` / `(to ...)`
     struct NetChainEnd {
-        std::string reference;
-        std::string pin;
+        std::string reference;  ///< The symbol's reference.
+        std::string pin;        ///< The pin's number.
 
         friend bool operator==(const NetChainEnd&, const NetChainEnd&) = default;
     };
 
     /// `(net_chain NAME (from ...) (to ...) [(net_class N)] [(color ...)] [(nets ...)])`
     struct NetChainItem {
-        std::string name;
-        std::optional<NetChainEnd> from;
-        std::optional<NetChainEnd> to;
-        std::optional<std::string> netClass;
-        std::optional<Color4f> color;
-        StringList nets;
-        Extra extra;
+        std::string name;                     ///< The chain's name.
+        std::optional<NetChainEnd> from;      ///< The pin it starts at.
+        std::optional<NetChainEnd> to;        ///< The pin it ends at.
+        std::optional<std::string> netClass;  ///< The net class its nets are in.
+        std::optional<Color4f> color;         ///< The colour its nets are drawn in.
+        StringList nets;                      ///< The names of its nets.
+        Extra extra;                          ///< What else it holds: comments, and members this library does not type.
 
         friend bool operator==(const NetChainItem&, const NetChainItem&) = default;
     };

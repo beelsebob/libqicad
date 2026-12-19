@@ -1,3 +1,5 @@
+/// @file
+/// The calculations text may hold: see Detail/Calculator.hpp.
 #include "Detail/Calculator.hpp"
 #include "Detail/Repository.hpp"
 

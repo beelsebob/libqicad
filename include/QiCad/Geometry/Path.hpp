@@ -1,6 +1,7 @@
-// An open run of edges in the plane: the lines, circular arcs, elliptical
-// arcs and cubic Béziers a BRep's loops are made of, but with ends of its own
-// rather than bounding a region, for drawing as a stroke.
+/// @file
+/// An open run of edges in the plane: the lines, circular arcs, elliptical
+/// arcs and cubic Béziers a BRep's loops are made of, but with ends of its own
+/// rather than bounding a region, for drawing as a stroke.
 #pragma once
 
 #include <algorithm>
@@ -26,14 +27,15 @@ namespace qicad::geo {
     struct Path {
         using value_type = T;
 
-        static constexpr std::size_t dimensions = 2;
+        static constexpr std::size_t dimensions = 2;  ///< How many dimensions it has.
 
         /// One piece of the run, of the kinds a BRep's loop has.
         using Edge = typename BRep<T>::Edge;
 
-        std::vector<Edge> edges;
+        std::vector<Edge> edges;  ///< Its edges, each starting where the one before ends.
 
         Path() = default;
+        /// The path along `edges_`.
         explicit Path(std::vector<Edge> edges_) : edges(std::move(edges_)) {}
 
         /// The run of `points` in order, as lines: no edges for fewer than two.
@@ -45,6 +47,7 @@ namespace qicad::geo {
             return out;
         }
 
+        /// Whether it has no edges.
         [[nodiscard]] bool empty() const noexcept {
             return edges.empty();
         }
@@ -128,7 +131,9 @@ namespace qicad::geo {
         friend bool operator==(const Path&, const Path&) = default;
     };
 
+    /// A Path of floats, in 2 dimensions.
     using Path2f = Path<float>;
+    /// A Path of doubles, in 2 dimensions.
     using Path2d = Path<double>;
 
 }  // namespace qicad::geo

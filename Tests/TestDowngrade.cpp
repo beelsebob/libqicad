@@ -1,6 +1,7 @@
-// Documents written for KiCad 10 (WriteOptions::release, compatibility()), as
-// `docs/KiCad File-Format Conventions.md` describes under "Schematic and
-// symbol-library conversion to KiCad 10" and the sections after it.
+/// @file
+/// Documents written for KiCad 10 (WriteOptions::release, compatibility()), as
+/// `docs/KiCad File-Format Conventions.md` describes under "Schematic and
+/// symbol-library conversion to KiCad 10" and the sections after it.
 #include <cmath>
 #include <optional>
 #include <string>

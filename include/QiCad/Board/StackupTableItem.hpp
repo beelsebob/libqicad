@@ -1,4 +1,5 @@
-// Generated stackup tables.  The conventions of Board.hpp apply.
+/// @file
+/// Generated stackup tables.  The conventions of Board.hpp apply.
 #pragma once
 
 #include <cstdint>
@@ -27,15 +28,16 @@ namespace qicad::board {
         double width = 0.0;
         /// A hidden column keeps its place here, but has no cells.
         bool hidden = false;
-        Extra extra;
+        Extra extra;  ///< What else it holds: comments, and members this library does not type.
 
         friend bool operator==(const StackupTableColumn&, const StackupTableColumn&) = default;
     };
 
+    /// The unit a stackup table shows a thickness in.
     enum class StackupTableUnits {
-        Millimetres,
-        Inches,
-        Mils
+        Millimetres,  ///< Millimetres.
+        Inches,       ///< Inches.
+        Mils          ///< Thousandths of an inch.
     };
 
     /// `(stackup_table (uuid U) [(locked B)] (layer L) [(units mm|inch|mils)]

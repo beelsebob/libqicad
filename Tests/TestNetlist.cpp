@@ -1,3 +1,5 @@
+/// @file
+/// Netlists, in each format.
 #include <algorithm>
 #include <filesystem>
 #include <fstream>

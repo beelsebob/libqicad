@@ -1,4 +1,5 @@
-// Iteration over every item of a board, those inside footprints included.
+/// @file
+/// Iteration over every item of a board, those inside footprints included.
 #pragma once
 
 #include <bitset>
@@ -22,12 +23,14 @@ namespace qicad::board {
     /// is good for as long as that is.
     class ItemView {
     public:
+        /// A view of `item`, the element `index` of a board's items.
         explicit ItemView(const Item& item, std::size_t index) : _item(&item), _reference{index, std::nullopt} {}
 
         /// `child`, at `childIndex` among the items of the footprint at
         /// `index`.  Its type must be an ItemType (see childItemType()).
         ItemView(const FootprintItem& child, std::size_t index, std::size_t childIndex) : _child(&child), _reference{index, childIndex} {}
 
+        /// Which of Item's alternatives it is.
         [[nodiscard]] ItemType type() const;
 
         /// Where it is on the board.
@@ -87,6 +90,7 @@ namespace qicad::board {
     /// invalidates it.  Board::allItems() returns one.
     class AllItemsIterator {
     public:
+        /// A set of item types, a bit for each of Item's alternatives.
         using Types = std::bitset<std::variant_size_v<Item>>;
 
         using iterator_concept = std::forward_iterator_tag;
@@ -102,12 +106,16 @@ namespace qicad::board {
         /// An iterator at the first of `items` (a board's) of one of `types`.
         AllItemsIterator(const std::vector<Item>& items, const Types& types);
 
+        /// The item it is at.
         [[nodiscard]] ItemView operator*() const { return *_current; }
 
+        /// The item it is at.
         [[nodiscard]] const ItemView* operator->() const { return &*_current; }
 
+        /// Move to the next element.
         AllItemsIterator& operator++();
 
+        /// Move to the next element, returning where it was.
         AllItemsIterator operator++(int) {
             auto previous = *this;
             ++*this;
@@ -121,6 +129,7 @@ namespace qicad::board {
         /// An iterator at the first item, for use with a range-for.
         [[nodiscard]] AllItemsIterator begin() const { return *this; }
 
+        /// Past the last item.
         [[nodiscard]] AllItemsIterator end() const { return {}; }
 
         /// Whether there is no such item.
@@ -158,20 +167,25 @@ namespace qicad::board {
 
         AllItemsOfTypeIterator() = default;
 
+        /// The items of this type in `items`, in order.
         explicit AllItemsOfTypeIterator(const std::vector<Item>& items) : _at(items, AllItemsIterator::Types().set(static_cast<std::size_t>(type))) {}
 
+        /// The item it is at.
         [[nodiscard]] reference operator*() const { return *_at->template getIf<value_type>(); }
 
+        /// The item it is at.
         [[nodiscard]] pointer operator->() const { return &**this; }
 
         /// Where the current item is on the board.
         [[nodiscard]] const ItemReference& itemReference() const { return _at->reference(); }
 
+        /// Move to the next element.
         AllItemsOfTypeIterator& operator++() {
             ++_at;
             return *this;
         }
 
+        /// Move to the next element, returning where it was.
         AllItemsOfTypeIterator operator++(int) {
             auto previous = *this;
             ++*this;
@@ -184,8 +198,10 @@ namespace qicad::board {
         /// `for (const auto& graphic : board.allItems<board::ItemType::Graphic>())`.
         [[nodiscard]] AllItemsOfTypeIterator begin() const { return *this; }
 
+        /// Past the last item.
         [[nodiscard]] AllItemsOfTypeIterator end() const { return {}; }
 
+        /// Whether there are none left.
         [[nodiscard]] bool empty() const noexcept { return _at.empty(); }
 
         /// The number of items, counted by iterating.

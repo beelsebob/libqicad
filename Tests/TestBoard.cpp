@@ -1,4 +1,5 @@
-// Reading, writing and validating .kicad_pcb boards.
+/// @file
+/// Reading, writing and validating .kicad_pcb boards.
 #include <algorithm>
 #include <cmath>
 #include <filesystem>

@@ -1,4 +1,5 @@
-// Evaluating rule conditions, and the clearances between copper items.
+/// @file
+/// Evaluating rule conditions, and the clearances between copper items.
 #include <algorithm>
 #include <map>
 #include <optional>

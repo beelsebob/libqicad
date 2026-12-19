@@ -1,4 +1,5 @@
-// Internal: where a project's autosaves are.
+/// @file
+/// Internal: where a project's autosaves are.
 #pragma once
 
 #include <filesystem>

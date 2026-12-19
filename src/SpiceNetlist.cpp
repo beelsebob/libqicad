@@ -1,7 +1,8 @@
-// The SPICE circuit and subcircuit exports of a schematic hierarchy, as
-// `docs/SPICE Netlist Export.md` describes them: each simulated component's
-// model written as an element, with the model definitions and libraries it
-// needs, the schematic's own directives, and for a subcircuit its ports.
+/// @file
+/// The SPICE circuit and subcircuit exports of a schematic hierarchy, as
+/// `docs/SPICE Netlist Export.md` describes them: each simulated component's
+/// model written as an element, with the model definitions and libraries it
+/// needs, the schematic's own directives, and for a subcircuit its ports.
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -505,8 +506,8 @@ namespace qicad::detail {
                 return out;
             }
 
-            /// A placement's simulation fields present (`Sim.*` and the older
-            /// names), as shown.
+            /// A placement's simulation fields present, as shown.  They are
+            /// `Sim.*` and the older names.
             std::map<std::string, std::string> simulationFieldsOf(std::size_t placement) const {
                 std::map<std::string, std::string> out;
                 for (const char* name : simulationFields) {

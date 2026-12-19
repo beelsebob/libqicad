@@ -1,6 +1,7 @@
-// SPICE expressions evaluated, and element lines expanded through the
-// subcircuits they call.  The semantics are ngspice's (its manual, its
-// source and its results), but for those SpiceExpander lists.
+/// @file
+/// SPICE expressions evaluated, and element lines expanded through the
+/// subcircuits they call.  The semantics are ngspice's (its manual, its
+/// source and its results), but for those SpiceExpander lists.
 #include "Detail/SpiceExpansion.hpp"
 
 #include <algorithm>
@@ -699,6 +700,7 @@ namespace qicad::detail {
         /// beyond is left as it is written.
         constexpr std::size_t mostText = 100000;
 
+        /// Expands subcircuits into their elements.
         class Expansion {
         public:
             Expansion(const Frame& sources, std::vector<Element>& out) : _sources(sources), _out(out) {}

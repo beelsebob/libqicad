@@ -1,3 +1,5 @@
+/// @file
+/// The text variables of footprints: see Detail/FootprintVariables.hpp.
 #include "Detail/FootprintVariables.hpp"
 
 #include <algorithm>

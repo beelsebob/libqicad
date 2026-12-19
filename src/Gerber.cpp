@@ -1,5 +1,6 @@
-// gerber::Writer: Gerber images with X2 attributes, regions as single
-// contours with cut-ins.
+/// @file
+/// gerber::Writer: Gerber images with X2 attributes, regions as single
+/// contours with cut-ins.
 #include "QiCad/Gerber.hpp"
 
 #include <algorithm>

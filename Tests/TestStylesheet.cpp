@@ -1,3 +1,5 @@
+/// @file
+/// Stylesheets: their defaults, reading and writing.
 #include <cmath>
 #include <cstddef>
 #include <cstdio>

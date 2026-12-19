@@ -1,4 +1,5 @@
-// The symbol libraries an application sees: see SymbolLibraries.hpp.
+/// @file
+/// The symbol libraries an application sees: see SymbolLibraries.hpp.
 #include "QiCad/SymbolLibraries.hpp"
 
 #include <algorithm>
@@ -148,6 +149,7 @@ namespace qicad {
         return out;
     }
 
+    /// A library read: a file, or a directory of files.
     struct SymbolLibraries::Loaded {
         std::variant<SymbolLibrary, SymbolLibraryDirectory> library;
 

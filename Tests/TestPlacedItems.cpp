@@ -1,5 +1,6 @@
-// Finding a board's items wherever they are, the footprints they are in, copies of them in board
-// coordinates, tracks' centre lines, and the holes drilled.
+/// @file
+/// Finding a board's items wherever they are, the footprints they are in, copies of them in board
+/// coordinates, tracks' centre lines, and the holes drilled.
 #include <algorithm>
 #include <cmath>
 #include <cstddef>

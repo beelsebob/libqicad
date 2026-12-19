@@ -1,4 +1,5 @@
-// Worksheet text.  The conventions of Worksheet.hpp apply.
+/// @file
+/// Worksheet text.  The conventions of Worksheet.hpp apply.
 #pragma once
 
 #include <cstdint>
@@ -38,12 +39,12 @@ namespace qicad::worksheet {
     /// refuses a hidden or linked text, a mirrored justification and a line
     /// spacing; lenient writing drops them.
     struct TextItem : ItemBase {
-        qicad::Text text;
-        geo::RigidTransform placement;
-        Anchor anchor = Anchor::RightBottom;
+        qicad::Text text;                     ///< The text and its effects.
+        geo::RigidTransform placement;        ///< Where it is from its anchor, and how it is turned.
+        Anchor anchor = Anchor::RightBottom;  ///< The corner its position is measured from.
         /// `(maxlen D)`, `(maxheight D)`: nonzero limits the text is shrunk to fit.
         std::optional<double> maxLength;
-        std::optional<double> maxHeight;
+        std::optional<double> maxHeight;  ///< The height the text is shrunk to fit; absent or 0 for no limit.
         /// `(incrlabel N)`: added to the final number or letter of each repeat;
         /// absent means 1.
         std::optional<std::int64_t> incrementLabel;

@@ -1,3 +1,5 @@
+/// @file
+/// Reading values from JSON: see Reader.hpp.
 #include "Detail/Reader.hpp"
 
 #include <cmath>
@@ -321,6 +323,7 @@ namespace qicad::detail {
             }
 
         private:
+            /// An object or array being parsed, and where in it the parser is.
             struct Frame {
                 bool is_object = false;
                 std::set<std::string> keys;

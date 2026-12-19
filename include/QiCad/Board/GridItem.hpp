@@ -1,4 +1,5 @@
-// Grid items.  The conventions of Board.hpp apply.
+/// @file
+/// Grid items.  The conventions of Board.hpp apply.
 #pragma once
 
 #include <cstdint>
@@ -11,17 +12,18 @@
 
 namespace qicad::board {
 
+    /// How a grid is laid out.
     enum class GridKind {
-        Cartesian,
-        Polar,
+        Cartesian,  ///< `xy`: rows and columns.
+        Polar,      ///< `polar`: rings and spokes.
     };
 
     /// `(affects (cursor B) (routing B) (placement B))`
     struct GridAffects {
-        bool cursor = false;
-        bool routing = false;
-        bool placement = false;
-        Extra extra;
+        bool cursor = false;     ///< Whether the cursor snaps to it.
+        bool routing = false;    ///< Whether routing snaps to it.
+        bool placement = false;  ///< Whether placement snaps to it.
+        Extra extra;             ///< What else it holds: comments, and members this library does not type.
 
         friend bool operator==(const GridAffects&, const GridAffects&) = default;
     };
@@ -35,21 +37,22 @@ namespace qicad::board {
     /// then turned about `at` by `angle`.
     struct GridItem : public PlacedItem, ParentedItem {
     public:
+        /// A grid at `position`, on `layer`.
         explicit GridItem(const geo::RigidTransform& position = {}, const std::string& layer = {})
         : PlacedItem(position, layer)
         {}
 
-        GridKind kind = GridKind::Cartesian;
+        GridKind kind = GridKind::Cartesian;  ///< How it is laid out.
         /// Two lengths for a Cartesian grid; a radial length then an angle in
         /// degrees for a polar one.
         std::optional<Vector2d> extent;
         /// As `extent`.
         std::optional<Vector2d> spacing;
-        std::optional<Angled> angle;
-        std::optional<std::int64_t> priority;
-        std::optional<std::int64_t> tickInterval;
-        std::optional<GridAffects> affects;
-        CustomProperties customProperties;
+        std::optional<Angled> angle;               ///< How it is turned about its position.
+        std::optional<std::int64_t> priority;      ///< Its priority among the grids.
+        std::optional<std::int64_t> tickInterval;  ///< Its `tick_interval`, a whole number.
+        std::optional<GridAffects> affects;        ///< What snaps to it.
+        CustomProperties customProperties;         ///< Its `custom_property` records.
         
         /// A copy in board coordinates with no parent(): itself, as it is
         /// only ever a top-level item.

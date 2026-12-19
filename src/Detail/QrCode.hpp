@@ -1,5 +1,6 @@
-// Internal: QR code and Micro QR code symbols (ISO/IEC 18004:2024), encoded
-// as their matrix of modules.
+/// @file
+/// Internal: QR code and Micro QR code symbols (ISO/IEC 18004:2024), encoded
+/// as their matrix of modules.
 #pragma once
 
 #include <cstdint>
@@ -29,8 +30,10 @@ namespace qicad::detail::qr {
         int count2 = 0;
         int data2 = 0;
 
+        /// How many codewords hold data.
         [[nodiscard]] int dataCodewords() const { return count1 * data1 + count2 * data2; }
 
+        /// How many codewords there are, those of error correction included.
         [[nodiscard]] int totalCodewords() const { return dataCodewords() + (count1 + count2) * ecPerBlock; }
     };
 
@@ -75,6 +78,7 @@ namespace qicad::detail::qr {
         int size = 0;
         std::vector<bool> modules;  ///< Row by row; true is dark.
 
+        /// Whether the module at `row` and `column` is dark.
         [[nodiscard]] bool dark(int row, int column) const { return modules[static_cast<std::size_t>(row * size + column)]; }
     };
 

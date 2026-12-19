@@ -1,5 +1,6 @@
-// Internal: the overwrite policy shared by every writer, and the version
-// probes for the common document layouts.
+/// @file
+/// Internal: the overwrite policy shared by every writer, and the version
+/// probes for the common document layouts.
 #include "Detail/Files.hpp"
 
 #include <charconv>

@@ -1,4 +1,5 @@
-// Checking footprints: the cases of `docs/Footprint Checker.md`, and what it says besides.
+/// @file
+/// Checking footprints: the cases of `docs/Footprint Checker.md`, and what it says besides.
 #include <algorithm>
 #include <cmath>
 #include <format>

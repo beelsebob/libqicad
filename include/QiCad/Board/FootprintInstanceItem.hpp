@@ -1,4 +1,5 @@
-// Footprints placed on a board.  The conventions of Board.hpp apply.
+/// @file
+/// Footprints placed on a board.  The conventions of Board.hpp apply.
 #pragma once
 
 #include <optional>
@@ -31,15 +32,19 @@ namespace qicad::board {
     /// footprint's contents are on the back layers too.
     struct FootprintInstanceItem : PlacedItem, ParentedItem {
     public:
+        /// An empty footprint placed by `transform`, on `layer`.
         explicit FootprintInstanceItem(const geo::SimilarityTransform& transform = {}, const std::string& layer = {})
         : PlacedItem(geo::RigidTransform(transform.position, transform.angle), layer)
         , scale(transform.scale)
         {}
 
-        // Copies, moves and assignments adopt the children they bring.
+        /// A copy of `other`, which adopts the children it brings.
         FootprintInstanceItem(const FootprintInstanceItem& other);
+        /// Takes the content of `other`, adopting the children it brings.
         FootprintInstanceItem(FootprintInstanceItem&& other) noexcept;
+        /// Copies `other`, adopting the children it brings.
         FootprintInstanceItem& operator=(const FootprintInstanceItem& other);
+        /// Take the content of `other`, adopting the children it brings.
         FootprintInstanceItem& operator=(FootprintInstanceItem&& other) noexcept;
         ~FootprintInstanceItem() override = default;
 
@@ -54,18 +59,19 @@ namespace qicad::board {
             return geo::SimilarityTransform(position().position, position().angle, scale);
         }
 
+        /// Place it by `transform`: its position, its angle and its scale.
         void setTransform(const geo::SimilarityTransform& transform) {
             setPosition(geo::RigidTransform(transform.position, transform.angle));
             scale = transform.scale;
         }
 
-        FootprintContent footprint;
-        Vector2d scale{1.0, 1.0};
-        bool placed = false;
+        FootprintContent footprint;  ///< What is placed: the footprint as its library has it, with its fields, pads and graphics.
+        Vector2d scale{1.0, 1.0};    ///< How much larger than its definition it is drawn, across and down.
+        bool placed = false;         ///< Whether it is marked as placed.
         /// The schematic symbol the footprint belongs to, as a path of UUIDs.
         std::optional<std::string> path;
-        std::optional<std::string> sheetname;
-        std::optional<std::string> sheetfile;
+        std::optional<std::string> sheetname;  ///< The name of the sheet its symbol is on.
+        std::optional<std::string> sheetfile;  ///< The file of the sheet its symbol is on.
         /// Set when the footprint was read in the legacy `at` frame with children
         /// that cannot be mapped into its own frame (text boxes, whose legacy frame
         /// is not specified): those are kept as read, expressed under this placement.  The

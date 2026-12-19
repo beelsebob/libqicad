@@ -1,6 +1,7 @@
-// The engine behind Board::settings() and Schematic::settings(): the settings
-// a document stores itself, a table of them each with a getter and a setter,
-// and the project's, found by their path in the project's JSON.
+/// @file
+/// The engine behind Board::settings() and Schematic::settings(): the settings
+/// a document stores itself, a table of them each with a getter and a setter,
+/// and the project's, found by their path in the project's JSON.
 #pragma once
 
 #include <algorithm>
@@ -27,13 +28,13 @@ namespace qicad::detail::settings {
     /// The keys a setting named by a pattern is for: what its `*` stand for, in order.
     using Keys = std::vector<std::string>;
 
-    /// The members of `name`, split at each `.`.
+    /// The members of `name`, split at each full stop.
     std::vector<std::string> split(std::string_view name);
 
-    /// What the `*` and `#` of `pattern` (`layers.*.type`) stand for in `name`
-    /// (`layers.F.Cu.type`), each the shortest that fits but the last; none when
-    /// it does not fit, or a `#` is not a number.  A key, unlike the rest, may
-    /// hold `.`.
+    /// What the `*` and `#` of `pattern` stand for in `name`.  A pattern is as
+    /// `layers.*.type`, a name as `layers.F.Cu.type`.  Each is the shortest that
+    /// fits but the last; none when it does not fit, or a `#` is not a number.
+    /// A key, unlike the rest, may hold `.`.
     std::optional<Keys> keysIn(std::string_view pattern, std::string_view name);
 
     /// Whether `key` numbers an entry of a list: 1, 2, ...
@@ -83,7 +84,8 @@ namespace qicad::detail::settings {
     /// Fails unless `value` is of the type `description` says (no value is).
     Result<void> checkType(const SettingDescription& description, const std::optional<Json>& value);
 
-    // --- the project's settings ----------------------------------------------------
+    /// @name The project's settings
+    /// @{
 
     /// Whether `name` is in one of the project's groups `roots`.
     bool inProject(std::string_view name, std::span<const std::string_view> roots);
@@ -105,8 +107,10 @@ namespace qicad::detail::settings {
     /// the value is not of the setting's type, and as reading the project
     /// strictly would with it, changing nothing.
     Result<void> setProjectSetting(std::string_view name, const std::optional<Json>& value, Project& project, std::span<const std::string_view> roots);
+    /// @}
 
-    // --- what a document does with them -------------------------------------------
+    /// @name What a document does with them
+    /// @{
 
     Error noSetting(std::string_view name);
 
@@ -117,6 +121,7 @@ namespace qicad::detail::settings {
         Keys keys;
     };
 
+    /// The setting of `document` that `name` is, if it is one.
     template <class D>
     std::optional<Own<D>> find(const D& document, std::span<const DocumentSetting<D>> table, std::string_view name) {
         for (const auto& each : table) {
@@ -134,6 +139,7 @@ namespace qicad::detail::settings {
         return std::nullopt;
     }
 
+    /// Every setting of `document`, then those of `project`.
     template <class D>
     std::vector<Setting> list(const D& document, std::span<const DocumentSetting<D>> table, const Project* project,
                               std::span<const std::string_view> roots) {
@@ -167,6 +173,7 @@ namespace qicad::detail::settings {
         return out;
     }
 
+    /// The setting `name` of `document`, or of `project`.
     template <class D>
     Result<Setting> get(const D& document, std::span<const DocumentSetting<D>> table, std::string_view name, const Project* project,
                         std::span<const std::string_view> roots) {
@@ -179,6 +186,7 @@ namespace qicad::detail::settings {
         return std::unexpected(noSetting(name));
     }
 
+    /// Sets the setting `name` of `document`, or of `project`, to `given`; none removes it.
     template <class D>
     Result<void> set(D& document, std::span<const DocumentSetting<D>> table, std::string_view name, const std::optional<Json>& given, Project* project,
                      std::span<const std::string_view> roots) {
@@ -201,8 +209,10 @@ namespace qicad::detail::settings {
         }
         return setProjectSetting(name, given, *project, roots);
     }
+    /// @}
 
-    // --- changing only the forms that hold settings ------------------------------
+    /// @name Changing only the forms that hold settings
+    /// @{
 
     /// A list directly inside the root list of an S-expression document.
     struct TopLevelForm {
@@ -227,8 +237,10 @@ namespace qicad::detail::settings {
     /// `version`.
     Result<std::string> splice(std::string_view original, std::string_view written, std::string_view root, std::span<const std::string_view> order,
                                std::span<const std::string_view> changed);
+    /// @}
 
-    // --- settings boards and schematics share ------------------------------------
+    /// @name Settings boards and schematics share
+    /// @{
 
     /// `paper` as the file has it: `A4`, `A3 portrait`, `User 200 150`.
     std::optional<Json> paperText(const std::optional<PageSetup>& page);
@@ -239,6 +251,7 @@ namespace qicad::detail::settings {
     /// `block`, or none if it holds nothing.
     std::optional<TitleBlock> unlessEmpty(TitleBlock block);
 
+    /// The setting `paper`, in a file of type `file`.
     template <class D>
     DocumentSetting<D> paperSetting(SettingFile file) {
         return fixed<D>(
@@ -255,6 +268,7 @@ namespace qicad::detail::settings {
             });
     }
 
+    /// The setting of the title block's member `name`, in a file of type `file`.
     template <class D, std::optional<std::string> TitleBlock::* member>
     DocumentSetting<D> titleBlockSetting(std::string name, std::string description, SettingFile file) {
         return fixed<D>(
@@ -270,6 +284,7 @@ namespace qicad::detail::settings {
             });
     }
 
+    /// The settings of the title block's comments, in a file of type `file`.
     template <class D, std::int64_t index>
     DocumentSetting<D> titleBlockComment(SettingFile file) {
         return fixed<D>(
@@ -306,5 +321,6 @@ namespace qicad::detail::settings {
             (table.push_back(titleBlockComment<D, i + 1>(file)), ...);
         }(std::make_integer_sequence<std::int64_t, 9>());
     }
+    /// @}
 
 }  // namespace qicad::detail::settings

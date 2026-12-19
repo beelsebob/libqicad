@@ -1,17 +1,18 @@
-// Meshes every STEP file of an installed KiCad 3D model library as the glTF
-// export meshes footprints' models (StepGeometry.hpp, StepMeshing.hpp), and
-// reports how many files read, how many mesh into closed solids of positive
-// volume with nothing left out, and how long it took.  Fails when too few do
-// or it takes too long; exits with 77 (skipped) when no library is found.
-//
-//   qicad_model_coverage [LIBRARY_DIRECTORY]
-//
-// The library is the argument, else QICAD_MODEL_LIBRARY, else where KiCad
-// installs it on macOS, Linux and Windows.
-//
-// Then exports Tests/Data/Step/components.kicad_pcb, a board of footprints
-// whose models are the library's, to glTF, and fails unless every footprint's
-// model is placed, with no warning.
+/// @file
+/// Meshes every STEP file of an installed KiCad 3D model library as the glTF
+/// export meshes footprints' models (StepGeometry.hpp, StepMeshing.hpp), and
+/// reports how many files read, how many mesh into closed solids of positive
+/// volume with nothing left out, and how long it took.  Fails when too few do
+/// or it takes too long; exits with 77 (skipped) when no library is found.
+///
+///   qicad_model_coverage [LIBRARY_DIRECTORY]
+///
+/// The library is the argument, else QICAD_MODEL_LIBRARY, else where KiCad
+/// installs it on macOS, Linux and Windows.
+///
+/// Then exports Tests/Data/Step/components.kicad_pcb, a board of footprints
+/// whose models are the library's, to glTF, and fails unless every footprint's
+/// model is placed, with no warning.
 
 #include <algorithm>
 #include <array>

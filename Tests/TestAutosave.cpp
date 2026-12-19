@@ -1,5 +1,6 @@
-// Finding what KiCad holds of a project that has not been saved.  The files are
-// made as `docs/Autosave Files.md` describes them, not by KiCad.
+/// @file
+/// Finding what KiCad holds of a project that has not been saved.  The files are
+/// made as `docs/Autosave Files.md` describes them, not by KiCad.
 #include <git2.h>
 #include <unistd.h>
 

@@ -1,6 +1,7 @@
-// Checking a board's items one at a time: how wide, long and sharply turned tracks are, how
-// big text is, what rules and keepouts do not allow, what rules assert, whether a via connects
-// to anything, and how narrow each net's copper gets.
+/// @file
+/// Checking a board's items one at a time: how wide, long and sharply turned tracks are, how
+/// big text is, what rules and keepouts do not allow, what rules assert, whether a via connects
+/// to anything, and how narrow each net's copper gets.
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -567,6 +568,7 @@ namespace qicad::detail {
         return footprint ? qicad::visit(of, footprint->footprint.items[*reference.child]) : std::nullopt;
     }
 
+    /// What the checks hold while they run.
     struct ItemChecks::Data {
         const DrcInputs& inputs;
         const std::vector<std::string>& stack;

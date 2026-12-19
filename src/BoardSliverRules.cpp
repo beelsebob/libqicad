@@ -1,5 +1,6 @@
-// Scanning each copper layer for slivers: very acute points of its copper, all of it made one
-// shape whatever its nets.
+/// @file
+/// Scanning each copper layer for slivers: very acute points of its copper, all of it made one
+/// shape whatever its nets.
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -88,6 +89,7 @@ namespace qicad::detail {
 
     }  // namespace
 
+    /// What the checks hold while they run.
     struct SliverChecks::Data {
         const DrcInputs& inputs;
         const std::vector<std::string>& stack;

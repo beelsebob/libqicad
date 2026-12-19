@@ -1,52 +1,53 @@
-// The footprint assigner of `qicad assignFootprints`: a full-screen list of
-// the components of a schematic, gathered into rows of those alike (of one
-// symbol and footprint, with the same fields), each row saying what tells it
-// from the others of its symbol, in order of those (see componentKinds()).
-// A row's footprint is shown at the right of its references (or that it has
-// several), the row on green; the lines describing the row chosen are
-// highlighted.  Rows can be grouped together and their components split off
-// into rows of their own, so that each row is given one footprint.
-// It reads keys from a KeySource and draws on a Screen (Terminal.hpp), so that
-// it can be driven by a script as well as by the terminal.
-//
-// Rows are in sections by the letters their first references start with
-// (Capacitors for C, Capacitor networks for CN, Resistors for R: IEEE
-// 315-1975's class designation letters, and others in common use), each under a
-// header saying how many components it has, and how many have footprints (on
-// green when all do).  The sections are folded at first.
-//
-// Keys:
-//  * Up, Down, PageUp, PageDown, Home, End choose a section's header or a row
-//    of an unfolded section.  Right unfolds a section, or goes into one
-//    unfolded; Left goes from a row up to its header, or folds it.  Return on
-//    a header shows that section alone, unfolded, until Esc.
-//  * Return opens the footprint picker for the row: the libraries in a column
-//    on the left, `All` first then by name, and the footprints of the one
-//    chosen on the right (all of them, by library ID, for `All`).  Up, Down,
-//    PageUp, PageDown, Home and End choose in the column in use; Right, Return
-//    or Tab go from the libraries to the footprints, Left or Tab back.  Typing
-//    finds a name in the column in use (nearestName(); in `All`, with or
-//    without its library), what is typed starting afresh after a second
-//    without typing; Backspace takes a character back and Esc stops finding.  Return
-//    on a footprint gives it to the row's components (written by `w`), and Esc
-//    goes back without.  It opens in the libraries' column: at the row's
-//    footprint if it has one, else on the first of likelyLibraries() there is.
-//  * Space on a row starts marking rows: the row is marked `*`, Space marks
-//    and unmarks others, Return opens the picker for all of them (Esc there
-//    goes back to the marks), `g` joins those marked into one row, where the
-//    first of them was, and Esc leaves them unmarked.
-//  * `s` splits the row: Left and Right choose among its references, Space
-//    marks them, `c` takes those marked (or that chosen) into a new row below
-//    it, and `m` moves them into another row, chosen with Up and Down and
-//    Return (Esc does not).  Esc or `s` ends it.
-//  * `w` saves the footprints given since last saved (FootprintSource::save);
-//    a row with any not saved has `*` after its footprint.
-//  * `:` writes a command in a bar at the bottom, as vi does; Return runs it,
-//    Esc (or Backspace on nothing) leaves it.  `set smallestPackage SIZE`
-//    (`0402`, `1005Metric`; `none`) gives no default footprint smaller.  `w`
-//    saves, `q` quits if nothing is unsaved, `q!` quits without saving, and
-//    `wq` saves and quits (staying if the save fails).
-//  * `q`, Esc or Ctrl-C quits, asking first whether to save any not saved.
+/// @file
+/// The footprint assigner of `qicad assignFootprints`: a full-screen list of
+/// the components of a schematic, gathered into rows of those alike (of one
+/// symbol and footprint, with the same fields), each row saying what tells it
+/// from the others of its symbol, in order of those (see componentKinds()).
+/// A row's footprint is shown at the right of its references (or that it has
+/// several), the row on green; the lines describing the row chosen are
+/// highlighted.  Rows can be grouped together and their components split off
+/// into rows of their own, so that each row is given one footprint.
+/// It reads keys from a KeySource and draws on a Screen (Terminal.hpp), so that
+/// it can be driven by a script as well as by the terminal.
+///
+/// Rows are in sections by the letters their first references start with
+/// (Capacitors for C, Capacitor networks for CN, Resistors for R: IEEE
+/// 315-1975's class designation letters, and others in common use), each under a
+/// header saying how many components it has, and how many have footprints (on
+/// green when all do).  The sections are folded at first.
+///
+/// Keys:
+///  * Up, Down, PageUp, PageDown, Home, End choose a section's header or a row
+///    of an unfolded section.  Right unfolds a section, or goes into one
+///    unfolded; Left goes from a row up to its header, or folds it.  Return on
+///    a header shows that section alone, unfolded, until Esc.
+///  * Return opens the footprint picker for the row: the libraries in a column
+///    on the left, `All` first then by name, and the footprints of the one
+///    chosen on the right (all of them, by library ID, for `All`).  Up, Down,
+///    PageUp, PageDown, Home and End choose in the column in use; Right, Return
+///    or Tab go from the libraries to the footprints, Left or Tab back.  Typing
+///    finds a name in the column in use (nearestName(); in `All`, with or
+///    without its library), what is typed starting afresh after a second
+///    without typing; Backspace takes a character back and Esc stops finding.  Return
+///    on a footprint gives it to the row's components (written by `w`), and Esc
+///    goes back without.  It opens in the libraries' column: at the row's
+///    footprint if it has one, else on the first of likelyLibraries() there is.
+///  * Space on a row starts marking rows: the row is marked `*`, Space marks
+///    and unmarks others, Return opens the picker for all of them (Esc there
+///    goes back to the marks), `g` joins those marked into one row, where the
+///    first of them was, and Esc leaves them unmarked.
+///  * `s` splits the row: Left and Right choose among its references, Space
+///    marks them, `c` takes those marked (or that chosen) into a new row below
+///    it, and `m` moves them into another row, chosen with Up and Down and
+///    Return (Esc does not).  Esc or `s` ends it.
+///  * `w` saves the footprints given since last saved (FootprintSource::save);
+///    a row with any not saved has `*` after its footprint.
+///  * `:` writes a command in a bar at the bottom, as vi does; Return runs it,
+///    Esc (or Backspace on nothing) leaves it.  `set smallestPackage SIZE`
+///    (`0402`, `1005Metric`; `none`) gives no default footprint smaller.  `w`
+///    saves, `q` quits if nothing is unsaved, `q!` quits without saving, and
+///    `wq` saves and quits (staying if the save fails).
+///  * `q`, Esc or Ctrl-C quits, asking first whether to save any not saved.
 #pragma once
 
 #include <chrono>

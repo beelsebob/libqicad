@@ -1,9 +1,10 @@
-// The expression language of Modification.hpp: its values, numbers, functions,
-// evaluation, transforms and text forms, which each Language extends with
-// attributes and functions of its own.
-//
-// None of this is in the format documents: it is the library's own, and so
-// are its conventions (missing fields read as empty, numbers as below).
+/// @file
+/// The expression language of Modification.hpp: its values, numbers, functions,
+/// evaluation, transforms and text forms, which each Language extends with
+/// attributes and functions of its own.
+///
+/// None of this is in the format documents: it is the library's own, and so
+/// are its conventions (missing fields read as empty, numbers as below).
 #include "QiCad/Modification.hpp"
 
 #include <algorithm>
@@ -128,10 +129,10 @@ namespace qicad {
                 return text.substr(at, length);
             }
 
-            constexpr std::string_view micro = "µ";  // MICRO SIGN
-            constexpr std::string_view mu = "μ";     // GREEK SMALL LETTER MU
-            constexpr std::string_view omega = "Ω";  // GREEK CAPITAL LETTER OMEGA
-            constexpr std::string_view ohm = "Ω";    // OHM SIGN
+            constexpr std::string_view micro = "µ";  ///< MICRO SIGN
+            constexpr std::string_view mu = "μ";     ///< GREEK SMALL LETTER MU
+            constexpr std::string_view omega = "Ω";  ///< GREEK CAPITAL LETTER OMEGA
+            constexpr std::string_view ohm = "Ω";    ///< OHM SIGN
 
             /// The power of ten SI prefix `prefix` stands for, if it is one read
             /// (those in use in electronics: our choice).
@@ -2046,6 +2047,7 @@ namespace qicad {
 
             // --- text forms --------------------------------------------------------
 
+            /// What a Token is.
             enum class TokenKind {
                 End,
                 Name,
@@ -2054,6 +2056,7 @@ namespace qicad {
                 Symbol,  ///< An operator or punctuation, spelled in `text`.
             };
 
+            /// A word, number, string or sign of an expression.
             struct Token {
                 TokenKind kind = TokenKind::End;
                 std::string text;
@@ -2651,9 +2654,9 @@ namespace qicad {
                     return out;
                 }
 
+                /// An attribute, the current token `at` its first `@`.  It is
                 /// `@ATTRIBUTE`, or through object attributes `@OBJECT.$(FIELD)`,
-                /// `@OBJECT.$$(FIELD)` or `@OBJECT.@ATTRIBUTE`, the current
-                /// token `at` its first `@`.
+                /// `@OBJECT.$$(FIELD)` or `@OBJECT.@ATTRIBUTE`.
                 Result<Parsed> attributeValue(const Token& at) {
                     std::vector<std::string> through;
                     const Language* language = &_language;

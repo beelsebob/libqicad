@@ -1,5 +1,6 @@
-// The region a board's Edge.Cuts shapes enclose, and what of them was left out
-// of it and why (see Board::outline()).
+/// @file
+/// The region a board's Edge.Cuts shapes enclose, and what of them was left out
+/// of it and why (see Board::outline()).
 #pragma once
 
 #include <string_view>
@@ -30,7 +31,7 @@ namespace qicad {
 
         /// One thing wrong with a board's outline.
         struct OutlineFault {
-            drc::OutlineCondition condition = drc::OutlineCondition::Open;
+            drc::OutlineCondition condition = drc::OutlineCondition::Open;  ///< What is wrong.
             /// Where, in board coordinates: the two loose ends of a run that does
             /// not close, else where shapes meet that should not, the least by x
             /// and then y.  None for a board with no Edge.Cuts shapes.

@@ -1,3 +1,5 @@
+/// @file
+/// What text may ask of a git repository: see Detail/Repository.hpp.
 #include "Detail/Repository.hpp"
 
 #include <git2.h>
@@ -76,6 +78,7 @@ namespace qicad::detail {
 
     }  // namespace
 
+    /// The repository as libgit2 holds it.
     struct Repository::Handle {
         git_repository* repository = nullptr;
     };

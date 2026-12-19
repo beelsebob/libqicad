@@ -1,13 +1,14 @@
-// Cutting a countersink's cone from a STEP part's shells (see StepCuts.hpp).
-//
-// The work is done with the cone narrowing downward: a countersink from the
-// back is cut from the shell turned over (z to -z), and the pieces turned
-// back.  Every new point is made one with a vertex already within a little
-// more than the file's uncertainty of it, so that the edges the faces either
-// side of a cut find for themselves are the same edges; the faces the cut
-// leaves open are then closed by the cone's own faces (and the flat ones
-// where it stops), each found from the edges left with one face, and every
-// edge must end up with two, once each way, or the shell is left uncut.
+/// @file
+/// Cutting a countersink's cone from a STEP part's shells (see StepCuts.hpp).
+///
+/// The work is done with the cone narrowing downward: a countersink from the
+/// back is cut from the shell turned over (z to -z), and the pieces turned
+/// back.  Every new point is made one with a vertex already within a little
+/// more than the file's uncertainty of it, so that the edges the faces either
+/// side of a cut find for themselves are the same edges; the faces the cut
+/// leaves open are then closed by the cone's own faces (and the flat ones
+/// where it stops), each found from the edges left with one face, and every
+/// edge must end up with two, once each way, or the shell is left uncut.
 #include "Detail/StepCuts.hpp"
 
 #include <algorithm>
@@ -41,6 +42,7 @@ namespace qicad::detail::step {
 
         constexpr double tau = 2.0 * std::numbers::pi;
 
+        /// A vector in space.
         struct Vec3 {
             double x = 0.0;
             double y = 0.0;

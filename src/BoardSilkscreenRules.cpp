@@ -1,5 +1,6 @@
-// Checking the silkscreen: how near it comes to other silkscreen, to what is on its side's copper and
-// technical layers, to the openings in its side's solder mask, and to the board's edge.
+/// @file
+/// Checking the silkscreen: how near it comes to other silkscreen, to what is on its side's copper and
+/// technical layers, to the openings in its side's solder mask, and to the board's edge.
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -153,6 +154,7 @@ namespace qicad::detail {
 
     }  // namespace
 
+    /// What the checks hold while they run.
     struct SilkscreenChecks::Data {
         const DrcInputs& inputs;
         const std::vector<std::string>& stack;

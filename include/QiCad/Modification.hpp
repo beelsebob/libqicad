@@ -1,103 +1,104 @@
-// The expression language that chooses items by their fields and attributes
-// and changes them: Schematic::modifyItems() and Board::modifyItems() read it
-// with a Language of their own, which names the attributes `@NAME` reads and sets and
-// the functions besides those of the language itself, and evaluate it against a
-// Subject, the item as one use of it shows it.  Schematic/ItemModification.hpp
-// and Board/ItemModification.hpp give the languages of their items.
-//
-// A field's value is text, as the subject shows it with its text variables
-// expanded, or as stored for `$$(...)` and the literal comparisons; a field the
-// subject does not have reads as the empty string.
-//
-// The text forms are of one expression language:
-//
-//     $(Value) == '100nF' && $(Reference) ~~ 'C.*' && $(Reference) != 'C12'
-//     [Value = '1µF', Modification Count = 1 if $(Modification Count) == '' else number($(Modification Count)) + 1]
-//     [@symbol = 'Device:C_Small', @orientation = 90, Footprint = null]
-//
-// A value is text, true or false, a number, an array, a function or null:
-//
-//  * Text is a quoted string, a field's value `$(FIELD)` or as stored
-//    `$$(FIELD)`, or texts joined by `++`.
-//  * `@NAME` is one of the item's attributes, which its Language names,
-//    each text, true or false, a number or an array; some read as null
-//    when the item has no value for them (Attribute::optional).  Some
-//    attributes give another item, an object (Language::objects), whose
-//    fields and attributes follow a `.`: `@owner.$(Reference)`,
-//    `@owner.$$(Value)` and `@owner.@positionX` read those of a field's
-//    owner, as null (or, a field, the empty string) when there is none.
-//  * True or false is `true` or `false`; a comparison of two values by `==`,
-//    `!=`, `~~` (the first matches the regular expression the second is) or
-//    `!~` (does not), or with every field in either read as stored by `===`,
-//    `!==`, `~~~` or `!~~`; a comparison of two numbers by `<`, `<=`, `>` or
-//    `>=`; or trues and falses combined by `&&`, `||` and `!`.
-//  * A number is written in decimal (`4.7`, `1e-6`), or worked out from others
-//    with `+`, `-`, `*` and `/`, and `-` negating.  It is a value and the place
-//    of its last digit (Number), which arithmetic keeps track of: `1.00` is 1
-//    to hundredths, and `1.00 * 3` 3 to hundredths.
-//  * `X if CONDITION else Y` is X when CONDITION is true, else Y.  When X and Y
-//    differ in type, it has the type of the one chosen, which is checked where
-//    it is used as it is worked out: `1 if C else 'x'` may be added to only
-//    when C is true.
-//  * An array is written `[VALUE, ...]`, its values of any types, and
-//    `ARRAY[N]` is its element numbered N, counting from 0: `[4, 'a'][1]` is
-//    `'a'`.  `filter` and `map` make arrays from others.
-//  * A function is written `{PARAMETER, ... -> VALUE}`, as `{element ->
-//    isNumeric(element)}` or `{sum, element -> sum + element}`: within VALUE,
-//    each PARAMETER is the value the function is called with in its place.
-//    `filter`, `map` and `containsMatching` take functions of one parameter,
-//    and call them on each element of an array; `foldl` and `foldr` take
-//    functions of two, and fold an array with them.
-//  * An element of an array, and a parameter, is of the type of the value it
-//    holds, which is checked where it is used as it is worked out, as for `if`.
-//  * Functions of the language, written `NAME(ARGUMENT, ...)`, read and write
-//    numbers in SI and RKM notation, and look through arrays: see
-//    FunctionApplicationExpression.
-//  * `null` is no value: a transform sets a field or attribute to it, to
-//    reset or remove it (as its language's user says), and an attribute the
-//    item has no value for reads as it.  `==` finds null equal to null
-//    alone, and `!=` the reverse; no other function takes it.
-//
-// Where true or false is wanted, text is taken as one: true when, trimmed and
-// in lower case, it is `true` or `1`, false when `false` or `0`; other text
-// fails there.  Where text is wanted, a number is taken as text, written as
-// `string(...)` writes it.  There are no other conversions: `number(...)`
-// reads text as a number, and `string(...)` writes true or false as text.  But
-// `==` finds text equal to a number when it reads as that number with its SI
-// prefix or without it: `'100µF' == 100` and `'100µF' == 0.0001` are both true.
-// Arrays and functions are taken as nothing else, nor written as text.
-//
-// A number's value is a double, which holds most decimals only nearly, so its
-// digits past its place are taken for that error: a number is written rounded
-// to its place, `0.1 + 0.2` as `0.3`, and `==` finds two numbers equal when
-// they agree to one decimal place past the finer of them: `29.9 ==
-// 29.89999999999965`, `'30R0' == 29.99999999999951`, `0.1 + 0.2 - 0.3 == 0`,
-// but not `29.9 == '30R0'` nor `'1k' == 1020`.  See
-// FunctionApplicationExpression.
-//
-// Loosest first: `if` and `else` (whose last part may be another), `||`, `&&`,
-// the comparisons, `++`, `+` and `-`, `*` and `/`, `!` and negation, then
-// `[N]`; parentheses group.  So `!$(A) == 'x'` is `(!$(A)) == 'x'`, and
-// `-A[0]` is `-(A[0])`.
-//
-// A predicate is an expression that is true or false, or text taken as one.
-// A transform is a statement `FIELD = EXPRESSION`, whose expression is text, a
-// number or null, or `@ATTRIBUTE = EXPRESSION`, whose expression is of the
-// attribute's type or null, or a bracketed, comma-separated list of them.
-// Every expression is evaluated against the item as it was, before anything
-// is set, so `[A = $(B), B = $(A)]` swaps them, and nothing may be set twice.
-//
-// A field's name, before `=` and in `$(...)`, is as it is, spaces and all, up
-// to the `=` (or `,` or `]`) or `)`, trimmed; or quoted, as it must be to hold
-// those, or to start with `@` before `=`.  A name of one word (letters, digits
-// and `_`) may be written without the parentheses, right after the `$` or
-// `$$`: `$Reference` is `$(Reference)`.  An attribute's name follows its `@`
-// directly, letters and digits, or in parentheses: `@(name)` is `@name`.  Strings are quoted with `'` or `"`; within one, a backslash before
-// its quote or another backslash stands for that (`'it\'s'`), and any other is
-// kept, as regular expressions have them (`'C\d+'`).  Functions' and
-// parameters' names and `true`, `false`, `if` and `else` are words: letters,
-// digits and `_`, not starting with a digit.  A parameter may not be named
-// `true`, `false`, `null`, `if` or `else`, nor two of one function's alike.
+/// @file
+/// The expression language that chooses items by their fields and attributes
+/// and changes them: Schematic::modifyItems() and Board::modifyItems() read it
+/// with a Language of their own, which names the attributes `@NAME` reads and sets and
+/// the functions besides those of the language itself, and evaluate it against a
+/// Subject, the item as one use of it shows it.  Schematic/ItemModification.hpp
+/// and Board/ItemModification.hpp give the languages of their items.
+///
+/// A field's value is text, as the subject shows it with its text variables
+/// expanded, or as stored for `$$(...)` and the literal comparisons; a field the
+/// subject does not have reads as the empty string.
+///
+/// The text forms are of one expression language:
+///
+///     $(Value) == '100nF' && $(Reference) ~~ 'C.*' && $(Reference) != 'C12'
+///     [Value = '1µF', Modification Count = 1 if $(Modification Count) == '' else number($(Modification Count)) + 1]
+///     [@symbol = 'Device:C_Small', @orientation = 90, Footprint = null]
+///
+/// A value is text, true or false, a number, an array, a function or null:
+///
+///  * Text is a quoted string, a field's value `$(FIELD)` or as stored
+///    `$$(FIELD)`, or texts joined by `++`.
+///  * `@NAME` is one of the item's attributes, which its Language names,
+///    each text, true or false, a number or an array; some read as null
+///    when the item has no value for them (Attribute::optional).  Some
+///    attributes give another item, an object (Language::objects), whose
+///    fields and attributes follow a `.`: `@owner.$(Reference)`,
+///    `@owner.$$(Value)` and `@owner.@positionX` read those of a field's
+///    owner, as null (or, a field, the empty string) when there is none.
+///  * True or false is `true` or `false`; a comparison of two values by `==`,
+///    `!=`, `~~` (the first matches the regular expression the second is) or
+///    `!~` (does not), or with every field in either read as stored by `===`,
+///    `!==`, `~~~` or `!~~`; a comparison of two numbers by `<`, `<=`, `>` or
+///    `>=`; or trues and falses combined by `&&`, `||` and `!`.
+///  * A number is written in decimal (`4.7`, `1e-6`), or worked out from others
+///    with `+`, `-`, `*` and `/`, and `-` negating.  It is a value and the place
+///    of its last digit (Number), which arithmetic keeps track of: `1.00` is 1
+///    to hundredths, and `1.00 * 3` 3 to hundredths.
+///  * `X if CONDITION else Y` is X when CONDITION is true, else Y.  When X and Y
+///    differ in type, it has the type of the one chosen, which is checked where
+///    it is used as it is worked out: `1 if C else 'x'` may be added to only
+///    when C is true.
+///  * An array is written `[VALUE, ...]`, its values of any types, and
+///    `ARRAY[N]` is its element numbered N, counting from 0: `[4, 'a'][1]` is
+///    `'a'`.  `filter` and `map` make arrays from others.
+///  * A function is written `{PARAMETER, ... -> VALUE}`, as `{element ->
+///    isNumeric(element)}` or `{sum, element -> sum + element}`: within VALUE,
+///    each PARAMETER is the value the function is called with in its place.
+///    `filter`, `map` and `containsMatching` take functions of one parameter,
+///    and call them on each element of an array; `foldl` and `foldr` take
+///    functions of two, and fold an array with them.
+///  * An element of an array, and a parameter, is of the type of the value it
+///    holds, which is checked where it is used as it is worked out, as for `if`.
+///  * Functions of the language, written `NAME(ARGUMENT, ...)`, read and write
+///    numbers in SI and RKM notation, and look through arrays: see
+///    FunctionApplicationExpression.
+///  * `null` is no value: a transform sets a field or attribute to it, to
+///    reset or remove it (as its language's user says), and an attribute the
+///    item has no value for reads as it.  `==` finds null equal to null
+///    alone, and `!=` the reverse; no other function takes it.
+///
+/// Where true or false is wanted, text is taken as one: true when, trimmed and
+/// in lower case, it is `true` or `1`, false when `false` or `0`; other text
+/// fails there.  Where text is wanted, a number is taken as text, written as
+/// `string(...)` writes it.  There are no other conversions: `number(...)`
+/// reads text as a number, and `string(...)` writes true or false as text.  But
+/// `==` finds text equal to a number when it reads as that number with its SI
+/// prefix or without it: `'100µF' == 100` and `'100µF' == 0.0001` are both true.
+/// Arrays and functions are taken as nothing else, nor written as text.
+///
+/// A number's value is a double, which holds most decimals only nearly, so its
+/// digits past its place are taken for that error: a number is written rounded
+/// to its place, `0.1 + 0.2` as `0.3`, and `==` finds two numbers equal when
+/// they agree to one decimal place past the finer of them: `29.9 ==
+/// 29.89999999999965`, `'30R0' == 29.99999999999951`, `0.1 + 0.2 - 0.3 == 0`,
+/// but not `29.9 == '30R0'` nor `'1k' == 1020`.  See
+/// FunctionApplicationExpression.
+///
+/// Loosest first: `if` and `else` (whose last part may be another), `||`, `&&`,
+/// the comparisons, `++`, `+` and `-`, `*` and `/`, `!` and negation, then
+/// `[N]`; parentheses group.  So `!$(A) == 'x'` is `(!$(A)) == 'x'`, and
+/// `-A[0]` is `-(A[0])`.
+///
+/// A predicate is an expression that is true or false, or text taken as one.
+/// A transform is a statement `FIELD = EXPRESSION`, whose expression is text, a
+/// number or null, or `@ATTRIBUTE = EXPRESSION`, whose expression is of the
+/// attribute's type or null, or a bracketed, comma-separated list of them.
+/// Every expression is evaluated against the item as it was, before anything
+/// is set, so `[A = $(B), B = $(A)]` swaps them, and nothing may be set twice.
+///
+/// A field's name, before `=` and in `$(...)`, is as it is, spaces and all, up
+/// to the `=` (or `,` or `]`) or `)`, trimmed; or quoted, as it must be to hold
+/// those, or to start with `@` before `=`.  A name of one word (letters, digits
+/// and `_`) may be written without the parentheses, right after the `$` or
+/// `$$`: `$Reference` is `$(Reference)`.  An attribute's name follows its `@`
+/// directly, letters and digits, or in parentheses: `@(name)` is `@name`.  Strings are quoted with `'` or `"`; within one, a backslash before
+/// its quote or another backslash stands for that (`'it\'s'`), and any other is
+/// kept, as regular expressions have them (`'C\d+'`).  Functions' and
+/// parameters' names and `true`, `false`, `if` and `else` are words: letters,
+/// digits and `_`, not starting with a digit.  A parameter may not be named
+/// `true`, `false`, `null`, `if` or `else`, nor two of one function's alike.
 #pragma once
 
 #include <cstddef>
@@ -117,13 +118,14 @@ namespace qicad::modification {
     class Subject;
     struct Language;
 
-    // --- expressions -----------------------------------------------------------------
+    /// @name Expressions
+    /// @{
 
     /// What an expression gives.
     enum class ValueType {
-        Text,
-        Boolean,  ///< True or false.
-        Number,
+        Text,      ///< Text.
+        Boolean,   ///< True or false.
+        Number,    ///< A Number.
         Array,     ///< ArrayValue.
         Function,  ///< FunctionValue.
         Null,      ///< NullValue: `null`.
@@ -144,8 +146,8 @@ namespace qicad::modification {
     /// precise to 12 significant digits at most (our convention: more than
     /// values are written with, with room for the error of many operations).
     struct Number {
-        double value = 0.0;
-        int place = 0;
+        double value = 0.0;  ///< The number itself.
+        int place = 0;       ///< The decimal place it is precise to, as a power of ten: -2 for hundredths, 3 for thousands.
 
         /// `value` as precise as the function `string` would write it, to 12
         /// significant digits at most: 4700 to units, 0.25 to hundredths, 1e6 to
@@ -171,7 +173,7 @@ namespace qicad::modification {
 
     /// An array: values in order, of any types, arrays and functions too.
     struct ArrayValue {
-        std::vector<Value> elements;
+        std::vector<Value> elements;  ///< The values.
 
         friend bool operator==(const ArrayValue&, const ArrayValue&) = default;
     };
@@ -180,20 +182,25 @@ namespace qicad::modification {
     struct ConstantExpression {
         ConstantExpression() = default;
 
+        /// The text `text`.
         explicit ConstantExpression(std::string text) : value(std::move(text)) {}
 
+        /// The text `text`.
         explicit ConstantExpression(const char* text) : value(std::string(text)) {}
 
+        /// True or false.
         explicit ConstantExpression(bool truth) : value(truth) {}
 
         /// Number::of(number).
         explicit ConstantExpression(double number) : value(Number::of(number)) {}
 
+        /// The number `number`.
         explicit ConstantExpression(Number number) : value(number) {}
 
+        /// The value `null`.
         explicit ConstantExpression(NullValue null) : value(null) {}
 
-        Value value;
+        Value value;  ///< The value.
 
         friend bool operator==(const ConstantExpression&, const ConstantExpression&) = default;
     };
@@ -203,8 +210,9 @@ namespace qicad::modification {
     /// attributes, of the item the last gives of the one before it, as
     /// `@owner.$(Reference)` (Subject::object()).
     struct FieldValueExpression {
-        std::string field;
-        bool literal = false;
+        std::string field;     ///< The field's name.
+        bool literal = false;  ///< Whether it is read as stored, its text variables unexpanded.
+        /// The object attributes it is read through, without their `@`; none to read it of the item.
         std::vector<std::string> through = {};
 
         friend bool operator==(const FieldValueExpression&, const FieldValueExpression&) = default;
@@ -213,7 +221,7 @@ namespace qicad::modification {
     /// The value of the item's attribute `attribute`, named without its `@`
     /// (see Language::attributes): `@NAME`.
     struct AttributeValueExpression {
-        std::string attribute;
+        std::string attribute;  ///< The attribute's name.
         /// As FieldValueExpression::through: `@owner.@positionX`.
         std::vector<std::string> through = {};
 
@@ -223,7 +231,7 @@ namespace qicad::modification {
     /// The value of parameter `name` of the function (FunctionExpression) it is
     /// written in, or of one that function is written in: the name as it is.
     struct ParameterExpression {
-        std::string name;
+        std::string name;  ///< The parameter's name.
 
         friend bool operator==(const ParameterExpression&, const ParameterExpression&) = default;
     };
@@ -372,15 +380,15 @@ namespace qicad::modification {
     /// number and is not one, and the failures above; a pattern that is not a
     /// regular expression fails with ErrorCode::InvalidValue.
     struct FunctionApplicationExpression {
-        std::string function;
-        std::vector<Expression> arguments;
+        std::string function;               ///< The function's name.
+        std::vector<Expression> arguments;  ///< What it is applied to, in order.
 
         friend bool operator==(const FunctionApplicationExpression&, const FunctionApplicationExpression&) = default;
     };
 
     /// An array of the values of `elements`, in order: `[ELEMENT, ...]`.
     struct ArrayExpression {
-        std::vector<Expression> elements;
+        std::vector<Expression> elements;  ///< Its elements.
 
         friend bool operator==(const ArrayExpression&, const ArrayExpression&) = default;
     };
@@ -392,8 +400,8 @@ namespace qicad::modification {
     /// use's fields as any expression does.  Its value is a FunctionValue,
     /// which `filter`, `map`, `containsMatching`, `foldl` and `foldr` call.
     struct FunctionExpression {
-        std::vector<std::string> parameters;
-        Expression body;
+        std::vector<std::string> parameters;  ///< The names of its parameters.
+        Expression body;                      ///< What it gives.
 
         friend bool operator==(const FunctionExpression&, const FunctionExpression&) = default;
     };
@@ -402,19 +410,21 @@ namespace qicad::modification {
     /// the values the parameters of the functions it is written in had where it
     /// was worked out, outermost first.
     struct FunctionValue {
-        std::vector<std::string> parameters;
-        Expression body;
-        std::vector<std::pair<std::string, Value>> bound;
+        std::vector<std::string> parameters;               ///< The names of its parameters.
+        Expression body;                                   ///< What it gives.
+        std::vector<std::pair<std::string, Value>> bound;  ///< The values of the outer functions' parameters, by name.
 
         friend bool operator==(const FunctionValue&, const FunctionValue&) = default;
     };
+    /// @}
 
-    // --- numbers ---------------------------------------------------------------------
+    /// @name Numbers
+    /// @{
 
     /// A number read in SI or RKM notation, and the unit after it.
     struct Quantity {
-        double value = 0.0;
-        std::string unit;
+        double value = 0.0;  ///< The number.
+        std::string unit;    ///< The text after the number; empty for none.
         /// Of its last digit, as Number's: as it is written, but to 12
         /// significant digits at most.
         int place = 0;
@@ -515,8 +525,10 @@ namespace qicad::modification {
     /// chosen by, from the table of inferredUnit(subject): `Capacitance` for
     /// `C12`, `Resistance` for `R3`; empty for kinds with none.
     [[nodiscard]] std::string_view quantityField(std::string_view reference);
+    /// @}
 
-    // --- what is read ----------------------------------------------------------------
+    /// @name What is read
+    /// @{
 
     /// The item an expression reads: its fields and attributes, as one use of
     /// it shows them.  Each language reads its own kind (schematic::SymbolUse).
@@ -561,15 +573,17 @@ namespace qicad::modification {
         Subject& operator=(const Subject&) = default;
         Subject& operator=(Subject&&) = default;
     };
+    /// @}
 
-    // --- transforms ------------------------------------------------------------------
+    /// @name Transforms
+    /// @{
 
     /// Sets field `field` to the value of `value`, which is to be text or a
     /// number (written as `string` writes it), or null; what that does, the
     /// language's user says.
     struct FieldTransform {
-        std::string field;
-        Expression value;
+        std::string field;  ///< The field's name.
+        Expression value;   ///< What gives its value.
 
         friend bool operator==(const FieldTransform&, const FieldTransform&) = default;
     };
@@ -579,7 +593,7 @@ namespace qicad::modification {
     struct AttributeTransform {
         /// Without its `@`.
         std::string attribute;
-        Expression value;
+        Expression value;  ///< What gives its value.
 
         friend bool operator==(const AttributeTransform&, const AttributeTransform&) = default;
     };
@@ -592,15 +606,15 @@ namespace qicad::modification {
     /// Makes all of `transforms`, each evaluated against the item as it was
     /// before any of them.  No field or attribute may be set twice.
     struct MultiTransform {
-        std::vector<Transform> transforms;
+        std::vector<Transform> transforms;  ///< The changes.
 
         friend bool operator==(const MultiTransform&, const MultiTransform&) = default;
     };
 
     /// A field, and the value a transform gives it; none for null.
     struct FieldAssignment {
-        std::string field;
-        std::optional<std::string> value;
+        std::string field;                 ///< The field's name.
+        std::optional<std::string> value;  ///< Its value; none to reset or remove it.
 
         friend bool operator==(const FieldAssignment&, const FieldAssignment&) = default;
     };
@@ -609,28 +623,30 @@ namespace qicad::modification {
     /// its type (text taken as true or false, numbers written as text, where
     /// those are wanted), or NullValue.
     struct AttributeAssignment {
-        std::string attribute;
-        Value value;
+        std::string attribute;  ///< The attribute's name.
+        Value value;            ///< Its value.
 
         friend bool operator==(const AttributeAssignment&, const AttributeAssignment&) = default;
     };
 
     /// What a transform sets, each in the transform's order.
     struct Assignments {
-        std::vector<FieldAssignment> fields;
-        std::vector<AttributeAssignment> attributes;
+        std::vector<FieldAssignment> fields;          ///< The fields set.
+        std::vector<AttributeAssignment> attributes;  ///< The attributes set.
 
         friend bool operator==(const Assignments&, const Assignments&) = default;
     };
+    /// @}
 
-    // --- languages -------------------------------------------------------------------
+    /// @name Languages
+    /// @{
 
     /// An attribute: its type, whether it can be set, whether it can be set to
     /// null, and whether it reads as null when the item has no value for it.
     struct Attribute {
-        ValueType type = ValueType::Text;
-        bool settable = true;
-        bool nullable = false;
+        ValueType type = ValueType::Text;  ///< The type of its value.
+        bool settable = true;              ///< Whether a transform can set it.
+        bool nullable = false;             ///< Whether a transform can set it to null.
         /// Whether it reads as null when the item has none (as a footprint's
         /// clearance it does not override): then what reads it is checked
         /// as it is worked out, as for an `if` whose values differ in type
@@ -645,28 +661,28 @@ namespace qicad::modification {
 
     /// An attribute of a language, by name (without its `@`).
     struct NamedAttribute {
-        std::string name;
-        Attribute attribute;
+        std::string name;     ///< The attribute's name.
+        Attribute attribute;  ///< The attribute.
     };
 
     /// Attributes of which a transform may set only one, as each does the same
     /// thing (`effect`, as `replace the symbol`), in the order messages list
     /// them.
     struct ExclusiveAttributes {
-        std::vector<std::string> attributes;
-        std::string effect;
+        std::vector<std::string> attributes;  ///< The attributes' names.
+        std::string effect;                   ///< What each of them does.
     };
 
     /// A function a language has besides those of the language itself, written
     /// `NAME(ARGUMENT, ...)`.
     struct LanguageFunction {
-        std::string name;
+        std::string name;  ///< The function's name.
         /// The types of its arguments, the last for any after it; it takes from
         /// `least` to `most` of them.
         std::vector<ValueType> takes;
-        std::size_t least = 0;
-        std::size_t most = 0;
-        ValueType gives = ValueType::Text;
+        std::size_t least = 0;              ///< The fewest arguments it takes.
+        std::size_t most = 0;               ///< The most arguments it takes.
+        ValueType gives = ValueType::Text;  ///< The type of its value.
         /// Its value on `subject`, given `values` of the types it takes,
         /// checked but not converted (where text is taken, a number may be
         /// given; where true or false, text), reading fields as stored when
@@ -676,12 +692,14 @@ namespace qicad::modification {
 
     struct Language;
 
-    /// An attribute that gives another item, an object, whose fields and
+    /// An attribute that gives another item, an object.  Its fields and
     /// attributes are read after a `.`, as `@owner.$(Reference)` and
     /// `@owner.@positionX`, in that item's language, which `language` gives.
+    ///
     /// It is not a value of its own, and cannot be set.
     struct ObjectAttribute {
-        std::string name;
+        std::string name;  ///< The attribute's name, without its `@`.
+        /// What gives the language of the other item.
         std::function<const Language&()> language;
     };
 
@@ -691,11 +709,11 @@ namespace qicad::modification {
     struct Language {
         /// The item, as messages name it: `symbol`.
         std::string subject;
-        std::vector<NamedAttribute> attributes;
-        std::vector<LanguageFunction> functions;
+        std::vector<NamedAttribute> attributes;   ///< Its items' attributes.
+        std::vector<LanguageFunction> functions;  ///< The functions it adds.
         /// Fields every item has, which may not be set to null.
         std::vector<std::string> requiredFields;
-        std::vector<ExclusiveAttributes> exclusive;
+        std::vector<ExclusiveAttributes> exclusive;  ///< The attributes of which a transform may set only one.
         /// Whether its items have fields, which `$(FIELD)` reads and
         /// `FIELD = VALUE` sets.
         bool fields = true;
@@ -722,11 +740,13 @@ namespace qicad::modification {
     /// of one element type, which a failed assertion says.  What each item
     /// has is its own language's (Subject::language()).
     [[nodiscard]] Language merged(std::string subject, const std::vector<const Language*>& languages);
+    /// @}
 
-    // --- using them ------------------------------------------------------------------
-    //
-    // Each takes the Language the expression is of, which what it makes (a
-    // Test) keeps a reference to: it must outlive that.
+    /// @name Using them
+    ///
+    /// Each takes the Language the expression is of, which what it makes (a
+    /// Test) keeps a reference to: it must outlive that.
+    /// @{
 
     /// What `expression` gives, Dynamic when that is decided only as it is
     /// worked out.  Fails with ErrorCode::InvalidArgument, saying what is wrong,
@@ -796,5 +816,6 @@ namespace qicad::modification {
     /// Reads a transform's text form.  Fails as parsePredicate() does, and with
     /// ErrorCode::InvalidArgument for a field or attribute set twice.
     [[nodiscard]] Result<Transform> parseTransform(std::string_view text, const Language& language);
+    /// @}
 
 }  // namespace qicad::modification

@@ -1,5 +1,6 @@
-// Reference images on boards and in footprints.  The conventions of Board.hpp
-// apply.
+/// @file
+/// Reference images on boards and in footprints.  The conventions of Board.hpp
+/// apply.
 #pragma once
 
 #include <optional>
@@ -31,6 +32,7 @@ namespace qicad::board {
     /// keep the displayed size (see the specification's PPI correction).
     struct ImageItem : PlacedItem, ParentedItem {
     public:
+        /// An empty image centred on `position`, on `layer`.
         explicit ImageItem(const geo::RigidTransform& position = {}, const std::string& layer = {})
         : PlacedItem(position, layer)
         {}
@@ -43,7 +45,7 @@ namespace qicad::board {
         /// The chunks are delimited by `|` atoms, `(data | CHUNK... |)`, as in
         /// embedded files.
         bool dataDelimited = false;
-        CustomProperties customProperties;
+        CustomProperties customProperties;  ///< Its `custom_property` records.
 
         /// A copy in board coordinates with no parent().  A scaled footprint moves
         /// its images' centres, but leaves their size alone.

@@ -1,7 +1,8 @@
-// Internal: a board's 3D model (Step.hpp's Model) as a glTF 2.0 asset (Khronos
-// Group, ISO/IEC 12113): each part and each component's bodies a mesh of
-// triangles within a given distance of their exact solids, with materials as
-// metallic, rough surfaces.
+/// @file
+/// Internal: a board's 3D model (Step.hpp's Model) as a glTF 2.0 asset (Khronos
+/// Group, ISO/IEC 12113): each part and each component's bodies a mesh of
+/// triangles within a given distance of their exact solids, with materials as
+/// metallic, rough surfaces.
 #pragma once
 
 #include <array>
@@ -46,6 +47,7 @@ namespace qicad::detail::gltf {
     /// A node of the glTF file's tree: a folder, a part, a model's
     /// instance, or a product or body placed in its file's assembly.
     struct SceneNode {
+        /// A node called `named`, with nothing in it.
         explicit SceneNode(std::string named) : name(std::move(named)) {}
 
         std::string name;

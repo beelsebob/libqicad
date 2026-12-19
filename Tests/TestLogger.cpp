@@ -1,3 +1,5 @@
+/// @file
+/// The library's logging.
 #include <chrono>
 #include <cstddef>
 #include <mutex>

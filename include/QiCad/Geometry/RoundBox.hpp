@@ -1,5 +1,6 @@
-// An axis-aligned box with rounded corners, templated on its dimensionality
-// and the type its corners' elements are stored as, like Box.
+/// @file
+/// An axis-aligned box with rounded corners, templated on its dimensionality
+/// and the type its corners' elements are stored as, like Box.
 #pragma once
 
 #include <algorithm>
@@ -33,10 +34,10 @@ namespace qicad::geo {
         /// The type areas are computed in (see Vector).
         using Real = typename Vector<N, T>::Real;
 
-        static constexpr std::size_t dimensions = N;
+        static constexpr std::size_t dimensions = N;  ///< How many dimensions it has.
 
-        Box<N, T> box;
-        T radius{};
+        Box<N, T> box;  ///< The box, its corners square.
+        T radius{};     ///< The radius of its corners.
 
         /// The radius the corners are rounded to: `radius`, at least zero and
         /// at most half the box's smallest extent.
@@ -160,9 +161,13 @@ namespace qicad::geo {
         friend constexpr bool operator==(const RoundBox&, const RoundBox&) noexcept = default;
     };
 
+    /// A RoundBox of floats, in 2 dimensions.
     using RoundBox2f = RoundBox<2, float>;
+    /// A RoundBox of doubles, in 2 dimensions.
     using RoundBox2d = RoundBox<2, double>;
+    /// A RoundBox of floats, in 3 dimensions.
     using RoundBox3f = RoundBox<3, float>;
+    /// A RoundBox of doubles, in 3 dimensions.
     using RoundBox3d = RoundBox<3, double>;
 
 }  // namespace qicad::geo

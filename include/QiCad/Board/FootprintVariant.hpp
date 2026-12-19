@@ -1,4 +1,5 @@
-// Footprint variants.  The conventions of Board.hpp apply.
+/// @file
+/// Footprint variants.  The conventions of Board.hpp apply.
 #pragma once
 
 #include <optional>
@@ -13,13 +14,13 @@ namespace qicad::board {
     /// [(exclude_from_pos_files BOOL)] [(exclude_from_sim BOOL)] (field ...) ...)`;
     /// an absent flag inherits the footprint's attribute.
     struct FootprintVariant {
-        std::string name;
-        std::optional<bool> dnp;
-        std::optional<bool> excludeFromBom;
-        std::optional<bool> excludeFromPositionFiles;
-        std::optional<bool> excludeFromSimulation;
-        std::vector<VariantField> fields;
-        Extra extra;
+        std::string name;                              ///< The variant's name.
+        std::optional<bool> dnp;                       ///< Whether it is left unpopulated in this variant.
+        std::optional<bool> excludeFromBom;            ///< Whether it is left out of this variant's bill of materials.
+        std::optional<bool> excludeFromPositionFiles;  ///< Whether it is left out of this variant's position files.
+        std::optional<bool> excludeFromSimulation;     ///< Whether it is left out of this variant's simulation.
+        std::vector<VariantField> fields;              ///< The fields this variant gives other values.
+        Extra extra;                                   ///< What else it holds: comments, and members this library does not type.
 
         friend bool operator==(const FootprintVariant&, const FootprintVariant&) = default;
     };

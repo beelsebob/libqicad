@@ -1,5 +1,6 @@
-// Reference points on boards and in footprints.  The conventions of Board.hpp
-// apply.
+/// @file
+/// Reference points on boards and in footprints.  The conventions of Board.hpp
+/// apply.
 #pragma once
 
 #include <optional>
@@ -16,12 +17,13 @@ namespace qicad::board {
     /// [(custom_property ...)] ...)`, on a board or in a footprint.
     struct ReferencePointItem : PlacedItem, ParentedItem {
     public:
+        /// A point at `position`, on `layer`.
         explicit ReferencePointItem(const geo::RigidTransform& position = {}, const std::string& layer = {})
         : PlacedItem(position, layer)
         {}
 
-        std::optional<double> size;
-        CustomProperties customProperties;
+        std::optional<double> size;         ///< The size it is drawn at.
+        CustomProperties customProperties;  ///< Its `custom_property` records.
 
         /// A copy in board coordinates with no parent(), its size
         /// kept.

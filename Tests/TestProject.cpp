@@ -1,4 +1,5 @@
-// Reading, writing and round-tripping .kicad_pro documents.
+/// @file
+/// Reading, writing and round-tripping .kicad_pro documents.
 #include <fstream>
 #include <iterator>
 #include <regex>

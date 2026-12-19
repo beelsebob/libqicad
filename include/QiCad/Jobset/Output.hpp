@@ -1,5 +1,6 @@
-// Jobset outputs: the destinations jobs write to.  The conventions of
-// Jobset.hpp apply.
+/// @file
+/// Jobset outputs: the destinations jobs write to.  The conventions of
+/// Jobset.hpp apply.
 #pragma once
 
 #include <optional>
@@ -11,11 +12,13 @@
 
 namespace qicad::jobset {
 
+    /// What an output makes of the files its jobs write.
     enum class OutputType {
         Folder,   ///< "folder": copy each selected job's output tree into output_path.
         Archive,  ///< "archive": package each selected job's output tree into a ZIP archive.
     };
 
+    /// The name a file spells it with.
     [[nodiscard]] std::string_view to_string(OutputType type) noexcept;
 
     /// One `outputs[]` record of a known type.
@@ -24,7 +27,7 @@ namespace qicad::jobset {
         /// The record had no id (older development files) and `id` was allocated
         /// on reading.  The allocated id is what the writer emits.
         bool idAllocated = false;
-        OutputType type = OutputType::Folder;
+        OutputType type = OutputType::Folder;  ///< What it makes.
         /// Job ids to run, in order; absent on reading means empty.  Empty selects
         /// every job in jobs order.  An id of no job is a dangling selection: kept
         /// and written, but skipped when selecting.  A repeated id repeats the job
@@ -46,7 +49,7 @@ namespace qicad::jobset {
 
         /// Unknown members of `settings`.
         Json settingsExtra = Json::object();
-        Json extra = Json::object();
+        Json extra = Json::object();  ///< Members this library does not type, kept as read.
 
         friend bool operator==(const Output&, const Output&) = default;
     };

@@ -1,5 +1,6 @@
-// A hierarchy whose page numbers follow neither its files nor its nesting, for
-// tests of the order sheets are taken in.
+/// @file
+/// A hierarchy whose page numbers follow neither its files nor its nesting, for
+/// tests of the order sheets are taken in.
 #pragma once
 
 #include <filesystem>

@@ -1,5 +1,6 @@
-// 3D models of footprints: external model files and typed (extruded)
-// bodies.  The conventions of Board.hpp apply.
+/// @file
+/// 3D models of footprints: external model files and typed (extruded)
+/// bodies.  The conventions of Board.hpp apply.
 #pragma once
 
 #include <optional>
@@ -15,24 +16,25 @@ namespace qicad::board {
     /// [(offset (xyz X Y Z))] [(scale (xyz X Y Z))] [(rotate (xyz X Y Z))])`.
     /// A legacy `(at (xyz ...))` offset in inches is read into `offset` in mm.
     struct Model3D {
-        std::string path;
-        std::optional<bool> hide;
-        std::optional<double> opacity;
+        std::string path;               ///< The model's file, which may start with a variable or name an embedded file.
+        std::optional<bool> hide;       ///< Whether it is hidden.
+        std::optional<double> opacity;  ///< How opaque it is, from 0 to 1.
         /// `(offset (xyz X Y Z))`, `(scale (xyz X Y Z))`, `(rotate (xyz X Y Z))`:
         /// model-space vectors.
         std::optional<Vector3d> offset;
-        std::optional<Vector3d> scale;
-        std::optional<Vector3d> rotate;
-        Extra extra;
+        std::optional<Vector3d> scale;   ///< How much it is scaled along each axis.
+        std::optional<Vector3d> rotate;  ///< How it is turned about each axis, in degrees.
+        Extra extra;                     ///< What else it holds: comments, and members this library does not type.
 
         friend bool operator==(const Model3D&, const Model3D&) = default;
     };
 
+    /// What a body looks to be made of.
     enum class BodyMaterial {
-        Plastic,
-        Matte,
-        Metal,
-        Copper,
+        Plastic,  ///< `plastic`.
+        Matte,    ///< `matte`.
+        Metal,    ///< `metal`.
+        Copper,   ///< `copper`.
     };
 
     /// `(color unspecified)` or `(color R G B A)` of a typed body.
@@ -48,17 +50,17 @@ namespace qicad::board {
     /// `uuid` later still) and are refused by the written format.  A model whose
     /// `type` is unknown is kept as an Unrecognized form.
     struct ExtrudedBody {
-        std::optional<bool> hide;
-        std::optional<double> overallHeight;
-        std::optional<double> bodyPcbGap;
-        std::optional<std::string> layer;
-        std::optional<BodyMaterial> material;
-        std::optional<BodyColor> color;
-        std::optional<Vector3d> offset;
-        std::optional<Vector3d> scale;
-        std::optional<Vector3d> rotate;
-        std::optional<Uuid> uuid;
-        Extra extra;
+        std::optional<bool> hide;              ///< Whether it is hidden.
+        std::optional<double> overallHeight;   ///< How high its top is above the board.
+        std::optional<double> bodyPcbGap;      ///< The gap between its underside and the board.
+        std::optional<std::string> layer;      ///< Where its outline comes from: `auto`, `pad_bbox` or a layer's name.
+        std::optional<BodyMaterial> material;  ///< What it looks to be made of.
+        std::optional<BodyColor> color;        ///< Its colour.
+        std::optional<Vector3d> offset;        ///< How far it is moved along each axis.
+        std::optional<Vector3d> scale;         ///< How much it is scaled along each axis.
+        std::optional<Vector3d> rotate;        ///< How it is turned about each axis, in degrees.
+        std::optional<Uuid> uuid;              ///< Its UUID, if it has one.
+        Extra extra;                           ///< What else it holds: comments, and members this library does not type.
 
         friend bool operator==(const ExtrudedBody&, const ExtrudedBody&) = default;
     };

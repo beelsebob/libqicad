@@ -1,4 +1,5 @@
-// Changing a board through Mutable<Board>.
+/// @file
+/// Changing a board through Mutable<Board>.
 #include <algorithm>
 #include <cmath>
 #include <concepts>

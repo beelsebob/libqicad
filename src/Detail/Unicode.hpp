@@ -1,5 +1,6 @@
-// Internal: canonical caseless comparison of names, for portability
-// warnings only.  Names are always identified byte for byte.
+/// @file
+/// Internal: canonical caseless comparison of names, for portability
+/// warnings only.  Names are always identified byte for byte.
 #pragma once
 
 #include <optional>

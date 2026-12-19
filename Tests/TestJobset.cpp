@@ -1,4 +1,5 @@
-// Reading, writing and validating .kicad_jobset documents.
+/// @file
+/// Reading, writing and validating .kicad_jobset documents.
 #include <filesystem>
 #include <fstream>
 #include <iterator>

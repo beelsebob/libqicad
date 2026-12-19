@@ -1,5 +1,6 @@
-// What becomes of a document written for an older release of KiCad.  The
-// conventions of Common.hpp apply.
+/// @file
+/// What becomes of a document written for an older release of KiCad.  The
+/// conventions of Common.hpp apply.
 #pragma once
 
 #include <cstdint>
@@ -23,6 +24,7 @@ namespace qicad {
         /// What is left out without changing the design.
         std::vector<Error> dropped;
 
+        /// Whether it converts with nothing refused, unverified or dropped.
         [[nodiscard]] bool exact() const noexcept { return refused.empty() && unverified.empty() && dropped.empty(); }
 
         /// Whether the document can be written for the release.
@@ -41,26 +43,27 @@ namespace qicad {
 
     /// The newest revision of each format `release` reads and writes.
     struct FormatVersions {
-        std::int64_t board = 0;
-        std::int64_t footprint = 0;
-        std::int64_t schematic = 0;  ///< Also that of the symbols it holds.
-        std::int64_t symbolLibrary = 0;
-        std::int64_t worksheet = 0;
-        std::int64_t customRules = 0;
-        std::int64_t libraryTable = 0;
-        std::int64_t jobset = 0;
-        std::int64_t databaseLibrary = 0;
-        std::int64_t project = 0;
-        std::int64_t netSettings = 0;
-        std::int64_t designSettings = 0;
-        std::int64_t schematicSettings = 0;  ///< The project's `schematic` group.
-        std::int64_t ngspiceSettings = 0;    ///< The project's `schematic.ngspice`.
-        std::int64_t erc = 0;
-        std::int64_t tuningProfiles = 0;
-        std::int64_t componentClassSettings = 0;
-        std::int64_t localState = 0;
+        std::int64_t board = 0;                   ///< Boards.
+        std::int64_t footprint = 0;               ///< Footprints.
+        std::int64_t schematic = 0;               ///< Also that of the symbols it holds.
+        std::int64_t symbolLibrary = 0;           ///< Symbol libraries.
+        std::int64_t worksheet = 0;               ///< Worksheets.
+        std::int64_t customRules = 0;             ///< Custom design rules.
+        std::int64_t libraryTable = 0;            ///< Library tables.
+        std::int64_t jobset = 0;                  ///< Jobsets.
+        std::int64_t databaseLibrary = 0;         ///< Database libraries.
+        std::int64_t project = 0;                 ///< Projects.
+        std::int64_t netSettings = 0;             ///< The project's `net_settings`.
+        std::int64_t designSettings = 0;          ///< The project's `board.design_settings`.
+        std::int64_t schematicSettings = 0;       ///< The project's `schematic` group.
+        std::int64_t ngspiceSettings = 0;         ///< The project's `schematic.ngspice`.
+        std::int64_t erc = 0;                     ///< The project's `erc`.
+        std::int64_t tuningProfiles = 0;          ///< The project's `tuning_profiles`.
+        std::int64_t componentClassSettings = 0;  ///< The project's `component_class_settings`.
+        std::int64_t localState = 0;              ///< A project's local state.
     };
 
+    /// The newest revisions `release` reads and writes.
     [[nodiscard]] const FormatVersions& formatVersions(KiCadRelease release) noexcept;
 
 }  // namespace qicad

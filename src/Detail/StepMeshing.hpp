@@ -1,6 +1,7 @@
-// Internal: the bodies of a STEP file's shapes (StepGeometry.hpp) as triangles
-// within a given distance of their faces, for formats that hold nothing else
-// (glTF).
+/// @file
+/// Internal: the bodies of a STEP file's shapes (StepGeometry.hpp) as triangles
+/// within a given distance of their faces, for formats that hold nothing else
+/// (glTF).
 #pragma once
 
 #include <array>
@@ -63,6 +64,7 @@ namespace qicad::detail::step {
     /// shell close up), each triangle turned to face out of its body.
     class Mesher {
     public:
+        /// A mesher of `geometry` whose triangles stray at most `maxError` from it.
         Mesher(const Geometry& geometry, double maxError);
 
         /// The faces of body `index` (in Geometry::bodies).  A face that cannot
@@ -114,6 +116,7 @@ namespace qicad::detail::step {
         /// Sets edge `index`'s points (its twin's, if it is one, and so every
         /// twin's of that).
         void setPoints(std::size_t index, std::vector<Vector3d> points);
+        /// The surface at `surface`, ready to be evaluated; made once.
         const Parametric& parametric(std::size_t surface);
         /// The lattice of surface `index` for the allowed distance (over all
         /// the faces on it); none for a surface that bends both ways, or not
@@ -141,6 +144,7 @@ namespace qicad::detail::step {
         /// triangles of the sphere and more points where those stray.  False
         /// (adding nothing) when its loops cannot be followed so.
         bool sphereFace(std::size_t index, const surface::Sphere& sphere, bool inReversedShell, Triangles& out);
+        /// Records `text` as something that could not be meshed.
         void problem(const std::string& text);
 
         const Geometry& _geometry;

@@ -1,4 +1,5 @@
-// Text and file entry points, plus small out-of-line helpers of the model.
+/// @file
+/// Text and file entry points, plus small out-of-line helpers of the model.
 #include <algorithm>
 #include <array>
 #include <charconv>

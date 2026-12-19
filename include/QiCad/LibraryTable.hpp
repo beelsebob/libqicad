@@ -1,16 +1,17 @@
-// Data model of KiCad library tables: `fp-lib-table` (footprint libraries)
-// and `sym-lib-table` (symbol libraries).
-//
-// A library table is configuration, not library content: each row maps a
-// nickname to a backend type and a location (URI), with a backend option
-// string, a description and two flags.  Both kinds share one grammar and
-// differ only in their root record and in how backend types are matched
-// (case-insensitively for footprint tables, exactly for symbol tables).
-//
-// A project table lives in the project directory and a global one in the
-// user's configuration; an application combines the two at run time, and a
-// row of type `Table` includes another table of the same kind.
-// LibraryTable::resolve performs that combination.
+/// @file
+/// Data model of KiCad library tables: `fp-lib-table` (footprint libraries)
+/// and `sym-lib-table` (symbol libraries).
+///
+/// A library table is configuration, not library content: each row maps a
+/// nickname to a backend type and a location (URI), with a backend option
+/// string, a description and two flags.  Both kinds share one grammar and
+/// differ only in their root record and in how backend types are matched
+/// (case-insensitively for footprint tables, exactly for symbol tables).
+///
+/// A project table lives in the project directory and a global one in the
+/// user's configuration; an application combines the two at run time, and a
+/// row of type `Table` includes another table of the same kind.
+/// LibraryTable::resolve performs that combination.
 #pragma once
 
 #include <cstdint>
@@ -38,7 +39,7 @@ namespace qicad {
         /// The content of a LibraryTable: a plain value, which readers fill and other
         /// documents embed.
         struct Content {
-            libraryTable::Kind kind = libraryTable::Kind::Footprint;
+            libraryTable::Kind kind = libraryTable::Kind::Footprint;  ///< What kind of library it lists.
             /// The declared version, or nothing when it is missing or not an integer
             /// (accepted for compatibility).  The writer always declares
             /// libraryTable::versions::current.
@@ -69,6 +70,7 @@ namespace qicad {
         LibraryTable& operator=(LibraryTable&&) noexcept = default;
         ~LibraryTable() = default;
 
+        /// See libraryTable::Content::kind.
         [[nodiscard]] const libraryTable::Kind& kind() const noexcept { return content().kind; }
 
         /// The declared version, or nothing when it is missing or not an integer
@@ -82,45 +84,53 @@ namespace qicad {
         /// The row with exactly this nickname, or nullptr.  When a (non-canonical)
         /// table defines it more than once, the last definition is the one used.
         [[nodiscard]] const libraryTable::Row* find(std::string_view nickname) const;
+        /// As above, to change.
         [[nodiscard]] libraryTable::Row* find(std::string_view nickname);
 
         /// The identifier of each element of `rows`, by index.
         [[nodiscard]] const std::vector<ItemId>& rowIds() const { return idsOf(&libraryTable::Content::rows); }
 
+        /// The index in `rows` of the element with this identifier, if any.
         [[nodiscard]] std::optional<std::size_t> indexOfRow(ItemId id) const { return indexIn(&libraryTable::Content::rows, id); }
 
+        /// The element of `rows` with this identifier, or nullptr.
         [[nodiscard]] const libraryTable::Row* findRow(ItemId id) const { return findIn(&libraryTable::Content::rows, id); }
 
-        // --- reading and writing --------------------------------------------------
-        //
-        // The kind is always given by the caller: a table
-        // whose root record is that of the other kind is refused (InvalidValue).
-        // Reading is lexically strict in both modes: malformed text, a misplaced or
-        // repeated version, an unknown top-level list or row member, and a row with
-        // no members fail (InvalidSyntax), since the format has no opaque extensions.
-        // A repeated row property is accepted and the last one is used.  Strict
-        // reading also refuses a row without name, type or uri
-        // (MissingRequiredField) and a nickname defined twice (DuplicateEntry);
-        // lenient reading keeps such rows and reports them as diagnostics.
-        //
-        // Writing produces the canonical form: the applicable root, `(version 7)`,
-        // one row per line with name, type, uri, options and descr (all quoted) in
-        // that order, then `(disabled)` and `(hidden)` when set; footprint types
-        // `KiCad` and `Table` in their canonical spelling (other types as spelled);
-        // backslashes in URIs written as forward slashes; rows in model order.
-        // Strict writing refuses what strict reading refuses and a nickname that is
-        // not canonical (libraryTable::isCanonicalNickname); lenient writing omits a
-        // missing property.  A table read from (or a file declaring) a version newer
-        // than libraryTable::versions::current is refused unless options allow the
-        // downgrade.  WriteOptions::indent does not apply.
+        /// @name Reading and writing
+        ///
+        /// The kind is always given by the caller: a table
+        /// whose root record is that of the other kind is refused (InvalidValue).
+        /// Reading is lexically strict in both modes: malformed text, a misplaced or
+        /// repeated version, an unknown top-level list or row member, and a row with
+        /// no members fail (InvalidSyntax), since the format has no opaque extensions.
+        /// A repeated row property is accepted and the last one is used.  Strict
+        /// reading also refuses a row without name, type or uri
+        /// (MissingRequiredField) and a nickname defined twice (DuplicateEntry);
+        /// lenient reading keeps such rows and reports them as diagnostics.
+        ///
+        /// Writing produces the canonical form: the applicable root, `(version 7)`,
+        /// one row per line with name, type, uri, options and descr (all quoted) in
+        /// that order, then `(disabled)` and `(hidden)` when set; footprint types
+        /// `KiCad` and `Table` in their canonical spelling (other types as spelled);
+        /// backslashes in URIs written as forward slashes; rows in model order.
+        /// Strict writing refuses what strict reading refuses and a nickname that is
+        /// not canonical (libraryTable::isCanonicalNickname); lenient writing omits a
+        /// missing property.  A table read from (or a file declaring) a version newer
+        /// than libraryTable::versions::current is refused unless options allow the
+        /// downgrade.  WriteOptions::indent does not apply.
+        /// @{
 
+        /// Read `text`, a whole table's text, strictly, as a table of `kind`.
         [[nodiscard]] static Result<LibraryTable> parse(std::string_view text, libraryTable::Kind kind);
+        /// As parse(text, kind), but as `options` says, with the diagnostics of what was read past.
         [[nodiscard]] static Result<ReadResult<LibraryTable>> parse(std::string_view text, libraryTable::Kind kind, const ReadOptions& options);
 
         /// Read a library table file.  Any file name is accepted (a nested table
         /// may have any name); see libraryTable::kindOf for the conventional ones.
         [[nodiscard]] static Result<LibraryTable> read(const std::filesystem::path& path, libraryTable::Kind kind);
+        /// As read(path, kind), but as `options` says, with the diagnostics of what was read past.
         [[nodiscard]] static Result<ReadResult<LibraryTable>> read(const std::filesystem::path& path, libraryTable::Kind kind, const ReadOptions& options);
+        /// The text write() writes.
         [[nodiscard]] Result<std::string> serialize(const WriteOptions& options = {}) const;
 
         /// Write atomically.  An existing file declaring a newer version is not
@@ -147,6 +157,7 @@ namespace qicad {
                                                                                          const libraryTable::ResolveOptions& options = {});
 
         friend bool operator==(const LibraryTable&, const LibraryTable&) = default;
+        /// @}
     };
 
     /// Changes a LibraryTable within Document::transaction, recording each change.
@@ -157,10 +168,13 @@ namespace qicad {
     public:
         using MutableBase::MutableBase;
 
+        /// Set libraryTable::Content::kind.
         void setKind(libraryTable::Kind value) { set(&libraryTable::Content::kind, std::move(value)); }
 
+        /// Set libraryTable::Content::version.
         void setVersion(std::optional<std::int64_t> value) { set(&libraryTable::Content::version, std::move(value)); }
 
+        /// Replace all of `rows`; every element gets a new identifier.
         void setRows(std::vector<libraryTable::Row> value) { set(&libraryTable::Content::rows, std::move(value)); }
 
         /// Append to `rows`, returning the new element's identifier.
@@ -171,12 +185,14 @@ namespace qicad {
             return insert(&libraryTable::Content::rows, index, std::move(value));
         }
 
+        /// Remove the element of `rows` with this identifier.
         [[nodiscard]] Result<void> removeRow(ItemId id) { return remove(&libraryTable::Content::rows, id); }
 
         /// Replace an element's value; it keeps its identifier and position.
         [[nodiscard]] Result<void> replaceRow(ItemId id, libraryTable::Row value) { return replace(&libraryTable::Content::rows, id, std::move(value)); }
     };
 
+    /// A shared LibraryTable.
     using LibraryTablePtr = std::shared_ptr<LibraryTable>;
 
 }  // namespace qicad

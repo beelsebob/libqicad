@@ -1,6 +1,7 @@
-// Internal: the payload of an embedded file (`embedded_files`), as
-// `docs/Schematic File Format.md` describes it under "Embedded resources":
-// base64 chunks of Zstandard data, and a checksum of the original bytes.
+/// @file
+/// Internal: the payload of an embedded file (`embedded_files`), as
+/// `docs/Schematic File Format.md` describes it under "Embedded resources":
+/// base64 chunks of Zstandard data, and a checksum of the original bytes.
 #pragma once
 
 #include <array>

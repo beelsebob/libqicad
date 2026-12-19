@@ -1,4 +1,5 @@
-// Internal: the measured value a dimension's text shows.
+/// @file
+/// Internal: the measured value a dimension's text shows.
 #pragma once
 
 #include <optional>

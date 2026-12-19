@@ -1,5 +1,6 @@
-// Members of the schematic file kept only for older files.  The conventions of
-// Schematic.hpp apply.
+/// @file
+/// Members of the schematic file kept only for older files.  The conventions of
+/// Schematic.hpp apply.
 #pragma once
 
 #include <utility>
@@ -23,8 +24,10 @@ namespace qicad::schematic {
         /// they have no effect, and all stay.
         [[nodiscard]] const std::vector<LegacySymbolSheetInstance>& symbolInstances() const noexcept { return _symbolInstances; }
 
+        /// As above, to change.
         [[nodiscard]] std::vector<LegacySymbolSheetInstance>& symbolInstances() noexcept { return _symbolInstances; }
 
+        /// Replace `symbol_instances`.
         void setSymbolInstances(std::vector<LegacySymbolSheetInstance> value) { _symbolInstances = std::move(value); }
 
         friend bool operator==(const Legacy&, const Legacy&) = default;

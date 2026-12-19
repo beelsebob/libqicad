@@ -1,5 +1,6 @@
-// Reading custom design-rules documents (.kicad_dru) into the model, and the
-// vocabulary of the format.
+/// @file
+/// Reading custom design-rules documents (.kicad_dru) into the model, and the
+/// vocabulary of the format.
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -25,6 +26,7 @@ namespace qicad {
 
         using Type = customRules::ConstraintType;
 
+        /// A constraint's keyword, and what it takes.
         struct TypeInfo {
             Type type;
             std::string_view spelling;
@@ -213,6 +215,7 @@ namespace qicad {
             using sx::describe;
             using sx::where;
 
+            /// Makes custom rules of S-expressions.
             class Binder {
             public:
                 Binder(ParseContext& pc, std::string_view source) : _pc(pc), _bind(pc), _source(source) {

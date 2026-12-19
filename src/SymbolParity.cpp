@@ -1,5 +1,6 @@
-// Whether a cached symbol matches its library's: see Detail/SymbolParity.hpp
-// and `docs/Electrical Rule Checking.md` (Symbol library parity).
+/// @file
+/// Whether a cached symbol matches its library's: see Detail/SymbolParity.hpp
+/// and `docs/Electrical Rule Checking.md` (Symbol library parity).
 #include "Detail/SymbolParity.hpp"
 
 #include <algorithm>
@@ -355,6 +356,7 @@ namespace qicad::detail {
 
         // --- pins ------------------------------------------------------------------------
 
+        /// A pin, and the unit and body style it is of.
         struct Pin {
             I unit = 0;
             I style = 0;

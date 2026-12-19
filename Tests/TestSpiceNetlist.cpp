@@ -1,3 +1,5 @@
+/// @file
+/// SPICE netlists, and the models they use.
 #include <algorithm>
 #include <array>
 #include <cctype>

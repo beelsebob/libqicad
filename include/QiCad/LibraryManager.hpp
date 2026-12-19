@@ -1,22 +1,23 @@
-// The symbol and footprint libraries installed on a machine, found by searching
-// directories for them, and the installation of new ones from the network.
-//
-// A LibraryManager searches the directories it is given for libraries:
-// `.kicad_sym` files, `.kicad_symdir` directories (`docs/Symbol Library
-// Directory Format.md`) and `.pretty` directories (`docs/Footprint Library
-// Directory Format.md`).  It needs no library table: each library is named
-// by its file or directory name without the suffix, as KiCad's stock tables
-// name them (`Device.kicad_sym` is `Device`).  Libraries are read when their
-// contents are first wanted, and kept.
-//
-// The static methods name the places libraries are usually kept: KiCad's
-// installations and its plugin-and-content-manager directory, and the
-// directories libqicad and applications using it keep their own in.  The
-// latter are out of the way (application-support and data directories), never
-// a documents directory.
-//
-// It is not a singleton: make as many as you like (one, kept, is usual, since
-// each keeps what it has read).
+/// @file
+/// The symbol and footprint libraries installed on a machine, found by searching
+/// directories for them, and the installation of new ones from the network.
+///
+/// A LibraryManager searches the directories it is given for libraries:
+/// `.kicad_sym` files, `.kicad_symdir` directories (`docs/Symbol Library
+/// Directory Format.md`) and `.pretty` directories (`docs/Footprint Library
+/// Directory Format.md`).  It needs no library table: each library is named
+/// by its file or directory name without the suffix, as KiCad's stock tables
+/// name them (`Device.kicad_sym` is `Device`).  Libraries are read when their
+/// contents are first wanted, and kept.
+///
+/// The static methods name the places libraries are usually kept: KiCad's
+/// installations and its plugin-and-content-manager directory, and the
+/// directories libqicad and applications using it keep their own in.  The
+/// latter are out of the way (application-support and data directories), never
+/// a documents directory.
+///
+/// It is not a singleton: make as many as you like (one, kept, is usual, since
+/// each keeps what it has read).
 #pragma once
 
 #include <cstdint>
@@ -46,15 +47,15 @@ namespace qicad {
 
         /// Whose directory: the current user's, or every user's.
         enum class Scope {
-            User,
-            System
+            User,   ///< The current user's.
+            System  ///< Every user's.
         };
 
         /// Whose libraries a storage directory keeps: libqicad's, shared by
         /// every application that uses it, or the running application's own.
         enum class Owner {
-            LibQiCad,
-            Application
+            LibQiCad,    ///< Shared by every application that uses libqicad.
+            Application  ///< The running application's own.
         };
 
         /// What install() put in place.
@@ -63,8 +64,8 @@ namespace qicad {
             std::filesystem::path path;
             /// The libraries found in it, by path.
             std::vector<std::filesystem::path> symbolLibraries;
-            std::vector<std::filesystem::path> footprintLibraries;
-            std::vector<std::filesystem::path> modelLibraries;
+            std::vector<std::filesystem::path> footprintLibraries;  ///< The footprint libraries found in it, by path.
+            std::vector<std::filesystem::path> modelLibraries;      ///< The 3D model libraries found in it, by path.
         };
 
         /// What a repository's server asks for when a clone must authenticate.
@@ -77,8 +78,8 @@ namespace qicad {
             /// password (HTTP), an SSH key, or (SSH, when the URL gives none)
             /// just a user name to go on with.
             bool password = false;
-            bool sshKey = false;
-            bool usernameOnly = false;
+            bool sshKey = false;        ///< Whether it will take an SSH key.
+            bool usernameOnly = false;  ///< Whether it first wants just a user name.
             /// How many times this clone has asked (1 the first); a later
             /// request means the credentials given before were refused.
             int attempt = 1;
@@ -86,36 +87,37 @@ namespace qicad {
 
         /// A user name, to go on with (CredentialRequest::usernameOnly).
         struct Username {
-            std::string username;
+            std::string username;  ///< The user name.
         };
 
         /// A user name and password, or token (HTTP).
         struct UsernamePassword {
-            std::string username;
-            std::string password;
+            std::string username;  ///< The user name.
+            std::string password;  ///< The password, or a token.
         };
 
         /// An SSH key in files, with its passphrase (empty for none).  Without a
         /// public key file, the public key is derived from the private one.
         struct SshKey {
-            std::string username;
-            std::filesystem::path privateKey;
-            std::optional<std::filesystem::path> publicKey{};
-            std::string passphrase{};
+            std::string username;                              ///< The user name.
+            std::filesystem::path privateKey;                  ///< The private key's file.
+            std::optional<std::filesystem::path> publicKey{};  ///< The public key's file.
+            std::string passphrase{};                          ///< The private key's passphrase; empty for none.
         };
 
         /// Whatever keys the SSH agent holds.
         struct SshAgent {
-            std::string username;
+            std::string username;  ///< The user name.
         };
 
+        /// What a server may be given to let a clone in.
         using Credential = std::variant<Username, UsernamePassword, SshKey, SshAgent>;
 
         /// A server whose identity could not be verified: an SSH host not in
         /// `~/.ssh/known_hosts` (or whose key differs from the one there), or
         /// an HTTPS server whose certificate is not trusted.
         struct UnverifiedHost {
-            std::string host;
+            std::string host;  ///< The host's name.
             /// Whether it is an SSH host (else an HTTPS server).
             bool ssh = true;
             /// An SSH host key's SHA-256 fingerprint, as OpenSSH shows it
@@ -127,14 +129,14 @@ namespace qicad {
         /// objects indexed and deltas resolved, and the files checked out.
         /// Totals are 0 until known.
         struct CloneProgress {
-            std::uint64_t receivedObjects = 0;
-            std::uint64_t indexedObjects = 0;
-            std::uint64_t totalObjects = 0;
-            std::uint64_t receivedBytes = 0;
-            std::uint64_t resolvedDeltas = 0;
-            std::uint64_t totalDeltas = 0;
-            std::uint64_t checkedOutFiles = 0;
-            std::uint64_t totalFiles = 0;
+            std::uint64_t receivedObjects = 0;  ///< The objects received.
+            std::uint64_t indexedObjects = 0;   ///< The objects indexed.
+            std::uint64_t totalObjects = 0;     ///< The objects there are.
+            std::uint64_t receivedBytes = 0;    ///< The bytes received.
+            std::uint64_t resolvedDeltas = 0;   ///< The deltas resolved.
+            std::uint64_t totalDeltas = 0;      ///< The deltas there are.
+            std::uint64_t checkedOutFiles = 0;  ///< The files checked out.
+            std::uint64_t totalFiles = 0;       ///< The files there are.
         };
 
         /// How install() fetches.
@@ -162,7 +164,7 @@ namespace qicad {
             /// refused.  Without it, a clone that must authenticate uses the
             /// agent (SSH, as `git` when the URL names no user) or fails.
             std::function<std::optional<Credential>(const CredentialRequest&)> credentials{};
-            bool useSshAgent = true;
+            bool useSshAgent = true;  ///< Whether the SSH agent's keys are tried.
             /// Asked whether to go on with a server whose identity could not be
             /// verified; without it, such a server is refused.  Accepting does
             /// not record an SSH host in `known_hosts`.
@@ -177,6 +179,7 @@ namespace qicad {
         /// The library's name, and where it is.
         [[nodiscard]] const std::string& library() const noexcept { return _library; }
 
+        /// Where its library is.
         [[nodiscard]] const std::filesystem::path& libraryPath() const noexcept { return _libraryPath; }
 
         /// The symbol's name in its library.
@@ -208,8 +211,10 @@ namespace qicad {
     /// A footprint in an installed library: its file, read when first wanted.
     class InstalledFootprint {
     public:
+        /// The name of its library.
         [[nodiscard]] const std::string& library() const noexcept { return _library; }
 
+        /// Where its library is.
         [[nodiscard]] const std::filesystem::path& libraryPath() const noexcept { return _libraryPath; }
 
         /// The footprint's name: its file's name without `.kicad_mod`.
@@ -240,6 +245,7 @@ namespace qicad {
     public:
         /// Its file or directory name without the suffix.
         [[nodiscard]] const std::string& name() const noexcept;
+        /// Where it is.
         [[nodiscard]] const std::filesystem::path& path() const noexcept;
         /// Whether it is a `.kicad_symdir` directory.
         [[nodiscard]] bool isDirectory() const noexcept;
@@ -264,6 +270,7 @@ namespace qicad {
     public:
         /// Its directory name without `.pretty`.
         [[nodiscard]] const std::string& name() const noexcept;
+        /// Where it is.
         [[nodiscard]] const std::filesystem::path& path() const noexcept;
 
         /// Its footprints, in name order; none when it cannot be listed (error()).
@@ -287,6 +294,7 @@ namespace qicad {
     public:
         /// Its directory name without `.3dshapes`.
         [[nodiscard]] const std::string& name() const noexcept;
+        /// Where it is.
         [[nodiscard]] const std::filesystem::path& path() const noexcept;
 
     private:
@@ -300,7 +308,9 @@ namespace qicad {
     /// threads at once.  The spans it returns stay valid as long as it does.
     class LibraryManager {
     public:
-        // --- where libraries are kept ---------------------------------------------
+
+        /// @name Where libraries are kept
+        /// @{
 
         /// Where KiCad's libraries usually are, whether or not they exist:
         /// the `symbols`, `footprints` and `3dmodels` directories of each usual stock
@@ -338,8 +348,10 @@ namespace qicad {
         /// storageDirectories() then kicadDirectories(), those that exist,
         /// each once.
         [[nodiscard]] static std::vector<std::filesystem::path> defaultSearchPaths();
+        /// @}
 
-        // --- the libraries --------------------------------------------------------
+        /// @name The libraries
+        /// @{
 
         /// The libraries in defaultSearchPaths().
         LibraryManager();
@@ -355,12 +367,15 @@ namespace qicad {
         LibraryManager& operator=(const LibraryManager&) = delete;
         ~LibraryManager();
 
+        /// The paths searched, as they were given.
         [[nodiscard]] const std::vector<std::filesystem::path>& searchPaths() const noexcept;
 
         /// The libraries found, in search-path order and then path order.  Two
         /// may share a name.
         [[nodiscard]] std::span<const InstalledSymbolLibrary> symbolLibraries() const noexcept;
+        /// The footprint libraries found, in the same order.
         [[nodiscard]] std::span<const InstalledFootprintLibrary> footprintLibraries() const noexcept;
+        /// The 3D model libraries found, in the same order.
         [[nodiscard]] std::span<const InstalledModelLibrary> modelLibraries() const noexcept;
 
         /// The file `file` (a name, or a relative path) in the first 3D model
@@ -370,6 +385,7 @@ namespace qicad {
         /// Every symbol and footprint of every library, in library order.  The
         /// first call reads every library.
         [[nodiscard]] std::span<const InstalledSymbol> symbols() const;
+        /// Every footprint of every library, in library order.
         [[nodiscard]] std::span<const InstalledFootprint> footprints() const;
 
         /// Each symbol or footprint named `name`: `NAME` in any library, or
@@ -377,14 +393,17 @@ namespace qicad {
         /// exactly.  An unqualified search reads every library; a qualified
         /// one only those it names.
         [[nodiscard]] std::span<const InstalledSymbol> findSymbols(std::string_view name) const;
+        /// Each footprint named `name`, as findSymbols() finds symbols.
         [[nodiscard]] std::span<const InstalledFootprint> findFootprints(std::string_view name) const;
 
         /// Searches the search paths again, so that libraries added since (by
         /// another program, say) are found.  Invalidates every span and
         /// pointer this manager has returned.
         void refresh();
+        /// @}
 
-        // --- installing libraries -------------------------------------------------
+        /// @name Installing libraries
+        /// @{
 
         /// Fetches a library, or a collection of them, installs it at
         /// `destination`, which must not exist (or be an empty directory), and
@@ -422,6 +441,7 @@ namespace qicad {
         /// `Device.kicad_sym.gz` gives `Device`); `library` when that leaves
         /// nothing.
         [[nodiscard]] static std::string installationName(std::string_view url);
+        /// @}
 
     private:
         std::unique_ptr<detail::LibraryManagerState> _state;

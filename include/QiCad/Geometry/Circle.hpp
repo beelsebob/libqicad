@@ -1,5 +1,6 @@
-// A circle in the plane, templated on the type its centre's elements and
-// radius are stored as, like Vector.
+/// @file
+/// A circle in the plane, templated on the type its centre's elements and
+/// radius are stored as, like Vector.
 #pragma once
 
 #include <concepts>
@@ -25,10 +26,10 @@ namespace qicad::geo {
         /// The type lengths are computed in (see Vector).
         using Real = typename Vector<2, T>::Real;
 
-        static constexpr std::size_t dimensions = 2;
+        static constexpr std::size_t dimensions = 2;  ///< How many dimensions it has.
 
-        Vector<2, T> center;
-        T radius{};
+        Vector<2, T> center;  ///< Its centre.
+        T radius{};           ///< Its radius.
 
         /// The point at `angle` around the circle from the x axis, turning
         /// toward the y axis.
@@ -105,7 +106,9 @@ namespace qicad::geo {
         friend constexpr bool operator==(const Circle&, const Circle&) noexcept = default;
     };
 
+    /// A Circle of floats, in 2 dimensions.
     using Circle2f = Circle<float>;
+    /// A Circle of doubles, in 2 dimensions.
     using Circle2d = Circle<double>;
 
 }  // namespace qicad::geo

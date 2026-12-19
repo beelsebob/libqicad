@@ -1,3 +1,5 @@
+/// @file
+/// Gerber and drill files.
 #include <algorithm>
 #include <chrono>
 #include <cmath>

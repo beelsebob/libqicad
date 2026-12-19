@@ -1,6 +1,7 @@
-// Refilling zones: which zones are filled and in what order, writing the
-// results back, abandoning a refill when the board changes, and the fills
-// themselves.
+/// @file
+/// Refilling zones: which zones are filled and in what order, writing the
+/// results back, abandoning a refill when the board changes, and the fills
+/// themselves.
 #include <chrono>
 #include <cmath>
 #include <condition_variable>

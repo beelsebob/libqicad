@@ -1,5 +1,6 @@
-// The TextSubstitution job: text as it is drawn, expanded only where an input of
-// it has changed, and exactly as drawing the live board would expand it.
+/// @file
+/// The TextSubstitution job: text as it is drawn, expanded only where an input of
+/// it has changed, and exactly as drawing the live board would expand it.
 #include <array>
 #include <cstddef>
 #include <memory>

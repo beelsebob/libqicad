@@ -1,6 +1,7 @@
-// The expression language shared by modifyItems() and the like, read and
-// evaluated in a language of its own: attributes, own functions, required
-// fields and exclusive attributes, as a Language gives them.
+/// @file
+/// The expression language shared by modifyItems() and the like, read and
+/// evaluated in a language of its own: attributes, own functions, required
+/// fields and exclusive attributes, as a Language gives them.
 #include <map>
 #include <string>
 #include <string_view>

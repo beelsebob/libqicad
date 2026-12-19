@@ -1,0 +1,102 @@
+/// @file
+/// What each public namespace is for, for the references that Doxygen makes.
+
+/// @namespace qicad
+/// Reading, checking, changing and writing KiCad files.
+
+/// @namespace qicad::autosave
+/// Finding what was autosaved but not saved, and reading it.
+
+/// @namespace qicad::board
+/// What boards and footprints are made of, and what can be made of boards.
+/// @namespace qicad::board::versions
+/// The versions of the board format in which members came or changed.
+/// @namespace qicad::board::footprintVersions
+/// The versions of the footprint format in which members came or changed.
+
+/// @namespace qicad::schematic
+/// What schematics and symbols are made of, and what can be made of schematics.
+/// @namespace qicad::schematic::versions
+/// The versions of the schematic format in which members came or changed.
+
+/// @namespace qicad::project
+/// What projects are made of.
+/// @namespace qicad::project::versions
+/// The schema versions of a project's groups of settings.
+
+/// @namespace qicad::localState
+/// What a user's local state of a project is made of.
+/// @namespace qicad::localState::versions
+/// The schema versions of local state.
+
+/// @namespace qicad::customRules
+/// What custom design rules are made of, and how their expressions are worked out.
+/// @namespace qicad::customRules::versions
+/// The versions of the custom rules format.
+
+/// @namespace qicad::worksheet
+/// What worksheets are made of.
+/// @namespace qicad::worksheet::versions
+/// The versions of the worksheet format.
+
+/// @namespace qicad::jobset
+/// What jobsets are made of.
+/// @namespace qicad::jobset::versions
+/// The schema versions of jobsets.
+
+/// @namespace qicad::libraryTable
+/// What library tables are made of, and how the libraries in them are found.
+/// @namespace qicad::libraryTable::versions
+/// The versions of library tables.
+
+/// @namespace qicad::symbolLibrary
+/// What symbol libraries are made of.
+/// @namespace qicad::symbolLibrary::versions
+/// The versions of the symbol library format in which members came or changed.
+/// @namespace qicad::symbolLibraryDirectory
+/// What symbol library directories are made of.
+/// @namespace qicad::footprintLibrary
+/// What footprint library directories are made of.
+
+/// @namespace qicad::databaseLibrary
+/// What database library descriptors are made of.
+/// @namespace qicad::databaseLibrary::versions
+/// The schema versions of database library descriptors.
+
+/// @namespace qicad::designBlock
+/// What design blocks are made of.
+/// @namespace qicad::designBlockLibrary
+/// What design block library directories are made of.
+
+/// @namespace qicad::geo
+/// Vectors, matrices, angles, curves and shapes.
+
+/// @namespace qicad::modification
+/// The language that chooses items by their fields and attributes, and changes them.
+
+/// @namespace qicad::drc
+/// Design rule checking: what to check a board for, and what was found.
+/// @namespace qicad::erc
+/// Electrical rule checking: what to check a schematic for, and what was found.
+/// @namespace qicad::footprintChecker
+/// Checking footprints.
+/// @namespace qicad::symbolChecker
+/// Checking symbols.
+
+/// @namespace qicad::netlist
+/// Netlists, in the formats that other programs read.
+/// @namespace qicad::simulation
+/// The simulation models of a schematic's components.
+/// @namespace qicad::gerber
+/// Writing Gerber files.
+/// @namespace qicad::excellon
+/// Writing Excellon drill files.
+
+/// @namespace qicad::libraryManager
+/// What a LibraryManager finds and installs.
+/// @namespace qicad::libraryPaths
+/// Where the libraries and settings of a user and of the system are.
+/// @namespace qicad::symbolLibraries
+/// Finding symbols in the libraries that library tables give.
+/// @namespace qicad::footprintLibraries
+/// Finding footprints in the libraries that library tables give.

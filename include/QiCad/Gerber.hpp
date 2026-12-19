@@ -1,5 +1,6 @@
-// qicad: a writer of Gerber (RS-274X) images, with X2 attributes, as the
-// Ucamco Gerber Layer Format Specification defines them.
+/// @file
+/// qicad: a writer of Gerber (RS-274X) images, with X2 attributes, as the
+/// Ucamco Gerber Layer Format Specification defines them.
 #pragma once
 
 #include <cstddef>
@@ -20,26 +21,28 @@ namespace qicad::gerber {
     /// An attribute: its name (with its leading full stop for a standard
     /// one, as `.FileFunction`) and its values.
     struct Attribute {
-        std::string name;
-        std::vector<std::string> values{};
+        std::string name;                   ///< The attribute's name, such as `.AperFunction`.
+        std::vector<std::string> values{};  ///< Its values, in order.
 
         friend auto operator<=>(const Attribute&, const Attribute&) = default;
     };
 
+    /// Any number of attributes, in order.
     using Attributes = std::vector<Attribute>;
 
     /// A standard aperture: a circle (`size.x()` its diameter), a rectangle
     /// or an obround (a rectangle with round ends on its shorter sides), each
     /// with its sides along the axes and no hole.
     struct Aperture {
+        /// The standard shapes.
         enum class Shape {
-            Circle,
-            Rectangle,
-            Obround
+            Circle,     ///< A circle (C).
+            Rectangle,  ///< A rectangle (R).
+            Obround     ///< A rectangle with round ends (O).
         };
 
-        Shape shape = Shape::Circle;
-        Vector2d size{};
+        Shape shape = Shape::Circle;  ///< Which shape it is.
+        Vector2d size{};              ///< Its width and height, in mm.
         /// The aperture attributes (TA) it is defined with.
         Attributes attributes{};
 
@@ -48,43 +51,45 @@ namespace qicad::gerber {
 
     /// Whether objects darken the image or clear it (LPD, LPC).
     enum class Polarity {
-        Dark,
-        Clear
+        Dark,  ///< Objects darken the image (LPD).
+        Clear  ///< Objects clear it (LPC).
     };
 
-    // A Gerber image, built an object at a time and written by finish().
-    //
-    // Coordinates are millimetres in the Gerber plane, y upward; arcs turning
-    // from the x axis toward the y axis (a positive sweep) are drawn
-    // counterclockwise (G03).  Every coordinate is absolute and written in
-    // the format `integerDigits`.`decimals`, leading zeros omitted (FSLA),
-    // rounded to the nearest unit of the last decimal.
-    //
-    // Attributes follow the specification's dictionaries: a file attribute
-    // (TF) is written when given, before the first object; an aperture's
-    // attributes are set (TA) before its definition and a region's before its
-    // G36, and object attributes (TO) before each object, each written only
-    // when it changes, deleted (TD) when it no longer holds.  With `x2` off,
-    // each attribute command is instead written as the comment the
-    // specification sets aside for it (`G04 #@! TF...*`).
-    //
-    // Regions are written as single contours: each outer loop with the holes
-    // it encloses joined to it by cut-ins, horizontal lines from each hole's
-    // leftmost point to the nearest edge left of it, travelled once each way,
-    // holes in order of their leftmost points.  Loops wind outer loops
-    // counterclockwise and holes clockwise, whichever way they were given.
-    // Elliptical arcs and Béziers, which Gerber cannot draw, are first
-    // flattened to within `curveTolerance` (see geo::BRep::flattened()).
+    /// A Gerber image, built an object at a time and written by finish().
+    ///
+    /// Coordinates are millimetres in the Gerber plane, y upward; arcs turning
+    /// from the x axis toward the y axis (a positive sweep) are drawn
+    /// counterclockwise (G03).  Every coordinate is absolute and written in
+    /// the format `integerDigits`.`decimals`, leading zeros omitted (FSLA),
+    /// rounded to the nearest unit of the last decimal.
+    ///
+    /// Attributes follow the specification's dictionaries: a file attribute
+    /// (TF) is written when given, before the first object; an aperture's
+    /// attributes are set (TA) before its definition and a region's before its
+    /// G36, and object attributes (TO) before each object, each written only
+    /// when it changes, deleted (TD) when it no longer holds.  With `x2` off,
+    /// each attribute command is instead written as the comment the
+    /// specification sets aside for it (`G04 #@! TF...*`).
+    ///
+    /// Regions are written as single contours: each outer loop with the holes
+    /// it encloses joined to it by cut-ins, horizontal lines from each hole's
+    /// leftmost point to the nearest edge left of it, travelled once each way,
+    /// holes in order of their leftmost points.  Loops wind outer loops
+    /// counterclockwise and holes clockwise, whichever way they were given.
+    /// Elliptical arcs and Béziers, which Gerber cannot draw, are first
+    /// flattened to within `curveTolerance` (see geo::BRep::flattened()).
     class Writer {
     public:
+        /// How the file is written.
         struct Options {
-            int integerDigits = 4;
+            int integerDigits = 4;  ///< How many digits coordinates have before the point.
             /// 5 or 6 is usual: 10 nm or 1 nm.
             int decimals = 6;
-            bool x2 = true;
-            double curveTolerance = 0.005;
+            bool x2 = true;                 ///< Whether attributes are written as commands, rather than as comments.
+            double curveTolerance = 0.005;  ///< How far a curve Gerber cannot draw may be from the lines that stand for it, in mm.
         };
 
+        /// A writer of an empty image, written as `options` says.
         explicit Writer(Options options);
 
         Writer() : Writer(Options{}) {}

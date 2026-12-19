@@ -1,6 +1,7 @@
-// Whether a schematic's cached symbol matches its library's, as
-// `docs/Electrical Rule Checking.md` (Symbol library parity) describes the
-// comparison lib_symbol_mismatch makes.
+/// @file
+/// Whether a schematic's cached symbol matches its library's, as
+/// `docs/Electrical Rule Checking.md` (Symbol library parity) describes the
+/// comparison lib_symbol_mismatch makes.
 #pragma once
 
 #include "QiCad/Project/SchematicSettings.hpp"

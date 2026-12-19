@@ -1,12 +1,13 @@
-// Finding what KiCad holds of a project that has not been saved, as
-// `docs/Autosave Files.md` describes it.
-//
-//     auto unsaved = qicad::autosave::findNewestUnsaved("Keyboard Hub.kicad_pro");
-//     ProjectContextOptions options;
-//     for (const auto& each : unsaved->value) {
-//         options.substitutes[each.source] = each.substitute();
-//     }
-//     auto context = ProjectContext::open("Keyboard Hub.kicad_pro", options);
+/// @file
+/// Finding what KiCad holds of a project that has not been saved, as
+/// `docs/Autosave Files.md` describes it.
+///
+///     auto unsaved = qicad::autosave::findNewestUnsaved("Keyboard Hub.kicad_pro");
+///     ProjectContextOptions options;
+///     for (const auto& each : unsaved->value) {
+///         options.substitutes[each.source] = each.substitute();
+///     }
+///     auto context = ProjectContext::open("Keyboard Hub.kicad_pro", options);
 #pragma once
 
 #include <filesystem>
@@ -22,11 +23,12 @@ namespace qicad::autosave {
 
     /// A newer version of one of a project's files than the file itself.
     struct Autosave {
+        /// How an autosave is kept.
         enum class Storage {
             File,     ///< A file of its own.
             History,  ///< A commit of the Git repository KiCad keeps a project's history in.
         };
-        Storage storage = Storage::File;
+        Storage storage = Storage::File;  ///< How this one is kept.
         /// The file, or the directory the repository is in.
         std::filesystem::path path;
         /// The commit it was read from, by its full hash; empty for a File.
@@ -47,6 +49,7 @@ namespace qicad::autosave {
         [[nodiscard]] FileSubstitute substitute() const { return {path, contents}; }
     };
 
+    /// Where findUnsaved() looks.
     struct FindOptions {
         /// KiCad's settings directory, its version included, which can hold
         /// autosaves; by default libraryPaths::userSettingsDirectory().  Each

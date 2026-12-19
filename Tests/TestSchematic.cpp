@@ -1,4 +1,5 @@
-// Reading, writing and validating .kicad_sch schematics.
+/// @file
+/// Reading, writing and validating .kicad_sch schematics.
 #include <array>
 #include <cmath>
 #include <filesystem>

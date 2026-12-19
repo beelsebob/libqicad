@@ -1,5 +1,6 @@
-// Parts of annotating a schematic shared with the electrical rule check, or
-// tested apart from it (see SchematicAnnotation.cpp).
+/// @file
+/// Parts of annotating a schematic shared with the electrical rule check, or
+/// tested apart from it (see SchematicAnnotation.cpp).
 #pragma once
 
 #include <cstddef>
@@ -40,6 +41,7 @@ namespace qicad::detail {
     class DesignatorHistory {
     public:
         DesignatorHistory() = default;
+        /// The history that `text` records, as a project's `used_designators` has it.
         explicit DesignatorHistory(std::string_view text);
 
         /// The last number of the range holding `number`, if any does.
@@ -57,6 +59,7 @@ namespace qicad::detail {
         [[nodiscard]] std::string str() const;
 
     private:
+        /// Records the numbers from `first` to `last` as used with `prefix`.
         void add(const std::string& prefix, std::int64_t first, std::int64_t last);
 
         /// The last number of each range by its first; ranges neither overlap

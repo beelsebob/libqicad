@@ -1,6 +1,7 @@
-// Electrical rule checking's vocabulary: its checks and marker types, its
-// exclusions, and its reports as text and JSON.  The checks themselves are in
-// SchematicElectricalRules.cpp.
+/// @file
+/// Electrical rule checking's vocabulary: its checks and marker types, its
+/// exclusions, and its reports as text and JSON.  The checks themselves are in
+/// SchematicElectricalRules.cpp.
 #include "QiCad/ElectricalRules.hpp"
 
 #include <algorithm>

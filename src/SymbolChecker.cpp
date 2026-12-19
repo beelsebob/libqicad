@@ -1,4 +1,5 @@
-// Checking library symbols: see SymbolChecker.hpp.
+/// @file
+/// Checking library symbols: see SymbolChecker.hpp.
 #include "QiCad/SymbolChecker.hpp"
 
 #include <algorithm>
@@ -88,6 +89,7 @@ namespace qicad::symbolChecker {
             return number;
         }
 
+        /// A pin, and how a finding names it.
         struct Pin {
             const schematic::LibraryPin* pin = nullptr;
             Subject subject;
@@ -96,6 +98,7 @@ namespace qicad::symbolChecker {
             [[nodiscard]] auto order() const { return std::tie(subject.number, subject.style, subject.unit); }
         };
 
+        /// Checks a symbol.
         class Checker {
         public:
             /// `own` is the symbol itself, where `symbol` is it with what it inherits.
@@ -117,6 +120,7 @@ namespace qicad::symbolChecker {
             }
 
         private:
+            /// A shape, and how a finding names it.
             struct Shape {
                 const schematic::ShapeItem* shape = nullptr;
                 Subject subject;
@@ -310,6 +314,7 @@ namespace qicad::symbolChecker {
             Report _report;
         };
 
+        /// A check and its identifier.
         struct CheckInfo {
             Check check;
             std::string_view identifier;

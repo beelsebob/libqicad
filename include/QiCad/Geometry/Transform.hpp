@@ -1,11 +1,12 @@
-// Affine transforms as matrices, and applying them to points and directions.
-// The functions are also available in the kicad namespace.
-//
-// An `N`-dimensional transform is an `N + 1`-square homogeneous Matrix whose
-// last row is (0, ..., 0, 1): its first `N` columns are where the axes go and
-// its last column is where the origin goes.  Transforms therefore compose by
-// multiplication, with the rightmost applied first, so `translation * rotation`
-// rotates and then translates.  Rotations take an Angle in any unit.
+/// @file
+/// Affine transforms as matrices, and applying them to points and directions.
+/// The functions are also available in the kicad namespace.
+///
+/// An `N`-dimensional transform is an `N + 1`-square homogeneous Matrix whose
+/// last row is (0, ..., 0, 1): its first `N` columns are where the axes go and
+/// its last column is where the origin goes.  Transforms therefore compose by
+/// multiplication, with the rightmost applied first, so `translation * rotation`
+/// rotates and then translates.  Rotations take an Angle in any unit.
 #pragma once
 
 #include <concepts>
@@ -17,7 +18,8 @@
 
 namespace qicad::geo {
 
-    // --- building transforms ----------------------------------------------------
+    /// @name Building transforms
+    /// @{
 
     /// The transform that applies `linear` and then moves by `translation`.
     template <std::size_t N, class T>
@@ -118,8 +120,10 @@ namespace qicad::geo {
     [[nodiscard]] constexpr Matrix<N + 1, N + 1, T> aboutPoint(const Matrix<N + 1, N + 1, T>& transform, const Vector<N, T>& point) noexcept {
         return translationMatrix(point) * transform * translationMatrix(point * T{-1});
     }
+    /// @}
 
-    // --- applying transforms ----------------------------------------------------
+    /// @name Applying transforms
+    /// @{
 
     /// `point` moved by `transform`, translation included.  The last row of
     /// `transform` is taken to be (0, ..., 0, 1).
@@ -134,6 +138,7 @@ namespace qicad::geo {
     [[nodiscard]] constexpr Vector<N, T> transformDirection(const Matrix<N + 1, N + 1, T>& transform, const Vector<N, T>& direction) noexcept {
         return (transform * Vector<N + 1, T>(direction, T{})).template first<N>();
     }
+    /// @}
 
 }  // namespace qicad::geo
 

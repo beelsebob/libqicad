@@ -1,5 +1,6 @@
-// Internal: Data Matrix ECC 200 symbols (ISO/IEC 16022:2006), encoded as
-// their matrix of modules.
+/// @file
+/// Internal: Data Matrix ECC 200 symbols (ISO/IEC 16022:2006), encoded as
+/// their matrix of modules.
 #pragma once
 
 #include <cstdint>
@@ -20,8 +21,10 @@ namespace qicad::detail::datamatrix {
         int errorCodewords = 0;  ///< In all, over every block.
         int blocks = 0;          ///< Interleaved Reed-Solomon blocks.
 
+        /// How many rows of modules hold data, without the finder patterns.
         [[nodiscard]] int mappingRows() const { return rows / (regionRows + 2) * regionRows; }
 
+        /// How many columns of modules hold data, without the finder patterns.
         [[nodiscard]] int mappingColumns() const { return columns / (regionColumns + 2) * regionColumns; }
     };
 
@@ -52,6 +55,7 @@ namespace qicad::detail::datamatrix {
         std::vector<std::uint8_t> codewords;  ///< Data, then interleaved error correction.
         std::vector<bool> modules;            ///< Row by row; true is dark.
 
+        /// Whether the module at `row` and `column` is dark.
         [[nodiscard]] bool dark(int row, int column) const { return modules[static_cast<std::size_t>(row * size.columns + column)]; }
     };
 

@@ -1,4 +1,5 @@
-// A schematic drawn as pages of painting operations.
+/// @file
+/// A schematic drawn as pages of painting operations.
 #include "Detail/SchematicDrawing.hpp"
 
 #include <string>

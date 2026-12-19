@@ -515,6 +515,13 @@ install(FILES
     ${CMAKE_CURRENT_BINARY_DIR}/qicadConfigVersion.cmake
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/qicad)
 
+# --- documentation ------------------------------------------------------------
+
+# The `docs` target, when Doxygen is installed.
+if(PROJECT_IS_TOP_LEVEL)
+    include(cmake/Documentation.cmake)
+endif()
+
 # --- tool and tests -----------------------------------------------------------
 
 if(QICAD_BUILD_TOOLS)

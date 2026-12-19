@@ -1,5 +1,6 @@
-// Reading PDFs back as a viewer does, with PDFium (ThirdParty/PdfiumBuild),
-// for the tests built with it (QICAD_WITH_PDFIUM).
+/// @file
+/// Reading PDFs back as a viewer does, with PDFium (ThirdParty/PdfiumBuild),
+/// for the tests built with it (QICAD_WITH_PDFIUM).
 #pragma once
 
 #include <cstddef>

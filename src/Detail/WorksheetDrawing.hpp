@@ -1,7 +1,8 @@
-// A worksheet drawn onto a page as painting operations, shared by every
-// document drawn on paper (boards now, schematics next): its lines,
-// rectangles, polygons, text (with the page's text variables) and bitmaps,
-// each repeated copy resolved against the page's corners.
+/// @file
+/// A worksheet drawn onto a page as painting operations, shared by every
+/// document drawn on paper (boards now, schematics next): its lines,
+/// rectangles, polygons, text (with the page's text variables) and bitmaps,
+/// each repeated copy resolved against the page's corners.
 #pragma once
 
 #include <cstddef>

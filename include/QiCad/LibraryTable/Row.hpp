@@ -1,4 +1,5 @@
-// Library-table rows.  The conventions of LibraryTable.hpp apply.
+/// @file
+/// Library-table rows.  The conventions of LibraryTable.hpp apply.
 #pragma once
 
 #include <optional>

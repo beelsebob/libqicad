@@ -1,4 +1,5 @@
-// The spatial index, and the jobs that keep it and the zones' fills up to date.
+/// @file
+/// The spatial index, and the jobs that keep it and the zones' fills up to date.
 #include <algorithm>
 #include <array>
 #include <cmath>

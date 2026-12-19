@@ -1,5 +1,6 @@
-// Board::updateFromSchematic() / updateFromNetlist() (forward annotation) and
-// Schematic::updateFromBoard() (back annotation).
+/// @file
+/// Board::updateFromSchematic() / updateFromNetlist() (forward annotation) and
+/// Schematic::updateFromBoard() (back annotation).
 #include <algorithm>
 #include <cmath>
 #include <filesystem>

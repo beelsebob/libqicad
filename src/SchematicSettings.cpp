@@ -1,5 +1,6 @@
-// A schematic's settings by name: those of its file (`paper` and
-// `title_block`) and those of its project.
+/// @file
+/// A schematic's settings by name: those of its file (`paper` and
+/// `title_block`) and those of its project.
 #include <array>
 #include <optional>
 #include <string_view>

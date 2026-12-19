@@ -1,5 +1,6 @@
-// Reading and writing stylesheet files: JSON for people to edit, holding
-// only what differs from the default stylesheet (see Stylesheet.hpp).
+/// @file
+/// Reading and writing stylesheet files: JSON for people to edit, holding
+/// only what differs from the default stylesheet (see Stylesheet.hpp).
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -39,6 +40,7 @@ namespace qicad {
 
         // --- names ---------------------------------------------------------------
 
+        /// A value and the name a file spells it with.
         template <class E>
         struct Named {
             std::string_view name;

@@ -1,5 +1,6 @@
-// Internal: the layout of a barcode's artwork, and the bars of the linear
-// symbologies, shared by bounds, hit testing and copper shapes.
+/// @file
+/// Internal: the layout of a barcode's artwork, and the bars of the linear
+/// symbologies, shared by bounds, hit testing and copper shapes.
 #pragma once
 
 #include <algorithm>

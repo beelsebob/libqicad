@@ -1,43 +1,44 @@
-// Choosing placed footprints by their fields and attributes, and changing
-// those, or replacing the footprints from their libraries: the language of
-// placed footprints (footprintLanguage()), of the expression language of
-// QiCad/Modification.hpp, which Board::modifyItems() reads them in (as
-// Board/ItemModification.hpp says), what it reads (FootprintUse), and the
-// text forms of that language.  The conventions of Board.hpp apply.
-//
-// A field's value is the text of the footprint's first property of that
-// name, with its text variables expanded as the footprint shows them (in its
-// scope on the board, Environment::shownText()); a field the footprint does
-// not have reads as the empty string.  `$$(...)` and the literal comparisons
-// read the text as stored.  Design variants' values are neither read nor
-// changed.
-//
-// The language of placed footprints gives the attributes footprintAttribute()
-// lists, and functions of the footprint's pads:
-//
-//  * `padNumbers` takes nothing, and gives the pads' numbers, each once, in
-//    the order of the pads, those with none left out.
-//  * `connectedNets` takes nothing, and gives the names of the nets the pads
-//    are on, each once, in the order of the pads, those on none left out.
-//  * `padNet`, `pinFunction` and `pinType` take a pad number, and give the
-//    net, schematic pin function and electrical type of the first pad of
-//    that number, '' for none.  `netClass` takes a pad number, and gives the
-//    name of the effective net class of its pad's net, as the project's net
-//    settings find it (Project::effectiveNetClassName()).  Each fails for a number no pad has, and
-//    `netClass` with no project (FootprintUse::project).
-//
-// Every expression is evaluated against the footprint as it was, before
-// anything is set; a transform's statements do as follows.
-//
-// `FIELD = VALUE` sets the field to the value, text or a number (written as
-// `string` writes it), adding the field when the footprint has none by that
-// name: hidden, at the footprint's origin, unrotated, on the Fab layer of its
-// side, in 1 mm text 0.15 mm thick, after the others (our convention, which
-// `docs/Footprint File Format.md` allows).
-//
-// `FIELD = null` removes the field (every property of that name).  The
-// built-in `Datasheet` and `Description` are emptied instead, as a reader
-// would supply them; `Reference` and `Value` may not be set to null.
+/// @file
+/// Choosing placed footprints by their fields and attributes, and changing
+/// those, or replacing the footprints from their libraries: the language of
+/// placed footprints (footprintLanguage()), of the expression language of
+/// QiCad/Modification.hpp, which Board::modifyItems() reads them in (as
+/// Board/ItemModification.hpp says), what it reads (FootprintUse), and the
+/// text forms of that language.  The conventions of Board.hpp apply.
+///
+/// A field's value is the text of the footprint's first property of that
+/// name, with its text variables expanded as the footprint shows them (in its
+/// scope on the board, Environment::shownText()); a field the footprint does
+/// not have reads as the empty string.  `$$(...)` and the literal comparisons
+/// read the text as stored.  Design variants' values are neither read nor
+/// changed.
+///
+/// The language of placed footprints gives the attributes footprintAttribute()
+/// lists, and functions of the footprint's pads:
+///
+///  * `padNumbers` takes nothing, and gives the pads' numbers, each once, in
+///    the order of the pads, those with none left out.
+///  * `connectedNets` takes nothing, and gives the names of the nets the pads
+///    are on, each once, in the order of the pads, those on none left out.
+///  * `padNet`, `pinFunction` and `pinType` take a pad number, and give the
+///    net, schematic pin function and electrical type of the first pad of
+///    that number, '' for none.  `netClass` takes a pad number, and gives the
+///    name of the effective net class of its pad's net, as the project's net
+///    settings find it (Project::effectiveNetClassName()).  Each fails for a number no pad has, and
+///    `netClass` with no project (FootprintUse::project).
+///
+/// Every expression is evaluated against the footprint as it was, before
+/// anything is set; a transform's statements do as follows.
+///
+/// `FIELD = VALUE` sets the field to the value, text or a number (written as
+/// `string` writes it), adding the field when the footprint has none by that
+/// name: hidden, at the footprint's origin, unrotated, on the Fab layer of its
+/// side, in 1 mm text 0.15 mm thick, after the others (our convention, which
+/// `docs/Footprint File Format.md` allows).
+///
+/// `FIELD = null` removes the field (every property of that name).  The
+/// built-in `Datasheet` and `Description` are emptied instead, as a reader
+/// would supply them; `Reference` and `Value` may not be set to null.
 #pragma once
 
 #include <cstddef>
@@ -67,16 +68,18 @@ namespace qicad::board {
     /// replaces the footprint.
     [[nodiscard]] const modification::Language& footprintLanguage();
 
-    // --- what is read ----------------------------------------------------------------
+    /// @name What is read
+    /// @{
 
     /// A placed footprint: what predicates and expressions read.
     struct FootprintUse : modification::Subject {
         FootprintUse() = default;
 
+        /// `footprint` as a subject, with what its attributes may be taken from; each may be null.
         explicit FootprintUse(const FootprintInstanceItem& footprint, const Environment* environment = nullptr, const Project* project = nullptr)
             : footprint(&footprint), environment(environment), project(project) {}
 
-        const FootprintInstanceItem* footprint = nullptr;
+        const FootprintInstanceItem* footprint = nullptr;  ///< The footprint looked at.
         /// What expands its fields' text variables (Environment::shownText()):
         /// one in the footprint's scope on its board, as
         /// Board::modifyItems() makes.  Null for none, when values read
@@ -96,8 +99,10 @@ namespace qicad::board {
         /// The language of placed footprints (footprintLanguage()).
         [[nodiscard]] const modification::Language* language() const override;
     };
+    /// @}
 
-    // --- using them ------------------------------------------------------------------
+    /// @name Using them
+    /// @{
 
     /// Attribute `attribute` (named without its `@`) of a placed footprint:
     /// its type, whether it can be set, whether to null, and whether it reads
@@ -167,5 +172,6 @@ namespace qicad::board {
 
     /// Reads a transform's text form, as modification::parseTransform() does.
     [[nodiscard]] Result<modification::Transform> parseFootprintTransform(std::string_view text);
+    /// @}
 
 }  // namespace qicad::board

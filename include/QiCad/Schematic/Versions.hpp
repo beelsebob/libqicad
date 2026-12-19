@@ -1,4 +1,5 @@
-// Format versions of schematic files (`*.kicad_sch`).
+/// @file
+/// Format versions of schematic files (`*.kicad_sch`).
 #pragma once
 
 #include <cstdint>

@@ -1,6 +1,7 @@
-// The simulation models of a schematic's components, as its symbols' fields
-// select them and the SPICE netlist writes them (`docs/SPICE Netlist
-// Export.md`): Schematic::simulationModels().
+/// @file
+/// The simulation models of a schematic's components, as its symbols' fields
+/// select them and the SPICE netlist writes them (`docs/SPICE Netlist
+/// Export.md`): Schematic::simulationModels().
 #pragma once
 
 #include <cstddef>
@@ -30,6 +31,7 @@ namespace qicad::simulation {
         friend bool operator==(const Options&, const Options&) = default;
     };
 
+    /// Whether a component has a simulation model.
     enum class Status {
         Resolved,  ///< It has a model.
         Excluded,  ///< Excluded from simulation (its sheet perhaps), or disabled by `Sim.Enable` or its legacy field.
@@ -37,8 +39,9 @@ namespace qicad::simulation {
         Error,     ///< Its model, or its element, cannot be made: `error` says why.
     };
 
+    /// A parameter of a model or an element.
     struct Parameter {
-        std::string name;
+        std::string name;  ///< The parameter's name.
         /// As the field (in SI notation, where `10M` is mega) or the library
         /// (in SPICE notation, where it is milli) has it.  One inferred from
         /// the symbol's Value is normalised (`4k7` as `4.7k`, `10M` as
@@ -68,6 +71,7 @@ namespace qicad::simulation {
         friend bool operator==(const Terminal&, const Terminal&) = default;
     };
 
+    /// The library a model is from.
     struct Library {
         /// The library as the field names it.
         std::string text;
@@ -82,12 +86,13 @@ namespace qicad::simulation {
 
     /// A node of an element.
     struct Node {
+        /// What a node is.
         enum class Kind {
             Terminal,  ///< One of the component's terminals.
             Ground,    ///< SPICE's global ground.
             Internal,  ///< A node of the model's own.
         };
-        Kind kind = Kind::Internal;
+        Kind kind = Kind::Internal;  ///< What it is.
         /// For Kind::Terminal, the index in ComponentModel::terminals.
         std::size_t terminal = 0;
         /// How Element::text names it.  Internal: unique within the
@@ -135,27 +140,27 @@ namespace qicad::simulation {
 
     /// A component's simulation model.
     struct ComponentModel {
-        std::string reference;
+        std::string reference;  ///< Its reference.
         /// Each of its placed units, by unit, as a footprint's `path` spells
         /// it: `/SHEET-UUID/.../SYMBOL-UUID`.
         StringList symbolPaths;
-        Status status = Status::NoModel;
+        Status status = Status::NoModel;  ///< Whether it has a model.
         /// For Status::Error.
         std::optional<Error> error;
 
-        /// Its `Sim.Device` and `Sim.Type`, after inference (`R` and empty,
-        /// `NPN` and `GUMMELPOON`, `SUBCKT`, `SPICE` for raw SPICE).  For a
-        /// library model no built-in type fits, no device, and the type its
-        /// `.model` declares.
+        /// Its `Sim.Device`, after inference.  It and `type` are `R` and empty,
+        /// `NPN` and `GUMMELPOON`, `SUBCKT`, or `SPICE` for raw SPICE.  For a
+        /// library model no built-in type fits, there is no device, and the type
+        /// is the one its `.model` declares.
         std::string device;
-        std::string type;
+        std::string type;  ///< Its `Sim.Type`, after inference.
         /// The library model or the subcircuit it names; empty for a
         /// built-in model and raw SPICE.
         std::string modelName;
-        /// Whether its value is taken from the symbol's Value, no `Sim.*`
-        /// field giving it.
+        /// Whether its value is taken from the symbol's Value.  No `Sim.*` field
+        /// then gives it.
         bool inferred = false;
-        std::optional<Library> library;
+        std::optional<Library> library;  ///< The library the model is from, if it is from one.
         /// In the model's order; of a repeated model, every copy's in turn.
         std::vector<Terminal> terminals;
         /// For a library model, those its definition gives, the fields'
@@ -167,7 +172,7 @@ namespace qicad::simulation {
         /// expanded.  Empty when they cannot be, and `expansionError` then
         /// says why: the rest stands all the same.
         std::vector<Element> elements;
-        std::optional<Error> expansionError;
+        std::optional<Error> expansionError;  ///< Why `elements` is empty, when the model could not be expanded.
 
         friend bool operator==(const ComponentModel&, const ComponentModel&) = default;
     };

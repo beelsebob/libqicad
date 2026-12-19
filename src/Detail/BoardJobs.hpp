@@ -1,5 +1,6 @@
-// Internal: the jobs of a Board, and what they make.  Another job is added by
-// an enumerator in board::JobKind, a result struct, and a JobTraits here.
+/// @file
+/// Internal: the jobs of a Board, and what they make.  Another job is added by
+/// an enumerator in board::JobKind, a result struct, and a JobTraits here.
 #pragma once
 
 #include "Detail/Shapes.hpp"
@@ -31,9 +32,11 @@ namespace qicad::detail {
     /// What Board's internal jobs read of it that Board does not make public.
     struct FilledZones;
 
+    /// Reaches what a Board keeps to itself, for its jobs.
     struct BoardAccess {
         /// A copy of `board` to read on other threads: see Board's constructor.
         [[nodiscard]] static std::shared_ptr<const Board> copyForJob(const Board& board);
+        /// The board's revision, which each edit raises.
         [[nodiscard]] static std::uint64_t revision(const Board& board) noexcept { return board.revision(); }
         /// The revision at which each item last changed, by position.
         [[nodiscard]] static const std::vector<std::uint64_t>& itemChanges(const Board& board) { return board.changesIn(&board::Content::items); }
@@ -103,6 +106,7 @@ namespace qicad::detail {
         std::set<std::tuple<ItemId, std::optional<std::size_t>, std::string>> filled;
     };
 
+    /// The copy of the board that the other jobs read.
     template <>
     struct JobTraits<board::JobKind::Snapshot> {
         using Output = BoardSnapshot;
@@ -111,40 +115,50 @@ namespace qicad::detail {
         static constexpr bool fromOwner = true;
     };
 
+    /// The board's text as it is drawn.
     template <>
     struct JobTraits<board::JobKind::TextSubstitution> {
         using Output = ShownText;
         static constexpr std::array needs{board::JobKind::Snapshot};
+        /// The text, its variables expanded.
         static Result<Output> run(const JobRun<Output>& job, const BoardSnapshot& snapshot);
     };
 
+    /// Where the board's items are.
     template <>
     struct JobTraits<board::JobKind::SpatialIndex> {
         using Output = board::SpatialIndex;
         static constexpr std::array needs{board::JobKind::Snapshot, board::JobKind::TextSubstitution};
+        /// The index of the board's items.
         static Result<Output> run(const JobRun<Output>& job, const BoardSnapshot& snapshot, const ShownText& shown);
     };
 
+    /// The clearances between the board's copper items.
     template <>
     struct JobTraits<board::JobKind::Clearances> {
         using Output = BoardClearances;
         static constexpr std::array needs{board::JobKind::Snapshot};
+        /// The clearances, worked out from the copy.
         static Result<Output> run(const JobRun<Output>& job, const BoardSnapshot& snapshot);
     };
 
+    /// The board's zones filled.
     template <>
     struct JobTraits<board::JobKind::ZoneFill> {
         using Output = FilledZones;
         static constexpr std::array needs{board::JobKind::Snapshot, board::JobKind::TextSubstitution, board::JobKind::SpatialIndex, board::JobKind::Clearances};
+        /// The fill of every zone, in rank order.
         static Result<Output> run(const JobRun<Output>& job, const BoardSnapshot& snapshot, const ShownText& shown, const board::SpatialIndex& index,
                                   const BoardClearances& clearances);
     };
 
+    /// The board checked against its design rules.
     template <>
     struct JobTraits<board::JobKind::DesignRules> {
         using Output = drc::Report;
         static constexpr std::array needs{board::JobKind::Snapshot, board::JobKind::TextSubstitution, board::JobKind::SpatialIndex, board::JobKind::Clearances,
                                           board::JobKind::ZoneFill};
+        /// What the checks found.
         static Result<Output> run(const JobRun<Output>& job, const BoardSnapshot& snapshot, const ShownText& shown, const board::SpatialIndex& index,
                                   const BoardClearances& clearances, const FilledZones& filled);
     };

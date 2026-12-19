@@ -1,4 +1,5 @@
-// Every item a worksheet holds, defined.
+/// @file
+/// Every item a worksheet holds, defined.
 #pragma once
 
 #include "QiCad/Worksheet/GeometryItem.hpp"

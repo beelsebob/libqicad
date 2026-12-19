@@ -1,3 +1,5 @@
+/// @file
+/// Triangulating polygons: see Triangulation.hpp.
 #include "Detail/Triangulation.hpp"
 
 #include <algorithm>
@@ -43,6 +45,7 @@ namespace qicad::detail {
         /// that no two points are level).
         bool below(const Point2d& a, const Point2d& b) { return a.y() < b.y() || (a.y() == b.y() && a.x() > b.x()); }
 
+        /// What a sweep from the top down does on meeting a corner.
         enum class Kind { Start, Split, End, Merge, Regular };
 
         /// The corners in the order the sweep meets them, from the top down
@@ -56,6 +59,7 @@ namespace qicad::detail {
             return order;
         }
 
+        /// Triangulates polygons with holes, by a sweep.
         class Triangulator {
         public:
             /// `order`: the corners in the order the sweep meets them, as sweepOrder() gives it.

@@ -1,8 +1,9 @@
-// Internal: fine detail generated for surfaces where an export maps images
-// onto them (glTF): the bumps and roughness of a stylesheet material's
-// SurfaceTexture, or of a material estimated for a model's faces.  Each is a
-// field of values over one copy of a texture, tiling each way.  The patterns
-// are this library's own.
+/// @file
+/// Internal: fine detail generated for surfaces where an export maps images
+/// onto them (glTF): the bumps and roughness of a stylesheet material's
+/// SurfaceTexture, or of a material estimated for a model's faces.  Each is a
+/// field of values over one copy of a texture, tiling each way.  The patterns
+/// are this library's own.
 #pragma once
 
 #include <cstdint>
@@ -12,6 +13,7 @@ namespace qicad::detail {
 
     /// A surface's detail, as qicad::SurfaceTexture describes it.
     struct Surface {
+        /// What the detail looks like: random bumps, or glass cloth.
         enum class Pattern { Noise, Weave };
         Pattern pattern = Pattern::Noise;
         /// In millimetres.

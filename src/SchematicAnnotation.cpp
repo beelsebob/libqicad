@@ -1,8 +1,9 @@
-// Annotating a schematic: giving its placed symbols reference designators, and
-// clearing them, as `docs/Schematic Annotation.md` describes.
-//
-// Where the document leaves a choice open, our conventions are listed with
-// Schematic's API for it (Schematic.hpp).
+/// @file
+/// Annotating a schematic: giving its placed symbols reference designators, and
+/// clearing them, as `docs/Schematic Annotation.md` describes.
+///
+/// Where the document leaves a choice open, our conventions are listed with
+/// Schematic's API for it (Schematic.hpp).
 #include <algorithm>
 #include <charconv>
 #include <cstddef>

@@ -1,5 +1,6 @@
-// Internal: stroke centre lines held in a font's OpenType SVG table, as
-// Tools/GenerateDefaultFont.py writes them.
+/// @file
+/// Internal: stroke centre lines held in a font's OpenType SVG table, as
+/// Tools/GenerateDefaultFont.py writes them.
 #pragma once
 
 #include <optional>

@@ -1,5 +1,6 @@
-// Checking how a board's copper connects: items of a net left apart, dangling tracks, isolated
-// copper and starved thermal reliefs.
+/// @file
+/// Checking how a board's copper connects: items of a net left apart, dangling tracks, isolated
+/// copper and starved thermal reliefs.
 #include <algorithm>
 #include <array>
 #include <cmath>

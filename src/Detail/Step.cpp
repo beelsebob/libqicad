@@ -1,7 +1,8 @@
-// Writing ISO 10303-21 files of the AP242 schema.  The entities and their
-// attributes follow ISO 10303-42 (geometry and topology), -41 and -44
-// (products and their structure), -43 (representations), -45 (materials)
-// and -46 (presentation), as AP242's long-form schema gathers them.
+/// @file
+/// Writing ISO 10303-21 files of the AP242 schema.  The entities and their
+/// attributes follow ISO 10303-42 (geometry and topology), -41 and -44
+/// (products and their structure), -43 (representations), -45 (materials)
+/// and -46 (presentation), as AP242's long-form schema gathers them.
 #include "Detail/Step.hpp"
 
 #include <algorithm>
@@ -328,6 +329,7 @@ namespace qicad::detail::step {
         /// Whether an elliptical arc is a circular one.
         bool round(const geo::EllipseArc2d& arc) { return std::abs(arc.radii.x() - arc.radii.y()) <= uncertainty * 1e-3; }
 
+        /// Writes a STEP file's entities, numbering them.
         class Writer {
         public:
             /// Adds `entity` (its text after `#N=`) and returns its N.

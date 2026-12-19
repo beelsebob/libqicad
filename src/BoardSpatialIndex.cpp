@@ -1,4 +1,5 @@
-// Where a board's items are, by layer.
+/// @file
+/// Where a board's items are, by layer.
 #include "QiCad/Board/SpatialIndex.hpp"
 
 #include <algorithm>
@@ -135,6 +136,7 @@ namespace qicad::board {
     /// Where a top-level item is, on every layer: a function of the item, the
     /// layers of the board, and the environment, and nothing else on the board.
     struct SpatialIndex::ItemRecord {
+        /// An entry of the index: the box of an item, or of a child of it, on a layer.
         struct Placement {
             std::uint32_t layer = 0;
             std::optional<std::size_t> child;

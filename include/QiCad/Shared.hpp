@@ -1,5 +1,6 @@
-// A value that copies share until one of them changes it, for large values
-// that are copied often and changed seldom (see Environment::stylesheet).
+/// @file
+/// A value that copies share until one of them changes it, for large values
+/// that are copied often and changed seldom (see Environment::stylesheet).
 #pragma once
 
 #include <atomic>
@@ -32,7 +33,7 @@ namespace qicad {
             requires std::is_same_v<std::remove_cvref_t<U>, T>
         Shared(U&& value) : _held(new Held(std::forward<U>(value))) {}  // NOLINT(google-explicit-constructor)
 
-        // With no move operations, a move is a copy.
+        /// Shares what `other` holds.  With no move operations, a move is a copy.
         Shared(const Shared& other) noexcept : _held(other._held) { _held->owners.fetch_add(1, std::memory_order_relaxed); }
 
         Shared& operator=(const Shared& other) noexcept {
@@ -47,8 +48,10 @@ namespace qicad {
             }
         }
 
+        /// The value held.
         [[nodiscard]] const T& operator*() const noexcept { return _held->value; }
 
+        /// The value held.
         [[nodiscard]] const T* operator->() const noexcept { return &_held->value; }
 
         /// The value, to change: this Shared's own from now on, copied first

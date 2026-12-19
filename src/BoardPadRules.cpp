@@ -1,5 +1,6 @@
-// Checking how a board's pads are made: what cannot be built as it stands
-// (`padstack_invalid`), and what is questionable (`padstack`).
+/// @file
+/// Checking how a board's pads are made: what cannot be built as it stands
+/// (`padstack_invalid`), and what is questionable (`padstack`).
 #include <algorithm>
 #include <cmath>
 #include <cstddef>

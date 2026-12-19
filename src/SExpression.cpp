@@ -1,3 +1,5 @@
+/// @file
+/// Reading and writing S-expressions: see Detail/SExpression.hpp.
 #include "Detail/SExpression.hpp"
 
 #include <algorithm>
@@ -153,6 +155,7 @@ namespace qicad::sexpr {
         using detail::layout::Kind;
         using detail::layout::SpanNode;
 
+        /// Makes nodes of text.
         class Parser {
         public:
             Parser(std::string_view text, const ParseOptions& options) : _text(text), _options(options) {}
@@ -675,6 +678,7 @@ namespace qicad::sexpr {
             out.push_back('"');
         }
 
+        /// Makes text of nodes.
         class Writer {
         public:
             explicit Writer(const WriteStyle& style) : _style(style) {}

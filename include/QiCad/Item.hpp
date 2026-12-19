@@ -1,4 +1,5 @@
-// The interface shared by drawable items of every document.
+/// @file
+/// The interface shared by drawable items of every document.
 #pragma once
 
 #include <optional>

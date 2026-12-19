@@ -1,4 +1,5 @@
-// Schematic -> S-expression tree.
+/// @file
+/// Schematic -> S-expression tree.
 #include <algorithm>
 #include <array>
 #include <cmath>

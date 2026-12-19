@@ -1,5 +1,6 @@
-// A closed polygon in the plane, templated on the type its points' elements
-// are stored as, like Vector.
+/// @file
+/// A closed polygon in the plane, templated on the type its points' elements
+/// are stored as, like Vector.
 #pragma once
 
 #include <algorithm>
@@ -26,9 +27,9 @@ namespace qicad::geo {
         /// The type areas are computed in (see Vector).
         using Real = typename Vector<2, T>::Real;
 
-        static constexpr std::size_t dimensions = 2;
+        static constexpr std::size_t dimensions = 2;  ///< How many dimensions it has.
 
-        std::vector<Vector<2, T>> points;
+        std::vector<Vector<2, T>> points;  ///< Its corners, the last joined to the first.
 
         /// The area enclosed, positive when the points turn from the x axis
         /// toward the y axis (clockwise as displayed, where y grows downward)
@@ -111,7 +112,9 @@ namespace qicad::geo {
         friend bool operator==(const Polygon&, const Polygon&) = default;
     };
 
+    /// A Polygon of floats, in 2 dimensions.
     using Polygon2f = Polygon<float>;
+    /// A Polygon of doubles, in 2 dimensions.
     using Polygon2d = Polygon<double>;
 
 }  // namespace qicad::geo

@@ -1,4 +1,5 @@
-// JSON -> Project, with validation.
+/// @file
+/// JSON -> Project, with validation.
 #include <cstddef>
 #include <optional>
 #include <regex>
@@ -79,6 +80,7 @@ namespace qicad {
 
         // --- root helpers ------------------------------------------------------------
 
+        /// Reads a LegacyEntry: `[UUID, NAME]`.
         struct LegacyEntryParser {
             std::optional<project::LegacyEntry> operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
                 if (!value.is_array()) {
@@ -127,6 +129,7 @@ namespace qicad {
             r.optional("url", v.url, boolean);
         });
 
+        /// Reads field names: an object, or the text an older file holds.
         struct FieldNamesParser {
             std::optional<project::FieldNames> operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
                 if (value.is_string()) {
@@ -229,6 +232,7 @@ namespace qicad {
 
         // --- ERC ---------------------------------------------------------------------
 
+        /// Reads a PinMap: an array of 12 arrays of 12.
         struct PinMapParser {
             std::optional<project::PinMap> operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
                 if (!value.is_array()) {
@@ -300,6 +304,7 @@ namespace qicad {
             r.optional("tuning_profile", v.tuningProfile, anyString);
         });
 
+        /// Reads the net classes, keeping the first of each name.
         struct NetClassListParser {
             std::optional<std::vector<project::NetClass>> operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
                 auto classes = arrayOf(netClass)(ctx, value, path);
@@ -405,6 +410,7 @@ namespace qicad {
             r.optional("secondary", v.secondary, anyString);
         });
 
+        /// Reads the conditions of a component class.
         struct ConditionsParser {
             std::optional<std::vector<project::ComponentClassCondition>> operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
                 if (!value.is_object()) {
@@ -441,6 +447,7 @@ namespace qicad {
             }
         };
 
+        /// Reads whether all conditions or any must hold.
         struct ConditionsOperatorParser {
             std::optional<project::ConditionsOperator> operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
                 const auto text = anyString(ctx, value, path);
@@ -475,6 +482,7 @@ namespace qicad {
 
         // --- tuning profiles ---------------------------------------------------------
 
+        /// Reads the type of a tuning profile.
         struct TuningProfileTypeParser {
             std::optional<project::TuningProfileType> operator()(ParseContext& ctx, const Json& value, const std::string& path) const {
                 const auto raw = anyInteger(ctx, value, path);

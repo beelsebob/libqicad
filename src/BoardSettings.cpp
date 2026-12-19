@@ -1,6 +1,7 @@
-// A board's settings by name: those of its file (`general`, `paper`,
-// `title_block`, `layers`, `setup` and its properties) and those of its
-// project.
+/// @file
+/// A board's settings by name: those of its file (`general`, `paper`,
+/// `title_block`, `layers`, `setup` and its properties) and those of its
+/// project.
 #include <algorithm>
 #include <array>
 #include <format>

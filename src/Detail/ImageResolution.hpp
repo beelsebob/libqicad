@@ -1,6 +1,7 @@
-// Internal: the resolution an image decoder (libpng, libjpeg) reports for an
-// embedded image, used to upgrade old schematic image scales, and its size
-// in pixels.
+/// @file
+/// Internal: the resolution an image decoder (libpng, libjpeg) reports for an
+/// embedded image, used to upgrade old schematic image scales, and its size
+/// in pixels.
 #pragma once
 
 #include <cstdint>
@@ -12,9 +13,10 @@
 
 namespace qicad::detail {
 
+    /// The unit an image's resolution is in.
     enum class ResolutionUnit {
-        PixelsPerInch,
-        PixelsPerCentimetre
+        PixelsPerInch,       ///< Pixels per inch.
+        PixelsPerCentimetre  ///< Pixels per centimetre.
     };
 
     /// What the decoder reports about an image's resolution.
@@ -33,9 +35,10 @@ namespace qicad::detail {
     /// Encode bytes as padded base64 text.
     [[nodiscard]] std::string encodeBase64(std::span<const unsigned char> bytes);
 
+    /// The format of an image's data.
     enum class ImageFormat {
-        Png,
-        Jpeg,
+        Png,   ///< PNG.
+        Jpeg,  ///< JPEG.
         /// Decoded only where BMP is allowed: decodePixels() with `bmp`.
         Bmp
     };

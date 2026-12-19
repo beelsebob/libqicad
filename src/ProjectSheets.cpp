@@ -1,5 +1,6 @@
-// A project's top-level sheets, the pages of all their hierarchies, and the
-// files read to be changed together.
+/// @file
+/// A project's top-level sheets, the pages of all their hierarchies, and the
+/// files read to be changed together.
 #include "Detail/ProjectSheets.hpp"
 
 #include <algorithm>

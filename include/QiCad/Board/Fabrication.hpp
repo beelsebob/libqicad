@@ -1,6 +1,7 @@
-// qicad: the options of a board's manufacturing exports, Gerber plots
-// (Board::exportGerbers, exportGerber), drill files (Board::exportDrill) and
-// STEP models (Board::exportStep).
+/// @file
+/// qicad: the options of a board's manufacturing exports, Gerber plots
+/// (Board::exportGerbers, exportGerber), drill files (Board::exportDrill) and
+/// STEP models (Board::exportStep).
 #pragma once
 
 #include <chrono>
@@ -54,7 +55,7 @@ namespace qicad::board {
         bool useAuxOrigin = false;
         /// `plot_ref_des`, `plot_footprint_values`.
         bool plotReferences = true;
-        bool plotValues = true;
+        bool plotValues = true;  ///< `plot_footprint_values`.
         /// `sketch_pads_on_fab_layers`.
         bool sketchPadsOnFab = false;
         /// `plot_pad_numbers`.  Not drawn yet.
@@ -64,8 +65,8 @@ namespace qicad::board {
         /// artwork is plotted as it is) and
         /// `crossout_dnp_footprints_on_fab_layers`.
         bool hideDnpOnFab = false;
-        bool sketchDnpOnFab = true;
-        bool crossoutDnpOnFab = true;
+        bool sketchDnpOnFab = true;    ///< `sketch_dnp_footprints_on_fab_layers`; not drawn yet.
+        bool crossoutDnpOnFab = true;  ///< `crossout_dnp_footprints_on_fab_layers`.
         /// `check_zones`: refill the zones, on a copy, before plotting.
         bool checkZones = false;
         /// `variant`.
@@ -83,42 +84,47 @@ namespace qicad::board {
     /// What a drill export does: the settings of a `pcb_export_drill` job,
     /// their defaults a fresh job's (see docs/Drill Export.md).
     struct DrillOptions {
+        /// The format of the files.
         enum class Format {
-            Excellon,
-            Gerber
+            Excellon,  ///< Excellon drill files.
+            Gerber     ///< Gerber X2 drill files.
         };
+        /// Where coordinates are measured from.
         enum class Origin {
-            Absolute,
-            Plot
+            Absolute,  ///< From the board file's own origin.
+            Plot       ///< From the drill/place origin.
         };
+        /// The unit of an Excellon file.
         enum class Units {
-            Millimetres,
-            Inches
+            Millimetres,  ///< Millimetres.
+            Inches        ///< Inches.
         };
+        /// How an Excellon file writes its coordinates (see excellon::ZeroFormat).
         enum class ZeroFormat {
-            Decimal,
-            SuppressLeading,
-            SuppressTrailing,
-            Keep
+            Decimal,           ///< With a decimal point.
+            SuppressLeading,   ///< As integers, with no leading zeros.
+            SuppressTrailing,  ///< As integers, with no trailing zeros.
+            Keep               ///< As integers, with every zero.
         };
+        /// How an Excellon file cuts a slot (see excellon::SlotMode).
         enum class OvalFormat {
-            Alternate,
-            Route
+            Alternate,  ///< By the canned slot, G85.
+            Route       ///< By routing.
         };
 
         /// The base name of the files, the board file's name without its
         /// extension.  Required.
         std::string baseName{};
-        Format format = Format::Excellon;
-        Origin origin = Origin::Absolute;
+        Format format = Format::Excellon;  ///< The format of the files.
+        Origin origin = Origin::Absolute;  ///< Where their coordinates are measured from.
         /// Excellon only, as are the rest down to `ovalFormat`.
         Units units = Units::Inches;
-        ZeroFormat zeros = ZeroFormat::Decimal;
-        bool mirrorY = false;
-        bool minimalHeader = false;
+        ZeroFormat zeros = ZeroFormat::Decimal;  ///< How coordinates are written.
+        bool mirrorY = false;                    ///< Whether y is mirrored.
+        bool minimalHeader = false;              ///< Whether the header is cut down to what a drill needs.
         /// `excellon.combine_pth_npth`.
         bool combinePlatedAndNonPlated = true;
-        OvalFormat ovalFormat = OvalFormat::Alternate;
+        OvalFormat ovalFormat = OvalFormat::Alternate;  ///< How slots are cut.
         /// Gerber only: decimals of a millimetre, 5 or 6.
         int gerberPrecision = 6;
         /// `generate_report`: also write the drill report.
@@ -170,9 +176,9 @@ namespace qicad::board {
         /// Where the model's origin is: the setup's auxiliary (drill/place)
         /// origin, else its grid origin, else `userOrigin`.
         enum class Origin {
-            User,
-            Auxiliary,
-            Grid,
+            User,       ///< At `userOrigin`.
+            Auxiliary,  ///< At the drill/place origin.
+            Grid,       ///< At the grid origin.
         };
 
         /// `export_board_body`: the dielectrics.
@@ -211,7 +217,7 @@ namespace qicad::board {
         /// in one `Copper` part.  On by default, unlike KiCad's, which unites
         /// copper by net and leaves it off.
         bool fuseShapes = true;
-        Origin origin = Origin::User;
+        Origin origin = Origin::User;  ///< Where the model's origin is.
         /// `user_origin`, in board millimetres.
         Point2d userOrigin{};
         /// `variant`.

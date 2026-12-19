@@ -1,5 +1,6 @@
-// Internal: a zone's settings, and how a pad meets a zone of its net, which filling zones
-// and checking design rules share.
+/// @file
+/// Internal: a zone's settings, and how a pad meets a zone of its net, which filling zones
+/// and checking design rules share.
 #pragma once
 
 #include <cstddef>
@@ -19,9 +20,9 @@ namespace qicad::detail {
 
     /// How a pad meets a zone of its net.
     enum class Connection {
-        None,
-        Thermal,
-        Solid,
+        None,     ///< Not at all.
+        Thermal,  ///< By spokes.
+        Solid,    ///< Solidly.
     };
 
     /// A `zone_connect` code: 0 none, 1 thermal reliefs, 2 solid, 3

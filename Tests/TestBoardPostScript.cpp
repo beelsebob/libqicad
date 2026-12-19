@@ -1,3 +1,5 @@
+/// @file
+/// Boards plotted as PostScript.
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>

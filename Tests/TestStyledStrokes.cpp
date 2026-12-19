@@ -1,3 +1,5 @@
+/// @file
+/// The shapes of strokes: their caps, joins and dashes.
 #include <cmath>
 #include <numbers>
 #include <vector>

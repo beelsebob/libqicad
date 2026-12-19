@@ -1,30 +1,31 @@
-// Internal, a prototype (docs/SolderReflow.md): the shape molten solder takes
-// on a pad, alone or joined to a component's metal, found as the surface of
-// least energy that holds the solder's volume.
-//
-// The solder's free surface is a mesh of triangles.  Its energy, in units of
-// the liquid's surface tension γ, is
-//
-//     E = A_free − cos θ · A_wet + (1 / ℓ²) · ∫ z dV
-//
-// where A_free is the free surface's area, A_wet the area of the component's
-// metal it wets (Young's law, θ the contact angle there), and ℓ the capillary
-// length √(γ / ρg) (z up from the pad, toward which gravity pulls).  The
-// volume is held at its value by a Lagrange multiplier, which at rest is the
-// Laplace pressure over γ: twice the mean curvature, the same everywhere.
-// The pad is wetted to its edge and the solder held there (pinned, as it is
-// where wettable metal ends at solder mask or laminate); on the component's
-// metal its edge slides, coming to rest at the angle θ.  The component's
-// wettable metal is taken as walls standing straight up from the pad's plane
-// (a chip's terminations, a pin), the contact line a height along them (each
-// of its vertices moving up and down where it stands, one at each corner),
-// with the solder in the gap beneath a termination counted apart.  The free
-// surface does not go below the pad's plane, which stops it where a fillet
-// thins to nothing.
-//
-// The surface is found on a coarse mesh, then each triangle split in four and
-// found again, until no edge's sagitta (from how much the surface turns along
-// it) is more than a given distance.
+/// @file
+/// Internal, a prototype (docs/SolderReflow.md): the shape molten solder takes
+/// on a pad, alone or joined to a component's metal, found as the surface of
+/// least energy that holds the solder's volume.
+///
+/// The solder's free surface is a mesh of triangles.  Its energy, in units of
+/// the liquid's surface tension γ, is
+///
+///     E = A_free − cos θ · A_wet + (1 / ℓ²) · ∫ z dV
+///
+/// where A_free is the free surface's area, A_wet the area of the component's
+/// metal it wets (Young's law, θ the contact angle there), and ℓ the capillary
+/// length √(γ / ρg) (z up from the pad, toward which gravity pulls).  The
+/// volume is held at its value by a Lagrange multiplier, which at rest is the
+/// Laplace pressure over γ: twice the mean curvature, the same everywhere.
+/// The pad is wetted to its edge and the solder held there (pinned, as it is
+/// where wettable metal ends at solder mask or laminate); on the component's
+/// metal its edge slides, coming to rest at the angle θ.  The component's
+/// wettable metal is taken as walls standing straight up from the pad's plane
+/// (a chip's terminations, a pin), the contact line a height along them (each
+/// of its vertices moving up and down where it stands, one at each corner),
+/// with the solder in the gap beneath a termination counted apart.  The free
+/// surface does not go below the pad's plane, which stops it where a fillet
+/// thins to nothing.
+///
+/// The surface is found on a coarse mesh, then each triangle split in four and
+/// found again, until no edge's sagitta (from how much the surface turns along
+/// it) is more than a given distance.
 #pragma once
 
 #include <array>
@@ -118,6 +119,7 @@ namespace qicad::detail::reflow {
         int steps = 0;
     };
 
+    /// Solder as it lies once melted, and how it was worked out.
     struct Joint {
         Surface surface;
         Report report;
@@ -200,7 +202,7 @@ namespace qicad::detail::reflow {
         double climb = 0.0;
         double ringAngle = 0.0;
         double pressure = 0.0;
-        std::vector<Point2d> points;  // (r, z)
+        std::vector<Point2d> points;  ///< (r, z)
     };
     [[nodiscard]] std::optional<Meridian> axisymmetricFillet(double pin, double ring, double volume, double contactAngle);
 

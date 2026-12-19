@@ -1,5 +1,6 @@
-// Internal: where Board::updateFromSchematic() and Board::updateFromNetlist()
-// put the footprints they add, relative to one another.
+/// @file
+/// Internal: where Board::updateFromSchematic() and Board::updateFromNetlist()
+/// put the footprints they add, relative to one another.
 #pragma once
 
 #include <cstddef>

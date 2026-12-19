@@ -1,4 +1,5 @@
-// UUID text shared by every format: generation and the canonical shape.
+/// @file
+/// UUID text shared by every format: generation and the canonical shape.
 #include <array>
 #include <cstddef>
 #include <cstdint>

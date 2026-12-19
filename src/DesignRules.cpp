@@ -1,4 +1,5 @@
-// The tables of the design rule checks, exclusions, and what a violation says.
+/// @file
+/// The tables of the design rule checks, exclusions, and what a violation says.
 #include "QiCad/DesignRules.hpp"
 
 #include <algorithm>
@@ -50,8 +51,8 @@ namespace qicad {
             std::span<const ConstraintType> enforces;
         };
 
-        // The compatibility of a check the specification's table leaves out is that
-        // of the unary checks it describes: an item's location, so Stable.
+        /// The compatibility of a check the specification's table leaves out is that
+        /// of the unary checks it describes: an item's location, so Stable.
         constexpr auto stable = MarkerCompatibility::Stable;
         constexpr auto stableItems = MarkerCompatibility::StableItems;
         constexpr auto unstable = MarkerCompatibility::Unstable;

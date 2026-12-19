@@ -1,4 +1,5 @@
-// Format versions and root records of the worksheet file (`*.kicad_wks`).
+/// @file
+/// Format versions and root records of the worksheet file (`*.kicad_wks`).
 #pragma once
 
 #include <cstdint>

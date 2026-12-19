@@ -1,4 +1,5 @@
-// Internal: binding between S-expression trees and the Board model.
+/// @file
+/// Internal: binding between S-expression trees and the Board model.
 #pragma once
 
 #include <algorithm>
@@ -42,6 +43,7 @@ namespace qicad::detail::pcb {
 
     /// State shared while binding one board.
     struct Ctx : sx::BindContext {
+        /// A context for the board format's current version, until the file gives its own.
         explicit Ctx(ParseContext& context) : sx::BindContext(context) { version = board::versions::current; }
 
         std::map<std::int64_t, std::string> nets;  ///< Net code -> name.

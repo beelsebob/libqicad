@@ -1,5 +1,6 @@
-// The mappings of database tables to sub-libraries in a database library
-// descriptor.  The conventions of DatabaseLibrary.hpp apply.
+/// @file
+/// The mappings of database tables to sub-libraries in a database library
+/// descriptor.  The conventions of DatabaseLibrary.hpp apply.
 #pragma once
 
 #include <optional>
@@ -16,13 +17,13 @@ namespace qicad::databaseLibrary {
     /// populates an intrinsic symbol property.  The values are column names,
     /// never literal property values.
     struct Properties {
-        std::optional<std::string> description;
-        std::optional<std::string> footprintFilters;  ///< Additional footprint filters.
-        std::optional<std::string> keywords;
+        std::optional<std::string> description;            ///< The column holding a symbol's description.
+        std::optional<std::string> footprintFilters;       ///< Additional footprint filters.
+        std::optional<std::string> keywords;               ///< The column holding a symbol's keywords.
         std::optional<std::string> excludeFromSimulation;  ///< Column of boolean-like values.
         std::optional<std::string> excludeFromBom;         ///< Column of boolean-like values.
         std::optional<std::string> excludeFromBoard;       ///< Column of boolean-like values.
-        Json extra = Json::object();
+        Json extra = Json::object();                       ///< Members this library does not type, kept as read.
 
         friend bool operator==(const Properties&, const Properties&) = default;
     };
@@ -39,7 +40,7 @@ namespace qicad::databaseLibrary {
         /// Keep the cached symbol field's presentation instead of applying the
         /// three flags above.  Default false.
         std::optional<bool> inheritProperties;
-        Json extra = Json::object();
+        Json extra = Json::object();  ///< Members this library does not type, kept as read.
 
         friend bool operator==(const FieldMapping&, const FieldMapping&) = default;
     };
@@ -55,9 +56,9 @@ namespace qicad::databaseLibrary {
         std::string footprints;  ///< Column of footprint identifiers (see splitList).
         /// Column of pin-to-pad mapping JSON text; absent or empty means none.
         std::optional<std::string> pins;
-        Properties properties;
+        Properties properties;             ///< The columns holding what a symbol has of its own.
         std::vector<FieldMapping> fields;  ///< Applied, and ordered, as listed.
-        Json extra = Json::object();
+        Json extra = Json::object();       ///< Members this library does not type, kept as read.
 
         /// Whether `field` is applied as a symbol field: every mapping is, except
         /// a `Footprint` mapping of the `footprints` column (which the table

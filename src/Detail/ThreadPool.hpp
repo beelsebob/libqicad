@@ -1,5 +1,6 @@
-// Internal: the threads the library's background work shares, so that work
-// started together does not ask for more threads than there are cores.
+/// @file
+/// Internal: the threads the library's background work shares, so that work
+/// started together does not ask for more threads than there are cores.
 #pragma once
 
 #include <condition_variable>
@@ -11,6 +12,7 @@
 
 namespace qicad::detail {
 
+    /// Threads that wait for work.
     class ThreadPool {
     public:
         /// A pool of `workers` threads, or as many of them as can be made.
@@ -35,6 +37,7 @@ namespace qicad::detail {
         [[nodiscard]] std::size_t workers() const noexcept { return _workers; }
 
     private:
+        /// What each worker does: take work and run it, until the pool ends.
         void run();
 
         std::mutex _mutex;

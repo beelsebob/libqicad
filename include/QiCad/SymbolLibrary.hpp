@@ -1,19 +1,20 @@
-// Data model of the KiCad symbol library file (`*.kicad_sym`).
-//
-// A library holds symbol definitions: the same `qicad::Symbol` a
-// schematic caches in `lib_symbols`, read with the symbol-library rules.  The
-// conventions of Schematic.hpp apply: forms with a specified layout are
-// typed, and everything else is kept in place as Unrecognized forms and
-// Comments, so a read/write cycle loses nothing.
-//
-// Libraries are always written in the current format (symbolLibrary::versions::current)
-// and older files are converted while they are read.
-//
-// Names are local: a qualified `Lib:Part` is read as `Part`.  Derived symbols
-// keep their `extends` relationship: inherited bodies, pins and fields are
-// never copied into them, and only their canonical members (`extends`,
-// fields, footprint associations, pin maps and embedded resources) are
-// typed; anything else in them is kept verbatim in `items`.
+/// @file
+/// Data model of the KiCad symbol library file (`*.kicad_sym`).
+///
+/// A library holds symbol definitions: the same `qicad::Symbol` a
+/// schematic caches in `lib_symbols`, read with the symbol-library rules.  The
+/// conventions of Schematic.hpp apply: forms with a specified layout are
+/// typed, and everything else is kept in place as Unrecognized forms and
+/// Comments, so a read/write cycle loses nothing.
+///
+/// Libraries are always written in the current format (symbolLibrary::versions::current)
+/// and older files are converted while they are read.
+///
+/// Names are local: a qualified `Lib:Part` is read as `Part`.  Derived symbols
+/// keep their `extends` relationship: inherited bodies, pins and fields are
+/// never copied into them, and only their canonical members (`extends`,
+/// fields, footprint associations, pin maps and embedded resources) are
+/// typed; anything else in them is kept verbatim in `items`.
 #pragma once
 
 #include <cstdint>
@@ -122,36 +123,47 @@ namespace qicad {
         /// The identifier of each element of `symbols`, by index.
         [[nodiscard]] const std::vector<ItemId>& symbolIds() const { return idsOf(&symbolLibrary::Content::symbols); }
 
+        /// The index in `symbols` of the element with this identifier, if any.
         [[nodiscard]] std::optional<std::size_t> indexOfSymbol(ItemId id) const { return indexIn(&symbolLibrary::Content::symbols, id); }
 
+        /// The element of `symbols` with this identifier, or nullptr.
         [[nodiscard]] const symbolLibrary::Entry* findSymbol(ItemId id) const { return findIn(&symbolLibrary::Content::symbols, id); }
 
         /// The identifier of each element of `leadingComments`, by index.
         [[nodiscard]] const std::vector<ItemId>& leadingCommentIds() const { return idsOf(&symbolLibrary::Content::leadingComments); }
 
+        /// The index in `leadingComments` of the element with this identifier, if any.
         [[nodiscard]] std::optional<std::size_t> indexOfLeadingComment(ItemId id) const { return indexIn(&symbolLibrary::Content::leadingComments, id); }
 
+        /// The element of `leadingComments` with this identifier, or nullptr.
         [[nodiscard]] const Comment* findLeadingComment(ItemId id) const { return findIn(&symbolLibrary::Content::leadingComments, id); }
 
         /// The identifier of each element of `trailingComments`, by index.
         [[nodiscard]] const std::vector<ItemId>& trailingCommentIds() const { return idsOf(&symbolLibrary::Content::trailingComments); }
 
+        /// The index in `trailingComments` of the element with this identifier, if any.
         [[nodiscard]] std::optional<std::size_t> indexOfTrailingComment(ItemId id) const { return indexIn(&symbolLibrary::Content::trailingComments, id); }
 
+        /// The element of `trailingComments` with this identifier, or nullptr.
         [[nodiscard]] const Comment* findTrailingComment(ItemId id) const { return findIn(&symbolLibrary::Content::trailingComments, id); }
 
-        // --- reading and writing --------------------------------------------------
-        //
-        // Versions up to symbolLibrary::versions::current are read and older ones
-        // converted.  A newer version fails strictly and is read with a
-        // diagnostic in lenient mode.  Writing always declares symbolLibrary::versions::current.
+        /// @name Reading and writing
+        ///
+        /// Versions up to symbolLibrary::versions::current are read and older ones
+        /// converted.  A newer version fails strictly and is read with a
+        /// diagnostic in lenient mode.  Writing always declares symbolLibrary::versions::current.
+        /// @{
 
+        /// Read `text`, a whole file's text, strictly.
         [[nodiscard]] static Result<SymbolLibrary> parse(std::string_view text);
+        /// As parse(text), but as `options` says, with the diagnostics of what was read past.
         [[nodiscard]] static Result<ReadResult<SymbolLibrary>> parse(std::string_view text, const ReadOptions& options);
 
         /// Read a file whose name ends in ".kicad_sym".
         [[nodiscard]] static Result<SymbolLibrary> read(const std::filesystem::path& path);
+        /// As read(path), but as `options` says, with the diagnostics of what was read past.
         [[nodiscard]] static Result<ReadResult<SymbolLibrary>> read(const std::filesystem::path& path, const ReadOptions& options);
+        /// The text write() writes.
         [[nodiscard]] Result<std::string> serialize(const WriteOptions& options = {}) const;
 
         /// Write atomically to a file whose name ends in ".kicad_sym".  An existing
@@ -182,6 +194,7 @@ namespace qicad {
         [[nodiscard]] Result<SymbolLibraryDirectory> unpack() const;
 
         friend bool operator==(const SymbolLibrary&, const SymbolLibrary&) = default;
+        /// @}
     };
 
     /// Changes a SymbolLibrary within Document::transaction, recording each change.
@@ -192,16 +205,22 @@ namespace qicad {
     public:
         using MutableBase::MutableBase;
 
+        /// Set symbolLibrary::Content::version.
         void setVersion(std::int64_t value) { set(&symbolLibrary::Content::version, std::move(value)); }
 
+        /// Set symbolLibrary::Content::generator.
         void setGenerator(std::optional<Generator> value) { set(&symbolLibrary::Content::generator, std::move(value)); }
 
+        /// Replace all of `symbols`; every element gets a new identifier.
         void setSymbols(std::vector<symbolLibrary::Entry> value) { set(&symbolLibrary::Content::symbols, std::move(value)); }
 
+        /// Replace the members kept from older files.
         void _setLegacy(symbolLibrary::Legacy value) { set(&symbolLibrary::Content::_legacy, std::move(value)); }
 
+        /// Replace all of `leadingComments`; every element gets a new identifier.
         void setLeadingComments(std::vector<Comment> value) { set(&symbolLibrary::Content::leadingComments, std::move(value)); }
 
+        /// Replace all of `trailingComments`; every element gets a new identifier.
         void setTrailingComments(std::vector<Comment> value) { set(&symbolLibrary::Content::trailingComments, std::move(value)); }
 
         /// Append to `symbols`, returning the new element's identifier.
@@ -212,6 +231,7 @@ namespace qicad {
             return insert(&symbolLibrary::Content::symbols, index, std::move(value));
         }
 
+        /// Remove the element of `symbols` with this identifier.
         [[nodiscard]] Result<void> removeSymbol(ItemId id) { return remove(&symbolLibrary::Content::symbols, id); }
 
         /// Replace an element's value; it keeps its identifier and position.
@@ -227,6 +247,7 @@ namespace qicad {
             return insert(&symbolLibrary::Content::leadingComments, index, std::move(value));
         }
 
+        /// Remove the element of `leadingComments` with this identifier.
         [[nodiscard]] Result<void> removeLeadingComment(ItemId id) { return remove(&symbolLibrary::Content::leadingComments, id); }
 
         /// Replace an element's value; it keeps its identifier and position.
@@ -242,6 +263,7 @@ namespace qicad {
             return insert(&symbolLibrary::Content::trailingComments, index, std::move(value));
         }
 
+        /// Remove the element of `trailingComments` with this identifier.
         [[nodiscard]] Result<void> removeTrailingComment(ItemId id) { return remove(&symbolLibrary::Content::trailingComments, id); }
 
         /// Replace an element's value; it keeps its identifier and position.
@@ -250,6 +272,7 @@ namespace qicad {
         }
     };
 
+    /// A shared SymbolLibrary.
     using SymbolLibraryPtr = std::shared_ptr<SymbolLibrary>;
 
 }  // namespace qicad

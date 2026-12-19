@@ -1,7 +1,8 @@
-// Design blocks (`.kicad_block` directories) and design-block libraries:
-// metadata (`NAME.json`) reading and writing, listing, reading, writing and
-// deleting blocks.  Payloads are handled as standalone .kicad_sch and
-// .kicad_pcb files.
+/// @file
+/// Design blocks (`.kicad_block` directories) and design-block libraries:
+/// metadata (`NAME.json`) reading and writing, listing, reading, writing and
+/// deleting blocks.  Payloads are handled as standalone .kicad_sch and
+/// .kicad_pcb files.
 #include <algorithm>
 #include <cstdint>
 #include <filesystem>

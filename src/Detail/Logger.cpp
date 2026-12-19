@@ -1,4 +1,5 @@
-// The log's format, configuration and output.
+/// @file
+/// The log's format, configuration and output.
 #include "Detail/Logger.hpp"
 
 #include <algorithm>
@@ -29,8 +30,8 @@ namespace qicad::detail {
         logging::Sink sink;
 
         constexpr std::string_view reset = "\x1b[0m";
-        constexpr std::string_view timeColour = "\x1b[2m";       // dim
-        constexpr std::string_view componentColour = "\x1b[36m";  // cyan
+        constexpr std::string_view timeColour = "\x1b[2m";        ///< dim
+        constexpr std::string_view componentColour = "\x1b[36m";  ///< cyan
 
         /// The width the level's label is padded to: that of the longest.
         constexpr std::size_t labelWidth = 5;
@@ -39,6 +40,7 @@ namespace qicad::detail {
         /// components named in up to ten characters line up.
         constexpr std::size_t componentWidth = 12;
 
+        /// How a level is shown: its label, and the escape code of its colour.
         struct LevelStyle {
             std::string_view label;
             std::string_view colour;

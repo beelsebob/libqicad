@@ -1,5 +1,6 @@
-// Semantic diagnostics for custom design rules: findings a strict validator
-// may report about rules that KiCad nevertheless loads.
+/// @file
+/// Semantic diagnostics for custom design rules: findings a strict validator
+/// may report about rules that KiCad nevertheless loads.
 #include <array>
 #include <string>
 #include <tuple>
@@ -14,6 +15,7 @@ namespace qicad {
 
     namespace {
 
+        /// Finds what is questionable in rules that were read without error.
         class Diagnostics {
         public:
             std::vector<Error> run(const CustomRules& rules) {

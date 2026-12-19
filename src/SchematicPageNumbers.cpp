@@ -1,6 +1,7 @@
-// Saving the page numbers a schematic's sheets have once repaired, as
-// `docs/Schematic File Format.md` describes under "Load-time page number
-// repair" (see detail::repairedPageNumbers()).
+/// @file
+/// Saving the page numbers a schematic's sheets have once repaired, as
+/// `docs/Schematic File Format.md` describes under "Load-time page number
+/// repair" (see detail::repairedPageNumbers()).
 #include <algorithm>
 #include <cstddef>
 #include <set>

@@ -1,5 +1,6 @@
-// Schematic::pdfData and Schematic::exportPdf: a schematic hierarchy drawn as
-// a PDF, a page for each use of a sheet.
+/// @file
+/// Schematic::pdfData and Schematic::exportPdf: a schematic hierarchy drawn as
+/// a PDF, a page for each use of a sheet.
 #include <string>
 
 #include "Detail/Drawing.hpp"

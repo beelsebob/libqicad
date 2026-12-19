@@ -1,9 +1,10 @@
-// The fields and text of placed footprints, items of their own to the
-// expressions of Board/ItemModification.hpp: their attributes and languages,
-// and changing them as Board::modifyItems() does.
-//
-// None of this is in the format documents: the attribute names and the
-// conventions are the library's own (see `docs/modify-items-design.md`).
+/// @file
+/// The fields and text of placed footprints, items of their own to the
+/// expressions of Board/ItemModification.hpp: their attributes and languages,
+/// and changing them as Board::modifyItems() does.
+///
+/// None of this is in the format documents: the attribute names and the
+/// conventions are the library's own (see `docs/modify-items-design.md`).
 
 #include <algorithm>
 #include <cstddef>
@@ -26,6 +27,7 @@ namespace qicad::board {
 
         using namespace detail::itemAttributes;
 
+        /// What the attributes of a footprint's item are read in.
         struct Context {
             const FootprintChildUse* use = nullptr;
         };
@@ -160,6 +162,7 @@ namespace qicad::board {
             return out;
         }
 
+        /// A kind of item: its attributes, and its language.
         struct Kind {
             Table table;
             modification::Language language;

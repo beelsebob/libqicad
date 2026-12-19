@@ -1,5 +1,6 @@
-// Default item properties of the project file's board design settings
-// (`board.design_settings.defaults`).  The conventions of Project.hpp apply.
+/// @file
+/// Default item properties of the project file's board design settings
+/// (`board.design_settings.defaults`).  The conventions of Project.hpp apply.
 #pragma once
 
 #include <cstdint>
@@ -17,7 +18,7 @@ namespace qicad::project {
         std::optional<double> width;   ///< mm
         std::optional<double> height;  ///< mm
         std::optional<double> drill;   ///< mm
-        Json extra = Json::object();
+        Json extra = Json::object();   ///< Members this library does not type, kept as read.
 
         friend bool operator==(const PadDefaults&, const PadDefaults&) = default;
     };
@@ -41,20 +42,20 @@ namespace qicad::project {
         std::optional<double> cornerRadius;               ///< mm
         std::optional<std::int64_t> removeIslands;        ///< Enumeration value.
         std::optional<double> minIslandArea;              ///< Square mm
-        Json extra = Json::object();
+        Json extra = Json::object();                      ///< Members this library does not type, kept as read.
 
         friend bool operator==(const ZoneDefaults&, const ZoneDefaults&) = default;
     };
 
     /// `board.design_settings.defaults.dimensions`
     struct DimensionDefaults {
-        std::optional<std::int64_t> unitsFormat;   ///< Enumeration value.
-        std::optional<std::int64_t> textPosition;  ///< Enumeration value.
-        std::optional<bool> suppressZeroes;
-        std::optional<bool> keepTextAligned;
+        std::optional<std::int64_t> unitsFormat;      ///< Enumeration value.
+        std::optional<std::int64_t> textPosition;     ///< Enumeration value.
+        std::optional<bool> suppressZeroes;           ///< `suppress_zeroes`: whether zeroes that end a value are left out.
+        std::optional<bool> keepTextAligned;          ///< `keep_text_aligned`: whether text is turned to lie along the dimension.
         std::optional<std::int64_t> arrowLength;      ///< Internal PCB units (nm)
         std::optional<std::int64_t> extensionOffset;  ///< Internal PCB units (nm)
-        Json extra = Json::object();
+        Json extra = Json::object();                  ///< Members this library does not type, kept as read.
 
         friend bool operator==(const DimensionDefaults&, const DimensionDefaults&) = default;
     };
@@ -66,8 +67,8 @@ namespace qicad::project {
         std::optional<double> horizontalSize;  ///< mm
         std::optional<double> verticalSize;    ///< mm
         std::optional<double> thickness;       ///< mm
-        std::optional<bool> italic;
-        std::optional<bool> upright;
+        std::optional<bool> italic;            ///< Whether the text is italic.
+        std::optional<bool> upright;           ///< Whether the text is turned to be read upright.
 
         friend bool operator==(const TextDefaults&, const TextDefaults&) = default;
     };
@@ -84,17 +85,22 @@ namespace qicad::project {
         TextDefaults fabricationText;                 ///< JSON: fab_text_*
         TextDefaults otherText;                       ///< JSON: other_text_*
         TextDefaults silkscreenText;                  ///< JSON: silk_text_*
+        /// `apply_defaults_to_fp_fields`: whether a new footprint's fields take these defaults.
         std::optional<bool> applyDefaultsToFootprintFields;
+        /// `apply_defaults_to_fp_text`: whether a new footprint's text takes these defaults.
         std::optional<bool> applyDefaultsToFootprintText;
+        /// `apply_defaults_to_fp_shapes`: whether a new footprint's shapes take these defaults.
         std::optional<bool> applyDefaultsToFootprintShapes;
+        /// `apply_defaults_to_fp_dimensions`: whether a new footprint's dimensions take these defaults.
         std::optional<bool> applyDefaultsToFootprintDimensions;
+        /// `apply_defaults_to_fp_barcodes`: whether a new footprint's barcodes take these defaults.
         std::optional<bool> applyDefaultsToFootprintBarcodes;
-        std::optional<PadDefaults> pads;
-        std::optional<ZoneDefaults> zones;
-        std::optional<DimensionDefaults> dimensions;
+        std::optional<PadDefaults> pads;                 ///< `pads`: what a new pad is.
+        std::optional<ZoneDefaults> zones;               ///< `zones`: what a new zone is.
+        std::optional<DimensionDefaults> dimensions;     ///< `dimensions`: what a new dimension is.
         std::optional<std::int64_t> dimensionUnits;      ///< Enumeration value.
         std::optional<std::int64_t> dimensionPrecision;  ///< Enumeration value.
-        Json extra = Json::object();
+        Json extra = Json::object();                     ///< Members this library does not type, kept as read.
 
         friend bool operator==(const BoardDefaults&, const BoardDefaults&) = default;
     };

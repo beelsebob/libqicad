@@ -1,5 +1,6 @@
-// Board::svgData and Board::exportSvg: one layer group of a board drawn as
-// an SVG.
+/// @file
+/// Board::svgData and Board::exportSvg: one layer group of a board drawn as
+/// an SVG.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -184,9 +185,9 @@ namespace qicad {
         }
 
         /// Page `page` of `drawing` as an SVG of its size in points, its
-        /// glyphs (those it places) as paths #g0, #g1, ... in <defs>, and its
-        /// popups as <title>s of transparent boxes, shown on hover, and its
-        /// links as <a>s round such boxes, a page link leading to `pageFile`
+        /// glyphs (those it places) as paths `#g0`, `#g1`, ... in `<defs>`, and its
+        /// popups as `<title>`s of transparent boxes, shown on hover, and its
+        /// links as `<a>`s round such boxes, a page link leading to `pageFile`
         /// of its page's index (or left out without `pageFile`).
         std::vector<std::uint8_t> svgFile(const detail::Drawing& drawing, const DrawnPage& page, const std::function<std::string(std::size_t)>& pageFile) {
             const double scale = page.mapping.scale;

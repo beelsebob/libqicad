@@ -1,3 +1,5 @@
+/// @file
+/// The nets of schematics.
 #include <algorithm>
 #include <cmath>
 #include <optional>

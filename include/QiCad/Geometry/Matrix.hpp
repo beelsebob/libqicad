@@ -1,7 +1,8 @@
-// A fixed-size two-dimensional matrix of numbers, templated on its width and
-// height and the type its elements are stored as, and the common square
-// matrix types built on it.  The common types (and Matrix and to_string) are
-// also available in the kicad namespace.
+/// @file
+/// A fixed-size two-dimensional matrix of numbers, templated on its width and
+/// height and the type its elements are stored as, and the common square
+/// matrix types built on it.  The common types (and Matrix and to_string) are
+/// also available in the kicad namespace.
 #pragma once
 
 #include <algorithm>
@@ -36,14 +37,16 @@ namespace qicad::geo {
         using value_type = T;
         /// The vectors this matrix's own columns and rows are held and returned as.
         using Column = Vector<H, T>;
+        /// A row of the matrix.
         using Row = Vector<W, T>;
         /// The type lengths and angles are computed in (see Vector).
         using Real = typename Column::Real;
 
-        static constexpr std::size_t width = W;
-        static constexpr std::size_t height = H;
+        static constexpr std::size_t width = W;   ///< How many columns it has.
+        static constexpr std::size_t height = H;  ///< How many rows it has.
 
-        // --- construction ------------------------------------------------------
+        /// @name Construction
+        /// @{
 
         /// Every element zero.
         constexpr Matrix() noexcept : _columns{} {}
@@ -82,8 +85,10 @@ namespace qicad::geo {
             }
             return out;
         }
+        /// @}
 
-        // --- elements ----------------------------------------------------------
+        /// @name Elements
+        /// @{
 
         /// The column at `x`, which must be less than `W`.
         [[nodiscard]] constexpr const Column& operator[](std::size_t x) const noexcept {
@@ -91,6 +96,7 @@ namespace qicad::geo {
             return _columns[x];
         }
 
+        /// Column `x`.
         [[nodiscard]] constexpr Column& operator[](std::size_t x) noexcept {
             assert(x < W);
             return _columns[x];
@@ -99,11 +105,13 @@ namespace qicad::geo {
         /// The element in column `x` and row `y`; `m[x, y]` is `m[x][y]`.
         [[nodiscard]] constexpr const T& operator[](std::size_t x, std::size_t y) const noexcept { return (*this)[x][y]; }
 
+        /// The element in column `x` and row `y`.
         [[nodiscard]] constexpr T& operator[](std::size_t x, std::size_t y) noexcept { return (*this)[x][y]; }
 
         /// The column at `x`, as `(*this)[x]`.
         [[nodiscard]] constexpr const Column& column(std::size_t x) const noexcept { return (*this)[x]; }
 
+        /// Column `x`.
         [[nodiscard]] constexpr Column& column(std::size_t x) noexcept { return (*this)[x]; }
 
         /// A copy of the row at `y`, which must be less than `H`.
@@ -144,38 +152,52 @@ namespace qicad::geo {
             }
             return out;
         }
+        /// @}
 
-        // --- scalar arithmetic -------------------------------------------------
+        /// @name Scalar arithmetic
+        /// @{
 
+        /// Add `scalar` to every element.
         constexpr Matrix& operator+=(T scalar) noexcept {
             return apply([scalar](Column& c) { c += scalar; });
         }
 
+        /// Take `scalar` from every element.
         constexpr Matrix& operator-=(T scalar) noexcept {
             return apply([scalar](Column& c) { c -= scalar; });
         }
 
+        /// Multiply every element by `scalar`.
         constexpr Matrix& operator*=(T scalar) noexcept {
             return apply([scalar](Column& c) { c *= scalar; });
         }
 
+        /// Divide every element by `scalar`.
         constexpr Matrix& operator/=(T scalar) noexcept {
             return apply([scalar](Column& c) { c /= scalar; });
         }
 
+        /// `m` with `scalar` added to every element.
         [[nodiscard]] friend constexpr Matrix operator+(Matrix m, T scalar) noexcept { return m += scalar; }
 
+        /// `m` with `scalar` added to every element.
         [[nodiscard]] friend constexpr Matrix operator+(T scalar, Matrix m) noexcept { return m += scalar; }
 
+        /// `m` with `scalar` taken from every element.
         [[nodiscard]] friend constexpr Matrix operator-(Matrix m, T scalar) noexcept { return m -= scalar; }
 
+        /// `m` with every element multiplied by `scalar`.
         [[nodiscard]] friend constexpr Matrix operator*(Matrix m, T scalar) noexcept { return m *= scalar; }
 
+        /// `m` with every element multiplied by `scalar`.
         [[nodiscard]] friend constexpr Matrix operator*(T scalar, Matrix m) noexcept { return m *= scalar; }
 
+        /// `m` with every element divided by `scalar`.
         [[nodiscard]] friend constexpr Matrix operator/(Matrix m, T scalar) noexcept { return m /= scalar; }
+        /// @}
 
-        // --- matrix arithmetic -------------------------------------------------
+        /// @name Matrix arithmetic
+        /// @{
 
         /// Element-by-element sums and differences.
         constexpr Matrix& operator+=(const Matrix& other) noexcept {
@@ -185,6 +207,7 @@ namespace qicad::geo {
             return *this;
         }
 
+        /// Take `other` from it, element by element.
         constexpr Matrix& operator-=(const Matrix& other) noexcept {
             for (std::size_t x = 0; x < W; ++x) {
                 _columns[x] -= other._columns[x];
@@ -192,8 +215,10 @@ namespace qicad::geo {
             return *this;
         }
 
+        /// The sum, element by element.
         [[nodiscard]] friend constexpr Matrix operator+(Matrix m, const Matrix& other) noexcept { return m += other; }
 
+        /// The difference, element by element.
         [[nodiscard]] friend constexpr Matrix operator-(Matrix m, const Matrix& other) noexcept { return m -= other; }
 
         /// The matrix product `*this * other`.  (`*` between matrices is the
@@ -223,8 +248,10 @@ namespace qicad::geo {
             }
             return out;
         }
+        /// @}
 
-        // --- linear algebra ----------------------------------------------------
+        /// @name Linear algebra
+        /// @{
 
         /// The matrix with rows and columns swapped.
         [[nodiscard]] constexpr Matrix<H, W, T> transposed() const noexcept {
@@ -305,10 +332,13 @@ namespace qicad::geo {
             }
             return out;
         }
+        /// @}
 
-        // --- comparison --------------------------------------------------------
+        /// @name Comparison
+        /// @{
 
         friend constexpr bool operator==(const Matrix&, const Matrix&) noexcept = default;
+        /// @}
 
     private:
         template <class F>
@@ -346,14 +376,22 @@ namespace qicad::geo {
         return out + ")";
     }
 
-    // --- common matrices --------------------------------------------------------
+    /// @name Common matrices
+    /// @{
 
+    /// A Matrix of floats, in 2 dimensions.
     using Matrix2x2f = Matrix<2, 2, float>;
+    /// A Matrix of doubles, in 2 dimensions.
     using Matrix2x2d = Matrix<2, 2, double>;
+    /// A Matrix of floats, in 3 dimensions.
     using Matrix3x3f = Matrix<3, 3, float>;
+    /// A Matrix of doubles, in 3 dimensions.
     using Matrix3x3d = Matrix<3, 3, double>;
+    /// A Matrix of floats, in 4 dimensions.
     using Matrix4x4f = Matrix<4, 4, float>;
+    /// A Matrix of doubles, in 4 dimensions.
     using Matrix4x4d = Matrix<4, 4, double>;
+    /// @}
 
 }  // namespace qicad::geo
 
@@ -375,6 +413,7 @@ namespace qicad {
 template <std::size_t W, std::size_t H, class T>
     requires(W >= 1 && H >= 1 && std::is_arithmetic_v<T>)
 struct std::hash<qicad::geo::Matrix<W, H, T>> {
+    /// The hash of every element of `m`.
     [[nodiscard]] std::size_t operator()(const qicad::geo::Matrix<W, H, T>& m) const noexcept {
         std::size_t seed = W * H;
         for (std::size_t x = 0; x < W; ++x) {

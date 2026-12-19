@@ -1,4 +1,5 @@
-// Work the geometry spreads over the library's threads.
+/// @file
+/// Work the geometry spreads over the library's threads.
 #pragma once
 
 #include <cstddef>

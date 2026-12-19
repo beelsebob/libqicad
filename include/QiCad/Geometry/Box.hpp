@@ -1,5 +1,6 @@
-// An axis-aligned box, templated on its dimensionality and the type its
-// corners' elements are stored as, like Vector.
+/// @file
+/// An axis-aligned box, templated on its dimensionality and the type its
+/// corners' elements are stored as, like Vector.
 #pragma once
 
 #include <algorithm>
@@ -23,10 +24,10 @@ namespace qicad::geo {
     struct Box {
         using value_type = T;
 
-        static constexpr std::size_t dimensions = N;
+        static constexpr std::size_t dimensions = N;  ///< How many dimensions it has.
 
-        Vector<N, T> start;
-        Vector<N, T> end;
+        Vector<N, T> start;  ///< One corner.
+        Vector<N, T> end;    ///< The corner opposite `start`.
 
         /// The corner with the smaller of each element of start and end.
         [[nodiscard]] constexpr Vector<N, T> min() const noexcept {
@@ -119,9 +120,13 @@ namespace qicad::geo {
         friend constexpr bool operator==(const Box&, const Box&) noexcept = default;
     };
 
+    /// A Box of floats, in 2 dimensions.
     using Box2f = Box<2, float>;
+    /// A Box of doubles, in 2 dimensions.
     using Box2d = Box<2, double>;
+    /// A Box of floats, in 3 dimensions.
     using Box3f = Box<3, float>;
+    /// A Box of doubles, in 3 dimensions.
     using Box3d = Box<3, double>;
 
 }  // namespace qicad::geo

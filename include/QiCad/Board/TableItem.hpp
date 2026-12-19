@@ -1,4 +1,5 @@
-// Tables on boards and in footprints.  The conventions of Board.hpp apply.
+/// @file
+/// Tables on boards and in footprints.  The conventions of Board.hpp apply.
 #pragma once
 
 #include <cstdint>
@@ -18,17 +19,18 @@ namespace qicad::board {
     /// `end` and `points` stay in board coordinates.
     struct TableCell : PlacedItem {
     public:
+        /// An empty cell at `position`, on `layer`.
         explicit TableCell(const geo::RigidTransform& position = {}, const std::string& layer = {})
         : PlacedItem(position, layer)
         {}
 
-        qicad::Text text;
+        qicad::Text text;  ///< The text in it and its effects.
         /// Members of `(effects ...)` other than the typed ones.
         Extra effectsExtra;
-        std::optional<Point2d> end;
-        std::vector<PathElement> points;
-        std::optional<Margins> margins;
-        std::optional<CellSpan> span;
+        std::optional<Point2d> end;       ///< Its corner opposite `position`, when it is not turned.
+        std::vector<PathElement> points;  ///< Its corners, when it is turned.
+        std::optional<Margins> margins;   ///< The space between its edges and its text.
+        std::optional<CellSpan> span;     ///< How many columns and rows it spans.
         /// `(knockout B)`, from board::versions::cellKnockout (refused by the
         /// written format).
         std::optional<bool> knockout;
@@ -45,15 +47,15 @@ namespace qicad::board {
     /// `(table (column_count N) (layer L) [(border ...)] [(separators ...)]
     /// [(column_widths W...)] [(row_heights H...)] (cells (table_cell ...)...))`
     struct TableItem : qicad::Item, ParentedItem {
-        std::optional<std::int64_t> columnCount;
-        std::optional<bool> locked;
-        std::optional<std::string> layer;
-        std::optional<TableBorder> border;
-        std::optional<TableSeparators> separators;
-        std::vector<double> columnWidths;
-        std::vector<double> rowHeights;
-        std::vector<TableCell> cells;
-        std::optional<Uuid> uuid;
+        std::optional<std::int64_t> columnCount;    ///< How many columns it has.
+        std::optional<bool> locked;                 ///< Whether it is locked.
+        std::optional<std::string> layer;           ///< The layer it is drawn on.
+        std::optional<TableBorder> border;          ///< How its outline is drawn.
+        std::optional<TableSeparators> separators;  ///< How the lines between its cells are drawn.
+        std::vector<double> columnWidths;           ///< How wide each column is.
+        std::vector<double> rowHeights;             ///< How high each row is.
+        std::vector<TableCell> cells;               ///< Its cells, a row at a time.
+        std::optional<Uuid> uuid;                   ///< Its UUID, if it has one.
 
         /// The smallest axis-aligned box containing every cell's frame, widened
         /// on every side by half the border stroke width unless the external

@@ -1,5 +1,6 @@
-// Footprint library directories (`.pretty`): listing, reading, writing and
-// deleting members.  Each member is handled as a standalone .kicad_mod file.
+/// @file
+/// Footprint library directories (`.pretty`): listing, reading, writing and
+/// deleting members.  Each member is handled as a standalone .kicad_mod file.
 #include <algorithm>
 #include <array>
 #include <cstddef>

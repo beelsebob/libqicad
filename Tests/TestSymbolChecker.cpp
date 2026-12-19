@@ -1,4 +1,5 @@
-// Checking symbols: the cases of `docs/Symbol Checker.md`, and what it says besides.
+/// @file
+/// Checking symbols: the cases of `docs/Symbol Checker.md`, and what it says besides.
 #include <format>
 #include <string>
 #include <string_view>

@@ -1,3 +1,5 @@
+/// @file
+/// Worksheets drawn.
 #include <algorithm>
 #include <cmath>
 #include <cstddef>

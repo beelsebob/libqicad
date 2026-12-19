@@ -1,4 +1,5 @@
-// Internal: the file primitives every reader and writer uses.
+/// @file
+/// Internal: the file primitives every reader and writer uses.
 #pragma once
 
 #include <cstdint>

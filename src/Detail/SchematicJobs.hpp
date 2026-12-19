@@ -1,5 +1,6 @@
-// Internal: the jobs of a Schematic, and what they make.  Another job is added
-// by an enumerator in schematic::JobKind, a result, and a JobTraits here.
+/// @file
+/// Internal: the jobs of a Schematic, and what they make.  Another job is added
+/// by an enumerator in schematic::JobKind, a result, and a JobTraits here.
 #pragma once
 
 #include <array>
@@ -37,6 +38,7 @@ namespace qicad::detail {
         Environment environment;
     };
 
+    /// The copy of the hierarchy that the other jobs read.
     template <>
     struct JobTraits<schematic::JobKind::Snapshot> {
         using Output = SchematicSnapshot;
@@ -57,6 +59,7 @@ namespace qicad::detail {
     struct JobTraits<schematic::JobKind::Connectivity> {
         using Output = SchematicGraph;
         static constexpr std::array needs{schematic::JobKind::Snapshot};
+        /// The nets of the hierarchy.
         static Result<Output> run(const JobRun<Output>& job, const SchematicSnapshot& snapshot);
     };
 
@@ -66,6 +69,7 @@ namespace qicad::detail {
     struct JobTraits<schematic::JobKind::ElectricalRules> {
         using Output = erc::Report;
         static constexpr std::array needs{schematic::JobKind::Snapshot, schematic::JobKind::Connectivity};
+        /// What the checks found.
         static Result<Output> run(const JobRun<Output>& job, const SchematicSnapshot& snapshot, const SchematicGraph& graph);
     };
 

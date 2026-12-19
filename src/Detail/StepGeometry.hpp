@@ -1,8 +1,9 @@
-// Internal: the shapes an ISO 10303-21 (STEP) file holds, read from it
-// (Source) for formats that hold only triangles (glTF): its products'
-// assembly, each product's boundary representations (faces on surfaces,
-// bounded by loops of edges on curves, as ISO 10303-42 has them), and their
-// colours (ISO 10303-46), all in millimetres.
+/// @file
+/// Internal: the shapes an ISO 10303-21 (STEP) file holds, read from it
+/// (Source) for formats that hold only triangles (glTF): its products'
+/// assembly, each product's boundary representations (faces on surfaces,
+/// bounded by loops of edges on curves, as ISO 10303-42 has them), and their
+/// colours (ISO 10303-46), all in millimetres.
 #pragma once
 
 #include <cstddef>

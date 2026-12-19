@@ -1,4 +1,5 @@
-// The board layer table.  The conventions of Board.hpp apply.
+/// @file
+/// The board layer table.  The conventions of Board.hpp apply.
 #pragma once
 
 #include <cstdint>
@@ -8,39 +9,40 @@
 
 namespace qicad::board {
 
+    /// The type a layer is declared with.
     enum class LayerType {
-        Signal,
-        Power,
-        Mixed,
-        Jumper,
-        Auxiliary,
-        Front,
-        Back,
-        User
+        Signal,     ///< `signal`: copper for signals.
+        Power,      ///< `power`: copper for power planes.
+        Mixed,      ///< `mixed`: copper for both.
+        Jumper,     ///< `jumper`: copper for jumpers.
+        Auxiliary,  ///< `auxiliary`: no copper, and no side.
+        Front,      ///< `front`: no copper, on the front.
+        Back,       ///< `back`: no copper, on the back.
+        User        ///< `user`: the user's own.
     };
 
     /// What a layer holds, in the order Board::layersInDisplayOrder() lists them.
     enum class KnownLayerContent {
-        Copper,
-        Adhesive,
-        SolderPaste,
-        SilkScreen,
-        SolderMask,
-        UserDrawings,
-        UserComments,
-        UserCustom,  ///< `Eco1.User`, `Eco2.User` and `User.1` on: whatever the user puts there.
-        EdgeCuts,
-        Margin,
-        Courtyards,
-        FabricationNotes,
-        Other  ///< A layer this library does not know.
+        Copper,            ///< `F.Cu`, the inner copper layers and `B.Cu`.
+        Adhesive,          ///< `F.Adhes` and `B.Adhes`.
+        SolderPaste,       ///< `F.Paste` and `B.Paste`.
+        SilkScreen,        ///< `F.SilkS` and `B.SilkS`.
+        SolderMask,        ///< `F.Mask` and `B.Mask`.
+        UserDrawings,      ///< `Dwgs.User`.
+        UserComments,      ///< `Cmts.User`.
+        UserCustom,        ///< `Eco1.User`, `Eco2.User` and `User.1` on: whatever the user puts there.
+        EdgeCuts,          ///< `Edge.Cuts`: the board's outline.
+        Margin,            ///< `Margin`.
+        Courtyards,        ///< `F.CrtYd` and `B.CrtYd`.
+        FabricationNotes,  ///< `F.Fab` and `B.Fab`.
+        Other              ///< A layer this library does not know.
     };
 
     /// What a layer holds, whichever side it is on: F.Mask and B.Mask hold the
     /// same.
     struct LayerContent {
-        KnownLayerContent layerContent = KnownLayerContent::Other;
-        std::string otherLayerName = {};  ///< The layer's canonical name when Other, else empty.
+        KnownLayerContent layerContent = KnownLayerContent::Other;  ///< The kind of thing it holds.
+        std::string otherLayerName = {};                            ///< The layer's canonical name when Other, else empty.
 
         friend bool operator==(const LayerContent&, const LayerContent&) = default;
         friend bool operator==(const LayerContent& a, KnownLayerContent b) { return a.layerContent == b; }
@@ -52,11 +54,11 @@ namespace qicad::board {
 
     /// `(ID NAME TYPE [hide | DISPLAY-NAME])`
     struct LayerDefinition {
-        std::int64_t id = 0;
-        std::string name;  ///< Canonical name: the stable identity.
-        LayerType type = LayerType::Signal;
-        bool hidden = false;
-        std::optional<std::string> displayName;
+        std::int64_t id = 0;                     ///< Its number in the file.
+        std::string name;                        ///< Canonical name: the stable identity.
+        LayerType type = LayerType::Signal;      ///< The type it is declared with.
+        bool hidden = false;                     ///< Whether it is hidden.
+        std::optional<std::string> displayName;  ///< The name the user gave it.
 
         /// The display name, or else (without one, or with an empty one) the
         /// canonical name.

@@ -1,5 +1,6 @@
-// Internal: list builders shared by the S-expression writers (boards and
-// schematics).
+/// @file
+/// Internal: list builders shared by the S-expression writers (boards and
+/// schematics).
 #pragma once
 
 #include <array>
@@ -26,6 +27,7 @@ namespace qicad::detail::sx {
     /// Builds lists, recording the first value that cannot be written.
     class Encoder {
     public:
+        /// The first thing found that cannot be written, if any.
         [[nodiscard]] const std::optional<Error>& error() const noexcept { return _error; }
 
         /// Name of an enumerator; records an error for an out-of-range value.
@@ -39,6 +41,7 @@ namespace qicad::detail::sx {
             return std::string(names[index]);
         }
 
+        /// Appends `value` to `l`.
         void num(List& l, double value) {
             if (!std::isfinite(value)) {
                 fail(ErrorCode::OutOfRange, "(" + l.head + " ...) holds a non-finite number, which cannot be written");
@@ -46,12 +49,14 @@ namespace qicad::detail::sx {
             l.number(value);
         }
 
+        /// `(head VALUE)`.
         List numberForm(std::string head, double value) {
             List l(std::move(head));
             num(l, value);
             return l;
         }
 
+        /// `(head X Y)`.
         List pointForm(std::string head, const Point2d& p) {
             List l(std::move(head));
             num(l, p.x());
@@ -59,18 +64,21 @@ namespace qicad::detail::sx {
             return l;
         }
 
+        /// `(head "VALUE")`.
         static List stringForm(std::string head, const std::string& value) {
             List l(std::move(head));
             l.string(value);
             return l;
         }
 
+        /// `(head yes|no)`.
         static List boolForm(std::string head, bool value) {
             List l(std::move(head));
             l.symbol(value ? "yes" : "no");
             return l;
         }
 
+        /// `(head "VALUE" ...)`.
         static List stringsForm(std::string head, const StringList& values) {
             List l(std::move(head));
             for (const auto& v : values) {
@@ -79,6 +87,7 @@ namespace qicad::detail::sx {
             return l;
         }
 
+        /// `(head "UUID" ...)`.
         static List uuidsForm(std::string head, const UuidList& values) {
             List l(std::move(head));
             for (const auto& v : values) {
@@ -87,6 +96,7 @@ namespace qicad::detail::sx {
             return l;
         }
 
+        /// Adds `(head V)` to `parent`, if there is a value.
         void optNumber(List& parent, std::string head, const std::optional<double>& v) {
             if (v) {
                 parent.add(numberForm(std::move(head), *v));
@@ -100,6 +110,7 @@ namespace qicad::detail::sx {
             }
         }
 
+        /// Adds `(head V)` to `parent`, if there is a value.
         static void optInteger(List& parent, std::string head, const std::optional<std::int64_t>& v) {
             if (v) {
                 List l(std::move(head));
@@ -116,18 +127,21 @@ namespace qicad::detail::sx {
             }
         }
 
+        /// Adds the generator and its version to `l`, if there is one.
         static void generator(List& l, const std::optional<Generator>& g) {
             if (g) {
                 generator(l, *g);
             }
         }
 
+        /// Adds `(head "V")` to `parent`, if there is a value.
         static void optString(List& parent, std::string head, const std::optional<std::string>& v) {
             if (v) {
                 parent.add(stringForm(std::move(head), *v));
             }
         }
 
+        /// Adds `(head yes|no)` to `parent`, if there is a value.
         static void optBool(List& parent, std::string head, const std::optional<bool>& v) {
             if (v) {
                 parent.add(boolForm(std::move(head), *v));
@@ -142,30 +156,35 @@ namespace qicad::detail::sx {
             }
         }
 
+        /// Adds `(head yes|no)` to `parent`.
         static void optBool(List& parent, std::string head, bool v) {
             if (v) {
                 parent.add(boolForm(std::move(head), v));
             }
         }
 
+        /// Adds `(head X Y)` to `parent`, if there is a value.
         void optPoint(List& parent, std::string head, const std::optional<Point2d>& v) {
             if (v) {
                 parent.add(pointForm(std::move(head), *v));
             }
         }
 
+        /// Adds `(uuid "V")` to `parent`, if there is a value.
         static void uuid(List& parent, const std::optional<Uuid>& v) {
             if (v) {
                 parent.add(stringForm("uuid", v->str()));
             }
         }
 
+        /// Adds `nodes` to `parent`, as they were read.
         static void extra(List& parent, const Extra& nodes) {
             for (const auto& n : nodes) {
                 parent.add(nodeOf(n));
             }
         }
 
+        /// `(at X Y [ANGLE])`.
         List placement(const geo::RigidTransform& p) {
             List l("at");
             num(l, p.position.x());
@@ -187,6 +206,7 @@ namespace qicad::detail::sx {
             return l;
         }
 
+        /// `(pts ...)`.
         List points(const std::vector<PathElement>& elements) {
             List l("pts");
             for (const auto& e : elements) {
@@ -205,6 +225,7 @@ namespace qicad::detail::sx {
             return l;
         }
 
+        /// `(stroke ...)`.
         List stroke(const Stroke& s) {
             List l("stroke");
             optNumber(l, "width", s.width);
@@ -221,6 +242,7 @@ namespace qicad::detail::sx {
             return l;
         }
 
+        /// `(head ...)` for how a line ends.
         List lineEnding(std::string head, const LineEnding& e) {
             static constexpr std::array<std::string_view, 5> styles = {"arrow", "circle", "square", "arrow_open", "none"};
             List l(std::move(head));
@@ -234,6 +256,7 @@ namespace qicad::detail::sx {
             return l;
         }
 
+        /// `(margins ...)`.
         List margins(const Margins& m) {
             List l("margins");
             num(l, m.left);
@@ -243,6 +266,7 @@ namespace qicad::detail::sx {
             return l;
         }
 
+        /// `(span COLUMNS ROWS)`.
         static List span(const CellSpan& s) {
             List l("span");
             l.integer(s.columns);
@@ -250,6 +274,7 @@ namespace qicad::detail::sx {
             return l;
         }
 
+        /// `(head VALUE ...)`.
         List numbers(std::string head, const std::vector<double>& values) {
             List l(std::move(head));
             for (const double v : values) {
@@ -258,6 +283,7 @@ namespace qicad::detail::sx {
             return l;
         }
 
+        /// `(border ...)`.
         List tableBorder(const TableBorder& b) {
             List l("border");
             optBool(l, "external", b.external);
@@ -269,6 +295,7 @@ namespace qicad::detail::sx {
             return l;
         }
 
+        /// `(separators ...)`.
         List tableSeparators(const TableSeparators& s) {
             List l("separators");
             optBool(l, "rows", s.rows);
@@ -280,6 +307,7 @@ namespace qicad::detail::sx {
             return l;
         }
 
+        /// `(embedded_files ...)`.
         List embeddedFiles(const std::vector<EmbeddedFileEntry>& files) {
             static constexpr std::array<std::string_view, 5> types = {"datasheet", "font", "model", "worksheet", "other"};
             List l("embedded_files");
@@ -310,6 +338,7 @@ namespace qicad::detail::sx {
             return l;
         }
 
+        /// `(font ...)`.
         List font(const Font& f) {
             List l("font");
             optString(l, "face", f.face);
@@ -364,6 +393,7 @@ namespace qicad::detail::sx {
             l.add(std::move(e));
         }
 
+        /// Adds `props` to `l`.
         static void custom(List& l, const CustomProperties& props) {
             for (const auto& p : props) {
                 List c("custom_property");
@@ -373,6 +403,7 @@ namespace qicad::detail::sx {
             }
         }
 
+        /// `(group ...)`.
         static List group(const GroupItem& g) {
             List l("group");
             l.string(g.name);
@@ -384,6 +415,7 @@ namespace qicad::detail::sx {
             return l;
         }
 
+        /// `(paper ...)`.
         List pageSetup(const PageSetup& p) {
             List l("paper");
             if (const auto* size = std::get_if<Vector2d>(&p.size)) {
@@ -399,6 +431,7 @@ namespace qicad::detail::sx {
             return l;
         }
 
+        /// `(title_block ...)`.
         static List titleBlock(const TitleBlock& t) {
             List tb("title_block");
             optString(tb, "title", t.title);
@@ -416,6 +449,7 @@ namespace qicad::detail::sx {
         }
 
     protected:
+        /// Records that something cannot be written, unless something was already.
         void fail(ErrorCode code, std::string detail) {
             if (!_error) {
                 _error = Error{code, std::move(detail)};

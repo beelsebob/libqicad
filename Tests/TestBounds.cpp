@@ -1,3 +1,5 @@
+/// @file
+/// The bounding boxes of items, and what a point hits.
 #include <cmath>
 #include <cstdint>
 #include <filesystem>

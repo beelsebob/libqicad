@@ -1,6 +1,7 @@
-// Internal: SPICE text evaluated and expanded: the definitions a source
-// makes, the values of parameter expressions, and a netlist's element lines
-// expanded through the subcircuits they call into primitive elements.
+/// @file
+/// Internal: SPICE text evaluated and expanded: the definitions a source
+/// makes, the values of parameter expressions, and a netlist's element lines
+/// expanded through the subcircuits they call into primitive elements.
 #pragma once
 
 #include <cstddef>
@@ -22,10 +23,12 @@ namespace qicad::detail {
 
     /// What a file, or a subcircuit's body, declares.  Names are lowercase.
     struct SpiceScope {
+        /// A function that `.func` defines.
         struct Function {
             std::vector<std::string> parameters;
             std::string body;
         };
+        /// A model that `.model` defines.
         struct Model {
             std::string type;
             std::map<std::string, std::string> parameters;

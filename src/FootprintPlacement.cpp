@@ -1,7 +1,8 @@
-// Where the footprints a board update adds go: grouped round the ICs and
-// connectors they are nearest in the schematic, each group laid out from its
-// head, and the groups arranged as their heads are on the schematic.  These
-// are our own conventions (see Detail/FootprintPlacement.hpp).
+/// @file
+/// Where the footprints a board update adds go: grouped round the ICs and
+/// connectors they are nearest in the schematic, each group laid out from its
+/// head, and the groups arranged as their heads are on the schematic.  These
+/// are our own conventions (see Detail/FootprintPlacement.hpp).
 #include "Detail/FootprintPlacement.hpp"
 
 #include <algorithm>

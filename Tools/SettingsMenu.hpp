@@ -1,8 +1,9 @@
-// A full-screen menu of the settings of a board or schematic and its project,
-// for `qicad boardSetting interact` and `qicad schematicSetting interact`:
-// the settings level by level as `ls` lists them, each edited in place.  The
-// menu reads keys from a KeySource and draws on a Screen, so that it can be
-// driven by a script as well as by the terminal (MenuTerminal, Terminal.hpp).
+/// @file
+/// A full-screen menu of the settings of a board or schematic and its project,
+/// for `qicad boardSetting interact` and `qicad schematicSetting interact`:
+/// the settings level by level as `ls` lists them, each edited in place.  The
+/// menu reads keys from a KeySource and draws on a Screen, so that it can be
+/// driven by a script as well as by the terminal (MenuTerminal, Terminal.hpp).
 #pragma once
 
 #include <cstddef>

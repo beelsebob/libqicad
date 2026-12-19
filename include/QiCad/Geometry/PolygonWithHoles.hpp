@@ -1,5 +1,6 @@
-// A polygon with holes in the plane, as lists of points, templated on the type
-// its points' elements are stored as, like Vector.
+/// @file
+/// A polygon with holes in the plane, as lists of points, templated on the type
+/// its points' elements are stored as, like Vector.
 #pragma once
 
 #include <concepts>
@@ -17,13 +18,15 @@ namespace qicad::geo {
     struct PolygonWithHoles {
         using value_type = T;
 
-        std::vector<Vector<2, T>> outline;
-        std::vector<std::vector<Vector<2, T>>> holes;
+        std::vector<Vector<2, T>> outline;             ///< The corners of its outline.
+        std::vector<std::vector<Vector<2, T>>> holes;  ///< The corners of each hole.
 
         friend bool operator==(const PolygonWithHoles&, const PolygonWithHoles&) = default;
     };
 
+    /// A PolygonWithHoles of floats, in 2 dimensions.
     using PolygonWithHoles2f = PolygonWithHoles<float>;
+    /// A PolygonWithHoles of doubles, in 2 dimensions.
     using PolygonWithHoles2d = PolygonWithHoles<double>;
 
 }  // namespace qicad::geo

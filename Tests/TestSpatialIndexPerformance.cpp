@@ -1,8 +1,9 @@
-// How long the spatial index takes to build, to bring up to date after an edit
-// and to look in, and how that grows with the number of items on the board.
-// Each case checks its results, a time limit at its largest size and how fast
-// the time grows, and prints what it measured.  The limits are for an optimised
-// library on a desktop machine; an unoptimised one gets `slowdown` times as long.
+/// @file
+/// How long the spatial index takes to build, to bring up to date after an edit
+/// and to look in, and how that grows with the number of items on the board.
+/// Each case checks its results, a time limit at its largest size and how fast
+/// the time grows, and prints what it measured.  The limits are for an optimised
+/// library on a desktop machine; an unoptimised one gets `slowdown` times as long.
 #include <chrono>
 #include <cmath>
 #include <cstddef>

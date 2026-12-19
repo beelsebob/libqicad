@@ -1,5 +1,6 @@
-// LibraryManager::install(): fetching a library over the network, unpacking or
-// cloning it, checking it and putting it in place.  See LibraryManager.hpp.
+/// @file
+/// LibraryManager::install(): fetching a library over the network, unpacking or
+/// cloning it, checking it and putting it in place.  See LibraryManager.hpp.
 #include <archive.h>
 #include <archive_entry.h>
 #include <curl/curl.h>

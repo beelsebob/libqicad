@@ -1,5 +1,6 @@
-// Checking a board's drilled holes: how near they come to copper and to each
-// other, how big they are, the lands round them, and stacks of microvias.
+/// @file
+/// Checking a board's drilled holes: how near they come to copper and to each
+/// other, how big they are, the lands round them, and stacks of microvias.
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -370,6 +371,7 @@ namespace qicad::detail {
 
     }  // namespace
 
+    /// What the checks hold while they run.
     struct HoleChecks::Data {
         const DrcInputs& inputs;
         const std::vector<std::string>& stack;

@@ -1,4 +1,5 @@
-// Barcodes on boards and in footprints.  The conventions of Board.hpp apply.
+/// @file
+/// Barcodes on boards and in footprints.  The conventions of Board.hpp apply.
 #pragma once
 
 #include <optional>
@@ -12,20 +13,21 @@
 
 namespace qicad::board {
 
+    /// The code a barcode is drawn in.
     enum class BarcodeType {
-        Code39,
-        Code128,
-        DataMatrix,
-        Qr,
-        MicroQr,
+        Code39,      ///< Code 39, a linear code.
+        Code128,     ///< Code 128, a linear code.
+        DataMatrix,  ///< A Data Matrix.
+        Qr,          ///< A QR code.
+        MicroQr,     ///< A Micro QR code.
     };
 
     /// Error correction, meaningful only for QR and Micro QR codes.
     enum class BarcodeEccLevel {
-        L,
-        M,
-        Q,
-        H,
+        L,  ///< Low: about 7% of it may be damaged.
+        M,  ///< Medium: about 15% of it may be damaged.
+        Q,  ///< Quartile: about 25% of it may be damaged.
+        H,  ///< High: about 30% of it may be damaged.
     };
 
     /// `(barcode [(locked B)] (at X Y ANGLE) (layer L) (size W H) (text S)
@@ -35,19 +37,20 @@ namespace qicad::board {
     /// `at` and turned by its angle.
     struct BarcodeItem : PlacedItem, ParentedItem {
     public:
+        /// A barcode centred on `position`, on `layer`.
         explicit BarcodeItem(const geo::RigidTransform& position = {}, const std::string& layer = {})
         : PlacedItem(position, layer)
         {}
 
-        Vector2d size;
-        std::optional<std::string> text;
-        std::optional<double> textHeight;
-        BarcodeType type = BarcodeType::Qr;
-        BarcodeEccLevel eccLevel = BarcodeEccLevel::L;
-        std::optional<bool> hide;
-        std::optional<bool> knockout;
-        std::optional<Vector2d> margins;
-        CustomProperties customProperties;
+        Vector2d size;                                  ///< The width and height of its symbol.
+        std::optional<std::string> text;                ///< The text it encodes.
+        std::optional<double> textHeight;               ///< The height of the text shown beside it.
+        BarcodeType type = BarcodeType::Qr;             ///< The code it is drawn in.
+        BarcodeEccLevel eccLevel = BarcodeEccLevel::L;  ///< How much error correction it has, for a QR or Micro QR code.
+        std::optional<bool> hide;                       ///< Whether it is hidden.
+        std::optional<bool> knockout;                   ///< Whether it is cut out of a filled rectangle, rather than drawn.
+        std::optional<Vector2d> margins;                ///< The margins of its knockout, across and down.
+        CustomProperties customProperties;              ///< Its `custom_property` records.
         
         /// A copy in board coordinates with no parent(), moved and
         /// turned but keeping its size, its text height times its footprint's

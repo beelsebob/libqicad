@@ -1,5 +1,6 @@
-// Checking a board's design rules: what a request and the DesignRules job share,
-// what its families of checks share, and comparing its copper.
+/// @file
+/// Checking a board's design rules: what a request and the DesignRules job share,
+/// what its families of checks share, and comparing its copper.
 #include <algorithm>
 #include <array>
 #include <atomic>

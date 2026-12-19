@@ -1,4 +1,5 @@
-// The images a drawing places, shared by everything drawn on its pages.
+/// @file
+/// The images a drawing places, shared by everything drawn on its pages.
 #include "Detail/Drawing.hpp"
 
 #include <utility>

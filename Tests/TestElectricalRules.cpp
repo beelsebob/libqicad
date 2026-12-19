@@ -1,3 +1,5 @@
+/// @file
+/// Electrical rule checking.
 #include <algorithm>
 #include <cmath>
 #include <cstddef>

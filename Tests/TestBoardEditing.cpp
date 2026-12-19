@@ -1,5 +1,6 @@
-// Changing boards through transactions: item identifiers, undo and redo,
-// rollback, and the saved point documentModificationState compares with.
+/// @file
+/// Changing boards through transactions: item identifiers, undo and redo,
+/// rollback, and the saved point documentModificationState compares with.
 #include <algorithm>
 #include <array>
 #include <cmath>

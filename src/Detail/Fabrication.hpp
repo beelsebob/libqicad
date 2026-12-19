@@ -1,4 +1,5 @@
-// Internal: what the Gerber and drill exports share.
+/// @file
+/// Internal: what the Gerber and drill exports share.
 #pragma once
 
 #include <optional>

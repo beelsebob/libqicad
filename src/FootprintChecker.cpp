@@ -1,4 +1,5 @@
-// Checking footprints: see FootprintChecker.hpp.
+/// @file
+/// Checking footprints: see FootprintChecker.hpp.
 #include "QiCad/FootprintChecker.hpp"
 
 #include <algorithm>
@@ -195,6 +196,7 @@ namespace qicad::footprintChecker {
             return qicad::holdsAlternative<board::FootprintProperty>(item);
         }
 
+        /// Checks a footprint.
         class Checker {
         public:
             Checker(const board::FootprintContent& footprint, const Environment& environment, const Options& options)
@@ -263,6 +265,7 @@ namespace qicad::footprintChecker {
             }
 
         private:
+            /// A pad, and what it is on each copper layer.
             struct Pad {
                 std::size_t item = 0;
                 const board::PadItem* pad = nullptr;

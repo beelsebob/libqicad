@@ -1,5 +1,6 @@
-// A board drawn as pages of painting operations, for Board::pdfData,
-// postScriptData and svgData to write out each in its own format.
+/// @file
+/// A board drawn as pages of painting operations, for Board::pdfData,
+/// postScriptData and svgData to write out each in its own format.
 #pragma once
 
 #include "Detail/Drawing.hpp"

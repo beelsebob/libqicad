@@ -1,4 +1,5 @@
-// JSON -> LocalState, with validation.
+/// @file
+/// JSON -> LocalState, with validation.
 #include <algorithm>
 #include <optional>
 #include <string>

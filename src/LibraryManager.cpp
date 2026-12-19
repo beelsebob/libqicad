@@ -1,4 +1,5 @@
-// The libraries installed on a machine: see LibraryManager.hpp.
+/// @file
+/// The libraries installed on a machine: see LibraryManager.hpp.
 #include "QiCad/LibraryManager.hpp"
 
 #include <algorithm>

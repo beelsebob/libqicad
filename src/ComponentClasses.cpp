@@ -1,3 +1,5 @@
+/// @file
+/// Which component classes a footprint is in.
 #include "Detail/FootprintVariables.hpp"
 #include "QiCad/Board.hpp"
 #include "QiCad/Board/FootprintInstanceItem.hpp"

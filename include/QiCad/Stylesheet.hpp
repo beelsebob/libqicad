@@ -1,8 +1,9 @@
-// The drawings a document's format does not store but its items are drawn
-// with, such as a no-connect flag's cross, and the styles boards and
-// schematics are drawn in: a board's layers, a schematic's kinds of item, and
-// the things a drawing shows beyond the items, such as the background, the
-// grid and DRC markers.
+/// @file
+/// The drawings a document's format does not store but its items are drawn
+/// with, such as a no-connect flag's cross, and the styles boards and
+/// schematics are drawn in: a board's layers, a schematic's kinds of item, and
+/// the things a drawing shows beyond the items, such as the background, the
+/// grid and DRC markers.
 #pragma once
 
 #include <cstddef>
@@ -31,7 +32,7 @@ namespace qicad {
         Color4f color;
         /// In millimetres: an outline's stroke, or a text's strokes.
         double strokeWidth = 0.0;
-        board::FillType fill = board::FillType::None;
+        board::FillType fill = board::FillType::None;  ///< How it is filled.
 
         friend bool operator==(const ItemStyle&, const ItemStyle&) = default;
     };
@@ -102,9 +103,9 @@ namespace qicad {
         /// and `B.SilkS`) for a footprint's reference designator and its value
         /// drawn there.  None by default: the layer's style applies.
         std::optional<ItemStyle> frontSilkscreenReference;
-        std::optional<ItemStyle> backSilkscreenReference;
-        std::optional<ItemStyle> frontSilkscreenValue;
-        std::optional<ItemStyle> backSilkscreenValue;
+        std::optional<ItemStyle> backSilkscreenReference;  ///< As `frontSilkscreenReference`, on the back.
+        std::optional<ItemStyle> frontSilkscreenValue;     ///< As `frontSilkscreenReference`, for the value.
+        std::optional<ItemStyle> backSilkscreenValue;      ///< As `frontSilkscreenReference`, for the value on the back.
 
         /// The styles of the things a drawing of a board shows beyond its
         /// items.  By default the background, the board area (inside
@@ -114,22 +115,22 @@ namespace qicad {
         /// are outlines; pad names and track net names are stroked text; the DNP
         /// marker is a stroke.
         ItemStyle background;
-        ItemStyle boardArea;
-        ItemStyle courtyardOverlap;
-        ItemStyle drcError;
-        ItemStyle drcWarning;
-        ItemStyle drcExclusion;
-        ItemStyle worksheetLines;
-        ItemStyle pageBorder;
-        ItemStyle grid;
-        ItemStyle gridAxes;
-        ItemStyle lockedShadow;
-        ItemStyle nonPlatedHole;
-        ItemStyle via;
-        ItemStyle padName;
-        ItemStyle trackNetName;
-        ItemStyle viaNetName;
-        ItemStyle dnp;
+        ItemStyle boardArea;         ///< What is inside Edge.Cuts.
+        ItemStyle courtyardOverlap;  ///< Where courtyards overlap.
+        ItemStyle drcError;          ///< The marker of an error design rule checking found.
+        ItemStyle drcWarning;        ///< The marker of a warning design rule checking found.
+        ItemStyle drcExclusion;      ///< The marker of a violation that is excluded.
+        ItemStyle worksheetLines;    ///< The worksheet's lines.
+        ItemStyle pageBorder;        ///< The border of the page.
+        ItemStyle grid;              ///< The grid.
+        ItemStyle gridAxes;          ///< The axes of the grid.
+        ItemStyle lockedShadow;      ///< The box about an item that is locked.
+        ItemStyle nonPlatedHole;     ///< A hole that is not plated.
+        ItemStyle via;               ///< A via.
+        ItemStyle padName;           ///< A pad's name, drawn on it.
+        ItemStyle trackNetName;      ///< A track's net name, drawn on it.
+        ItemStyle viaNetName;        ///< A via's net name, drawn on it.
+        ItemStyle dnp;               ///< The marker `dnpMarker`.
 
         /// What to draw, and how.  By default nothing refilled, trimmed,
         /// transformed or coloured by net, no variant, and no layer groups.
@@ -192,61 +193,78 @@ namespace qicad {
         /// passive.
         std::map<schematic::LabelShape, std::vector<schematic::ShapeItem>> sheetPins;
 
-        // The page.
-        ItemStyle background;
-        ItemStyle worksheetLines;
-        ItemStyle pageBorder;
-        ItemStyle grid;
+        /// @name The page
+        /// @{
 
-        // Connections.
-        ItemStyle wire;
-        ItemStyle bus;
-        ItemStyle busEntry;
-        ItemStyle junction;
+        ItemStyle background;      ///< What is behind everything.
+        ItemStyle worksheetLines;  ///< The worksheet's lines.
+        ItemStyle pageBorder;      ///< The border of the page.
+        ItemStyle grid;            ///< The grid.
+        /// @}
+
+        /// @name Connections
+        /// @{
+
+        ItemStyle wire;      ///< A wire.
+        ItemStyle bus;       ///< A bus.
+        ItemStyle busEntry;  ///< A bus entry.
+        ItemStyle junction;  ///< A junction.
         /// A junction touching a bus (the fallback when its net class gives no colour).
         ItemStyle busJunction;
-        ItemStyle noConnectFlag;
+        ItemStyle noConnectFlag;  ///< The mark `noConnect`.
+        /// @}
 
-        // Text and labels.
-        ItemStyle text;
-        ItemStyle localLabel;
-        ItemStyle globalLabel;
-        ItemStyle hierarchicalLabel;
-        ItemStyle directiveLabel;
+        /// @name Text and labels
+        /// @{
 
-        // Symbols.
-        ItemStyle bodyOutline;
+        ItemStyle text;               ///< Text that is no label.
+        ItemStyle localLabel;         ///< A local label.
+        ItemStyle globalLabel;        ///< A global label.
+        ItemStyle hierarchicalLabel;  ///< A hierarchical label.
+        ItemStyle directiveLabel;     ///< A directive label.
+        /// @}
+
+        /// @name Symbols
+        /// @{
+
+        ItemStyle bodyOutline;  ///< The outlines of a symbol's shapes.
         /// The fill of a symbol's shapes filled with the `background` type.
         ItemStyle bodyFill;
-        ItemStyle pin;
-        ItemStyle pinName;
-        ItemStyle pinNumber;
-        ItemStyle reference;
-        ItemStyle value;
+        ItemStyle pin;        ///< A symbol's pin.
+        ItemStyle pinName;    ///< The name of a symbol's pin.
+        ItemStyle pinNumber;  ///< The number of a symbol's pin.
+        ItemStyle reference;  ///< A symbol's reference designator.
+        ItemStyle value;      ///< A symbol's value.
         /// A symbol's other fields.
         ItemStyle field;
         /// Hidden fields and pins, when they are drawn at all.
         ItemStyle hiddenItem;
+        /// @}
 
-        // Sheets.
-        ItemStyle sheetBorder;
+        /// @name Sheets
+        /// @{
+
+        ItemStyle sheetBorder;  ///< A sheet's outline.
         /// A sheet's fill where the sheet gives no colour of its own.
         ItemStyle sheetFill;
-        ItemStyle sheetName;
-        ItemStyle sheetFileName;
+        ItemStyle sheetName;      ///< A sheet's name.
+        ItemStyle sheetFileName;  ///< A sheet's file name.
         /// A sheet's other fields.
         ItemStyle sheetField;
-        ItemStyle sheetPin;
+        ItemStyle sheetPin;  ///< A pin of a sheet.
+        /// @}
 
-        // Everything else.
+        /// @name Everything else
+        /// @{
+
         /// Graphic lines, shapes and text boxes outside symbols.
         ItemStyle notes;
-        ItemStyle ruleArea;
+        ItemStyle ruleArea;  ///< A rule area.
         /// The marker over a symbol that is not to be placed (DNP).
         ItemStyle dnp;
-        ItemStyle ercError;
-        ItemStyle ercWarning;
-        ItemStyle ercExclusion;
+        ItemStyle ercError;      ///< The marker of an error electrical rule checking found.
+        ItemStyle ercWarning;    ///< The marker of a warning electrical rule checking found.
+        ItemStyle ercExclusion;  ///< The marker of a violation that is excluded.
 
         /// What to draw, and how.  By default items' own colours, no
         /// transform and no variant.
@@ -261,13 +279,14 @@ namespace qicad {
         [[nodiscard]] Color4f colour(const std::optional<Color4f>& own, const ItemStyle& kind) const;
 
         friend bool operator==(const SchematicStyles&, const SchematicStyles&) = default;
+        /// @}
     };
 
     /// An image a 3D material takes a colour or a value from.  Read from a
     /// stylesheet file, a relative path is taken from the file's directory
     /// (from the working directory when the stylesheet is parsed from text).
     struct TextureMap {
-        std::filesystem::path file;
+        std::filesystem::path file;  ///< The image's file.
 
         friend bool operator==(const TextureMap&, const TextureMap&) = default;
     };
@@ -280,7 +299,7 @@ namespace qicad {
 
     /// A physically based appearance, metallic and rough.
     struct PbrAppearance {
-        ColourSource albedo = Color4f(255, 255, 255, 1.0f);
+        ColourSource albedo = Color4f(255, 255, 255, 1.0f);  ///< The surface's own colour.
         /// Three linear channels.
         std::optional<TextureMap> normal;
         /// In millimetres.
@@ -295,12 +314,12 @@ namespace qicad {
 
     /// A Blinn-Phong appearance.
     struct PhongAppearance {
-        ColourSource ambient = Color4f(0, 0, 0, 1.0f);
-        ColourSource diffuse = Color4f(255, 255, 255, 1.0f);
-        ColourSource specular = Color4f(0, 0, 0, 1.0f);
+        ColourSource ambient = Color4f(0, 0, 0, 1.0f);        ///< The colour it has in no light but what comes from everywhere.
+        ColourSource diffuse = Color4f(255, 255, 255, 1.0f);  ///< The colour of the light it scatters.
+        ColourSource specular = Color4f(0, 0, 0, 1.0f);       ///< The colour of its highlights.
         /// Three linear channels.
         std::optional<TextureMap> normal;
-        double specularPower = 1.0;
+        double specularPower = 1.0;  ///< How tight its highlights are.
 
         friend bool operator==(const PhongAppearance&, const PhongAppearance&) = default;
     };
@@ -313,6 +332,7 @@ namespace qicad {
     /// that it tiles.  The patterns are this library's own.  STEP, which
     /// holds no images, does without it.
     struct SurfaceTexture {
+        /// What the detail looks like.
         enum class Pattern {
             /// Random bumps about `featureSize` across, finer ones on them.
             Noise,
@@ -320,7 +340,7 @@ namespace qicad {
             /// over and under those across it in turn.
             Weave,
         };
-        Pattern pattern = Pattern::Noise;
+        Pattern pattern = Pattern::Noise;  ///< What the detail looks like.
         /// In millimetres, more than 0; rounded so that a power of two of
         /// them (2 to 64; 32 for a weave) span the texture's size.
         double featureSize = 0.05;
@@ -336,7 +356,7 @@ namespace qicad {
 
     /// What one part of a board's 3D model is made of, and how it looks.
     struct Material3d {
-        std::variant<PbrAppearance, PhongAppearance> appearance;
+        std::variant<PbrAppearance, PhongAppearance> appearance;  ///< How it looks.
         /// Whether the board's stackup colour for the part, where its stackup
         /// gives one, replaces the appearance's colour (PBR albedo, Phong
         /// diffuse).
@@ -379,7 +399,7 @@ namespace qicad {
         /// density (g/cm³; 0 for none, the solder then shaped by its surface
         /// alone).
         double surfaceTension = 0.45;
-        double liquidDensity = 7.0;
+        double liquidDensity = 7.0;  ///< The molten solder's density, as above.
         /// The angle the molten solder meets components' metal at (degrees,
         /// 0 to 89).  It wets the board's exposed metal to its edges.
         double contactAngle = 30.0;
@@ -408,17 +428,17 @@ namespace qicad {
     /// 1 µm, ±0.04); and silkscreen a matte grain (0.04 mm in 1.28 mm, 1 µm,
     /// ±0.06).
     struct BoardMaterials {
-        Material3d substrate;
-        Material3d copper;
-        Material3d prepreg;
-        Material3d viaFill;
-        Material3d maskFront;
-        Material3d maskBack;
+        Material3d substrate;  ///< The FR-4 core.
+        Material3d copper;     ///< The copper.
+        Material3d prepreg;    ///< The prepreg between the cores.
+        Material3d viaFill;    ///< What fills the vias that are filled.
+        Material3d maskFront;  ///< The solder mask on the front.
+        Material3d maskBack;   ///< The solder mask on the back.
         /// Exposed copper's finish: HASL, ENIG and the like.
         Material3d copperSurface;
         /// The solder paste, as thick as the stencil that prints it.
         Material3d solder;
-        Material3d silkscreen;
+        Material3d silkscreen;  ///< The silkscreen, front and back.
         /// How far the stencil's apertures reach past the paste layer's
         /// openings, in millimetres (negative: short of them): the paste the
         /// 3D model prints, not the layer the board's plots draw.  A positive
@@ -456,155 +476,160 @@ namespace qicad {
         /// and the standard title block.
         worksheet::Content worksheet;
 
-        BoardStyles pcb;
-        SchematicStyles schematic;
+        BoardStyles pcb;            ///< What a board is drawn with.
+        SchematicStyles schematic;  ///< What a schematic is drawn with.
         /// The materials of a board's 3D model.
         BoardMaterials materials;
 
         /// The defaults described above.
         Stylesheet();
 
-        // --- reading and writing ---------------------------------------------------
-        //
-        // A stylesheet file is JSON written for people to edit (this
-        // library's own format; KiCad has none).  It holds only what differs
-        // from the defaults: reading starts from Stylesheet() and applies each
-        // member given, so an empty object `{}` is the default stylesheet.
-        // Comments (`//` and `/* */`) are allowed.  A member the format does
-        // not know (a misspelling, say) or a value of the wrong kind fails
-        // strict reading and is skipped with a diagnostic by lenient reading.
-        // Writing produces the members that differ from the defaults, in the
-        // order below.  Lengths are millimetres.
-        //
-        //   {
-        //     "version": 2,
-        //     "worksheet": { "file": "frame.kicad_wks" },
-        //     "pcb": {
-        //       "layers": { "F.Cu": "#e6463c", "F.Mask": { "color": "rgba(170, 60, 170, 0.4)" }, "User.9": null },
-        //       "other_layer": "#a0a0a0",
-        //       "styles": { "background": "#14161c", "drc_error": { "stroke_width": 0.3 }, ... },
-        //       "silkscreen": { "front_reference": "#ffff00", "back_value": null },
-        //       "drawing": {
-        //         "refill_zones": true,
-        //         "layer_groups": [ { "layers": ["F.Cu", "F.Mask", 31], "primary": "F.Cu" } ],
-        //         "transform": [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
-        //         "variant": "Lite",
-        //         "trim_silkscreen_to_solder_mask": true,
-        //         "net_colours": true,
-        //         "worksheet": true
-        //       },
-        //       "prototypes": { "dnp_marker": [ { "paths": [[[-0.5, -0.5], [0.5, 0.5]]] } ] }
-        //     },
-        //     "schematic": {
-        //       "styles": { "background": "#ffffff", "wire": { "color": "#008000", "stroke_width": 0.2 }, ... },
-        //       "drawing": { "item_colours": false, "transform": [...], "variant": "Lite", "hop_overs": false, "worksheet": false },
-        //       "prototypes": {
-        //         "no_connect": [ { "paths": [[[-0.6, -0.6], [0.6, 0.6]]], "stroke_width": 0.15 } ],
-        //         "sheet_pins": { "input": [ ... ], ... }
-        //       }
-        //     }
-        //   }
-        //
-        //  * `version`: the format's version, 2; any other is refused.
-        //    (Version 1 kept the board's members at the top level.)
-        //  * A colour is `"#RRGGBB"`, `"#RRGGBBAA"` or `"rgba(R, G, B, A)"`
-        //    (`"rgb(R, G, B)"`), red, green and blue 0 to 255 and A 0 to 1.
-        //  * A style is a colour, which changes only the colour, or an object
-        //    of any of `color`, `stroke_width` and, for a board's styles only,
-        //    `fill` (`"solid"`, `"none"`, `"hatch"`, `"reverse_hatch"` or
-        //    `"cross_hatch"`), which change only those.  Either applies on top
-        //    of the style it replaces: the default's, or for a silkscreen
-        //    override the silkscreen layer's.
-        //  * `worksheet`: `{"file": PATH}`, a `.kicad_wks` file (relative to
-        //    the stylesheet's directory when read from a file, else to the
-        //    working directory), or `{"kicad_wks": TEXT}`, the worksheet
-        //    itself; writing gives the latter.
-        //  * `pcb.layers`: styles by canonical (or display) layer name; null
-        //    removes a layer's, so it is drawn in `other_layer`.
-        //  * `pcb.styles`: `background`, `board_area`, `courtyard_overlap`,
-        //    `drc_error`, `drc_warning`, `drc_exclusion`, `worksheet_lines`,
-        //    `page_border`, `grid`, `grid_axes`, `locked_shadow`,
-        //    `non_plated_hole`, `via`, `pad_name`, `track_net_name`,
-        //    `via_net_name` and `dnp`.
-        //  * `pcb.silkscreen`: `front_reference`, `back_reference`,
-        //    `front_value` and `back_value`; null for none.
-        //  * `pcb.drawing`, `schematic.drawing`: the drawing settings, each
-        //    member on its own.  A layer is a canonical name, display name or
-        //    layer ID; `primary` is one of the group's `layers` as written
-        //    there (the first by default).  `transform` is three rows of three
-        //    numbers.  `variant` null is none.
-        //  * `schematic.styles`: `background`, `worksheet_lines`,
-        //    `page_border`, `grid`, `wire`, `bus`, `bus_entry`, `junction`,
-        //    `bus_junction`, `no_connect`, `text`, `local_label`, `global_label`,
-        //    `hierarchical_label`, `directive_label`, `body_outline`,
-        //    `body_fill`, `pin`, `pin_name`, `pin_number`, `reference`,
-        //    `value`, `field`, `hidden_item`, `sheet_border`, `sheet_fill`,
-        //    `sheet_name`, `sheet_file_name`, `sheet_field`, `sheet_pin`,
-        //    `notes`, `rule_area`, `dnp`, `erc_error`, `erc_warning` and
-        //    `erc_exclusion`.
-        //  * `prototypes`: each replaces the whole prototype.  A shape is an
-        //    object of `paths` and, for `no_connect` and `sheet_pins`,
-        //    `stroke_width` and `fill` (`"none"`, `"outline"`,
-        //    `"background"`, `"color"`, `"hatch"`, `"reverse_hatch"` or
-        //    `"cross_hatch"`).  A path is a list beginning with a point
-        //    `[x, y]`, then each a point (a line to it) or
-        //    `{"arc": [[mid x, mid y], [end x, end y]]}` (an arc through the
-        //    first point to the second); a path ending where it began is
-        //    closed.  `sheet_pins` is keyed by `input`, `output`,
-        //    `bidirectional`, `tri_state`, `passive`, `dot`, `round`,
-        //    `diamond` and `rectangle`, null removing a shape's.  Writing
-        //    refuses a prototype with any other kind of shape or edge.
-        //  * `3d`: the materials of a board's 3D model, by part:
-        //    `substrate`, `copper`, `prepreg`, `via_fill`, `mask_front`,
-        //    `mask_back`, `copper_surface`, `solder` and `silkscreen`, e.g.
-        //
-        //      "3d": {
-        //        "substrate": { "albedo": "#aabbccdd", "normal": "normal.png", "roughness": "rough.png",
-        //                       "material": "Nan Ya NP-140F", "density": 1.85 },
-        //        "copper": { "albedo": "copper.jpg", "height": 0.0, "roughness": 0.1, "metallic": 1.0 },
-        //        "prepreg": { "ambient": "#111111", "diffuse": "texture.jpg", "specular": "texture.jpg",
-        //                     "normal": "normal.jpg", "specularPower": 1.3 },
-        //        "mask_front": { "thickness": 0.03,
-        //                        "surface": { "pattern": "noise", "feature_size": 0.25, "bump_height": 0.0015,
-        //                                     "roughness_variation": 0.03 } },
-        //        "solder": { "surface": null }
-        //      }
-        //
-        //    A material is PBR (`albedo`, `normal`, `height`, `roughness`
-        //    and `metallic`, also read as `metalic`) or Blinn-Phong
-        //    (`ambient`, `diffuse`, `specular`, `normal` and
-        //    `specularPower`), never both; either with `material` (a name),
-        //    `density` (g/cm³), `stackup_colour`, `texture_size` (mm, more
-        //    than 0: how far one copy of each of its images reaches each way,
-        //    where an export maps them), `surface` (SurfaceTexture: `pattern`
-        //    "noise" or "weave", `feature_size` and `bump_height` in mm,
-        //    `roughness_variation`, each member on top of the material's
-        //    own surface; null for none) and, but for `substrate`, `prepreg`,
-        //    `copper` and `via_fill`, `thickness` (mm).  Members
-        //    of the material's own kind apply on top of its default; one of
-        //    the other kind starts from that kind's defaults (white albedo,
-        //    0 height and metallic, 0.5 roughness; black ambient and
-        //    specular, white diffuse, power 1).  A colour member is a colour
-        //    or an image file's name, a number member a number or an image
-        //    file's name, `normal` an image file's name.  Giving `albedo` or
-        //    `diffuse` without `stackup_colour` turns the stackup's colour
-        //    off.
-        //
-        //    `3d.paste_margin` is how far the stencil's apertures reach past
-        //    the paste layer's openings, in millimetres (-1 to 1):
-        //
-        //      "paste_margin": 0.05
-        //
-        //    `3d.reflow` says how the solder paste melts (SolderReflow):
-        //
-        //      "reflow": { "metal_fraction": 0.51, "transfer": 1.0, "surface_tension": 0.45,
-        //                  "liquid_density": 7.0, "contact_angle": 30 }
-        //
-        //    Each member on its own; `contact_angle` in degrees.
+        /// @name Reading and writing
+        ///
+        /// A stylesheet file is JSON written for people to edit (this
+        /// library's own format; KiCad has none).  It holds only what differs
+        /// from the defaults: reading starts from Stylesheet() and applies each
+        /// member given, so an empty object `{}` is the default stylesheet.
+        /// C++ comments, of a line or a block, are allowed.  A member the format does
+        /// not know (a misspelling, say) or a value of the wrong kind fails
+        /// strict reading and is skipped with a diagnostic by lenient reading.
+        /// Writing produces the members that differ from the defaults, in the
+        /// order below.  Lengths are millimetres.
+        ///
+        ///   {
+        ///     "version": 2,
+        ///     "worksheet": { "file": "frame.kicad_wks" },
+        ///     "pcb": {
+        ///       "layers": { "F.Cu": "#e6463c", "F.Mask": { "color": "rgba(170, 60, 170, 0.4)" }, "User.9": null },
+        ///       "other_layer": "#a0a0a0",
+        ///       "styles": { "background": "#14161c", "drc_error": { "stroke_width": 0.3 }, ... },
+        ///       "silkscreen": { "front_reference": "#ffff00", "back_value": null },
+        ///       "drawing": {
+        ///         "refill_zones": true,
+        ///         "layer_groups": [ { "layers": ["F.Cu", "F.Mask", 31], "primary": "F.Cu" } ],
+        ///         "transform": [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+        ///         "variant": "Lite",
+        ///         "trim_silkscreen_to_solder_mask": true,
+        ///         "net_colours": true,
+        ///         "worksheet": true
+        ///       },
+        ///       "prototypes": { "dnp_marker": [ { "paths": [[[-0.5, -0.5], [0.5, 0.5]]] } ] }
+        ///     },
+        ///     "schematic": {
+        ///       "styles": { "background": "#ffffff", "wire": { "color": "#008000", "stroke_width": 0.2 }, ... },
+        ///       "drawing": { "item_colours": false, "transform": [...], "variant": "Lite", "hop_overs": false, "worksheet": false },
+        ///       "prototypes": {
+        ///         "no_connect": [ { "paths": [[[-0.6, -0.6], [0.6, 0.6]]], "stroke_width": 0.15 } ],
+        ///         "sheet_pins": { "input": [ ... ], ... }
+        ///       }
+        ///     }
+        ///   }
+        ///
+        ///  * `version`: the format's version, 2; any other is refused.
+        ///    (Version 1 kept the board's members at the top level.)
+        ///  * A colour is `"#RRGGBB"`, `"#RRGGBBAA"` or `"rgba(R, G, B, A)"`
+        ///    (`"rgb(R, G, B)"`), red, green and blue 0 to 255 and A 0 to 1.
+        ///  * A style is a colour, which changes only the colour, or an object
+        ///    of any of `color`, `stroke_width` and, for a board's styles only,
+        ///    `fill` (`"solid"`, `"none"`, `"hatch"`, `"reverse_hatch"` or
+        ///    `"cross_hatch"`), which change only those.  Either applies on top
+        ///    of the style it replaces: the default's, or for a silkscreen
+        ///    override the silkscreen layer's.
+        ///  * `worksheet`: `{"file": PATH}`, a `.kicad_wks` file (relative to
+        ///    the stylesheet's directory when read from a file, else to the
+        ///    working directory), or `{"kicad_wks": TEXT}`, the worksheet
+        ///    itself; writing gives the latter.
+        ///  * `pcb.layers`: styles by canonical (or display) layer name; null
+        ///    removes a layer's, so it is drawn in `other_layer`.
+        ///  * `pcb.styles`: `background`, `board_area`, `courtyard_overlap`,
+        ///    `drc_error`, `drc_warning`, `drc_exclusion`, `worksheet_lines`,
+        ///    `page_border`, `grid`, `grid_axes`, `locked_shadow`,
+        ///    `non_plated_hole`, `via`, `pad_name`, `track_net_name`,
+        ///    `via_net_name` and `dnp`.
+        ///  * `pcb.silkscreen`: `front_reference`, `back_reference`,
+        ///    `front_value` and `back_value`; null for none.
+        ///  * `pcb.drawing`, `schematic.drawing`: the drawing settings, each
+        ///    member on its own.  A layer is a canonical name, display name or
+        ///    layer ID; `primary` is one of the group's `layers` as written
+        ///    there (the first by default).  `transform` is three rows of three
+        ///    numbers.  `variant` null is none.
+        ///  * `schematic.styles`: `background`, `worksheet_lines`,
+        ///    `page_border`, `grid`, `wire`, `bus`, `bus_entry`, `junction`,
+        ///    `bus_junction`, `no_connect`, `text`, `local_label`, `global_label`,
+        ///    `hierarchical_label`, `directive_label`, `body_outline`,
+        ///    `body_fill`, `pin`, `pin_name`, `pin_number`, `reference`,
+        ///    `value`, `field`, `hidden_item`, `sheet_border`, `sheet_fill`,
+        ///    `sheet_name`, `sheet_file_name`, `sheet_field`, `sheet_pin`,
+        ///    `notes`, `rule_area`, `dnp`, `erc_error`, `erc_warning` and
+        ///    `erc_exclusion`.
+        ///  * `prototypes`: each replaces the whole prototype.  A shape is an
+        ///    object of `paths` and, for `no_connect` and `sheet_pins`,
+        ///    `stroke_width` and `fill` (`"none"`, `"outline"`,
+        ///    `"background"`, `"color"`, `"hatch"`, `"reverse_hatch"` or
+        ///    `"cross_hatch"`).  A path is a list beginning with a point
+        ///    `[x, y]`, then each a point (a line to it) or
+        ///    `{"arc": [[mid x, mid y], [end x, end y]]}` (an arc through the
+        ///    first point to the second); a path ending where it began is
+        ///    closed.  `sheet_pins` is keyed by `input`, `output`,
+        ///    `bidirectional`, `tri_state`, `passive`, `dot`, `round`,
+        ///    `diamond` and `rectangle`, null removing a shape's.  Writing
+        ///    refuses a prototype with any other kind of shape or edge.
+        ///  * `3d`: the materials of a board's 3D model, by part:
+        ///    `substrate`, `copper`, `prepreg`, `via_fill`, `mask_front`,
+        ///    `mask_back`, `copper_surface`, `solder` and `silkscreen`, e.g.
+        ///
+        ///      "3d": {
+        ///        "substrate": { "albedo": "#aabbccdd", "normal": "normal.png", "roughness": "rough.png",
+        ///                       "material": "Nan Ya NP-140F", "density": 1.85 },
+        ///        "copper": { "albedo": "copper.jpg", "height": 0.0, "roughness": 0.1, "metallic": 1.0 },
+        ///        "prepreg": { "ambient": "#111111", "diffuse": "texture.jpg", "specular": "texture.jpg",
+        ///                     "normal": "normal.jpg", "specularPower": 1.3 },
+        ///        "mask_front": { "thickness": 0.03,
+        ///                        "surface": { "pattern": "noise", "feature_size": 0.25, "bump_height": 0.0015,
+        ///                                     "roughness_variation": 0.03 } },
+        ///        "solder": { "surface": null }
+        ///      }
+        ///
+        ///    A material is PBR (`albedo`, `normal`, `height`, `roughness`
+        ///    and `metallic`, also read as `metalic`) or Blinn-Phong
+        ///    (`ambient`, `diffuse`, `specular`, `normal` and
+        ///    `specularPower`), never both; either with `material` (a name),
+        ///    `density` (g/cm³), `stackup_colour`, `texture_size` (mm, more
+        ///    than 0: how far one copy of each of its images reaches each way,
+        ///    where an export maps them), `surface` (SurfaceTexture: `pattern`
+        ///    "noise" or "weave", `feature_size` and `bump_height` in mm,
+        ///    `roughness_variation`, each member on top of the material's
+        ///    own surface; null for none) and, but for `substrate`, `prepreg`,
+        ///    `copper` and `via_fill`, `thickness` (mm).  Members
+        ///    of the material's own kind apply on top of its default; one of
+        ///    the other kind starts from that kind's defaults (white albedo,
+        ///    0 height and metallic, 0.5 roughness; black ambient and
+        ///    specular, white diffuse, power 1).  A colour member is a colour
+        ///    or an image file's name, a number member a number or an image
+        ///    file's name, `normal` an image file's name.  Giving `albedo` or
+        ///    `diffuse` without `stackup_colour` turns the stackup's colour
+        ///    off.
+        ///
+        ///    `3d.paste_margin` is how far the stencil's apertures reach past
+        ///    the paste layer's openings, in millimetres (-1 to 1):
+        ///
+        ///      "paste_margin": 0.05
+        ///
+        ///    `3d.reflow` says how the solder paste melts (SolderReflow):
+        ///
+        ///      "reflow": { "metal_fraction": 0.51, "transfer": 1.0, "surface_tension": 0.45,
+        ///                  "liquid_density": 7.0, "contact_angle": 30 }
+        ///
+        ///    Each member on its own; `contact_angle` in degrees.
+        /// @{
 
+        /// Read `text`, a whole file's text, strictly.
         [[nodiscard]] static Result<Stylesheet> parse(std::string_view text);
+        /// As parse(text), but as `options` says, with the diagnostics of what was read past.
         [[nodiscard]] static Result<ReadResult<Stylesheet>> parse(std::string_view text, const ReadOptions& options);
+        /// Read the file at `path`, strictly.
         [[nodiscard]] static Result<Stylesheet> read(const std::filesystem::path& path);
+        /// As read(path), but as `options` says, with the diagnostics of what was read past.
         [[nodiscard]] static Result<ReadResult<Stylesheet>> read(const std::filesystem::path& path, const ReadOptions& options);
         /// The file's text; only `options.indent` applies.
         [[nodiscard]] Result<std::string> serialize(const WriteOptions& options = {}) const;
@@ -612,6 +637,7 @@ namespace qicad {
         [[nodiscard]] Result<void> write(const std::filesystem::path& path, const WriteOptions& options = {}) const;
 
         friend bool operator==(const Stylesheet&, const Stylesheet&) = default;
+        /// @}
     };
 
 }  // namespace qicad

@@ -1,8 +1,9 @@
-// Value types shared by KiCad's S-expression formats (boards and
-// schematics): points, outlines, placement, colours, strokes, fonts,
-// paper and title blocks, groups, text-box margins, table frames, line
-// endings, variant fields, text, and simple geometry (lines, rectangles,
-// polygons and bitmaps).
+/// @file
+/// Value types shared by KiCad's S-expression formats (boards and
+/// schematics): points, outlines, placement, colours, strokes, fonts,
+/// paper and title blocks, groups, text-box margins, table frames, line
+/// endings, variant fields, text, and simple geometry (lines, rectangles,
+/// polygons and bitmaps).
 #pragma once
 
 #include <cstdint>
@@ -46,9 +47,9 @@ namespace qicad {
 
     /// `(arc (start X Y) (mid X Y) (end X Y))`: a circular arc in an outline.
     struct PathArc {
-        Point2d start;
-        Point2d mid;
-        Point2d end;
+        Point2d start;  ///< Where it starts.
+        Point2d mid;    ///< A point on it between its ends.
+        Point2d end;    ///< Where it ends.
 
         friend bool operator==(const PathArc&, const PathArc&) = default;
     };
@@ -57,35 +58,37 @@ namespace qicad {
     /// record (or a comment) kept as it is.
     using PathElement = std::variant<Point2d, PathArc, Comment, Unrecognized>;
 
+    /// The pattern a line is drawn in.
     enum class StrokeType {
-        Solid,
-        Dash,
-        Dot,
-        DashDot,
-        DashDotDot,
-        Default
+        Solid,       ///< `solid`.
+        Dash,        ///< `dash`.
+        Dot,         ///< `dot`.
+        DashDot,     ///< `dash_dot`.
+        DashDotDot,  ///< `dash_dot_dot`.
+        Default      ///< `default`: as its net class, or else the program drawing it, says.
     };
 
     /// `(stroke (width W) (type STYLE) [(color R G B A)])`
     struct Stroke {
-        std::optional<double> width;
-        std::optional<StrokeType> type;
-        std::optional<Color4f> color;
-        Extra extra;
+        std::optional<double> width;     ///< How wide the line is.
+        std::optional<StrokeType> type;  ///< The pattern it is drawn in.
+        std::optional<Color4f> color;    ///< Its colour.
+        Extra extra;                     ///< What else it holds: comments, and members this library does not type.
 
         friend bool operator==(const Stroke&, const Stroke&) = default;
     };
 
+    /// How text is set: `(font ...)`.
     struct Font {
-        std::optional<double> height;  ///< `size` first value
-        std::optional<double> width;   ///< `size` second value
-        std::optional<std::string> face;
-        std::optional<double> lineSpacing;
-        std::optional<double> thickness;
-        std::optional<bool> bold;
-        std::optional<bool> italic;
-        std::optional<Color4f> color;
-        Extra extra;
+        std::optional<double> height;       ///< `size` first value
+        std::optional<double> width;        ///< `size` second value
+        std::optional<std::string> face;    ///< The name of an outline font; none for the stroke font.
+        std::optional<double> lineSpacing;  ///< The distance between lines, as a multiple of the font's own.
+        std::optional<double> thickness;    ///< How thick the strokes are.
+        std::optional<bool> bold;           ///< Whether it is bold.
+        std::optional<bool> italic;         ///< Whether it is italic.
+        std::optional<Color4f> color;       ///< Its colour.
+        Extra extra;                        ///< What else it holds: comments, and members this library does not type.
 
         /// The size of `text` when set in this font's outline face, in
         /// millimetres: its width in x and its height in y.
@@ -142,22 +145,24 @@ namespace qicad {
         friend bool operator==(const Font&, const Font&) = default;
     };
 
+    /// Where text is, across, from its position.
     enum class HorizontalJustification {
-        Center,
-        Left,
-        Right
+        Center,  ///< Centred on its position.
+        Left,    ///< From its position, rightward.
+        Right    ///< Up to its position.
     };
+    /// Where text is, up and down, from its position.
     enum class VerticalJustification {
-        Center,
-        Top,
-        Bottom
+        Center,  ///< Centred on its position.
+        Top,     ///< Below its position.
+        Bottom   ///< Above its position.
     };
 
     /// `(justify ...)`: an omitted axis is centered.
     struct Justification {
-        HorizontalJustification horizontal = HorizontalJustification::Center;
-        VerticalJustification vertical = VerticalJustification::Center;
-        bool mirror = false;
+        HorizontalJustification horizontal = HorizontalJustification::Center;  ///< Where it is, across.
+        VerticalJustification vertical = VerticalJustification::Center;        ///< Where it is, up and down.
+        bool mirror = false;                                                   ///< Whether it is mirrored.
 
         friend bool operator==(const Justification&, const Justification&) = default;
     };
@@ -176,11 +181,11 @@ namespace qicad {
     /// `hidden` is the text's sibling `hide` where it has one, and a link is
     /// not typed (an `href` stays in `effectsExtra`).
     struct Text {
-        std::string text;
-        Font font;
-        std::optional<Justification> justification;
-        std::optional<bool> hidden;
-        std::optional<std::string> hyperlink;
+        std::string text;                            ///< The text itself, its text variables and markup as written.
+        Font font;                                   ///< How it is set.
+        std::optional<Justification> justification;  ///< Where it is from its position, and whether it is mirrored.
+        std::optional<bool> hidden;                  ///< Whether it is hidden.
+        std::optional<std::string> hyperlink;        ///< What it links to.
         /// Whether `text` is drawn as KiCad's text markup shows it: `~{...}` overbarred, `^{...}`
         /// superscript, `_{...}` subscript.  Not read from or written to any file: what holds the text
         /// says whether its format makes it markup-bearing, as boards, footprints, symbols and
@@ -239,22 +244,23 @@ namespace qicad {
 
     /// `(custom_property NAME VALUE)`: a small metadata pair.
     struct CustomProperty {
-        std::string name;
-        std::string value;
+        std::string name;   ///< The property's name.
+        std::string value;  ///< The property's value.
 
         friend bool operator==(const CustomProperty&, const CustomProperty&) = default;
     };
 
+    /// Any number of custom properties, in order.
     using CustomProperties = std::vector<CustomProperty>;
 
     /// `(group NAME [locked] (uuid UUID) ... (members UUID ...))`
     struct GroupItem {
-        std::string name;
-        std::optional<Uuid> uuid;
-        std::optional<bool> locked;
-        std::optional<std::string> libraryId;
-        UuidList members;  ///< Object UUIDs; unresolved references are allowed.
-        Extra extra;       ///< Custom properties and other members.
+        std::string name;                      ///< The group's name.
+        std::optional<Uuid> uuid;              ///< Its UUID, if it has one.
+        std::optional<bool> locked;            ///< Whether it is locked.
+        std::optional<std::string> libraryId;  ///< Its `lib_id`, if it has one.
+        UuidList members;                      ///< Object UUIDs; unresolved references are allowed.
+        Extra extra;                           ///< Custom properties and other members.
 
         friend bool operator==(const GroupItem&, const GroupItem&) = default;
     };
@@ -265,75 +271,77 @@ namespace qicad {
         /// A named size such as "A4", or a custom (`User`) size with the
         /// width in x and the height in y.
         std::variant<std::string, Vector2d> size;
-        bool portrait = false;
+        bool portrait = false;  ///< Whether the sheet is turned to be taller than it is wide.
 
         friend bool operator==(const PageSetup&, const PageSetup&) = default;
     };
 
+    /// `(title_block ...)`: what is written in a sheet's title block.
     struct TitleBlock {
-        std::optional<std::string> title;
-        std::optional<std::string> date;
-        std::optional<std::string> revision;
-        std::optional<std::string> company;
+        std::optional<std::string> title;              ///< The title.
+        std::optional<std::string> date;               ///< The date, as text.
+        std::optional<std::string> revision;           ///< The revision.
+        std::optional<std::string> company;            ///< The company.
         std::map<std::int64_t, std::string> comments;  ///< Index 1..9 -> text.
-        Extra extra;
+        Extra extra;                                   ///< What else it holds: comments, and members this library does not type.
 
         friend bool operator==(const TitleBlock&, const TitleBlock&) = default;
     };
 
     /// `(margins LEFT TOP RIGHT BOTTOM)`
     struct Margins {
-        double left = 0.0;
-        double top = 0.0;
-        double right = 0.0;
-        double bottom = 0.0;
+        double left = 0.0;    ///< The left margin.
+        double top = 0.0;     ///< The top margin.
+        double right = 0.0;   ///< The right margin.
+        double bottom = 0.0;  ///< The bottom margin.
 
         friend bool operator==(const Margins&, const Margins&) = default;
     };
 
     /// `(span COLUMNS ROWS)`
     struct CellSpan {
-        std::int64_t columns = 1;
-        std::int64_t rows = 1;
+        std::int64_t columns = 1;  ///< How many columns it spans.
+        std::int64_t rows = 1;     ///< How many rows it spans.
 
         friend bool operator==(const CellSpan&, const CellSpan&) = default;
     };
 
     /// `(border (external yes|no) (header yes|no) [(stroke ...)])`
     struct TableBorder {
-        std::optional<bool> external;
-        std::optional<bool> header;
-        std::optional<Stroke> stroke;
-        Extra extra;
+        std::optional<bool> external;  ///< Whether the line around the table is drawn.
+        std::optional<bool> header;    ///< Whether the line below its first row is drawn.
+        std::optional<Stroke> stroke;  ///< How they are drawn.
+        Extra extra;                   ///< What else it holds: comments, and members this library does not type.
 
         friend bool operator==(const TableBorder&, const TableBorder&) = default;
     };
 
     /// `(separators (rows yes|no) (cols yes|no) [(stroke ...)])`
     struct TableSeparators {
-        std::optional<bool> rows;
-        std::optional<bool> cols;
-        std::optional<Stroke> stroke;
-        Extra extra;
+        std::optional<bool> rows;      ///< Whether lines between rows are drawn.
+        std::optional<bool> cols;      ///< Whether lines between columns are drawn.
+        std::optional<Stroke> stroke;  ///< How they are drawn.
+        Extra extra;                   ///< What else it holds: comments, and members this library does not type.
 
         friend bool operator==(const TableSeparators&, const TableSeparators&) = default;
     };
 
+    /// What an end of a line is drawn with.
     enum class LineEndingStyle {
-        Arrow,
-        Circle,
-        Square,
-        ArrowOpen,
-        None
+        Arrow,      ///< `arrow`: an arrowhead.
+        Circle,     ///< `circle`.
+        Square,     ///< `square`.
+        ArrowOpen,  ///< `arrow_open`: an arrowhead of two strokes.
+        None        ///< `none`.
     };
 
     /// `(start_shape|end_shape STYLE [(length L)] [(width W)] [(stroke ...)])`
     struct LineEnding {
-        LineEndingStyle style = LineEndingStyle::None;
-        std::optional<double> length;
-        std::optional<double> width;
-        std::optional<Stroke> stroke;
-        Extra extra;
+        LineEndingStyle style = LineEndingStyle::None;  ///< What it is drawn with.
+        std::optional<double> length;                   ///< How long it is.
+        std::optional<double> width;                    ///< How wide it is.
+        std::optional<Stroke> stroke;                   ///< How its outline is drawn.
+        Extra extra;                                    ///< What else it holds: comments, and members this library does not type.
 
         friend bool operator==(const LineEnding&, const LineEnding&) = default;
     };
@@ -341,9 +349,9 @@ namespace qicad {
     /// `(field (name STRING) (value STRING))` inside a variant (of a footprint, or
     /// of a schematic symbol or sheet instance).
     struct VariantField {
-        std::string name;
-        std::string value;
-        Extra extra;
+        std::string name;   ///< The field's name.
+        std::string value;  ///< The value it has in the variant.
+        Extra extra;        ///< What else it holds: comments, and members this library does not type.
 
         friend bool operator==(const VariantField&, const VariantField&) = default;
     };
@@ -357,16 +365,16 @@ namespace qicad {
 
     /// A segment drawn with a line width.
     struct Line {
-        geo::Line2d line;
-        std::optional<double> lineWidth;
+        geo::Line2d line;                 ///< The segment's ends.
+        std::optional<double> lineWidth;  ///< How wide it is drawn.
 
         friend bool operator==(const Line&, const Line&) = default;
     };
 
     /// An axis-aligned rectangle drawn with a line width.
     struct Rectangle {
-        geo::Box2d box;
-        std::optional<double> lineWidth;
+        geo::Box2d box;                   ///< Its corners.
+        std::optional<double> lineWidth;  ///< How wide its outline is drawn.
 
         friend bool operator==(const Rectangle&, const Rectangle&) = default;
     };
@@ -374,10 +382,10 @@ namespace qicad {
     /// Filled contours with an optional outline.  Each contour's points are
     /// relative to the placement's position, rotated about it by its angle.
     struct Polygon {
-        std::optional<geo::RigidTransform> placement;
+        std::optional<geo::RigidTransform> placement;  ///< Where its contours are placed.
         /// The outline width.
         std::optional<double> lineWidth;
-        std::vector<geo::Polygon2d> contours;
+        std::vector<geo::Polygon2d> contours;  ///< Its contours, each closed.
 
         friend bool operator==(const Polygon&, const Polygon&) = default;
     };
@@ -385,9 +393,9 @@ namespace qicad {
     /// An embedded image.  `data` holds the encoded image bytes, whichever
     /// encoding they use (a PNG, or a JPEG).
     struct Bitmap {
-        std::optional<Vector2d> position;
-        std::optional<double> scale;
-        std::vector<std::uint8_t> data;
+        std::optional<Vector2d> position;  ///< Where its centre is.
+        std::optional<double> scale;       ///< How much it is scaled.
+        std::vector<std::uint8_t> data;    ///< The image file's bytes.
 
         friend bool operator==(const Bitmap&, const Bitmap&) = default;
     };

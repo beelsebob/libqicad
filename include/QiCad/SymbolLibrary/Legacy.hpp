@@ -1,5 +1,6 @@
-// Members of the symbol library file kept only for older files.  The
-// conventions of SymbolLibrary.hpp apply.
+/// @file
+/// Members of the symbol library file kept only for older files.  The
+/// conventions of SymbolLibrary.hpp apply.
 #pragma once
 
 #include <optional>
@@ -17,8 +18,10 @@ namespace qicad::symbolLibrary {
         /// format identifies the producer with `generator`.
         [[nodiscard]] const std::optional<LegacyHost>& host() const noexcept { return _host; }
 
+        /// As above, to change.
         [[nodiscard]] std::optional<LegacyHost>& host() noexcept { return _host; }
 
+        /// Replace `host`.
         void setHost(std::optional<LegacyHost> value) { _host = std::move(value); }
 
         friend bool operator==(const Legacy&, const Legacy&) = default;

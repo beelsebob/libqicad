@@ -1,4 +1,5 @@
-// Internal: paths as they appear in names and messages.
+/// @file
+/// Internal: paths as they appear in names and messages.
 #pragma once
 
 #include <filesystem>
@@ -34,6 +35,7 @@ namespace qicad::detail {
         return {text.begin(), text.end()};
     }
 
+    /// The path that `text`, in UTF-8, spells.
     inline std::filesystem::path fromUtf8(std::string_view text) {
         return std::filesystem::path(std::u8string(text.begin(), text.end()));
     }

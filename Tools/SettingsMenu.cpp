@@ -1,4 +1,5 @@
-// The settings menu of `qicad boardSetting interact`: see SettingsMenu.hpp.
+/// @file
+/// The settings menu of `qicad boardSetting interact`: see SettingsMenu.hpp.
 #include "SettingsMenu.hpp"
 
 #include <algorithm>
@@ -288,6 +289,7 @@ namespace qicad::tool {
             return (luminance + 0.05) / 0.05 > 1.05 / (luminance + 0.05) ? Rgb{0, 0, 0} : Rgb{255, 255, 255};
         }
 
+        /// A colour by hue, saturation and lightness.
         struct Hsl {
             double hue = 0;         ///< 0 to 360
             double saturation = 0;  ///< 0 to 100
@@ -345,6 +347,7 @@ namespace qicad::tool {
 
         constexpr std::size_t gap = 3;  ///< Blanks between columns.
 
+        /// The menu as it runs: the rows it shows, and what each key does to them.
         class Menu {
         public:
             Menu(SettingsSource& source, KeySource& keys, Screen& screen) : _source(source), _keys(keys), _screen(screen) {
@@ -365,10 +368,12 @@ namespace qicad::tool {
             }
 
         private:
+            /// What keys are taken for.
             enum class Mode { Browse, Find, Edit, Choose, Colour, Confirm, Help };
 
             /// A line of the list.
             struct Row {
+                /// What the line is of.
                 enum class Kind { Setting, Group, Add, Delete };
                 Kind kind = Kind::Setting;
                 std::string label;

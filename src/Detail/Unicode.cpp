@@ -1,5 +1,6 @@
-// Internal: canonical caseless comparison of names (Unicode canonical
-// decomposition, canonical ordering and full case folding).
+/// @file
+/// Internal: canonical caseless comparison of names (Unicode canonical
+/// decomposition, canonical ordering and full case folding).
 #include "Detail/Unicode.hpp"
 
 #include <algorithm>
@@ -14,12 +15,14 @@
 namespace qicad::detail {
     namespace {
 
+        /// A character and where in the table its decomposition is.
         struct Mapping {
             char32_t codePoint;
             std::uint32_t offset;
             std::uint8_t length;
         };
 
+        /// Characters of one combining class.
         struct CombiningRange {
             char32_t first;
             char32_t last;

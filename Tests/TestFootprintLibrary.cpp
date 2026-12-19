@@ -1,4 +1,5 @@
-// Footprint library directories (.pretty).
+/// @file
+/// Footprint library directories (.pretty).
 #include <filesystem>
 #include <fstream>
 #include <iterator>

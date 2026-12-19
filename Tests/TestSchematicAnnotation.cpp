@@ -1,4 +1,5 @@
-// Annotating schematics: Schematic::annotate() and Schematic::clearAnnotation().
+/// @file
+/// Annotating schematics: Schematic::annotate() and Schematic::clearAnnotation().
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>

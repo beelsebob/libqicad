@@ -1,6 +1,7 @@
-// Board::updateFromSchematic() and Board::updateFromNetlist(): forward
-// annotation, as `docs/Schematic and Board Synchronization.md` describes it,
-// with the conventions Board.hpp gives where it leaves the choice.
+/// @file
+/// Board::updateFromSchematic() and Board::updateFromNetlist(): forward
+/// annotation, as `docs/Schematic and Board Synchronization.md` describes it,
+/// with the conventions Board.hpp gives where it leaves the choice.
 #include <algorithm>
 #include <cctype>
 #include <cmath>

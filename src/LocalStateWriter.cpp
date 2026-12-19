@@ -1,4 +1,5 @@
-// LocalState -> JSON.
+/// @file
+/// LocalState -> JSON.
 #include <algorithm>
 #include <string>
 #include <vector>

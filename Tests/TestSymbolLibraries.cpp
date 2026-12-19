@@ -1,6 +1,7 @@
-// Finding library symbols: path variables, flattening derived symbols, looking
-// symbols up through library tables, and comparing a schematic's cached copy
-// with its library's.
+/// @file
+/// Finding library symbols: path variables, flattening derived symbols, looking
+/// symbols up through library tables, and comparing a schematic's cached copy
+/// with its library's.
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>

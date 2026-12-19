@@ -1,4 +1,5 @@
-// Data Matrix ECC 200 encoding (ISO/IEC 16022:2006).
+/// @file
+/// Data Matrix ECC 200 encoding (ISO/IEC 16022:2006).
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -14,8 +15,8 @@ namespace qicad::detail::datamatrix {
 
     namespace {
 
-        // Table 7: symbol rows and columns, data region rows and columns,
-        // data and error correction codewords, and interleaved blocks.
+        /// Table 7: symbol rows and columns, data region rows and columns,
+        /// data and error correction codewords, and interleaved blocks.
         constexpr std::array<SymbolSize, 30> sizes{{
             {10, 10, 8, 8, 3, 5, 1},
             {12, 12, 10, 10, 5, 7, 1},
@@ -51,7 +52,7 @@ namespace qicad::detail::datamatrix {
 
         constexpr std::size_t squareSizes = 24;
 
-        // GF(2^8) with the prime modulus x^8 + x^5 + x^3 + x^2 + 1 (5.7.1).
+        /// GF(2^8) with the prime modulus x^8 + x^5 + x^3 + x^2 + 1 (5.7.1).
         struct Field {
             std::array<std::uint8_t, 512> exp{};
             std::array<int, 256> log{};

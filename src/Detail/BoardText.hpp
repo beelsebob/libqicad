@@ -1,7 +1,8 @@
-// Internal: a board's text as it is drawn, its variables expanded.  Expanded text
-// is derived from the board, so jobs hold it apart from the items, and expand
-// only what an edit could have changed: a text is expanded again when its own
-// item changes, or when something it was seen to read does.
+/// @file
+/// Internal: a board's text as it is drawn, its variables expanded.  Expanded text
+/// is derived from the board, so jobs hold it apart from the items, and expand
+/// only what an edit could have changed: a text is expanded again when its own
+/// item changes, or when something it was seen to read does.
 #pragma once
 
 #include <cstddef>
@@ -40,6 +41,7 @@ namespace qicad::detail {
     /// While one exists on a thread, expanding text there notes what it reads.
     class RecordingTextInputs {
     public:
+        /// Notes in `into` what this thread reads from now on.
         explicit RecordingTextInputs(TextInputs& into) noexcept;
         RecordingTextInputs(const RecordingTextInputs&) = delete;
         RecordingTextInputs& operator=(const RecordingTextInputs&) = delete;
@@ -69,6 +71,7 @@ namespace qicad::detail {
         /// The items this run actually expanded.
         std::set<ItemId> expanded;
 
+        /// What is held for the item `id`; null for nothing.
         [[nodiscard]] std::shared_ptr<const ShownItem> held(ItemId id) const {
             const auto found = items.find(id);
             return found == items.end() ? nullptr : found->second;

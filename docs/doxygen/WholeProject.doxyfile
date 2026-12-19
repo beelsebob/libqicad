@@ -1,0 +1,38 @@
+# The reference for work on the project itself: the public API, what implements
+# it, the tools and the tests, with private members and the source.  Made in
+# docs/project by the `docs` build target, or from the top of the checkout by
+# `doxygen docs/doxygen/WholeProject.doxyfile`.
+
+@INCLUDE                = docs/doxygen/Common.doxyfile
+
+PROJECT_BRIEF           = "Reading, checking and writing KiCad files: the whole project"
+OUTPUT_DIRECTORY        = docs/project
+
+INPUT                   = include src Tools Tests docs/doxygen/WholeProject.md \
+                          docs/doxygen/Namespaces.dox docs/doxygen/InternalNamespaces.dox
+FILE_PATTERNS          += *.md *.dox
+USE_MDFILE_AS_MAINPAGE  = docs/doxygen/WholeProject.md
+RECURSIVE               = YES
+EXCLUDE                 = Tests/Data Tests/FreeCAD
+
+# Everything, described or not.
+EXTRACT_ALL             = YES
+EXTRACT_PRIVATE         = YES
+EXTRACT_STATIC          = YES
+EXTRACT_PACKAGE         = YES
+EXTRACT_LOCAL_CLASSES   = YES
+EXTRACT_ANON_NSPACES    = YES
+SOURCE_BROWSER          = YES
+WARN_IF_UNDOCUMENTED    = NO
+
+# Doxygen does not follow `namespace fs = std::filesystem`, so would not know a
+# definition that says `fs::path` for the one declared.  The source shown is
+# the file's own.
+INPUT_FILTER            = "sed -e 's/fs::path/std::filesystem::path/g'"
+
+# Every TEST_CASE would be a function of one name, so they are left out; the
+# tests' files and what they share are not.
+MACRO_EXPANSION         = YES
+EXPAND_ONLY_PREDEF      = YES
+PREDEFINED             += "TEST_CASE(name)=static void testCase()"
+EXCLUDE_SYMBOLS         = testCase

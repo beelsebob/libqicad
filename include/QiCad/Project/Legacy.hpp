@@ -1,5 +1,6 @@
-// Members of the project file kept only for older files.  The conventions of
-// Project.hpp apply.
+/// @file
+/// Members of the project file kept only for older files.  The conventions of
+/// Project.hpp apply.
 #pragma once
 
 #include <optional>
@@ -19,22 +20,28 @@ namespace qicad::project {
         /// `sheets[]`: legacy project-manager entries.
         [[nodiscard]] const std::vector<LegacyEntry>& sheets() const noexcept { return _sheets; }
 
+        /// As above, to change.
         [[nodiscard]] std::vector<LegacyEntry>& sheets() noexcept { return _sheets; }
 
+        /// Replace `sheets`.
         void setSheets(std::vector<LegacyEntry> value) { _sheets = std::move(value); }
 
         /// `boards[]`: legacy project-manager entries.
         [[nodiscard]] const std::vector<LegacyEntry>& boards() const noexcept { return _boards; }
 
+        /// As above, to change.
         [[nodiscard]] std::vector<LegacyEntry>& boards() noexcept { return _boards; }
 
+        /// Replace `boards`.
         void setBoards(std::vector<LegacyEntry> value) { _boards = std::move(value); }
 
         /// `time_domain_parameters`: obsolete; retained verbatim.
         [[nodiscard]] const std::optional<Json>& timeDomainParameters() const noexcept { return _timeDomainParameters; }
 
+        /// As above, to change.
         [[nodiscard]] std::optional<Json>& timeDomainParameters() noexcept { return _timeDomainParameters; }
 
+        /// Replace `time_domain_parameters`.
         void setTimeDomainParameters(std::optional<Json> value) { _timeDomainParameters = std::move(value); }
 
         friend bool operator==(const Legacy&, const Legacy&) = default;

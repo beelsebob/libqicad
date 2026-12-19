@@ -1,3 +1,5 @@
+/// @file
+/// The shape molten solder takes.
 #include <algorithm>
 #include <cmath>
 #include <map>

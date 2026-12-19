@@ -1,5 +1,6 @@
-// The electrical clearance between copper items of a board, under its
-// project's net classes and its custom design rules.
+/// @file
+/// The electrical clearance between copper items of a board, under its
+/// project's net classes and its custom design rules.
 #pragma once
 
 #include <compare>
@@ -36,9 +37,9 @@ namespace qicad {
         /// `items`), or a cell of a table that is either (an index into its
         /// `cells`).
         struct ItemReference {
-            std::size_t item = 0;
-            std::optional<std::size_t> child;
-            std::optional<std::size_t> cell{};
+            std::size_t item = 0;               ///< The index of the top-level item.
+            std::optional<std::size_t> child;   ///< The index of the footprint's child.
+            std::optional<std::size_t> cell{};  ///< The index of the table's cell.
 
             friend bool operator==(const ItemReference&, const ItemReference&) = default;
             friend auto operator<=>(const ItemReference&, const ItemReference&) = default;
@@ -56,9 +57,10 @@ namespace qicad {
             None,       ///< Nothing set one: the clearance is 0.
         };
 
+        /// A clearance, and where it came from.
         struct Clearance {
-            double value = 0.0;  ///< mm; a rule may make it negative.
-            ClearanceSource source = ClearanceSource::None;
+            double value = 0.0;                              ///< mm; a rule may make it negative.
+            ClearanceSource source = ClearanceSource::None;  ///< What it was taken from.
             /// The rule's name, for ClearanceSource::Rule; for
             /// ClearanceSource::NetClass, the name of the net class whose clearance it is.
             std::string rule;
@@ -70,9 +72,9 @@ namespace qicad {
 
         /// The clearance a zone keeps from one item on one of its layers.
         struct ZoneClearance {
-            ItemReference item;
-            std::string layer;
-            Clearance clearance;
+            ItemReference item;   ///< The item it keeps clear of.
+            std::string layer;    ///< The layer it does so on.
+            Clearance clearance;  ///< How far.
 
             friend bool operator==(const ZoneClearance&, const ZoneClearance&) = default;
         };
@@ -83,8 +85,8 @@ namespace qicad {
             /// `hole_aspect_ratio`, `microvia_stack_depth`, `track_angle` and `via_count`.
             /// A length a rule gives as a time is not taken (see warnings()).
             double value = 0.0;
-            std::string rule;  ///< The rule's name.
-            std::optional<customRules::Severity> severity{};
+            std::string rule;                                 ///< The rule's name.
+            std::optional<customRules::Severity> severity{};  ///< The rule's `severity`, if it gives one.
 
             friend bool operator==(const RuleBound&, const RuleBound&) = default;
         };
@@ -92,9 +94,9 @@ namespace qicad {
         /// The `min`, `opt` and `max` the custom rules give a constraint, each from the
         /// last matching rule giving it, as a later rule replaces only what it states.
         struct RuleBounds {
-            std::optional<RuleBound> min;
-            std::optional<RuleBound> opt;
-            std::optional<RuleBound> max;
+            std::optional<RuleBound> min;  ///< The least allowed, if a rule gives one.
+            std::optional<RuleBound> opt;  ///< The value preferred, if a rule gives one.
+            std::optional<RuleBound> max;  ///< The most allowed, if a rule gives one.
 
             /// Whether a rule was selected at all, which replaces what would otherwise
             /// apply whichever of them it states.
@@ -108,26 +110,26 @@ namespace qicad {
         struct SelectedRule {
             /// Its place among the rules applied, which tells apart two rules of one name.
             std::size_t index = 0;
-            std::string rule;  ///< Its name.
-            std::optional<customRules::Severity> severity{};
-            std::optional<double> min;
-            std::optional<double> opt;
-            std::optional<double> max;
+            std::string rule;                                 ///< Its name.
+            std::optional<customRules::Severity> severity{};  ///< Its `severity`, if it gives one.
+            std::optional<double> min;                        ///< The least it allows, if it gives one.
+            std::optional<double> opt;                        ///< The value it prefers, if it gives one.
+            std::optional<double> max;                        ///< The most it allows, if it gives one.
             /// Whether its values are times, in picoseconds, rather than lengths in millimetres.
             bool time = false;
             /// `skew`'s `(within_diff_pairs)`.
             bool withinDifferentialPairs = false;
             /// `return_path`'s layer, and the pattern its zones' nets must match, if it gives one.
             std::string referenceLayer{};
-            std::optional<std::string> referenceNet{};
+            std::optional<std::string> referenceNet{};  ///< The pattern `return_path`'s zones' nets must match, if it gives one.
 
             friend bool operator==(const SelectedRule&, const SelectedRule&) = default;
         };
 
         /// A rule found by a constraint that gives no value.
         struct RuleMatch {
-            std::string rule;  ///< The rule's name.
-            std::optional<customRules::Severity> severity{};
+            std::string rule;                                 ///< The rule's name.
+            std::optional<customRules::Severity> severity{};  ///< The rule's `severity`, if it gives one.
 
             friend bool operator==(const RuleMatch&, const RuleMatch&) = default;
         };
@@ -135,7 +137,7 @@ namespace qicad {
         /// An assertion that does not hold of an item.
         struct BrokenAssertion {
             std::string expression;  ///< As the rule gives it.
-            RuleMatch rule;
+            RuleMatch rule;          ///< The rule it is of.
 
             friend bool operator==(const BrokenAssertion&, const BrokenAssertion&) = default;
         };
@@ -205,6 +207,8 @@ namespace qicad {
         /// gives, and `rules` (none: no custom rules).  `environment` is for what
         /// else conditions ask, such as a footprint's component classes.
         ClearanceResolver(const Board& board, const Environment& environment, const drc::Fallbacks& fallbacks, const CustomRules* rules);
+        /// The clearances of `board` under `fallbacks` in place of the project's, and the rules of
+        /// `context`.
         ClearanceResolver(const Board& board, const ProjectContext& context, const drc::Fallbacks& fallbacks);
 
         // A temporary board would be gone before the first lookup.
@@ -232,15 +236,18 @@ namespace qicad {
         /// layer.
         [[nodiscard]] std::optional<board::Clearance> ownClearance(const board::ItemReference& item, const std::string& layer) const;
 
-        // The other constraints of the custom rules: `physical_clearance`,
-        // `hole_clearance`, `physical_hole_clearance`, `edge_clearance`,
-        // `thermal_relief_gap` and `thermal_spoke_width` (lengths, a rule's
-        // `min`, or `opt` for spoke widths), and `zone_connection`.  A pair
-        // takes the value of the last rule giving the constraint whose layer
-        // selector takes the layer and whose condition holds with the items
-        // as A and B in either order, as `clearance` rules are found; the
-        // items need not be on the layer.  Besides the copper items,
-        // Edge.Cuts and Margin shapes are known, for `edge_clearance`.
+        /// @name Physical and other separations
+        ///
+        /// The other constraints of the custom rules: `physical_clearance`,
+        /// `hole_clearance`, `physical_hole_clearance`, `edge_clearance`,
+        /// `thermal_relief_gap` and `thermal_spoke_width` (lengths, a rule's
+        /// `min`, or `opt` for spoke widths), and `zone_connection`.  A pair
+        /// takes the value of the last rule giving the constraint whose layer
+        /// selector takes the layer and whose condition holds with the items
+        /// as A and B in either order, as `clearance` rules are found; the
+        /// items need not be on the layer.  Besides the copper items,
+        /// Edge.Cuts and Margin shapes are known, for `edge_clearance`.
+        /// @{
 
         /// The value the rules give the length constraint `type` for `a` and
         /// `b` on `layer`; none when no rule matches, or either is no item
@@ -253,21 +260,25 @@ namespace qicad {
                                                                                 const std::string& layer) const;
         /// The largest value the rules give any of those length constraints.
         [[nodiscard]] double largestRuleValue() const noexcept;
+        /// @}
 
-        // The bounds of the constraints checks measure by: `hole_clearance`,
-        // `physical_hole_clearance`, `physical_clearance`, `edge_clearance`, `hole_to_hole`,
-        // `hole_size`, `hole_aspect_ratio`, `annular_width`, `via_diameter`,
-        // `microvia_stack_depth`, `track_width`, `track_segment_length`, `track_angle`,
-        // `text_height`, `text_thickness`, `connection_width`, `courtyard_clearance`,
-        // `silk_clearance`, `solder_mask_expansion`, `solder_paste_abs_margin` and
-        // `solder_paste_rel_margin` (their `opt`) and `min_resolved_spokes` (a count, its `min`).  Besides the copper items, a drilled pad with no copper is known here, as are a
-        // table's cells, and if a rule gives `physical_clearance`, `physical_hole_clearance`,
-        // `silk_clearance` or `bridged_mask`,
-        // whatever is on a non-copper physical layer (see detail::physicalLayer()); and if a rule
-        // gives `text_height`,
-        // `text_thickness`, `disallow` or `assertion`, every item on any layer, rule areas and
-        // hidden footprint text too.  A footprint may be either of a pair, by its courtyard, or an
-        // item alone.
+        /// @name Bounds that checks measure by
+        ///
+        /// The bounds of the constraints checks measure by: `hole_clearance`,
+        /// `physical_hole_clearance`, `physical_clearance`, `edge_clearance`, `hole_to_hole`,
+        /// `hole_size`, `hole_aspect_ratio`, `annular_width`, `via_diameter`,
+        /// `microvia_stack_depth`, `track_width`, `track_segment_length`, `track_angle`,
+        /// `text_height`, `text_thickness`, `connection_width`, `courtyard_clearance`,
+        /// `silk_clearance`, `solder_mask_expansion`, `solder_paste_abs_margin` and
+        /// `solder_paste_rel_margin` (their `opt`) and `min_resolved_spokes` (a count, its `min`).  Besides the copper items, a drilled pad with no copper is known here, as are a
+        /// table's cells, and if a rule gives `physical_clearance`, `physical_hole_clearance`,
+        /// `silk_clearance` or `bridged_mask`,
+        /// whatever is on a non-copper physical layer (see detail::physicalLayer()); and if a rule
+        /// gives `text_height`,
+        /// `text_thickness`, `disallow` or `assertion`, every item on any layer, rule areas and
+        /// hidden footprint text too.  A footprint may be either of a pair, by its courtyard, or an
+        /// item alone.
+        /// @{
 
         /// The bounds the rules give the constraint `type` for `item` alone on `layer`,
         /// each rule's layer selector taking the layer and its condition holding with the
@@ -282,11 +293,15 @@ namespace qicad {
         [[nodiscard]] std::optional<double> largestRuleValue(customRules::ConstraintType type) const;
         /// Each positive `min` the rules give the constraint `type`, once, least first.
         [[nodiscard]] std::vector<double> ruleMinimums(customRules::ConstraintType type) const;
+        /// @}
 
-        // What gives no bounds to measure by: `disallow`, `assertion`, `via_dangling` and
-        // `bridged_mask`.  An
-        // item is tested on each layer it is on, and with none if it is on none the resolver
-        // knows, as far as the first that the rule's layer selector and condition take.
+        /// @name Constraints without bounds
+        ///
+        /// What gives no bounds to measure by: `disallow`, `assertion`, `via_dangling` and
+        /// `bridged_mask`.  An
+        /// item is tested on each layer it is on, and with none if it is on none the resolver
+        /// knows, as far as the first that the rule's layer selector and condition take.
+        /// @{
 
         /// Whether a rule that can be applied gives the constraint `type`.
         [[nodiscard]] bool hasRule(customRules::ConstraintType type) const noexcept;
@@ -331,6 +346,7 @@ namespace qicad {
 
         /// What could not be taken into account, each naming its rule.
         [[nodiscard]] const std::vector<Error>& warnings() const noexcept;
+        /// @}
 
     private:
         std::unique_ptr<detail::ClearanceData> _data;

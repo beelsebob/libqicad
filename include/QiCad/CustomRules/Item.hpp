@@ -1,4 +1,5 @@
-// The items of a custom rules file.  The conventions of CustomRules.hpp apply.
+/// @file
+/// The items of a custom rules file.  The conventions of CustomRules.hpp apply.
 #pragma once
 
 #include <variant>
@@ -11,7 +12,9 @@ namespace qicad::customRules {
     struct RuleItem;
     struct UnexpandedRuleItem;
 
+    /// A RuleItem held by pointer, copied with what holds it.
     using RuleItemPtr = Indirect<RuleItem>;
+    /// A UnexpandedRuleItem held by pointer, copied with what holds it.
     using UnexpandedRuleItemPtr = Indirect<UnexpandedRuleItem>;
 
     /// A rule, a rule kept unexpanded, or a node kept as it is: a comment, or

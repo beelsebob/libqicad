@@ -1,4 +1,5 @@
-// Finding things in a schematic.
+/// @file
+/// Finding things in a schematic.
 #include <map>
 #include <set>
 #include <string>

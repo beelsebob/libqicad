@@ -1,5 +1,6 @@
-// Where KiCad's libraries are: see LibraryPaths.hpp and `docs/Library Table
-// File Format.md`.
+/// @file
+/// Where KiCad's libraries are: see LibraryPaths.hpp and `docs/Library Table
+/// File Format.md`.
 #include "QiCad/LibraryPaths.hpp"
 
 #include <algorithm>

@@ -1,10 +1,11 @@
-// Internal: model-to-JSON encoding helpers.
-//
-// Encoding never silently loses information: problems that would make the
-// output unrepresentable (an `extra` that is not an object, an enumerator
-// with no JSON spelling, colliding member names) are recorded in the
-// WriteContext.  Value-level validation is done afterwards by re-reading the
-// produced JSON with the same parsers used for reading.
+/// @file
+/// Internal: model-to-JSON encoding helpers.
+///
+/// Encoding never silently loses information: problems that would make the
+/// output unrepresentable (an `extra` that is not an object, an enumerator
+/// with no JSON spelling, colliding member names) are recorded in the
+/// WriteContext.  Value-level validation is done afterwards by re-reading the
+/// produced JSON with the same parsers used for reading.
 #pragma once
 
 #include <array>
@@ -23,6 +24,7 @@
 
 namespace qicad::detail {
 
+    /// How a document is being written, and what was found that cannot be.
     class WriteContext {
     public:
         /// When set, the path of every `extra` member `beginObject` is given is
@@ -31,14 +33,17 @@ namespace qicad::detail {
         /// KiCad 10").
         std::vector<std::string>* unknownMembers = nullptr;
 
+        /// Records that what is at `path` cannot be written, unless something was already.
         void fail(ErrorCode code, std::string_view path, std::string_view detail) {
             if (!_error) {
                 _error = Error{code, displayPath(path) + ": " + std::string(detail)};
             }
         }
 
+        /// Whether something cannot be written.
         [[nodiscard]] bool failed() const noexcept { return _error.has_value(); }
 
+        /// The first thing found that cannot be written, if any.
         [[nodiscard]] const std::optional<Error>& error() const noexcept { return _error; }
 
     private:
@@ -47,14 +52,17 @@ namespace qicad::detail {
 
     // Primitive encoders.  Model-specific overloads (declared by each format's
     // writer before use) follow the same signature.
+    /// `value` as JSON.
     inline Json encode(WriteContext&, const std::string&, bool value) {
         return value;
     }
 
+    /// `value` as JSON.
     inline Json encode(WriteContext&, const std::string&, std::int64_t value) {
         return value;
     }
 
+    /// `value` as JSON; it must be finite.
     inline Json encode(WriteContext&, const std::string&, double value) {
         return value;
     }
@@ -64,14 +72,17 @@ namespace qicad::detail {
         return value.degrees();
     }
 
+    /// `value` as JSON.
     inline Json encode(WriteContext&, const std::string&, const std::string& value) {
         return value;
     }
 
+    /// `value` as JSON.
     inline Json encode(WriteContext&, const std::string&, const Uuid& value) {
         return value.str();
     }
 
+    /// `value` itself.
     inline Json encode(WriteContext&, const std::string&, const Json& value) {
         return value;
     }
@@ -93,15 +104,19 @@ namespace qicad::detail {
     /// Builds one JSON object on top of the model's `extra`.
     class ObjectWriter {
     public:
+        /// A writer of the object at `path`, which starts with the members of `extra`.
         ObjectWriter(WriteContext& ctx, std::string path, const Json& extra) : _ctx(ctx), _path(std::move(path)), _object(beginObject(_ctx, _path, extra)) {}
 
         ObjectWriter(const ObjectWriter&) = delete;
         ObjectWriter& operator=(const ObjectWriter&) = delete;
 
+        /// How the document is being written.
         [[nodiscard]] WriteContext& context() noexcept { return _ctx; }
 
+        /// Where the object is.
         [[nodiscard]] const std::string& path() const noexcept { return _path; }
 
+        /// Writes `value` as the member `key`, if there is one.
         template <class T>
         void optional(std::string_view key, const std::optional<T>& value) {
             if (value) {
@@ -117,6 +132,7 @@ namespace qicad::detail {
             }
         }
 
+        /// Writes `value` as the member `key`.
         template <class T>
         void required(std::string_view key, const T& value) {
             const std::string name(key);
@@ -131,6 +147,7 @@ namespace qicad::detail {
             }
         }
 
+        /// Takes the object written.
         [[nodiscard]] Json take() { return std::move(_object); }
 
     private:
@@ -139,6 +156,7 @@ namespace qicad::detail {
         Json _object;
     };
 
+    /// `values` as a JSON array.
     template <class T>
     Json encode(WriteContext& ctx, const std::string& path, const std::vector<T>& values) {
         Json out = Json::array();
@@ -148,6 +166,7 @@ namespace qicad::detail {
         return out;
     }
 
+    /// `values` as a JSON object.
     template <class T>
     Json encode(WriteContext& ctx, const std::string& path, const std::map<std::string, T>& values) {
         Json out = Json::object();
@@ -157,6 +176,7 @@ namespace qicad::detail {
         return out;
     }
 
+    /// `values` as a JSON array.
     template <class T, std::size_t N>
     Json encode(WriteContext& ctx, const std::string& path, const std::array<T, N>& values) {
         Json out = Json::array();

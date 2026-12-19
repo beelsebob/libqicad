@@ -1,6 +1,7 @@
-// A document drawn as pages of painting operations, in drawing coordinates,
-// for the PDF, PostScript and SVG writers to write out each in its own
-// format.
+/// @file
+/// A document drawn as pages of painting operations, in drawing coordinates,
+/// for the PDF, PostScript and SVG writers to write out each in its own
+/// format.
 #pragma once
 
 #include <algorithm>
@@ -37,6 +38,7 @@ namespace qicad::detail {
         Vector2d origin;  ///< The drawing point at the page's lower left corner.
         double pageHeight = 0.0;
 
+        /// The page point that the drawing point `p` is at.
         [[nodiscard]] Vector2d operator()(const Vector2d& p) const {
             return Vector2d((p.x() - origin.x()) * scale, pageHeight - (p.y() - origin.y()) * scale);
         }
@@ -196,6 +198,7 @@ namespace qicad::detail {
         /// decode it, or it has no pixels.
         [[nodiscard]] Result<std::size_t> add(std::span<const std::uint8_t> bytes, bool bmp = false);
 
+        /// The images, each once.
         [[nodiscard]] const std::vector<DrawnImage>& images() const noexcept { return _images; }
 
         /// Takes the images, leaving none.

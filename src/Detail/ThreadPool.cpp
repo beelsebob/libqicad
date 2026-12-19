@@ -1,3 +1,5 @@
+/// @file
+/// The threads background work shares: see ThreadPool.hpp.
 #include "Detail/ThreadPool.hpp"
 
 #include "QiCad/Geometry/Parallel.hpp"

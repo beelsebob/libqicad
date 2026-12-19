@@ -1,5 +1,6 @@
-// Page numbers: how missing and repeated ones are repaired, and
-// Schematic::renumberPages(), which saves that.
+/// @file
+/// Page numbers: how missing and repeated ones are repaired, and
+/// Schematic::renumberPages(), which saves that.
 #include <filesystem>
 #include <memory>
 #include <optional>

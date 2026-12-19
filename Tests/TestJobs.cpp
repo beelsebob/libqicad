@@ -1,5 +1,6 @@
-// The job engine, with jobs whose running the tests control: when each runs,
-// finishes and fails, and what it sees.
+/// @file
+/// The job engine, with jobs whose running the tests control: when each runs,
+/// finishes and fails, and what it sees.
 #include <array>
 #include <atomic>
 #include <chrono>

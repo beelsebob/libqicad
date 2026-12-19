@@ -1,3 +1,5 @@
+/// @file
+/// Schematics drawn.
 #include <algorithm>
 #include <array>
 #include <cmath>

@@ -1,9 +1,10 @@
-// Design rule reports in the form KiCad writes them to a file: drc::reportFile().
-//
-// The form is taken from a report KiCad wrote, which the specification does not give.
-// What that report shows none of is marked * where it is decided here: the titles of
-// most checks, what most measured bounds are called, how most items are named, and
-// how ignored and excluded violations are listed.
+/// @file
+/// Design rule reports in the form KiCad writes them to a file: drc::reportFile().
+///
+/// The form is taken from a report KiCad wrote, which the specification does not give.
+/// What that report shows none of is marked * where it is decided here: the titles of
+/// most checks, what most measured bounds are called, how most items are named, and
+/// how ignored and excluded violations are listed.
 #include "QiCad/DesignRules.hpp"
 
 #include <algorithm>

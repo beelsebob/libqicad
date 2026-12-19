@@ -1,4 +1,5 @@
-// Schematic images.  The conventions of Schematic.hpp apply.
+/// @file
+/// Schematic images.  The conventions of Schematic.hpp apply.
 #pragma once
 
 #include <optional>
@@ -15,13 +16,14 @@ namespace qicad::schematic {
     /// an image neither can read keeps its stored scale.
     struct ImageItem : public qicad::PositionedItem {
     public:
+        /// An empty image centred on `position`.
         explicit ImageItem(const geo::RigidTransform& position = {})
         : PositionedItem(position)
         {}
 
-        std::optional<double> scale;
-        StringList data;  ///< Base64 chunks; concatenate before decoding.
-        CustomProperties customProperties;
+        std::optional<double> scale;        ///< How much it is scaled.
+        StringList data;                    ///< Base64 chunks; concatenate before decoding.
+        CustomProperties customProperties;  ///< Its `custom_property` records.
 
         friend bool operator==(const ImageItem&, const ImageItem&) = default;
 

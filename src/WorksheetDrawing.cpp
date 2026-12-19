@@ -1,4 +1,5 @@
-// A worksheet drawn onto a page: see Detail/WorksheetDrawing.hpp.
+/// @file
+/// A worksheet drawn onto a page: see Detail/WorksheetDrawing.hpp.
 #include "Detail/WorksheetDrawing.hpp"
 
 #include <algorithm>
@@ -16,6 +17,7 @@ namespace qicad::detail {
 
     namespace {
 
+        /// A paper size and its name, in millimetres.
         struct NamedPaper {
             std::string_view name;
             double longSide;
@@ -24,7 +26,7 @@ namespace qicad::detail {
 
         constexpr double inch = 25.4;
 
-        // ISO 216 and ANSI sizes, and the US names, in millimetres.
+        /// ISO 216 and ANSI sizes, and the US names, in millimetres.
         constexpr std::array<NamedPaper, 14> namedPapers{{
             {"A5", 210.0, 148.0},
             {"A4", 297.0, 210.0},

@@ -1,4 +1,5 @@
-// The footprint libraries an application sees: see FootprintLibraries.hpp.
+/// @file
+/// The footprint libraries an application sees: see FootprintLibraries.hpp.
 #include "QiCad/FootprintLibraries.hpp"
 
 #include <string>

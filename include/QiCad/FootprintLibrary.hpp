@@ -1,22 +1,23 @@
-// Data model of a KiCad footprint library directory (conventionally
-// `NAME.pretty`).
-//
-// A footprint library is not a document: it is a directory whose immediate
-// regular files named `ITEM.kicad_mod` are its members, one footprint each.
-// There is no header, manifest, index or library-wide version.  The item name
-// is the file-name stem (the extension removed once: `A.B.kicad_mod` is item
-// `A.B`), never the name written inside the footprint record.  Other files and
-// subdirectories are not members: they are never parsed, and are left in place
-// when items are written or deleted.
-//
-// Item identity is exact and case-sensitive: names are compared as text,
-// byte for byte, with no case folding, and the extension must be exactly
-// lower-case `.kicad_mod`.  Every such file is a candidate member, dot-prefixed
-// ones (`._NAME.kicad_mod`) included.  Names that differ only by case are
-// distinct items; lenient reading warns that such a library is not portable
-// to case-insensitive filesystems.  Portability rules on names
-// (isPortableFootprintItemName) are a write policy: existing members are
-// read whatever their names.
+/// @file
+/// Data model of a KiCad footprint library directory (conventionally
+/// `NAME.pretty`).
+///
+/// A footprint library is not a document: it is a directory whose immediate
+/// regular files named `ITEM.kicad_mod` are its members, one footprint each.
+/// There is no header, manifest, index or library-wide version.  The item name
+/// is the file-name stem (the extension removed once: `A.B.kicad_mod` is item
+/// `A.B`), never the name written inside the footprint record.  Other files and
+/// subdirectories are not members: they are never parsed, and are left in place
+/// when items are written or deleted.
+///
+/// Item identity is exact and case-sensitive: names are compared as text,
+/// byte for byte, with no case folding, and the extension must be exactly
+/// lower-case `.kicad_mod`.  Every such file is a candidate member, dot-prefixed
+/// ones (`._NAME.kicad_mod`) included.  Names that differ only by case are
+/// distinct items; lenient reading warns that such a library is not portable
+/// to case-insensitive filesystems.  Portability rules on names
+/// (isPortableFootprintItemName) are a write policy: existing members are
+/// read whatever their names.
 #pragma once
 
 #include <filesystem>
@@ -98,23 +99,28 @@ namespace qicad {
         /// The identifier of each element of `items`, by index.
         [[nodiscard]] const std::vector<ItemId>& itemIds() const { return idsOf(&footprintLibrary::Content::items); }
 
+        /// The index in `items` of the element with this identifier, if any.
         [[nodiscard]] std::optional<std::size_t> indexOf(ItemId id) const { return indexIn(&footprintLibrary::Content::items, id); }
 
+        /// The element of `items` with this identifier, or nullptr.
         [[nodiscard]] const footprintLibrary::Item* find(ItemId id) const { return findIn(&footprintLibrary::Content::items, id); }
 
         /// The identifier of each element of `failures`, by index.
         [[nodiscard]] const std::vector<ItemId>& failureIds() const { return idsOf(&footprintLibrary::Content::failures); }
 
+        /// The index in `failures` of the element with this identifier, if any.
         [[nodiscard]] std::optional<std::size_t> indexOfFailure(ItemId id) const { return indexIn(&footprintLibrary::Content::failures, id); }
 
+        /// The element of `failures` with this identifier, or nullptr.
         [[nodiscard]] const footprintLibrary::Failure* findFailure(ItemId id) const { return findIn(&footprintLibrary::Content::failures, id); }
 
-        // --- reading and writing --------------------------------------------------
-        //
-        // Every member is read and written as a
-        // standalone .kicad_mod file, with the rules of Footprint.  `name` arguments are item
-        // names (file-name stems), never paths: a name that is empty, `.`, `..`, or
-        // contains a path separator or NUL fails with ErrorCode::InvalidArgument.
+        /// @name Reading and writing
+        ///
+        /// Every member is read and written as a
+        /// standalone .kicad_mod file, with the rules of Footprint.  `name` arguments are item
+        /// names (file-name stems), never paths: a name that is empty, `.`, `..`, or
+        /// contains a path separator or NUL fails with ErrorCode::InvalidArgument.
+        /// @{
 
         /// Create an empty library directory (and any missing parents).  The name
         /// must end in ".pretty".  An existing directory is accepted as it is.
@@ -131,11 +137,13 @@ namespace qicad {
         /// names that differ only in the case of ASCII letters (valid, distinct
         /// items that cannot coexist on a case-insensitive filesystem).
         [[nodiscard]] static Result<FootprintLibrary> read(const std::filesystem::path& directory);
+        /// As read(directory), but as `options` says, with the diagnostics of what was read past.
         [[nodiscard]] static Result<ReadResult<FootprintLibrary>> read(const std::filesystem::path& directory, const ReadOptions& options);
 
         /// Read the item named exactly `name` (case-sensitively).  A missing item is
         /// an ErrorCode::IoError.
         [[nodiscard]] static Result<Footprint> readItem(const std::filesystem::path& directory, std::string_view name);
+        /// As readItem(), but as `options` says, with the diagnostics of what was read past.
         [[nodiscard]] static Result<ReadResult<Footprint>> readItem(const std::filesystem::path& directory, std::string_view name, const ReadOptions& options);
 
         /// Delete one item's member file, found as by FootprintLibrary::readItem.
@@ -148,6 +156,7 @@ namespace qicad {
         [[nodiscard]] static Result<void> deleteLibrary(const std::filesystem::path& directory, bool removeNonMembers = false);
 
         friend bool operator==(const FootprintLibrary&, const FootprintLibrary&) = default;
+        /// @}
     };
 
     /// Changes a FootprintLibrary within Document::transaction, recording each change.
@@ -158,8 +167,10 @@ namespace qicad {
     public:
         using MutableBase::MutableBase;
 
+        /// Replace all of `items`; every element gets a new identifier.
         void setItems(std::vector<footprintLibrary::Item> value) { set(&footprintLibrary::Content::items, std::move(value)); }
 
+        /// Replace all of `failures`; every element gets a new identifier.
         void setFailures(std::vector<footprintLibrary::Failure> value) { set(&footprintLibrary::Content::failures, std::move(value)); }
 
         /// Append to `items`, returning the new element's identifier.
@@ -170,6 +181,7 @@ namespace qicad {
             return insert(&footprintLibrary::Content::items, index, std::move(value));
         }
 
+        /// Remove the element of `items` with this identifier.
         [[nodiscard]] Result<void> removeItem(ItemId id) { return remove(&footprintLibrary::Content::items, id); }
 
         /// Replace an element's value; it keeps its identifier and position.
@@ -185,6 +197,7 @@ namespace qicad {
             return insert(&footprintLibrary::Content::failures, index, std::move(value));
         }
 
+        /// Remove the element of `failures` with this identifier.
         [[nodiscard]] Result<void> removeFailure(ItemId id) { return remove(&footprintLibrary::Content::failures, id); }
 
         /// Replace an element's value; it keeps its identifier and position.
@@ -193,6 +206,7 @@ namespace qicad {
         }
     };
 
+    /// A shared FootprintLibrary.
     using FootprintLibraryPtr = std::shared_ptr<FootprintLibrary>;
 
 }  // namespace qicad

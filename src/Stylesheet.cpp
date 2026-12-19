@@ -1,4 +1,5 @@
-// The default prototype graphics and styles of Stylesheet.
+/// @file
+/// The default prototype graphics and styles of Stylesheet.
 #include "QiCad/Stylesheet.hpp"
 
 #include <algorithm>

@@ -1,5 +1,6 @@
-// Jobset records kept verbatim by lenient reading.  The conventions of
-// Jobset.hpp apply.
+/// @file
+/// Jobset records kept verbatim by lenient reading.  The conventions of
+/// Jobset.hpp apply.
 #pragma once
 
 #include "QiCad/Common.hpp"
@@ -11,7 +12,7 @@ namespace qicad::jobset {
     /// without an id, an output of an unknown type, ...), kept verbatim so that
     /// it can be written back unchanged.  Strict writing refuses it.
     struct KeptRecord {
-        Json record;
+        Json record;  ///< The record, as read.
 
         friend bool operator==(const KeptRecord&, const KeptRecord&) = default;
     };

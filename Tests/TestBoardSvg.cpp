@@ -1,3 +1,5 @@
+/// @file
+/// Boards plotted as SVG.
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>

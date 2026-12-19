@@ -1,7 +1,8 @@
-// Netlists: the components of a schematic hierarchy and how their pins
-// connect, as `docs/Netlist Export.md` describes them, and the formats they
-// are written in.  Schematic::netlist() makes the version-E tree, and
-// Schematic::netlistFiles() and Schematic::exportNetlist() write any format.
+/// @file
+/// Netlists: the components of a schematic hierarchy and how their pins
+/// connect, as `docs/Netlist Export.md` describes them, and the formats they
+/// are written in.  Schematic::netlist() makes the version-E tree, and
+/// Schematic::netlistFiles() and Schematic::exportNetlist() write any format.
 #pragma once
 
 #include <cstdint>
@@ -82,7 +83,7 @@ namespace qicad::netlist {
 
     /// What a netlist is made with, beyond the Environment.
     struct Options {
-        Format format = Format::KiCad;
+        Format format = Format::KiCad;  ///< The format of the netlist.
         /// The variant exported (the current selection); none keeps the
         /// environment's.
         std::optional<std::string> variant;
@@ -107,16 +108,16 @@ namespace qicad::netlist {
 
     /// `(field (name NAME) [TEXT])`: a named text, empty text omitted.
     struct Field {
-        std::string name;
-        std::string text;
+        std::string name;  ///< The field's name.
+        std::string text;  ///< The field's text.
 
         friend bool operator==(const Field&, const Field&) = default;
     };
 
     /// `(property (name NAME) [(value VALUE)])`: a value, or presence alone.
     struct Property {
-        std::string name;
-        std::optional<std::string> value;
+        std::string name;                  ///< The property's name.
+        std::optional<std::string> value;  ///< The property's value; none for one that is only there or not.
 
         friend bool operator==(const Property&, const Property&) = default;
     };
@@ -129,12 +130,12 @@ namespace qicad::netlist {
         /// The human-readable path (`/`, `/A/`, ...) and the UUID prefix (`/`,
         /// `/SHEET-UUID/`, ...).
         std::string names;
-        std::string tstamps;
+        std::string tstamps;  ///< Its path in UUIDs.
         /// The title block, expanded in the sheet's text-variable context.
         std::string title;
-        std::string company;
-        std::string revision;
-        std::string date;
+        std::string company;   ///< Its title block's company.
+        std::string revision;  ///< Its title block's revision.
+        std::string date;      ///< Its title block's date.
         /// The basename of the sheet's file.
         std::string source;
         /// Comments 1 to 9.
@@ -145,30 +146,30 @@ namespace qicad::netlist {
 
     /// `(design ...)`.
     struct Design {
-        std::string source;
-        std::string date;
-        std::string tool;
+        std::string source;  ///< The schematic's file.
+        std::string date;    ///< When the netlist was made.
+        std::string tool;    ///< The program that made it.
         /// The project's text variables, stored values, in name order.
         StringMap textVariables;
-        std::vector<Sheet> sheets;
+        std::vector<Sheet> sheets;  ///< The uses of its sheets, in page order.
 
         friend bool operator==(const Design&, const Design&) = default;
     };
 
     /// A component's difference from base in one variant (native only).
     struct ComponentVariant {
-        std::string name;
+        std::string name;  ///< The variant's name.
         /// Changed flags (`dnp`, `exclude_from_bom`, `exclude_from_sim`,
         /// `exclude_from_pos_files`, valued `1` or `0`), then `symbol_override`.
         std::vector<Property> properties;
-        std::vector<Field> fields;
+        std::vector<Field> fields;  ///< The fields with other values.
 
         friend bool operator==(const ComponentVariant&, const ComponentVariant&) = default;
     };
 
     /// A logical unit slot of a component, placed or not.
     struct Unit {
-        std::string name;
+        std::string name;  ///< The unit's name.
         /// Its logical pin numbers (not mapped pads), stacked numbers expanded.
         StringList pins;
 
@@ -183,57 +184,58 @@ namespace qicad::netlist {
         std::string value = "~";
         /// Empty when absent (then not written).
         std::string footprint;
-        std::string datasheet;
-        std::string description;
+        std::string datasheet;    ///< Its datasheet.
+        std::string description;  ///< Its description.
         /// User fields, then Footprint, Datasheet and Description.
         std::vector<Field> fields;
         /// `libsource`: library nickname, item and shown description.
         std::string library;
-        std::string part;
-        std::string libraryDescription;
+        std::string part;                ///< The symbol's name in that library.
+        std::string libraryDescription;  ///< The description shown for it.
         /// The representative's fields, its sheet's fields and its flags.
         std::vector<Property> properties;
         /// Native only: the variants in which it differs from base.
         std::vector<ComponentVariant> variants;
         /// `ki_keywords` and `ki_fp_filters`, when its definition has them.
         std::vector<Property> libraryProperties;
-        bool duplicatePinNumbersAreJumpers = false;
-        std::vector<StringList> jumperPinGroups;
+        bool duplicatePinNumbersAreJumpers = false;  ///< Whether pins of one number are joined by the part itself.
+        std::vector<StringList> jumperPinGroups;     ///< The groups of pins the part itself joins.
         /// `sheetpath`: the human-readable path and UUID prefix of its sheet.
         std::string sheetNames;
-        std::string sheetPath;
+        std::string sheetPath;  ///< The UUID prefix of its sheet.
         /// Sorted, unique.
         StringList componentClasses;
         /// Its other units' placements on its sheet, then its own.
         StringList uuids;
-        std::vector<Unit> units;
+        std::vector<Unit> units;  ///< Its units.
 
         friend bool operator==(const Component&, const Component&) = default;
     };
 
     /// `(group ...)` (native only).
     struct Group {
-        std::string name;
+        std::string name;  ///< The group's name.
         /// Full placement identities: the UUID prefix and the UUID.
         std::string uuid;
-        std::string libraryId;
-        StringList members;
+        std::string libraryId;  ///< The library ID of the design block it was placed from; empty when none.
+        StringList members;     ///< The identities of its members.
 
         friend bool operator==(const Group&, const Group&) = default;
     };
 
     /// A declared variant (native only).
     struct Variant {
-        std::string name;
+        std::string name;  ///< The variant's name.
         /// Empty when none (then not written).
         std::string description;
 
         friend bool operator==(const Variant&, const Variant&) = default;
     };
 
+    /// A pin of a library definition.
     struct LibraryPartPin {
-        std::string number;
-        std::string name;
+        std::string number;  ///< The pin's number.
+        std::string name;    ///< The pin's name.
         /// `input`, `output`, `bidirectional`, `tri_state`, `passive`, `free`,
         /// `unspecified`, `power_in`, `power_out`, `open_collector`,
         /// `open_emitter` or `no_connect`.
@@ -244,32 +246,32 @@ namespace qicad::netlist {
 
     /// `(libpart ...)`: a cached library definition a component uses.
     struct LibraryPart {
-        std::string library;
-        std::string part;
+        std::string library;  ///< The library's nickname.
+        std::string part;     ///< The symbol's name.
         /// Empty when none (then not written).
         std::string description;
-        std::string docs;
-        StringList footprints;
-        std::vector<Field> fields;
-        std::vector<LibraryPartPin> pins;
+        std::string docs;                  ///< The definition's datasheet.
+        StringList footprints;             ///< Its footprint filters.
+        std::vector<Field> fields;         ///< Its fields.
+        std::vector<LibraryPartPin> pins;  ///< Its pins.
 
         friend bool operator==(const LibraryPart&, const LibraryPart&) = default;
     };
 
     /// `(library (logical NICKNAME) (uri URI))`.
     struct Library {
-        std::string logical;
-        std::string uri;
+        std::string logical;  ///< The library's nickname.
+        std::string uri;      ///< Where it is.
 
         friend bool operator==(const Library&, const Library&) = default;
     };
 
     /// `(node ...)`: one pad of a component on a net.
     struct Node {
-        std::string reference;
-        std::string pin;
-        std::optional<std::string> pinFunction;
-        std::string pinType;
+        std::string reference;                   ///< The component's reference.
+        std::string pin;                         ///< The pad's number.
+        std::optional<std::string> pinFunction;  ///< The pin's name, if it has one.
+        std::string pinType;                     ///< The pin's electrical type.
 
         friend bool operator==(const Node&, const Node&) = default;
     };
@@ -279,30 +281,31 @@ namespace qicad::netlist {
         /// Its index, from 1, among all named nets sorted by name, the empty
         /// ones left out included.
         std::int64_t code = 1;
-        std::string name;
-        std::string netClass;
-        std::vector<Node> nodes;
+        std::string name;         ///< Its name.
+        std::string netClass;     ///< Its net class.
+        std::vector<Node> nodes;  ///< The pads on it.
 
         friend bool operator==(const Net&, const Net&) = default;
     };
 
+    /// An end of a net chain.
     struct NetChainTerminal {
-        std::string reference;
-        std::string pin;
+        std::string reference;  ///< The component's reference.
+        std::string pin;        ///< The pin's number.
 
         friend bool operator==(const NetChainTerminal&, const NetChainTerminal&) = default;
     };
 
     /// `(net_chain ...)` (native only).
     struct NetChain {
-        std::string name;
+        std::string name;  ///< The chain's name.
         /// Empty when none (then not written).
         std::string netClass;
-        std::string chainClass;
+        std::string chainClass;  ///< The chain's own class.
         /// `#RRGGBBAA`, when it has a colour.
         std::optional<std::string> color;
-        StringList members;
-        std::vector<NetChainTerminal> terminals;
+        StringList members;                       ///< The names of its nets.
+        std::vector<NetChainTerminal> terminals;  ///< The pins it runs between.
 
         friend bool operator==(const NetChain&, const NetChain&) = default;
     };
@@ -313,14 +316,14 @@ namespace qicad::netlist {
         /// The native board-transfer netlist (Format::KiCad), rather than the
         /// generic one (Format::Xml).
         bool boardTransfer = true;
-        Design design;
-        std::vector<Component> components;
-        std::vector<Group> groups;
-        std::vector<Variant> variants;
-        std::vector<LibraryPart> libraryParts;
-        std::vector<Library> libraries;
-        std::vector<Net> nets;
-        std::vector<NetChain> netChains;
+        Design design;                          ///< What the netlist was made from.
+        std::vector<Component> components;      ///< The components.
+        std::vector<Group> groups;              ///< The groups (native only).
+        std::vector<Variant> variants;          ///< The variants (native only).
+        std::vector<LibraryPart> libraryParts;  ///< The library definitions the components use.
+        std::vector<Library> libraries;         ///< The libraries those are from.
+        std::vector<Net> nets;                  ///< The nets.
+        std::vector<NetChain> netChains;        ///< The net chains (native only).
         /// What the preflight found (annotation, duplicate sheet names): an
         /// export goes on regardless.
         std::vector<Error> warnings;
@@ -338,7 +341,7 @@ namespace qicad::netlist {
     /// The files of a netlist: its main file and, for Allegro, its device
     /// files.
     struct Files {
-        std::string text;
+        std::string text;  ///< The main file's text.
         /// Allegro's device files, each by its name in the `devices`
         /// directory beside the main file (`DEVICE.txt`), in device order.
         /// A name two packages share holds the later package's file, as

@@ -1,6 +1,7 @@
-// Clearances along runs of track, joined into one violation for each continuous stretch along
-// which a run is too close to the same thing (drc::ClearanceStretches).  *This library's own way
-// of reporting them: KiCad reports one per pair of items it happens to test.
+/// @file
+/// Clearances along runs of track, joined into one violation for each continuous stretch along
+/// which a run is too close to the same thing (drc::ClearanceStretches).  *This library's own way
+/// of reporting them: KiCad reports one per pair of items it happens to test.
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -253,11 +254,13 @@ namespace qicad {
             std::array<std::vector<Interval>, 2> covers;
         };
 
+        /// Pairs of stretches joined into one violation.
         struct Group {
             std::array<Side, 2> sides;
             std::vector<Pair> pairs;
         };
 
+        /// Joins the stretches along which the same two sides are too close.
         class Joiner {
         public:
             Joiner(const DrcInputs& inputs, const LayerCopper& copper, const Runs& runs, const std::vector<drc::Violation>& found)

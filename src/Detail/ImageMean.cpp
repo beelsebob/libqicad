@@ -1,6 +1,7 @@
-// The mean colour of an image, through libpng's simplified API and libjpeg.
-// libjpeg reports errors by longjmp, so the function that calls it holds
-// only trivially destructible locals across the jump.
+/// @file
+/// The mean colour of an image, through libpng's simplified API and libjpeg.
+/// libjpeg reports errors by longjmp, so the function that calls it holds
+/// only trivially destructible locals across the jump.
 #include "Detail/ImageMean.hpp"
 
 #include <algorithm>

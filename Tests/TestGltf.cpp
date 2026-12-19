@@ -1,3 +1,5 @@
+/// @file
+/// Boards exported as glTF, and the triangulation it needs.
 #include <algorithm>
 #include <array>
 #include <cmath>

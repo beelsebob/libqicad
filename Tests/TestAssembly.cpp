@@ -1,3 +1,5 @@
+/// @file
+/// Assembly files: bills of materials and placements, by the vendors' profiles.
 #include <filesystem>
 #include <fstream>
 #include <iterator>

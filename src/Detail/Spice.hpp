@@ -1,7 +1,8 @@
-// Internal: SPICE netlists of a schematic hierarchy, as `docs/SPICE Netlist
-// Export.md` describes them: the grammar of symbols' simulation fields, the
-// numbers in them, the SPICE model libraries they name, the simulation model
-// a component's fields select, and the netlist written from them.
+/// @file
+/// Internal: SPICE netlists of a schematic hierarchy, as `docs/SPICE Netlist
+/// Export.md` describes them: the grammar of symbols' simulation fields, the
+/// numbers in them, the SPICE model libraries they name, the simulation model
+/// a component's fields select, and the netlist written from them.
 #pragma once
 
 #include <cstddef>
@@ -24,7 +25,8 @@ namespace qicad::detail {
 
     class NetlistDesign;
 
-    // --- numbers ---------------------------------------------------------------
+    /// @name Numbers
+    /// @{
 
     /// A parameter's SI-notation number in SPICE notation.  A plain unsigned
     /// string of digits and dots is kept as it is (judged as written, so
@@ -98,8 +100,10 @@ namespace qicad::detail {
     /// or siText() of the base's value (`568m` for `0.568`).  Not a numeric
     /// comparison.
     [[nodiscard]] bool keepsLibraryValue(std::string_view base, std::string_view assigned);
+    /// @}
 
-    // --- fields ------------------------------------------------------------------
+    /// @name Fields
+    /// @{
 
     /// One assignment of `Sim.Params` (or of a library's `.model` or
     /// `.subckt` line): its name as written, and its value (`1` for a
@@ -130,8 +134,10 @@ namespace qicad::detail {
     /// Whether a `Sim.Enable` (or legacy `Spice_Netlist_Enabled`) value
     /// disables simulation: it starts with `n`, `f` (in either case) or `0`.
     [[nodiscard]] bool simulationDisabled(std::string_view enable);
+    /// @}
 
-    // --- names -------------------------------------------------------------------
+    /// @name Names
+    /// @{
 
     /// `text` as SPICE spells a net: shared escapes decoded, superscript and
     /// subscript markup reduced to their contents, an overbar to `~` and its
@@ -152,8 +158,10 @@ namespace qicad::detail {
     /// Whether a line is an analysis command (`.ac`, `.dc`, `.tran`, `.op`,
     /// `.disto`, `.noise`, `.pz`, `.sens`, `.tf`), tested as spiceDirectiveLine.
     [[nodiscard]] bool spiceAnalysisLine(std::string_view line);
+    /// @}
 
-    // --- model libraries -----------------------------------------------------------
+    /// @name Model libraries
+    /// @{
 
     /// A model or subcircuit a SPICE library defines.
     struct SpiceLibraryModel {
@@ -231,6 +239,7 @@ namespace qicad::detail {
         /// when it does not parse.
         Result<void> read(const std::filesystem::path& path, const std::string& text, SpiceLibrary& into, std::set<std::filesystem::path>& reading);
 
+        /// The path of the file that the embedded file `name` is written to.
         Result<std::filesystem::path> materialised(std::string_view name, const EmbeddedFileSources& embedded) const;
 
         Environment _environment;
@@ -289,8 +298,10 @@ namespace qicad::detail {
     /// after it ending its statement.
     [[nodiscard]] Result<std::vector<SpiceLibraryModel>> parseSpiceLibrary(
         std::string_view text, const std::function<void(const std::string& path, std::vector<SpiceLibraryModel>& into)>& include = {});
+    /// @}
 
-    // --- simulation models ---------------------------------------------------------
+    /// @name Simulation models
+    /// @{
 
     /// How a model is written.
     enum class SimulationKind {
@@ -313,6 +324,7 @@ namespace qicad::detail {
 
     /// A parameter a model type knows.
     struct SimulationParameter {
+        /// Whether it is given by its place, on the component, or in its model.
         enum class Role { Positional, Instance, Model };
         /// Its field name, lowercase.
         std::string name;
@@ -388,8 +400,8 @@ namespace qicad::detail {
     /// or `version`, in any case), so is passed over as a parameter.
     [[nodiscard]] bool libraryCardSelector(std::string_view name);
 
-    /// A placed unit's simulation fields present (`Sim.*` and the older
-    /// names) and its Value, as shown.
+    /// A placed unit's simulation fields present, and its Value, as shown.  The
+    /// fields are `Sim.*` and the older names.
     struct SimulationUnit {
         std::string value;
         std::map<std::string, std::string> fields;
@@ -400,11 +412,11 @@ namespace qicad::detail {
         /// Its base reference, and its displayed Value.
         std::string reference;
         std::string value;
-        /// The representative's simulation fields present (`Sim.*` and the
-        /// older names), as shown.
+        /// The representative's simulation fields present, as shown.  They are
+        /// `Sim.*` and the older names.
         std::map<std::string, std::string> fields;
-        /// Whether its library symbol has more than one unit (placed or
-        /// not): its `Sim.Pins` are then merged with those of its other
+        /// Whether its library symbol has more than one unit, placed or not.
+        /// Its `Sim.Pins` are then merged with those of its other
         /// units, in unit order, each schematic pin's first assignment kept.
         bool multiUnit = false;
         /// Its other placed units (anywhere in the hierarchy), in unit order:
@@ -479,8 +491,10 @@ namespace qicad::detail {
     /// ordinals; none for one left to Value inference).  Of the component
     /// `inputs` describe (its reference and library pins).
     [[nodiscard]] std::string migratedPins(const SimulationUnit& unit, const SimulationInputs& inputs, SpiceLibraries& libraries);
+    /// @}
 
-    // --- the netlist -----------------------------------------------------------------
+    /// @name The netlist
+    /// @{
 
     /// A SPICE netlist, and the model problems that make it incomplete.
     struct SpiceFiles {
@@ -507,5 +521,6 @@ namespace qicad::detail {
 
     /// A wrapper's node for schematic pin `pin`: `n` and its encoded number.
     [[nodiscard]] std::string repeatNode(std::string_view pin);
+    /// @}
 
 }  // namespace qicad::detail

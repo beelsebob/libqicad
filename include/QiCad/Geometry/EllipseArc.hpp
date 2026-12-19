@@ -1,5 +1,6 @@
-// An elliptical arc in the plane, templated on the type its centre's elements
-// and radii are stored as, like Vector.
+/// @file
+/// An elliptical arc in the plane, templated on the type its centre's elements
+/// and radii are stored as, like Vector.
 #pragma once
 
 #include <algorithm>
@@ -49,13 +50,13 @@ namespace qicad::geo {
     struct EllipseArc {
         using value_type = T;
 
-        static constexpr std::size_t dimensions = 2;
+        static constexpr std::size_t dimensions = 2;  ///< How many dimensions it has.
 
-        Vector<2, T> center;
-        Vector<2, T> radii;
-        Angle<T> rotation;
-        Angle<T> start;
-        Angle<T> sweep;
+        Vector<2, T> center;  ///< The ellipse's centre.
+        Vector<2, T> radii;   ///< The ellipse's radii, along `rotation` and across it.
+        Angle<T> rotation;    ///< The direction of the ellipse's first radius.
+        Angle<T> start;       ///< The parameter it starts at.
+        Angle<T> sweep;       ///< How far round it goes, and which way.
 
         /// The whole ellipse the arc is part of.
         [[nodiscard]] constexpr Ellipse<T> ellipse() const noexcept { return {center, radii, rotation}; }
@@ -67,8 +68,10 @@ namespace qicad::geo {
         /// or not.
         [[nodiscard]] Vector<2, T> pointAt(const Angle<T>& angle) const noexcept { return ellipse().pointAt(angle); }
 
+        /// The point it starts at.
         [[nodiscard]] Vector<2, T> startPoint() const noexcept { return pointAt(start); }
 
+        /// The point it ends at.
         [[nodiscard]] Vector<2, T> endPoint() const noexcept { return pointAt(end()); }
 
         /// The smallest box containing the arc, with start the smaller corner
@@ -145,7 +148,9 @@ namespace qicad::geo {
         friend constexpr bool operator==(const EllipseArc&, const EllipseArc&) noexcept = default;
     };
 
+    /// A EllipseArc of floats, in 2 dimensions.
     using EllipseArc2f = EllipseArc<float>;
+    /// A EllipseArc of doubles, in 2 dimensions.
     using EllipseArc2d = EllipseArc<double>;
 
 }  // namespace qicad::geo

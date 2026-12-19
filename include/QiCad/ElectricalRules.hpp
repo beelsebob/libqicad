@@ -1,17 +1,18 @@
-// Electrical rule checking: what to check a schematic hierarchy for, and what
-// was found.  Schematic::checkElectricalRules() and the ElectricalRules job (see
-// Schematic.hpp) do the checking, as `docs/Electrical Rule Checking.md` describes
-// it.  Lengths are millimetres.
-//
-// This mirrors design rule checking (DesignRules.hpp): a RuleSet says what to
-// check, a Report what was found, each finding a Violation carrying data only,
-// which describe() turns into text, and a Marker its persisted identity, which
-// an Exclusion in the project's `erc.erc_exclusions` names.
-//
-// Checks needing what no file holds (simulation context; symbol libraries
-// unless Environment::symbolLibraries gives them; footprint libraries unless
-// Environment::footprintLibraries does) are listed in Report::skipped, never
-// guessed.
+/// @file
+/// Electrical rule checking: what to check a schematic hierarchy for, and what
+/// was found.  Schematic::checkElectricalRules() and the ElectricalRules job (see
+/// Schematic.hpp) do the checking, as `docs/Electrical Rule Checking.md` describes
+/// it.  Lengths are millimetres.
+///
+/// This mirrors design rule checking (DesignRules.hpp): a RuleSet says what to
+/// check, a Report what was found, each finding a Violation carrying data only,
+/// which describe() turns into text, and a Marker its persisted identity, which
+/// an Exclusion in the project's `erc.erc_exclusions` names.
+///
+/// Checks needing what no file holds (simulation context; symbol libraries
+/// unless Environment::symbolLibraries gives them; footprint libraries unless
+/// Environment::footprintLibraries does) are listed in Report::skipped, never
+/// guessed.
 #pragma once
 
 #include <compare>
@@ -45,69 +46,69 @@ namespace qicad {
         /// A check, one for each `erc.rule_severities` key of the specification's
         /// table, in its order, and then the checks with no key of their own.
         enum class Check {
-            DuplicateSheetNames,
-            EndpointOffGrid,
-            PinNotConnected,
-            PinNotDriven,
-            PowerPinNotDriven,
-            DuplicatePins,
-            WiredImplicitPower,
+            DuplicateSheetNames,  ///< `duplicate_sheet_names`: duplicate sheet names within a sheet.
+            EndpointOffGrid,      ///< `endpoint_off_grid`: connection point off the connection grid.
+            PinNotConnected,      ///< `pin_not_connected`: pin not connected.
+            PinNotDriven,         ///< `pin_not_driven`: input pin not driven by any output pin.
+            PowerPinNotDriven,    ///< `power_pin_not_driven`: power input pin not driven by any power output pin.
+            DuplicatePins,        ///< `duplicate_pins`: pins of one number on different nets.
+            WiredImplicitPower,   ///< `wired_implicit_power`: invisible power pin wired.
             /// The pin matrix's warnings; its errors are PinToPinError.
             PinToPin,
-            HierLabelMismatch,
-            FourWayJunction,
-            LabelMultipleWires,
-            NoConnectConnected,
-            NoConnectDangling,
-            LabelDangling,
-            IsolatedPinLabel,
-            SimilarLabels,
-            SimilarPower,
-            SimilarLabelAndPower,
-            SingleGlobalLabel,
-            SameLocalGlobalLabel,
-            SameLocalGlobalPower,
-            DifferentUnitFootprint,
-            DifferentUnitNet,
-            BusDefinitionConflict,
-            MultipleNetNames,
-            NetNotBusMember,
-            BusToBusConflict,
-            BusToNetConflict,
-            GroundPinNotGround,
-            StackedPinName,
-            FieldNameWhitespace,
-            EmptyLabelName,
-            EmptyPowerValue,
-            PinMapBadPad,
-            PinMapUnmappedPin,
-            PinMapDuplicatePad,
-            PinMapStalePin,
-            UnresolvedVariable,
-            GenericWarning,
-            GenericError,
-            UndefinedNetclass,
-            SimulationModelIssue,
-            WireDangling,
-            LibSymbolIssues,
-            LibSymbolMismatch,
-            FootprintLinkIssues,
-            FootprintFilter,
-            Unannotated,
-            ExtraUnits,
-            MissingUnit,
-            MissingInputPin,
-            MissingBidiPin,
-            MissingPowerPin,
-            UnitValueMismatch,
-            DuplicateReference,
-            BusEntryNeeded,
-            UnconnectedWireEndpoint,
-            VariantSymbolInvalid,
-            VariantSymbolIncompatible,
+            HierLabelMismatch,          ///< `hier_label_mismatch`: sheet pin and hierarchical label do not match.
+            FourWayJunction,            ///< `four_way_junction`: four or more connections at one point.
+            LabelMultipleWires,         ///< `label_multiple_wires`: label joins wires crossing it.
+            NoConnectConnected,         ///< `no_connect_connected`: no-connect connected.
+            NoConnectDangling,          ///< `no_connect_dangling`: no-connect flag not connected to anything.
+            LabelDangling,              ///< `label_dangling`: label not connected.
+            IsolatedPinLabel,           ///< `isolated_pin_label`: label connected to only one pin.
+            SimilarLabels,              ///< `similar_labels`: labels differ only in case or form.
+            SimilarPower,               ///< `similar_power`: power symbols differ only in case or form.
+            SimilarLabelAndPower,       ///< `similar_label_and_power`: label and power symbol differ only in case or form.
+            SingleGlobalLabel,          ///< `single_global_label`: global label used only once.
+            SameLocalGlobalLabel,       ///< `same_local_global_label`: local and global label of one name.
+            SameLocalGlobalPower,       ///< `same_local_global_power`: local and global power symbol of one name.
+            DifferentUnitFootprint,     ///< `different_unit_footprint`: units of one symbol with different footprints.
+            DifferentUnitNet,           ///< `different_unit_net`: pin of one number on different nets in different units.
+            BusDefinitionConflict,      ///< `bus_definition_conflict`: conflicting bus alias definitions.
+            MultipleNetNames,           ///< `multiple_net_names`: more than one name given to one wire.
+            NetNotBusMember,            ///< `net_not_bus_member`: net not a member of the bus it enters.
+            BusToBusConflict,           ///< `bus_to_bus_conflict`: buses with no members in common connected.
+            BusToNetConflict,           ///< `bus_to_net_conflict`: bus and net connected.
+            GroundPinNotGround,         ///< `ground_pin_not_ground`: ground pin not connected to ground.
+            StackedPinName,             ///< `stacked_pin_name`: malformed stacked pin number.
+            FieldNameWhitespace,        ///< `field_name_whitespace`: field name with space before or after it.
+            EmptyLabelName,             ///< `empty_label_name`: label with no name.
+            EmptyPowerValue,            ///< `empty_power_value`: power symbol with no value.
+            PinMapBadPad,               ///< `pin_map_bad_pad`: pin map names a pad the footprint has none of.
+            PinMapUnmappedPin,          ///< `pin_map_unmapped_pin`: connected pin maps to no pad.
+            PinMapDuplicatePad,         ///< `pin_map_duplicate_pad`: pins mapped to the same pad.
+            PinMapStalePin,             ///< `pin_map_stale_pin`: pin map names a pin the symbol has none of.
+            UnresolvedVariable,         ///< `unresolved_variable`: unresolved text variable.
+            GenericWarning,             ///< `generic-warning`: a warning that text in the schematic gives.
+            GenericError,               ///< `generic-error`: an error that text in the schematic gives.
+            UndefinedNetclass,          ///< `undefined_netclass`: undefined net class.
+            SimulationModelIssue,       ///< `simulation_model_issue`: simulation model problem.
+            WireDangling,               ///< `wire_dangling`: wires not connected to anything.
+            LibSymbolIssues,            ///< `lib_symbol_issues`: symbol's library or symbol not found.
+            LibSymbolMismatch,          ///< `lib_symbol_mismatch`: symbol differs from its library's.
+            FootprintLinkIssues,        ///< `footprint_link_issues`: footprint not found.
+            FootprintFilter,            ///< `footprint_filter`: footprint matches none of the symbol's filters.
+            Unannotated,                ///< `unannotated`: symbol not annotated.
+            ExtraUnits,                 ///< `extra_units`: unit beyond the symbol's units.
+            MissingUnit,                ///< `missing_unit`: units not placed.
+            MissingInputPin,            ///< `missing_input_pin`: units with input pins not placed.
+            MissingBidiPin,             ///< `missing_bidi_pin`: units with bidirectional pins not placed.
+            MissingPowerPin,            ///< `missing_power_pin`: units with power input pins not placed.
+            UnitValueMismatch,          ///< `unit_value_mismatch`: units of one symbol with different values.
+            DuplicateReference,         ///< `duplicate_reference`: duplicate reference.
+            BusEntryNeeded,             ///< `bus_entry_needed`: bus entry needed.
+            UnconnectedWireEndpoint,    ///< `unconnected_wire_endpoint`: unconnected wire end.
+            VariantSymbolInvalid,       ///< `variant_symbol_invalid`: variant's symbol cannot be found.
+            VariantSymbolIncompatible,  ///< `variant_symbol_incompatible`: variant's symbol does not fit the symbol it stands for.
             // Reported apart, with no key of its own: the pin matrix's errors,
             // which `pin_to_pin` does not set the severity of.
-            PinToPinError,
+            PinToPinError,  ///< `pin_to_pin`: conflicting pin types connected.
         };
 
         /// Every check, in the order of Check.
@@ -117,6 +118,7 @@ namespace qicad {
         /// The check a `rule_severities` key sets (`pin_to_pin` the matrix's
         /// warnings); none for any other text.
         [[nodiscard]] std::optional<Check> check(std::string_view key) noexcept;
+        /// The severity a project that does not say gives `check`.
         [[nodiscard]] Severity defaultSeverity(Check check) noexcept;
         /// The annotation checks (`unannotated`, `extra_units`, `unit_value_mismatch`
         /// and `duplicate_reference`): KiCad's dialog runs them before the others,
@@ -130,70 +132,71 @@ namespace qicad {
         /// A persisted marker type, `ERCET_` and the suffix of the specification's
         /// table: one for each check, but two for `pin_to_pin`.
         enum class MarkerType {
-            DuplicateSheetName,
-            EndpointOffGrid,
-            PinNotConnected,
-            PinNotDriven,
-            PowerPinNotDriven,
-            DuplicatePinError,
-            WiredImplicitPower,
-            PinToPinWarning,
-            PinToPinError,
-            HierarchicalLabel,
-            FourWayJunction,
-            LabelMultipleWires,
-            NoConnectConnected,
-            NoConnectNotConnected,
-            LabelNotConnected,
-            LabelSinglePin,
-            SimilarLabels,
-            SimilarPower,
-            SimilarLabelAndPower,
-            SingleGlobalLabel,
-            SameLocalGlobalLabel,
-            SameLocalGlobalPower,
-            DifferentUnitFootprint,
-            DifferentUnitNet,
-            BusAliasConflict,
-            DriverConflict,
-            BusEntryConflict,
-            BusToBusConflict,
-            BusToNetConflict,
-            GroundPinNotGround,
-            StackedPinSyntax,
-            FieldNameWhitespace,
-            EmptyLabelName,
-            EmptyPowerValue,
-            PinMapBadPad,
-            PinMapUnmappedPin,
-            PinMapDuplicatePad,
-            PinMapStalePin,
-            UnresolvedVariable,
-            GenericWarning,
-            GenericError,
-            UndefinedNetclass,
-            SimulationModel,
-            WireDangling,
-            LibSymbolIssues,
-            LibSymbolMismatch,
-            FootprintLinkIssues,
-            FootprintFilters,
-            Unannotated,
-            ExtraUnits,
-            MissingUnit,
-            MissingInputPin,
-            MissingBidiPin,
-            MissingPowerInputPin,
-            DifferentUnitValue,
-            DuplicateReference,
-            BusEntryNeeded,
-            UnconnectedWireEndpoint,
-            VariantSymbolInvalid,
-            VariantSymbolIncompatible,
+            DuplicateSheetName,         ///< `ERCET_DUPLICATE_SHEET_NAME`.
+            EndpointOffGrid,            ///< `ERCET_ENDPOINT_OFF_GRID`.
+            PinNotConnected,            ///< `ERCET_PIN_NOT_CONNECTED`.
+            PinNotDriven,               ///< `ERCET_PIN_NOT_DRIVEN`.
+            PowerPinNotDriven,          ///< `ERCET_POWERPIN_NOT_DRIVEN`.
+            DuplicatePinError,          ///< `ERCET_DUPLICATE_PIN_ERROR`.
+            WiredImplicitPower,         ///< `ERCET_WIRED_IMPLICIT_POWER`.
+            PinToPinWarning,            ///< `ERCET_PIN_TO_PIN_WARNING`.
+            PinToPinError,              ///< `ERCET_PIN_TO_PIN_ERROR`.
+            HierarchicalLabel,          ///< `ERCET_HIERARCHICAL_LABEL`.
+            FourWayJunction,            ///< `ERCET_FOUR_WAY_JUNCTION`.
+            LabelMultipleWires,         ///< `ERCET_LABEL_MULTIPLE_WIRES`.
+            NoConnectConnected,         ///< `ERCET_NOCONNECT_CONNECTED`.
+            NoConnectNotConnected,      ///< `ERCET_NOCONNECT_NOT_CONNECTED`.
+            LabelNotConnected,          ///< `ERCET_LABEL_NOT_CONNECTED`.
+            LabelSinglePin,             ///< `ERCET_LABEL_SINGLE_PIN`.
+            SimilarLabels,              ///< `ERCET_SIMILAR_LABELS`.
+            SimilarPower,               ///< `ERCET_SIMILAR_POWER`.
+            SimilarLabelAndPower,       ///< `ERCET_SIMILAR_LABEL_AND_POWER`.
+            SingleGlobalLabel,          ///< `ERCET_SINGLE_GLOBAL_LABEL`.
+            SameLocalGlobalLabel,       ///< `ERCET_SAME_LOCAL_GLOBAL_LABEL`.
+            SameLocalGlobalPower,       ///< `ERCET_SAME_LOCAL_GLOBAL_POWER`.
+            DifferentUnitFootprint,     ///< `ERCET_DIFFERENT_UNIT_FP`.
+            DifferentUnitNet,           ///< `ERCET_DIFFERENT_UNIT_NET`.
+            BusAliasConflict,           ///< `ERCET_BUS_ALIAS_CONFLICT`.
+            DriverConflict,             ///< `ERCET_DRIVER_CONFLICT`.
+            BusEntryConflict,           ///< `ERCET_BUS_ENTRY_CONFLICT`.
+            BusToBusConflict,           ///< `ERCET_BUS_TO_BUS_CONFLICT`.
+            BusToNetConflict,           ///< `ERCET_BUS_TO_NET_CONFLICT`.
+            GroundPinNotGround,         ///< `ERCET_GROUND_PIN_NOT_GROUND`.
+            StackedPinSyntax,           ///< `ERCET_STACKED_PIN_SYNTAX`.
+            FieldNameWhitespace,        ///< `ERCET_FIELD_NAME_WHITESPACE`.
+            EmptyLabelName,             ///< `ERCET_EMPTY_LABEL_NAME`.
+            EmptyPowerValue,            ///< `ERCET_EMPTY_POWER_VALUE`.
+            PinMapBadPad,               ///< `ERCET_PIN_MAP_BAD_PAD`.
+            PinMapUnmappedPin,          ///< `ERCET_PIN_MAP_UNMAPPED_PIN`.
+            PinMapDuplicatePad,         ///< `ERCET_PIN_MAP_DUPLICATE_PAD`.
+            PinMapStalePin,             ///< `ERCET_PIN_MAP_STALE_PIN`.
+            UnresolvedVariable,         ///< `ERCET_UNRESOLVED_VARIABLE`.
+            GenericWarning,             ///< `ERCET_GENERIC_WARNING`.
+            GenericError,               ///< `ERCET_GENERIC_ERROR`.
+            UndefinedNetclass,          ///< `ERCET_UNDEFINED_NETCLASS`.
+            SimulationModel,            ///< `ERCET_SIMULATION_MODEL`.
+            WireDangling,               ///< `ERCET_WIRE_DANGLING`.
+            LibSymbolIssues,            ///< `ERCET_LIB_SYMBOL_ISSUES`.
+            LibSymbolMismatch,          ///< `ERCET_LIB_SYMBOL_MISMATCH`.
+            FootprintLinkIssues,        ///< `ERCET_FOOTPRINT_LINK_ISSUES`.
+            FootprintFilters,           ///< `ERCET_FOOTPRINT_FILTERS`.
+            Unannotated,                ///< `ERCET_UNANNOTATED`.
+            ExtraUnits,                 ///< `ERCET_EXTRA_UNITS`.
+            MissingUnit,                ///< `ERCET_MISSING_UNIT`.
+            MissingInputPin,            ///< `ERCET_MISSING_INPUT_PIN`.
+            MissingBidiPin,             ///< `ERCET_MISSING_BIDI_PIN`.
+            MissingPowerInputPin,       ///< `ERCET_MISSING_POWER_INPUT_PIN`.
+            DifferentUnitValue,         ///< `ERCET_DIFFERENT_UNIT_VALUE`.
+            DuplicateReference,         ///< `ERCET_DUPLICATE_REFERENCE`.
+            BusEntryNeeded,             ///< `ERCET_BUS_ENTRY_NEEDED`.
+            UnconnectedWireEndpoint,    ///< `ERCET_UNCONNECTED_WIRE_ENDPOINT`.
+            VariantSymbolInvalid,       ///< `ERCET_VARIANT_SYMBOL_INVALID`.
+            VariantSymbolIncompatible,  ///< `ERCET_VARIANT_SYMBOL_INCOMPATIBLE`.
         };
 
         /// `ERCET_PIN_NOT_CONNECTED`, and so on.
         [[nodiscard]] std::string_view to_string(MarkerType type) noexcept;
+        /// The marker type an identifier such as `ERCET_PIN_NOT_CONNECTED` names, if it names one.
         [[nodiscard]] std::optional<MarkerType> markerType(std::string_view identifier) noexcept;
         /// The marker type `check` persists as (the matrix's warnings and errors
         /// apart).
@@ -207,11 +210,11 @@ namespace qicad {
         /// `erc.erc_exclusions` persists it.  Exclusions read from a project keep
         /// their markers verbatim and are only ever compared, never rebuilt.
         struct Marker {
-            MarkerType type{};
+            MarkerType type{};  ///< What kind of violation it marks.
             /// `position`: the marker's point, in nanometres, on the schematic's
             /// 100 nm grid.
             std::int64_t xNanometres = 0;
-            std::int64_t yNanometres = 0;
+            std::int64_t yNanometres = 0;  ///< Its y, as `xNanometres`.
             /// The main item, then the auxiliary one and any others, in the
             /// check's order of roles, never sorted.  An item with no UUID is left
             /// out.
@@ -219,8 +222,8 @@ namespace qicad {
             /// The sheet instance the marker is on, and those of its main and
             /// auxiliary items.
             std::optional<SheetPath> sheetSpecificPath;
-            std::optional<SheetPath> mainItemSheetPath;
-            std::optional<SheetPath> auxItemSheetPath;
+            std::optional<SheetPath> mainItemSheetPath;  ///< The sheet instance its main item is on.
+            std::optional<SheetPath> auxItemSheetPath;   ///< The sheet instance its auxiliary item is on.
             /// What locates a field's text assertion within the field's owner, the
             /// main item: the field's text as stored (its value, not its name),
             /// `child.text_value`.  Other text checks name the owner alone.
@@ -231,7 +234,7 @@ namespace qicad {
 
         /// One `erc.erc_exclusions` entry.
         struct Exclusion {
-            Marker marker;
+            Marker marker;                       ///< The violation it excludes.
             std::optional<std::string> comment;  ///< Not part of matching.
 
             friend bool operator==(const Exclusion&, const Exclusion&) = default;
@@ -247,6 +250,7 @@ namespace qicad {
         /// is none of these, or names no known marker type, decodes to none, and
         /// should be left in the project as it is.
         [[nodiscard]] std::optional<Exclusion> decodeExclusion(const Json& entry);
+        /// `exclusion` as an entry of `erc.erc_exclusions`.
         [[nodiscard]] Json encode(const Exclusion& exclusion);
 
         /// The specification's default pin matrix.
@@ -286,35 +290,36 @@ namespace qicad {
 
         /// What a violation's item is.
         enum class ItemKind {
-            Wire,
-            Bus,
-            Junction,
-            NoConnect,
-            BusEntry,
-            Text,
-            TextBox,
-            TableCell,
-            Label,
-            GlobalLabel,
-            HierarchicalLabel,
-            DirectiveLabel,
-            Symbol,
-            Pin,
-            Sheet,
-            SheetPin,
-            Field,
+            Wire,               ///< A wire.
+            Bus,                ///< A bus.
+            Junction,           ///< A junction.
+            NoConnect,          ///< A no-connect flag.
+            BusEntry,           ///< A bus entry.
+            Text,               ///< Text.
+            TextBox,            ///< A text box.
+            TableCell,          ///< A cell of a table.
+            Label,              ///< A local label.
+            GlobalLabel,        ///< A global label.
+            HierarchicalLabel,  ///< A hierarchical label.
+            DirectiveLabel,     ///< A directive label.
+            Symbol,             ///< A placed symbol.
+            Pin,                ///< A pin of a placed symbol.
+            Sheet,              ///< A sheet symbol.
+            SheetPin,           ///< A pin of a sheet symbol.
+            Field,              ///< A field of a symbol, a label or a sheet.
             /// Text of a placed symbol's definition.
             LibraryText,
             /// Text of the worksheet a page is drawn on.
             WorksheetText,
         };
 
+        /// What it is called, for a person to read.
         [[nodiscard]] std::string_view to_string(ItemKind kind) noexcept;
 
         /// An item a violation implicates, with what a person needs to know it by,
         /// so that a report needs no schematic to say it.
         struct ViolationItem {
-            ItemKind kind{};
+            ItemKind kind{};  ///< What kind of item it is.
             /// The instance path of the sheet it is on (SchematicSheet::path).
             std::string sheet;
             /// Its index in that sheet's document's `items`; for worksheet text, in
@@ -354,7 +359,7 @@ namespace qicad {
             /// For a pin: whether it is hidden, and its graphic style in effect
             /// (its alternate's, if it has one).
             bool hidden = false;
-            std::optional<schematic::PinGraphicStyle> pinShape{};
+            std::optional<schematic::PinGraphicStyle> pinShape{};  ///< For a pin: its graphic style in effect.
             /// For a wire or bus: its last point (`position` is its first).
             std::optional<Point2d> end{};
             /// For a directive label: its first field's name and shown text, if
@@ -368,7 +373,7 @@ namespace qicad {
         struct Location {
             /// The instance path of the sheet it is on.
             std::string sheet;
-            Point2d point;
+            Point2d point;  ///< The point itself, in mm on the sheet.
 
             friend bool operator==(const Location&, const Location&) = default;
         };
@@ -381,7 +386,7 @@ namespace qicad {
         /// Names at odds: two drivers of a net, two nets of one pin number, similar
         /// or equal spellings, a missing counterpart's name, an undefined class.
         struct Names {
-            std::vector<std::string> names;
+            std::vector<std::string> names;  ///< The names.
 
             friend bool operator==(const Names&, const Names&) = default;
         };
@@ -389,38 +394,38 @@ namespace qicad {
         /// missing_unit and the missing pin types: up to three units' names, and
         /// whether there are more.
         struct MissingUnits {
-            std::vector<std::string> units;
-            bool more = false;
+            std::vector<std::string> units;  ///< The names of the first three units.
+            bool more = false;               ///< Whether there are more.
 
             friend bool operator==(const MissingUnits&, const MissingUnits&) = default;
         };
 
         /// unresolved_variable: the first reference left unexpanded, `${NAME}`.
         struct UnresolvedReference {
-            std::string reference;
+            std::string reference;  ///< The reference, `${NAME}`.
 
             friend bool operator==(const UnresolvedReference&, const UnresolvedReference&) = default;
         };
 
         /// generic_warning and generic_error: the assertion's message.
         struct Assertion {
-            std::string message;
+            std::string message;  ///< The assertion's message.
 
             friend bool operator==(const Assertion&, const Assertion&) = default;
         };
 
         /// pin_map_stale_pin and pin_map_duplicate_pad: the map and its entry.
         struct PinMapEntry {
-            std::string map;
-            std::string pin;
-            std::string pad;
+            std::string map;  ///< The map's name.
+            std::string pin;  ///< The pin's number.
+            std::string pad;  ///< The pad's number.
 
             friend bool operator==(const PinMapEntry&, const PinMapEntry&) = default;
         };
 
         /// pin_to_pin between nets of a net chain: the chain.
         struct NetChain {
-            std::string name;
+            std::string name;  ///< The chain's name.
 
             friend bool operator==(const NetChain&, const NetChain&) = default;
         };
@@ -430,11 +435,11 @@ namespace qicad {
         /// symbol cannot be had (symbolLibraries::to_string()), what was found
         /// wanting and, for an unavailable library, its expanded URI.
         struct LibrarySymbol {
-            std::string library;
-            std::string symbol;
-            std::string reason;
-            std::string message;
-            std::string uri{};
+            std::string library;  ///< The library's nickname.
+            std::string symbol;   ///< The symbol's name.
+            std::string reason;   ///< Why the symbol cannot be had.
+            std::string message;  ///< What was found wanting.
+            std::string uri{};    ///< The library's expanded URI, for one that is unavailable.
 
             friend bool operator==(const LibrarySymbol&, const LibrarySymbol&) = default;
         };
@@ -445,12 +450,12 @@ namespace qicad {
         /// (`invalid_id`, or footprintLibraries::to_string()), what was found
         /// wanting and, for an unavailable library, its expanded URI.
         struct FootprintLink {
-            std::string id;
-            std::string library;
-            std::string footprint;
-            std::string reason;
-            std::string message;
-            std::string uri{};
+            std::string id;         ///< The Footprint field, as resolved.
+            std::string library;    ///< The library's nickname.
+            std::string footprint;  ///< The footprint's name.
+            std::string reason;     ///< Why the footprint cannot be had.
+            std::string message;    ///< What was found wanting.
+            std::string uri{};      ///< The library's expanded URI, for one that is unavailable.
 
             friend bool operator==(const FootprintLink&, const FootprintLink&) = default;
         };
@@ -459,10 +464,10 @@ namespace qicad {
         /// without it; pin_map_unmapped_pin: the pin's number (in `pin`) and
         /// the assigned footprint, with no map or pad.
         struct FootprintPad {
-            std::string map;
-            std::string pin;
-            std::string pad;
-            std::string footprint;
+            std::string map;        ///< The map's name.
+            std::string pin;        ///< The pin's number.
+            std::string pad;        ///< The pad's number.
+            std::string footprint;  ///< The footprint's library ID.
 
             friend bool operator==(const FootprintPad&, const FootprintPad&) = default;
         };
@@ -473,19 +478,21 @@ namespace qicad {
         /// KiCad's English (`Unit 1, body style 1: pin '3' not found in
         /// candidate`).
         struct VariantSymbol {
-            std::string variant;
-            std::string alternate;
-            std::string finding{};
+            std::string variant;    ///< The variant's name.
+            std::string alternate;  ///< The alternate symbol's library ID.
+            std::string finding{};  ///< The incompatibility found.
 
             friend bool operator==(const VariantSymbol&, const VariantSymbol&) = default;
         };
 
+        /// What a violation has beyond items and locations.
         using Detail = std::variant<NoDetail, Names, MissingUnits, UnresolvedReference, Assertion, PinMapEntry, NetChain, LibrarySymbol, FootprintLink,
                                     FootprintPad, VariantSymbol>;
 
+        /// Something wrong with a schematic.
         struct Violation {
-            Check check{};
-            Severity severity = Severity::Error;
+            Check check{};                        ///< The check that found it.
+            Severity severity = Severity::Error;  ///< How much it matters, by the rules it was checked under.
             /// Every item implicated, the main one first.  Not the exclusion
             /// identity: that is `marker`.
             std::vector<ViolationItem> items;
@@ -495,7 +502,7 @@ namespace qicad {
             std::optional<Marker> marker;
             /// The `erc.erc_exclusions` entry that matched it, comment and all.
             std::optional<Exclusion> exclusion;
-            Detail detail;
+            Detail detail;  ///< The facts its check has beyond these.
 
             friend bool operator==(const Violation&, const Violation&) = default;
         };
@@ -505,18 +512,20 @@ namespace qicad {
 
         /// Why a check was not run.
         enum class Unavailability {
-            NeedsSymbolLibraries,
-            NeedsFootprintLibraries,
+            NeedsSymbolLibraries,     ///< It needs the symbol libraries, which were not given.
+            NeedsFootprintLibraries,  ///< It needs the footprint libraries, which were not given.
             /// simulation_model_issue: this library has no simulation models.
             NeedsSimulator,
-            NotImplemented,
+            NotImplemented,  ///< This library does not make it.
         };
 
+        /// Why, as a person reads it.
         [[nodiscard]] std::string_view to_string(Unavailability reason) noexcept;
 
+        /// A check that was not run, and why.
         struct SkippedCheck {
-            Check check{};
-            Unavailability reason{};
+            Check check{};            ///< The check.
+            Unavailability reason{};  ///< Why it was not run.
 
             friend auto operator<=>(const SkippedCheck&, const SkippedCheck&) = default;
         };
@@ -542,6 +551,7 @@ namespace qicad {
             friend bool operator==(const ReportSheet&, const ReportSheet&) = default;
         };
 
+        /// What a check of a schematic found.
         struct Report {
             /// The sheet instances checked, in page order: by page number across the
             /// whole project (whole numbers, then other text naturally), equal ones
@@ -552,7 +562,7 @@ namespace qicad {
             /// specification's order of execution, and within one, by page and then
             /// the order of items, nets or pairs it looked at.
             std::vector<Violation> violations;
-            std::flat_set<SkippedCheck> skipped;
+            std::flat_set<SkippedCheck> skipped;  ///< The checks it could not run.
             /// Sheets that could not be read, symbols with no definition, and the
             /// like: what makes the check less than complete.
             std::vector<Error> warnings;
@@ -570,6 +580,7 @@ namespace qicad {
             friend bool operator==(const Totals&, const Totals&) = default;
         };
 
+        /// The violations of `report`, counted.
         [[nodiscard]] Totals totals(const Report& report) noexcept;
 
         /// A report's violations of one sheet, as KiCad's own reports group them.
@@ -589,8 +600,8 @@ namespace qicad {
 
         /// How far a check has got: how many of the checks to run have run.
         struct Progress {
-            std::size_t checked = 0;
-            std::size_t total = 0;
+            std::size_t checked = 0;  ///< How many checks have run.
+            std::size_t total = 0;    ///< How many checks there are to run.
             /// The violations and skipped checks found so far.  Valid only during
             /// the call; copy what is needed.
             const Report& report;
@@ -638,7 +649,11 @@ namespace qicad {
         [[nodiscard]] Json encode(const Report& report);
 
         /// The units a report file gives positions in.
-        enum class ReportUnits { Millimetres, Inches, Mils };
+        enum class ReportUnits {
+            Millimetres,  ///< Millimetres.
+            Inches,       ///< Inches.
+            Mils          ///< Thousandths of an inch.
+        };
 
         /// `mm`, `in` or `mils`.
         [[nodiscard]] std::string_view to_string(ReportUnits units) noexcept;
@@ -654,7 +669,7 @@ namespace qicad {
             std::map<Check, Severity> checks;
             /// Whether to list excluded violations too.
             bool exclusions = false;
-            ReportUnits units = ReportUnits::Millimetres;
+            ReportUnits units = ReportUnits::Millimetres;  ///< The unit a report file gives positions in.
             /// A JSON report's `kicad_version`, `major.minor.patch`: the version of
             /// the program writing it; this library's when empty.
             std::string version;

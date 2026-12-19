@@ -1,4 +1,5 @@
-// Format versions of symbol library files (`*.kicad_sym`).
+/// @file
+/// Format versions of symbol library files (`*.kicad_sym`).
 #pragma once
 
 #include <cstdint>

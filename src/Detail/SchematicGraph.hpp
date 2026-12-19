@@ -1,9 +1,10 @@
-// Internal: the connection graph a schematic hierarchy's connectivity is
-// derived from, as `docs/Schematic Connectivity.md` builds it: each sheet
-// instance's electrical nodes and their ports, the geometric islands they make,
-// the names they claim, and the final nets the islands join into.  The public
-// schematic::Connectivity is one product of it; electrical rule checking reads
-// the rest.
+/// @file
+/// Internal: the connection graph a schematic hierarchy's connectivity is
+/// derived from, as `docs/Schematic Connectivity.md` builds it: each sheet
+/// instance's electrical nodes and their ports, the geometric islands they make,
+/// the names they claim, and the final nets the islands join into.  The public
+/// schematic::Connectivity is one product of it; electrical rule checking reads
+/// the rest.
 #pragma once
 
 #include <atomic>

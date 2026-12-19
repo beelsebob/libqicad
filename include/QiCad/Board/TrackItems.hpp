@@ -1,5 +1,6 @@
-// Routed tracks (segments and arcs) and vias.  The conventions of Board.hpp
-// apply.
+/// @file
+/// Routed tracks (segments and arcs) and vias.  The conventions of Board.hpp
+/// apply.
 #pragma once
 
 #include <optional>
@@ -22,13 +23,14 @@ namespace qicad::board {
     /// held relative to it.
     struct SegmentItem : PlacedItem, ParentedItem {
     public:
+        /// A track starting at `position`, on `layer`.
         explicit SegmentItem(const geo::RigidTransform& position = {}, const std::string& layer = {})
         : PlacedItem(position, layer)
         {}
 
-        Vector2d end;
-        std::optional<double> width;
-        std::optional<NetName> net;
+        Vector2d end;                 ///< Where it ends.
+        std::optional<double> width;  ///< How wide it is.
+        std::optional<NetName> net;   ///< Its net, if any.
         /// `(layers COPPER MASK)` in place of `(layer COPPER)`: the matching side's mask layer, which
         /// this outer copper shows through.  None for the usual one layer.
         std::optional<std::string> maskLayer;
@@ -65,14 +67,15 @@ namespace qicad::board {
     /// origin, is held relative to it.
     struct TrackArcItem : PlacedItem, ParentedItem {
     public:
+        /// A track along `a`, which is placed by `position`, on `layer`.
         explicit TrackArcItem(const geo::RigidTransform& position = {}, const geo::Arc2d& a = {}, const std::string& layer = {})
         : PlacedItem(position, layer)
         , arc(a)
         {}
 
-        geo::Arc2d arc;
-        std::optional<double> width;
-        std::optional<NetName> net;
+        geo::Arc2d arc;               ///< The arc its centre line follows.
+        std::optional<double> width;  ///< How wide it is.
+        std::optional<NetName> net;   ///< Its net, if any.
         /// `(layers COPPER MASK)` in place of `(layer COPPER)`: the matching side's mask layer, which
         /// this outer copper shows through.  None for the usual one layer.
         std::optional<std::string> maskLayer;
@@ -105,16 +108,18 @@ namespace qicad::board {
         [[nodiscard]] bool _localHitTest(const Environment& environment, const Point3d& point) const override;
     };
 
+    /// Which layers a via is made to join.
     enum class ViaType {
         Through,  ///< No type atom.
-        Blind,
-        Buried,
-        Micro,
+        Blind,    ///< `blind`: from an outer layer to an inner one.
+        Buried,   ///< `buried`: between inner layers.
+        Micro,    ///< `micro`: a microvia, between neighbouring layers.
     };
 
+    /// `(layers START END)`: the copper layers a via runs between.
     struct ViaLayers {
-        std::string start;
-        std::string end;
+        std::string start;  ///< The layer it starts at.
+        std::string end;    ///< The layer it ends at.
 
         friend bool operator==(const ViaLayers&, const ViaLayers&) = default;
     };
@@ -123,8 +128,8 @@ namespace qicad::board {
     /// on one copper layer (`B.Cu`, an inner layer, or `Inner` for every inner
     /// layer).
     struct ViaPadstackLayer {
-        std::string name;
-        double diameter = 0.0;
+        std::string name;       ///< The copper layer, or `Inner` for every inner one.
+        double diameter = 0.0;  ///< The via's diameter there.
 
         friend bool operator==(const ViaPadstackLayer&, const ViaPadstackLayer&) = default;
     };
@@ -136,7 +141,7 @@ namespace qicad::board {
     /// is the front diameter, and a `F.Cu` record overrides it.
     struct ViaPadstack {
         PadstackMode mode = PadstackMode::FrontInnerBack;  ///< Never PadstackMode::Normal.
-        std::vector<ViaPadstackLayer> layers;
+        std::vector<ViaPadstackLayer> layers;              ///< Its diameter on each layer given one.
 
         friend bool operator==(const ViaPadstack&, const ViaPadstack&) = default;
     };
@@ -144,34 +149,35 @@ namespace qicad::board {
     /// `(via [blind|buried|micro] MEMBER ...)`
     struct ViaItem : public PositionedItem, ParentedItem {
     public:
+        /// A via at `position`.
         explicit ViaItem(const geo::RigidTransform& position = {})
         : PositionedItem(position)
         {}
 
-        ViaType type = ViaType::Through;
-        std::optional<double> size;   ///< Diameter (on the front layer, with a padstack).
-        std::optional<double> drill;  ///< Diameter.
-        std::optional<ViaPadstack> padstack;
-        std::optional<ViaLayers> layers;
+        ViaType type = ViaType::Through;      ///< Which layers it is made to join.
+        std::optional<double> size;           ///< Diameter (on the front layer, with a padstack).
+        std::optional<double> drill;          ///< Diameter.
+        std::optional<ViaPadstack> padstack;  ///< Its diameter on each layer, when that varies.
+        std::optional<ViaLayers> layers;      ///< The layers it runs between.
         /// `(backdrill (size D) (layers START END))`, as for a pad.
         std::optional<LayerSpanDrill> backdrill;
         /// `(tertiary_drill ...)`, as `backdrill`.
         std::optional<LayerSpanDrill> tertiaryDrill;
         /// `(front_post_machining ...)` and `(back_post_machining ...)`, as for a pad.
         std::optional<PostMachining> frontPostMachining;
-        std::optional<PostMachining> backPostMachining;
+        std::optional<PostMachining> backPostMachining;  ///< The profile machined into its back.
         /// Protection overrides; an absent one inherits the board's default
         /// in the setup (from board::versions::viaProtectionDefaults).
         std::optional<ViaProtection> tenting;
-        std::optional<ViaProtection> covering;
-        std::optional<ViaProtection> plugging;
-        std::optional<bool> filling;
-        std::optional<bool> capping;
-        std::optional<NetName> net;
-        std::optional<bool> free;
-        std::optional<bool> removeUnusedLayers;
-        std::optional<bool> keepEndLayers;
-        std::optional<bool> startEndOnly;
+        std::optional<ViaProtection> covering;   ///< Whether it is covered, on either side.
+        std::optional<ViaProtection> plugging;   ///< Whether it is plugged, on either side.
+        std::optional<bool> filling;             ///< Whether it is filled.
+        std::optional<bool> capping;             ///< Whether it is capped.
+        std::optional<NetName> net;              ///< Its net, if any.
+        std::optional<bool> free;                ///< Whether it keeps its net when what it touches changes.
+        std::optional<bool> removeUnusedLayers;  ///< Whether its land is left out of layers nothing connects to it on.
+        std::optional<bool> keepEndLayers;       ///< Whether its lands on the first and last layers are kept all the same.
+        std::optional<bool> startEndOnly;        ///< Whether its land is on its first and last layers alone.
         /// Copper layers whose land is kept under `remove_unused_layers`,
         /// for a zone to connect.
         StringList zoneLayerConnections;
@@ -197,14 +203,14 @@ namespace qicad::board {
     /// How a via is protected, with nothing left to inherit (see
     /// Board::protection()).
     struct ResolvedViaProtection {
-        bool tentedFront = false;
-        bool tentedBack = false;
-        bool coveredFront = false;
-        bool coveredBack = false;
-        bool pluggedFront = false;
-        bool pluggedBack = false;
-        bool filled = false;
-        bool capped = false;
+        bool tentedFront = false;   ///< Whether mask covers it on the front.
+        bool tentedBack = false;    ///< Whether mask covers it on the back.
+        bool coveredFront = false;  ///< Whether it is covered on the front.
+        bool coveredBack = false;   ///< Whether it is covered on the back.
+        bool pluggedFront = false;  ///< Whether it is plugged from the front.
+        bool pluggedBack = false;   ///< Whether it is plugged from the back.
+        bool filled = false;        ///< Whether it is filled.
+        bool capped = false;        ///< Whether it is capped.
 
         friend bool operator==(const ResolvedViaProtection&, const ResolvedViaProtection&) = default;
     };

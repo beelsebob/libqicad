@@ -1,5 +1,6 @@
-// Internal: where a placed footprint puts its children on the board and how it
-// scales them, shared by copper shapes and the items' toBoardSpace().
+/// @file
+/// Internal: where a placed footprint puts its children on the board and how it
+/// scales them, shared by copper shapes and the items' toBoardSpace().
 #pragma once
 
 #include <cmath>

@@ -1,8 +1,9 @@
-// Footprints' 3D models in a board's STEP model, as docs/STEP Export.md
-// describes them: which footprints and models are exported, where a model's
-// file is found, which STEP file stands in for a VRML one, and where the
-// model goes.  The files are read here (Detail/StepSource.cpp) and copied
-// into the assembly by Detail/Step.cpp.
+/// @file
+/// Footprints' 3D models in a board's STEP model, as docs/STEP Export.md
+/// describes them: which footprints and models are exported, where a model's
+/// file is found, which STEP file stands in for a VRML one, and where the
+/// model goes.  The files are read here (Detail/StepSource.cpp) and copied
+/// into the assembly by Detail/Step.cpp.
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -78,6 +79,7 @@ namespace qicad::detail {
             return out;
         }
 
+        /// The format of a footprint's 3D model.
         enum class Format { Step, Vrml, Iges };
 
         /// A model's format by its name's extension; any other is taken for STEP.
@@ -166,6 +168,7 @@ namespace qicad::detail {
             return located.embedded ? fromUtf8(std::string(embeddedScheme) + located.embedded->name) : *located.path;
         }
 
+        /// Finds footprints' 3D models, and reads each once.
         class Models {
         public:
             Models(const Board& board, const Environment& environment, const board::StepOptions& options, std::vector<board::StepWarning>* warnings)

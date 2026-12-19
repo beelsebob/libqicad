@@ -1,5 +1,6 @@
-// Internal: version-control-friendly writing (see Layout.hpp): the JSON span
-// parser, structural hashing and comparison, and the layout merge.
+/// @file
+/// Internal: version-control-friendly writing (see Layout.hpp): the JSON span
+/// parser, structural hashing and comparison, and the layout merge.
 #include "Detail/Layout.hpp"
 
 #include <algorithm>
@@ -511,6 +512,7 @@ namespace qicad::detail::layout {
 
         // --- the merge ----------------------------------------------------------------------
 
+        /// Puts the changes a canonical text makes into a text, keeping the rest of its layout.
         class Merger {
         public:
             Merger(std::string_view base, std::string_view canonical, Syntax syntax, bool baseOrder)
@@ -614,6 +616,7 @@ namespace qicad::detail::layout {
                 copyBase(oldNode.closeBegin, oldNode.end);
             }
 
+            /// A child of the old container, of the new one, or of both.
             struct Slot {
                 std::size_t oldIndex = npos;
                 std::size_t newIndex = npos;

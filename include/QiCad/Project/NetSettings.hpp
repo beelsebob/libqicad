@@ -1,5 +1,6 @@
-// Net classes and net settings of the project file (`net_settings`).  The
-// conventions of Project.hpp apply.
+/// @file
+/// Net classes and net settings of the project file (`net_settings`).  The
+/// conventions of Project.hpp apply.
 #pragma once
 
 #include <array>
@@ -18,11 +19,13 @@
 
 namespace qicad::project {
 
+    /// One element of `classes`: a net class.  A setting it leaves out is taken from a class of lower
+    /// priority, in the end "Default".
     struct NetClass {
-        std::string name;  ///< Required.  The class named "Default" is the fallback.
-        std::optional<std::int64_t> priority;
-        std::optional<std::string> schematicColor;
-        std::optional<std::string> pcbColor;
+        std::string name;                              ///< Required.  The class named "Default" is the fallback.
+        std::optional<std::int64_t> priority;          ///< `priority`: which class's settings count for a net in several.
+        std::optional<std::string> schematicColor;     ///< `schematic_color`: the colour of its wires in a schematic.
+        std::optional<std::string> pcbColor;           ///< `pcb_color`: the colour of its tracks on a board.
         std::optional<double> clearance;               ///< mm
         std::optional<double> trackWidth;              ///< mm
         std::optional<double> viaDiameter;             ///< mm
@@ -34,9 +37,9 @@ namespace qicad::project {
         std::optional<double> differentialPairViaGap;  ///< mm
         std::optional<double> wireWidth;               ///< mils
         std::optional<double> busWidth;                ///< mils
-        std::optional<std::int64_t> lineStyle;
-        std::optional<std::string> tuningProfile;
-        Json extra = Json::object();
+        std::optional<std::int64_t> lineStyle;         ///< `line_style`: the code of how its wires are drawn.
+        std::optional<std::string> tuningProfile;      ///< `tuning_profile`: the tuning profile its tracks follow.
+        Json extra = Json::object();                   ///< Members this library does not type, kept as read.
 
         friend bool operator==(const NetClass&, const NetClass&) = default;
     };
@@ -44,14 +47,15 @@ namespace qicad::project {
     /// `net_settings.netclass_patterns[]`
     struct NetClassPattern {
         NetClassPattern() = default;
+        /// Put the nets that `text` matches in the class `netclass`.
         NetClassPattern(std::string text, std::string netclass, Json extra = Json::object());
 
         /// The pattern as written.  A net matches when it matches this text as a
         /// wildcard (`*`, `?`) or as a regular expression.
         std::string patternText;
-        std::regex pattern;  ///< Compiled from patternText; matched against whole net names.
-        std::string netclass;
-        Json extra = Json::object();
+        std::regex pattern;           ///< Compiled from patternText; matched against whole net names.
+        std::string netclass;         ///< The class the nets it matches are in.
+        Json extra = Json::object();  ///< Members this library does not type, kept as read.
 
         /// The regex matching patternText as a wildcard, in which only `*` and `?` are
         /// special, or as a regular expression in KiCad's advanced dialect when it is one,
@@ -71,20 +75,22 @@ namespace qicad::project {
     /// its member name recorded in `null_maps`; while it stays empty it is written
     /// back as `null`, and once it has entries it is written as an object.
     struct NetSettings {
+        /// The maps that may be written as `null`.
         static constexpr std::array<std::string_view, 4> nullableMaps = {"net_colors", "netclass_assignments", "net_chain_classes", "net_chain_netclasses"};
 
-        std::optional<Metadata> metadata;
-        std::vector<NetClass> classes;  ///< Names must be unique.
+        std::optional<Metadata> metadata;  ///< `meta`: the version of the schema it is in.
+        std::vector<NetClass> classes;     ///< Names must be unique.
         /// Net name -> colour, written as `rgba(R, G, B, A)` (R, G, B 0-255; A 0-1).
         std::map<std::string, Color4f> netColors;
         /// Net or hierarchical net name -> net-class names.
         std::map<std::string, StringList> netclassAssignments;
+        /// `netclass_patterns`: the classes nets are in by the pattern their names match, in order.
         std::vector<NetClassPattern> netclassPatterns;
         StringMap netChainClasses;     ///< Net chain -> component-class name.
         StringMap netChainNetclasses;  ///< Net chain -> net-class name.
         /// Map members read as `null` (each one of nullableMaps).
         std::set<std::string> nullMaps;
-        Json extra = Json::object();
+        Json extra = Json::object();  ///< Members this library does not type, kept as read.
 
         friend bool operator==(const NetSettings&, const NetSettings&) = default;
     };

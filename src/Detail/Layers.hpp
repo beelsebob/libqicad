@@ -1,4 +1,5 @@
-// What the layer names of pads, zones and the like stand for.
+/// @file
+/// What the layer names of pads, zones and the like stand for.
 #pragma once
 
 #include <algorithm>

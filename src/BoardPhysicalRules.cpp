@@ -1,5 +1,6 @@
-// Checking a board's `physical_clearance`: how far apart items are, whatever their nets,
-// on the layers that make up the board, and the gaps within one zone's fill.
+/// @file
+/// Checking a board's `physical_clearance`: how far apart items are, whatever their nets,
+/// on the layers that make up the board, and the gaps within one zone's fill.
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -168,6 +169,7 @@ namespace qicad::detail {
                 Nearest nearest;
             };
 
+            /// An edge of an outline, and how it turns.
             struct Side {
                 BRep2d::Edge edge;
                 LayerItem body;
@@ -561,6 +563,7 @@ namespace qicad::detail {
 
     }  // namespace
 
+    /// What the checks hold while they run.
     struct PhysicalChecks::Data {
         const DrcInputs& inputs;
         const std::vector<std::string>& stack;

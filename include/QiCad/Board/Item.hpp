@@ -1,4 +1,5 @@
-// The top-level objects of a board.  The conventions of Board.hpp apply.
+/// @file
+/// The top-level objects of a board.  The conventions of Board.hpp apply.
 #pragma once
 
 #include <cstddef>
@@ -24,29 +25,29 @@ namespace qicad::board {
     /// The alternatives of Item, in the same order: each value is the index of
     /// its alternative.
     enum class ItemType : std::size_t {
-        FootprintInstance,
-        Graphic,
-        Text,
-        TextBox,
-        Table,
-        Image,
-        Dimension,
-        Target,
-        Generated,
-        Segment,
-        TrackArc,
-        Via,
-        Zone,
-        Group,
-        ReferencePoint,
-        Barcode,
-        Constraint,
-        Grid,
-        DrillChart,
-        DrillMap,
-        StackupTable,
-        Comment,
-        Unrecognized,
+        FootprintInstance,  ///< A FootprintInstanceItem.
+        Graphic,            ///< A ShapeItem.
+        Text,               ///< A TextItem.
+        TextBox,            ///< A TextBoxItem.
+        Table,              ///< A TableItem.
+        Image,              ///< An ImageItem.
+        Dimension,          ///< A DimensionItem.
+        Target,             ///< A TargetItem.
+        Generated,          ///< A GeneratedItem.
+        Segment,            ///< A SegmentItem.
+        TrackArc,           ///< A TrackArcItem.
+        Via,                ///< A ViaItem.
+        Zone,               ///< A ZoneItem.
+        Group,              ///< A GroupItem.
+        ReferencePoint,     ///< A ReferencePointItem.
+        Barcode,            ///< A BarcodeItem.
+        Constraint,         ///< A ConstraintItem.
+        Grid,               ///< A GridItem.
+        DrillChart,         ///< A DrillChartItem.
+        DrillMap,           ///< A DrillMapItem.
+        StackupTable,       ///< A StackupTableItem.
+        Comment,            ///< A Comment.
+        Unrecognized,       ///< An Unrecognized record.
     };
 
     static_assert(static_cast<std::size_t>(ItemType::Unrecognized) + 1 == std::variant_size_v<Item>, "ItemType must name every alternative of Item");

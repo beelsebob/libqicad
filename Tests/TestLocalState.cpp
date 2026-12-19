@@ -1,4 +1,5 @@
-// Reading, writing and round-tripping .kicad_prl documents.
+/// @file
+/// Reading, writing and round-tripping .kicad_prl documents.
 #include <fstream>
 #include <iterator>
 #include <string>

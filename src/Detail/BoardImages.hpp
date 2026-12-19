@@ -1,4 +1,5 @@
-// Internal: rearranging the pixels of reference images.
+/// @file
+/// Internal: rearranging the pixels of reference images.
 #pragma once
 
 #include <cstdint>

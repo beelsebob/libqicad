@@ -1,5 +1,6 @@
-// Checking a board's items one at a time: track sizes and angles, text sizes, what rules and
-// keepouts do not allow, assertions, dangling vias and how wide pads' connections to fills are.
+/// @file
+/// Checking a board's items one at a time: track sizes and angles, text sizes, what rules and
+/// keepouts do not allow, assertions, dangling vias and how wide pads' connections to fills are.
 #include <algorithm>
 #include <cmath>
 #include <cstddef>

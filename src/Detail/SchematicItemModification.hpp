@@ -1,5 +1,6 @@
-// What Schematic::modifyItems() needs of the items other than placed symbols:
-// changing one as a transform says, moving one, and telling what changed.
+/// @file
+/// What Schematic::modifyItems() needs of the items other than placed symbols:
+/// changing one as a transform says, moving one, and telling what changed.
 #pragma once
 
 #include <functional>

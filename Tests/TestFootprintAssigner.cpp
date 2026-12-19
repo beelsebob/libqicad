@@ -1,5 +1,6 @@
-// The footprint assigner of `qicad assignFootprints`, driven by keys from a
-// script and drawn on a screen that keeps what it was given.
+/// @file
+/// The footprint assigner of `qicad assignFootprints`, driven by keys from a
+/// script and drawn on a screen that keeps what it was given.
 #include <algorithm>
 #include <memory>
 #include <string>

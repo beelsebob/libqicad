@@ -1,6 +1,7 @@
-// Checking footprints' courtyards and the silkscreen: whether each footprint has a courtyard,
-// whether it is one, whether two overlap and what holes are in one; and how near silkscreen
-// comes to other silkscreen, to openings in the mask and to the board's edge.
+/// @file
+/// Checking footprints' courtyards and the silkscreen: whether each footprint has a courtyard,
+/// whether it is one, whether two overlap and what holes are in one; and how near silkscreen
+/// comes to other silkscreen, to openings in the mask and to the board's edge.
 #include <algorithm>
 #include <cmath>
 #include <cstddef>

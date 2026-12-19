@@ -1,4 +1,5 @@
-// Finding unsaved work: see Autosave.hpp and `docs/Autosave Files.md`.
+/// @file
+/// Finding unsaved work: see Autosave.hpp and `docs/Autosave Files.md`.
 #include "QiCad/Autosave.hpp"
 
 #include <git2.h>
@@ -65,6 +66,7 @@ namespace qicad {
                 return text;
             }
 
+            /// What a file is, by its name.
             enum class Document { None, Project, Board, Schematic };
 
             Document documentAt(const fs::path& path) {
@@ -112,6 +114,7 @@ namespace qicad {
                 }
 
             private:
+                /// What is known of the file a copy was made from.
                 struct Source {
                     bool found = false;
                     fs::file_time_type modified{};

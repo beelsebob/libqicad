@@ -1,5 +1,6 @@
-// Values shared by their copies until one is changed, and the stylesheet that
-// an Environment's copies share.
+/// @file
+/// Values shared by their copies until one is changed, and the stylesheet that
+/// an Environment's copies share.
 #include <string>
 #include <thread>
 #include <utility>

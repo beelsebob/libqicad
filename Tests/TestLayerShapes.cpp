@@ -1,5 +1,6 @@
-// What a board's layers are as manufactured (Board::layerShapes() and layerShape()), its outline, its
-// stackup and its vias' protection.
+/// @file
+/// What a board's layers are as manufactured (Board::layerShapes() and layerShape()), its outline, its
+/// stackup and its vias' protection.
 #include <algorithm>
 #include <chrono>
 #include <cmath>

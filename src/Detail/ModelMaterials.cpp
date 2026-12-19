@@ -1,3 +1,5 @@
+/// @file
+/// Guessing materials from colours: see ModelMaterials.hpp.
 #include "Detail/ModelMaterials.hpp"
 
 #include <algorithm>
@@ -39,7 +41,7 @@ namespace qicad::detail {
         constexpr EstimatedMaterial plastic{"plastic", 0.0, 0.7, std::nullopt, stipple};
         constexpr EstimatedMaterial clearPlastic{"clear plastic", 0.0, 0.05, std::nullopt, std::nullopt};
 
-        // Where each lies in the library's models, by the models' names.
+        /// Where each lies in the library's models, by the models' names.
         constexpr std::array known{
             // Leads, terminations, lids and aluminium cans.
             Known{210, 209, 199, tin},
@@ -85,9 +87,9 @@ namespace qicad::detail {
         /// library's near black.
         constexpr EstimatedMaterial moulding = shownIn(epoxy, 38, 37, 37);
 
-        // Matched exactly (to the nearest 255th), as makers draw other things
-        // a step away: a USB-C receptacle's insulator, an inductor's ferrite
-        // and a module's chips 64/255 grey.
+        /// Matched exactly (to the nearest 255th), as makers draw other things
+        /// a step away: a USB-C receptacle's insulator, an inductor's ferrite
+        /// and a module's chips 64/255 grey.
         constexpr std::array exactly{
             // Cans of TO-5, TO-8, TO-11, TO-18, TO-39, TO-46 and TO-52
             // packages.

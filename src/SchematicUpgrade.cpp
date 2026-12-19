@@ -1,6 +1,7 @@
-// Moving the references and page numbers an older root schematic holds for the
-// files below it to those files, as `docs/KiCad File-Format Conventions.md`
-// describes under "Upgrading schematic instances".
+/// @file
+/// Moving the references and page numbers an older root schematic holds for the
+/// files below it to those files, as `docs/KiCad File-Format Conventions.md`
+/// describes under "Upgrading schematic instances".
 #include <algorithm>
 #include <cstddef>
 #include <map>

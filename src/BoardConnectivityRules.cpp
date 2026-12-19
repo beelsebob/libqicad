@@ -1,6 +1,7 @@
-// Checking how a board's copper connects: copper of a net left apart from the rest of it, track
-// ends that meet nothing, parts of fills that reach nothing of their net, and thermal reliefs with
-// too few spokes.
+/// @file
+/// Checking how a board's copper connects: copper of a net left apart from the rest of it, track
+/// ends that meet nothing, parts of fills that reach nothing of their net, and thermal reliefs with
+/// too few spokes.
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -345,6 +346,7 @@ namespace qicad::detail {
 
     }  // namespace
 
+    /// What the checks hold while they run.
     struct ConnectivityChecks::Data {
         const DrcInputs& inputs;
         const std::vector<std::string>& stack;

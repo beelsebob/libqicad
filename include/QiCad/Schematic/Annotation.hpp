@@ -1,5 +1,6 @@
-// What Schematic::annotate() and Schematic::clearAnnotation() take and return.
-// The conventions of Schematic.hpp apply.
+/// @file
+/// What Schematic::annotate() and Schematic::clearAnnotation() take and return.
+/// The conventions of Schematic.hpp apply.
 #pragma once
 
 #include <cstddef>
@@ -18,6 +19,7 @@ namespace qicad::schematic {
     /// The placed symbols annotating or clearing looks at.  A symbol counts
     /// once for each use of its sheet, each with its own reference.
     struct AnnotationScope {
+        /// Which symbols are looked at.
         enum class Extent {
             /// Every sheet of the project, below all its top-level sheets.
             Schematic,
@@ -27,7 +29,7 @@ namespace qicad::schematic {
             Selection,
         };
 
-        Extent extent = Extent::Schematic;
+        Extent extent = Extent::Schematic;  ///< Which symbols are looked at.
         /// For Sheet and Selection: the sheet's instance path
         /// (SchematicSheet::path), or its path as people read it
         /// (ReferenceChange::sheetName) if only one sheet has that.
@@ -60,7 +62,7 @@ namespace qicad::schematic {
     /// How Schematic::annotate() numbers symbols.  What is left unset is as the
     /// project's `schematic` settings have it, else the format's default.
     struct AnnotationOptions {
-        AnnotationScope scope;
+        AnnotationScope scope;  ///< The symbols to annotate.
         /// Number again the symbols in scope that already have a number, rather
         /// than keep theirs.
         bool reset = false;
@@ -88,18 +90,18 @@ namespace qicad::schematic {
         /// of the top-level sheet if the project has several (the stem of its
         /// file's name if it has none).
         std::string sheetPath;
-        std::string sheetName;
+        std::string sheetName;  ///< The sheet's path as people read it.
         /// Its index in that sheet's document's `items`, and its UUID.
         std::size_t item = 0;
-        Uuid uuid;
-        Point2d position;
+        Uuid uuid;         ///< The symbol's UUID.
+        Point2d position;  ///< Where the symbol is.
         /// Its unit, and the suffix that names it in displayed references
         /// (`B`), empty for a symbol of a single unit.
         std::int64_t unit = 1;
-        std::string unitSuffix;
+        std::string unitSuffix;  ///< The suffix that names the unit in displayed references; empty for a symbol of one unit.
         /// The base references (`U?`, `U4`), without the suffix.
         std::string before;
-        std::string after;
+        std::string after;  ///< The base reference after the change, without the suffix.
 
         friend bool operator==(const ReferenceChange&, const ReferenceChange&) = default;
     };

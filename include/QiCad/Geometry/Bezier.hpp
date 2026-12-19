@@ -1,5 +1,6 @@
-// A cubic Bézier curve, templated on its dimensionality and the type its
-// points' elements are stored as, like Vector.
+/// @file
+/// A cubic Bézier curve, templated on its dimensionality and the type its
+/// points' elements are stored as, like Vector.
 #pragma once
 
 #include <algorithm>
@@ -23,12 +24,12 @@ namespace qicad::geo {
     struct Bezier {
         using value_type = T;
 
-        static constexpr std::size_t dimensions = N;
+        static constexpr std::size_t dimensions = N;  ///< How many dimensions it has.
 
-        Vector<N, T> start;
-        Vector<N, T> control1;
-        Vector<N, T> control2;
-        Vector<N, T> end;
+        Vector<N, T> start;     ///< The point it starts at.
+        Vector<N, T> control1;  ///< Its first control point.
+        Vector<N, T> control2;  ///< Its second control point.
+        Vector<N, T> end;       ///< The point it ends at.
 
         /// The point at `t` along the curve: start at 0 and end at 1.
         [[nodiscard]] constexpr Vector<N, T> pointAt(T t) const noexcept {
@@ -141,9 +142,13 @@ namespace qicad::geo {
         friend constexpr bool operator==(const Bezier&, const Bezier&) noexcept = default;
     };
 
+    /// A Bezier of floats, in 2 dimensions.
     using Bezier2f = Bezier<2, float>;
+    /// A Bezier of doubles, in 2 dimensions.
     using Bezier2d = Bezier<2, double>;
+    /// A Bezier of floats, in 3 dimensions.
     using Bezier3f = Bezier<3, float>;
+    /// A Bezier of doubles, in 3 dimensions.
     using Bezier3d = Bezier<3, double>;
 
 }  // namespace qicad::geo

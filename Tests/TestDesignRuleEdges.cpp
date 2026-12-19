@@ -1,5 +1,6 @@
-// Checking a board's edge and physical clearance: whether the outline is one, how near
-// copper comes to it, what lies outside it, and how far apart items are.
+/// @file
+/// Checking a board's edge and physical clearance: whether the outline is one, how near
+/// copper comes to it, what lies outside it, and how far apart items are.
 #include <algorithm>
 #include <cmath>
 #include <cstddef>

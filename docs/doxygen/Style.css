@@ -1,0 +1,79 @@
+/* Keeps members on the page.  The type column is as wide as its longest type, up
+   to 45% of the page, past which types wrap at their spaces; what is to the right
+   of them wraps where it must.  A table cannot say that, so the rows are laid out
+   as a grid.  The code in a group's description scrolls by itself. */
+table.memberdecls {
+    display: grid;
+    grid-template-columns: fit-content(45%) minmax(0, 1fr);
+}
+table.memberdecls > tbody {
+    display: contents;
+}
+table.memberdecls > tbody > tr {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+}
+table.memberdecls > tbody > tr > [colspan] {
+    grid-column: 1 / -1;
+    min-width: 0;
+}
+td.memItemLeft, td.memTemplItemLeft {
+    white-space: normal;
+    padding-right: 0.5em;
+}
+td.memItemRight, td.memTemplItemRight, td.mdescRight, td.ititle, td.memTemplParams {
+    overflow-wrap: anywhere;
+    white-space: normal;
+}
+td.mdescRight span.tt, td.ititle span.tt {
+    white-space: pre-wrap;
+}
+/* The name is beside the last line of its type. */
+table.memberdecls td.memItemRight {
+    width: auto;
+    align-content: end;
+}
+/* Where there is no room for two columns, the type goes above the name. */
+div.contents {
+    container-type: inline-size;
+}
+@container (max-width: 34em) {
+    table.memberdecls {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    table.memberdecls td.memItemLeft {
+        border-bottom: none;
+        border-right: 1px solid var(--memdecl-border-color);
+        overflow-wrap: anywhere;
+        padding-bottom: 0;
+        text-align: left;
+    }
+    table.memberdecls td.memItemRight {
+        border-left: 1px solid var(--memdecl-border-color);
+        padding-left: 10px;
+    }
+    table.memberdecls td.mdescLeft {
+        display: none;
+    }
+    table.memberdecls td.mdescRight {
+        border-left: 1px solid var(--memdecl-border-color);
+        padding-left: 10px;
+    }
+}
+/* Wide diagrams, tables and signatures scroll by themselves; the page, being a container, may
+   not scroll sideways for them.  What else is too wide scrolls all it is in. */
+div.contents, div.dyncontent, div.textblock, div.directory, div.memproto {
+    overflow-x: auto;
+}
+/* A block, as a table would widen to its signature instead. */
+div.memitem {
+    display: flow-root !important;
+    margin-right: 0;
+}
+div.groupText pre.fragment, div.groupText div.fragment {
+    box-sizing: border-box;
+    width: 0;
+    min-width: 100%;
+    overflow-x: auto;
+}

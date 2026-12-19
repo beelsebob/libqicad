@@ -1,13 +1,14 @@
-// A project opened as one: the board, its custom rules, its schematics and the
-// environment to show them in, found from any one of its files.
-//
-//     auto context = ProjectContext::open("Keyboard Hub.kicad_pcb");
-//     auto mask = context->board->layerShape("F.Mask", *context);
-//
-// What custom rules can change (the openings of masks, zones' fills, drawings
-// that refill them, design rule checks, manufacturing files and 3D models)
-// takes a ProjectContext, so that the rules are not forgotten.  Everything else
-// takes an Environment: boardEnvironment() or schematicEnvironment().
+/// @file
+/// A project opened as one: the board, its custom rules, its schematics and the
+/// environment to show them in, found from any one of its files.
+///
+///     auto context = ProjectContext::open("Keyboard Hub.kicad_pcb");
+///     auto mask = context->board->layerShape("F.Mask", *context);
+///
+/// What custom rules can change (the openings of masks, zones' fills, drawings
+/// that refill them, design rule checks, manufacturing files and 3D models)
+/// takes a ProjectContext, so that the rules are not forgotten.  Everything else
+/// takes an Environment: boardEnvironment() or schematicEnvironment().
 #pragma once
 
 #include <cstddef>
@@ -80,10 +81,11 @@ namespace qicad {
     /// Nothing is read again by itself: when changedFiles() is not empty, open
     /// a new context.
     struct ProjectContext {
+        /// A schematic at the top of the hierarchy.
         struct TopLevelSchematic {
             /// The name the project gives it, else its file's stem.
             std::string name;
-            std::filesystem::path path;
+            std::filesystem::path path;  ///< Its file.
             /// Shared with `environment.schematicCache`, so not to be changed:
             /// edit a copy (`Schematic copy{*schematic};`), shown by
             /// Environment::forSchematic(), and write that.
@@ -92,8 +94,15 @@ namespace qicad {
 
         /// A file looked for on opening, or read since (a sheet, say).
         struct File {
-            enum class Kind { Project, Board, CustomRules, Schematic, LibraryTable };
-            Kind kind = Kind::Project;
+            /// What a file is of the project.
+            enum class Kind {
+                Project,      ///< Its project file.
+                Board,        ///< Its board.
+                CustomRules,  ///< Its custom rules.
+                Schematic,    ///< A schematic of it.
+                LibraryTable  ///< A library table.
+            };
+            Kind kind = Kind::Project;  ///< What it is of the project.
             /// Absolute and normal.
             std::filesystem::path path;
             /// Whether it was there.  One that was not would count if it appeared.
@@ -107,8 +116,8 @@ namespace qicad {
 
         /// What was passed over in reading `file`, or not found.
         struct Warning {
-            std::filesystem::path file;
-            Error error;
+            std::filesystem::path file;  ///< The file.
+            Error error;                 ///< What is wrong.
 
             friend bool operator==(const Warning&, const Warning&) = default;
         };
@@ -124,7 +133,7 @@ namespace qicad {
         /// (which `warnings` says).  A schematic given to open() that is not
         /// among them, being a sheet below one, comes after them.
         std::vector<TopLevelSchematic> schematics;
-        std::vector<Warning> warnings;
+        std::vector<Warning> warnings;  ///< What was passed over, or not found, on opening.
 
         /// What every document here is shown under: the project, path
         /// variables, libraries and schematic cache, and where the project and
@@ -174,13 +183,14 @@ namespace qicad {
         /// `schematics`; showing none if there is no such one.
         [[nodiscard]] Environment schematicEnvironment(std::size_t index = 0) const;
 
-        // --- changes on disk -------------------------------------------------------
-        //
-        // Files are told apart by whether they are there, when they were last
-        // written and their sizes, without reading them.  The files of
-        // libraries themselves are not among them, only the tables'.  These
-        // read `environment.schematicCache`, so are not to be called while
-        // another thread uses it; checking rules and filling zones do not.
+        /// @name Changes on disk
+        ///
+        /// Files are told apart by whether they are there, when they were last
+        /// written and their sizes, without reading them.  The files of
+        /// libraries themselves are not among them, only the tables'.  These
+        /// read `environment.schematicCache`, so are not to be called while
+        /// another thread uses it; checking rules and filling zones do not.
+        /// @{
 
         /// The files looked for, each once: on opening, and the sheets read
         /// through `environment.schematicCache` since.
@@ -193,6 +203,7 @@ namespace qicad {
         /// holds, after the program has written it.  From then on it has no
         /// substitute.
         void markCurrent(const std::filesystem::path& path);
+        /// @}
 
     private:
         struct Tracked {

@@ -1,5 +1,6 @@
-// Git integration preferences of the local project state file (`git`).  The
-// conventions of Project.hpp apply.
+/// @file
+/// Git integration preferences of the local project state file (`git`).  The
+/// conventions of Project.hpp apply.
 #pragma once
 
 #include <optional>
@@ -14,8 +15,8 @@ namespace qicad::localState {
     struct GitSettings {
         /// Every member other than `integration_disabled`: preference strings.
         StringMap preferences;
-        std::optional<bool> integrationDisabled;
-        Json extra = Json::object();
+        std::optional<bool> integrationDisabled;  ///< `integration_disabled`: whether Git integration is switched off.
+        Json extra = Json::object();              ///< Members this library does not type, kept as read.
 
         friend bool operator==(const GitSettings&, const GitSettings&) = default;
     };

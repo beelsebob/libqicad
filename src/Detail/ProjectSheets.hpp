@@ -1,6 +1,7 @@
-// A project's top-level sheets and the hierarchies below them: found for
-// recordedPages(), and read to be changed together for Schematic::annotate()
-// and Schematic::renumberPages().
+/// @file
+/// A project's top-level sheets and the hierarchies below them: found for
+/// recordedPages(), and read to be changed together for Schematic::annotate()
+/// and Schematic::renumberPages().
 #pragma once
 
 #include <algorithm>
@@ -97,6 +98,7 @@ namespace qicad::detail {
             /// Its `lib_symbols`, if they are to be replaced.
             std::optional<std::vector<schematic::LibraryEntry>> librarySymbols;
 
+            /// Whether anything is to change.
             [[nodiscard]] bool changes() const { return !edited.empty() || sheetInstances || legacy || !added.empty() || librarySymbols; }
         };
 

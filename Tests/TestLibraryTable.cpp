@@ -1,4 +1,5 @@
-// Library tables (fp-lib-table, sym-lib-table).
+/// @file
+/// Library tables (fp-lib-table, sym-lib-table).
 #include <filesystem>
 #include <fstream>
 #include <iterator>

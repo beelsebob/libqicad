@@ -1,5 +1,6 @@
-// Checking footprints' courtyards: whether each footprint has one, whether it is one, whether
-// two overlap, and the holes of other footprints inside one.
+/// @file
+/// Checking footprints' courtyards: whether each footprint has one, whether it is one, whether
+/// two overlap, and the holes of other footprints inside one.
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -99,6 +100,7 @@ namespace qicad::detail {
 
     }  // namespace
 
+    /// What the checks hold while they run.
     struct CourtyardChecks::Data {
         const DrcInputs& inputs;
         const std::vector<std::string>& stack;

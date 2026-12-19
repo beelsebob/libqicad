@@ -1,4 +1,5 @@
-// QR code and Micro QR code encoding (ISO/IEC 18004:2024).
+/// @file
+/// QR code and Micro QR code encoding (ISO/IEC 18004:2024).
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -15,9 +16,9 @@ namespace qicad::detail::qr {
 
     namespace {
 
-        // Table 9, versions 1 to 40, levels L, M, Q, H: error correction
-        // codewords per block, then each group's block count and data
-        // codewords per block.
+        /// Table 9, versions 1 to 40, levels L, M, Q, H: error correction
+        /// codewords per block, then each group's block count and data
+        /// codewords per block.
         constexpr std::array<std::array<Blocks, 4>, 40> qrBlocks{{
             {{{7, 1, 19, 0, 0}, {10, 1, 16, 0, 0}, {13, 1, 13, 0, 0}, {17, 1, 9, 0, 0}}},
             {{{10, 1, 34, 0, 0}, {16, 1, 28, 0, 0}, {22, 1, 22, 0, 0}, {28, 1, 16, 0, 0}}},
@@ -61,8 +62,8 @@ namespace qicad::detail::qr {
             {{{30, 19, 118, 6, 119}, {28, 18, 47, 31, 48}, {30, 34, 24, 34, 25}, {30, 20, 15, 61, 16}}},
         }};
 
-        // Table 9, versions M1 to M4, levels L, M, Q (M1's L detects errors
-        // only); a version without a level has no blocks for it.
+        /// Table 9, versions M1 to M4, levels L, M, Q (M1's L detects errors
+        /// only); a version without a level has no blocks for it.
         constexpr std::array<std::array<Blocks, 3>, 4> microBlocks{{
             {{{2, 1, 3, 0, 0}, {}, {}}},
             {{{5, 1, 5, 0, 0}, {6, 1, 4, 0, 0}, {}}},
@@ -70,8 +71,8 @@ namespace qicad::detail::qr {
             {{{8, 1, 16, 0, 0}, {10, 1, 14, 0, 0}, {14, 1, 10, 0, 0}}},
         }};
 
-        // Table E.1: the alignment pattern centre coordinates after 6, of
-        // versions 2 to 40 (0 ends a shorter list).
+        /// Table E.1: the alignment pattern centre coordinates after 6, of
+        /// versions 2 to 40 (0 ends a shorter list).
         constexpr std::array<std::array<std::uint8_t, 6>, 39> alignment{{
             {18},
             {22},
@@ -114,7 +115,7 @@ namespace qicad::detail::qr {
             {30, 58, 86, 114, 142, 170},
         }};
 
-        // GF(2^8) with the prime modulus x^8 + x^4 + x^3 + x^2 + 1 (7.5.2).
+        /// GF(2^8) with the prime modulus x^8 + x^4 + x^3 + x^2 + 1 (7.5.2).
         struct Field {
             std::array<std::uint8_t, 512> exp{};
             std::array<int, 256> log{};
@@ -152,6 +153,7 @@ namespace qicad::detail::qr {
             return value;
         }
 
+        /// How data is coded.
         enum class Mode {
             Numeric,
             Alphanumeric,

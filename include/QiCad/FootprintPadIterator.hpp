@@ -1,4 +1,5 @@
-// Iteration over the pads of several footprints in turn.
+/// @file
+/// Iteration over the pads of several footprints in turn.
 #pragma once
 
 #include <cstddef>
@@ -50,17 +51,20 @@ namespace qicad {
         /// The pad the iterator is at.
         [[nodiscard]] reference operator*() const { return *qicad::getIf<board::PadItem>(&(*_items)[_item]); }
 
+        /// The pad it is at.
         [[nodiscard]] pointer operator->() const { return &**this; }
 
         /// The footprint holding the current pad.
         [[nodiscard]] const board::FootprintContent& footprint() const { return *_current; }
 
+        /// Move to the next element.
         FootprintPadIterator& operator++() {
             ++_item;
             _settle();
             return *this;
         }
 
+        /// Move to the next element, returning where it was.
         FootprintPadIterator operator++(int) {
             auto previous = *this;
             ++*this;
@@ -78,6 +82,7 @@ namespace qicad {
         /// `for (const auto& pad : board.pads())`.
         [[nodiscard]] FootprintPadIterator begin() const { return *this; }
 
+        /// Past the last pad.
         [[nodiscard]] FootprintPadIterator end() const { return {}; }
 
     private:

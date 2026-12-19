@@ -1,4 +1,5 @@
-// An infinite straight line in the plane, as an axis to mirror across.
+/// @file
+/// An infinite straight line in the plane, as an axis to mirror across.
 #pragma once
 
 #include <cmath>
@@ -14,12 +15,12 @@ namespace qicad::geo {
     /// of length 1.  A zero direction makes no line: reflection() is then the
     /// identity.
     struct Axis {
-        Point2d point;
-        Vector2d direction{0.0, 1.0};
+        Point2d point;                 ///< A point on it.
+        Vector2d direction{0.0, 1.0};  ///< The way it runs.
 
         /// The x axis and the y axis, through the origin.
         static const Axis X;
-        static const Axis Y;
+        static const Axis Y;  ///< The y axis, through the origin.
 
         /// The line parallel to the x axis through `point`.
         [[nodiscard]] static constexpr Axis horizontal(const Point2d& point) noexcept { return {point, Vector2d{1.0, 0.0}}; }

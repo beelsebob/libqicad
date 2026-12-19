@@ -1,3 +1,5 @@
+/// @file
+/// A board's solder melted: see SolderJoints.hpp.
 #include "Detail/SolderJoints.hpp"
 
 #include <algorithm>

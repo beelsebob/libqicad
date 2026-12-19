@@ -1,3 +1,5 @@
+/// @file
+/// What is kept as it was read: see Unrecognized.hpp.
 #include "QiCad/Unrecognized.hpp"
 
 #include "Detail/Unrecognized.hpp"

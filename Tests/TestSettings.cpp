@@ -1,5 +1,6 @@
-// Board::settings() and Schematic::settings(): settings by name, in the board
-// or schematic and in their project.
+/// @file
+/// Board::settings() and Schematic::settings(): settings by name, in the board
+/// or schematic and in their project.
 #include <algorithm>
 #include <filesystem>
 #include <fstream>

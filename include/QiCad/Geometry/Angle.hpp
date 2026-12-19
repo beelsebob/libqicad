@@ -1,7 +1,8 @@
-// An angle that remembers the unit it is held in, so code that builds or reads
-// one always names its unit, and converting between degrees and radians
-// happens in one place.  Angle, AngleUnit, to_string and the common angle
-// types are also available in the kicad namespace.
+/// @file
+/// An angle that remembers the unit it is held in, so code that builds or reads
+/// one always names its unit, and converting between degrees and radians
+/// happens in one place.  Angle, AngleUnit, to_string and the common angle
+/// types are also available in the kicad namespace.
 #pragma once
 
 #include <cmath>
@@ -15,8 +16,8 @@ namespace qicad::geo {
 
     /// The units an Angle may be held in.
     enum class AngleUnit {
-        Radians,
-        Degrees,
+        Radians,  ///< Radians.
+        Degrees,  ///< Degrees.
         /// Tenths of a degree, as symbol-library text stores its angle.
         TenthsOfDegree,
     };
@@ -34,7 +35,8 @@ namespace qicad::geo {
     public:
         using value_type = T;
 
-        // --- construction ------------------------------------------------------
+        /// @name Construction
+        /// @{
 
         /// A zero angle, held in degrees.
         constexpr Angle() noexcept = default;
@@ -47,17 +49,23 @@ namespace qicad::geo {
             requires(!std::is_same_v<U, T>)
         explicit constexpr Angle(const Angle<U>& other) noexcept : _value(static_cast<T>(other.value())), _unit(other.unit()) {}
 
+        /// An angle of `value` radians.
         [[nodiscard]] static constexpr Angle radians(T value) noexcept { return Angle(value, AngleUnit::Radians); }
 
+        /// An angle of `value` degrees.
         [[nodiscard]] static constexpr Angle degrees(T value) noexcept { return Angle(value, AngleUnit::Degrees); }
 
+        /// An angle of `value` tenths of a degree.
         [[nodiscard]] static constexpr Angle tenthsOfDegree(T value) noexcept { return Angle(value, AngleUnit::TenthsOfDegree); }
+        /// @}
 
-        // --- the value ---------------------------------------------------------
+        /// @name The value
+        /// @{
 
         /// The value as held, in unit().
         [[nodiscard]] constexpr T value() const noexcept { return _value; }
 
+        /// The unit it is held in.
         [[nodiscard]] constexpr AngleUnit unit() const noexcept { return _unit; }
 
         /// The angle in `unit`: the held value when that is its unit, and
@@ -69,21 +77,29 @@ namespace qicad::geo {
             return fromDegrees(toDegrees(_value, _unit), unit);
         }
 
+        /// The angle in radians.
         [[nodiscard]] constexpr T radians() const noexcept { return in(AngleUnit::Radians); }
 
+        /// The angle in degrees.
         [[nodiscard]] constexpr T degrees() const noexcept { return in(AngleUnit::Degrees); }
 
+        /// The angle in tenths of a degree.
         [[nodiscard]] constexpr T tenthsOfDegree() const noexcept { return in(AngleUnit::TenthsOfDegree); }
 
         /// The same angle held in `unit`.
         [[nodiscard]] constexpr Angle to(AngleUnit unit) const noexcept { return Angle(in(unit), unit); }
+        /// @}
 
-        // --- geometry -----------------------------------------------------------
+        /// @name Geometry
+        /// @{
 
+        /// Its sine.
         [[nodiscard]] T sin() const noexcept { return std::sin(radians()); }
 
+        /// Its cosine.
         [[nodiscard]] T cos() const noexcept { return std::cos(radians()); }
 
+        /// Its tangent.
         [[nodiscard]] T tan() const noexcept { return std::tan(radians()); }
 
         /// The same direction as an angle from zero up to (not including) a
@@ -113,8 +129,10 @@ namespace qicad::geo {
             const T d = to(AngleUnit::Degrees).normalised().value();
             return d == T{0} || d == T{90} || d == T{180} || d == T{270};
         }
+        /// @}
 
-        // --- arithmetic ----------------------------------------------------------
+        /// @name Arithmetic
+        /// @{
 
         /// Sums and differences are held in the left operand's unit, the right
         /// one being converted to it when its unit differs.
@@ -123,34 +141,45 @@ namespace qicad::geo {
             return *this;
         }
 
+        /// Take `other` away, keeping this angle's unit.
         constexpr Angle& operator-=(const Angle& other) noexcept {
             _value -= other.in(_unit);
             return *this;
         }
 
+        /// Multiply it by `scalar`.
         constexpr Angle& operator*=(T scalar) noexcept {
             _value *= scalar;
             return *this;
         }
 
+        /// Divide it by `scalar`.
         constexpr Angle& operator/=(T scalar) noexcept {
             _value /= scalar;
             return *this;
         }
 
+        /// The same turn the other way.
         [[nodiscard]] constexpr Angle operator-() const noexcept { return Angle(-_value, _unit); }
 
+        /// The sum, in the unit of `a`.
         [[nodiscard]] friend constexpr Angle operator+(Angle a, const Angle& b) noexcept { return a += b; }
 
+        /// The difference, in the unit of `a`.
         [[nodiscard]] friend constexpr Angle operator-(Angle a, const Angle& b) noexcept { return a -= b; }
 
+        /// `a` times `scalar`.
         [[nodiscard]] friend constexpr Angle operator*(Angle a, T scalar) noexcept { return a *= scalar; }
 
+        /// `a` times `scalar`.
         [[nodiscard]] friend constexpr Angle operator*(T scalar, Angle a) noexcept { return a *= scalar; }
 
+        /// `a` divided by `scalar`.
         [[nodiscard]] friend constexpr Angle operator/(Angle a, T scalar) noexcept { return a /= scalar; }
+        /// @}
 
-        // --- comparison --------------------------------------------------------
+        /// @name Comparison
+        /// @{
 
         /// Angles held in the same unit compare by their values; angles held in
         /// different units compare in radians, so `degrees(180)` and
@@ -162,6 +191,7 @@ namespace qicad::geo {
         friend constexpr std::partial_ordering operator<=>(const Angle& a, const Angle& b) noexcept {
             return a._unit == b._unit ? a._value <=> b._value : a.radians() <=> b.radians();
         }
+        /// @}
 
     private:
         static constexpr T toDegrees(T value, AngleUnit unit) noexcept {
@@ -207,10 +237,14 @@ namespace qicad::geo {
         return std::format("{}°", angle.value());
     }
 
-    // --- common angles ----------------------------------------------------------
+    /// @name Common angles
+    /// @{
 
+    /// An angle held as a float.
     using Anglef = Angle<float>;
+    /// An angle held as a double.
     using Angled = Angle<double>;
+    /// @}
 
 }  // namespace qicad::geo
 

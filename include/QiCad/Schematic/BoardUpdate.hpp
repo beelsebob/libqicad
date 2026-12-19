@@ -1,7 +1,8 @@
-// Updating a schematic from its board (back annotation): what
-// Schematic::updateFromBoard() is asked to do, and what it reports.
-// `docs/Schematic and Board Synchronization.md` describes the operation.
-// The conventions of Schematic.hpp apply.
+/// @file
+/// Updating a schematic from its board (back annotation): what
+/// Schematic::updateFromBoard() is asked to do, and what it reports.
+/// `docs/Schematic and Board Synchronization.md` describes the operation.
+/// The conventions of Schematic.hpp apply.
 #pragma once
 
 #include <filesystem>
@@ -73,7 +74,7 @@ namespace qicad::schematic {
 
     /// One change of an update from the board.
     struct BoardUpdateChange {
-        BoardUpdateAction action = BoardUpdateAction::Change;
+        BoardUpdateAction action = BoardUpdateAction::Change;  ///< What was done.
         /// The file of the document holding the item; none for the schematic
         /// itself.
         std::optional<std::filesystem::path> file;
@@ -85,7 +86,7 @@ namespace qicad::schematic {
         /// The use it is told by: its instance path, and its path as people
         /// read it.
         std::string sheetPath;
-        std::string sheetName;
+        std::string sheetName;  ///< The path, as people read it, of the use it is told by.
         /// What the item is called: a symbol's reference on that use before
         /// the change, a label's text, a sheet's name.
         std::string name;
@@ -95,7 +96,7 @@ namespace qicad::schematic {
         std::string field;
         /// As text; none for a field the item had not, or has no more.
         std::optional<std::string> before;
-        std::optional<std::string> after;
+        std::optional<std::string> after;  ///< What it is after the change, as `before`.
 
         friend bool operator==(const BoardUpdateChange&, const BoardUpdateChange&) = default;
     };

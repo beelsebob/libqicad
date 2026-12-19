@@ -1,7 +1,8 @@
-// Updating a board from its schematic (forward annotation): what
-// Board::updateFromSchematic() and Board::updateFromNetlist() are asked to
-// do, and what they report.  `docs/Schematic and Board Synchronization.md`
-// describes the operation.  The conventions of Board.hpp apply.
+/// @file
+/// Updating a board from its schematic (forward annotation): what
+/// Board::updateFromSchematic() and Board::updateFromNetlist() are asked to
+/// do, and what they report.  `docs/Schematic and Board Synchronization.md`
+/// describes the operation.  The conventions of Board.hpp apply.
 #pragma once
 
 #include <optional>
@@ -16,8 +17,8 @@ namespace qicad {
     /// What an update between schematic and board could not do, or needs a
     /// look, and the component it is about, if any.
     struct UpdateWarning {
-        ErrorCode code{};
-        std::string message;
+        ErrorCode code{};     ///< What kind of problem it is.
+        std::string message;  ///< What is wrong, for a person to read.
         /// The reference of the component it is about; empty when it is
         /// about none (a net, a group).
         std::string reference;
@@ -84,7 +85,7 @@ namespace qicad::board {
 
     /// One change of an update from the schematic.
     struct SchematicUpdateChange {
-        SchematicUpdateAction action = SchematicUpdateAction::Change;
+        SchematicUpdateAction action = SchematicUpdateAction::Change;  ///< What was done.
         /// The item's type, as `@type` names it (`FootprintInstance`,
         /// `Segment`, `Via`, `Zone`, `Group`), or `Variants` for the board's
         /// list of variants.
@@ -103,7 +104,7 @@ namespace qicad::board {
         /// As text; none for a field or value the item had not, or has no
         /// more.  For Replace, the library IDs.
         std::optional<std::string> before;
-        std::optional<std::string> after;
+        std::optional<std::string> after;  ///< What it is after the change, as `before`.
 
         friend bool operator==(const SchematicUpdateChange&, const SchematicUpdateChange&) = default;
     };

@@ -1,7 +1,8 @@
-// A fixed-size vector of numbers, templated on its dimensionality and the
-// type its elements are stored as, and the common vector, point and colour
-// types built on it.  The common types (and Vector and to_string) are also
-// available in the kicad namespace.
+/// @file
+/// A fixed-size vector of numbers, templated on its dimensionality and the
+/// type its elements are stored as, and the common vector, point and colour
+/// types built on it.  The common types (and Vector and to_string) are also
+/// available in the kicad namespace.
 #pragma once
 
 #include <algorithm>
@@ -36,9 +37,10 @@ namespace qicad::geo {
         /// The type lengths and angles are computed in.
         using Real = std::conditional_t<std::is_floating_point_v<T>, T, double>;
 
-        static constexpr std::size_t dimensions = N;
+        static constexpr std::size_t dimensions = N;  ///< How many dimensions it has.
 
-        // --- construction ------------------------------------------------------
+        /// @name Construction
+        /// @{
 
         /// Every element zero.
         constexpr Vector() noexcept : _elements{} {}
@@ -105,8 +107,10 @@ namespace qicad::geo {
                 _elements[i] = other[i];
             }
         }
+        /// @}
 
-        // --- elements ----------------------------------------------------------
+        /// @name Elements
+        /// @{
 
         /// The first `M` elements, as an `M`-dimensional vector.
         template <std::size_t M>
@@ -125,6 +129,7 @@ namespace qicad::geo {
             return _elements[index];
         }
 
+        /// Element `index`.
         [[nodiscard]] constexpr T& operator[](std::size_t index) noexcept {
             assert(index < N);
             return _elements[index];
@@ -134,146 +139,178 @@ namespace qicad::geo {
         /// red, green, blue, alpha for colours, are the first four elements.
         [[nodiscard]] constexpr const T& x() const noexcept { return _elements[0]; }
 
+        /// The first element.
         [[nodiscard]] constexpr T& x() noexcept { return _elements[0]; }
 
+        /// The second element.
         [[nodiscard]] constexpr const T& y() const noexcept
             requires(N >= 2)
         {
             return _elements[1];
         }
 
+        /// The second element.
         [[nodiscard]] constexpr T& y() noexcept
             requires(N >= 2)
         {
             return _elements[1];
         }
 
+        /// The third element.
         [[nodiscard]] constexpr const T& z() const noexcept
             requires(N >= 3)
         {
             return _elements[2];
         }
 
+        /// The third element.
         [[nodiscard]] constexpr T& z() noexcept
             requires(N >= 3)
         {
             return _elements[2];
         }
 
+        /// The fourth element.
         [[nodiscard]] constexpr const T& w() const noexcept
             requires(N >= 4)
         {
             return _elements[3];
         }
 
+        /// The fourth element.
         [[nodiscard]] constexpr T& w() noexcept
             requires(N >= 4)
         {
             return _elements[3];
         }
 
+        /// The first element, as a colour's red.
         [[nodiscard]] constexpr const T& r() const noexcept { return x(); }
 
+        /// The first element, as a colour's red.
         [[nodiscard]] constexpr T& r() noexcept { return x(); }
 
+        /// The second element, as a colour's green.
         [[nodiscard]] constexpr const T& g() const noexcept
             requires(N >= 2)
         {
             return y();
         }
 
+        /// The second element, as a colour's green.
         [[nodiscard]] constexpr T& g() noexcept
             requires(N >= 2)
         {
             return y();
         }
 
+        /// The third element, as a colour's blue.
         [[nodiscard]] constexpr const T& b() const noexcept
             requires(N >= 3)
         {
             return z();
         }
 
+        /// The third element, as a colour's blue.
         [[nodiscard]] constexpr T& b() noexcept
             requires(N >= 3)
         {
             return z();
         }
 
+        /// The fourth element, as a colour's alpha.
         [[nodiscard]] constexpr const T& a() const noexcept
             requires(N >= 4)
         {
             return w();
         }
 
+        /// The fourth element, as a colour's alpha.
         [[nodiscard]] constexpr T& a() noexcept
             requires(N >= 4)
         {
             return w();
         }
 
+        /// The first element, as a colour's red.
         [[nodiscard]] constexpr const T& red() const noexcept { return x(); }
 
+        /// The first element, as a colour's red.
         [[nodiscard]] constexpr T& red() noexcept { return x(); }
 
+        /// The second element, as a colour's green.
         [[nodiscard]] constexpr const T& green() const noexcept
             requires(N >= 2)
         {
             return y();
         }
 
+        /// The second element, as a colour's green.
         [[nodiscard]] constexpr T& green() noexcept
             requires(N >= 2)
         {
             return y();
         }
 
+        /// The third element, as a colour's blue.
         [[nodiscard]] constexpr const T& blue() const noexcept
             requires(N >= 3)
         {
             return z();
         }
 
+        /// The third element, as a colour's blue.
         [[nodiscard]] constexpr T& blue() noexcept
             requires(N >= 3)
         {
             return z();
         }
 
+        /// The fourth element, as a colour's alpha.
         [[nodiscard]] constexpr const T& alpha() const noexcept
             requires(N >= 4)
         {
             return w();
         }
 
+        /// The fourth element, as a colour's alpha.
         [[nodiscard]] constexpr T& alpha() noexcept
             requires(N >= 4)
         {
             return w();
         }
+        /// @}
 
-        // --- scalar arithmetic -------------------------------------------------
+        /// @name Scalar arithmetic
+        /// @{
 
+        /// Add `scalar` to every element.
         constexpr Vector& operator+=(T scalar) noexcept {
             return apply([scalar](T e) { return e + scalar; });
         }
 
+        /// Take `scalar` from every element.
         constexpr Vector& operator-=(T scalar) noexcept {
             return apply([scalar](T e) { return e - scalar; });
         }
 
+        /// Multiply every element by `scalar`.
         constexpr Vector& operator*=(T scalar) noexcept {
             return apply([scalar](T e) { return e * scalar; });
         }
 
+        /// Divide every element by `scalar`.
         constexpr Vector& operator/=(T scalar) noexcept {
             return apply([scalar](T e) { return e / scalar; });
         }
 
+        /// `v` with `scalar` added to every element.
         [[nodiscard]] friend constexpr Vector operator+(Vector v, T scalar) noexcept { return v += scalar; }
 
+        /// `v` with `scalar` added to every element.
         [[nodiscard]] friend constexpr Vector operator+(T scalar, Vector v) noexcept { return v += scalar; }
         
+        /// `v` with every element's sign changed.
         [[nodiscard]] friend constexpr Vector operator-(Vector v) noexcept {
             for (size_t x = 0; x < N; ++ x) {
                 v[x] = -v[x];
@@ -281,40 +318,57 @@ namespace qicad::geo {
             return v;
         }
         
+        /// `v` with `scalar` taken from every element.
         [[nodiscard]] friend constexpr Vector operator-(Vector v, T scalar) noexcept { return v -= scalar; }
 
+        /// `v` with every element multiplied by `scalar`.
         [[nodiscard]] friend constexpr Vector operator*(Vector v, T scalar) noexcept { return v *= scalar; }
 
+        /// `v` with every element multiplied by `scalar`.
         [[nodiscard]] friend constexpr Vector operator*(T scalar, Vector v) noexcept { return v *= scalar; }
 
+        /// `v` with every element divided by `scalar`.
         [[nodiscard]] friend constexpr Vector operator/(Vector v, T scalar) noexcept { return v /= scalar; }
 
+        /// `scalar` divided by each element of `v`.
         [[nodiscard]] friend constexpr Vector operator/(T scalar, Vector v) noexcept {
             for (size_t i = 0; i < N; ++i) {
                 v[i] = scalar / v[i];
             }
             return v;
         }
+        /// @}
 
-        // --- piecewise arithmetic ----------------------------------------------
+        /// @name Piecewise arithmetic
+        /// @{
 
+        /// Add `other`, element by element.
         constexpr Vector& operator+=(const Vector& other) noexcept { return apply(other, std::plus<>{}); }
 
+        /// Take `other` away, element by element.
         constexpr Vector& operator-=(const Vector& other) noexcept { return apply(other, std::minus<>{}); }
 
+        /// Multiply by `other`, element by element.
         constexpr Vector& operator*=(const Vector& other) noexcept { return apply(other, std::multiplies<>{}); }
 
+        /// Divide by `other`, element by element.
         constexpr Vector& operator/=(const Vector& other) noexcept { return apply(other, std::divides<>{}); }
 
+        /// The sum, element by element.
         [[nodiscard]] friend constexpr Vector operator+(Vector v, const Vector& other) noexcept { return v += other; }
 
+        /// The difference, element by element.
         [[nodiscard]] friend constexpr Vector operator-(Vector v, const Vector& other) noexcept { return v -= other; }
 
+        /// The product, element by element.
         [[nodiscard]] friend constexpr Vector operator*(Vector v, const Vector& other) noexcept { return v *= other; }
 
+        /// The quotient, element by element.
         [[nodiscard]] friend constexpr Vector operator/(Vector v, const Vector& other) noexcept { return v /= other; }
+        /// @}
 
-        // --- geometry -----------------------------------------------------------
+        /// @name Geometry
+        /// @{
 
         /// The sum of the products of corresponding elements.
         [[nodiscard]] constexpr T dot(const Vector& other) const noexcept {
@@ -374,10 +428,13 @@ namespace qicad::geo {
             }
             return Angle<Real>::radians(std::acos(std::clamp(dotProduct / lengths, Real{-1}, Real{1})));
         }
+        /// @}
 
-        // --- comparison --------------------------------------------------------
+        /// @name Comparison
+        /// @{
 
         friend constexpr bool operator==(const Vector&, const Vector&) noexcept = default;
+        /// @}
 
     private:
         template <class F>
@@ -417,28 +474,48 @@ namespace qicad::geo {
         return out + ")";
     }
 
-    // --- common vectors ---------------------------------------------------------
+    /// @name Common vectors
+    /// @{
 
+    /// A Vector of floats, in 2 dimensions.
     using Vector2f = Vector<2, float>;
+    /// A Vector of doubles, in 2 dimensions.
     using Vector2d = Vector<2, double>;
+    /// A Vector of floats, in 3 dimensions.
     using Vector3f = Vector<3, float>;
+    /// A Vector of doubles, in 3 dimensions.
     using Vector3d = Vector<3, double>;
+    /// A Vector of floats, in 4 dimensions.
     using Vector4f = Vector<4, float>;
+    /// A Vector of doubles, in 4 dimensions.
     using Vector4d = Vector<4, double>;
 
+    /// A point in the plane, as floats.
     using Point2f = Vector2f;
+    /// A point in the plane, as doubles.
     using Point2d = Vector2d;
+    /// A point in space, as floats.
     using Point3f = Vector3f;
+    /// A point in space, as doubles.
     using Point3d = Vector3d;
+    /// A point in space in homogeneous coordinates, as floats.
     using Point4f = Vector4f;
+    /// A point in space in homogeneous coordinates, as doubles.
     using Point4d = Vector4d;
 
+    /// A colour in 8 bits each of red, green and blue.
     using Color3u8 = Vector<3, std::uint8_t>;
+    /// A colour in 16 bits each of red, green and blue.
     using Color3u16 = Vector<3, std::uint16_t>;
+    /// A Vector of floats, in 3 dimensions.
     using Color3f = Vector<3, float>;
+    /// A colour in 8 bits each of red, green, blue and alpha.
     using Color4u8 = Vector<4, std::uint8_t>;
+    /// A colour in 16 bits each of red, green, blue and alpha.
     using Color4u16 = Vector<4, std::uint16_t>;
+    /// A Vector of floats, in 4 dimensions.
     using Color4f = Vector<4, float>;
+    /// @}
 
 }  // namespace qicad::geo
 
@@ -474,6 +551,7 @@ namespace qicad {
 template <std::size_t N, class T>
     requires(N >= 1 && std::is_arithmetic_v<T>)
 struct std::hash<qicad::geo::Vector<N, T>> {
+    /// The hash of every element of `v`.
     [[nodiscard]] std::size_t operator()(const qicad::geo::Vector<N, T>& v) const noexcept {
         std::size_t seed = N;
         for (std::size_t i = 0; i < N; ++i) {

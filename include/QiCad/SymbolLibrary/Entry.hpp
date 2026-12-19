@@ -1,4 +1,5 @@
-// The entries of a symbol library.  The conventions of SymbolLibrary.hpp apply.
+/// @file
+/// The entries of a symbol library.  The conventions of SymbolLibrary.hpp apply.
 #pragma once
 
 #include <variant>

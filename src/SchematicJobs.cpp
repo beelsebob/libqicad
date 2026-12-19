@@ -1,4 +1,5 @@
-// A Schematic's jobs: a snapshot of its hierarchy, and what is derived from it.
+/// @file
+/// A Schematic's jobs: a snapshot of its hierarchy, and what is derived from it.
 #include "Detail/SchematicJobs.hpp"
 
 #include <cstdint>
