@@ -686,6 +686,48 @@ if(QICAD_BUILD_TESTS)
         set_tests_properties(qicad_tool_timing_after_export PROPERTIES PASS_REGULAR_EXPRESSION "usage: qicad \\[--timing\\] COMMAND")
         add_test(NAME qicad_tool_timing_alone COMMAND qicad_tool --timing)
         set_tests_properties(qicad_tool_timing_alone PROPERTIES PASS_REGULAR_EXPRESSION "usage: qicad \\[--timing\\] COMMAND")
+        # `roundtrip` is not listed, but says what it takes when misused.
+        add_test(NAME qicad_tool_roundtrip_hidden COMMAND qicad_tool)
+        set_tests_properties(qicad_tool_roundtrip_hidden PROPERTIES PASS_REGULAR_EXPRESSION "  validate .*  upgrade " FAIL_REGULAR_EXPRESSION "roundtrip")
+        add_test(NAME qicad_tool_roundtrip_usage COMMAND qicad_tool roundtrip)
+        set_tests_properties(qicad_tool_roundtrip_usage PROPERTIES PASS_REGULAR_EXPRESSION "roundtrip \\[--lenient\\] INPUT OUTPUT\nshort options:\n  -l --lenient\n")
+        # One-letter options: shared ones, a command's own, and the tool's.
+        add_test(NAME qicad_tool_short_timing COMMAND qicad_tool -T exportPdf -lzc ${board_fixture} ${CMAKE_CURRENT_BINARY_DIR}/copper_short.pdf)
+        set_tests_properties(qicad_tool_short_timing PROPERTIES PASS_REGULAR_EXPRESSION "\\[timing\\] +[0-9]+\\.[0-9] ms  fill zones")
+        add_test(NAME qicad_tool_short_values COMMAND qicad_tool exportDrill -u furlongs ${board_fixture} ${CMAKE_CURRENT_BINARY_DIR}/drill)
+        set_tests_properties(qicad_tool_short_values PROPERTIES PASS_REGULAR_EXPRESSION "-u --units, .*-f --format, .*-R --report-path")
+        # Together, the last with a value; a value is not run on, but for -D, whose must be.
+        add_test(NAME qicad_tool_short_together COMMAND qicad_tool exportDrill -myu furlongs ${board_fixture} ${CMAKE_CURRENT_BINARY_DIR}/drill)
+        set_tests_properties(qicad_tool_short_together PROPERTIES PASS_REGULAR_EXPRESSION "^usage: qicad")
+        add_test(NAME qicad_tool_short_together_value COMMAND qicad_tool check -ak 9 ${board_fixture})
+        set_tests_properties(qicad_tool_short_together_value PROPERTIES PASS_REGULAR_EXPRESSION "--kicad takes 10 or 11, not 9\n")
+        add_test(NAME qicad_tool_short_together_unknown COMMAND qicad_tool check -ab ${board_fixture})
+        set_tests_properties(qicad_tool_short_together_unknown PROPERTIES PASS_REGULAR_EXPRESSION "check: -b \\(in -ab\\) is not an option of this command\n")
+        add_test(NAME qicad_tool_short_run_on COMMAND qicad_tool check -pfull.kicad_pro ${board_fixture})
+        set_tests_properties(qicad_tool_short_run_on PROPERTIES PASS_REGULAR_EXPRESSION "check: -p \\(in -pfull.kicad_pro\\) takes its value as the next argument")
+        add_test(NAME qicad_tool_short_var COMMAND qicad_tool check -D=x ${board_fixture})
+        set_tests_properties(qicad_tool_short_var PROPERTIES PASS_REGULAR_EXPRESSION "--var takes NAME=VALUE, not =x\n")
+        add_test(NAME qicad_tool_short_var_models COMMAND qicad_tool exportStep -HDFIXTURES=${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/Step/Models
+                 ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/Step/throughHole.kicad_pcb ${CMAKE_CURRENT_BINARY_DIR}/short_var.step)
+        set_tests_properties(qicad_tool_short_var_models PROPERTIES PASS_REGULAR_EXPRESSION "-> .*short_var\\.step"
+                             FAIL_REGULAR_EXPRESSION "was not found")
+        add_test(NAME qicad_tool_short_var_apart COMMAND qicad_tool check -D NAME=x ${board_fixture})
+        set_tests_properties(qicad_tool_short_var_apart PROPERTIES PASS_REGULAR_EXPRESSION "check: -D takes NAME=VALUE straight after it: -DNAME=VALUE\n")
+        add_test(NAME qicad_tool_short_to COMMAND qicad_tool downgrade -nt 9 ${board_fixture})
+        set_tests_properties(qicad_tool_short_to PROPERTIES PASS_REGULAR_EXPRESSION "--to takes a KiCad major version .*, not 9\n")
+        add_test(NAME qicad_tool_short_quirk COMMAND qicad_tool check -q nonsense ${board_fixture})
+        set_tests_properties(qicad_tool_short_quirk PROPERTIES PASS_REGULAR_EXPRESSION "nonsense is not one of KiCad's quirks\n")
+        # An option's value is taken as it is, even when it looks like an option.
+        add_test(NAME qicad_tool_short_as_value COMMAND qicad_tool check -k -n ${board_fixture})
+        set_tests_properties(qicad_tool_short_as_value PROPERTIES PASS_REGULAR_EXPRESSION "--kicad takes 10 or 11, not -n\n")
+        # No command takes -b yet: it is kept for a board.
+        add_test(NAME qicad_tool_short_unknown COMMAND qicad_tool check -b ${board_fixture})
+        set_tests_properties(qicad_tool_short_unknown PROPERTIES PASS_REGULAR_EXPRESSION "qicad check: -b is not an option of this command\nusage: qicad")
+        add_test(NAME qicad_tool_short_not_here COMMAND qicad_tool check -s style.json ${board_fixture})
+        set_tests_properties(qicad_tool_short_not_here PROPERTIES PASS_REGULAR_EXPRESSION
+                             "qicad check: --stylesheet is not an option of this command\nusage: qicad")
+        add_test(NAME qicad_tool_short_gltf_usage COMMAND qicad_tool exportGltf)
+        set_tests_properties(qicad_tool_short_gltf_usage PROPERTIES PASS_REGULAR_EXPRESSION "-s --stylesheet.*-DNAME=VALUE --var.*-B --board-only.*-e --max-error")
         # `annotate` writes in place, so it has a copy of its fixture, made afresh each time.
         set(annotation_fixture ${CMAKE_CURRENT_BINARY_DIR}/annotation)
         add_test(NAME qicad_tool_annotate_copy COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data/Annotation
@@ -928,6 +970,13 @@ if(QICAD_BUILD_TESTS)
         set_tests_properties(qicad_tool_board_setting_layer PROPERTIES PASS_REGULAR_EXPRESSION "^type +\"signal\"\nname +\\(unset\\)\nhidden +false \\(default\\)\n$")
         add_test(NAME qicad_tool_board_setting_layer_type COMMAND qicad_tool boardSetting --dry-run set ${settings_fixture}/full.kicad_pcb layers.B.Cu.type power)
         set_tests_properties(qicad_tool_board_setting_layer_type PROPERTIES PASS_REGULAR_EXPRESSION "layers.B.Cu.type: \"signal\" -> \"power\"")
+        # What follows the setting's name is its value, whatever it looks like; -n is an option anywhere else.
+        add_test(NAME qicad_tool_board_setting_short COMMAND qicad_tool boardSetting set ${settings_fixture}/full.kicad_pcb layers.B.Cu.type power -n)
+        set_tests_properties(qicad_tool_board_setting_short PROPERTIES PASS_REGULAR_EXPRESSION "layers.B.Cu.type: \"signal\" -> \"power\".*dry run")
+        add_test(NAME qicad_tool_board_setting_short_value COMMAND qicad_tool boardSetting set ${settings_fixture}/full.kicad_pcb title_block.rev -n -n)
+        set_tests_properties(qicad_tool_board_setting_short_value PROPERTIES PASS_REGULAR_EXPRESSION "title_block.rev: .* -> \"-n\".*dry run")
+        set_tests_properties(qicad_tool_board_setting_short qicad_tool_board_setting_short_value PROPERTIES FIXTURES_REQUIRED settings
+                             RESOURCE_LOCK settings)
         add_test(NAME qicad_tool_board_setting_interact_usage COMMAND qicad_tool boardSetting interact ${settings_fixture}/full.kicad_pcb extra)
         set_tests_properties(qicad_tool_board_setting_interact_usage PROPERTIES PASS_REGULAR_EXPRESSION "interact takes a file")
         add_test(NAME qicad_tool_assign_footprints_usage COMMAND qicad_tool assignFootprints ${settings_fixture}/full.kicad_sch extra.kicad_sch)

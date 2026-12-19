@@ -97,6 +97,17 @@
 //                    PROJECT.kicad_pro | SCHEMATIC.kicad_sch
 //   installLibrary [--to DIRECTORY] URL
 //
+// Most options have a one-letter form too (shortOptions() below).  Several can be
+// given together, `-nv` for `-n -v`, and the last of them can take a value, as the
+// next argument: `-p FILE` or `-zp FILE`, not `-pFILE`.  `-D` (`--var`) is the
+// exception, its value following it at once: `-DNAME=VALUE`, not `-D NAME=VALUE`.
+// `-l` (`--lenient`), `-n` (`--dry-run`), `-p` (`--project`), `-s`
+// (`--stylesheet`), `-v` (`--verbose`), `-z` (`--refill-zones`), `-u` (`--units`),
+// `-D` (`--var`), `-F` (`--fp-lib-table`), `-S` (`--sym-lib-table`) and `-V`
+// (`--variant`) are the same in every command that has them, as is `-T`
+// (`--timing`) before the command.  The usage of each command, written when it is
+// given no arguments, lists its others.
+//
 // Progress, warnings and errors are logged on standard error, a line each
 // giving the time, the level, the component (read, write, zones, export, drc, check,
 // annotate, pages, symbols, assign, upgrade or timing) and the message.
@@ -584,9 +595,10 @@
 // (Board::readSettings()), and only the one changed is written into it, the
 // rest of the file left as it is (Board::writeSettings()); unless that would be
 // in another format version than the rest, when it is all read and written.  It says
-// what changed, as `FILE: NAME: BEFORE -> AFTER`.  A `--` ends the options,
-// for a VALUE beginning `--`.  The exit status is 0, or 2 when it could not be
-// done.
+// what changed, as `FILE: NAME: BEFORE -> AFTER`.  What follows
+// NAME is VALUE, whatever it looks like (`-5`, `-n`, `--dry-run`); options go
+// before it or after.  A `--` before that ends the options.  The exit status is
+// 0, or 2 when it could not be done.
 //
 // `interact` takes over the terminal for a menu of the settings (see
 // SettingsMenu.hpp), level by level as `ls` lists them, in columns of name,
@@ -790,7 +802,6 @@ namespace {
     /// after it by more.
     constexpr std::string_view commandUsage =
         "  validate [--lenient] FILE|DIRECTORY...\n"
-        "  roundtrip [--lenient] INPUT OUTPUT\n"
         "  upgrade [--lenient] [--dry-run] [--project FILE.kicad_pro] FILE|DIRECTORY...\n"
         "  downgrade --to VERSION [--lenient] [--force] [--dry-run] [--project FILE.kicad_pro]\n"
         "            FILE|DIRECTORY...\n"
@@ -885,9 +896,162 @@ namespace {
         "                   PROJECT.kicad_pro | SCHEMATIC.kicad_sch\n"
         "  installLibrary [--to DIRECTORY] URL\n";
 
-    /// Says how to use `command`, or without one, or one there is not, them all.
-    /// Returns the exit status of a command that is not understood.
-    int usage(std::string_view command = {}) {
+    /// What `roundtrip` takes, which is said only when it is misused: it is for
+    /// testing this library, so is not listed with the other commands.
+    constexpr std::string_view roundtripUsage = "  roundtrip [--lenient] INPUT OUTPUT\n";
+
+    /// The one-letter form of an option.
+    struct ShortOption {
+        char letter;
+        std::string_view option;
+        enum class Value {
+            None,
+            Next,      ///< The next argument: `-p FILE`.
+            Attached,  ///< The rest of this one: `-DNAME=VALUE`.
+        } value = Value::None;
+        /// The commands it is for, or none if for every command with the option.
+        std::vector<std::string_view> commands = {};
+    };
+
+    /// The one-letter options.  Those for every command come first, and their
+    /// letters are used for nothing else; other letters may be for different
+    /// options in different commands, but an option's letter is always the same.
+    /// Kept free: -b, for a board, and -h, for help.
+    const std::vector<ShortOption>& shortOptions() {
+        using enum ShortOption::Value;
+        static const std::vector<ShortOption> options = {
+            {'l', "--lenient"},
+            {'n', "--dry-run"},
+            {'p', "--project", Next},
+            {'s', "--stylesheet", Next},
+            {'v', "--verbose"},
+            {'z', "--refill-zones"},
+            {'u', "--units", Next},
+            {'D', "--var", Attached},
+            {'F', "--fp-lib-table", Next},
+            {'S', "--sym-lib-table", Next},
+            {'V', "--variant", Next},
+
+            {'t', "--to", Next, {"downgrade", "installLibrary"}},
+            {'f', "--force", None, {"downgrade"}},
+
+            {'c', "--net-colours", None, {"exportPdf", "exportPs", "exportSvg", "exportPng"}},
+            {'P', "--page", Next, {"exportSvg", "exportPng"}},
+            {'d', "--dpi", Next, {"exportPng"}},
+
+            {'j', "--json", None, {"check"}},
+            {'R', "--rpt", None, {"check"}},
+            {'J', "--rpt-json", None, {"check"}},
+            {'c', "--colour", Next, {"check"}},
+            {'a', "--all", None, {"check"}},
+            {'L', "--no-libraries", None, {"check"}},
+            {'r', "--rules", Next, {"check"}},
+            {'q', "--kicad-quirk", Next, {"check"}},
+            {'Q', "--kicad-quirks", None, {"check"}},
+            {'k', "--kicad", Next, {"check"}},
+            {'y', "--symbol", Next, {"check"}},
+            {'g', "--grid", Next, {"check"}},
+            {'m', "--mask-expansion", Next, {"check"}},
+
+            {'c', "--clear", None, {"annotate"}},
+            {'r', "--reset", None, {"annotate"}},
+            {'g', "--regroup", None, {"annotate"}},
+            {'o', "--sort", Next, {"annotate"}},
+            {'N', "--numbering", Next, {"annotate"}},
+            {'a', "--after", Next, {"annotate"}},
+
+            {'r', "--recursive", None, {"modifyItems", "boardSetting", "schematicSetting"}},
+            {'w', "--whole-project", None, {"modifyItems"}},
+            {'L', "--long", None, {"boardSetting", "schematicSetting"}},
+
+            {'r', "--relink", None, {"updateBoard", "updateSchematic"}},
+            {'k', "--keep-footprints", None, {"updateBoard"}},
+            {'d', "--delete-unused", None, {"updateBoard"}},
+            {'o', "--override-locks", None, {"updateBoard"}},
+            {'g', "--group", None, {"updateBoard"}},
+            {'K', "--keep-fields", None, {"updateBoard"}},
+            {'x', "--remove-extra-fields", None, {"updateBoard"}},
+            {'a', "--allow-pin-swaps", None, {"updateSchematic"}},
+
+            {'L', "--layers", Next, {"exportGerbers"}},
+            {'C', "--common-layers", Next, {"exportGerbers"}},
+            {'P', "--precision", Next, {"exportGerbers"}},
+            {'m', "--subtract-soldermask", None, {"exportGerbers"}},
+            {'o', "--use-drill-file-origin", None, {"exportGerbers"}},
+
+            {'f', "--format", Next, {"exportDrill"}},
+            {'o', "--drill-origin", Next, {"exportDrill"}},
+            {'Z', "--zeros", Next, {"exportDrill"}},
+            {'O', "--oval-format", Next, {"exportDrill"}},
+            {'P', "--gerber-precision", Next, {"exportDrill"}},
+            {'y', "--mirror-y", None, {"exportDrill"}},
+            {'m', "--minimal-header", None, {"exportDrill"}},
+            {'r', "--report", None, {"exportDrill"}},
+            {'R', "--report-path", Next, {"exportDrill"}},
+
+            {'P', "--profile", Next, {"exportBom", "exportPlacement"}},
+
+            {'o', "--drill-origin", None, {"exportStep", "exportGltf"}},
+            {'g', "--grid-origin", None, {"exportStep", "exportGltf"}},
+            {'U', "--user-origin", Next, {"exportStep", "exportGltf"}},
+            {'B', "--board-only", None, {"exportStep", "exportGltf"}},
+            {'N', "--net-filter", Next, {"exportStep", "exportGltf"}},
+            {'C', "--component-filter", Next, {"exportStep", "exportGltf"}},
+            {'H', "--solder-through-hole", None, {"exportStep", "exportGltf"}},
+            {'M', "--subst-models", None, {"exportStep", "exportGltf"}},
+            {'e', "--max-error", Next, {"exportGltf"}},
+            {'E', "--solder-max-error", Next, {"exportGltf"}},
+            {'m', "--estimate-materials", None, {"exportGltf"}},
+            {'I', "--image-cache", Next, {"exportGltf"}},
+        };
+        return options;
+    }
+
+    /// Puts in place of `args[at]`, if it is one-letter options of `command`
+    /// (`-n`, or several together as `-nv`), the options in full, each an argument
+    /// of its own.  Only the last of several can take a value: the next argument,
+    /// or for `-DNAME=VALUE` the rest of this one.  Not for an argument that is an
+    /// option's value, which is to be taken as it is.  Returns what is wrong with
+    /// it, if anything is.
+    std::optional<std::string> spellOut(std::string_view command, std::vector<std::string_view>& args, std::size_t at) {
+        using enum ShortOption::Value;
+        const std::string_view argument = args[at];
+        // Not a negative number.
+        if (argument.size() < 2 || argument[0] != '-' || std::isalpha(static_cast<unsigned char>(argument[1])) == 0) {
+            return std::nullopt;
+        }
+        std::vector<std::string_view> full;
+        for (std::size_t i = 1; i < argument.size(); ++i) {
+            const auto known = std::ranges::find_if(shortOptions(), [&](const ShortOption& option) {
+                return option.letter == argument[i] && (option.commands.empty() || std::ranges::contains(option.commands, command));
+            });
+            if (known == shortOptions().end()) {
+                return argument.size() == 2 ? std::format("{} is not an option of this command", argument)
+                                            : std::format("-{} (in {}) is not an option of this command", argument[i], argument);
+            }
+            full.push_back(known->option);
+            const std::string_view rest = argument.substr(i + 1);
+            if (known->value == Attached) {
+                if (rest.empty()) {
+                    return std::format("-{0} takes NAME=VALUE straight after it: -{0}NAME=VALUE", known->letter);
+                }
+                full.push_back(rest);
+                break;
+            }
+            if (known->value == Next && !rest.empty()) {
+                return std::format("-{} (in {}) takes its value as the next argument, so must be the last letter", known->letter, argument);
+            }
+        }
+        args[at] = full.front();
+        args.insert(args.begin() + static_cast<std::ptrdiff_t>(at) + 1, full.begin() + 1, full.end());
+        return std::nullopt;
+    }
+
+    /// The lines of `commandUsage` that are for `command`, or `roundtripUsage`.
+    std::string usageOf(std::string_view command) {
+        if (command == "roundtrip") {
+            return std::string(roundtripUsage);
+        }
         std::string own;
         bool taken = false;
         for (std::size_t start = 0; start < commandUsage.size();) {
@@ -901,8 +1065,60 @@ namespace {
             }
             start = end;
         }
+        return own;
+    }
+
+    /// What says which one-letter options there are: those `command`, whose usage
+    /// is `own`, takes, or without one those for every command.
+    std::string shortOptionUsage(std::string_view command, std::string own) {
+        if (command == "exportGltf") {
+            own += usageOf("exportStep");  // Whose options it takes.
+        }
+        const auto takes = [&](std::string_view option) {
+            for (std::size_t at = own.find(option); at != std::string::npos; at = own.find(option, at + 1)) {
+                const char after = own[at + option.size()];
+                if (after == ' ' || after == ']') {
+                    return true;
+                }
+            }
+            return false;
+        };
+        std::string text;
+        std::size_t width = 0;
+        for (const ShortOption& known : shortOptions()) {
+            const bool listed = own.empty() ? known.commands.empty()
+                                            : (known.commands.empty() || std::ranges::contains(known.commands, command)) && takes(known.option);
+            if (!listed) {
+                continue;
+            }
+            const std::string entry = std::format("-{}{} {}", known.letter, known.value == ShortOption::Value::Attached ? "NAME=VALUE" : "", known.option);
+            if (text.empty() || width + 2 + entry.size() > 100) {
+                text += text.empty() ? "  " : ",\n  ";
+                width = 2;
+            } else {
+                text += ", ";
+                width += 2;
+            }
+            text += entry;
+            width += entry.size();
+        }
+        return text.empty() ? text : text + "\n";
+    }
+
+    /// Says how to use `command`, or without one, or one there is not, them all.
+    /// Returns the exit status of a command that is not understood.
+    int usage(std::string_view command = {}) {
+        const std::string own = usageOf(command);
         std::cerr << "usage: qicad [--timing] COMMAND ...\n"
                   << (own.empty() ? "commands:\n" : "where COMMAND ... is\n") << (own.empty() ? commandUsage : std::string_view(own));
+        if (const std::string letters = shortOptionUsage(command, own); !letters.empty()) {
+            std::cerr << (own.empty() ? "short options of every command that has them (each command's usage lists its others):\n"
+                                      : "short options:\n")
+                      << letters;
+        }
+        if (own.empty()) {
+            std::cerr << "short option of qicad itself, before COMMAND:\n  -T --timing\n";
+        }
         return 2;
     }
 
@@ -3108,7 +3324,7 @@ namespace {
     }
 
     /// Runs `check` with `args`.  Returns its exit status.
-    int check(const std::vector<std::string_view>& args, qicad::ReadOptions options) {
+    int check(std::vector<std::string_view> args, qicad::ReadOptions options) {
         using enum Checkable;
         constexpr std::string_view command = "check";
         CheckOptions asked;
@@ -3116,6 +3332,9 @@ namespace {
         // The options given that only some kinds of file use.
         std::vector<std::pair<std::string_view, std::set<Checkable>>> particular;
         for (std::size_t i = 0; i < args.size(); ++i) {
+            if (const auto wrong = spellOut(command, args, i)) {
+                return wrongArguments(command, *wrong);
+            }
             const std::string_view option = args[i];
             const bool more = i + 1 < args.size();
             const auto only = [&](std::set<Checkable> kinds) {
@@ -6034,7 +6253,7 @@ int main(int argc, char* argv[]) {
     // argv is the one place a C pointer array is unavoidable; view it safely.
     const std::span<char*> rawArgs(argv, static_cast<std::size_t>(argc));
     std::vector<std::string_view> args(rawArgs.begin() + 1, rawArgs.end());
-    while (!args.empty() && args.front() == "--timing") {
+    while (!args.empty() && (args.front() == "--timing" || args.front() == "-T")) {
         reportTimings = true;
         args.erase(args.begin());
     }
@@ -6045,7 +6264,13 @@ int main(int argc, char* argv[]) {
     args.erase(args.begin());
 
     qicad::ReadOptions options;
-    while (!args.empty() && args.front() == "--lenient") {
+    while (!args.empty()) {
+        if (const auto wrong = spellOut(command, args, 0)) {
+            return wrongArguments(command, *wrong);
+        }
+        if (args.front() != "--lenient") {
+            break;
+        }
         options.validation = qicad::Validation::Lenient;
         args.erase(args.begin());
     }
@@ -6061,6 +6286,9 @@ int main(int argc, char* argv[]) {
         UpgradeRequest request;
         std::vector<std::string_view> files;
         for (std::size_t i = 0; i < args.size(); ++i) {
+            if (const auto wrong = spellOut(command, args, i)) {
+                return wrongArguments(command, *wrong);
+            }
             if (args[i] == "--dry-run") {
                 request.dryRun = true;
             } else if (args[i] == "--project" && i + 1 < args.size()) {
@@ -6088,6 +6316,9 @@ int main(int argc, char* argv[]) {
         bool force = false;
         std::vector<std::string_view> files;
         for (std::size_t i = 0; i < args.size(); ++i) {
+            if (const auto wrong = spellOut(command, args, i)) {
+                return wrongArguments(command, *wrong);
+            }
             if (args[i] == "--dry-run") {
                 dryRun = true;
             } else if (args[i] == "--to" && i + 1 < args.size()) {
@@ -6140,6 +6371,9 @@ int main(int argc, char* argv[]) {
         bool refill = false;
         std::vector<std::string_view> files;
         for (std::size_t i = 0; i < args.size(); ++i) {
+            if (const auto wrong = spellOut(command, args, i)) {
+                return wrongArguments(command, *wrong);
+            }
             if (args[i] == "--refill-zones") {
                 refill = true;
             } else if (args[i] == "--net-colours") {
@@ -6182,6 +6416,9 @@ int main(int argc, char* argv[]) {
         qicad::board::GerberOptions& gerbers = request.gerbers.emplace();
         std::vector<std::string_view> files;
         for (std::size_t i = 0; i < args.size(); ++i) {
+            if (const auto wrong = spellOut(command, args, i)) {
+                return wrongArguments(command, *wrong);
+            }
             const bool more = i + 1 < args.size();
             if (args[i] == "--refill-zones") {
                 request.refill = true;
@@ -6239,6 +6476,9 @@ int main(int argc, char* argv[]) {
         drills.units = Drill::Units::Millimetres;
         std::vector<std::string_view> files;
         for (std::size_t i = 0; i < args.size(); ++i) {
+            if (const auto wrong = spellOut(command, args, i)) {
+                return wrongArguments(command, *wrong);
+            }
             const bool more = i + 1 < args.size();
             const auto choose = [&]<class E>(E& member, std::initializer_list<std::pair<std::string_view, E>> choices) {
                 const std::string_view value = args[++i];
@@ -6297,6 +6537,9 @@ int main(int argc, char* argv[]) {
         request.bom = command == "exportBom";
         std::vector<std::string_view> files;
         for (std::size_t i = 0; i < args.size(); ++i) {
+            if (const auto wrong = spellOut(command, args, i)) {
+                return wrongArguments(command, *wrong);
+            }
             const bool more = i + 1 < args.size();
             if (args[i] == "--project" && more) {
                 request.project = fs::path(args[++i]);
@@ -6331,6 +6574,9 @@ int main(int argc, char* argv[]) {
         step.cutViasInBody = step.fillAllVias = true;
         std::vector<std::string_view> files;
         for (std::size_t i = 0; i < args.size(); ++i) {
+            if (const auto wrong = spellOut(command, args, i)) {
+                return wrongArguments(command, *wrong);
+            }
             const bool more = i + 1 < args.size();
             bool ok = true;
             if (args[i] == "--project" && more) {
@@ -6456,6 +6702,9 @@ int main(int argc, char* argv[]) {
         bool numbers = false;  // Whether an option that clearing does not take was given.
         std::vector<std::string_view> files;
         for (std::size_t i = 0; i < args.size(); ++i) {
+            if (const auto wrong = spellOut(command, args, i)) {
+                return wrongArguments(command, *wrong);
+            }
             const bool more = i + 1 < args.size();
             const auto isNumbering = [&](bool is) {
                 numbers = numbers || is;
@@ -6529,6 +6778,9 @@ int main(int argc, char* argv[]) {
         bool dryRun = false;
         std::vector<std::string_view> files;
         for (std::size_t i = 0; i < args.size(); ++i) {
+            if (const auto wrong = spellOut(command, args, i)) {
+                return wrongArguments(command, *wrong);
+            }
             if (args[i] == "--dry-run") {
                 dryRun = true;
             } else if (args[i] == "--project" && i + 1 < args.size()) {
@@ -6551,6 +6803,9 @@ int main(int argc, char* argv[]) {
         std::vector<std::string_view> operands;
         CheckOptions libraries;
         for (std::size_t i = 0; i < args.size(); ++i) {
+            if (const auto wrong = spellOut(command, args, i)) {
+                return wrongArguments(command, *wrong);
+            }
             if (args[i] == "--lenient") {
                 options.validation = qicad::Validation::Lenient;
             } else if (args[i] == "--fp-lib-table" && i + 1 < args.size()) {
@@ -6581,6 +6836,9 @@ int main(int argc, char* argv[]) {
         UpdateBoardRequest request;
         std::vector<std::string_view> operands;
         for (std::size_t i = 0; i < args.size(); ++i) {
+            if (const auto wrong = spellOut(command, args, i)) {
+                return wrongArguments(command, *wrong);
+            }
             if (args[i] == "--dry-run") {
                 request.options.dryRun = true;
             } else if (args[i] == "--verbose") {
@@ -6630,6 +6888,9 @@ int main(int argc, char* argv[]) {
         bool verbose = false;
         std::vector<std::string_view> operands;
         for (std::size_t i = 0; i < args.size(); ++i) {
+            if (const auto wrong = spellOut(command, args, i)) {
+                return wrongArguments(command, *wrong);
+            }
             if (args[i] == "--dry-run") {
                 request.dryRun = true;
             } else if (args[i] == "--verbose") {
@@ -6677,6 +6938,9 @@ int main(int argc, char* argv[]) {
         bool wholeProject = false;
         std::vector<std::string_view> operands;
         for (std::size_t i = 0; i < args.size(); ++i) {
+            if (const auto wrong = spellOut(command, args, i)) {
+                return wrongArguments(command, *wrong);
+            }
             if (args[i] == "--dry-run") {
                 schematics.dryRun = true;
                 boards.dryRun = true;
@@ -6761,6 +7025,16 @@ int main(int argc, char* argv[]) {
         std::vector<std::string_view> operands;
         bool optionsOver = false;
         for (std::size_t i = 0; i < args.size(); ++i) {
+            // What follows `set FILE NAME` is the value, whatever it looks like.
+            if (operands.size() == 3 && operands.front() == "set") {
+                operands.push_back(args[i]);
+                continue;
+            }
+            if (!optionsOver) {
+                if (const auto wrong = spellOut(command, args, i)) {
+                    return wrongArguments(command, *wrong);
+                }
+            }
             if (optionsOver || !args[i].starts_with("--")) {
                 operands.push_back(args[i]);
             } else if (args[i] == "--") {
@@ -6824,6 +7098,9 @@ int main(int argc, char* argv[]) {
         std::optional<fs::path> to;
         std::vector<std::string_view> urls;
         for (std::size_t i = 0; i < args.size(); ++i) {
+            if (const auto wrong = spellOut(command, args, i)) {
+                return wrongArguments(command, *wrong);
+            }
             if (args[i] == "--to" && i + 1 < args.size()) {
                 to = fs::path(args[++i]);
             } else {

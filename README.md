@@ -888,6 +888,33 @@ could only be read in part are reported and not written):
 ./build/release/qicad roundtrip --lenient in.kicad_pro out.kicad_pro
 ```
 
+Most of `qicad`'s options have a one-letter form. These are the same in every command that
+has the option:
+
+| Short | Long |
+| --- | --- |
+| `-l` | `--lenient` |
+| `-n` | `--dry-run` |
+| `-p FILE` | `--project FILE` |
+| `-s FILE` | `--stylesheet FILE` |
+| `-v` | `--verbose` |
+| `-z` | `--refill-zones` |
+| `-u UNITS` | `--units UNITS` |
+| `-DNAME=VALUE` | `--var NAME=VALUE` |
+| `-F FILE` | `--fp-lib-table FILE` |
+| `-S FILE` | `--sym-lib-table FILE` |
+| `-V NAME` | `--variant NAME` |
+| `-T` (before the command) | `--timing` |
+
+The other letters are for options particular to a command, such as `check -j` for `--json`;
+a command given no arguments lists its own. Several can be given together (`-nv`), the last
+of them taking a value if it needs one, as the next argument (`-zp FILE`, not `-pFILE`). Only
+`-D` has its value straight after it (`-DNAME=VALUE`, not `-D NAME=VALUE`):
+
+```bash
+./build/release/qicad exportPdf -zp path/to/project.kicad_pro -s style.json path/to/board.kicad_pcb board.pdf
+```
+
 `qicad upgrade` writes each file that is in an older format in the newest one libqicad
 writes (the table at the top lists them), in place, keeping its layout where it can. It
 takes files, libraries (`.pretty`, `.kicad_symdir`, `.kicad_blocks`) and design blocks, and
