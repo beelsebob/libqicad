@@ -136,7 +136,7 @@ namespace qicad::detail {
     /// Any JSON value, retained verbatim.
     struct AnyParser {
         /// `value` itself.
-        std::optional<Json> operator()(ParseContext&, const Json& value, const std::string&) const { return value; }
+        std::optional<Json> operator()(ParseContext&, const Json& value, const std::string&) const { return std::optional<Json>(value); }
     };
 
     /// Any JSON object, retained verbatim.

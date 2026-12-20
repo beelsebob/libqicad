@@ -254,7 +254,7 @@ namespace qicad::detail {
             ctx.typeMismatch(path, "an object", value);
             return std::nullopt;
         }
-        return value;
+        return std::optional<Json>(value);
     }
 
     std::optional<Severity> SeverityParser::operator()(ParseContext& ctx, const Json& value, const std::string& path) const {

@@ -170,7 +170,7 @@ namespace qicad {
                 [](const board::LayerDefinition& layer) -> std::optional<Json> {
                     for (const auto& [type, word] : layerTypes) {
                         if (type == layer.type) {
-                            return Json(std::string(word));
+                            return std::optional<Json>(std::string(word));
                         }
                     }
                     return std::nullopt;
@@ -268,7 +268,7 @@ namespace qicad {
                                             [](const StackupSublayer& s) -> std::optional<Json> {
                                                 for (const auto& [model, word] : dielectricModels) {
                                                     if (s.dielectricModel == model) {
-                                                        return Json(std::string(word));
+                                                        return std::optional<Json>(std::string(word));
                                                     }
                                                 }
                                                 return std::nullopt;
@@ -601,7 +601,7 @@ namespace qicad {
                                         }
                                         for (const auto& [connector, word] : edgeConnectors) {
                                             if (connector == *c.setup->stackup->edgeConnector) {
-                                                return Json(std::string(word));
+                                                return std::optional<Json>(std::string(word));
                                             }
                                         }
                                         return std::nullopt;

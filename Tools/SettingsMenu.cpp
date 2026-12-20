@@ -926,7 +926,7 @@ namespace qicad::tool {
                 _target = setting;
                 _naming = false;
                 if (!asText && description.type == SettingType::Boolean) {
-                    apply(setting, Json(!(value && value->is_boolean() && value->get<bool>())));
+                    apply(setting, !(value && value->is_boolean() && value->get<bool>()));
                     return;
                 }
                 if (!asText && description.type == SettingType::Colour) {
@@ -1016,7 +1016,7 @@ namespace qicad::tool {
                     fail(value.error().message);
                     return;
                 }
-                if (apply(setting, std::move(*value))) {
+                if (apply(setting, std::optional<Json>(std::move(*value)))) {
                     _mode = Mode::Browse;
                 }
             }
@@ -1050,7 +1050,7 @@ namespace qicad::tool {
                     return;
                 }
                 if (key.kind == Key::Kind::Enter && _chosen < choices.size()) {
-                    if (apply(*_target, Json(choices[_chosen]))) {
+                    if (apply(*_target, choices[_chosen])) {
                         _mode = Mode::Browse;
                     }
                 }
@@ -1163,7 +1163,7 @@ namespace qicad::tool {
                         }
                     }
                 }
-                if (auto done = _source.set(name, value); !done) {
+                if (auto done = _source.set(name, std::optional<Json>(value)); !done) {
                     fail(done.error().message);
                     return;
                 }
@@ -1307,7 +1307,7 @@ namespace qicad::tool {
                         } else {
                             _mode = Mode::Browse;
                             if (_target) {
-                                apply(*_target, Json(writeColour(_picked, _alpha, _old, _target->description.file)));
+                                apply(*_target, writeColour(_picked, _alpha, _old, _target->description.file));
                             }
                         }
                         return;

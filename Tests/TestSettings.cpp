@@ -124,41 +124,41 @@ TEST_CASE("settings: a board lists its own settings and its project's") {
 
 TEST_CASE("settings: a setting of the board changes the board, once") {
     auto pcb = board();
-    REQUIRE_OK(pcb.setSetting("setup.pad_to_mask_clearance", Json(0.05)));
+    REQUIRE_OK(pcb.setSetting("setup.pad_to_mask_clearance", 0.05));
     CHECK(pcb.setup()->padToMaskClearance == 0.05);
     CHECK_EQ(pcb.undoName(), std::optional<std::string>("Set setup.pad_to_mask_clearance"));
 
     // The same value again changes nothing.
     REQUIRE(pcb.undo());
-    REQUIRE_OK(pcb.setSetting("setup.pad_to_mask_clearance", Json(0.1)));
+    REQUIRE_OK(pcb.setSetting("setup.pad_to_mask_clearance", 0.1));
     CHECK(!pcb.canUndo());
 
-    REQUIRE_OK(pcb.setSetting("setup.tenting.front", Json(true)));
+    REQUIRE_OK(pcb.setSetting("setup.tenting.front", true));
     CHECK(pcb.setup()->tenting->front == true);
     CHECK(!pcb.setup()->tenting->back);
     REQUIRE_OK(pcb.setSetting("setup.tenting.front"));
     CHECK(!pcb.setup()->tenting);
 
-    REQUIRE_OK(pcb.setSetting("setup.grid_origin", Json::array({10, 20.5})));
+    REQUIRE_OK(pcb.setSetting("setup.grid_origin", std::optional<Json>(Json::array({10, 20.5}))));
     CHECK(pcb.setup()->gridOrigin == qicad::Point2d(10, 20.5));
 
-    REQUIRE_OK(pcb.setSetting("setup.stackup.edge_connector", Json("bevelled")));
+    REQUIRE_OK(pcb.setSetting("setup.stackup.edge_connector", "bevelled"));
     CHECK(pcb.setup()->stackup->edgeConnector == qicad::board::EdgeConnector::Bevelled);
     CHECK(pcb.setting("setup.stackup.edge_connector")->value == Json("bevelled"));
-    CHECK_EQ(pcb.setSetting("setup.stackup.edge_connector", Json("sideways")).error().code, qicad::ErrorCode::InvalidValue);
+    CHECK_EQ(pcb.setSetting("setup.stackup.edge_connector", "sideways").error().code, qicad::ErrorCode::InvalidValue);
 
-    REQUIRE_OK(pcb.setSetting("paper", Json("User 200 150.5 portrait")));
+    REQUIRE_OK(pcb.setSetting("paper", "User 200 150.5 portrait"));
     CHECK(pcb.pageSetup()->portrait);
     CHECK(std::get<qicad::Vector2d>(pcb.pageSetup()->size) == qicad::Vector2d(200, 150.5));
     CHECK(pcb.setting("paper")->value == Json("User 200 150.5 portrait"));
-    CHECK_EQ(pcb.setSetting("paper", Json("User 200")).error().code, qicad::ErrorCode::InvalidValue);
+    CHECK_EQ(pcb.setSetting("paper", "User 200").error().code, qicad::ErrorCode::InvalidValue);
 
     // The title block goes when it holds nothing.
     REQUIRE_OK(pcb.setSetting("title_block.title"));
     REQUIRE_OK(pcb.setSetting("title_block.comment2"));
     CHECK(!pcb.titleBlock());
 
-    REQUIRE_OK(pcb.setSetting("general.thickness", Json(1.2)));
+    REQUIRE_OK(pcb.setSetting("general.thickness", 1.2));
     CHECK(pcb.generalSettings()->thickness == 1.2);
 
     // What comes out parses.
@@ -184,37 +184,37 @@ TEST_CASE("settings: each layer, stackup layer, property and kept setup form has
     REQUIRE(named(all, "layers.F.Cu.type"));
     CHECK(named(all, "layers.F.Cu.type")->value == Json("signal"));
     CHECK((named(all, "layers.F.Cu.type")->description.path == std::vector<std::string>{"layers", "F.Cu", "type"}));
-    REQUIRE_OK(pcb.setSetting("layers.B.Cu.type", Json("power")));
+    REQUIRE_OK(pcb.setSetting("layers.B.Cu.type", "power"));
     CHECK(pcb.layers()[1].type == qicad::board::LayerType::Power);
-    CHECK_EQ(pcb.setSetting("layers.B.Cu.type", Json("ground")).error().code, qicad::ErrorCode::InvalidValue);
+    CHECK_EQ(pcb.setSetting("layers.B.Cu.type", "ground").error().code, qicad::ErrorCode::InvalidValue);
     CHECK_EQ(pcb.setSetting("layers.B.Cu.type").error().code, qicad::ErrorCode::InvalidArgument);
-    CHECK_EQ(pcb.setSetting("layers.In1.Cu.type", Json("signal")).error().code, qicad::ErrorCode::InvalidArgument);
-    REQUIRE_OK(pcb.setSetting("layers.B.Cu.name", Json("Ground")));
+    CHECK_EQ(pcb.setSetting("layers.In1.Cu.type", "signal").error().code, qicad::ErrorCode::InvalidArgument);
+    REQUIRE_OK(pcb.setSetting("layers.B.Cu.name", "Ground"));
     CHECK(pcb.layers()[1].displayName == std::optional<std::string>("Ground"));
     // A hidden layer has no room for a name in the file, nor a named one for the mark.
-    CHECK_EQ(pcb.setSetting("layers.User.1.name", Json("Notes")).error().code, qicad::ErrorCode::InvalidArgument);
-    CHECK_EQ(pcb.setSetting("layers.B.Cu.hidden", Json(true)).error().code, qicad::ErrorCode::InvalidArgument);
+    CHECK_EQ(pcb.setSetting("layers.User.1.name", "Notes").error().code, qicad::ErrorCode::InvalidArgument);
+    CHECK_EQ(pcb.setSetting("layers.B.Cu.hidden", true).error().code, qicad::ErrorCode::InvalidArgument);
     REQUIRE_OK(pcb.setSetting("layers.User.1.hidden"));
-    REQUIRE_OK(pcb.setSetting("layers.User.1.name", Json("Notes")));
+    REQUIRE_OK(pcb.setSetting("layers.User.1.name", "Notes"));
 
     // The stackup's layers, and a dielectric's further sections from 1.
     CHECK(named(all, "setup.stackup.layers.dielectric 1.epsilon_r")->value == Json(4.5));
     CHECK(named(all, "setup.stackup.layers.dielectric 1.sections.1.thickness")->value == Json(0.1));
     CHECK(!named(all, "setup.stackup.layers.F.Cu.sections.1.thickness"));
-    REQUIRE_OK(pcb.setSetting("setup.stackup.layers.dielectric 1.material", Json("FR408")));
-    REQUIRE_OK(pcb.setSetting("setup.stackup.layers.dielectric 1.sections.1.thickness", Json(0.2)));
-    REQUIRE_OK(pcb.setSetting("setup.stackup.layers.F.Cu.thickness_locked", Json(true)));
+    REQUIRE_OK(pcb.setSetting("setup.stackup.layers.dielectric 1.material", "FR408"));
+    REQUIRE_OK(pcb.setSetting("setup.stackup.layers.dielectric 1.sections.1.thickness", 0.2));
+    REQUIRE_OK(pcb.setSetting("setup.stackup.layers.F.Cu.thickness_locked", true));
     const auto& dielectric = pcb.setup()->stackup->layers[1];
     CHECK(dielectric.properties.material == std::optional<std::string>("FR408"));
     CHECK(dielectric.sublayers[0].thickness == 0.2);
     CHECK(pcb.setup()->stackup->layers[0].properties.thicknessLocked);
-    CHECK_EQ(pcb.setSetting("setup.stackup.layers.dielectric 1.sections.2.thickness", Json(0.2)).error().code, qicad::ErrorCode::InvalidArgument);
-    CHECK_EQ(pcb.setSetting("setup.stackup.layers.F.Cu.dielectric_model", Json("linear")).error().code, qicad::ErrorCode::InvalidValue);
+    CHECK_EQ(pcb.setSetting("setup.stackup.layers.dielectric 1.sections.2.thickness", 0.2).error().code, qicad::ErrorCode::InvalidArgument);
+    CHECK_EQ(pcb.setSetting("setup.stackup.layers.F.Cu.dielectric_model", "linear").error().code, qicad::ErrorCode::InvalidValue);
 
     // Properties: a new one is added, and unsetting removes it.
     CHECK(named(all, "property.REV")->value == Json("A"));
-    REQUIRE_OK(pcb.setSetting("property.REV", Json("B")));
-    REQUIRE_OK(pcb.setSetting("property.VARIANT.NAME", Json("lite")));
+    REQUIRE_OK(pcb.setSetting("property.REV", "B"));
+    REQUIRE_OK(pcb.setSetting("property.VARIANT.NAME", "lite"));
     CHECK((pcb.properties() == std::vector<qicad::board::Property>{{"REV", "B"}, {"VARIANT.NAME", "lite"}}));
     REQUIRE_OK(pcb.setSetting("property.REV"));
     CHECK_EQ(pcb.properties().size(), 1U);
@@ -224,13 +224,13 @@ TEST_CASE("settings: each layer, stackup layer, property and kept setup form has
     CHECK(named(all, "setup.pcbplotparams.usegerberextensions")->value == Json(false));
     CHECK(named(all, "setup.pcbplotparams.dashed_line_dash_ratio")->description.type == SettingType::Real);
     CHECK(named(all, "setup.pcbplotparams.layerselection")->description.type == SettingType::String);
-    REQUIRE_OK(pcb.setSetting("setup.pcbplotparams.usegerberextensions", Json(true)));
-    REQUIRE_OK(pcb.setSetting("setup.pcbplotparams.layerselection", Json("0x0000_00ff")));
-    REQUIRE_OK(pcb.setSetting("setup.pcbplotparams.outputdirectory", Json("fab/")));
-    REQUIRE_OK(pcb.setSetting("setup.pcbplotparams.gerberprecision", Json(5)));
+    REQUIRE_OK(pcb.setSetting("setup.pcbplotparams.usegerberextensions", true));
+    REQUIRE_OK(pcb.setSetting("setup.pcbplotparams.layerselection", "0x0000_00ff"));
+    REQUIRE_OK(pcb.setSetting("setup.pcbplotparams.outputdirectory", "fab/"));
+    REQUIRE_OK(pcb.setSetting("setup.pcbplotparams.gerberprecision", 5));
     REQUIRE_OK(pcb.setSetting("setup.pcbplotparams.dashed_line_dash_ratio"));
-    CHECK_EQ(pcb.setSetting("setup.pcbplotparams.usegerberextensions", Json("maybe")).error().code, qicad::ErrorCode::TypeMismatch);
-    CHECK_EQ(pcb.setSetting("setup.nothing.at_all", Json(1)).error().code, qicad::ErrorCode::InvalidArgument);
+    CHECK_EQ(pcb.setSetting("setup.pcbplotparams.usegerberextensions", "maybe").error().code, qicad::ErrorCode::TypeMismatch);
+    CHECK_EQ(pcb.setSetting("setup.nothing.at_all", 1).error().code, qicad::ErrorCode::InvalidArgument);
 
     auto text = pcb.serialize();
     REQUIRE_OK(text);
@@ -261,17 +261,17 @@ TEST_CASE("settings: a project's list entries are settings by their names") {
     REQUIRE(named(all, "board.layer_presets.Top.layers.1"));
     CHECK(named(all, "board.layer_presets.Top.layers.1")->value == Json(0));
 
-    REQUIRE_OK(pcb.setSetting("net_settings.classes.Power.clearance", Json(0.3), &pro));
+    REQUIRE_OK(pcb.setSetting("net_settings.classes.Power.clearance", 0.3, &pro));
     CHECK(pro.content().netSettings->classes.size() == 2);
     CHECK(pcb.setting("net_settings.classes.Power.clearance", &pro)->value == Json(0.3));
     // A member of a class not there is refused, lest a misspelt name make one; a class is added whole.
-    CHECK_EQ(pcb.setSetting("net_settings.classes.Signal.clearance", Json(0.3), &pro).error().code, qicad::ErrorCode::InvalidArgument);
-    REQUIRE_OK(pcb.setSetting("net_settings.classes.Signal", Json{{"clearance", 0.3}}, &pro));
+    CHECK_EQ(pcb.setSetting("net_settings.classes.Signal.clearance", 0.3, &pro).error().code, qicad::ErrorCode::InvalidArgument);
+    REQUIRE_OK(pcb.setSetting("net_settings.classes.Signal", std::optional<Json>(Json{{"clearance", 0.3}}), &pro));
     CHECK(pro.content().netSettings->classes.size() == 3);
     CHECK(pcb.setting("net_settings.classes.Signal.clearance", &pro)->value == Json(0.3));
     REQUIRE_OK(pcb.setSetting("net_settings.classes.Signal", std::nullopt, &pro));
     CHECK(pro.content().netSettings->classes.size() == 2);
-    CHECK_EQ(pcb.setSetting("net_settings.classes.Power.clearance", Json("wide"), &pro).error().code, qicad::ErrorCode::TypeMismatch);
+    CHECK_EQ(pcb.setSetting("net_settings.classes.Power.clearance", "wide", &pro).error().code, qicad::ErrorCode::TypeMismatch);
     REQUIRE_OK(pcb.setSetting("net_settings.classes.Power.clearance", std::nullopt, &pro));
     CHECK(!pcb.setting("net_settings.classes.Power.clearance", &pro)->value);
 }
@@ -291,19 +291,19 @@ TEST_CASE("settings: a project's numbered lists and maps have an entry each, add
     CHECK(!named(all, "net_settings.net_colors"));
 
     // The next number adds an entry, a number past it is refused, and unsetting one removes it.
-    REQUIRE_OK(pcb.setSetting("board.design_settings.track_widths.3", Json(0.4), &pro));
-    CHECK(pcb.setSetting("board.design_settings.track_widths.9", Json(0.4), &pro).error().code == qicad::ErrorCode::InvalidArgument);
+    REQUIRE_OK(pcb.setSetting("board.design_settings.track_widths.3", 0.4, &pro));
+    CHECK(pcb.setSetting("board.design_settings.track_widths.9", 0.4, &pro).error().code == qicad::ErrorCode::InvalidArgument);
     REQUIRE_OK(pcb.setSetting("board.design_settings.track_widths.1", std::nullopt, &pro));
     CHECK(pro.toJson()->at("board").at("design_settings").at("track_widths") == Json::array({0.25, 0.4}));
 
     // An entry of several members, added and removed whole.
-    REQUIRE_OK(pcb.setSetting("board.design_settings.via_dimensions.2", Json{{"diameter", 1.0}, {"drill", 0.5}}, &pro));
+    REQUIRE_OK(pcb.setSetting("board.design_settings.via_dimensions.2", std::optional<Json>(Json{{"diameter", 1.0}, {"drill", 0.5}}), &pro));
     CHECK(pcb.setting("board.design_settings.via_dimensions.2.diameter", &pro)->value == Json(1.0));
     REQUIRE_OK(pcb.setSetting("board.design_settings.via_dimensions.1", std::nullopt, &pro));
     CHECK(pcb.setting("board.design_settings.via_dimensions.1.diameter", &pro)->value == Json(1.0));
 
     // A colour of a net, into the null map; a named list's entry removed whole.
-    REQUIRE_OK(pcb.setSetting("net_settings.net_colors.GND", Json("rgba(10, 20, 30, 1.000)"), &pro));
+    REQUIRE_OK(pcb.setSetting("net_settings.net_colors.GND", "rgba(10, 20, 30, 1.000)", &pro));
     CHECK(pro.toJson()->at("net_settings").at("net_colors") == (Json{{"GND", "rgba(10, 20, 30, 1.000)"}}));
     REQUIRE_OK(pcb.setSetting("net_settings.netclass_patterns.1", std::nullopt, &pro));
     const auto net = pro.toJson()->at("net_settings");
@@ -320,7 +320,7 @@ TEST_CASE("settings: a string with a few values has a kind of its own") {
     CHECK(severity->description.choices == (std::vector<std::string>{"ignore", "warning", "error"}));
     CHECK(pcb.setting("setup.stackup.edge_connector")->description.typeName() == "edge connector");
     CHECK(pcb.setting("setup.pad_to_mask_clearance")->description.typeName() == "real");
-    CHECK(pcb.setSetting("board.design_settings.rule_severities.clearance", Json("loud"), &pro).error().code == qicad::ErrorCode::InvalidValue);
+    CHECK(pcb.setSetting("board.design_settings.rule_severities.clearance", "loud", &pro).error().code == qicad::ErrorCode::InvalidValue);
 }
 
 TEST_CASE("settings: a number standing for a name is set and shown by the name") {
@@ -334,11 +334,11 @@ TEST_CASE("settings: a number standing for a name is set and shown by the name")
     CHECK(qicad::choiceName(style->description, *style->value) == std::optional<std::string>("dash"));
     CHECK(qicad::choiceName(style->description, Json(-1)) == std::optional<std::string>("default"));
     // By its name, or its number; stored as the number.
-    REQUIRE_OK(pcb.setSetting("net_settings.classes.Default.line_style", Json("dot"), &pro));
+    REQUIRE_OK(pcb.setSetting("net_settings.classes.Default.line_style", "dot", &pro));
     CHECK(pro.toJson()->at("net_settings").at("classes")[0].at("line_style") == Json(2));
-    REQUIRE_OK(pcb.setSetting("net_settings.classes.Default.line_style", Json(4), &pro));
-    CHECK(pcb.setSetting("net_settings.classes.Default.line_style", Json(7), &pro).error().code == qicad::ErrorCode::InvalidValue);
-    CHECK(pcb.setSetting("net_settings.classes.Default.line_style", Json("wavy"), &pro).error().code == qicad::ErrorCode::TypeMismatch);
+    REQUIRE_OK(pcb.setSetting("net_settings.classes.Default.line_style", 4, &pro));
+    CHECK(pcb.setSetting("net_settings.classes.Default.line_style", 7, &pro).error().code == qicad::ErrorCode::InvalidValue);
+    CHECK(pcb.setSetting("net_settings.classes.Default.line_style", "wavy", &pro).error().code == qicad::ErrorCode::TypeMismatch);
     CHECK(qicad::parseSettingValue(style->description, " dash_dot ").value() == Json("dash_dot"));
     CHECK(qicad::parseSettingValue(style->description, "3").value() == Json(3));
     CHECK(pcb.setting("board.design_settings.defaults.zones.fill_mode", &pro)->description.choices.size() == 3U);
@@ -347,7 +347,7 @@ TEST_CASE("settings: a number standing for a name is set and shown by the name")
     const auto netclass = pcb.setting("net_settings.netclass_patterns.1.netclass", &pro);
     CHECK(netclass->description.typeName() == "net class");
     CHECK(netclass->description.choices == (std::vector<std::string>{"Default", "Power"}));
-    REQUIRE_OK(pcb.setSetting("net_settings.netclass_patterns.1.netclass", Json("Signal"), &pro));
+    REQUIRE_OK(pcb.setSetting("net_settings.netclass_patterns.1.netclass", "Signal", &pro));
     const auto profile = pcb.setting("net_settings.classes.Power.tuning_profile", &pro);
     CHECK(profile->description.choices == (std::vector<std::string>{"50R"}));
     auto described = profile->description;
@@ -359,16 +359,16 @@ TEST_CASE("settings: a number standing for a name is set and shown by the name")
 TEST_CASE("settings: a setting of the board's project changes the project") {
     auto pcb = board();
     qicad::Project pro;
-    REQUIRE_OK(pcb.setSetting("board.design_settings.rules.min_clearance", Json(0.15), &pro));
+    REQUIRE_OK(pcb.setSetting("board.design_settings.rules.min_clearance", 0.15, &pro));
     REQUIRE(pro.boardSettings() && pro.boardSettings()->designSettings && pro.boardSettings()->designSettings->rules);
     CHECK(pro.boardSettings()->designSettings->rules->minLimits.at("min_clearance") == 0.15);
     CHECK_EQ(pro.undoName(), std::optional<std::string>("Set board.design_settings.rules.min_clearance"));
     CHECK(!pcb.canUndo());
 
-    REQUIRE_OK(pcb.setSetting("text_variables.A.B", Json("dotted"), &pro));
+    REQUIRE_OK(pcb.setSetting("text_variables.A.B", "dotted", &pro));
     CHECK_EQ(pro.textVariables()->at("A.B"), std::string("dotted"));
 
-    REQUIRE_OK(pcb.setSetting("board.design_settings.rule_severities.clearance", Json("warning"), &pro));
+    REQUIRE_OK(pcb.setSetting("board.design_settings.rule_severities.clearance", "warning", &pro));
     CHECK(pro.boardSettings()->designSettings->ruleSeverities->at("clearance") == qicad::Severity::Warning);
 
     // Removing it, and then what is not there, which changes nothing.
@@ -380,14 +380,14 @@ TEST_CASE("settings: a setting of the board's project changes the project") {
 
     // What the project reads refuses, and the project is as it was.
     const auto before = pro.content();
-    const auto severity = pcb.setSetting("board.design_settings.rule_severities.clearance", Json("loud"), &pro);
+    const auto severity = pcb.setSetting("board.design_settings.rule_severities.clearance", "loud", &pro);
     CHECK(!severity);
     CHECK(pro.content() == before);
-    CHECK_EQ(pcb.setSetting("board.design_settings.rules.min_resolved_spokes", Json(2.5), &pro).error().code, qicad::ErrorCode::TypeMismatch);
-    CHECK_EQ(pcb.setSetting("board.design_settings.rules.min_clearance", Json(0.1)).error().code, qicad::ErrorCode::InvalidArgument);
-    CHECK_EQ(pcb.setSetting("setup.no_such_thing", Json(1), &pro).error().code, qicad::ErrorCode::InvalidArgument);
-    CHECK_EQ(pcb.setSetting("board.no_such_thing", Json(1), &pro).error().code, qicad::ErrorCode::InvalidArgument);
-    CHECK_EQ(pcb.setSetting("board.meta.version", Json(1), &pro).error().code, qicad::ErrorCode::InvalidArgument);
+    CHECK_EQ(pcb.setSetting("board.design_settings.rules.min_resolved_spokes", 2.5, &pro).error().code, qicad::ErrorCode::TypeMismatch);
+    CHECK_EQ(pcb.setSetting("board.design_settings.rules.min_clearance", 0.1).error().code, qicad::ErrorCode::InvalidArgument);
+    CHECK_EQ(pcb.setSetting("setup.no_such_thing", 1, &pro).error().code, qicad::ErrorCode::InvalidArgument);
+    CHECK_EQ(pcb.setSetting("board.no_such_thing", 1, &pro).error().code, qicad::ErrorCode::InvalidArgument);
+    CHECK_EQ(pcb.setSetting("board.meta.version", 1, &pro).error().code, qicad::ErrorCode::InvalidArgument);
 }
 
 TEST_CASE("settings: a schematic's settings are its paper, title block and project's schematic and ERC") {
@@ -403,11 +403,11 @@ TEST_CASE("settings: a schematic's settings are its paper, title block and proje
     CHECK(!sch.setting("setup.pad_to_mask_clearance", &pro));
     CHECK(!sch.setting("board.design_settings.rules.min_clearance", &pro));
 
-    REQUIRE_OK(sch.setSetting("title_block.rev", Json("B")));
+    REQUIRE_OK(sch.setSetting("title_block.rev", "B"));
     CHECK(sch.titleBlock()->revision == "B");
-    REQUIRE_OK(sch.setSetting("schematic.drawing.junction_size_choice", Json(2), &pro));
+    REQUIRE_OK(sch.setSetting("schematic.drawing.junction_size_choice", 2, &pro));
     CHECK(pro.schematicSettings()->drawing->junctionSizeChoice == 2);
-    REQUIRE_OK(sch.setSetting("erc.rule_severities.pin_not_connected", Json("ignore"), &pro));
+    REQUIRE_OK(sch.setSetting("erc.rule_severities.pin_not_connected", "ignore", &pro));
     CHECK(pro.ercSettings()->ruleSeverities->at("pin_not_connected") == qicad::Severity::Ignore);
 
     const auto descriptions = qicad::Schematic::settingDescriptions();
@@ -458,8 +458,8 @@ TEST_CASE("settings: a board's settings are read and written without the rest of
     CHECK_EQ(load(path), original);
 
     // A form changed in place, one added after those before it, one removed.
-    REQUIRE_OK(pcb.setSetting("setup.pad_to_mask_clearance", Json(0.05)));
-    REQUIRE_OK(pcb.setSetting("title_block.title", Json("T")));
+    REQUIRE_OK(pcb.setSetting("setup.pad_to_mask_clearance", 0.05));
+    REQUIRE_OK(pcb.setSetting("title_block.title", "T"));
     REQUIRE_OK(pcb.setSetting("general.thickness"));
     REQUIRE_OK(pcb.writeSettings(path));
     const std::string now = load(path);
@@ -478,7 +478,7 @@ TEST_CASE("settings: a board's settings are read and written without the rest of
     save(path, older);
     auto old = qicad::Board::readSettings(path);
     REQUIRE_OK(old);
-    REQUIRE_OK(old->value.setSetting("setup.pad_to_mask_clearance", Json(0.05)));
+    REQUIRE_OK(old->value.setSetting("setup.pad_to_mask_clearance", 0.05));
     const auto refused = old->value.writeSettings(path);
     CHECK(!refused && refused.error().code == qicad::ErrorCode::ConversionRefused);
     CHECK_EQ(load(path), older);
@@ -495,8 +495,8 @@ TEST_CASE("settings: a schematic's paper and title block are written without the
     save(path, original);
     auto read = qicad::Schematic::readSettings(path);
     REQUIRE_OK(read);
-    REQUIRE_OK(read->value.setSetting("title_block.rev", Json("B")));
-    REQUIRE_OK(read->value.setSetting("paper", Json("A3 portrait")));
+    REQUIRE_OK(read->value.setSetting("title_block.rev", "B"));
+    REQUIRE_OK(read->value.setSetting("paper", "A3 portrait"));
     REQUIRE_OK(read->value.writeSettings(path));
     CHECK_EQ(load(path),
              "(kicad_sch\n\t(version 20261130)\n\t(generator \"test\")\n\t(uuid \"00000000-0000-0000-0000-000000000001\")\n"

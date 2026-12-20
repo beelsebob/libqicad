@@ -578,7 +578,7 @@ namespace qicad::detail::settings {
         if (page->portrait) {
             text += " portrait";
         }
-        return Json(std::move(text));
+        return std::optional<Json>(std::move(text));
     }
 
     Result<std::optional<PageSetup>> parsePaper(const std::optional<Json>& value) {
@@ -1136,7 +1136,7 @@ namespace qicad::detail::settings {
         void expand(const SettingDescription& pattern, const std::vector<std::string>& members, std::size_t index, const Json& node, Keys& keys,
                     std::vector<Setting>& out) {
             if (index == members.size()) {
-                out.push_back(Setting{instance(pattern, keys), node});
+                out.push_back(Setting{instance(pattern, keys), std::optional<Json>(node)});
                 return;
             }
             if (isWild(members[index])) {
@@ -1178,7 +1178,7 @@ namespace qicad::detail::settings {
                 }
                 auto description = known(name, typeOf(node), "", "");
                 description.path = path;
-                out.push_back(Setting{std::move(description), node});
+                out.push_back(Setting{std::move(description), std::optional<Json>(node)});
                 return;
             }
             for (const std::string& key : keysOf(node)) {
@@ -1345,7 +1345,7 @@ namespace qicad::detail::settings {
             return std::unexpected(document.error());
         }
         Json& json = **document;
-        auto found = resolve(name, json, roots);
+        auto found = resolve(name, std::optional<Json>(json), roots);
         if (!found) {
             return std::unexpected(noSetting(name));
         }
@@ -1467,7 +1467,7 @@ namespace qicad {
         if (found == description.choices.end()) {
             return value;
         }
-        return description.choiceValues[static_cast<std::size_t>(found - description.choices.begin())];
+        return std::optional<Json>(description.choiceValues[static_cast<std::size_t>(found - description.choices.begin())]);
     }
 
     Result<Json> parseSettingValue(const SettingDescription& description, std::string_view text) {
