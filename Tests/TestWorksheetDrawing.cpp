@@ -31,7 +31,7 @@ namespace {
     std::size_t countOf(const std::vector<DrawnPage::Operation>& operations) {
         std::size_t n = 0;
         for (const auto& operation : operations) {
-            n += std::holds_alternative<Operation>(operation) ? 1 : 0;
+            n += std::holds_alternative<Operation>(operation) ? 1U : 0U;
         }
         return n;
     }

@@ -96,7 +96,7 @@ namespace {
         std::optional<qicad::Error> failure;
         std::size_t expected = 0;
         for (const auto& zone : copy.zones()) {
-            expected += !zone.keepout && !(zone.placement && zone.placement->enabled) ? 1 : 0;
+            expected += !zone.keepout && !(zone.placement && zone.placement->enabled) ? 1U : 0U;
         }
         copy.refillZones(under, rules, [&](qicad::Result<qicad::board::ZoneFillResult> result) {
             const std::scoped_lock lock(mutex);
@@ -796,7 +796,7 @@ namespace {
             for (const auto& zone : b.zones()) {
                 all += zone.layers.size();
             }
-            partial += last->filled.size() < all ? 1 : 0;
+            partial += last->filled.size() < all ? 1U : 0U;
         }
         // The test is worth little if every run filled everything.
         CHECK(partial > static_cast<std::size_t>(steps) / 4);

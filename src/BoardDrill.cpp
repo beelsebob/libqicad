@@ -416,7 +416,7 @@ namespace qicad {
                         for (std::size_t i = 0; i < group.holes.size(); ++i) {
                             if (tools[i] == static_cast<int>(t + 1)) {
                                 ++count;
-                                slots += group.holes[i].slot ? 1 : 0;
+                                slots += group.holes[i].slot ? 1U : 0U;
                             }
                         }
                         total += count;

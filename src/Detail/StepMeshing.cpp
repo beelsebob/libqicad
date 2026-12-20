@@ -1250,14 +1250,14 @@ namespace qicad::detail::step {
                             if (holds(from, bad)) {
                                 good = bad;
                             } else {
-                                for (int round = 0; round < 12 || good == from; ++round) {
+                                for (int halving = 0; halving < 12 || good == from; ++halving) {
                                     const double middle = (good + bad) / 2.0;
                                     if (holds(from, middle)) {
                                         good = middle;
                                     } else {
                                         bad = middle;
                                     }
-                                    if (round > 60) {
+                                    if (halving > 60) {
                                         good = middle;
                                         break;
                                     }
@@ -1835,7 +1835,7 @@ namespace qicad::detail::step {
             }
             std::size_t added = 0;
             for (const auto& [place, from] : wanted) {
-                added += add(place, from) ? 1 : 0;
+                added += add(place, from) ? 1U : 0U;
             }
             if (!added) {
                 break;
@@ -2267,9 +2267,9 @@ namespace qicad::detail::step {
             }
         }
         const auto stepOf = [&](bool alongV) {
-            const std::vector<double> lines = surface.gridLines(alongV, alongV ? vLow : uLow, alongV ? vHigh : uHigh, e);
-            if (lines.size() >= 2) {
-                return lines[1] - lines[0];
+            const std::vector<double> grid = surface.gridLines(alongV, alongV ? vLow : uLow, alongV ? vHigh : uHigh, e);
+            if (grid.size() >= 2) {
+                return grid[1] - grid[0];
             }
             const double speed = alongV ? vSpeed : uSpeed;
             const double extent = alongV ? vHigh - vLow : uHigh - uLow;
@@ -2285,7 +2285,7 @@ namespace qicad::detail::step {
         /// The free corners inside a straight cut from `from` to `to`, each
         /// side a step at most and within the allowed distance of the surface.
         const auto cut = [&](const Point2d& from, const Point2d& to) {
-            Polygon out;
+            Polygon corners;
             const auto pieces = static_cast<std::size_t>(
                 std::clamp(std::max(std::abs(to.x() - from.x()) / uStep, std::abs(to.y() - from.y()) / vStep), 1.0, 4096.0));
             std::vector<Point2d> along;
@@ -2301,14 +2301,14 @@ namespace qicad::detail::step {
                     self(m, pm, b, pb, depth + 1);
                     return;
                 }
-                out.push_back(Corner{b, pb, true});
+                corners.push_back(Corner{b, pb, true});
             };
             for (std::size_t k = 1; k < along.size(); ++k) {
                 const Vector3d next = surface.at(along[k].x(), along[k].y()).point;
                 divide(along[k - 1], previous, along[k], next, 0);
                 previous = next;
             }
-            out.pop_back();  // `to` itself
+            corners.pop_back();  // `to` itself
             if (lines) {
                 // A corner where it crosses each line of the lattice too.
                 const std::size_t axis = lines->axis;
@@ -2321,20 +2321,20 @@ namespace qicad::detail::step {
                 };
                 for (const double line : lines->between(from[axis], to[axis])) {
                     const double f = (line - from[axis]) / span;
-                    while (next < out.size() && fraction(out[next].uv) < f - 1e-12) {
-                        merged.push_back(out[next++]);
+                    while (next < corners.size() && fraction(corners[next].uv) < f - 1e-12) {
+                        merged.push_back(corners[next++]);
                     }
-                    while (next < out.size() && fraction(out[next].uv) <= f + 1e-12) {
+                    while (next < corners.size() && fraction(corners[next].uv) <= f + 1e-12) {
                         ++next;  // as good as on the line
                     }
                     Point2d uv = from + (to - from) * f;
                     uv[axis] = line;
                     merged.push_back(Corner{uv, surface.at(uv.x(), uv.y()).point, true});
                 }
-                merged.insert(merged.end(), out.begin() + static_cast<std::ptrdiff_t>(next), out.end());
-                out = std::move(merged);
+                merged.insert(merged.end(), corners.begin() + static_cast<std::ptrdiff_t>(next), corners.end());
+                corners = std::move(merged);
             }
-            return out;
+            return corners;
         };
 
         // --- the regions to triangulate --------------------------------------------
@@ -2466,11 +2466,11 @@ namespace qicad::detail::step {
                 if (!swapped) {
                     return cut(from, to);
                 }
-                Polygon out = cut(Point2d(from.y(), from.x()), Point2d(to.y(), to.x()));
-                for (Corner& corner : out) {
+                Polygon unswapped = cut(Point2d(from.y(), from.x()), Point2d(to.y(), to.x()));
+                for (Corner& corner : unswapped) {
                     corner.uv = Point2d(corner.uv.y(), corner.uv.x());
                 }
-                return out;
+                return unswapped;
             };
             auto made = bands(std::move(chains), std::move(holes), swapped ? *vPeriod : *uPeriod, swapped ? uPeriod : vPeriod, poles, swappedCut);
             if (!made) {
@@ -2748,7 +2748,7 @@ namespace qicad::detail::step {
                 }
                 std::size_t added = 0;
                 for (const auto& [uv, from] : wanted) {
-                    added += add(uv, from) ? 1 : 0;
+                    added += add(uv, from) ? 1U : 0U;
                 }
                 if (!added) {
                     break;

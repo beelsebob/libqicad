@@ -533,7 +533,7 @@ namespace qicad::detail {
                     }
                     return false;
                 };
-                byHand += spans() ? 1 : 0;
+                byHand += spans() ? 1U : 0U;
             }
             const std::optional<std::size_t> counted = ofFill + byHand;
             // A template's count, else a rule's, else the project's; a rule selected decides the

@@ -134,9 +134,10 @@ namespace qicad::schematic {
     struct SymbolUse : modification::Subject {
         SymbolUse() = default;
 
-        /// `symbol` as a subject, on the use of its sheet at `sheetPath`, as `project` records it.
-        explicit SymbolUse(const SymbolInstanceItem& symbol, std::string sheetPath = {}, std::string project = {}, const Environment* environment = nullptr)
-            : symbol(&symbol), sheetPath(std::move(sheetPath)), project(std::move(project)), environment(environment) {}
+        /// `theSymbol` as a subject, on the use of its sheet at `theSheetPath`, as `theProject` records it.
+        explicit SymbolUse(const SymbolInstanceItem& theSymbol, std::string theSheetPath = {}, std::string theProject = {},
+                           const Environment* theEnvironment = nullptr)
+            : symbol(&theSymbol), sheetPath(std::move(theSheetPath)), project(std::move(theProject)), environment(theEnvironment) {}
 
         const SymbolInstanceItem* symbol = nullptr;  ///< The symbol looked at.
         /// The use's instance path (SchematicSheet::path): the reference the

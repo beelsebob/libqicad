@@ -158,9 +158,9 @@ namespace qicad::board {
     struct ItemUse : modification::Subject {
         ItemUse() = default;
 
-        /// `item` as a subject, with what its attributes may be taken from; each may be null.
-        explicit ItemUse(const Item& item, const Environment* environment = nullptr, const Project* project = nullptr)
-            : item(&item), environment(environment), project(project) {}
+        /// `theItem` as a subject, with what its attributes may be taken from; each may be null.
+        explicit ItemUse(const Item& theItem, const Environment* theEnvironment = nullptr, const Project* theProject = nullptr)
+            : item(&theItem), environment(theEnvironment), project(theProject) {}
 
         const Item* item = nullptr;  ///< The item looked at.
         /// What gives the fonts and images its boxes are measured with.  Null
@@ -206,10 +206,11 @@ namespace qicad::board {
     struct FootprintChildUse : modification::Subject {
         FootprintChildUse() = default;
 
-        /// The item `child` of `footprint` as a subject, with the subject and board it belongs to; each
+        /// The item `theChild` of `theFootprint` as a subject, with the subject and board it belongs to; each
         /// may be null.
-        FootprintChildUse(const FootprintInstanceItem& footprint, std::size_t child, const modification::Subject* owner = nullptr, const Board* board = nullptr)
-            : footprint(&footprint), child(child), owner(owner), board(board) {}
+        FootprintChildUse(const FootprintInstanceItem& theFootprint, std::size_t theChild, const modification::Subject* theOwner = nullptr,
+                          const Board* theBoard = nullptr)
+            : footprint(&theFootprint), child(theChild), owner(theOwner), board(theBoard) {}
 
         const FootprintInstanceItem* footprint = nullptr;  ///< The footprint holding it.
         /// Its index among the footprint's children.

@@ -130,9 +130,9 @@ namespace {
                 }
                 for (const auto& [side, count] : sides) {
                     const auto back = sides.find({side.second, side.first});
-                    out.open += back == sides.end() || back->second != count ? 1 : 0;
+                    out.open += back == sides.end() || back->second != count ? 1U : 0U;
                 }
-                out.inverted += !triangles.triangles.empty() && !(volume > 0.0) ? 1 : 0;
+                out.inverted += !triangles.triangles.empty() && !(volume > 0.0) ? 1U : 0U;
             }
             for (const std::string& problem : mesher.problems()) {
                 if (std::ranges::find(out.problems, problem) == out.problems.end()) {
@@ -250,10 +250,10 @@ int main(int argc, char** argv) {
     std::map<std::string, std::size_t> problems;
     for (const Outcome& outcome : outcomes) {
         read += outcome.read ? 1 : 0;
-        clean += outcome.clean() ? 1 : 0;
+        clean += outcome.clean() ? 1U : 0U;
         open += outcome.open > 0 ? 1 : 0;
         inverted += outcome.inverted > 0 ? 1 : 0;
-        withProblems += outcome.problems.empty() ? 0 : 1;
+        withProblems += outcome.problems.empty() ? 0U : 1U;
         triangles += outcome.triangles;
         busy += outcome.seconds;
         for (const std::string& problem : outcome.problems) {

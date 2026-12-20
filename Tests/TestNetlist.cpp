@@ -7,6 +7,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -146,7 +147,7 @@ namespace {
         return *found;
     }
 
-    const qicad::netlist::Component& component(const qicad::netlist::Netlist& netlist, const std::string& reference) {
+    const qicad::netlist::Component& component(const qicad::netlist::Netlist& netlist, std::string_view reference) {
         const auto found = std::ranges::find(netlist.components, reference, &qicad::netlist::Component::reference);
         REQUIRE(found != netlist.components.end());
         return *found;

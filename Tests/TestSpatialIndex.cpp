@@ -166,7 +166,7 @@ namespace {
         std::optional<qicad::Error> failure;
         std::size_t expected = 0;
         for (const auto& zone : copy.zones()) {
-            expected += !zone.keepout && !(zone.placement && zone.placement->enabled) ? 1 : 0;
+            expected += !zone.keepout && !(zone.placement && zone.placement->enabled) ? 1U : 0U;
         }
         copy.refillZones(under, nullptr, [&](qicad::Result<qicad::board::ZoneFillResult> result) {
             const std::scoped_lock lock(mutex);
@@ -906,7 +906,7 @@ namespace qicad::detail {
                 for (std::size_t i = 0; i < entries.size(); ++i) {
                     const geo::Box2d grown{entries[i].box.min() - Vector2d{0.5, 0.5}, entries[i].box.max() + Vector2d{0.5, 0.5}};
                     for (std::size_t j = i + 1; j < entries.size(); ++j) {
-                        out.expected += overlaps(grown, entries[j].box) ? 1 : 0;
+                        out.expected += overlaps(grown, entries[j].box) ? 1U : 0U;
                     }
                 }
             }

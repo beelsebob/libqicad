@@ -459,7 +459,7 @@ namespace qicad {
                         map += std::to_string(count) + " beginbfchar\n";
                         for (std::size_t code = first; code < first + count; ++code) {
                             // UTF-16, as a surrogate pair beyond the basic plane.
-                            char entry[32];
+                            char entry[40];
                             const char32_t c = points[code].first;
                             if (c < 0x10000) {
                                 std::snprintf(entry, sizeof entry, "<%04zX> <%04X>\n", code, static_cast<unsigned>(c));

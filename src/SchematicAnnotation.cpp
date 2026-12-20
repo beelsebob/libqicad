@@ -294,7 +294,7 @@ namespace qicad {
         /// The UUID of `item` itself (none for one that can have none), as a
         /// pointer to it.
         template <class Item>
-        auto* uuidOf(Item& item) {
+        auto* heldUuidOf(Item& item) {
             using Held = std::conditional_t<std::is_const_v<Item>, const std::optional<Uuid>, std::optional<Uuid>>;
             return qicad::visit(
                 [](auto& held) -> Held* {
@@ -365,7 +365,7 @@ namespace qicad {
                     std::size_t count = 0;
                     for (std::size_t index = 0; index < file.document->items().size(); ++index) {
                         const schematic::Item& item = file.document->items()[index];
-                        const std::optional<Uuid>* uuid = uuidOf(item);
+                        const std::optional<Uuid>* uuid = heldUuidOf(item);
                         if (!uuid || !*uuid || (*uuid)->empty()) {
                             continue;
                         }
@@ -380,7 +380,7 @@ namespace qicad {
                         } else {
                             const Uuid fresh = newUuid();
                             replaced.try_emplace(text, fresh);
-                            *uuidOf(_project.editable(file, index)) = fresh;
+                            *heldUuidOf(_project.editable(file, index)) = fresh;
                             ++count;
                         }
                     }

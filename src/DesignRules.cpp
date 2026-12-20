@@ -995,7 +995,7 @@ namespace qicad {
                 }
                 out.marker.layer = marker["layer"].get<std::string>();
                 if (std::ranges::find(layerSentinels, *out.marker.layer) == layerSentinels.end() &&
-                    !std::ranges::any_of(boardLayers(), [&](const auto& entry) { return entry.second == *out.marker.layer; })) {
+                    !std::ranges::any_of(boardLayers(), [&](const auto& named) { return named.second == *out.marker.layer; })) {
                     return std::nullopt;
                 }
             }

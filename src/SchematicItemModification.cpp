@@ -386,13 +386,13 @@ namespace qicad::schematic {
             addNet(out);
             // Its points, those that are points.
             const auto points = [](const WireItem& wire) {
-                std::vector<Point2d> out;
+                std::vector<Point2d> found;
                 for (const auto& element : wire.points) {
                     if (const auto* point = qicad::getIf<Point2d>(&element)) {
-                        out.push_back(*point);
+                        found.push_back(*point);
                     }
                 }
-                return out;
+                return found;
             };
             const auto pointAt = [](WireItem& wire, bool first) -> Point2d* {
                 Point2d* found = nullptr;

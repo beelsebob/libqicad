@@ -1179,11 +1179,11 @@ namespace qicad::detail {
             }
             std::vector<std::size_t> group(parts.size());
             std::iota(group.begin(), group.end(), std::size_t{0});
-            const auto root = [&](std::size_t k) {
-                while (group[k] != k) {
-                    k = group[k] = group[group[k]];
+            const auto root = [&](std::size_t part) {
+                while (group[part] != part) {
+                    part = group[part] = group[group[part]];
                 }
-                return k;
+                return part;
             };
             for (std::size_t i = 0; i < parts.size(); ++i) {
                 for (std::size_t j = i + 1; j < parts.size(); ++j) {

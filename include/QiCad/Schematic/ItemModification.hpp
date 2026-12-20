@@ -171,9 +171,9 @@ namespace qicad::schematic {
     struct ItemUse : modification::Subject {
         ItemUse() = default;
 
-        /// `item` as a subject, on the use of its sheet at `sheetPath`.
-        explicit ItemUse(const Item& item, std::size_t index = 0, std::string sheetPath = {}, const Environment* environment = nullptr)
-            : item(&item), index(index), sheetPath(std::move(sheetPath)), environment(environment) {}
+        /// `theItem` as a subject, on the use of its sheet at `theSheetPath`.
+        explicit ItemUse(const Item& theItem, std::size_t theIndex = 0, std::string theSheetPath = {}, const Environment* theEnvironment = nullptr)
+            : item(&theItem), index(theIndex), sheetPath(std::move(theSheetPath)), environment(theEnvironment) {}
 
         const Item* item = nullptr;  ///< The item looked at.
         /// Its index among its document's items, by which the connectivity
@@ -221,9 +221,9 @@ namespace qicad::schematic {
     struct FieldUse : modification::Subject {
         FieldUse() = default;
 
-        /// `property` as a subject, a field of an item of type `ownerType`.
-        FieldUse(const Property& property, ItemType ownerType, const modification::Subject* owner = nullptr)
-            : property(&property), ownerType(ownerType), owner(owner) {}
+        /// `theProperty` as a subject, a field of an item of type `theOwnerType`.
+        FieldUse(const Property& theProperty, ItemType theOwnerType, const modification::Subject* theOwner = nullptr)
+            : property(&theProperty), ownerType(theOwnerType), owner(theOwner) {}
 
         const Property* property = nullptr;             ///< The field looked at.
         ItemType ownerType = ItemType::SymbolInstance;  ///< The type of the item it is a field of.

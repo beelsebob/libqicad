@@ -644,9 +644,9 @@ namespace qicad {
                     if (!(places >= 0.0) || places > 100000.0) {
                         throw Failure{};
                     }
-                    const int count = static_cast<int>(places);
-                    std::string out(static_cast<std::size_t>(std::snprintf(nullptr, 0, "%.*f", count, value)), '\0');
-                    std::snprintf(out.data(), out.size() + 1, "%.*f", count, value);
+                    const int decimals = static_cast<int>(places);
+                    std::string out(static_cast<std::size_t>(std::snprintf(nullptr, 0, "%.*f", decimals, value)), '\0');
+                    std::snprintf(out.data(), out.size() + 1, "%.*f", decimals, value);
                     return out;
                 };
                 if (name == "abs") { count(1, 1); return std::abs(number(a[0])); }

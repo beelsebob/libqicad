@@ -70,8 +70,8 @@ namespace qicad {
             bool oblique = false;
             std::int64_t innerLayers = 0;
 
-            Flip(const Axis& axis, std::int64_t innerLayers)
-            : axis(axis), matrix(axis.reflection()), axisDegrees(-axis.angle().degrees()), innerLayers(innerLayers) {
+            Flip(const Axis& theAxis, std::int64_t theInnerLayers)
+            : axis(theAxis), matrix(theAxis.reflection()), axisDegrees(-theAxis.angle().degrees()), innerLayers(theInnerLayers) {
                 oblique = axis.direction.x() != 0.0 && axis.direction.y() != 0.0;
             }
 
@@ -232,7 +232,9 @@ namespace qicad {
             // A square-cornered rectangle stays axis-aligned only across a
             // horizontal or vertical axis; across any other it becomes a polygon.
             if (const auto* round = qicad::getIf<geo::RoundBox2d>(&g.shape); round && flip.oblique && round->radius == 0.0) {
-                g.shape = round->box;
+                // Copied first, as assigning to the shape ends the box it is in.
+                const geo::Box2d square = round->box;
+                g.shape = square;
             }
             if (const auto* box = qicad::getIf<geo::Box2d>(&g.shape); box && flip.oblique) {
                 g.shape = geo::BRep2d{{detail::pathLoop(corners(box->start, box->end))}};

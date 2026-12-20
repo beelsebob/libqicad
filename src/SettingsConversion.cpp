@@ -956,11 +956,11 @@ namespace qicad::detail {
                               }
                           }
                       }),
-                [filledShapes = shown(true, [](Json& items) { items.push_back(41); })](Json& root) -> std::optional<Error> {
-                    if (auto error = localActiveLayer(root)) {
+                [filledShapes = shown(true, [](Json& items) { items.push_back(41); })](Json& settings) -> std::optional<Error> {
+                    if (auto error = localActiveLayer(settings)) {
                         return error;
                     }
-                    return filledShapes(root);
+                    return filledShapes(settings);
                 },
                 shown(false,
                       [](Json& items) {

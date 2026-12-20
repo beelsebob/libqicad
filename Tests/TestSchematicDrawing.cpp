@@ -1018,7 +1018,7 @@ TEST_CASE("schematic drawing: a dashed wire's bridges are solid, its pieces dash
             const auto& loops = std::get<qicad::geo::BRep2d>(stroke->shape).loops;
             if (loops.size() == 1 && loops[0].edges.size() == 1) {
                 if (std::holds_alternative<qicad::geo::Arc2d>(loops[0].edges[0])) {
-                    solidArcs += stroke->style.dashes.empty() ? 1 : 0;
+                    solidArcs += stroke->style.dashes.empty() ? 1U : 0U;
                 } else if (!stroke->style.dashes.empty()) {
                     ++dashedLines;
                 }

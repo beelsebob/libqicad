@@ -366,6 +366,31 @@ TEST_CASE("board editing: flipItems mirrors items to the other side and replaces
     CHECK(qicad::get<qicad::board::SegmentItem>(*board.find(ids[0])).id == ids[0]);
 }
 
+TEST_CASE("board editing: flipItems makes a square-cornered rectangle a polygon across an oblique axis") {
+    // The box held by a rounded rectangle of no radius, and one on its own, come out alike.
+    const qicad::geo::Box2d box{{1.0, 2.0}, {5.0, 3.0}};
+    qicad::board::ShapeItem rounded;
+    rounded.shape = qicad::geo::RoundBox2d{box, 0.0};
+    qicad::board::ShapeItem plain;
+    plain.shape = box;
+    auto board = fixtureBoard();
+    std::vector<qicad::ItemId> ids;
+    REQUIRE_OK(board.transaction("Add", [&](auto& m) { ids = {m.addItem(rounded), m.addItem(plain)}; }));
+    std::vector<qicad::board::Item> items{*board.find(ids[0]), *board.find(ids[1])};
+    // Across the line y = x, which swaps the coordinates.
+    REQUIRE_OK(board.transaction("Flip", [&](auto& m) { m.flipItems(items, qicad::Axis{{0.0, 0.0}, {1.0, 1.0}}); }));
+    for (const auto& item : items) {
+        const auto& flipped = qicad::get<qicad::board::ShapeItem>(item);
+        const auto* polygon = qicad::getIf<qicad::geo::BRep2d>(&flipped.shape);
+        REQUIRE(polygon != nullptr);
+        REQUIRE(polygon->loops.size() == 1);
+        CHECK(polygon->loops[0].edges.size() == 3);  // The side closing it is left implied.
+        const auto bounds = polygon->transformed(flipped.position().matrix()).boundingBox();
+        CHECK((bounds.min() - qicad::Point2d{2.0, 1.0}).magnitude() < 1e-9);
+        CHECK((bounds.max() - qicad::Point2d{3.0, 5.0}).magnitude() < 1e-9);
+    }
+}
+
 TEST_CASE("board editing: flipItems keeps a zone's fill orientations and hatch positions") {
     using qicad::Angled;
     using qicad::Point2d;

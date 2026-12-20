@@ -1356,7 +1356,7 @@ TEST_CASE("schematic: nets of the whole hierarchy") {
         environment.schematicCache->clear();
         std::size_t onSheets = 0;
         for (const auto& [item, sheet] : labels) {
-            onSheets += sheet.schematic && !item.text.text.empty() ? 1 : 0;
+            onSheets += sheet.schematic && !item.text.text.empty() ? 1U : 0U;
         }
         CHECK(onSheets > 0 && labels.size() == 2 + onSheets);
     }

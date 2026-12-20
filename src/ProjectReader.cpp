@@ -814,8 +814,8 @@ namespace qicad {
 
     }  // namespace
 
-    project::NetClassPattern::NetClassPattern(std::string text, std::string netclass, Json extra)
-        : patternText(std::move(text)), pattern(compile(patternText)), netclass(std::move(netclass)), extra(std::move(extra)) {}
+    project::NetClassPattern::NetClassPattern(std::string text, std::string theNetclass, Json theExtra)
+        : patternText(std::move(text)), pattern(compile(patternText)), netclass(std::move(theNetclass)), extra(std::move(theExtra)) {}
 
     namespace {
 

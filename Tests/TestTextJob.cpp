@@ -338,7 +338,7 @@ TEST_CASE("text job: through any edits, what it keeps is what expanding everythi
             }
             REQUIRE_OK(done);
             shown = run(b, &shown);
-            partial += shown.expanded.size() < b.items().size() ? 1 : 0;
+            partial += shown.expanded.size() < b.items().size() ? 1U : 0U;
             const ShownText whole = run(b, nullptr);
             REQUIRE(shown.items.size() == whole.items.size());
             for (const auto& [id, held] : whole.items) {

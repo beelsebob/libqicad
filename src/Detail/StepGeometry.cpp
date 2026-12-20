@@ -1061,7 +1061,7 @@ namespace qicad::detail::step {
                     loops.erase(std::ranges::unique(loops).begin(), loops.end());
                     std::size_t out = 0;
                     for (const auto& [f, l] : loops) {
-                        out += chains(_out.faces[f].loops[l]) ? 1 : 0;
+                        out += chains(_out.faces[f].loops[l]) ? 1U : 0U;
                     }
                     return out;
                 };

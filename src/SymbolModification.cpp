@@ -101,7 +101,7 @@ namespace qicad {
                             instance.reference = value;
                             recorded = true;
                         }
-                        uses += use.sheetPath.empty() || instance.path != use.sheetPath ? 1 : 0;
+                        uses += use.sheetPath.empty() || instance.path != use.sheetPath ? 1U : 0U;
                     }
                 }
                 if (use.sheetPath.empty()) {
@@ -469,7 +469,7 @@ namespace qicad {
                             instance.unit = unit;
                             recorded = true;
                         }
-                        others += use.sheetPath.empty() || instance.path != use.sheetPath ? 1 : 0;
+                        others += use.sheetPath.empty() || instance.path != use.sheetPath ? 1U : 0U;
                     }
                 }
                 if (use.sheetPath.empty()) {
@@ -1533,9 +1533,9 @@ namespace qicad {
                                                    [&](const schematic::Property& other) { return other.name == was.name; });
             const auto type = static_cast<schematic::ItemType>(original.index());
             const auto apply = [&](std::vector<schematic::Property>& list) -> Result<bool> {
-                std::ptrdiff_t seen = 0;
+                std::ptrdiff_t sameNamed = 0;
                 for (auto& property : list) {
-                    if (property.name != was.name || seen++ != nth) {
+                    if (property.name != was.name || sameNamed++ != nth) {
                         continue;
                     }
                     const schematic::FieldUse use(property, type);

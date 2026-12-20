@@ -101,8 +101,9 @@ namespace qicad::detail {
 
         void jpegIgnoreOutput(j_common_ptr) {}
 
-        /// Decodes the JPEG in `data` as 8-bit RGB into `pixels`, sized to fit.
-        bool jpegDecode(const unsigned char* data, std::size_t size, std::vector<std::uint8_t>& pixels) {
+        /// Decodes the JPEG in `data` as 8-bit RGB into `pixels`, sized to fit,
+        /// and gives its size.
+        bool jpegDecode(const unsigned char* data, std::size_t size, std::vector<std::uint8_t>& pixels, std::uint32_t& width, std::uint32_t& height) {
             jpeg_decompress_struct info{};
             JpegError error{};
             info.err = jpeg_std_error(&error.manager);
@@ -118,6 +119,8 @@ namespace qicad::detail {
             jpeg_read_header(&info, TRUE);
             info.out_color_space = JCS_RGB;
             jpeg_start_decompress(&info);
+            width = info.output_width;
+            height = info.output_height;
             const std::size_t stride = static_cast<std::size_t>(info.output_width) * 3;
             pixels.resize(stride * info.output_height);
             while (info.output_scanline < info.output_height) {
@@ -131,7 +134,9 @@ namespace qicad::detail {
 
         std::optional<std::array<double, 4>> jpegMean(const std::string& data, ImageChannels channels) {
             std::vector<std::uint8_t> pixels;
-            if (!jpegDecode(reinterpret_cast<const unsigned char*>(data.data()), data.size(), pixels)) {
+            std::uint32_t width = 0;
+            std::uint32_t height = 0;
+            if (!jpegDecode(reinterpret_cast<const unsigned char*>(data.data()), data.size(), pixels, width, height)) {
                 return std::nullopt;
             }
             std::array<double, 4> out{0.0, 0.0, 0.0, 1.0};
@@ -226,31 +231,9 @@ namespace qicad::detail {
         }
 #ifdef QICAD_WITH_JPEG
         std::vector<std::uint8_t> rgb;
-        jpeg_decompress_struct info{};
-        JpegError error{};
-        info.err = jpeg_std_error(&error.manager);
-        error.manager.error_exit = jpegFail;
-        error.manager.emit_message = jpegIgnoreMessage;
-        error.manager.output_message = jpegIgnoreOutput;
-        if (setjmp(error.jump) != 0) {
-            jpeg_destroy_decompress(&info);
+        if (!jpegDecode(reinterpret_cast<const unsigned char*>(data->bytes.data()), data->bytes.size(), rgb, out.width, out.height)) {
             return fail();
         }
-        jpeg_create_decompress(&info);
-        jpeg_mem_src(&info, reinterpret_cast<const unsigned char*>(data->bytes.data()), static_cast<unsigned long>(data->bytes.size()));
-        jpeg_read_header(&info, TRUE);
-        info.out_color_space = JCS_RGB;
-        jpeg_start_decompress(&info);
-        out.width = info.output_width;
-        out.height = info.output_height;
-        const std::size_t stride = static_cast<std::size_t>(info.output_width) * 3;
-        rgb.resize(stride * info.output_height);
-        while (info.output_scanline < info.output_height) {
-            JSAMPROW row = rgb.data() + stride * info.output_scanline;
-            jpeg_read_scanlines(&info, &row, 1);
-        }
-        jpeg_finish_decompress(&info);
-        jpeg_destroy_decompress(&info);
         out.pixels.resize(static_cast<std::size_t>(out.width) * out.height * 4);
         for (std::size_t i = 0; i < static_cast<std::size_t>(out.width) * out.height; ++i) {
             out.pixels[i * 4] = rgb[i * 3];

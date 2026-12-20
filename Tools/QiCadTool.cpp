@@ -3006,8 +3006,8 @@ namespace {
     public:
         /// Of `kind`, `symbols` or `footprints`.  What is found is added to `project`'s
         /// report if given, and else written.
-        LibraryCheck(const CheckOptions& asked, std::string kind, ProjectReport* project = nullptr)
-            : asked(asked), _project(project), _paint(coloured(asked.colour) ? terminalDepth() : ColourDepth::None, nullptr, _stylesheet), _kind(std::move(kind)) {}
+        LibraryCheck(const CheckOptions& options, std::string kind, ProjectReport* project = nullptr)
+            : asked(options), _project(project), _paint(coloured(options.colour) ? terminalDepth() : ColourDepth::None, nullptr, _stylesheet), _kind(std::move(kind)) {}
 
         /// Notes that something of what was asked could not be checked.
         void fail() { _failed = true; }

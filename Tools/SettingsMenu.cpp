@@ -1346,8 +1346,8 @@ namespace qicad::tool {
                 const auto found = std::ranges::find_if(_settings, [&](const Setting& each) { return each.description.name == name; });
                 const auto now = found == _settings.end() ? std::nullopt : found->value;
                 const auto text = [&](const std::optional<Json>& v) {
-                    const auto name = v ? choiceName(setting.description, *v) : std::nullopt;
-                    return name && !v->is_string() ? *name : v ? v->dump() : std::string("(unset)");
+                    const auto choice = v ? choiceName(setting.description, *v) : std::nullopt;
+                    return choice && !v->is_string() ? *choice : v ? v->dump() : std::string("(unset)");
                 };
                 if (now == old) {
                     tell(std::format("{} is already {}", name, text(old)));

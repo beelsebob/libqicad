@@ -629,7 +629,7 @@ TEST_CASE("board update: relinking by reference, dry runs, variant alternatives 
         REQUIRE_OK(kept.updateFromNetlist(netlist, environment, noReplacing));
         std::size_t r1s = 0;
         for (const auto* each : footprintsOf(kept)) {
-            r1s += fieldOf(*each, "Reference")->attributes.text.text == "R1" ? 1 : 0;
+            r1s += fieldOf(*each, "Reference")->attributes.text.text == "R1" ? 1U : 0U;
         }
         CHECK_EQ(r1s, std::size_t(2));
         CHECK(footprintNamed(kept, "R1", "Lib:R_OLD") != nullptr);

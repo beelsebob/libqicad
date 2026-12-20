@@ -115,7 +115,7 @@ namespace qicad::detail {
             std::size_t usable = 0;
             for (std::size_t i = 0; i < count; ++i) {
                 lengths[i] = lengthOf(loop.edges[i]);
-                usable += lengths[i] >= shortestPiece ? 1 : 0;
+                usable += lengths[i] >= shortestPiece ? 1U : 0U;
             }
             if (usable < 2) {
                 return out;

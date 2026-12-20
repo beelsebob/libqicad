@@ -1767,13 +1767,13 @@ namespace qicad::detail {
                 const auto nameStack = [&](const Point2d& at, HorizontalJustification h, VerticalJustification v, const Vector2d& outward) -> Result<void> {
                     const ItemStyle& kind = _styles.pinName;
                     const qicad::Text text = withFont(library.name ? library.name->text : qicad::Text{}, kind.strokeWidth);
-                    const auto width = widthOf(text, name);
-                    if (!width) {
-                        return std::unexpected(width.error());
+                    const auto nameWidth = widthOf(text, name);
+                    if (!nameWidth) {
+                        return std::unexpected(nameWidth.error());
                     }
                     const double size = sizeOf(library.name);
                     const double icon = std::min(size, largestStackIcon);
-                    const double reach = (h == HorizontalJustification::Center ? *width / 2.0 : *width) + icon * stackFromName;
+                    const double reach = (h == HorizontalJustification::Center ? *nameWidth / 2.0 : *nameWidth) + icon * stackFromName;
                     const double up = v == VerticalJustification::Bottom ? size / 2.0 : v == VerticalJustification::Top ? -size / 2.0 : 0.0;
                     stackIcon(at + primary * up + outward * reach, reading, icon,
                               _styles.colour(library.name ? library.name->text.font.color : std::nullopt, kind));
@@ -2164,27 +2164,27 @@ namespace qicad::detail {
                     !r) {
                     return r;
                 }
-                step([&](const schematic::Item& item) -> Result<void> {
+                static_cast<void>(step([&](const schematic::Item& item) -> Result<void> {
                     if (const auto* wire = getIf<WireItem>(&item); fore && wire != nullptr) {
                         painter.wire(*wire);
                     } else if (const auto* shape = getIf<ShapeItem>(&item); shape != nullptr && isLine(*shape)) {
                         painter.shape(*shape, Matrix3x3d::identity(), styles.notes, styles.notes.strokeWidth, 1.0, which);
                     }
                     return {};
-                });
+                }));
                 if (fore) {
-                    step([&](const schematic::Item& item) -> Result<void> {
+                    static_cast<void>(step([&](const schematic::Item& item) -> Result<void> {
                         if (const auto* entry = getIf<BusEntryItem>(&item)) {
                             painter.busEntry(*entry);
                         }
                         return {};
-                    });
-                    step([&](const schematic::Item& item) -> Result<void> {
+                    }));
+                    static_cast<void>(step([&](const schematic::Item& item) -> Result<void> {
                         if (const auto* flag = getIf<NoConnectItem>(&item)) {
                             painter.noConnect(*flag);
                         }
                         return {};
-                    });
+                    }));
                 }
                 if (auto r = step([&](const schematic::Item& item) -> Result<void> {
                         if (const auto* box = getIf<TextBoxItem>(&item)) {
@@ -2204,12 +2204,12 @@ namespace qicad::detail {
                     !r) {
                     return r;
                 }
-                step([&](const schematic::Item& item) -> Result<void> {
+                static_cast<void>(step([&](const schematic::Item& item) -> Result<void> {
                     if (const auto* shape = getIf<ShapeItem>(&item); shape != nullptr && !isLine(*shape)) {
                         painter.shape(*shape, Matrix3x3d::identity(), styles.notes, styles.notes.strokeWidth, 1.0, which);
                     }
                     return {};
-                });
+                }));
                 return {};
             };
             std::vector<std::pair<const SymbolInstanceItem*, geo::Box2d>> extents;
@@ -2233,12 +2233,12 @@ namespace qicad::detail {
                     }
                 }
             }
-            each([&](const schematic::Item& item) -> Result<void> {
+            static_cast<void>(each([&](const schematic::Item& item) -> Result<void> {
                 if (const auto* junction = getIf<JunctionItem>(&item)) {
                     painter.junction(*junction);
                 }
                 return {};
-            });
+            }));
             return {};
         }();
         if (!drawn) {

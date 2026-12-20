@@ -465,6 +465,13 @@ if(QICAD_WITH_FONTS)
     target_compile_definitions(qicad PRIVATE QICAD_WITH_FONTS=1)
 endif()
 
+# GCC fuses a multiplication and an addition even across statements, where the
+# processor can (every ARM one), so that the same calculation made in two
+# places can differ in its last bit, and points that should be equal are not.
+# Only within an expression, as Clang does.  Public, as much of the geometry is
+# templates, compiled into what uses it.
+target_compile_options(qicad PUBLIC $<$<CXX_COMPILER_ID:GNU>:-ffp-contract=on>)
+
 function(qicad_set_warnings target)
     if(MSVC)
         target_compile_options(${target} PRIVATE /W4 /permissive-)
@@ -474,8 +481,24 @@ function(qicad_set_warnings target)
     else()
         target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Wshadow -Wconversion
                                                  -Wsign-conversion -Wnon-virtual-dtor)
+        if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+            # GCC's -Wmissing-field-initializers, unlike Clang's, objects to
+            # designated initializers that leave members to their defaults.
+            # Its notes on how GCC 10.1 changed the passing of arguments on
+            # ARM (-Wpsabi) matter only when linking with code from an older
+            # compiler.
+            target_compile_options(${target} PRIVATE -Wno-missing-field-initializers -Wno-psabi)
+        endif()
         if(QICAD_WARNINGS_AS_ERRORS)
             target_compile_options(${target} PRIVATE -Werror)
+            if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+                # What these say depends on what the optimiser inlined, and so
+                # on GCC's version, and is often mistaken: worth reading, but
+                # not worth failing a build.
+                target_compile_options(${target} PRIVATE
+                    -Wno-error=array-bounds -Wno-error=dangling-pointer -Wno-error=maybe-uninitialized
+                    -Wno-error=restrict -Wno-error=stringop-overflow -Wno-error=stringop-overread)
+            endif()
         endif()
     endif()
 endfunction()

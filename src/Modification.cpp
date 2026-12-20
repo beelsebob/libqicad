@@ -1438,7 +1438,7 @@ namespace qicad {
                         if (!truth) {
                             return std::unexpected(truth.error());
                         }
-                        trues += *truth ? 1 : 0;
+                        trues += *truth ? 1U : 0U;
                     }
                     return function == "any" ? trues > 0 : function == "all" ? trues == elements.size() : trues == 0;
                 }
@@ -1850,9 +1850,9 @@ namespace qicad {
                 if (!found) {
                     return std::unexpected(found.error());
                 }
-                const auto refused = [&](ValueType found) {
+                const auto refused = [&](ValueType given) {
                     return Error{
-                        ErrorCode::InvalidArgument, std::format("{} must be {}, but it is {}{}", what, typeName(type), typeName(found), hint(found, type))};
+                        ErrorCode::InvalidArgument, std::format("{} must be {}, but it is {}{}", what, typeName(type), typeName(given), hint(given, type))};
                 };
                 if (!converts(*found, type)) {
                     return std::unexpected(refused(*found));
@@ -1866,10 +1866,10 @@ namespace qicad {
                     [evaluator = std::move(*made), type, what = std::string(what)](const Subject& use, bool stored, const Scope* scope) -> Result<Value> {
                         auto value = evaluator(use, stored, scope);
                         if (value && !converts(typeOfValue(*value), type)) {
-                            const ValueType found = typeOfValue(*value);
+                            const ValueType given = typeOfValue(*value);
                             return std::unexpected(Error{
                                 ErrorCode::InvalidArgument,
-                                std::format("{} must be {}, but it is {}{}", what, typeName(type), typeName(found), hint(found, type))});
+                                std::format("{} must be {}, but it is {}{}", what, typeName(type), typeName(given), hint(given, type))});
                         }
                         return value;
                     });

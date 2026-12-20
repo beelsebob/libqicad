@@ -251,7 +251,7 @@ TEST_CASE("placed items: allItems goes into footprints, in board order") {
     std::size_t inside = 0;
     for (const board::ItemView& item : b.allItems({ItemType::Graphic, ItemType::FootprintInstance, ItemType::Zone})) {
         types.push_back(item.type());
-        inside += item.child() ? 1 : 0;
+        inside += item.child() ? 1U : 0U;
         CHECK((item.child() == nullptr) == (item.topLevel() != nullptr));
         CHECK((item.getIf<board::ShapeItem>() != nullptr) == (item.type() == ItemType::Graphic));
         CHECK(item.getIf<board::ViaItem>() == nullptr);

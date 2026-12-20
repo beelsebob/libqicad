@@ -330,13 +330,13 @@ namespace qicad {
                 return {};
             };
             type.instances = [](const board::Content& c) {
-                std::vector<Keys> out;
+                std::vector<Keys> keys;
                 if (c.setup && c.setup->stackup) {
                     for (const auto& layer : c.setup->stackup->layers) {
-                        out.push_back({layer.name});
+                        keys.push_back({layer.name});
                     }
                 }
-                return out;
+                return keys;
             };
             out.push_back(std::move(type));
             for (const bool further : {false, true}) {
@@ -360,18 +360,18 @@ namespace qicad {
                         return {};
                     };
                     entry.instances = [further](const board::Content& c) {
-                        std::vector<Keys> out;
+                        std::vector<Keys> keys;
                         if (c.setup && c.setup->stackup) {
                             for (const auto& layer : c.setup->stackup->layers) {
                                 if (!further) {
-                                    out.push_back({layer.name});
+                                    keys.push_back({layer.name});
                                 }
                                 for (std::size_t i = 0; further && i < layer.sublayers.size(); ++i) {
-                                    out.push_back({layer.name, std::to_string(i + 1)});
+                                    keys.push_back({layer.name, std::to_string(i + 1)});
                                 }
                             }
                         }
-                        return out;
+                        return keys;
                     };
                     out.push_back(std::move(entry));
                 }
@@ -403,11 +403,11 @@ namespace qicad {
                 return {};
             };
             entry.instances = [](const board::Content& c) {
-                std::vector<Keys> out;
+                std::vector<Keys> keys;
                 for (const auto& each : c.properties) {
-                    out.push_back({each.name});
+                    keys.push_back({each.name});
                 }
-                return out;
+                return keys;
             };
             entry.accepts = [](const board::Content&, const Keys& keys) { return !keys.front().empty(); };
             out.push_back(std::move(entry));
@@ -530,15 +530,15 @@ namespace qicad {
                 return {};
             };
             entry.instances = [](const board::Content& c) {
-                std::vector<Keys> out;
+                std::vector<Keys> keys;
                 for (const auto* form : keptForms(c)) {
                     for (const auto& node : form->args) {
                         if (node.isList()) {
-                            out.push_back({form->head, node.list().head});
+                            keys.push_back({form->head, node.list().head});
                         }
                     }
                 }
-                return out;
+                return keys;
             };
             // A new member of a kept form too, its name a keyword.
             entry.accepts = [](const board::Content& c, const Keys& keys) {

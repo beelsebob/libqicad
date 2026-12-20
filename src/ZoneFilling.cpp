@@ -288,7 +288,7 @@ namespace qicad {
                 const std::size_t pieces = piecesOf(loop[i], maxError);
                 const bool atStart = pieces > 0 && corner(loop[(i + n - 1) % n], loop[i]);
                 const bool atEnd = pieces > 0 && corner(loop[i], loop[(i + 1) % n]);
-                const std::size_t taken = (atStart ? 1 : 0) + (atEnd ? 1 : 0);
+                const std::size_t taken = (atStart ? 1U : 0U) + (atEnd ? 1U : 0U);
                 if (taken == 0) {
                     out.push_back(loop[i]);
                     continue;

@@ -75,9 +75,9 @@ namespace qicad::board {
     struct FootprintUse : modification::Subject {
         FootprintUse() = default;
 
-        /// `footprint` as a subject, with what its attributes may be taken from; each may be null.
-        explicit FootprintUse(const FootprintInstanceItem& footprint, const Environment* environment = nullptr, const Project* project = nullptr)
-            : footprint(&footprint), environment(environment), project(project) {}
+        /// `theFootprint` as a subject, with what its attributes may be taken from; each may be null.
+        explicit FootprintUse(const FootprintInstanceItem& theFootprint, const Environment* theEnvironment = nullptr, const Project* theProject = nullptr)
+            : footprint(&theFootprint), environment(theEnvironment), project(theProject) {}
 
         const FootprintInstanceItem* footprint = nullptr;  ///< The footprint looked at.
         /// What expands its fields' text variables (Environment::shownText()):

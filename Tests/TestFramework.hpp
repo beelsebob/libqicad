@@ -66,6 +66,17 @@ namespace test {
         return out;
     }
 
+    /// What REQUIRE_OK does: aborts the test unless `result`, the value of the
+    /// expression written `expression`, holds a value.
+    template <class Result>
+    void requireOk(const Result& result, std::string_view expression, std::string_view file, int line) {
+        if (!result) {
+            fail(file, line,
+                 "REQUIRE_OK(" + std::string(expression) + ") failed: " + std::string(to_string(result.error().code)) + ": " + result.error().message);
+            throw Abort{};
+        }
+    }
+
 }  // namespace test
 
 #define TEST_CONCAT_INNER(a, b) a##b
@@ -103,12 +114,4 @@ namespace test {
     } while (false)
 
 /// Require that a std::expected holds a value, printing its error otherwise.
-#define REQUIRE_OK(expr)                                                                                                                                      \
-    do {                                                                                                                                                      \
-        const auto& test_r_ = (expr);                                                                                                                         \
-        if (!test_r_) {                                                                                                                                       \
-            test::fail(__FILE__, __LINE__,                                                                                                                    \
-                       std::string("REQUIRE_OK(" #expr ") failed: ") + std::string(qicad::to_string(test_r_.error().code)) + ": " + test_r_.error().message); \
-            throw test::Abort{};                                                                                                                              \
-        }                                                                                                                                                     \
-    } while (false)
+#define REQUIRE_OK(expr) test::requireOk((expr), #expr, __FILE__, __LINE__)

@@ -368,7 +368,7 @@ namespace qicad::detail::settings {
             void skipString() {
                 ++_at;
                 while (_at < _text.size() && _text[_at] != '"') {
-                    _at += _text[_at] == '\\' ? 2 : 1;
+                    _at += _text[_at] == '\\' ? 2U : 1U;
                 }
                 _at = std::min(_at + 1, _text.size());
             }
@@ -535,7 +535,7 @@ namespace qicad::detail::settings {
                 // The form goes, with the line break and blanks before it.
                 std::size_t begin = old->lineStart;
                 if (begin != old->begin && begin > 0) {
-                    begin -= original[begin - 1] == '\n' && begin > 1 && original[begin - 2] == '\r' ? 2 : 1;
+                    begin -= original[begin - 1] == '\n' && begin > 1 && original[begin - 2] == '\r' ? 2U : 1U;
                 }
                 edits.push_back(Edit{begin, old->end, ""});
             }

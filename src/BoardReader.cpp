@@ -2838,8 +2838,8 @@ namespace qicad::detail::pcb {
             t.role = *role;
             t.attributes.text.text = l.args[1].atom().value;
             Members m(c, l, path);
-            m.on("at", [&c, &t](const List& l, const std::string& p) {
-                const auto v = placement(c, l, p);
+            m.on("at", [&c, &t](const List& at, const std::string& p) {
+                const auto v = placement(c, at, p);
                 if (v) {
                     t.position = *v;
                 }
@@ -2862,8 +2862,8 @@ namespace qicad::detail::pcb {
             p.name = l.args[0].atom().value;
             p.attributes.text.text = l.args[1].atom().value;
             Members m(c, l, path);
-            m.on("at", [&c, &p](const List& l, const std::string& ps) {
-                const auto v = placement(c, l, ps);
+            m.on("at", [&c, &p](const List& at, const std::string& ps) {
+                const auto v = placement(c, at, ps);
                 if (v) {
                     p.position = geo::RigidTransform(*v);
                 }

@@ -217,7 +217,7 @@ namespace qicad::detail::step {
                 const std::size_t count = spline->points.size();
                 std::size_t spans = 0;
                 for (std::size_t k = p; k < count; ++k) {
-                    spans += spline->knots[k] < spline->knots[k + 1] ? 1 : 0;
+                    spans += spline->knots[k] < spline->knots[k + 1] ? 1U : 0U;
                 }
                 const std::size_t each = std::clamp<std::size_t>(spans ? 2048 / spans : 1, 1, 2 * p + 2);
                 for (std::size_t k = p; k < count; ++k) {
@@ -628,7 +628,7 @@ namespace qicad::detail::step {
                                std::vector<double> out;
                                std::size_t spans = 0;
                                for (std::size_t k = static_cast<std::size_t>(degree); k < count; ++k) {
-                                   spans += knots[k] < knots[k + 1] ? 1 : 0;
+                                   spans += knots[k] < knots[k + 1] ? 1U : 0U;
                                }
                                const std::size_t each = std::clamp<std::size_t>(spans ? 40 / spans : 1, 1, static_cast<std::size_t>(degree) + 2);
                                for (std::size_t k = static_cast<std::size_t>(degree); k < count; ++k) {

@@ -1658,7 +1658,7 @@ TEST_CASE("geometry: combining shapes that meet at tangents, shallow crossings a
         expect(!result.loops.empty(), "the result is empty", __LINE__);
         std::size_t open = 0;
         for (const auto& loop : result.loops) {
-            open += loop.closed(4 * given.tolerance) ? 0 : 1;
+            open += loop.closed(4 * given.tolerance) ? 0U : 1U;
         }
         expect(open == 0, std::to_string(open) + " loops are open", __LINE__);
         // The operands' box, and points on a grid over it clear of every operand's edges.
@@ -2059,7 +2059,7 @@ TEST_CASE("geometry: an offset curve lies its distance to the left of its curve"
             // at each cusp, one wherever the fold measure changes sign.
             std::size_t folds = 0;
             for (int k = 0; k < 4096; ++k) {
-                folds += (fold(k / 4096.0) > 0) != (fold((k + 1) / 4096.0) > 0) ? 1 : 0;
+                folds += (fold(k / 4096.0) > 0) != (fold((k + 1) / 4096.0) > 0) ? 1U : 0U;
             }
             CHECK_EQ(cusps.size(), folds);
             CHECK((ellipse && distance > 0) == (folds > 0));

@@ -988,7 +988,7 @@ TEST_CASE("board gltf: the countersinks fixture's meshes are closed") {
                 std::size_t unmatched = 0;
                 for (const auto& [edge, count] : edges) {
                     const auto back = edges.find({edge.second, edge.first});
-                    unmatched += back == edges.end() || back->second != count ? 1 : 0;
+                    unmatched += back == edges.end() || back->second != count ? 1U : 0U;
                 }
                 const std::string name = node.value("name", std::string());
                 if (unmatched != 0 || !(std::abs(up - down) <= 1e-9 * up)) {
@@ -1857,7 +1857,7 @@ TEST_CASE("step meshing: an assembly's placements, names and colours") {
     std::size_t red = 0;
     for (const auto& shell : block.shells) {
         for (const std::size_t face : shell.faces) {
-            red += geometry.faces[face].colour && geometry.faces[face].colour->rgb.red == 1.0 ? 1 : 0;
+            red += geometry.faces[face].colour && geometry.faces[face].colour->rgb.red == 1.0 ? 1U : 0U;
         }
     }
     CHECK_EQ(red, std::size_t{1});
@@ -2800,7 +2800,7 @@ TEST_CASE("board gltf: a model's thin folded bodies of a light colour no table k
     REQUIRE(asset.has_value());
     std::size_t whites = 0;
     for (const json& material : asset->document["materials"]) {
-        whites += material["name"] == "#FFFFFF" ? 1 : 0;
+        whites += material["name"] == "#FFFFFF" ? 1U : 0U;
         CHECK(!material["name"].get<std::string>().starts_with("sheet metal"));
     }
     CHECK_EQ(whites, std::size_t{1});
@@ -3780,7 +3780,7 @@ namespace {
         std::size_t unmatched = 0;
         for (const auto& [edge, count] : edges) {
             const auto back = edges.find({edge.second, edge.first});
-            unmatched += back == edges.end() || back->second != count ? 1 : 0;
+            unmatched += back == edges.end() || back->second != count ? 1U : 0U;
         }
         return unmatched;
     }
@@ -4022,7 +4022,7 @@ TEST_CASE("board scene3d: molten solder is closed, and materials estimated from 
         const auto& mesh = scene->meshes[part.meshes.front().mesh];
         CHECK(mesh.closed);
         CHECK_EQ(unmatchedEdges(mesh), std::size_t{0});
-        solder += part.folder.ends_with("/Paste") ? 1 : 0;
+        solder += part.folder.ends_with("/Paste") ? 1U : 0U;
     }
     CHECK(solder > 0);
 

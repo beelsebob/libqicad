@@ -508,10 +508,10 @@ TEST_CASE("spice: a model library's models, subcircuits and includes") {
     // (but a value is no model parameter's name); `params:` only before an
     // assignment; a bare word an empty value.
     const auto header = [](std::string_view text) {
-        auto parsed = qicad::detail::parseSpiceLibrary(text);
-        REQUIRE_OK(parsed);
-        REQUIRE(parsed->size() == 1);
-        return parsed->front();
+        auto library = qicad::detail::parseSpiceLibrary(text);
+        REQUIRE_OK(library);
+        REQUIRE(library->size() == 1);
+        return library->front();
     };
     CHECK(header(".subckt S\n.ends\n").pins.empty());
     CHECK((header(".model D1 D(rload=)\n").parameters == std::vector<SimParameter>{{"rload", ""}}));
@@ -2117,8 +2117,8 @@ TEST_CASE("spice: multi-unit components, merged and repeated") {
     const auto refusal = [&](const std::string& pins) {
         const auto document = schematic(buffer(3, 3, 1, pins) + on(3, 0, "in") + on(3, 1, "x") + on(3, 2, "VCC") + buffer(4, 4, 2, "3=a 4=y 5=vcc") +
                                         on(4, 0, "x") + on(4, 1, "out") + on(4, 2, "VCC"));
-        const auto files = document.netlistFiles(workspace.environment(document), options);
-        return files.has_value() ? std::string() : files.error().message;
+        const auto written = document.netlistFiles(workspace.environment(document), options);
+        return written.has_value() ? std::string() : written.error().message;
     };
     CHECK(refusal("1=a 1=a 2=y 5=vcc").empty());
     CHECK(refusal("1=a 2=y 5=vcc 1=y").find("U2: Sim.Decomposition: unit 1 maps the pin 1 to two terminals") != std::string::npos);
@@ -2273,7 +2273,7 @@ namespace {
         return std::move(*out);
     }
 
-    const simulation::ComponentModel& named(const std::vector<simulation::ComponentModel>& models, const std::string& reference) {
+    const simulation::ComponentModel& named(const std::vector<simulation::ComponentModel>& models, std::string_view reference) {
         const auto found = std::ranges::find(models, reference, &simulation::ComponentModel::reference);
         REQUIRE(found != models.end());
         return *found;

@@ -168,7 +168,7 @@ TEST_CASE("drawing pixels: the page's size at the resolution, rounded up") {
 
 TEST_CASE("drawing pixels: the background covers the page") {
     const DecodedImage image = paint(drawingOf({}, Color4f(10, 20, 30, 1.0f)));
-    for (const auto [x, y] : {std::pair<std::size_t, std::size_t>{0, 0}, {99, 99}, {0, 99}, {50, 50}}) {
+    for (const auto& [x, y] : {std::pair<std::size_t, std::size_t>{0, 0}, {99, 99}, {0, 99}, {50, 50}}) {
         CHECK(at(image, x, y, 0) == 10);
         CHECK(at(image, x, y, 1) == 20);
         CHECK(at(image, x, y, 2) == 30);
