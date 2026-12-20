@@ -12,6 +12,7 @@
 #include "QiCad/Geometry/Box.hpp"
 #include "QiCad/Geometry/Ellipse.hpp"
 #include "QiCad/Geometry/Forward.hpp"
+#include "QiCad/Geometry/Inline.hpp"
 #include "QiCad/Geometry/Matrix.hpp"
 #include "QiCad/Geometry/RigidTransform.hpp"
 #include "QiCad/Geometry/Transform.hpp"
@@ -33,7 +34,7 @@ namespace qicad::geo {
 
         /// The point at `angle` around the circle from the x axis, turning
         /// toward the y axis.
-        [[nodiscard]] Vector<2, T> pointAt(const Angle<T>& angle) const noexcept { return center + Vector<2, T>(angle.cos(), angle.sin()) * radius; }
+        QICAD_INLINE [[nodiscard]] Vector<2, T> pointAt(const Angle<T>& angle) const noexcept { return center + Vector<2, T>(angle.cos(), angle.sin()) * radius; }
 
         /// The distance around the circle.
         [[nodiscard]] constexpr Real circumference() const noexcept { return 2 * std::numbers::pi_v<Real> * radius; }

@@ -12,6 +12,8 @@
 #include <numbers>
 #include <string>
 
+#include "QiCad/Geometry/Inline.hpp"
+
 namespace qicad::geo {
 
     /// The units an Angle may be held in.
@@ -70,7 +72,7 @@ namespace qicad::geo {
 
         /// The angle in `unit`: the held value when that is its unit, and
         /// otherwise the value converted.
-        [[nodiscard]] constexpr T in(AngleUnit unit) const noexcept {
+        QICAD_INLINE [[nodiscard]] constexpr T in(AngleUnit unit) const noexcept {
             if (unit == _unit) {
                 return _value;
             }
@@ -78,10 +80,10 @@ namespace qicad::geo {
         }
 
         /// The angle in radians.
-        [[nodiscard]] constexpr T radians() const noexcept { return in(AngleUnit::Radians); }
+        QICAD_INLINE [[nodiscard]] constexpr T radians() const noexcept { return in(AngleUnit::Radians); }
 
         /// The angle in degrees.
-        [[nodiscard]] constexpr T degrees() const noexcept { return in(AngleUnit::Degrees); }
+        QICAD_INLINE [[nodiscard]] constexpr T degrees() const noexcept { return in(AngleUnit::Degrees); }
 
         /// The angle in tenths of a degree.
         [[nodiscard]] constexpr T tenthsOfDegree() const noexcept { return in(AngleUnit::TenthsOfDegree); }
@@ -94,10 +96,10 @@ namespace qicad::geo {
         /// @{
 
         /// Its sine.
-        [[nodiscard]] T sin() const noexcept { return std::sin(radians()); }
+        QICAD_INLINE [[nodiscard]] T sin() const noexcept { return std::sin(radians()); }
 
         /// Its cosine.
-        [[nodiscard]] T cos() const noexcept { return std::cos(radians()); }
+        QICAD_INLINE [[nodiscard]] T cos() const noexcept { return std::cos(radians()); }
 
         /// Its tangent.
         [[nodiscard]] T tan() const noexcept { return std::tan(radians()); }
@@ -136,46 +138,46 @@ namespace qicad::geo {
 
         /// Sums and differences are held in the left operand's unit, the right
         /// one being converted to it when its unit differs.
-        constexpr Angle& operator+=(const Angle& other) noexcept {
+        QICAD_INLINE constexpr Angle& operator+=(const Angle& other) noexcept {
             _value += other.in(_unit);
             return *this;
         }
 
         /// Take `other` away, keeping this angle's unit.
-        constexpr Angle& operator-=(const Angle& other) noexcept {
+        QICAD_INLINE constexpr Angle& operator-=(const Angle& other) noexcept {
             _value -= other.in(_unit);
             return *this;
         }
 
         /// Multiply it by `scalar`.
-        constexpr Angle& operator*=(T scalar) noexcept {
+        QICAD_INLINE constexpr Angle& operator*=(T scalar) noexcept {
             _value *= scalar;
             return *this;
         }
 
         /// Divide it by `scalar`.
-        constexpr Angle& operator/=(T scalar) noexcept {
+        QICAD_INLINE constexpr Angle& operator/=(T scalar) noexcept {
             _value /= scalar;
             return *this;
         }
 
         /// The same turn the other way.
-        [[nodiscard]] constexpr Angle operator-() const noexcept { return Angle(-_value, _unit); }
+        QICAD_INLINE [[nodiscard]] constexpr Angle operator-() const noexcept { return Angle(-_value, _unit); }
 
         /// The sum, in the unit of `a`.
-        [[nodiscard]] friend constexpr Angle operator+(Angle a, const Angle& b) noexcept { return a += b; }
+        QICAD_INLINE [[nodiscard]] friend constexpr Angle operator+(Angle a, const Angle& b) noexcept { return a += b; }
 
         /// The difference, in the unit of `a`.
-        [[nodiscard]] friend constexpr Angle operator-(Angle a, const Angle& b) noexcept { return a -= b; }
+        QICAD_INLINE [[nodiscard]] friend constexpr Angle operator-(Angle a, const Angle& b) noexcept { return a -= b; }
 
         /// `a` times `scalar`.
-        [[nodiscard]] friend constexpr Angle operator*(Angle a, T scalar) noexcept { return a *= scalar; }
+        QICAD_INLINE [[nodiscard]] friend constexpr Angle operator*(Angle a, T scalar) noexcept { return a *= scalar; }
 
         /// `a` times `scalar`.
-        [[nodiscard]] friend constexpr Angle operator*(T scalar, Angle a) noexcept { return a *= scalar; }
+        QICAD_INLINE [[nodiscard]] friend constexpr Angle operator*(T scalar, Angle a) noexcept { return a *= scalar; }
 
         /// `a` divided by `scalar`.
-        [[nodiscard]] friend constexpr Angle operator/(Angle a, T scalar) noexcept { return a /= scalar; }
+        QICAD_INLINE [[nodiscard]] friend constexpr Angle operator/(Angle a, T scalar) noexcept { return a /= scalar; }
         /// @}
 
         /// @name Comparison
@@ -194,7 +196,7 @@ namespace qicad::geo {
         /// @}
 
     private:
-        static constexpr T toDegrees(T value, AngleUnit unit) noexcept {
+        QICAD_INLINE static constexpr T toDegrees(T value, AngleUnit unit) noexcept {
             switch (unit) {
                 case AngleUnit::Radians:
                     return value * T{180} / std::numbers::pi_v<T>;
@@ -206,7 +208,7 @@ namespace qicad::geo {
             return value;
         }
 
-        static constexpr T fromDegrees(T value, AngleUnit unit) noexcept {
+        QICAD_INLINE static constexpr T fromDegrees(T value, AngleUnit unit) noexcept {
             switch (unit) {
                 case AngleUnit::Radians:
                     return value * std::numbers::pi_v<T> / T{180};

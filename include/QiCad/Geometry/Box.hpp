@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "QiCad/Geometry/Forward.hpp"
+#include "QiCad/Geometry/Inline.hpp"
 #include "QiCad/Geometry/Matrix.hpp"
 #include "QiCad/Geometry/Transform.hpp"
 #include "QiCad/Geometry/Vector.hpp"
@@ -30,7 +31,7 @@ namespace qicad::geo {
         Vector<N, T> end;    ///< The corner opposite `start`.
 
         /// The corner with the smaller of each element of start and end.
-        [[nodiscard]] constexpr Vector<N, T> min() const noexcept {
+        QICAD_INLINE [[nodiscard]] constexpr Vector<N, T> min() const noexcept {
             Vector<N, T> out;
             for (std::size_t i = 0; i < N; ++i) {
                 out[i] = std::min(start[i], end[i]);
@@ -39,7 +40,7 @@ namespace qicad::geo {
         }
 
         /// The corner with the larger of each element of start and end.
-        [[nodiscard]] constexpr Vector<N, T> max() const noexcept {
+        QICAD_INLINE [[nodiscard]] constexpr Vector<N, T> max() const noexcept {
             Vector<N, T> out;
             for (std::size_t i = 0; i < N; ++i) {
                 out[i] = std::max(start[i], end[i]);

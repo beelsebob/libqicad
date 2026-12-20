@@ -87,21 +87,9 @@ namespace qicad::geo {
             /// corner and end the larger.  A loop with no edges gives the empty box
             /// at the origin.
             [[nodiscard]] Box<2, T> boundingBox() const noexcept {
-                Box<2, T> out{};
-                bool first = true;
-                for (const auto& edge : edges) {
-                    const Box<2, T> box = std::visit([](const auto& e) { return Box<2, T>{e.boundingBox()}; }, edge);
-                    if (first) {
-                        out = {box.min(), box.max()};
-                        first = false;
-                        continue;
-                    }
-                    for (std::size_t i = 0; i < 2; ++i) {
-                        out.start[i] = std::min(out.start[i], box.min()[i]);
-                        out.end[i] = std::max(out.end[i], box.max()[i]);
-                    }
-                }
-                return out;
+                std::optional<Box<2, T>> out;
+                include(out, *this);
+                return out.value_or(Box<2, T>{});
             }
 
             /// This loop run the other way round: its edges in the opposite
@@ -189,24 +177,11 @@ namespace qicad::geo {
         /// corner and end the larger.  A shape with no edges gives the empty
         /// box at the origin.
         [[nodiscard]] Box<2, T> boundingBox() const noexcept {
-            Box<2, T> out{};
-            bool first = true;
+            std::optional<Box<2, T>> out;
             for (const auto& loop : loops) {
-                if (loop.edges.empty()) {
-                    continue;
-                }
-                const Box<2, T> box = loop.boundingBox();
-                if (first) {
-                    out = box;
-                    first = false;
-                    continue;
-                }
-                for (std::size_t i = 0; i < 2; ++i) {
-                    out.start[i] = std::min(out.start[i], box.start[i]);
-                    out.end[i] = std::max(out.end[i], box.end[i]);
-                }
+                include(out, loop);
             }
-            return out;
+            return out.value_or(Box<2, T>{});
         }
 
         /// Move every edge by `matrix` (see Transform.hpp).  Circular arcs
@@ -1027,12 +1002,17 @@ namespace qicad::geo {
             T best = std::numeric_limits<T>::max();
             for (const auto& loop : loops) {
                 for (const auto& edge : loop.edges) {
-                    const Box<2, T> box = edgeBox(edge);
-                    T outside{};
-                    for (std::size_t k = 0; k < 2; ++k) {
-                        outside = std::max({outside, box.start[k] - point[k], point[k] - box.end[k]});
+                    const auto outside = [&](const Box<2, T>& box) {
+                        T out{};
+                        for (std::size_t k = 0; k < 2; ++k) {
+                            out = std::max({out, box.start[k] - point[k], point[k] - box.end[k]});
+                        }
+                        return out;
+                    };
+                    if (const auto circle = circleBox(edge); circle && outside(*circle) >= best) {
+                        continue;
                     }
-                    if (outside < best) {
+                    if (outside(edgeBox(edge)) < best) {
                         best = std::min(best, nearest(prepare(edge), point).second);
                     }
                 }
@@ -3145,6 +3125,40 @@ namespace qicad::geo {
                 edge);
         }
 
+        /// For an arc, the box of its whole circle, which holds edgeBox() of it
+        /// whatever the rounding and needs no trigonometry: what the circle's box
+        /// is enough to settle needs no more.  None for any other edge.
+        [[nodiscard]] static std::optional<Box<2, T>> circleBox(const Edge& edge) noexcept {
+            const auto* arc = std::get_if<Arc<T>>(&edge);
+            if (arc == nullptr) {
+                return std::nullopt;
+            }
+            const T radius = std::abs(arc->radius);
+            return Box<2, T>{{arc->center.x() - radius, arc->center.y() - radius}, {arc->center.x() + radius, arc->center.y() + radius}};
+        }
+
+        /// Grows `box`, the box of what has been included so far, to hold `loop` too.
+        static void include(std::optional<Box<2, T>>& box, const Loop& loop) noexcept {
+            for (const Edge& edge : loop.edges) {
+                if (box) {
+                    const auto circle = circleBox(edge);
+                    if (circle && circle->start.x() >= box->start.x() && circle->start.y() >= box->start.y() && circle->end.x() <= box->end.x() &&
+                        circle->end.y() <= box->end.y()) {
+                        continue;
+                    }
+                }
+                const Box<2, T> own = edgeBox(edge);
+                if (!box) {
+                    box = own;
+                    continue;
+                }
+                for (std::size_t i = 0; i < 2; ++i) {
+                    box->start[i] = std::min(box->start[i], own.start[i]);
+                    box->end[i] = std::max(box->end[i], own.end[i]);
+                }
+            }
+        }
+
         [[nodiscard]] static Box<2, T> edgeBox(const Edge& edge) noexcept {
             const Box<2, T> box = std::visit([](const auto& e) { return Box<2, T>{e.boundingBox()}; }, edge);
             return {box.min(), box.max()};
@@ -3483,8 +3497,14 @@ namespace qicad::geo {
         /// box alone, grown by twice that, turns most edges away first.
         [[nodiscard]] static int windingOfEdge(const Loop& loop, std::size_t k, const Vector<2, T>& point, T tolerance) {
             const Edge& edge = loop.edges[k];
+            const auto misses = [&](const Box<2, T>& box) {
+                return box.end.x() < point.x() || box.start.y() - 2 * tolerance > point.y() || box.end.y() + 2 * tolerance < point.y();
+            };
+            if (const auto circle = circleBox(edge); circle && misses(*circle)) {
+                return 0;
+            }
             const Box<2, T> box = edgeBox(edge);
-            if (box.end.x() < point.x() || box.start.y() - 2 * tolerance > point.y() || box.end.y() + 2 * tolerance < point.y()) {
+            if (misses(box)) {
                 return 0;
             }
             // The height its start is counted at, as prepare() finds it.

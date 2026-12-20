@@ -1854,7 +1854,7 @@ TEST_CASE("geometry: strokes of curves cover just what lies within half their wi
                     spans.emplace_back(from, to);
                 }
             }
-            std::ranges::sort(spans);
+            std::ranges::sort(spans, {}, &std::pair<double, double>::first);
             double start = std::numeric_limits<double>::lowest();
             double end = start;
             for (const auto& [from, to] : spans) {

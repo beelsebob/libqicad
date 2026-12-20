@@ -19,6 +19,7 @@
 #include <type_traits>
 
 #include "QiCad/Geometry/Angle.hpp"
+#include "QiCad/Geometry/Inline.hpp"
 
 namespace qicad::geo {
 
@@ -51,13 +52,15 @@ namespace qicad::geo {
 
         /// The elements in order (`Vector3f{1, 2}`); any not given are zero.  At
         /// most `N` values may be given.
-        constexpr Vector(std::initializer_list<T> values) noexcept : _elements{} {
+        QICAD_INLINE constexpr Vector(std::initializer_list<T> values) noexcept : _elements{} {
             assert(values.size() <= N);
-            std::copy_n(values.begin(), std::min(values.size(), N), _elements.begin());
+            for (std::size_t i = 0; i < std::min(values.size(), N); ++i) {
+                _elements[i] = values.begin()[i];
+            }
         }
 
         /// `x` and `y`; any further elements are zero.
-        constexpr Vector(T x, T y) noexcept
+        QICAD_INLINE constexpr Vector(T x, T y) noexcept
             requires(N >= 2)
             : _elements{} {
             _elements[0] = x;
@@ -65,7 +68,7 @@ namespace qicad::geo {
         }
 
         /// `x`, `y` and `z`; any further elements are zero.
-        constexpr Vector(T x, T y, T z) noexcept
+        QICAD_INLINE constexpr Vector(T x, T y, T z) noexcept
             requires(N >= 3)
             : _elements{} {
             _elements[0] = x;
@@ -74,7 +77,7 @@ namespace qicad::geo {
         }
 
         /// `x`, `y`, `z` and `w`; any further elements are zero.
-        constexpr Vector(T x, T y, T z, T w) noexcept
+        QICAD_INLINE constexpr Vector(T x, T y, T z, T w) noexcept
             requires(N >= 4)
             : _elements{} {
             _elements[0] = x;
@@ -285,33 +288,33 @@ namespace qicad::geo {
         /// @{
 
         /// Add `scalar` to every element.
-        constexpr Vector& operator+=(T scalar) noexcept {
+        QICAD_INLINE constexpr Vector& operator+=(T scalar) noexcept {
             return apply([scalar](T e) { return e + scalar; });
         }
 
         /// Take `scalar` from every element.
-        constexpr Vector& operator-=(T scalar) noexcept {
+        QICAD_INLINE constexpr Vector& operator-=(T scalar) noexcept {
             return apply([scalar](T e) { return e - scalar; });
         }
 
         /// Multiply every element by `scalar`.
-        constexpr Vector& operator*=(T scalar) noexcept {
+        QICAD_INLINE constexpr Vector& operator*=(T scalar) noexcept {
             return apply([scalar](T e) { return e * scalar; });
         }
 
         /// Divide every element by `scalar`.
-        constexpr Vector& operator/=(T scalar) noexcept {
+        QICAD_INLINE constexpr Vector& operator/=(T scalar) noexcept {
             return apply([scalar](T e) { return e / scalar; });
         }
 
         /// `v` with `scalar` added to every element.
-        [[nodiscard]] friend constexpr Vector operator+(Vector v, T scalar) noexcept { return v += scalar; }
+        QICAD_INLINE [[nodiscard]] friend constexpr Vector operator+(Vector v, T scalar) noexcept { return v += scalar; }
 
         /// `v` with `scalar` added to every element.
-        [[nodiscard]] friend constexpr Vector operator+(T scalar, Vector v) noexcept { return v += scalar; }
+        QICAD_INLINE [[nodiscard]] friend constexpr Vector operator+(T scalar, Vector v) noexcept { return v += scalar; }
         
         /// `v` with every element's sign changed.
-        [[nodiscard]] friend constexpr Vector operator-(Vector v) noexcept {
+        QICAD_INLINE [[nodiscard]] friend constexpr Vector operator-(Vector v) noexcept {
             for (size_t x = 0; x < N; ++ x) {
                 v[x] = -v[x];
             }
@@ -319,19 +322,19 @@ namespace qicad::geo {
         }
         
         /// `v` with `scalar` taken from every element.
-        [[nodiscard]] friend constexpr Vector operator-(Vector v, T scalar) noexcept { return v -= scalar; }
+        QICAD_INLINE [[nodiscard]] friend constexpr Vector operator-(Vector v, T scalar) noexcept { return v -= scalar; }
 
         /// `v` with every element multiplied by `scalar`.
-        [[nodiscard]] friend constexpr Vector operator*(Vector v, T scalar) noexcept { return v *= scalar; }
+        QICAD_INLINE [[nodiscard]] friend constexpr Vector operator*(Vector v, T scalar) noexcept { return v *= scalar; }
 
         /// `v` with every element multiplied by `scalar`.
-        [[nodiscard]] friend constexpr Vector operator*(T scalar, Vector v) noexcept { return v *= scalar; }
+        QICAD_INLINE [[nodiscard]] friend constexpr Vector operator*(T scalar, Vector v) noexcept { return v *= scalar; }
 
         /// `v` with every element divided by `scalar`.
-        [[nodiscard]] friend constexpr Vector operator/(Vector v, T scalar) noexcept { return v /= scalar; }
+        QICAD_INLINE [[nodiscard]] friend constexpr Vector operator/(Vector v, T scalar) noexcept { return v /= scalar; }
 
         /// `scalar` divided by each element of `v`.
-        [[nodiscard]] friend constexpr Vector operator/(T scalar, Vector v) noexcept {
+        QICAD_INLINE [[nodiscard]] friend constexpr Vector operator/(T scalar, Vector v) noexcept {
             for (size_t i = 0; i < N; ++i) {
                 v[i] = scalar / v[i];
             }
@@ -343,35 +346,35 @@ namespace qicad::geo {
         /// @{
 
         /// Add `other`, element by element.
-        constexpr Vector& operator+=(const Vector& other) noexcept { return apply(other, std::plus<>{}); }
+        QICAD_INLINE constexpr Vector& operator+=(const Vector& other) noexcept { return apply(other, std::plus<>{}); }
 
         /// Take `other` away, element by element.
-        constexpr Vector& operator-=(const Vector& other) noexcept { return apply(other, std::minus<>{}); }
+        QICAD_INLINE constexpr Vector& operator-=(const Vector& other) noexcept { return apply(other, std::minus<>{}); }
 
         /// Multiply by `other`, element by element.
-        constexpr Vector& operator*=(const Vector& other) noexcept { return apply(other, std::multiplies<>{}); }
+        QICAD_INLINE constexpr Vector& operator*=(const Vector& other) noexcept { return apply(other, std::multiplies<>{}); }
 
         /// Divide by `other`, element by element.
-        constexpr Vector& operator/=(const Vector& other) noexcept { return apply(other, std::divides<>{}); }
+        QICAD_INLINE constexpr Vector& operator/=(const Vector& other) noexcept { return apply(other, std::divides<>{}); }
 
         /// The sum, element by element.
-        [[nodiscard]] friend constexpr Vector operator+(Vector v, const Vector& other) noexcept { return v += other; }
+        QICAD_INLINE [[nodiscard]] friend constexpr Vector operator+(Vector v, const Vector& other) noexcept { return v += other; }
 
         /// The difference, element by element.
-        [[nodiscard]] friend constexpr Vector operator-(Vector v, const Vector& other) noexcept { return v -= other; }
+        QICAD_INLINE [[nodiscard]] friend constexpr Vector operator-(Vector v, const Vector& other) noexcept { return v -= other; }
 
         /// The product, element by element.
-        [[nodiscard]] friend constexpr Vector operator*(Vector v, const Vector& other) noexcept { return v *= other; }
+        QICAD_INLINE [[nodiscard]] friend constexpr Vector operator*(Vector v, const Vector& other) noexcept { return v *= other; }
 
         /// The quotient, element by element.
-        [[nodiscard]] friend constexpr Vector operator/(Vector v, const Vector& other) noexcept { return v /= other; }
+        QICAD_INLINE [[nodiscard]] friend constexpr Vector operator/(Vector v, const Vector& other) noexcept { return v /= other; }
         /// @}
 
         /// @name Geometry
         /// @{
 
         /// The sum of the products of corresponding elements.
-        [[nodiscard]] constexpr T dot(const Vector& other) const noexcept {
+        QICAD_INLINE [[nodiscard]] constexpr T dot(const Vector& other) const noexcept {
             T sum{};
             for (std::size_t i = 0; i < N; ++i) {
                 sum = static_cast<T>(sum + _elements[i] * other._elements[i]);
@@ -389,7 +392,7 @@ namespace qicad::geo {
         }
 
         /// The Euclidean length.
-        [[nodiscard]] Real magnitude() const noexcept {
+        QICAD_INLINE [[nodiscard]] Real magnitude() const noexcept {
             Real sum{};
             for (const T e : _elements) {
                 sum += static_cast<Real>(e) * static_cast<Real>(e);
@@ -438,7 +441,7 @@ namespace qicad::geo {
 
     private:
         template <class F>
-        constexpr Vector& apply(F f) noexcept {
+        QICAD_INLINE constexpr Vector& apply(F f) noexcept {
             for (T& e : _elements) {
                 e = static_cast<T>(f(e));
             }
@@ -446,7 +449,7 @@ namespace qicad::geo {
         }
 
         template <class F>
-        constexpr Vector& apply(const Vector& other, F f) noexcept {
+        QICAD_INLINE constexpr Vector& apply(const Vector& other, F f) noexcept {
             for (std::size_t i = 0; i < N; ++i) {
                 _elements[i] = static_cast<T>(f(_elements[i], other._elements[i]));
             }
